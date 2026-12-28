@@ -16,6 +16,8 @@ import {
   useLastLoadable,
   useLoadableState,
 } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
+import { detach, Reason } from "../../signals/utils.ts";
 import {
   FileDiff,
   GitBranch,
@@ -41,6 +43,7 @@ import {
   folderKey,
   gitSummaries$,
   gitPanelStatus$,
+  retryGitPanel$,
   gitDetail$,
   type GitStatus,
   type GitStatusError,
@@ -486,6 +489,8 @@ function Review({ project }: { project: Project }) {
 
 function ReadFailure({ reason }: { reason: GitStatusError }) {
   const { t } = useTranslation();
+  const signal = useViewSignal();
+  const [retrying, retry] = useLoadableSet(retryGitPanel$);
   const errors = {
     offline: {
       icon: MonitorOff,
@@ -543,6 +548,22 @@ function ReadFailure({ reason }: { reason: GitStatusError }) {
         <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
           {hint}
         </p>
+      )}
+      {(reason === "offline" || reason === "failed") && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-3"
+          pending={retrying.state === "loading"}
+          onClick={() => {
+            detach(retry(signal), Reason.DomCallback);
+          }}
+        >
+          {t(($) => {
+            return $.chat.workspace.retry;
+          })}
+        </Button>
       )}
     </div>
   );

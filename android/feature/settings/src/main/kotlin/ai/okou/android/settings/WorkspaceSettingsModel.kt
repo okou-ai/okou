@@ -82,7 +82,6 @@ fun SettingsRead<*>.isStale(nowMillis: Long): Boolean {
 data class ConversationSwitches(
     val debug: Boolean = false,
     val usageSubscriptionTokens: Boolean = false,
-    val markdownHtmlPreview: Boolean = false,
     val googleAi: Boolean = false,
     val chatForms: Boolean = false,
     val chatMediaGallery: Boolean = false,
@@ -94,7 +93,6 @@ private val conversationSwitchKeys =
     setOf(
         "_debug",
         "usageSubscriptionTokens",
-        "markdownHtmlPreview",
         "_geminiAntigravity",
         "chatForms",
         "chatMediaGallery",
@@ -106,7 +104,6 @@ private fun conversationSwitches(enabled: Set<String>) =
     ConversationSwitches(
         debug = "_debug" in enabled,
         usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
-        markdownHtmlPreview = "markdownHtmlPreview" in enabled,
         googleAi = "_geminiAntigravity" in enabled,
         chatForms = "chatForms" in enabled,
         chatMediaGallery = "chatMediaGallery" in enabled,
@@ -517,8 +514,6 @@ class WorkspaceSettingsModel(
                             ConversationSwitches(
                                 debug = debug ?: base.debug,
                                 usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
-                                markdownHtmlPreview =
-                                    switches["markdownHtmlPreview"] ?: base.markdownHtmlPreview,
                                 googleAi = switches["_geminiAntigravity"] ?: base.googleAi,
                                 chatForms = switches["chatForms"] ?: base.chatForms,
                                 chatMediaGallery =
@@ -747,7 +742,7 @@ class WorkspaceSettingsModel(
         when (mode) {
             AccountsRefreshMode.Join -> accountsRead.join()
             AccountsRefreshMode.Refresh -> accountsRead.refresh()
-            AccountsRefreshMode.Replace -> accountsRead.replace()
+            AccountsRefreshMode.Replace -> accountsRead.replace(keepScheduledRetry = true)
         }
     }
 

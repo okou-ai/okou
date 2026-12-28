@@ -1,3 +1,5 @@
+import { nodePanel } from "./remote-node.ts";
+import { setupDesktopComputer$ } from "./desktop-computer.ts";
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
 import { setupEmailConnectPage$ } from "./okou-page/email-connect-page.ts";
 import {
@@ -7,6 +9,7 @@ import {
 } from "./friend-referrals.ts";
 import { closeComputerCapacityDialog$ } from "./queue-page/queue-panel-state.ts";
 import { resetGetStartedMenu$ } from "./okou-page/get-started.ts";
+import { resetConnectorAccountDialogs$ } from "./okou-page/settings/connector-account-dialogs.ts";
 import { closeSidebarSubscriptionUsage$ } from "./okou-page/sidebar-subscription-entry.ts";
 import { activeRoute$ } from "./active-route.ts";
 import { resetProjectUi$ } from "./projects/project-ui.ts";
@@ -648,6 +651,7 @@ function prepareRouteSetup(
           set(setFriendReferralOpen$, false);
           set(closeComputerCapacityDialog$);
           set(closeSidebarSubscriptionUsage$);
+          set(resetConnectorAccountDialogs$);
           set(resetGetStartedMenu$);
         },
         { once: true },
@@ -820,6 +824,7 @@ export const bootstrap$ = command(
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
     set(setupChatThreadIndicators$);
+    set(setupDesktopComputer$, nodePanel.checkMacAccess$, signal);
     set(setupComposerWorkflows$, signal);
     set(setupLoggers$);
 

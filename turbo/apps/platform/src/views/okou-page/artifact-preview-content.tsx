@@ -1,5 +1,7 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn } from "@okouai/ui";
 import {
   useLastResolved,
@@ -17,6 +19,7 @@ import {
 import { hostedArtifactReferrerPolicy } from "../../lib/platform-host.ts";
 import { artifactVideoFrameRef$ } from "../../signals/artifact-video-frame.ts";
 import type { ArtifactRef } from "../../signals/chat-page/thread-panel.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
@@ -34,7 +37,10 @@ import {
 import { ArtifactImageNavigationRegion } from "./artifact-image-navigation-region.tsx";
 import { AutoFocusedArtifactIframe } from "./auto-focused-artifact-iframe.tsx";
 import { OfficeDocumentPreview } from "./office-document-preview.tsx";
-import { isOfficeFilePreview } from "./office-file-preview.ts";
+import {
+  isOfficeFilePreview,
+  officeFilePreviewKind,
+} from "./office-file-preview.ts";
 import { PresentationArtifactViewport } from "./presentation-artifact-viewport.tsx";
 import { ZoomableArtifactImageCanvas } from "./zoomable-image-canvas.tsx";
 
@@ -484,11 +490,15 @@ function TextBody({
 }
 
 interface ImageProps {
+  threadId?: string;
+  shareAvailable?: boolean;
   imageCanvasSignals: ZoomableImageCanvasSignals;
   imageNavigation?: ArtifactImageNavigationActions;
 }
 
 function ImageBody({
+  threadId,
+  shareAvailable,
   surface,
   filename,
   imageCanvasSignals,
@@ -498,6 +508,7 @@ function ImageBody({
   src,
   recovery,
 }: PreviewProps & ImageProps & { src: string | null; recovery: ReactNode }) {
+  const menu = useDesktopFileMenu();
   const dialog = surface === "dialog";
   const prefix = `artifact-${surface}`;
   return (
@@ -513,6 +524,17 @@ function ImageBody({
             <Spinner surface={surface} image="loading" />
           ) : (
             <ZoomableArtifactImageCanvas
+              onContextMenu={(event) => {
+                if (event.target instanceof HTMLImageElement) {
+                  menu(event, {
+                    url,
+                    filename,
+                    image: true,
+                    threadId,
+                    shareAvailable,
+                  });
+                }
+              }}
               key={
                 dialog ? src : `${fullscreen ? "fullscreen" : "sidebar"}:${url}`
               }
@@ -716,23 +738,23 @@ function HtmlBody({
 
 function DocumentFrame({
   surface,
-  fullscreen,
+  flush,
   children,
   pdf = false,
 }: {
   surface: Surface;
-  fullscreen: boolean;
+  flush: boolean;
   children: ReactNode;
   pdf?: boolean;
 }) {
   const dialog = surface === "dialog";
   return (
-    <Stage surface={surface} flush={dialog && fullscreen} scrollable={false}>
+    <Stage surface={surface} flush={dialog && flush} scrollable={false}>
       <div
         className={cn(
           "flex h-full min-h-0 w-full flex-1 overflow-hidden",
           (!dialog || !pdf) && "bg-background",
-          (!dialog || (!pdf && !fullscreen)) &&
+          (!dialog || (!pdf && !flush)) &&
             "rounded-xl border border-border/70 shadow-sm",
         )}
         data-testid={
@@ -764,7 +786,7 @@ function PdfBody({
   // Remount on URL changes so iframe navigation doesn't add a second Back step.
   // Hide Chromium's side rail, keeping explicit open parameters in the dialog.
   return (
-    <DocumentFrame surface={surface} fullscreen={fullscreen} pdf>
+    <DocumentFrame surface={surface} flush={fullscreen} pdf>
       {src === null ? (
         <Spinner surface={surface} />
       ) : (
@@ -797,8 +819,15 @@ function OfficeBody({
   src,
   shareUrl,
 }: PreviewProps & { src: string | null; shareUrl: string | null | undefined }) {
+  const features = useLastResolved(featureSwitches$);
+  const fullBleedPresentation =
+    officeFilePreviewKind(filename) === "presentation" &&
+    features?.[FeatureSwitchKey.FullBleedPresentationPreview] === true;
   return (
-    <DocumentFrame surface={surface} fullscreen={fullscreen}>
+    <DocumentFrame
+      surface={surface}
+      flush={fullscreen || fullBleedPresentation}
+    >
       <OfficeDocumentPreview
         resourceUrl={shareUrl === undefined ? null : (shareUrl ?? src)}
         filename={filename}

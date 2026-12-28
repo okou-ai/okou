@@ -5,7 +5,6 @@ import { workflowAutomationsContract } from "@okouai/api-contracts/client/workfl
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { reloadWorkflowData$ } from "../workflows-page/workflow-reload.ts";
-import { createForYouReadRef } from "./for-you-sources.ts";
 
 export function createPlatformEventEntry(
   item: PlatformEvent,
@@ -59,6 +58,5 @@ export function createPlatformEventEntry(
     dismissed$,
     dismiss$,
     enable$,
-    readOnRef$: createForYouReadRef(item.id),
   };
 }

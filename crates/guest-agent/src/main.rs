@@ -15,7 +15,7 @@ use guest_agent::paths;
 use guest_agent::reuse_preparation;
 use guest_agent::run_context::GuestRuntime;
 use guest_agent::session_metadata;
-use guest_agent::telemetry::{Telemetry, UploadMode};
+use guest_agent::telemetry::Telemetry;
 
 use guest_contracts::diagnostics::{
     CliTerminationReason, EventDeliveryDiagnostic, FailureClass, FailureDiagnostic, FailureReason,
@@ -735,11 +735,10 @@ async fn complete_execution(
 
     let finalization_start = Instant::now();
     let prepared = if success {
-        // Overlap the live telemetry upload with output preparation. The
-        // shutdown flush still collects finalization and completion logs.
+        // Completion depends on the prepared outputs, never a telemetry reply.
         log_info!(LOG_TAG, "▷ Finalization");
-        let finalization = finalization::prepare_finalization_for_runtime(runtime);
-        tokio::join!(finalization, telemetry.flush(UploadMode::Live)).0
+        telemetry.flush_if_idle();
+        finalization::prepare_finalization_for_runtime(runtime).await
     } else {
         log_info!(LOG_TAG, "Attempting best-effort recovery finalization");
         finalization::prepare_recovery_finalization_for_runtime(runtime).await

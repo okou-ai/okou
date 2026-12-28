@@ -1,3 +1,4 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import {
   useAttachmentLink,
   useOpenAttachmentPreview,
@@ -28,6 +29,7 @@ import {
   Maximize2,
   Minimize2,
   Play,
+  RotateCw,
   Video,
   X,
 } from "lucide-react";
@@ -232,6 +234,8 @@ function DialogPreview({
   );
   return (
     <ArtifactPreviewContent
+      threadId={preview.threadId}
+      shareAvailable={preview.shareAvailable}
       surface="dialog"
       resource={resource}
       resourceUrl$={preview.resourceUrl$}
@@ -624,7 +628,17 @@ export function FileAttachmentChip({
   const link = useAttachmentLink(
     canPreview ? null : { filename, url, contentType },
   );
+  const menu = useDesktopFileMenu();
   const props = {
+    onContextMenu: (event: React.MouseEvent) => {
+      menu(event, {
+        url,
+        filename,
+        threadId,
+        shareAvailable: canPreview && shareAvailable !== false,
+        preview: canPreview ? activate : undefined,
+      });
+    },
     "aria-label": label,
     className: `${FILE_CHIP_CLASSES} hover:bg-state-hover`,
   };
@@ -683,11 +697,16 @@ function ComposerMediaPreviewContent({
       kind === "video" ? preview.resourceUrl$ : preview.thumbnailUrl$,
     ) ?? null;
 
-  if (resolvedUrl === null) {
+  const cover = useLoadable(
+    kind === "video" ? preview.coverSource$ : emptyPreviewItem$,
+  );
+  const poster =
+    kind === "video" && cover.state === "hasData" ? cover.data?.url : undefined;
+  if (resolvedUrl === null || (kind === "video" && cover.state === "loading")) {
     return null;
   }
 
-  if (kind === "video") {
+  if (kind === "video" && !poster) {
     return (
       <video
         key={url}
@@ -709,7 +728,7 @@ function ComposerMediaPreviewContent({
   return (
     <img
       key={url}
-      src={resolvedUrl}
+      src={poster ?? resolvedUrl}
       alt=""
       loading="lazy"
       onLoad={markLoaded}
@@ -843,12 +862,61 @@ function UploadProgressRing({
   );
 }
 
+function FailedUpload({
+  filename,
+  recovery,
+  onRetry,
+}: {
+  filename: string;
+  recovery: NonNullable<ChatAttachment["recovery"]>;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const source = useLoadable(recovery.readable$);
+  if (
+    source.state === "hasError" ||
+    (source.state === "hasData" && !source.data)
+  ) {
+    return (
+      <span className="text-xs text-destructive">
+        {t(
+          ($) => {
+            return $.chat.attachments.unavailable;
+          },
+          { filename },
+        )}
+      </span>
+    );
+  }
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      type="button"
+      className={cn(
+        FILE_CHIP_CLASSES,
+        "text-xs text-destructive hover:bg-muted",
+      )}
+      onClick={onRetry}
+      disabled={source.state === "loading"}
+    >
+      <RotateCw className="size-3.5 shrink-0" />
+      {t(($) => {
+        return $.artifacts.actions.retry;
+      })}
+      <span className="truncate">{filename}</span>
+    </Button>
+  );
+}
+
 function AttachmentChip({
   attachment,
   onRemove,
+  onRetry,
 }: {
   attachment: ChatAttachment;
   onRemove: () => void;
+  onRetry: () => void;
 }) {
   const { t } = useTranslation();
   const infoLoadable = useLoadable(attachment.fileInfo$);
@@ -860,7 +928,7 @@ function AttachmentChip({
   const isImage = attachment.contentType.startsWith("image/");
   const isVideo = attachment.contentType.startsWith("video/");
   if (
-    infoLoadable.state === "hasError" ||
+    (infoLoadable.state === "hasError" && !attachment.recovery) ||
     (infoLoadable.state === "hasData" && infoLoadable.data === null)
   ) {
     return null;
@@ -869,7 +937,13 @@ function AttachmentChip({
     // A chip fades and scales in as it appears, whether just added or
     // restored with a draft.
     <div className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0">
-      {isImage || isVideo ? (
+      {infoLoadable.state === "hasError" && attachment.recovery ? (
+        <FailedUpload
+          filename={attachment.filename}
+          recovery={attachment.recovery}
+          onRetry={onRetry}
+        />
+      ) : isImage || isVideo ? (
         <ComposerMediaPreviewButton
           preview={preview}
           kind={isVideo ? "video" : "image"}
@@ -945,9 +1019,11 @@ function AttachmentChip({
 export function AttachmentChips({
   attachments,
   onRemove,
+  onRetry,
 }: {
   attachments: ChatAttachment[];
   onRemove: (attachment: ChatAttachment) => void;
+  onRetry: (attachment: ChatAttachment) => void;
 }) {
   return (
     // 16px on top as well as at the start, matching the card corner.
@@ -957,6 +1033,9 @@ export function AttachmentChips({
           <AttachmentChip
             key={a.key}
             attachment={a}
+            onRetry={() => {
+              return onRetry(a);
+            }}
             onRemove={() => {
               return onRemove(a);
             }}

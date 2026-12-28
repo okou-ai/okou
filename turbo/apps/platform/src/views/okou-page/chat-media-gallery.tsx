@@ -1,9 +1,10 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import type { CSSProperties, ReactNode } from "react";
 import { MediaQuoteButton } from "./media-quote-button.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { Expand, ImageOff, Loader2, PanelRight, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button, cn, ScrollArea, ToggleButton } from "@okouai/ui";
+import { Button, ButtonGroup, cn, ScrollArea, ToggleButton } from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
@@ -49,7 +50,7 @@ function ThumbnailImage({ src, strip }: { src: string; strip: boolean }) {
       loading="lazy"
       className={cn(
         "size-full",
-        strip ? "object-cover object-top" : "object-contain object-left",
+        strip ? "object-cover object-top" : "object-contain",
       )}
     />
   );
@@ -111,23 +112,26 @@ function GalleryImage({
   src,
   placeholder,
   crop,
+  mixed,
 }: {
   item: ChatMedia;
   selection: ChatMediaRow["selection"];
   src: string;
   placeholder?: string;
   crop: boolean;
+  mixed: boolean;
 }) {
   const setDisplay = useSet(selection.setDisplay$);
   const galleryImageClass = cn(
     "block size-full",
     item.layout === "image_list"
       ? "object-cover"
-      : item.layout === "image_grid"
+      : item.layout === "image_grid" || mixed
         ? "object-contain"
         : crop
           ? "object-cover object-top"
           : "object-contain object-left",
+    mixed && "bg-muted",
   );
   return (
     <>
@@ -220,70 +224,130 @@ function GalleryQuoteButton({
       label={item.label}
       url={item.url}
       thumbnail={thumbnail ?? src}
-      besideExpand={Boolean(src)}
+      grouped={Boolean(src)}
     />
   );
 }
 
 function ImagePreviewActions({
+  label,
+  quote,
   onOpen,
 }: {
+  label: string;
+  quote: ReactNode;
   onOpen: (mode: ImagePreviewMode) => void;
 }) {
   const { t } = useTranslation();
+  const previewEnabled = useGet(imagePreviewModeEnabled$);
   const buttonClass =
-    "pointer-events-auto size-8 rounded-full bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled";
+    "pointer-events-auto hidden size-8 bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex";
   return (
-    <div className="pointer-events-none absolute top-2 right-2 hidden gap-2 xl:flex [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100">
-      <Button
-        type="button"
-        variant="quiet"
-        size="xs"
-        className={buttonClass}
-        showTooltip
-        aria-label={t(($) => {
-          return $.artifacts.actions.openInSidebar;
-        })}
-        onClick={() => {
-          onOpen("sidebar");
-        }}
+    <div className="pointer-events-none absolute inset-x-2 top-2">
+      <ButtonGroup
+        aria-label={label}
+        className="ml-auto max-w-full gap-px [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100"
       >
-        <PanelRight size={16} />
-      </Button>
-      <Button
-        type="button"
-        variant="quiet"
-        size="xs"
-        className={buttonClass}
-        showTooltip
-        aria-label={t(($) => {
-          return $.artifacts.actions.enlargeImage;
-        })}
-        onClick={() => {
-          onOpen("dialog");
-        }}
-      >
-        <Expand size={16} />
-      </Button>
+        {quote}
+        {/* The default expand indicator passes clicks through to the image link,
+          including modified clicks that open the original in another tab. */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "grid size-8 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70",
+            previewEnabled && "xl:hidden",
+          )}
+        >
+          <Expand size={16} />
+        </span>
+        {previewEnabled && (
+          <>
+            <Button
+              type="button"
+              variant="quiet"
+              size="xs"
+              className={buttonClass}
+              showTooltip
+              aria-label={t(($) => {
+                return $.artifacts.actions.openInSidebar;
+              })}
+              onClick={() => {
+                onOpen("sidebar");
+              }}
+            >
+              <PanelRight size={16} />
+            </Button>
+            <Button
+              type="button"
+              variant="quiet"
+              size="xs"
+              className={buttonClass}
+              showTooltip
+              aria-label={t(($) => {
+                return $.artifacts.actions.enlargeImage;
+              })}
+              onClick={() => {
+                onOpen("dialog");
+              }}
+            >
+              <Expand size={16} />
+            </Button>
+          </>
+        )}
+      </ButtonGroup>
     </div>
   );
+}
+
+function useGalleryPreview() {
+  const open = useSet(openMarkdownArtifact$);
+  const openImage = useSet(openAttachmentLightbox$);
+  const signal = useGet(pageSignal$);
+  const menu = useDesktopFileMenu();
+  const preview = async (
+    item: ChatMedia,
+    imagePreviewMode?: ImagePreviewMode,
+  ) => {
+    if (item.card) {
+      await open({ ...item.card, imagePreviewMode }, signal);
+    } else if (item.kind === "image") {
+      await openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
+    }
+  };
+  return {
+    preview,
+    contextMenu(event: React.MouseEvent, item: ChatMedia) {
+      menu(event, {
+        url: item.url,
+        filename:
+          item.card?.signals.filename ?? attachmentFilenameFromUrl(item.url),
+        threadId: item.threadId,
+        label: item.label,
+        image: item.kind === "image",
+        preview: () => {
+          return preview(item, "sidebar");
+        },
+        shareAvailable: !!item.card,
+      });
+    },
+  };
 }
 
 function MediaPreviewLink({
   item,
   ready,
   style,
+  quote,
   children,
 }: {
   item: ChatMedia;
   ready: boolean;
   style?: CSSProperties;
+  quote: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const open = useSet(openMarkdownArtifact$);
-  const openImage = useSet(openAttachmentLightbox$);
-  const signal = useGet(pageSignal$);
+  const { preview, contextMenu } = useGalleryPreview();
   const label = t(
     ($) => {
       return $.chat.attachments.previewFile;
@@ -292,23 +356,17 @@ function MediaPreviewLink({
       filename: item.label,
     },
   );
-  const previewEnabled = useGet(imagePreviewModeEnabled$);
-  const showActions = previewEnabled && item.kind === "image" && ready;
-  const openPreview = (imagePreviewMode?: ImagePreviewMode) => {
-    if (item.card) {
-      detach(
-        open({ ...item.card, imagePreviewMode }, signal),
-        Reason.DomCallback,
-      );
-    } else if (item.kind === "image") {
-      detach(
-        openImage({ ...galleryImageInput(item), imagePreviewMode }, signal),
-        Reason.DomCallback,
-      );
-    }
+  const showActions = item.kind === "image" && ready;
+  const openPreview = (mode?: ImagePreviewMode) => {
+    detach(preview(item, mode), Reason.DomCallback);
   };
   const link = (
     <a
+      onContextMenu={(event) => {
+        if (ready) {
+          contextMenu(event, item);
+        }
+      }}
       href={item.url}
       target="_blank"
       rel="noopener noreferrer"
@@ -331,15 +389,8 @@ function MediaPreviewLink({
       }}
     >
       {children}
-      {ready && (
-        <span
-          className={cn(
-            "grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70",
-            showActions && "xl:hidden",
-            item.kind === "image" &&
-              "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-hover/quote:opacity-100 group-focus-visible/media:opacity-100",
-          )}
-        >
+      {ready && item.kind === "video" && (
+        <span className="grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70">
           <Expand size={16} />
         </span>
       )}
@@ -348,23 +399,39 @@ function MediaPreviewLink({
   return showActions ? (
     <div className="absolute inset-y-0 left-0 my-auto size-full" style={style}>
       {link}
-      <ImagePreviewActions onOpen={openPreview} />
+      <ImagePreviewActions
+        label={item.label}
+        quote={quote}
+        onOpen={openPreview}
+      />
     </div>
   ) : (
-    link
+    <>
+      {link}
+      {quote}
+    </>
   );
+}
+
+interface GalleryViewRow extends ChatMediaRow {
+  readonly strip?: ChatMedia["kind"] | "mixed";
+}
+
+interface GalleryFrameProps {
+  readonly item: ChatMedia;
+  readonly selection: ChatMediaRow["selection"];
+  readonly strip?: GalleryViewRow["strip"];
 }
 
 function MediaFrame({
   item,
   selection,
+  strip,
   src,
   thumbnail,
   poster,
   failed: unavailable,
-}: {
-  item: ChatMedia;
-  selection: ChatMediaRow["selection"];
+}: GalleryFrameProps & {
   src?: string;
   thumbnail?: string;
   poster?: string;
@@ -375,6 +442,9 @@ function MediaFrame({
   const last = useGet(selection.displays$).get(item.url);
   const display = last?.src === src ? last : undefined;
   const failed = unavailable || display?.status === "failed";
+  // Even if the poster is missing or the aspect ratios differ, keep the
+  // image link and its actions in the same frame as the video player.
+  const mixed = strip === "mixed";
   const { crop, style } = imageLayout(item, display, failed);
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
@@ -399,7 +469,15 @@ function MediaFrame({
       <MediaPreviewLink
         item={item}
         ready={ready}
-        style={item.layout ? undefined : style}
+        quote={
+          <GalleryQuoteButton
+            item={item}
+            failed={failed}
+            thumbnail={thumbnail}
+            src={src}
+          />
+        }
+        style={item.layout || mixed ? undefined : style}
       >
         {failed ? (
           <span className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
@@ -421,31 +499,22 @@ function MediaFrame({
               src={src}
               placeholder={placeholder}
               crop={crop && !item.layout}
+              mixed={mixed}
             />
           )
         )}
       </MediaPreviewLink>
-      <GalleryQuoteButton
-        item={item}
-        failed={failed}
-        thumbnail={thumbnail}
-        src={src}
-      />
     </>
   );
 }
 
 function ArtifactFrame({
-  item,
-  selection,
   signals,
-  hasStrip,
-}: {
-  item: ChatMedia;
-  selection: ChatMediaRow["selection"];
+  ...frame
+}: GalleryFrameProps & {
   signals: ArtifactSignals;
-  hasStrip: boolean;
 }) {
+  const { item, strip } = frame;
   const source = useLoadable(signals.thumbnailSource$);
   const poster = useLastResolved(signals.previewImageUrl$);
   const src =
@@ -456,11 +525,10 @@ function ArtifactFrame({
       : undefined;
   return (
     <MediaFrame
-      item={item}
-      selection={selection}
+      {...frame}
       src={src}
       thumbnail={
-        hasStrip && item.kind === "image" && source.state === "hasData"
+        strip && item.kind === "image" && source.state === "hasData"
           ? attachmentThumbnailUrl(source.data, thumbnailSize)
           : undefined
       }
@@ -470,44 +538,26 @@ function ArtifactFrame({
   );
 }
 
-function GalleryFrame({
-  item,
-  selection,
-  hasStrip,
-}: {
-  item: ChatMedia;
-  selection: ChatMediaRow["selection"];
-  hasStrip: boolean;
-}) {
+function GalleryFrame(frame: GalleryFrameProps) {
+  const { item, strip } = frame;
   if (item.card) {
-    return (
-      <ArtifactFrame
-        item={item}
-        selection={selection}
-        signals={item.card.signals}
-        hasStrip={hasStrip}
-      />
-    );
+    return <ArtifactFrame {...frame} signals={item.card.signals} />;
   }
   const image = item.kind === "image";
   return (
     <MediaFrame
-      item={item}
-      selection={selection}
+      {...frame}
       src={image ? resized(item.url, frameSize(item)) : item.url}
-      thumbnail={
-        image && hasStrip ? resized(item.url, thumbnailSize) : undefined
-      }
+      thumbnail={image && strip ? resized(item.url, thumbnailSize) : undefined}
       poster={item.poster && resized(item.poster, { width: 800, height: 500 })}
     />
   );
 }
 
-function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
+function GallerySlides({ gallery }: { gallery: GalleryViewRow }) {
   const { items, selection, index } = gallery;
   const previousUrl = useGet(selection.previousUrl$);
   const drag = useGet(selection.drag$);
-  const multiple = items.length > 1;
   return (
     <>
       {items.map((media, position) => {
@@ -542,7 +592,7 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
               <GalleryFrame
                 item={media}
                 selection={selection}
-                hasStrip={multiple}
+                strip={gallery.strip}
               />
             ) : retained ? (
               <Thumbnail item={media} />
@@ -554,7 +604,7 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
   );
 }
 
-function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
+function GalleryViewport({ gallery }: { gallery: GalleryViewRow }) {
   const { items, selection, index } = gallery;
   const thumbnails = useGet(selection.thumbnailRatios$);
   const start = useSet(selection.startSwipe$);
@@ -573,10 +623,11 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
       : widest;
   }, 0);
   // Reserve the same landscape cover as native clients for legacy previews.
-  // Narrow the whole strip to the widest decoded photo without changing height.
+  // Measure all posters as they arrive, even before a streaming reply adds
+  // its first photo. A video-only strip keeps its original player width.
   const coverRatio = 16 / 9;
   const width =
-    !ratio && multiple
+    !ratio && multiple && gallery.strip !== "video"
       ? items.reduce((widest, media) => {
           return Math.max(widest, thumbnails.get(media.url) ?? coverRatio);
         }, minimumGalleryRatio)
@@ -677,11 +728,7 @@ function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
               )}
               style={{ aspectRatio }}
             >
-              <GalleryFrame
-                item={item}
-                selection={gallery.selection}
-                hasStrip={false}
-              />
+              <GalleryFrame item={item} selection={gallery.selection} />
             </div>
           );
           return list ? (
@@ -717,9 +764,18 @@ export function ChatMediaGalleryView({
       return item.url === selected;
     }),
   );
-  const row = { ...gallery, index };
+  const firstKind = items[0]?.kind;
+  const mixed = items.some((media) => {
+    return media.kind !== firstKind;
+  });
+  const row: GalleryViewRow = {
+    ...gallery,
+    index,
+    strip: mixed ? "mixed" : items.length > 1 ? firstKind : undefined,
+  };
   const select = useSet(selection.select$);
   const measureThumbnail = useSet(selection.measureThumbnail$);
+  const { contextMenu } = useGalleryPreview();
   if (items[0]?.layout) {
     return <ImageCollection gallery={gallery} />;
   }
@@ -738,11 +794,13 @@ export function ChatMediaGalleryView({
                   return (
                     <ToggleButton
                       key={media.url}
+                      onContextMenu={(event) => {
+                        contextMenu(event, media);
+                      }}
                       aria-label={`${position + 1} / ${items.length} · ${media.label}`}
                       selected={index === position}
                       onLoadCapture={({ target }) => {
                         if (
-                          media.kind === "image" &&
                           !media.ratio &&
                           target instanceof HTMLImageElement &&
                           target.naturalWidth &&

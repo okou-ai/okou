@@ -527,14 +527,13 @@ export function RemoteDesktop({
             {name}
           </span>
           <RemotePanelActions
-            href={popout ? desktopHref(connectionId) : undefined}
+            popout={popout ? desktopHref(connectionId) : undefined}
             onClose={onClose}
           />
         </header>
       )}
       {connected && (
         <RemoteSessionBar
-          session="desktop"
           covered={catalog?.privacy && catalog.privacy.current !== "off"}
           controlling={phase === "controlling"}
           statistics={<DesktopStatistics signals={signals} />}
@@ -631,10 +630,10 @@ export function StandaloneDesktop({
 }
 
 export function RemotePanelActions({
-  href,
+  popout,
   onClose,
 }: {
-  readonly href?: string;
+  readonly popout?: string | (() => void);
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -643,12 +642,28 @@ export function RemotePanelActions({
   });
   return (
     <>
-      {href && (
+      {typeof popout === "function" && (
+        <Button
+          showTooltip
+          variant="quiet"
+          size="icon-sm"
+          aria-label={t(($) => {
+            return $.remoteDesktop.popoutWindow;
+          })}
+          onClick={() => {
+            popout();
+            onClose();
+          }}
+        >
+          <ExternalLink size={16} />
+        </Button>
+      )}
+      {typeof popout === "string" && (
         <TooltipHint
           render={
             <a
               className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-              href={href}
+              href={popout}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={popoutLabel}

@@ -62,7 +62,17 @@ export function predictRunEstimate(
 }
 
 /** Use the exact band shown in chat when scoring a held-out run. */
-export function runEstimateMinuteRange(estimatedSeconds: number) {
+export function runEstimateMinuteRange({
+  kind,
+  pages,
+  estimatedSeconds,
+}: Pick<ComplexitySample, "kind" | "pages" | "estimatedSeconds">) {
+  if (kind === "presentation" && pages) {
+    return {
+      low: Math.floor((pages * 16) / 60),
+      high: Math.ceil((pages * 35) / 60),
+    };
+  }
   const center = Math.ceil(estimatedSeconds / 60);
   return { low: center - 1, high: center + 1 };
 }
@@ -103,7 +113,7 @@ function score(samples: readonly RunEstimateSample[], rates: RunEstimateRates) {
     creditsError += Math.abs(
       prediction.baseCredits - actualBaseCredits(sample),
     );
-    const { low, high } = runEstimateMinuteRange(prediction.estimatedSeconds);
+    const { low, high } = runEstimateMinuteRange({ ...sample, ...prediction });
     if (sample.actualSeconds >= low * 60 && sample.actualSeconds <= high * 60) {
       hits++;
     }
@@ -201,7 +211,7 @@ export function calibrateRunEstimate(
 
 interface ComplexitySample extends Pick<
   RunEstimateSample,
-  "completedAt" | "actualSeconds" | "actualCredits"
+  "completedAt" | "actualSeconds" | "actualCredits" | "pages"
 > {
   readonly kind: string;
   readonly paramsVersion: string;
@@ -230,7 +240,7 @@ export function summarizeRunEstimateComplexity(
     ) {
       continue;
     }
-    const { low, high } = runEstimateMinuteRange(sample.estimatedSeconds);
+    const { low, high } = runEstimateMinuteRange(sample);
     const secondsError = actualSeconds - sample.estimatedSeconds;
     const creditsError = actualCredits - sample.estimatedCredits;
     for (const dimension of ["research", "production"] as const) {

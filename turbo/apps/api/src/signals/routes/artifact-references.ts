@@ -22,6 +22,7 @@ import {
   ownedMessageArtifact$,
 } from "../services/message-artifact.service";
 import { logger } from "../../lib/log";
+import { driveArtifactRestriction$ } from "../services/artifact-google-drive-authorization.service";
 import { notFound } from "../../lib/error";
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -161,11 +162,7 @@ const resolveFileReference$ = command(
       const signed = await set(signArtifactFileUrls$, file, signal);
       const previewImageUrl =
         activeArtifact?.thumbnail?.url ??
-        (await set(
-          uploadedArtifactPreviewImageUrl$,
-          { id: file.id, userId: file.userId, orgId: file.orgId },
-          signal,
-        ));
+        (await set(uploadedArtifactPreviewImageUrl$, file, signal));
       signal.throwIfAborted();
       const sizeBytes =
         completedPrivateAttachmentSize(file) ??
@@ -498,6 +495,11 @@ export const artifactReferenceRoutes: readonly RouteEntry[] = [
       chatReadAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
         set(setResHeader$, "Cache-Control", "private, no-store");
+        const restricted = await get(driveArtifactRestriction$);
+        signal.throwIfAborted();
+        if (restricted) {
+          return restricted;
+        }
         const { publicationId } = get(
           pathParamsOf(artifactReferencesContract.driveStatus),
         );

@@ -132,25 +132,14 @@ export function createRemoteApprovalDuration() {
   };
 }
 
-export function createRemoteBatchSignals(
-  batch: RemoteBatch,
-  receipts$?: CardInputReceipts,
-) {
-  const { request } = batch;
-  const receipt = createCardReceipt(
-    request.threadId,
-    request.actionId,
-    receipts$,
-  );
-  const entries = batch.rows.map(rowStatus);
-  const { duration$, selectDuration$ } = createRemoteApprovalDuration();
-  const preview$ = computed((get) => {
-    const hours = computerAccessHours[get(duration$)];
-    return hours === null ? null : now() + hours * 3_600_000;
-  });
-  const saved$ = state(false);
-  const continued$ = state(false);
-  const status$ = computed(async (get) => {
+interface StandaloneBatch {
+  rows: RemoteBatchItem[];
+  request: { actionId: string; status: "pending" | "approved" | "denied" };
+}
+
+function batchStatus(items: RemoteBatchItem[]) {
+  const entries = items.map(rowStatus);
+  return computed(async (get) => {
     const rows = await Promise.all(
       entries.map((entry) => {
         return get(entry);
@@ -173,65 +162,132 @@ export function createRemoteBatchSignals(
       }),
     };
   });
-  const confirm$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const status = await get(status$);
-    signal.throwIfAborted();
-    const expiresIn = get(duration$);
-    if (!status.valid || get(continued$)) {
-      return;
-    }
-    if (await set(receipt.check$, signal)) {
-      return;
-    }
-    signal.throwIfAborted();
-    if (!get(saved$)) {
-      if (
-        !status.pending ||
-        !status.durations.includes(expiresIn) ||
-        !(await set(reverify$, signal))
-      ) {
+}
+
+function batchDuration() {
+  const { duration$, selectDuration$ } = createRemoteApprovalDuration();
+  const preview$ = computed((get) => {
+    const hours = computerAccessHours[get(duration$)];
+    return hours === null ? null : now() + hours * 3_600_000;
+  });
+  return { duration$, selectDuration$, preview$ };
+}
+
+export function createRemoteBatchSignals(
+  batch: RemoteBatch | StandaloneBatch,
+  receipts$?: CardInputReceipts,
+) {
+  const { request } = batch;
+  const receipt =
+    "threadId" in request
+      ? createCardReceipt(request.threadId, request.actionId, receipts$)
+      : null;
+  const decision$ = state("status" in request ? request.status : null);
+  const receiptStatus$ = computed((get) => {
+    return receipt ? get(receipt.status$) : null;
+  });
+  const { duration$, selectDuration$, preview$ } = batchDuration();
+  const saved$ = state(false);
+  const continued$ = state(false);
+  const status$ = batchStatus(batch.rows);
+  const confirm$ = command(
+    async ({ get, set }, decision: "approve" | "deny", signal: AbortSignal) => {
+      const client = get(apiClient$)(remoteDevicesContract);
+      if (get(decision$) !== null && get(decision$) !== "pending") {
+        return;
+      }
+      if (decision === "deny") {
+        if ("threadId" in request) {
+          return;
+        }
+        await accept(
+          client.decideAccess({
+            params: { actionId: request.actionId },
+            body: { action: decision },
+            fetchOptions: { signal },
+          }),
+          [204],
+          signal,
+        );
+        signal.throwIfAborted();
+        set(decision$, "denied");
+        return;
+      }
+      const status = await get(status$);
+      signal.throwIfAborted();
+      const expiresIn = get(duration$);
+      if (!status.valid || get(continued$)) {
+        return;
+      }
+      if (receipt && (await set(receipt.check$, signal))) {
         return;
       }
       signal.throwIfAborted();
-      const result = await accept(
-        get(apiClient$)(remoteDevicesContract).approveBatch({
-          body: { ...request, expiresIn },
-          fetchOptions: { signal },
-        }),
-        [204, 409],
+      if (!get(saved$)) {
+        if (
+          !status.pending ||
+          !status.durations.includes(expiresIn) ||
+          !(await set(reverify$, signal))
+        ) {
+          return;
+        }
+        signal.throwIfAborted();
+        const result = await accept(
+          "threadId" in request
+            ? client.approveBatch({
+                body: { ...request, expiresIn },
+                fetchOptions: { signal },
+              })
+            : client.decideAccess({
+                params: { actionId: request.actionId },
+                body: { action: decision, expiresIn },
+                fetchOptions: { signal },
+              }),
+          [204, 409],
+          signal,
+        );
+        signal.throwIfAborted();
+        set(invalidateRemoteDeviceDirectory$);
+        if (result.status === 409) {
+          throw new Error(result.body.error.message);
+        }
+        if ("status" in request) {
+          set(decision$, "approved");
+          return;
+        }
+        set(saved$, true);
+      } else if (status.pending) {
+        return;
+      }
+      signal.throwIfAborted();
+      if (!receipt || !("threadId" in request)) {
+        return;
+      }
+      if (get(receipt.status$)) {
+        return;
+      }
+      await set(
+        runChatActionCallback$,
+        {
+          threadId: request.threadId,
+          callbackPrompt: request.callbackPrompt,
+          callbackIds: {
+            clientEventId: request.actionId,
+            chatThreadSortEventId: request.actionId,
+          },
+        },
         signal,
       );
       signal.throwIfAborted();
-      set(invalidateRemoteDeviceDirectory$);
-      if (result.status === 409) {
-        throw new Error(result.body.error.message);
-      }
-      set(saved$, true);
-    } else if (status.pending) {
-      return;
-    }
-    signal.throwIfAborted();
-    if (get(receipt.status$)) {
-      return;
-    }
-    await set(
-      runChatActionCallback$,
-      {
-        threadId: request.threadId,
-        callbackPrompt: request.callbackPrompt,
-        callbackIds: {
-          clientEventId: request.actionId,
-          chatThreadSortEventId: request.actionId,
-        },
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    set(continued$, true);
-  });
+      set(continued$, true);
+    },
+  );
   return {
     batch,
-    receipt,
+    receiptStatus$,
+    decision$: computed((get) => {
+      return get(decision$);
+    }),
     status$,
     duration$,
     selectDuration$,

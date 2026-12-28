@@ -884,7 +884,9 @@ test("the owner can select a workspace member without granting any service", asy
   await user.click(await screen.findByText("Specific members"));
   await user.click(await screen.findByText("lisa@example.test"));
   await user.click(await findFastControl("button", "Save"));
-  await screen.findByText("Specific members");
+  await screen.findByLabelText(
+    "Build Linux · Sharing scope · Specific members",
+  );
   expect(saved).toStrictEqual([
     {
       params: { deviceId },

@@ -2,12 +2,16 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.auth.SessionStage
+import ai.okou.android.auth.WorkspaceEntryModels
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatCameraCapture
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ChatUpdatesModel
+import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
@@ -67,20 +71,27 @@ private val AppConversationVisualizationFormatter = ConversationVisualizationFor
 
 @Stable
 internal data class OkouAppModels(
+    val identity: WorkspaceIdentity,
     val chats: ChatListModel? = null,
     val cachedStartupChats: ChatListModel? = null,
-    val history: ConversationHistoryModel? = null,
+    val authorizedHistory: ConversationHistoryModel? = null,
+    // Cached history can render before the session allows live operations.
+    val history: ConversationHistoryModel? = authorizedHistory,
     val composer: ChatComposerModel? = null,
+    val actionCards: ConversationActionCards? = null,
+    val cardModelsPending: Boolean = false,
+    val updates: ChatUpdatesModel? = null,
     val controls: RunControlsModel? = null,
     val projectExpansion: ProjectExpansionModel? = null,
     val recovery: AssistantRecoveryModel? = null,
     val sharing: ConversationSharingModel? = null,
-    val artifacts: ArtifactCatalogModel? = null,
-    val chatArtifacts: ArtifactCatalogModel? = null,
-    val workspaceSearch: WorkspaceSearchModel? = null,
-    val connectors: ConnectorModel? = null,
-    val computers: RemoteDeviceDirectoryModel? = null,
-    val workflows: WorkflowModel? = null,
+    val entries: WorkspaceEntryModels? = null,
+    val artifacts: ArtifactCatalogModel? = entries?.artifacts,
+    val chatArtifacts: ArtifactCatalogModel? = entries?.chatArtifacts,
+    val workspaceSearch: WorkspaceSearchModel? = entries?.search,
+    val connectors: ConnectorModel? = entries?.connectors,
+    val computers: RemoteDeviceDirectoryModel? = entries?.computers,
+    val workflows: WorkflowModel? = entries?.workflows,
     val defaultModel: DefaultModelSettings? = null,
     val memberPreferences: MemberPreferencesModel? = null,
     val forYou: ForYouModel? = null,
@@ -95,7 +106,6 @@ internal data class OkouAppConfig(
     val workflowTimezone: String? = null,
     val feedbackInOverlay: Boolean = false,
     val debugRunLinksEnabled: Boolean = false,
-    val htmlPreviewEnabled: Boolean = false,
     val chatFormsEnabled: Boolean = false,
     val composerVoiceOnly: Boolean = false,
     val mediaGalleryEnabled: Boolean = false,
@@ -201,7 +211,6 @@ internal fun OkouApp(
             feedbackInOverlay = config.feedbackInOverlay,
             workflowTimezone = workflowTimezone,
             debugRunLinksEnabled = config.debugRunLinksEnabled,
-            htmlPreviewEnabled = config.htmlPreviewEnabled,
             chatFormsEnabled = config.chatFormsEnabled,
             mediaGalleryEnabled = config.mediaGalleryEnabled,
             showReplyAvatars = config.showReplyAvatars,

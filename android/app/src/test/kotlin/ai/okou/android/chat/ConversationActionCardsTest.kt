@@ -14,7 +14,11 @@ import ai.okou.android.chat.ConversationConnectorAuthorization as Authorization
 import ai.okou.android.chat.FollowupDelivery as Delivery
 import ai.okou.android.connectors.*
 import ai.okou.android.remotedevices.RemoteDeviceDuration as DurationChoice
+import ai.okou.android.settings.CodexResetModel
+import ai.okou.android.settings.CodexResetRequest
+import ai.okou.android.settings.CodexResetService
 import ai.okou.android.settings.SubscriptionResetResult
+import ai.okou.android.settings.resettableCodexSubscription
 import androidx.lifecycle.*
 import java.io.Closeable
 import java.util.concurrent.CountDownLatch
@@ -123,8 +127,7 @@ class ConversationActionCardsTest {
 
         checkNotNull(cards.remoteDeviceActions)
             .activate(RemoteDeviceRequest(threadId, deviceId, actionId, "Check build", null))
-        checkNotNull(cards.codexResets)
-            .activate(ConversationWorkspaceRequest.Reset("account-1", "op-1"))
+        checkNotNull(cards.codexResets).activate(CodexResetRequest("account-1", "op-1"))
         checkNotNull(cards.browserAuthorizations)
             .activate(BrowserAuthorizationTarget("browser-token", threadId, null))
         checkNotNull(cards.apkFinancialCards?.conversationHandoffs)

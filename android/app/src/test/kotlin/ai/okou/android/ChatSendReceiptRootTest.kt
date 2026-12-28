@@ -23,12 +23,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
-import org.robolectric.shadow.api.Shadow
 
-internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
-    private val app
-        get() = compose.activity.application as ComposerRootApplication
-
+internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun openingSettingsBlocksTheOldSendBeforeTheSameChatRecomposes() {
@@ -98,7 +94,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val send = desc("Send")
         val destination = unmergedTag("composer_destination")
         val message = str(UiR.string.composer_first_send_rejected)
-        val inFeedback = feedbackMatcher(message)
+        val inFeedback = conversationFeedback(message)
         val notice = node(inFeedback)
         val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
         assertSlowSendShown(pending.eventId)
@@ -479,101 +475,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
-    fun provisionalConversationKeepsUnsupportedLinksReadOnlyAndReportsCopyOutcome() {
-        val fixture = app.fixture
-        shadowOf(app)
-            .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-        val prompt = "Ask from a provisional conversation"
-        val url = "https://example.org/provisional"
-        val reply = "A provisional reply.\n\n$url\n\n| ID | Task |\n| --- | --- |\n| 1 | Ship |"
-        val table = "ID\tTask\n1\tShip"
-        val wholeReply = "A provisional reply.\n\n$url\n\n$table"
-        fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
-        val previous = fixture.chats.commandResponse
-        fixture.chats.commandResponse = response@{ request ->
-            val provisionalId =
-                fixture.created.firstOrNull()?.get("clientThreadId")?.jsonPrimitive?.content
-                    ?: return@response previous(request)
-            if (
-                request.method != "GET" ||
-                    request.requestUrl?.encodedPath != "/api/chat-threads/$provisionalId/event-rows"
-            )
-                return@response previous(request)
-            val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L
-            val received =
-                fixture.inputs.values.any {
-                    it["threadId"]?.jsonPrimitive?.content == provisionalId
-                }
-            val replyPayload = buildJsonObject { put("content", reply) }.toString()
-            val lastEventId = "55241000-0000-4000-8000-000000000003"
-            // The reply arrives before the first input's canonical receipt.
-            val rows =
-                if (since == 0L && received)
-                    listOf(
-                        historyEventWire(
-                            "55241000-0000-4000-8000-000000000002",
-                            41,
-                            provisionalId,
-                            payload = replyPayload,
-                        ),
-                        completedEventWire(lastEventId, 42, thread = provisionalId),
-                    )
-                else emptyList()
-            val lastEventIdJson = if (!received) "null" else "\"$lastEventId\""
-            eventRowsResponse(rows, lastEventIdJson, if (!received) since.toInt() else 42)
-        }
-        app.contextGate.countDown()
-        releaseLatches(app.sendGate) {
-            openChat("New Message", waitJournal = true)
-            sendPrompt(prompt)
-            awaitConversation { fixture.inputs.size == 1 }
-            onIdle { readyChats().refresh() }
-            waitExists(hasContentDescription("Copy reply"))
-            val firstSend = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
-            val rendered = unmergedText(url).textLayoutResult().layoutInput.text
-            assertTrue(rendered.getLinkAnnotations(0, rendered.length).isEmpty())
-            val copy = desc("Copy reply")
-            val clipboard = onIdle {
-                compose.activity.getSystemService(ClipboardManager::class.java)
-            }
-            fun verifyCopy(copyNow: () -> Unit, expectedClip: String, feedbackRes: Int) {
-                copyNow()
-                waitIdle(5_000) {
-                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expectedClip
-                }
-                waitExists(feedbackMatcher(str(feedbackRes)), 5_000)
-            }
-            val tableNode = node(hasTableCopy)
-            verifyCopy(
-                { onIdle { tableNode.copyTable() } },
-                table,
-                UiR.string.conversation_table_copied,
-            )
-            verifyCopy(
-                { copy.performClick() },
-                wholeReply,
-                ConversationR.string.conversation_reply_copied,
-            )
-            onIdle {
-                Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
-                    SecurityException("Clipboard blocked by fixture")
-            }
-            copy.performClick()
-            waitExists(
-                feedbackMatcher(str(ConversationR.string.conversation_reply_copy_failed)),
-                5_000,
-            )
-            val actual = onIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }
-            assertEquals(wholeReply, actual)
-            assertEquals(
-                firstSend.threadId,
-                editor?.uiState?.value?.entry(ComposerTarget())?.pending?.threadId,
-            )
-        }
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w600dp-h210dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() {
@@ -742,22 +643,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         awaitConversation { fixture.sendRequests().isNotEmpty() }
     }
 
-    private fun openChat(title: String, capture: Boolean = true, waitJournal: Boolean = false) {
-        awaitLabel(title).performClick()
-        if (capture) captureOwners()
-        if (waitJournal) awaitConversation { editor?.uiState?.value?.journal != null }
-    }
-
-    private fun sendPrompt(prompt: String, checkEnabled: Boolean = false) {
-        input().performTextInput(prompt)
-        val send = sendButton()
-        if (checkEnabled) send.assertIsEnabled()
-        send.performClick()
-    }
-
-    private fun feedbackMatcher(message: String) =
-        hasText(message) and inTag("conversation_feedback")
-
     private fun receipt(target: ComposerTarget) =
         editor?.uiState?.value?.entry(target)?.receipt?.disposition
 
@@ -771,10 +656,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         run: String? = HISTORY_RUN,
         revoke: String? = null,
     ) = promptEventWire(id, seq, text, run = run, revoke = revoke)
-
-    private fun eventRowsResponse(rows: List<String>, lastEventIdJson: String, lastSeqId: Int) =
-        """{"rows":[${rows.joinToString(",")}],"cursor":{"lastEventId":$lastEventIdJson,"lastSeqId":$lastSeqId},"hasMore":false}"""
-            .toJsonResponse()
 
     private fun installPersonalHistory(api: ChatListApiFixture, rowsProvider: () -> List<String>) {
         api.historyCatchUp = { emptyCatchUpResponse() }
@@ -905,7 +786,4 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             Rect(origin, Size(node.size.width.toFloat(), node.size.height.toFloat()))
         }
     }
-
-    private fun readyChats() =
-        checkNotNull(compose.activity.sessionModel().uiState.value.ready).chats
 }

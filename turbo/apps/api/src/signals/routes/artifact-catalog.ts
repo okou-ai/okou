@@ -12,9 +12,13 @@ import {
   getArtifactCatalogEntry$,
   listArtifactCatalog$,
 } from "../services/artifact-catalog.service";
-import { ownedGoogleDriveThreadContext$ } from "../services/artifact-google-drive-authorization.service";
+import {
+  driveArtifactRestriction$,
+  ownedGoogleDriveThreadContext$,
+} from "../services/artifact-google-drive-authorization.service";
 import { googleDriveArtifactDetailStatus$ } from "../services/google-drive-artifact-sync.service";
 import { deleteArtifact$ } from "../services/artifact-deletion.service";
+import { resolveArtifactSitePreview$ } from "../services/hosted-site-preview.service";
 import { readArtifactChatReferences$ } from "../services/artifact-mention.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -22,7 +26,8 @@ const listArtifactCatalogInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const query = get(queryOf(artifactCatalogContract.list));
-    // A retired Project filter must never widen to the whole workspace.
+    // A retired Project filter must never widen to the whole workspace. Remove
+    // after web (>= 0.1372.0) and iOS (>= 0.139.0) floors exclude old clients (#60508).
     if (query.projectId) {
       return {
         status: 200 as const,
@@ -143,7 +148,8 @@ const getArtifactCatalogEntryInner$ = command(
       return notFound("Chat thread not found");
     }
     const drive =
-      artifact.kind === "shared-thread"
+      artifact.kind === "shared-thread" ||
+      (await get(driveArtifactRestriction$))
         ? {}
         : await set(
             googleDriveArtifactDetailStatus$,
@@ -155,6 +161,22 @@ const getArtifactCatalogEntryInner$ = command(
           );
     signal.throwIfAborted();
     return { status: 200 as const, body: { ...artifact, ...drive } };
+  },
+);
+
+const previewArtifactCatalogEntryInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const auth = get(organizationAuthContext$);
+    const { artifactId } = get(pathParamsOf(artifactCatalogContract.preview));
+    const preview = await set(
+      resolveArtifactSitePreview$,
+      { artifactId, orgId: auth.orgId, userId: auth.userId },
+      signal,
+    );
+    return preview
+      ? { status: 200 as const, body: preview }
+      : notFound("Artifact preview not found");
   },
 );
 
@@ -188,6 +210,10 @@ export const artifactCatalogRoutes: readonly RouteEntry[] = [
   {
     route: artifactCatalogContract.get,
     handler: authRoute(catalogAuth, getArtifactCatalogEntryInner$),
+  },
+  {
+    route: artifactCatalogContract.preview,
+    handler: authRoute(catalogAuth, previewArtifactCatalogEntryInner$),
   },
   {
     route: artifactCatalogContract.delete,

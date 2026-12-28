@@ -56,6 +56,7 @@ import {
   literal,
   number,
   object,
+  record,
   string,
   union,
   enum as zEnum,
@@ -1135,6 +1136,7 @@ const GOOGLE_OPENID_USERINFO_URL =
   "https://openidconnect.googleapis.com/v1/userinfo";
 
 interface GoogleDriveConnectorOAuthOptions {
+  readonly grantedScope?: string;
   /**
    * Omit refresh_token from the authorization-code exchange so the stored
    * connector has no refresh path (Drive 401s then resolve to "unknown").
@@ -1214,6 +1216,7 @@ export function mockGoogleDriveConnectorOAuth(
         expires_in: 3600,
         token_type: "Bearer",
         scope:
+          options.grantedScope ??
           "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email",
       });
     }),
@@ -1242,6 +1245,11 @@ export function mockGmailConnectorOAuth(
 ): void {
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
+  mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "google-user-client-id");
+  mockOptionalEnv(
+    "GOOGLE_USER_OAUTH_CLIENT_SECRET",
+    "google-user-client-secret",
+  );
 
   server.use(
     http.post(GOOGLE_OAUTH_TOKEN_URL, async ({ request }) => {
@@ -1410,6 +1418,7 @@ export function mockGoogleDriveArtifactUpload(
   };
 
   const createFolderResponse = options.createFolderResponse;
+  let appProperties: Record<string, string> | undefined;
   if (createFolderResponse) {
     server.use(
       http.post(GOOGLE_DRIVE_FILES_URL, ({ request }) => {
@@ -1429,7 +1438,7 @@ export function mockGoogleDriveArtifactUpload(
         return HttpResponse.json({
           files:
             options.reuseUploadedFile && recorded.bodies.length > 0
-              ? [file]
+              ? [{ ...file, appProperties }]
               : [],
         });
       }
@@ -1449,6 +1458,11 @@ export function mockGoogleDriveArtifactUpload(
     // content against the returned session URI.
     http.post(GOOGLE_DRIVE_UPLOAD_URL, async ({ request }) => {
       recorded.authorizationHeaders.push(request.headers.get("authorization"));
+      if (options.reuseUploadedFile) {
+        appProperties = object({
+          appProperties: record(string(), string()),
+        }).parse(await request.clone().json()).appProperties;
+      }
       recorded.metadata.push(await request.text());
       recorded.uploadContentTypeHeaders.push(
         request.headers.get("x-upload-content-type"),

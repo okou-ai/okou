@@ -280,7 +280,6 @@
         "\(base)/connectors/permissions/batch?orgId=org_preview&userId=user_preview&action=allow&expiresIn=24h&items=\(batchItems)&threadId=\(threadID)&callbackPrompt=Continue+after+allowing+batch",
         "\(base)/chats/\(threadID)?remoteConnectionApproval=75000000-0000-4000-8000-000000000051&actionId=75000000-0000-4000-8000-000000000052&reason=Run+iOS+build+verification+and+inspect+simulator+logs+on+your+MacBook+Pro&threadId=\(threadID)&callbackPrompt=Continue+after+device+approval",
         "\(base)/browser/authorize/preview_browser",
-        "\(base)/computer-use/shell/authorize/75000000-0000-4000-8000-000000000061?threadId=\(threadID)&callbackPrompt=Continue+after+shell+approval",
         "\(base)/connectors/github/connect?threadId=\(threadID)&callbackPrompt=Continue+after+connecting+GitHub",
         "\(base)/browser/actions/\(token)?threadId=\(threadID)&callbackPrompt=Continue+after+sign+in",
         "\(base)/browsers/\(threadID)",

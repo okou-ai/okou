@@ -129,13 +129,36 @@ internal open class RemoteDeviceDirectoryFixture {
                 onDirectoryMutated = { mutations++ },
                 onSessionFailure = { sessionFailures += it },
             )
+
+        fun startSharing(deviceId: String, mode: SharingAudienceMode): ComputerEditor.Sharing {
+            val editor = ComputerEditor.Sharing(deviceId)
+            model.select(deviceId)
+            model.openEditor(editor)
+            val confirmed = checkNotNull(ui.deviceById(deviceId)?.sharing)
+            val visible = visibleSharingMemberIds(ui.orgMembers, editor.currentUserId)
+            editor.selectMode(mode, confirmed, visible)
+            model.saveSharing(editor, editor.form(confirmed, visible, enabled = true))
+            return editor
+        }
     }
 
     protected suspend fun TestScope.invalidateDevices(h: Harness) = runStep {
         h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
     }
 
-    protected fun TestScope.loadMembers(h: Harness) = runStep { h.model.loadOrgMembers() }
+    protected suspend fun TestScope.resync(h: Harness) = runStep {
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true))
+    }
+
+    protected fun TestScope.openSharingPanel(
+        h: Harness,
+        device: RemoteDeviceItem,
+    ): ComputerEditor.Sharing {
+        val editor = ComputerEditor.Sharing(device.id)
+        h.model.select(device.id)
+        runStep { h.model.openEditor(editor) }
+        return editor
+    }
 
     protected fun TestScope.openComputerSetup(h: Harness) = runStep { h.model.openComputerSetup() }
 

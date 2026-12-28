@@ -19,6 +19,7 @@ import {
 import {
   badRequestMessage,
   conflict,
+  httpError,
   notFound,
   providerUnavailable,
 } from "../../lib/error";
@@ -474,6 +475,9 @@ function reviewedAction(action: "send" | "trash" | "read") {
       return { status: 202 as const, body: result.approval };
     }
     if (result.kind === "blocked") {
+      if (action === "trash" && "code" in result && result.code) {
+        return httpError(400, result.code, result.message);
+      }
       return badRequestMessage(result.message);
     }
     return mutationResponse(result);

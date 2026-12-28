@@ -29,7 +29,10 @@
   initial-value: 0px;
 }
 
-@custom-variant pointer-coarse (@media (pointer: coarse));
+/* Only the Mac chat window opts in. Native drag regions intercept pointer
+   events even through a floating menu, so yield them while a portal is open. */
+@custom-variant mac-window (:root[data-mac-titlebar] &);
+@custom-variant mac-drag (:root[data-mac-titlebar] body:not(:has(> [data-base-ui-portal])) &);
 
 /* The composer's controls fit against the composer, not the window. A chat
    panel beside the Cloud Browser is ~550px wide inside a 1600px window, so a

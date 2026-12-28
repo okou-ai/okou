@@ -1,5 +1,41 @@
 import type { BrowserClerk } from "@clerk/shared/types";
 
+export interface DesktopComputer {
+  readonly name: string;
+  readonly version: string;
+  readonly connectionId?: string;
+  readonly status: string;
+  readonly permissionsReady: boolean;
+  readonly chromeAvailable: boolean;
+  readonly chromeProfiles: number;
+  readonly computersAvailable: boolean;
+  readonly supportsLocalTerminal?: boolean;
+  readonly canCheckForUpdates: boolean;
+  readonly busy: boolean;
+  readonly access?: string;
+}
+
+export type MacPanel =
+  | "permissions"
+  | "chrome"
+  | "logs"
+  | "settings"
+  | "updates"
+  | "online"
+  | "offline";
+
+export interface DesktopComputerBridge {
+  readonly subscribe: (
+    onChange: (mac: DesktopComputer) => void,
+    onThread: (threadId: string) => void,
+  ) => () => void;
+  readonly open: (
+    ...request:
+      | [action: MacPanel]
+      | [action: "terminal" | "desktop", connectionId: string]
+  ) => void;
+}
+
 type Desktop = NonNullable<Window["okouDesktop"]>;
 
 /** A Web session has its own ID. Pin it only after the native owner agrees. */

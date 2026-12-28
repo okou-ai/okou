@@ -95,6 +95,7 @@ private fun readDisplays(bytes: ByteArray): DisplayCatalog =
 
 internal suspend fun ComputerStream.readDesktopPacket(
     displaySwitch: Boolean,
+    privacy: ((PrivacyStyle, PrivacyEvent) -> Unit)? = null,
     acknowledge: suspend () -> Unit,
 ): DesktopPacket {
     while (true) {
@@ -106,6 +107,15 @@ internal suspend fun ComputerStream.readDesktopPacket(
             kind == 3 && length in 1..65536 -> read(length)
             kind == 4 && displaySwitch && length in 16..(16 + 64 * 9) && (length - 16) % 9 == 0 ->
                 return readDisplays(read(length))
+            kind == 6 && displaySwitch && privacy != null && length == 2 -> {
+                val status = read(length)
+                privacy(
+                    PrivacyStyle.entries.getOrNull(status[0].toInt())
+                        ?: throw SessionException(ViewerFailure.Unsupported),
+                    PrivacyEvent.entries.getOrNull(status[1].toInt())
+                        ?: throw SessionException(ViewerFailure.Unsupported),
+                )
+            }
             (kind == 1 || kind == 2) && length in 1..(16 * 1024 * 1024) ->
                 return VideoFrame(kind == 1, read(length))
             else -> throw SessionException(ViewerFailure.Unsupported)
@@ -235,6 +245,16 @@ private constructor(
 
     fun selectDisplay(id: Int) {
         enqueueOrDisconnect(Packet(ByteBuffer.allocate(5).put(4).putInt(id).array(), null))
+    }
+
+    fun setPrivacy(style: PrivacyStyle) {
+        enqueueOrDisconnect(Packet(byteArrayOf(8, style.ordinal.toByte()), null))
+    }
+
+    fun changeQuality(limit: CaptureLimit) {
+        // Command 9 takes an explicit ceiling. Auto uses 1080p on this transport.
+        val ceiling = if (limit == CaptureLimit.Auto) CaptureLimit.FullHd else limit
+        enqueueOrDisconnect(Packet(byteArrayOf(9, (ceiling.bits shr 3).toByte()), null))
     }
 
     suspend fun ready(epoch: Int) {

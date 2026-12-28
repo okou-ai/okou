@@ -118,6 +118,7 @@ it("shows the current MCP sender in text and JSON and follows a switch with a st
   expect(text).toMatch(/gmail\s+a@example\.com\s+ready/);
   expect(text).toMatch(/outlook\s+work@example\.com\s+ready/);
   expect(text).toContain(a.connectionId);
+  expect(text).not.toContain(slug);
   expect(text).not.toContain("b@example.com");
   expect(await listJson()).toMatchObject([
     {

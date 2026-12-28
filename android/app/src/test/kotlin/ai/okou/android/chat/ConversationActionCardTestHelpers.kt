@@ -4,7 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.remotedevices.*
-import ai.okou.android.settings.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -26,23 +25,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
-
-internal fun resettableCodexSubscription(
-    accountId: String,
-    email: String = "$accountId@example.test",
-) =
-    ModelAccountSubscription(
-        id = accountId,
-        type = ModelAccountType.CODEX_OAUTH_TOKEN,
-        framework = ModelAccountFramework.CODEX,
-        accountEmail = email,
-        createdAt = "2026-12-07T00:00:00Z",
-        updatedAt = "2026-12-07T00:00:00Z",
-        needsReconnect = false,
-        lastRefreshErrorCode = null,
-        subscriptionResetSupported = true,
-        subscriptionResetCredits = 1,
-    )
 
 internal fun testArtifactActions(
     images: InlineArtifactImages? = null,

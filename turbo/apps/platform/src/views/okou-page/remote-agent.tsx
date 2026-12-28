@@ -11,6 +11,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -32,6 +33,7 @@ import {
   Bot,
   Check,
   ChevronDown,
+  FolderOpen,
   History,
   Plus,
   RotateCw,
@@ -39,7 +41,14 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
-import { agentPanel } from "../../signals/remote-agent.ts";
+import { standaloneAgent } from "../../signals/remote-agent.ts";
+import { nodePanel } from "../../signals/remote-node.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { DesktopFolderPicker } from "../components/desktop-folder-picker.tsx";
+import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
+import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
+
+type AgentSignals = typeof standaloneAgent;
 
 const providers = Object.freeze({
   codex: "Codex",
@@ -102,9 +111,8 @@ function Status({ session }: { readonly session: Session }) {
 
 export function AgentTab({ active }: { readonly active: boolean }) {
   const { t } = useTranslation();
-  const view = useGet(agentPanel.view$);
-  const send = useSet(agentPanel.action$);
-  const show = useSet(agentPanel.showDialog$);
+  const view = useGet(nodePanel.agent.view$);
+  const send = useSet(nodePanel.agent.action$);
   const name = t(($) => {
     return $.localAgent.title;
   });
@@ -119,9 +127,6 @@ export function AgentTab({ active }: { readonly active: boolean }) {
   }
   const live = view.sessions.filter((s) => {
     return s.state !== "ended";
-  });
-  const past = view.sessions.filter((s) => {
-    return s.state === "ended";
   });
   const pending = live.some((s) => {
     return s.name !== view.name && s.state === "blocked";
@@ -178,39 +183,59 @@ export function AgentTab({ active }: { readonly active: boolean }) {
           );
         })}
         {live.length > 0 && <DropdownMenuSeparator />}
-        <DropdownMenuItem
-          disabled={view.agents.length === 0}
-          onClick={() => {
-            show("new");
-          }}
-        >
-          <Plus />
-          {t(($) => {
-            return $.localAgent.create;
-          })}
-        </DropdownMenuItem>
-        {past.length > 0 && <EndedSessions past={past} />}
-        {view.name && (
-          <DropdownMenuItem
-            onClick={() => {
-              show("end");
-            }}
-          >
-            <X />
-            {t(($) => {
-              return $.localAgent.end;
-            })}
-          </DropdownMenuItem>
-        )}
+        <AgentActions panel={nodePanel.agent} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function EndedSessions({ past }: { readonly past: Session[] }) {
+function AgentActions({ panel }: { readonly panel: AgentSignals }) {
   const { t } = useTranslation();
-  const view = useGet(agentPanel.view$);
-  const send = useSet(agentPanel.action$);
+  const view = useGet(panel.view$);
+  const show = useSet(panel.showDialog$);
+  const past = view.sessions.filter((s) => {
+    return s.state === "ended";
+  });
+  return (
+    <>
+      <DropdownMenuItem
+        disabled={view.agents.length === 0}
+        onClick={() => {
+          show("new");
+        }}
+      >
+        <Plus />
+        {t(($) => {
+          return $.localAgent.create;
+        })}
+      </DropdownMenuItem>
+      {past.length > 0 && <EndedSessions past={past} panel={panel} />}
+      {view.name && (
+        <DropdownMenuItem
+          onClick={() => {
+            show("end");
+          }}
+        >
+          <X />
+          {t(($) => {
+            return $.localAgent.end;
+          })}
+        </DropdownMenuItem>
+      )}
+    </>
+  );
+}
+
+function EndedSessions({
+  past,
+  panel,
+}: {
+  readonly past: Session[];
+  readonly panel: AgentSignals;
+}) {
+  const { t } = useTranslation();
+  const view = useGet(panel.view$);
+  const send = useSet(panel.action$);
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
@@ -249,12 +274,96 @@ function EndedSessions({ past }: { readonly past: Session[] }) {
   );
 }
 
+interface AgentPanelProps {
+  readonly panel: AgentSignals;
+  readonly connectionId: string;
+}
+
+function WorkingFolder({ panel, connectionId }: AgentPanelProps) {
+  const { t } = useTranslation();
+  const signal = useViewSignal();
+  const cwd = useGet(panel.cwd$);
+  const setCwd = useSet(panel.setCwd$);
+  const browser = panel.folderBrowser;
+  const open = useGet(browser.step$) === "folders";
+  const selectDevice = useSet(browser.selectDevice$);
+  const cancel = useSet(browser.reset$);
+  const pathEditing = useGet(browser.pathEditing$);
+  const cancelPathEdit = useSet(browser.cancelPathEdit$);
+  const selectFolder = t(($) => {
+    return $.projects.selectFolder;
+  });
+  return (
+    <div className="relative min-w-0">
+      <label className="grid gap-1.5 text-sm">
+        {t(($) => {
+          return $.localAgent.cwd;
+        })}
+        <Input
+          name="cwd"
+          className="pr-10"
+          value={cwd}
+          onChange={(event) => {
+            setCwd(event.target.value);
+          }}
+          required
+          pattern="(?:/.*|~(?:/.*)?)"
+          autoComplete="off"
+        />
+      </label>
+      <Dialog
+        open={open}
+        onOpenChange={(next, details) => {
+          if (next) {
+            detach(
+              selectDevice(connectionId, cwd || null, signal),
+              Reason.DomCallback,
+            );
+          } else if (pathEditing && details.reason === "escape-key") {
+            details.cancel();
+            cancelPathEdit();
+          } else {
+            cancel();
+          }
+        }}
+      >
+        <DialogTrigger
+          render={
+            <Button
+              type="button"
+              variant="quiet"
+              size="icon-sm"
+              className="absolute bottom-0.5 right-0.5"
+              aria-label={selectFolder}
+              showTooltip
+            />
+          }
+        >
+          <FolderOpen />
+        </DialogTrigger>
+        <DialogContent maxWidth={420} contentClassName="grid-cols-1">
+          <DialogHeader>
+            <DialogTitle>{selectFolder}</DialogTitle>
+          </DialogHeader>
+          <DesktopFolderPicker
+            browser={browser}
+            connectionId={connectionId}
+            onConfirm={setCwd}
+          />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 function NewSessionFields({
   agents,
-  cwd,
-}: {
+  panel,
+  connectionId,
+  defaultName,
+}: AgentPanelProps & {
   readonly agents: AgentCatalog["agents"];
-  readonly cwd?: string;
+  readonly defaultName: string;
 }) {
   const { t } = useTranslation();
   const options = agents.map((agent) => {
@@ -294,7 +403,7 @@ function NewSessionFields({
         })}
         <Input
           name="name"
-          required
+          placeholder={defaultName}
           autoComplete="off"
           maxLength={32}
           pattern="(?!t[0-9]+$)[a-z][a-z0-9_\-]{0,31}"
@@ -308,29 +417,19 @@ function NewSessionFields({
           })}
         </span>
       </label>
-      <label className="grid gap-1.5 text-sm">
-        {t(($) => {
-          return $.localAgent.cwd;
-        })}
-        <Input
-          name="cwd"
-          defaultValue={cwd ?? "~"}
-          required
-          pattern="(?:/.*|~(?:/.*)?)"
-          autoComplete="off"
-        />
-      </label>
+      <WorkingFolder panel={panel} connectionId={connectionId} />
     </DialogBody>
   );
 }
 
-function SessionDialog({ cwd }: { readonly cwd?: string }) {
+function SessionDialog({ panel, connectionId }: AgentPanelProps) {
   const { t } = useTranslation();
-  const dialog = useGet(agentPanel.dialog$);
-  const { agents, name } = useGet(agentPanel.view$);
-  const send = useSet(agentPanel.action$);
-  const show = useSet(agentPanel.showDialog$);
-  const ending = dialog === "end";
+  const dialog = useGet(panel.dialog$);
+  const defaultName = useGet(panel.defaultName$);
+  const { agents, name } = useGet(panel.view$);
+  const send = useSet(panel.action$);
+  const show = useSet(panel.showDialog$);
+  const ending = dialog?.kind === "end";
   const title = ending
     ? t(($) => {
         return $.localAgent.end;
@@ -347,7 +446,11 @@ function SessionDialog({ cwd }: { readonly cwd?: string }) {
         }
       }}
     >
-      <DialogContent maxWidth="sm">
+      <DialogContent
+        maxWidth="sm"
+        portalContainer={dialog?.container}
+        hideWhenNestedOpen
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {ending && (
@@ -376,12 +479,19 @@ function SessionDialog({ cwd }: { readonly cwd?: string }) {
             send({
               type: "start",
               agent,
-              name: String(fields.get("name")),
+              name: String(fields.get("name")) || defaultName,
               cwd: String(fields.get("cwd")),
             });
           }}
         >
-          {!ending && <NewSessionFields agents={agents} cwd={cwd} />}
+          {!ending && (
+            <NewSessionFields
+              agents={agents}
+              panel={panel}
+              connectionId={connectionId}
+              defaultName={defaultName}
+            />
+          )}
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t(($) => {
@@ -402,22 +512,13 @@ function SessionDialog({ cwd }: { readonly cwd?: string }) {
   );
 }
 
-export function AgentPanel({
-  cwd,
-  connectionId,
-}: {
-  readonly cwd?: string;
-  readonly connectionId: string;
-}) {
+export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
   const { t } = useTranslation();
-  const { phase, name, agents, sessions } = useGet(agentPanel.view$);
-  const current = sessions.find((s) => {
-    return s.name === name;
-  });
-  const mount = useSet(agentPanel.mount$);
+  const { phase, agents } = useGet(panel.view$);
+  const mount = useSet(panel.mount$);
   const signal = useViewSignal();
-  const show = useSet(agentPanel.showDialog$);
-  const reconnect = useSet(agentPanel.reconnect$);
+  const show = useSet(panel.showDialog$);
+  const reconnect = useSet(panel.reconnect$);
   const connecting = phase === "connecting" || phase === "pending";
   const empty = phase === "empty";
   const info = connecting
@@ -444,28 +545,7 @@ export function AgentPanel({
               return $.localAgent.unavailable;
             });
   return (
-    <section className="flex h-full min-h-0 flex-col">
-      {phase === "ready" && current && (
-        <div className="flex items-center gap-2 px-4 py-2 text-sm">
-          <AgentIcon agent={current.agent} />
-          <span className="sr-only @2xl:not-sr-only @2xl:font-medium">
-            {providers[current.agent]}
-          </span>
-          <span className="max-w-[45%] truncate font-medium @2xl:hidden">
-            {current.name}
-          </span>
-          <span aria-hidden="true" className="text-muted-foreground">
-            /
-          </span>
-          <span
-            className="flex-1 truncate font-mono text-xs text-muted-foreground"
-            title={current.cwd}
-          >
-            {current.cwd}
-          </span>
-          <Status session={current} />
-        </div>
-      )}
+    <section className="flex min-h-0 flex-1 flex-col h-full">
       <div
         ref={mount}
         className={cn(
@@ -505,7 +585,82 @@ export function AgentPanel({
             ))}
         </div>
       )}
-      <SessionDialog cwd={cwd} />
+      <SessionDialog panel={panel} connectionId={connectionId} />
+    </section>
+  );
+}
+
+export function StandaloneAgent({
+  connectionId,
+}: {
+  readonly connectionId: string;
+}) {
+  const { t } = useTranslation();
+  const close = useSet(closeRemotePanel$);
+  const { sessions, name, agents, phase, latency } = useGet(
+    standaloneAgent.view$,
+  );
+  const send = useSet(standaloneAgent.action$);
+  const show = useSet(standaloneAgent.showDialog$);
+  const title = t(($) => {
+    return $.localAgent.title;
+  });
+  const tabs = sessions
+    .filter((session) => {
+      return session.state !== "ended";
+    })
+    .map((session) => {
+      return {
+        id: session.name,
+        title: session.name,
+        icon: <AgentIcon agent={session.agent} />,
+        detail: <Status session={session} />,
+        select: () => {
+          if (session.name !== name) {
+            send({ type: "attach", name: session.name });
+          }
+        },
+      };
+    });
+  return (
+    <section
+      aria-label={title}
+      className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background"
+    >
+      <StandaloneSessionHeader
+        connectionId={connectionId}
+        icon={
+          <Bot
+            size={16}
+            aria-hidden
+            className="shrink-0 text-muted-foreground"
+          />
+        }
+        label={title}
+        latency={latency}
+        online={
+          phase === "ready" || phase === "empty" || phase === "unavailable"
+        }
+        current={name}
+        tabs={tabs}
+        createLabel={t(($) => {
+          return $.localAgent.create;
+        })}
+        create={
+          agents.length
+            ? () => {
+                show("new");
+              }
+            : undefined
+        }
+        chooseLabel={title}
+        optionsLabel={t(($) => {
+          return $.settings.shared.moreOptions;
+        })}
+        options={<AgentActions panel={standaloneAgent} />}
+        onClose={close}
+      />
+      <AgentPanel panel={standaloneAgent} connectionId={connectionId} />
     </section>
   );
 }

@@ -1,10 +1,4 @@
-import {
-  bestEffort,
-  createDeferredPromise,
-  detach,
-  Reason,
-  withCleanup,
-} from "../utils";
+import { bestEffort, createDeferredPromise, detach, Reason } from "../utils";
 
 export const VOICE_DRAFT_PCM_SAMPLE_RATE = 16_000;
 
@@ -228,10 +222,8 @@ export async function startVoiceDraftPcmCapture(
   const moduleUrl = URL.createObjectURL(
     new Blob([PCM_WORKLET_SOURCE], { type: "text/javascript" }),
   );
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-  await withCleanup(audioContext.audioWorklet.addModule(moduleUrl), () => {
-    URL.revokeObjectURL(moduleUrl);
-  });
+  await audioContext.audioWorklet.addModule(moduleUrl);
+  URL.revokeObjectURL(moduleUrl);
   signal.throwIfAborted();
 
   await audioContext.resume();

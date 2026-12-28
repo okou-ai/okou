@@ -61,9 +61,11 @@ import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
+import { isGmailTrashBlock } from "../../signals/chat-page/mail-draft.ts";
 import {
   getMailDraftProviderUrl,
   GmailReadApproval,
+  GmailTrashRecovery,
   MailBounceNotice,
   MailDraftDetails,
   mailSendClass,
@@ -436,6 +438,7 @@ function useBatchEmailState(
   const unknown =
     !locked && (outcome === "unknown" || draft?.gmailReview === "trashing");
   const idle = !locked && !unknown && inProgressAction === null;
+  const trashBlock = isGmailTrashBlock(outcome) ? outcome : null;
   const expansion = useBatchExpansion(row, signals, discarded);
   return {
     ...expansion,
@@ -447,7 +450,8 @@ function useBatchEmailState(
     inProgressAction,
     ready: row.ready && idle,
     discardable: row.discardable && idle,
-    outcome,
+    failed: outcome === "failed" || trashBlock !== null,
+    trashBlock,
   };
 }
 
@@ -467,7 +471,7 @@ function MailDraftBatchEmailStatus({
   readonly state: BatchEmailState;
 }) {
   const { t } = useTranslation();
-  const { draft, sent, queued, discarded, unknown, inProgressAction, outcome } =
+  const { draft, sent, queued, discarded, unknown, inProgressAction, failed } =
     state;
   const gmailReview = draft?.gmailReview;
   let label: string;
@@ -519,7 +523,7 @@ function MailDraftBatchEmailStatus({
     });
     tone = "queued";
     icon = <Clock aria-hidden="true" className="shrink-0" />;
-  } else if (outcome === "failed") {
+  } else if (failed) {
     label = t(($) => {
       return $.chat.mail.batch.failed;
     });
@@ -971,6 +975,12 @@ function MailDraftBatchEmail({ row, signals, batchTitle }: BatchEmailProps) {
       <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden data-starting-style:h-0 data-ending-style:h-0 motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out">
         <div className="pb-2 sm:pl-14">
           <MailDraftBatchEmailDetails row={row} state={state} />
+          {state.trashBlock && state.draft?.status === "draft" ? (
+            <GmailTrashRecovery
+              block={state.trashBlock}
+              signals={row.signals}
+            />
+          ) : null}
           {!state.discarded ? (
             <MailDraftBatchEmailActions
               row={row}

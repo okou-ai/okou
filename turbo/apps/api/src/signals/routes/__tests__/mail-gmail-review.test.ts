@@ -530,6 +530,37 @@ test("trashes only the bound draft message after restoring and consuming a one-t
   expect(box.rest).toStrictEqual([]);
 });
 
+test.each(["transport", "tool", "incomplete", "invalid read challenge"])(
+  "an unverifiable Gmail draft blocks Trash before dispatch (%s)",
+  async (failure) => {
+    const box = await reviewMailbox(() => {
+      if (failure === "transport") {
+        return new HttpResponse(null, { status: 503 });
+      }
+      if (failure === "invalid read challenge") {
+        return { ...gmailSendApproval(), requestState: "" };
+      }
+      return failure === "tool"
+        ? {
+            isError: true,
+            content: [{ type: "text", text: "Private details" }],
+          }
+        : complete({ id: draftId });
+    });
+    const blocked = await accept(box.trash(), [400]);
+    expect(blocked.body.error).toStrictEqual({
+      code: "GMAIL_DRAFT_UNVERIFIED",
+      message: "Gmail could not verify the draft. Review it in Gmail.",
+    });
+    expect(
+      box.calls.map((tool) => {
+        return tool.name;
+      }),
+    ).toStrictEqual(["get_draft", "get_draft"]);
+    expect(box.rest).toStrictEqual([]);
+  },
+);
+
 test("rejects an edited draft during a paused trash operation and refreshes to the new revision", async () => {
   let revision = messageId;
   const box = await reviewMailbox((tool) => {
@@ -539,11 +570,13 @@ test("rejects an edited draft during a paused trash operation and refreshes to t
   });
   const prompt = await accept(box.trash(), [202]);
   revision = "new-revision";
-  await accept(box.trash(prompt.body.requestId), [400]);
+  const changed = await accept(box.trash(prompt.body.requestId), [400]);
+  expect(changed.body.error.code).toBe("GMAIL_REVIEW_STALE");
   expect((await accept(box.get(), [200])).body.mailDraft.gmailMessageId).toBe(
     revision,
   );
-  await accept(box.trash(), [400]);
+  const outdated = await accept(box.trash(), [400]);
+  expect(outdated.body.error.code).toBe("GMAIL_REVIEW_STALE");
   expect(
     box.calls.filter((t) => {
       return t.name === "trash_message";
@@ -727,7 +760,8 @@ test("an intervening read challenge cannot extend the trash decision lifetime", 
   mockNow(now() + 590_000);
   const preflight = await accept(box.trash(prompt.body.requestId), [202]);
   mockNow(now() + 11_000);
-  await accept(box.trash(preflight.body.requestId), [400]);
+  const expired = await accept(box.trash(preflight.body.requestId), [400]);
+  expect(expired.body.error.code).toBe("GMAIL_REVIEW_STALE");
   expect(box.calls).toHaveLength(4);
   expect(box.rest).toStrictEqual([]);
 });

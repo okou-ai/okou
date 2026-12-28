@@ -18,30 +18,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.*
 import kotlinx.coroutines.*
-
-/** Notify a suspending test when a blocking callback arrives, then wait for its release. */
-internal class RequestBarrier(private val timeoutSeconds: Long = 5) {
-    private val entered = CompletableDeferred<Unit>()
-    val latch = CountDownLatch(1)
-
-    fun hold() {
-        entered.complete(Unit)
-        check(latch.await(timeoutSeconds, TimeUnit.SECONDS))
-    }
-
-    suspend fun await() = entered.await()
-
-    fun release() = latch.countDown()
-
-    suspend fun <T> run(block: suspend () -> T): T =
-        try {
-            block()
-        } finally {
-            release()
-        }
-}
 
 internal fun ViewModelStore.openChatCache(
     store: ChatCacheStore,

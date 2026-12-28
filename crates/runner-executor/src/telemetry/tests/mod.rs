@@ -237,46 +237,19 @@ async fn unavailable_proxy_preserves_only_observed_packet_bytes() {
 }
 
 #[test]
-fn sandbox_op_serializes_base_observations() {
-    let op = SandboxOp {
-        ts: "2026-01-15T10:00:00+00:00".to_string(),
-        action_type: "sandbox_create".to_string(),
-        duration_ms: 1500,
-        success: true,
-        error: None,
-        outcome: None,
-        reason: None,
-        runner_startup_path: None,
-        is_first_run: None,
-        reuse_key: None,
-        cache_key: None,
-        profile_name: None,
-        image_generation: None,
-        home_reuse_result: None,
-        session_backup_downloaded_bytes: None,
-        session_backup_get_attempts: None,
-        sandbox_reuse_result: None,
-        runner_pre_spawn_concurrency_bucket: None,
-        runner_resource_budget_vcpu_utilization_bucket: None,
-        runner_resource_budget_memory_utilization_bucket: None,
-        runner_resource_budget_lease_count_bucket: None,
-        dns_readiness: None,
-        traffic: None,
-        storage_batch: None,
-        storage_stage_write: None,
-        archive_size_mismatch: None,
-        archive_connection_attempt: None,
-        home: None,
-    };
-    let json = serde_json::to_value(&op).unwrap();
+fn successful_agent_execution_serializes_only_base_observations() {
+    let mut telemetry = JobTelemetry::new(RunId::new_v4(), None);
+    telemetry.record_agent_execute(Duration::from_millis(1500), None);
+    let rows = telemetry.pending_rows();
+    assert!(rows[0]["ts"].is_string());
     assert_eq!(
-        json,
-        serde_json::json!({
-            "ts": "2026-01-15T10:00:00+00:00",
-            "action_type": "sandbox_create",
+        rows,
+        json!([{
+            "ts": rows[0]["ts"],
+            "action_type": "agent_execute",
             "duration_ms": 1500,
             "success": true,
-        })
+        }])
     );
 }
 

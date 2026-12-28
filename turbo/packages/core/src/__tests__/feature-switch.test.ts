@@ -23,19 +23,37 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+  ])("keeps %s off for staff until explicitly enabled", (key) => {
+    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
+    expect(
+      isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, staff),
+    ).toBe(true);
+    expect(isFeatureEnabled(key, staff)).toBe(false);
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    const states = getAllFeatureStates({
+      ...staff,
+      overrides: { [key]: true },
+    });
+    expect(states[FeatureSwitchKey.GoogleDriveOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+    );
+  });
+
+  it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.OkouChromeExtension,
-    FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.ChatExternalLinkCopy,
-    FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
-    FeatureSwitchKey.ImagePanelThumbnails,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
-    FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,
@@ -44,10 +62,11 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
-    FeatureSwitchKey.PresentationColorSwatches,
-    FeatureSwitchKey.ComposerWebsiteCategories,
+    FeatureSwitchKey.ImageGenerationNativeCopy,
+    FeatureSwitchKey.PresentationColorThemes,
     FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
+    FeatureSwitchKey.FullBleedPresentationPreview,
   ])("enables %s for staff by default and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -66,13 +85,13 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.TemplateUsage, "internal"],
+    [FeatureSwitchKey.ComposerImageCategories, "released"],
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.NewYear, "released"],
-    [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
-    [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
-    [FeatureSwitchKey.WorkspaceComputers, "released"],
-    [FeatureSwitchKey.ProjectGitStatus, "released"],
+    [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
+    [FeatureSwitchKey.PresentationTemplatePage, "released"],
+    [FeatureSwitchKey.ImagePanelThumbnails, "released"],
+    [FeatureSwitchKey.ChatForms, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -336,14 +355,11 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
     );
-    expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
+    expect(metadata[FeatureSwitchKey.DeveloperOnboarding].rolloutStage).toBe(
       "released",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
-      "released",
-    );
   });
 });
 

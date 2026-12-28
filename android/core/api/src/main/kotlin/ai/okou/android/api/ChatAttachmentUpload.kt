@@ -1,6 +1,5 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.AbortChatMultipartUploadRequest
 import ai.okou.android.api.generated.CanonicalTrue
 import ai.okou.android.api.generated.CompleteChatMultipartUploadRequest
 import ai.okou.android.api.generated.CompleteChatUploadRequest
@@ -16,10 +15,7 @@ import java.net.ProtocolException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -28,8 +24,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.RequestBody
 import okio.BufferedSink
@@ -37,7 +31,10 @@ import okio.BufferedSink
 private const val MultipartThresholdBytes = 5L * 1024 * 1024
 private const val MaxMultipartConcurrency = 4
 private const val MaxTransferProgressPercent = 99
-private val uploadTransferRetryDelays = listOf(500L, 1_000L, 2_000L, 4_000L)
+private val uploadTransferRetryDelays = listOf(500L, 1_000L, 1_500L, 2_500L)
+
+// Reserve the final transfer attempt for a new upload, after the old workers drain.
+private class RestartUpload(val delayMillis: Long, cause: IOException) : Exception(cause)
 
 private class StagedAttachmentReadException(message: String, cause: Throwable? = null) :
     IOException(message, cause)
@@ -60,7 +57,6 @@ suspend fun uploadChatAttachment(
     progress: (Int) -> Unit,
 ): ChatAttachmentReference {
     require(size in 0..MaxChatAttachmentBytes)
-    progress(0)
     val request =
         PrepareChatUploadRequest(
             filename = name,
@@ -69,13 +65,32 @@ suspend fun uploadChatAttachment(
             requirePrivateArtifact = true.takeIf { requirePrivateArtifact },
             multipart = CanonicalTrue.takeIf { size >= MultipartThresholdBytes },
         )
+    return try {
+        uploadPreparedFile(api, transfers, file, request, restart = false, progress)
+    } catch (restart: RestartUpload) {
+        delay(restart.delayMillis)
+        uploadPreparedFile(api, transfers, file, request, restart = true, progress)
+    }
+}
+
+private suspend fun uploadPreparedFile(
+    api: ApiClient,
+    transfers: SignedTransferClient,
+    file: File,
+    request: PrepareChatUploadRequest,
+    restart: Boolean,
+    progress: (Int) -> Unit,
+): ChatAttachmentReference {
+    currentCoroutineContext().ensureActive()
+    val size = request.size
+    progress(0)
     return when (val prepared = retryUploadApi { api.write { prepareChatUpload(it, request) } }) {
         is PrepareChatUploadResultVariant1 -> {
             val uploadUrl =
                 prepared.uploadUrl.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
             val headers = mapOf("Content-Type" to prepared.contentType) + prepared.uploadHeaders
             val tracker = UploadProgressTracker(size, partCount = 1, onProgress = progress)
-            retryUploadTransfer {
+            retryUploadTransfer(restart) {
                 transfers.upload(
                     uploadUrl,
                     file.uploadBody(0, size) { written -> tracker.reportPartBytes(0, written) },
@@ -104,89 +119,62 @@ suspend fun uploadChatAttachment(
         }
         is PrepareChatUploadResultVariant2 -> {
             val multipart = prepared.multipart
-            var partsUploaded = false
-            try {
-                val parts = multipart.parts.sortedBy { it.partNumber }
-                if (
-                    multipart.partSize !in 1..MaxChatAttachmentBytes ||
-                        size == 0L ||
-                        parts.size.toLong() != 1 + (size - 1) / multipart.partSize ||
-                        parts.withIndex().any { (index, part) -> part.partNumber != index + 1L }
-                ) {
-                    throw ApiFailure.IncompatibleResponse()
-                }
-                val partUrls = parts.map { part ->
-                    part.uploadUrl.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
-                }
-                val headers = mapOf("Content-Type" to prepared.contentType)
-                val tracker =
-                    UploadProgressTracker(size, partCount = parts.size, onProgress = progress)
-                val slots = Semaphore(MaxMultipartConcurrency)
-                coroutineScope {
-                    for ((index, uploadUrl) in partUrls.withIndex()) {
-                        val offset = index * multipart.partSize
-                        val length = minOf(multipart.partSize, size - offset)
-                        launch {
-                            slots.withPermit {
-                                retryUploadTransfer {
-                                    transfers.upload(
-                                        uploadUrl,
-                                        file.uploadBody(offset, length) { written ->
-                                            tracker.reportPartBytes(index, written)
-                                        },
-                                        headers,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                partsUploaded = true
-                progress(100)
-                val confirmed = retryUploadApi {
-                    api.write {
-                        completeChatMultipartUpload(
-                            it,
-                            CompleteChatMultipartUploadRequest(
-                                prepared.id,
-                                prepared.filename,
-                                multipart.uploadId,
-                                parts.size.toLong(),
-                            ),
-                        )
-                    }
-                }
-                if (confirmed.id != prepared.id) throw ApiFailure.IncompatibleResponse()
-                ChatAttachmentReference(
-                    confirmed.id,
-                    prepared.filename,
-                    prepared.contentType,
-                    size,
-                    confirmed.url,
-                )
-            } finally {
-                // Once completion is attempted the server may already own the confirmed object.
-                if (!partsUploaded) {
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        withTimeoutOrNull(5.seconds) {
-                            try {
-                                api.write {
-                                    abortChatMultipartUpload(
-                                        it,
-                                        AbortChatMultipartUploadRequest(
-                                            prepared.id,
-                                            prepared.filename,
-                                            multipart.uploadId,
-                                        ),
-                                    )
-                                }
-                            } catch (_: ApiFailure) {
-                                // Storage expires an incomplete multipart upload.
+            val parts = multipart.parts.sortedBy { it.partNumber }
+            if (
+                multipart.partSize !in 1..MaxChatAttachmentBytes ||
+                    size == 0L ||
+                    parts.size.toLong() != 1 + (size - 1) / multipart.partSize ||
+                    parts.withIndex().any { (index, part) -> part.partNumber != index + 1L }
+            ) {
+                throw ApiFailure.IncompatibleResponse()
+            }
+            val partUrls = parts.map { part ->
+                part.uploadUrl.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
+            }
+            val headers = mapOf("Content-Type" to prepared.contentType)
+            val tracker = UploadProgressTracker(size, partCount = parts.size, onProgress = progress)
+            val slots = Semaphore(MaxMultipartConcurrency)
+            coroutineScope {
+                for ((index, uploadUrl) in partUrls.withIndex()) {
+                    val offset = index * multipart.partSize
+                    val length = minOf(multipart.partSize, size - offset)
+                    launch {
+                        slots.withPermit {
+                            retryUploadTransfer(restart) {
+                                transfers.upload(
+                                    uploadUrl,
+                                    file.uploadBody(offset, length) { written ->
+                                        tracker.reportPartBytes(index, written)
+                                    },
+                                    headers,
+                                )
                             }
                         }
                     }
                 }
             }
+            progress(100)
+            val confirmed = retryUploadApi {
+                api.write {
+                    completeChatMultipartUpload(
+                        it,
+                        CompleteChatMultipartUploadRequest(
+                            prepared.id,
+                            prepared.filename,
+                            multipart.uploadId,
+                            parts.size.toLong(),
+                        ),
+                    )
+                }
+            }
+            if (confirmed.id != prepared.id) throw ApiFailure.IncompatibleResponse()
+            ChatAttachmentReference(
+                confirmed.id,
+                prepared.filename,
+                prepared.contentType,
+                size,
+                confirmed.url,
+            )
         }
     }
 }
@@ -238,7 +226,7 @@ private fun ApiFailure.uploadApiRetryDelayMillis(retries: Int): Long? =
     if (this is ApiFailure.Http && status == 425) boundedRetryDelayMillis(retries, this)
     else boundedApiRetryDelayMillis(retries)
 
-private suspend fun retryUploadTransfer(upload: suspend () -> Unit) {
+private suspend fun retryUploadTransfer(restart: Boolean, upload: suspend () -> Unit) {
     var retries = 0
     while (true) {
         currentCoroutineContext().ensureActive()
@@ -249,7 +237,9 @@ private suspend fun retryUploadTransfer(upload: suspend () -> Unit) {
             throw cancelled
         } catch (error: IOException) {
             currentCoroutineContext().ensureActive()
+            if (restart) throw error
             val wait = error.uploadTransferRetryDelayMillis(retries++) ?: throw error
+            if (retries == uploadTransferRetryDelays.size) throw RestartUpload(wait, error)
             delay(wait)
         }
     }
@@ -293,6 +283,9 @@ private suspend fun File.uploadBody(
         override fun contentType() = null
 
         override fun contentLength() = length
+
+        // Only the attachment retry policy may replay these bytes, with a new body per PUT.
+        override fun isOneShot() = true
 
         override fun writeTo(sink: BufferedSink) {
             val input =

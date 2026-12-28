@@ -1,5 +1,91 @@
 # Changelog
 
+## [0.288.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.2...runner-rs-v0.288.3) (2026-12-28)
+
+## [0.288.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.1...runner-rs-v0.288.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **api:** batch runner control over http and recover missed input notifications ([#60645](https://github.com/okou-ai/okou/issues/60645)) ([e35ed72](https://github.com/okou-ai/okou/commit/e35ed72590e2ba7f28e344c4ad361edd9005e8d5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.0...runner-rs-v0.288.1) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.287.3...runner-rs-v0.288.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Bug Fixes
+
+* **api:** batch browser invalidations by runner over http ([#60599](https://github.com/okou-ai/okou/issues/60599)) ([1be2caf](https://github.com/okou-ai/okou/commit/1be2caf394122235071dfab210e3085a176a23f6))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.287.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.287.2...runner-rs-v0.287.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** preserve home handoffs and distinguish session backup failures ([#60486](https://github.com/okou-ai/okou/issues/60486)) ([0be1d78](https://github.com/okou-ai/okou/commit/0be1d7871fed80b2acc6614ad6fb8f8c8acb45f9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.287.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.287.1...runner-rs-v0.287.2) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.287.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.287.0...runner-rs-v0.287.1) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.287.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.286.24...runner-rs-v0.287.0) (2026-12-28)
+
+
+### Features
+
+* **runner:** accept batched run control requests over http ([#60513](https://github.com/okou-ai/okou/issues/60513)) ([a5aff6e](https://github.com/okou-ai/okou/commit/a5aff6e21ebb277e29b2c11a9d67e3df3620db20))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.286.24](https://github.com/okou-ai/okou/compare/runner-rs-v0.286.23...runner-rs-v0.286.24) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.286.23](https://github.com/okou-ai/okou/compare/runner-rs-v0.286.22...runner-rs-v0.286.23) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** distinguish deferred heartbeat failures after user cancellation ([#60469](https://github.com/okou-ai/okou/issues/60469)) ([1e1e115](https://github.com/okou-ai/okou/commit/1e1e1153214be732d36fb8f1534e313fb3a658cc))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.286.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.286.21...runner-rs-v0.286.22) (2026-12-28)
 
 ### Release Dependencies

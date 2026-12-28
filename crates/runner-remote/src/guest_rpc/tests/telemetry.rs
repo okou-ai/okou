@@ -41,10 +41,14 @@ fn assigned_at(origin: &str, hard_cancel: &CancellationToken) -> Harness {
 }
 
 async fn request(h: &Harness, params: Value) -> DuplexStream {
+    request_with_budget(h, params, 15_000).await
+}
+
+async fn request_with_budget(h: &Harness, params: Value, remaining_ms: u64) -> DuplexStream {
     let mut guest = h.open("assigned-sandbox").await;
     send(
         &mut guest,
-        json!({"version":1, "method":"run.telemetry", "params":params, "remaining_ms":15000})
+        json!({"version":1, "method":"run.telemetry", "params":params, "remaining_ms":remaining_ms})
             .to_string()
             .as_bytes(),
     )
@@ -150,15 +154,88 @@ async fn cooperative_cancel_preserves_in_flight_evidence_and_final_logs() {
 #[tokio::test]
 async fn hard_cancel_interrupts_an_upload_during_cooperative_shutdown() {
     let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::WaitForDisconnect]).await;
-    let hard_cancel = CancellationToken::new();
-    let h = assigned_at(&server.url(), &hard_cancel);
-    h.cancelled.cancel();
-    let pending = request(&h, json!({"systemLog":"pending"})).await;
-    server.next_request("final log upload").await;
-    hard_cancel.cancel();
-    closed(pending).await;
+    let (post, events) = tracing_test_support::capture_current_thread_events(async {
+        let hard_cancel = CancellationToken::new();
+        let h = assigned_at(&server.url(), &hard_cancel);
+        h.cancelled.cancel();
+        let pending = request(&h, json!({"systemLog":"pending"})).await;
+        let post = server.next_request("final log upload").await;
+        hard_cancel.cancel();
+        closed(pending).await;
+        h.shutdown().await;
+        post
+    })
+    .await;
     server.assert_finished().await;
-    h.shutdown().await;
+    let body = post.split_once("\r\n\r\n").unwrap().1;
+    let fields = &only_failed_batch(&events).fields;
+    assert_eq!(fields["sink"], "sandbox-telemetry-system");
+    assert_eq!(fields["failure"], "Interrupted");
+    assert_eq!(fields["outcome"], "unconfirmed");
+    assert_eq!(fields["event_count"], "1");
+    assert_eq!(fields["body_bytes"], body.len().to_string());
+}
+
+#[tokio::test]
+async fn missing_http_reply_reports_one_unconfirmed_operation_batch() {
+    assert_unconfirmed_batch(15_000, 11_000, "unavailable", "timeout: true").await;
+}
+
+#[tokio::test]
+async fn rpc_deadline_before_http_timeout_also_accounts_for_the_batch() {
+    // The Runner reserves the final second of this RPC for the terminal frame.
+    assert_unconfirmed_batch(5_000, 4_100, "timed_out", "DeadlineExceeded").await;
+}
+
+async fn assert_unconfirmed_batch(budget_ms: u64, wait_ms: u64, code: &str, failure: &str) {
+    let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::Stall]).await;
+    let (body_bytes, events) = tracing_test_support::capture_current_thread_events(async {
+        let h = assigned_at(&server.url(), &CancellationToken::new());
+        let row = json!({"ts":"2026-12-10T01:02:03Z","action_type":"cli_execution","duration_ms":37,"success":true});
+        let pending = request_with_budget(&h, json!({"sandboxOperations":[row,row]}), budget_ms).await;
+        let post = server.next_request("operation batch").await;
+        assert!(post.starts_with("POST /v1/ingest/vm0-sandbox-op-log-dev "));
+        let body = post.split_once("\r\n\r\n").unwrap().1;
+        assert_eq!(serde_json::from_str::<Vec<Value>>(body).unwrap().len(), 2);
+        raw_http_test_support::clock::advance_timer_phase(Duration::from_millis(wait_ms)).await;
+        assert_eq!(
+            frames(pending).await,
+            [json!({"type":"error","code":code,"delivery":"unknown"})]
+        );
+        h.shutdown().await;
+        body.len()
+    }).await;
+    server.cancel_and_reap().await;
+    let fields = &only_failed_batch(&events).fields;
+    assert_eq!(fields["sink"], "sandbox-op-log");
+    assert_eq!(fields["delivery_mode"], "receipt_required");
+    assert_eq!(fields["outcome"], "unconfirmed");
+    assert_eq!(fields["event_count"], "2");
+    assert_eq!(fields["body_bytes"], body_bytes.to_string());
+    assert!(fields["elapsed_ms"].parse::<u64>().unwrap() >= wait_ms - 1_000);
+    assert!(fields["failure"].contains(failure));
+    for private in [
+        "host-token",
+        "assigned-user",
+        "cli_execution",
+        "/v1/ingest/",
+    ] {
+        assert!(fields.values().all(|field| !field.contains(private)));
+    }
+}
+
+fn only_failed_batch(
+    events: &[tracing_test_support::CapturedEvent],
+) -> &tracing_test_support::CapturedEvent {
+    let mut failures = events.iter().filter(|event| {
+        event
+            .fields
+            .get("message")
+            .is_some_and(|message| message == "telemetry ingest failed")
+    });
+    let failure = failures.next().expect("failed batch");
+    assert!(failures.next().is_none());
+    failure
 }
 
 #[tokio::test]

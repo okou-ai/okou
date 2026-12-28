@@ -692,7 +692,6 @@ describe("chat-thread-queue-pick", () => {
           );
         },
       );
-      expect(headReplacement?.runId).toBeDefined();
       expect(secondBeforeHeadEnds).toStrictEqual([]);
 
       const headRunId = headReplacement?.runId;
@@ -717,7 +716,6 @@ describe("chat-thread-queue-pick", () => {
         );
       });
       const secondRunId = secondReplacement?.runId;
-      expect(secondRunId).toBeDefined();
       expect(secondRunId).not.toBe(headRunId);
       expect(secondRunId).not.toBe(seed.runId);
       if (!secondRunId) {

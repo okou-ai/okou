@@ -4,11 +4,13 @@
 #[cfg(not(target_os = "android"))]
 mod native;
 #[cfg(not(target_os = "android"))]
+pub mod transfer;
+#[cfg(not(target_os = "android"))]
 pub(super) use native::{Native, staging};
 
 mod entries;
 pub mod local;
-pub use entries::{DirectoryPages, Entry, Kind, Page, Window};
+pub use entries::{DirectoryPages, Entry, Kind, ListingKey, Page, Window};
 
 use bytes::Bytes;
 use hyper::{
@@ -34,7 +36,14 @@ pub(super) const FEATURES: &[&str] = &[
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite",
+    #[cfg(not(target_os = "android"))]
+    "transfer",
 ];
+
+pub(super) fn supports_transfer(kind: super::context::NodeKind) -> bool {
+    use super::context::NodeKind;
+    matches!(kind, NodeKind::Desktop | NodeKind::Standalone)
+}
 
 #[derive(serde::Serialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
@@ -396,11 +405,14 @@ fn option(uri: &hyper::Uri, name: &str) -> Result<Option<String>> {
 }
 
 fn target(uri: &hyper::Uri, name: &str) -> Result<String> {
-    let path = address(path_parameter(uri, name)?)?;
+    target_address(path_parameter(uri, name)?)
+}
+
+fn target_address(path: String) -> Result<String> {
     if matches!(path.as_str(), "/" | "~" | "~/") {
         return Err(Error::PermissionDenied);
     }
-    Ok(path)
+    address(path)
 }
 
 fn flag(uri: &hyper::Uri, name: &str, default: bool) -> Result<bool> {
@@ -430,7 +442,7 @@ pub(super) fn check_support(
         "mkdir" if enabled("parents", false)? => "mkdirParents",
         "remove" if enabled("recursive", false)? => "removeRecursive",
         "rename" if enabled("overwrite", false)? => "renameOverwrite",
-        "stat" | "entries" | "mkdir" | "remove" | "rename" => route,
+        "stat" | "entries" | "mkdir" | "remove" | "rename" | "transfer" => route,
         "write" if method == Method::PUT && headers.contains_key(header::IF_NONE_MATCH) => {
             "writeConditional"
         }
@@ -588,6 +600,24 @@ fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::parse_range;
+
+    #[test]
+    fn transfers_require_a_capable_host_and_an_explicit_feature() {
+        use crate::node::context::NodeKind;
+        let check = |features: &[String]| {
+            super::check_support(
+                &hyper::Method::POST,
+                &"/v1/fs/transfer".parse().unwrap(),
+                &hyper::HeaderMap::new(),
+                features,
+            )
+        };
+        assert!(check(&[]).is_err());
+        assert!(check(&["fileVersion".into()]).is_err());
+        assert!(check(&["transfer".into()]).is_ok());
+        assert!(!super::supports_transfer(NodeKind::Android));
+        assert!(!super::supports_transfer(NodeKind::Sandbox));
+    }
 
     #[test]
     fn legacy_and_partial_peers_cannot_receive_an_unnegotiated_create_only_put() {

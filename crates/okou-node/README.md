@@ -1,6 +1,6 @@
 # okou-node
 
-Single-binary device host daemon for Linux and macOS (`linux-x86_64`, `linux-aarch64`, `darwin-arm64`, `darwin-x86_64`).
+Single-binary device host and outbound client for Linux and macOS (`linux-x86_64`, `linux-aarch64`, `darwin-arm64`, `darwin-x86_64`).
 
 Provides Okou Desktop's device capabilities without requiring a GUI app or Node.js on the host:
 
@@ -19,6 +19,80 @@ losing the link leaves the shell running. End the terminal to close it.
 It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
+
+## Connect from an MCP client
+
+Use this mode on the computer running Claude Code or Codex. It needs an
+authenticated Okou MCP client and an online target device. The local CLI
+does not enroll a host, read a host credential or need a personal API token.
+
+1. Call `remote_setup` for installation instructions. Install with
+   `curl -fsSL https://node.okou.ai | sh -s -- --install-only`.
+2. Call `remote_list`. Select the intended device ID and either `control` or
+   `network`. For `ask`, call `remote_request_access` with the device ID,
+   service and reason. Show the returned URL to the user. Pass the returned
+   `actionId` to `remote_list` to check this request's status. Wait while
+   `pending` and stop on `denied`. A device policy of `ask` does not tell you
+   whether a request was denied. After `approved`, confirm current access with
+   `remote_list` without arguments.
+3. Run `okou-node connect mac`. Send the returned `challenge` to
+   `remote_connect` with the exact `deviceId` and `service`. Within five
+   minutes, pass only the returned `permit` on standard input to
+   `okou-node connect mac --authorize`. Keep the permit out of command
+   arguments, logs and shell history.
+4. Run commands against the local name. Use a distinct name per device
+   and service. The examples assume a Control alias `mac` and Network
+   alias `net`.
+
+```sh
+okou-node connections
+okou-node exec mac 'git status --short'
+okou-node exec mac 'make test' --background
+okou-node jobs mac
+okou-node logs mac "$JOB_ID"
+okou-node upload mac ./patch.diff /tmp/
+okou-node download mac /tmp/report.txt ./report.txt
+okou-node fs mac list /tmp
+okou-node fs mac search /tmp report
+okou-node fs mac read /tmp/report.txt
+okou-node terminal mac create
+okou-node terminal mac send "$PTY_ID" 'pwd' --enter
+okou-node terminal mac read "$PTY_ID"
+okou-node terminal mac close "$PTY_ID"
+okou-node desktop mac session start --name review --no-trace
+okou-node desktop --session "$SID" mac status
+okou-node desktop --session "$SID" mac snapshot -i
+okou-node desktop mac session end "$SID"
+okou-node browser mac profiles
+okou-node browser mac tabs "$PROFILE_ID"
+okou-node browser mac snapshot "$PROFILE_ID" "$TAB_ID"
+okou-node agent mac list
+okou-node agent mac send "$SESSION_NAME" 'Check the CI result' --enter
+okou-node resources mac
+okou-node pipe net open 127.0.0.1:3000
+okou-node pipe net list
+okou-node pipe net close "$PIPE_ID"
+okou-node disconnect net
+okou-node disconnect mac
+```
+
+`attach` streams newline-delimited JSON until the viewer disconnects.
+`read` returns one snapshot. `send` reports queue acceptance. Check the
+result before sending another instruction. The device needs the corresponding
+helper for `desktop`, the extension for `browser` and local coding Agent
+tools for `agent`. Use `--help` for each command. Uploads and downloads
+stream regular files. Downloads require a new destination path.
+
+A refused connection, a target timeout or a TCP reset affects only that client.
+`pipe net list` reports the most recent client error in `lastConnectionError`.
+Session loss or a failed authorization renewal closes the pipe.
+
+Each alias owns an in-memory worker and a private local socket. Commands
+open operation-specific tunnels. The worker renews tickets for active
+streams within the grant lifetime. After expiry, connect again through MCP.
+A disconnect closes local streams and discards job handles and credentials.
+Remote jobs, terminals and Agents can continue running. Use `kill`,
+`terminal close` or `agent stop` before disconnecting to stop them.
 
 ## Embedded Android host
 
@@ -308,8 +382,10 @@ install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 
 Desktop and standalone releases build a pinned commit of
 [kantutani](https://github.com/okou-ai/kantutani) and verify the Herdr
-Core archive for each target in `desktop/scripts/agent_tools.py`. Both
-sources are public. A failed fetch, build or checksum check stops packaging.
+Core archive for each target with [the preparation script](scripts/prepare-agent-tools.py).
+Both workflows run it from the repository root so Cargo uses the same Rust
+toolchain that installed the target. Both sources are public. A failed fetch,
+build or checksum check stops packaging.
 
 For a local build set `OKOU_AGENT_TOOLS` to an absolute directory containing
 `kantutani`, `herdr-core`, `LICENSE`, `THIRD-PARTY-NOTICES`, and

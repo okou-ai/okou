@@ -86,6 +86,7 @@ export const nodeTunnelV3ConnectResponseSchema = object({
 
 export const NODE_SCREEN_CAPABILITY = "node.screen.v2";
 export const NODE_AGENT_CAPABILITY = "node.agent.v1";
+export const NODE_AGENT_PTY_CAPABILITY = "node.agent-pty.v1";
 export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 
 export const NODE_RESOURCES_CAPABILITY = "node.resources.v1";
@@ -151,6 +152,10 @@ export const threadNodeConnectResponseSchema = nodeTunnelV3ConnectResponseSchema
     target: nodeTunnelV3TargetSchema.extend({
       nodeId: uuid(), // Stable Thread identity
       runId: uuid(),
+      /** Browser Context grants include the signed generation for rediscovery. */
+      publicationEpoch: string()
+        .regex(/^[0-9a-f]{32}$/)
+        .optional(),
     }),
   });
 
@@ -167,6 +172,8 @@ export const threadNodeRegistrationResponseSchema = object({
     object({ kid: string(), publicKey: string().regex(/^[A-Za-z0-9_-]{43}$/) }),
   ),
   v3Channel: string().min(1),
+  /** This API wakes the registered Run over its private channel on first dial. */
+  relayOnDemand: literal(true).optional(),
   subject: string().min(1),
   irohRelays: array(irohRelayUrlSchema).min(1),
   irohRelayToken: string().min(1),

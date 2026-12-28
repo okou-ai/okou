@@ -381,7 +381,6 @@ describe("run lifecycle and context", () => {
             "x",
           );
           const xAccount = accounts[0];
-          expect(xAccount).toBeDefined();
           if (!xAccount) {
             throw new Error("Expected connected X account");
           }
@@ -854,7 +853,6 @@ describe("run lifecycle and context", () => {
           fixture.slug,
         );
         const connectionId = accounts[0]?.id;
-        expect(connectionId).toBeDefined();
         if (!connectionId) {
           throw new Error("Expected connected automatic OAuth account");
         }
@@ -1043,7 +1041,6 @@ describe("run lifecycle and context", () => {
             ]);
 
           const syncEntry = syncResults[0];
-          expect(syncEntry).toBeDefined();
           expect(syncEntry?.state).toBe("available");
           expect(syncEntry).not.toHaveProperty("firewall");
 
@@ -1502,7 +1499,6 @@ describe("run lifecycle and context", () => {
               message.runId !== undefined
             );
           });
-          expect(launchedInput?.runId).toBeDefined();
           const secondRunId = launchedInput?.runId;
           if (!secondRunId) {
             throw new Error("Expected queued project input to launch a Run");

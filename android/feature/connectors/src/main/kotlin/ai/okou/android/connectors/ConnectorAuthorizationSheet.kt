@@ -11,6 +11,7 @@ import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.RenameFieldError
+import ai.okou.android.RenameForm
 import ai.okou.android.RenameTextField
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -19,12 +20,12 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
+import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.connectors.R
-import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberContentReadSkeleton
@@ -79,7 +80,7 @@ fun ConnectorRenameSheet(
     confirmedLabel: String?,
     canModify: Boolean,
     action: ConnectorAction?,
-    save: (String) -> Unit,
+    save: (RenameForm) -> Unit,
     cancel: () -> Unit,
     readFeedback: SnackbarHostState,
 ) {
@@ -105,7 +106,7 @@ fun ConnectorRenameSheet(
         action?.problem?.takeUnless {
             editor.submitted != null &&
                 confirmedLabel != null &&
-                editor.submitted == normalizedRenameName(confirmedLabel)
+                editor.submitted == confirmedLabel.trimJsWhitespace()
         }
     val saveFailureMessage = stringResource(UiR.string.chat_rename_save_failed)
     val feedback =
@@ -116,7 +117,7 @@ fun ConnectorRenameSheet(
         }
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
-    val submit: () -> Unit = { if (form.canSave) save(form.name) }
+    val submit = { save(form) }
     SettingsSheet(
         stringResource(R.string.connector_rename_title),
         cancel,

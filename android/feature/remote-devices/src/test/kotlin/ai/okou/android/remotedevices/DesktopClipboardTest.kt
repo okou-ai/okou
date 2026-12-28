@@ -16,7 +16,7 @@ internal class DesktopClipboardTest {
     private val phone = Phone()
     private val clipboard = DesktopClipboard()
 
-    private class Stream : ComputerStream, DesktopLink {
+    class Stream : ComputerStream, DesktopLink {
         val sent = WireFixture()
         val packets = Channel<ByteArray>(Channel.UNLIMITED)
         var opens = 0

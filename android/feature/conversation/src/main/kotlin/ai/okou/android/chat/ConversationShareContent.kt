@@ -400,7 +400,7 @@ fun ConversationShareActions(
                             else -> R.string.conversation_share_action
                         },
                     ),
-                onClick = visit::create,
+                onClick = { visit.create(state) },
                 modifier = Modifier.testTag("conversation_share_create"),
                 enabled = state.canCreate,
                 pending = creating,
@@ -409,6 +409,13 @@ fun ConversationShareActions(
     }
     ConversationShareSheet(visit, workspaceName, chatFormsEnabled, artifactParser, onDone)
 }
+
+private val shareAudiences =
+    listOf(
+        ConversationShareVisibilityAudience.PUBLIC,
+        ConversationShareVisibilityAudience.ORGANIZATION,
+        ConversationShareVisibilityAudience.PRIVATE,
+    )
 
 @Composable
 private fun ConversationShareAudienceMenu(
@@ -432,7 +439,7 @@ private fun ConversationShareAudienceMenu(
         )
         WorkspaceMenu(
             open && enabled,
-            ConversationShareVisibilityAudience.entries.reversed().map { choice ->
+            shareAudiences.map { choice ->
                 WorkspaceMenuItem(
                     stringResource(choice.label()),
                     choice.icon(),
@@ -454,6 +461,19 @@ private fun ConversationShareVisibilityAudience.label() =
         ConversationShareVisibilityAudience.PRIVATE -> UiR.string.okou_access_only_me
         ConversationShareVisibilityAudience.ORGANIZATION -> R.string.conversation_share_workspace
         ConversationShareVisibilityAudience.PUBLIC -> UiR.string.okou_link_public
+    }
+
+@Composable
+private fun ConversationShareVisibilityAudience.hint(workspaceName: String?) =
+    when (this) {
+        ConversationShareVisibilityAudience.PUBLIC ->
+            stringResource(UiR.string.okou_public_link_hint)
+        ConversationShareVisibilityAudience.ORGANIZATION ->
+            if (workspaceName.isNullOrBlank())
+                stringResource(R.string.conversation_share_workspace_hint)
+            else stringResource(R.string.conversation_share_named_workspace_hint, workspaceName)
+        ConversationShareVisibilityAudience.PRIVATE ->
+            stringResource(R.string.conversation_share_private_hint)
     }
 
 @DrawableRes
@@ -603,12 +623,13 @@ fun ConversationShareSheet(
                 statusLabels = statusLabels,
                 statusIsError = state.statusIsError(actionFailed = linkNotice?.isError == true),
                 pending = busy,
-                onClick =
+                onClick = {
                     when (panel) {
-                        ConversationSharePanel.Review -> visit::create
-                        ConversationSharePanel.Link -> onDone
-                        ConversationSharePanel.Access -> visit::saveAccess
-                    },
+                        ConversationSharePanel.Review -> visit.create(state)
+                        ConversationSharePanel.Link -> onDone()
+                        ConversationSharePanel.Access -> visit.saveAccess(state)
+                    }
+                },
                 enabled =
                     !busy &&
                         when (panel) {
@@ -725,30 +746,7 @@ private fun ShareAudienceOptions(
 ) {
     ShareLinkScopeChoices(
         heading = R.string.conversation_share_who_can_view,
-        choices =
-            listOf(
-                ShareLinkChoice(
-                    ConversationShareVisibilityAudience.PRIVATE,
-                    UiR.string.okou_access_only_me,
-                    stringResource(R.string.conversation_share_private_hint),
-                ),
-                ShareLinkChoice(
-                    ConversationShareVisibilityAudience.ORGANIZATION,
-                    R.string.conversation_share_workspace,
-                    if (workspaceName.isNullOrBlank())
-                        stringResource(R.string.conversation_share_workspace_hint)
-                    else
-                        stringResource(
-                            R.string.conversation_share_named_workspace_hint,
-                            workspaceName,
-                        ),
-                ),
-                ShareLinkChoice(
-                    ConversationShareVisibilityAudience.PUBLIC,
-                    UiR.string.okou_link_public,
-                    stringResource(UiR.string.okou_public_link_hint),
-                ),
-            ),
+        choices = shareAudiences.map { ShareLinkChoice(it, it.label(), it.hint(workspaceName)) },
         selected = audience,
         enabled = enabled,
         onSelect = select,

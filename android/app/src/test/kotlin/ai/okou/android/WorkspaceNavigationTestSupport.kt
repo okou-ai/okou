@@ -1,20 +1,13 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.remotedevices.*
 import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo as ConnectionInfo
 import ai.okou.android.state.WorkflowsRoute as Route
-import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.unit.*
-import androidx.lifecycle.ViewModelStore
+import androidx.compose.ui.unit.width
 import androidx.navigationevent.*
 import org.junit.Assert.*
 
@@ -77,61 +70,6 @@ internal fun testOuterStack(
         chatFromWorkflows = fromWf,
         wide = false,
     )
-
-internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtifactResources(
-    wide: Boolean,
-    configureApi: (ChatListApiFixture, ArtifactApiFixture) -> Unit,
-    extraContent: (@Composable () -> Unit)? = null,
-    verify: (ArtifactApiFixture) -> Unit,
-) {
-    ChatListApiFixture().use { api ->
-        val artifacts = ArtifactApiFixture(api)
-        configureApi(api, artifacts)
-        val originRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-        val forwardedPart =
-            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Origin chat","runId":"$originRun"}"""
-        val payload = promptPartsPayload(forwardedPart)
-        val launch = testHistoryEvent(HISTORY_RUN, 1, type = "input.prompt", payload = payload)
-        val transcript = projectEvents(launch)
-        val store = ViewModelStore()
-        try {
-            val model = runOnUiThread {
-                store.testModel {
-                    ArtifactCatalogModel(api.service.artifacts) {
-                        throw AssertionError(it)
-                    }
-                }
-            }
-            setOkouContent {
-                val resources: @Composable () -> Unit = {
-                    ChatResourcesScreen(
-                        model = model,
-                        threadId = CHAT_PERSONAL,
-                        wide = wide,
-                        onClose = {},
-                        history =
-                            ConversationUiState(transcript = transcript, phase = HistoryPhase.Ready)
-                                .resourceHistory(onOpenWorkflow = null),
-                        resourceFocusKey = null,
-                        availableRelatedChats = mapOf(CHAT_IN_PROJECT to "Origin chat"),
-                        actions = rememberArtifactPreviewActions(onSource = {}),
-                        onResourceFocusTaken = {},
-                        onOpenLink = { _, _ -> },
-                    )
-                }
-                if (extraContent == null) resources()
-                else
-                    Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) { resources() }
-                        extraContent()
-                    }
-            }
-            verify(artifacts)
-        } finally {
-            runOnUiThread { store.clear() }
-        }
-    }
-}
 
 internal class StubDirectoryService(
     private val devices: List<RemoteDeviceItem> = listOf(ownedDevice()),

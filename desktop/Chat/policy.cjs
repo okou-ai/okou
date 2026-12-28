@@ -1,9 +1,21 @@
 "use strict";
 
-function secure(url) {
-  if (!URL.canParse(url)) return false;
+function webURL(url) {
+  if (typeof url !== "string" || !URL.canParse(url)) return;
   const parsed = new URL(url);
-  return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+  if (parsed.username || parsed.password) return;
+  if (parsed.protocol === "https:" || parsed.protocol === "http:")
+    return parsed;
+}
+
+// Only the system browser can handle HTTP links from chat.
+function canOpenExternal(url, origin) {
+  const target = webURL(url);
+  return !!target && target.origin !== origin;
+}
+
+function secure(url) {
+  return webURL(url)?.protocol === "https:";
 }
 
 function internal(url, origin) {
@@ -19,6 +31,23 @@ function trustedFrame(event, contents, origin) {
   );
 }
 
+function permissionRequestHandler(contents, origin) {
+  return (wc, permission, callback, details) => {
+    const microphone =
+      permission === "media" &&
+      details.mediaTypes?.length === 1 &&
+      details.mediaTypes[0] === "audio";
+    callback(
+      wc === contents &&
+        details.isMainFrame &&
+        internal(details.requestingUrl, origin) &&
+        (microphone ||
+          permission === "notifications" ||
+          permission === "clipboard-sanitized-write"),
+    );
+  };
+}
+
 function acceptsIdentity(config, userId, orgId) {
   return (
     !!userId && !!orgId && config.userId === userId && config.orgId === orgId
@@ -30,6 +59,22 @@ function canNavigate(url, origin, signInOrigin) {
   return (
     internal(url, origin) || (!!signInOrigin && internal(url, signInOrigin))
   );
+}
+
+function commandWAction(input, contents, origin) {
+  if (
+    input.type !== "keyDown" ||
+    !input.meta ||
+    input.shift ||
+    input.control ||
+    input.alt ||
+    input.key.toLowerCase() !== "w"
+  )
+    return null;
+  const url = contents.getURL();
+  if (!internal(url, origin)) return null;
+  if (input.isAutoRepeat) return "ignore";
+  return new URL(url).pathname === "/" ? "close" : "home";
 }
 
 // Mirror ServiceOrigin.authorizePreview. The native owner only supplies a
@@ -64,13 +109,43 @@ function isNewVersion(html, current) {
   return !!version && !!current && version !== current;
 }
 
+// Only panel names and opaque connection IDs can cross the native pipe.
+function computerRequest(action, connectionId) {
+  if (action === "desktop" || action === "terminal") {
+    if (
+      typeof connectionId !== "string" ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(connectionId)
+    )
+      return null;
+    return { action, connectionId };
+  }
+  if (
+    connectionId !== undefined ||
+    ![
+      "permissions",
+      "chrome",
+      "logs",
+      "settings",
+      "updates",
+      "online",
+      "offline",
+    ].includes(action)
+  )
+    return null;
+  return { action };
+}
+
 module.exports = {
+  computerRequest,
+  canOpenExternal,
   secure,
   internal,
   trustedFrame,
+  permissionRequestHandler,
   acceptsIdentity,
   previewAPI,
   canNavigate,
+  commandWAction,
   canRefresh,
   isNewVersion,
 };

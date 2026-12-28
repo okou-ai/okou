@@ -163,7 +163,6 @@ function schedule() {
   const core = new Set([
     "/api/cron/process-usage-events",
     "/api/cron/project-chat-event-search",
-    "/api/cron/reconcile-image-generations",
   ]);
   const schedules = JSON.parse(readFileSync("cron-schedules.json", "utf8"));
   for (const [path, schedule] of Object.entries(schedules)) {

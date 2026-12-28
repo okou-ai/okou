@@ -13,7 +13,7 @@ import { alias } from "drizzle-orm/pg-core";
 
 import { publishChatThreadReadCursorUpdatedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
-import { assistantEventIdForRunEvent } from "./assistant-event-id";
+import { storedAssistantEventIdentity } from "./assistant-event-id";
 import { chatEventsInsertSql } from "./chat-event.service";
 
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
@@ -218,6 +218,12 @@ interface AppendAssistantEventRowsResult {
   readonly syncThroughSeqId: number | undefined;
 }
 
+// JSONB rejects NUL and unpaired UTF-16 surrogates. Repair decoded text,
+// never the serialized JSON, where literal backslashes must survive.
+function assistantOutputText(text: string): string {
+  return text.replaceAll("\0", "\u2400").replace(/\p{Surrogate}/gu, "\uFFFD");
+}
+
 export const appendAssistantEventRows$ = command(
   async (
     { set },
@@ -239,17 +245,16 @@ export const appendAssistantEventRows$ = command(
         chatEventsInsertSql(
           args.items.map((item) => {
             const eventIdentity = {
-              id: assistantEventIdForRunEvent(args.runId, item.runEventId),
+              ...storedAssistantEventIdentity(args.runId, item.runEventId),
               chatThreadId: args.threadId,
               runId: args.runId,
               runEventSequenceNumber: item.runEventSequenceNumber,
-              runEventId: item.runEventId,
             };
             if (item.eventType === "output.message") {
               return {
                 ...eventIdentity,
                 eventType: item.eventType,
-                content: item.content,
+                content: assistantOutputText(item.content),
               };
             }
             return {

@@ -415,7 +415,7 @@ test("artifact-catalog-drive-002 (2/3) blocks detail sync and chat uploads when 
 });
 
 test(
-  "artifact-catalog-drive-002 (3/3) blocks an old Run token from uploading through the view thread's selected Drive account while allowing the owner session",
+  "artifact-catalog-drive-002 (3/3) blocks stale or remediated Runs while allowing user-initiated uploads to the selected Drive account",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await runCsv();
@@ -445,6 +445,44 @@ test(
       [400],
     );
     expect(oldRunDenied.body.error.code).toBe("BAD_REQUEST");
+    expect(uploadMock.authorizationHeaders).toStrictEqual([]);
+
+    await connections.updateFeatureSwitches(scene.actor, {
+      _googleDriveOAuthRemediation: true,
+    });
+    await runSelections.withThreadRun(
+      scene.actor,
+      viewChat.id,
+      async ({ headers }) => {
+        const params = { artifactId: scene.artifactId };
+        const query = { chatThreadId: viewChat.id };
+        const detail = await accept(
+          catalog.get({ headers, params, query }),
+          [200],
+        );
+        expect(detail.body).not.toHaveProperty("googleDriveSync");
+        await accept(
+          refs.driveStatus({
+            headers,
+            params: { publicationId: scene.fileId },
+            query,
+          }),
+          [403],
+        );
+        const denied = await accept(
+          driveUploads.uploadFromChat({
+            headers,
+            params,
+            body: { ...query, mode: "original" },
+          }),
+          [403],
+        );
+        expect(denied.body.error.message).toContain(
+          "google-workspace-drive-mcp",
+        );
+      },
+    );
+    expect(uploadMock.folderAuthorizationHeaders).toStrictEqual([]);
     expect(uploadMock.authorizationHeaders).toStrictEqual([]);
 
     const ownerUploaded = await accept(

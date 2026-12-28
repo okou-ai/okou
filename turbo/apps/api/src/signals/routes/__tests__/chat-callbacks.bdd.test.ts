@@ -718,12 +718,12 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
       const cancellationStarted = createDeferredPromise<void>(context.signal);
       if (order === "after") {
         // Keep the cancellation callback pending until the Runner has the prompt.
-        context.mocks.ably.publish.mockImplementation((event) => {
-          if (event === "cancel") {
+        context.mocks.runnerControl.mockImplementation(async (action) => {
+          if (action === "cancel") {
             cancellationStarted.resolve();
-            return replacementReceived.promise;
+            await replacementReceived.promise;
           }
-          return Promise.resolve();
+          return undefined;
         });
       }
       const cancellation = runs.requestCancelRun(owner.actor, run.runId, [200]);
@@ -745,9 +745,9 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
       expect(completed.body).toStrictEqual({ success: true, status: "failed" });
       const replacement = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(replacement.runId, replacement.sandboxToken);
-      expect(publishedChannelMessages(context.mocks, "cancel")).toContainEqual({
-        channel: `runner-group:${owner.runnerGroup}`,
-        payload: { runId: run.runId, mode: "cooperative" },
+      expect(context.mocks.runnerControl).toHaveBeenCalledWith("cancel", {
+        runIds: [run.runId],
+        mode: "cooperative",
       });
       expect(dispatched).toStrictEqual([run.runId, replacement.runId]);
       expect(replacement.prompt).toContain(queued);

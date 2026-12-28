@@ -26,10 +26,8 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { persistRunReminder$ } from "./run-budget-input.service";
-import {
-  publishActiveInputToRunnerGroup$,
-  publishBrowserSessionChangedSafely$,
-} from "../external/realtime";
+import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
+import { requireRunnerControl } from "../external/runner-control";
 import { settleIncludingAbort } from "../utils";
 import {
   controlBrowserOwner$,
@@ -67,8 +65,10 @@ import {
   browserLifetime,
 } from "./browser-snapshot.service";
 import {
+  browserWindowFailure,
   reconcileBrowsers$,
   stopBrowserForRestart$,
+  type SharedProbeFailure,
 } from "./browser-reconcile.service";
 
 type BrowserInput = {
@@ -143,6 +143,7 @@ interface ProviderFailureContext {
 function errorResult(
   error: unknown,
   context: ProviderFailureContext,
+  check?: SharedProbeFailure,
 ): BrowserServiceError {
   if (!(error instanceof BrowserUseProviderError)) {
     throw error;
@@ -150,6 +151,7 @@ function errorResult(
   L.warn("Managed browser provider request failed", {
     operation: context.operation,
     ...(context.instanceId ? { instanceId: context.instanceId } : {}),
+    ...check,
     errorCode: error.code,
     mappedHttpStatus: error.status,
     ...(error.upstreamHttpStatus !== undefined
@@ -208,17 +210,18 @@ function isLiveBrowserSession(
   return session?.status === "active" && session.cdpUrl !== null;
 }
 
-async function findActiveBrowserSession(
+function findActiveBrowserSession(profile: Profile, signal: AbortSignal) {
+  return provider(lookupActiveBrowserSession(profile, signal), signal);
+}
+
+async function lookupActiveBrowserSession(
   profile: Profile,
   signal: AbortSignal,
 ): Promise<BrowserUseSession | null> {
   if (profile.status !== "active" || !profile.providerSessionId) {
     return null;
   }
-  return await provider(
-    findBrowserUseSession(profile.providerSessionId, signal),
-    signal,
-  );
+  return await findBrowserUseSession(profile.providerSessionId, signal);
 }
 function liveBrowserWindow(
   owner: BrowserPublicAuthority,
@@ -1071,6 +1074,57 @@ function browserOpen(
   );
 }
 
+async function checkBrowserLease(
+  profile: Profile,
+  primaryWindowId: number,
+  signal: AbortSignal,
+): Promise<Result<BrowserUseSession | null>> {
+  function failed(phase: SharedProbeFailure["phase"], error: unknown) {
+    const providerError =
+      error instanceof BrowserUseProviderError ? error : undefined;
+    // A provider 502 message can contain the upstream response body.
+    const mapped =
+      providerError?.status === 503
+        ? providerError
+        : new BrowserUseProviderError(
+            502,
+            providerError?.code ?? "BROWSER_USE_SHARED_OPERATION_FAILED",
+            phase === "find-provider"
+              ? "The browser session lookup failed. The lease was not extended. Retry the renewal."
+              : "The browser window check failed. The lease was not extended. Retry the renewal.",
+            providerError?.upstreamHttpStatus,
+          );
+    return errorResult(
+      mapped,
+      { operation: "lease", instanceId: profile.instanceId },
+      { phase, primaryWindowId, failure: browserWindowFailure(error) },
+    );
+  }
+
+  const found = await settleIncludingAbort(
+    lookupActiveBrowserSession(profile, signal),
+  );
+  signal.throwIfAborted();
+  if (!found.ok) {
+    return failed("find-provider", found.error);
+  }
+  if (!isLiveBrowserSession(found.value)) {
+    return { kind: "ok", value: null };
+  }
+  const health = await settleIncludingAbort(
+    browserUseWindowExists(
+      browserUseNativeConnection(found.value),
+      primaryWindowId,
+      signal,
+    ),
+  );
+  signal.throwIfAborted();
+  if (!health.ok) {
+    return failed("check-native-window", health.error);
+  }
+  return { kind: "ok", value: health.value ? found.value : null };
+}
+
 function browserLease(
   context$: ReturnType<typeof browserContext>,
   view$: ReturnType<typeof browserView>,
@@ -1090,18 +1144,16 @@ function browserLease(
         { operation: "lease", instanceId: view.profile.instanceId },
         signal,
         async () => {
-          const session = await findActiveBrowserSession(view.profile, signal);
-          const healthy =
-            isLiveBrowserSession(session) &&
-            (await provider(
-              browserUseWindowExists(
-                browserUseNativeConnection(session),
-                window.primaryWindowId,
-                signal,
-              ),
-              signal,
-            ));
-          if (!healthy) {
+          const checked = await checkBrowserLease(
+            view.profile,
+            window.primaryWindowId,
+            signal,
+          );
+          if (checked.kind === "error") {
+            return checked;
+          }
+          const session = checked.value;
+          if (!session) {
             await set(reconcileBrowsers$, ctx.owner, signal);
             return unavailable();
           }
@@ -1340,6 +1392,9 @@ function browserTakeOver(context$: ReturnType<typeof browserContext>) {
       const [run] = await get(db$)
         .select({
           runId: activeAgentRuns.runId,
+          hostname: activeAgentRuns.runnerHostname,
+          runnerId: activeAgentRuns.runnerId,
+          heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
           runnerGroup: activeAgentRuns.runnerGroup,
         })
         .from(activeAgentRuns)
@@ -1368,10 +1423,10 @@ function browserTakeOver(context$: ReturnType<typeof browserContext>) {
         );
         signal.throwIfAborted();
         if (inserted && run.runnerGroup) {
-          await set(
-            publishActiveInputToRunnerGroup$,
-            run.runnerGroup,
-            run.runId,
+          await requireRunnerControl(
+            [run],
+            { path: "runs/active-input" },
+            signal,
           );
         }
       }

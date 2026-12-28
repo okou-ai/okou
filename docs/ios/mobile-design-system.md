@@ -50,29 +50,10 @@ and their own licenses; the Lucide template pipeline is for product interface
 icons, not replacement partner logos. Add new assets to the owning catalog and
 reference their semantic name through the shared layer.
 
-## Principles
-
-Product trade-offs, brand visual identity, and mobile parity rules are governed
-by [Mobile design principles](../../mobile/design/principles.md). In
-implementation, four engineering rules apply across `ios/Okou/DesignSystem/`
-and feature screens:
-
-1. **Keep mobile design and copy consistent across iOS and Android** without
-   treating either client as a subordinate copy. Shared information
-   architecture, visual tokens, signature surfaces, and shipped copy stay
-   aligned.
-2. **Use Apple HIG system chrome and iOS-native materials where they fit**:
-   Liquid Glass, `.soft` scroll-edge blur, native navigation bars, sheets,
-   menus, gestures, haptics, Dynamic Type, and VoiceOver semantics belong on
-   iOS without forcing Android to replicate Apple materials.
-3. **Keep signature surfaces on shared Okou tokens**: composer, bubbles and
-   Markdown, chips, floating controls, inset grouped rows, chat rows, empty
-   states, banners, cards, avatars, and logo tiles use Geist/Geist Mono,
-   Lucide icons with native optical weight, and Okou color roles.
-4. **Let quiet neutral surfaces lead**: reserve the shared Amber/Ink action
-   pair for primary commitments rather than decorating every control, and keep
-   Okou's palette, typeface, artwork, and brand motion consistent across
-   screens.
+Product principles and cross-platform trade-offs live in
+[Mobile design principles](../../mobile/design/principles.md); iOS-specific HIG
+and SDK constraints are listed under
+[Platform and SDK exceptions](#platform-and-sdk-exceptions).
 
 ## Foundations
 
@@ -294,320 +275,51 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
 
 ## Components
 
-Reusable views, grouped by what they do. Each group is a folder in
-`DesignSystem/Components/` and a page in the catalog. Normative cross-platform
-component contracts live in
-[Components](../../mobile/design/shared/components.md); the sections and index
-below document iOS SwiftUI/UIKit APIs, materials, and catalog mappings.
+Reusable views live in `ios/Okou/DesignSystem/Components/`, grouped by role to
+match the Debug Catalog. Normative cross-platform behavior, layout, copy,
+search, feedback, and card contracts live in
+[Components](../../mobile/design/shared/components.md),
+[Layout and navigation](../../mobile/design/shared/layout-and-navigation.md),
+[State and feedback](../../mobile/design/shared/state-and-feedback.md), and the
+owning chapters under [`mobile/design/features/`](../../mobile/design/README.md).
+The notes below capture SwiftUI/UIKit implementation pitfalls and engineering
+contracts not owned by the product spec:
 
-### Actions
-
-- **Buttons**: `OkouButtonStyle(isPrimary:)` is a filled primary or the web's outline
-  button. `isCompact` (15 pt, 44 pt tall, one line) fits two actions side by side on a
-  card; the default size is for one full-width action.
-- **iPad pointer feedback**: use `okouPlainButtonStyle()` for plain buttons, including
-  groups of controls. Pass `.circle`, `.capsule` or the surface's rounded rectangle
-  to match the label. In a custom style, apply `okouHoverEffect` to the finished
-  label. Keep hover outlines separate from touch targets and selection. Use
-  `enableOkouPointerInteraction()` for standalone UIKit buttons. System toolbars,
-  menu items and text fields keep their native pointer behavior.
-- **Compact buttons** carry `OkouCompactButtonLabel` (16 pt glyph, 6 pt gap) so two
-  side-by-side actions keep their whole titles. A full-size `OkouButtonStyle` is for a page's
-  one main action (sign-in); inside sheets and cards actions are compact.
-- Viewing sheets and immediately applied settings use `OkouCloseButton`. Use Done
-  for a completed operation or choices a sheet drafts (the model sheet, whose ✕ drops
-  them), Save for an explicit commit of edited content, and Back within a sheet.
-  Do not imply a pending save where selections already apply immediately.
-- **The close button has one place**: the trailing end of the toolbar, after the screen's
-  own actions, on every sheet and full-screen viewer (`OkouCloseToolbarItem`; never
-  `.cancellationAction` or the leading side). The system's own pickers (Photos, Files)
-  keep theirs.
-- **Swipe-action fills** (`OkouSwipeTint`) carry the system's white glyph in both
-  appearances and say what kind of change it is: `neutral` (brand dark grey) for moving a
-  chat, `readState` (the unread dot's sky blue) for read state, `destructive` (the system
-  red Messages uses) for Delete. Never amber or the warning orange.
-
-### Selection and input
-
-- **Value pickers** (Thinking effort, Appearance, Allow for, Category, Method) use
-  `okouValuePicker()`: menu style with the value and chevron in `trailingValue` (`gray-700`).
-  The app's global `foreground` tint otherwise drew the value as heavy as its label.
-- **Directory controls** (`OkouSegmentControl`, `OkouChip`, `OkouLogoTile`,
-  `OkouAddIndicator`) keep iOS sizes and shapes and take
-  their colours from the web directory's tokens (`connector-directory-dialog.tsx`,
-  `connector-card.tsx`, `segment-control.tsx`): no black fills, since black is never a
-  selection colour here, and a primary action is amber.
-  - `OkouSegmentControl` switches what a page lists (Connected / Discover in Settings): the large
-    segmented shape — a full-width 48 pt capsule with equal segments, the selected one
-    inset 2 pt — in `segment-track`, with the selected segment raised in
-    `segment-selected` and the web's soft shadow; 15 pt medium labels, supporting text
-    when not selected.
-  - `OkouChip` in an `OkouChipRail` for filters that scroll sideways: 36 pt capsules in
-    `gray-50` with a `gray-400` hairline and supporting text; the selected chip takes
-    `state-selected` and the text colour, at the same weight.
-  - `OkouLogoTile` (44 pt on a card, 64 pt on a detail page, `state-hover` fill and a
-    hairline, corner 27 % of its size) so logos of any shape line up.
-  - `OkouAddIndicator`, the card's trailing 32 pt control: "+" in an outlined square
-    adds without opening the item; once added it is a chevron with no edge and the
-    whole card opens the item.
-- **Placeholders** (the composer's "Message Okou", the sidebar's "Search chats" and its glyph)
-  use `OkouColor.placeholder` (gray-600), lighter than supporting text.
-
-### Lists and rows
-
-Normative cross-platform inbox-row, inset-grouped-row, and uncarded search-row
-contracts live in
-[Components — List rows and segmented lists](../../mobile/design/shared/components.md#list-rows-and-segmented-lists).
-
-- **Section headers** use `okouSectionHeader()`: 15 pt medium `foreground`, sentence
-  case; a provider header adds its logo before the same text. Never the inherited
-  17 pt body.
-- **Section footers** use `okouSectionNote()`: 13 pt `muted-foreground`. A control's
-  explanation (effort, scope of a switch) goes in the footer under its card, never as a
-  row inside it — the system Settings pattern. One footer per card. A menu's own options
-  explain themselves in the menu instead: the model sheet's Fast cost heads its menu.
-- **A row's current value is a step lighter than its label.** Trailing values — a picker's
-  value and chevron (`okouValuePicker()`), a value row's "On" or "English"
-  (`OkouValueRow`) — use `OkouColor.trailingValue` (gray-700): visibly lighter than the
-  `foreground` label and than supporting text, as Settings draws them, but still AA on
-  white. Never the placeholder grey (gray-600): a value is content, not a hint.
-- **A chat row's quiet marks** — the status column's chat glyph, the draft pencil, a
-  section's fold chevron — use `OkouColor.quietMark` (gray-500), so they sit well behind the
-  titles as the web's faded sidebar glyphs (35–70 % opacity) do. That is under 3:1 on the
-  sidebar, so a mark never carries meaning alone: the pencil has its VoiceOver label ("Draft")
-  and the fold its heading's value.
-- **One text edge and one row height for the whole app.** Grouped rows never set
-  their own height; `okouGroupedBackground()` sets the minimum to 52 pt
-  (`OkouControl.groupedRow`), the height the system gives a row with a 28 pt icon
-  slot or a switch, so a row of text alone (a model, a subscription) is exactly as
-  tall as Settings' rows and Thinking effort beside it. A row that is one whole
-  button (a model choice) drops the system's vertical padding and takes the 52 pt
-  itself, so the full row is the target; it never sets a smaller height. A row with a leading graphic (icon, partner logo, avatar,
-  workspace mark) uses `OkouRowLabel`, which centres the graphic in the 28 pt
-  `rowLeadingSlot`, so text starts on the same edge in every row and sheet. A sheet
-  either gives every row a leading graphic (Settings, Connectors) or none (models,
-  subscriptions); provider logos then live in the section headers.
-- **One separator style per card.** Rows with a leading icon and rows without one
-  inset their separators differently; do not mix them in one card. Options of a
-  selection (Thinking effort, Speed) share a card with the row that opens the list they
-  configure, as the model sheet's form does.
-- **Action rows in lists** ("Use for new chats too", "Open Okou on web", "Connect …")
-  are `foreground` text with a leading icon. Amber is for a filled primary commit
-  (send, a card's `.primary` action), never for list text. The model sheet's Set as default
-  is a commit of its own with no icon: medium-weight `foreground` in a card of its own, so it
-  reads apart from the options above it.
-- **Working** takes the trailing slot with `OkouRunningSpinner`: a `running` arc turning on a
-  faint track of the same blue. Its shape sets it apart from the unread dot, so working and
-  finished differ in a still frame. A working chat's draft or pin returns once the run ends.
-  A folded project badges its folder with a small spinner (`OkouRunningBadge`) when one of its
-  chats works and none is unread; unread takes priority.
-- **Trailing state** shows one state, in the web's order: the working spinner; a quiet
-  `bell-off` for a muted chat (a muted chat shows no unread dot); an unread dot (8 pt `running` sky
-  blue, as on the web; amber is kept for a primary commit) once a run finished or failed since
-  the chat was read, with the title in medium weight; a `pencil` for an unsent draft; the
-  resting `pin` of a pinned chat; or nothing. VoiceOver reads every state the chat is in, in that order ("Working, Muted and Pinned"), so a state hidden behind the drawn one is still announced. The bell, the pencil and the pin are 20 pt in
-  `OkouColor.quietMark` (gray-500), as is the status column's
-  quiet chat glyph, so a row draws one line weight (a glyph's stroke grows with its size);
-  every trailing mark is centred in one 20 pt column so they line up down the list. A chat still in memory takes its
-  draft from its own composer, so leaving it with text typed marks it at once; other chats use
-  the API's draft list (`/api/chat-thread-drafts`). Status is never a system spinner.
-- Provider headings separate identity from allowance; do not
-  shrink or truncate allowance text to fit beside a brand name.
-
-### Navigation and search
-
-Normative cross-platform navigation, search bar, and filter-chip contracts live
-in [Layout and navigation](../../mobile/design/shared/layout-and-navigation.md)
-and [Components — Search bars and filters](../../mobile/design/shared/components.md#search-bars-and-filters).
-
-- **One icon set, system buttons included.** The system back button keeps its native
-  behaviour but draws Lucide `chevron-left` (`OkouNavigationBar.applyBackIndicator()`, set
-  once at launch): Apple's SF chevron was half again as tall and heavier than the Lucide
-  glyphs beside it, so a pushed page's Back never matched the header's menu or the ✕.
-- **A menu opens from what it is attached to.** A `Menu`'s label is only as wide as its
-  own content (the sidebar's chat list menu is its own 44 pt button inside the header's glass
-  group); a row that needs the full width widens
-  outside the `Menu`. A full-width label makes the system open the menu from the middle
-  of the row.
-- **Search opens in a native sheet**, sliding up like the app's other sheets. Use a large
-  detent to leave room for results above the keyboard, a visible drag indicator, and the
-  trailing close button. Set `okouSheetBackground(OkouColor.background)` at the sheet's root.
-  `OkouSearchPage` owns the shared search surface; its header, filters and results share
-  `OkouColor.background` in light and dark appearances, with transparent list-row backgrounds.
-  - Opening search focuses the native field during the sheet's incoming transition. Focus
-    belongs to the search presentation, not a query or filter update; dismissing the keyboard
-    while browsing results must not cause it to open again.
-  - The field and filters stay at the top whether the keyboard is visible or not. Use
-    `OkouSearchField` (a native `UITextField`) inside the shared `OkouSearchBar` capsule,
-    with Lucide `search` in placeholder grey. Keep editing, marked text, selection and
-    Dynamic Type native; request initial focus in `viewIsAppearing`, not after presentation.
-  - It has no clear button: the trailing `OkouCloseButton` in a glass circle closes the
-    entire sheet in one action, including while editing. Do not use a search controller's
-    cancel button as a page close. The keyboard's Search action only ends editing and
-    preserves the query and results; neither action moves the header.
-  - Nothing matched, and a scope that only searches once something is typed (Messages,
-    Artifacts), is one `OkouEmptyState` for the page, never a bare line of text. It sits
-    over the list, centred in what is left of the screen: under the filters and above the
-    keyboard, recentring as the keyboard goes down. A section shows only when it has rows,
-    so no title stands over an empty one.
-    The field and the filter row sit on a solid page-coloured header (`.hard` top scroll
-    edge, the filter row in a `safeAreaBar` with the page colour), so results end cleanly
-    under it instead of blurring through.
-    Section titles are the first row of their section, not pinned `header:`s, so they
-    scroll away with their rows instead of sitting over them.
-    Under the field is the web's filter row (`ThreeColumnSearchDialog`) as `OkouChip`s on
-    the field's 16 pt edge: All, Chats, Messages, Workflows, Artifacts. Without a
-    query, All and Chats show recent chats, Workflows lists everything, and
-    Messages and Artifacts ask for a word (both are searched on the server). A chat or message
-    opens its chat; a workflow opens a new chat with `/name` in the draft, as the composer's
-    `/` menu does; an artifact opens in the app's own preview, or on the web's Artifacts page when the app
-    cannot read its address.
-
-### Status and feedback
-
-Normative cross-platform caching, retry, reconciliation, loading, feedback, and
-English error-copy rules live in
-[State and feedback](../../mobile/design/shared/state-and-feedback.md).
-
-Problems are quiet, degraded service is described as status, a confirmation is a
-single floating line, and colour is a small accent for status only.
-
-- **Empty, failed and unavailable screens** use `OkouEmptyState`: a 24 pt muted glyph on a
-  52 pt `state-hover` circle, a 17 pt medium title, a 15 pt muted description at most 300 pt
-  wide, and at most two compact outline actions (a failed load always offers Try again). It
-  sets its own type and colours; never `ContentUnavailableView`, whose styles a parent's font
-  and foreground override.
-- **A failed read in a list, sheet or card** is `OkouLoadErrorRow` (web `LoadErrorRow`): one
-  muted sentence where the content would be and a quiet text action. Red is only for actions
-  the reader started (a send or upload that failed, an auth error, Reconnect required, Limit
-  reached) and for destructive verbs, never for a failed read.
-- **Loading inside a list, sheet or card** is `OkouLoadingRow`: a small muted spinner and what
-  is loading, in subheadline. Status is never a bare `ProgressView`. A sheet's first load
-  is `ChatSettingsLoadingView`, the same spinner and line centred where the content will
-  appear. A chat's first load is `OkouChatSkeleton`, the web's chat skeleton: two
-  exchanges of a trailing user bubble and an answer under a small avatar in `skeleton`
-  grey (`OkouSkeletonBlock`), shown after 100 ms as on the web — never a spinner in an
-  empty page.
-- **Skeletons shimmer as one.** Content with a known shape is drawn as its outline (a
-  chat's exchanges) in `skeleton` grey shapes that do not move on their own; a picture
-  whose content cannot be guessed (a cover, an image tile) is `OkouPictureLoading`: the
-  `state-hover` ground, plus a faint glyph of its kind in a tile, never a made-up outline of
-  a page. Either way the group carries one motion, `okouShimmer()`: a soft band of the
-  page's ground, slanted 12°, crosses every block together every 1.6 s
-  (`OkouMotion.shimmer`), lifting the grey a little without washing it out, as feeds and
-  media apps draw loading. Under Reduce Motion nothing travels: the group breathes
-  1 → 0.7 over two seconds, the web's `okou-skeleton-pulse`.
-- **A status line in a screen's flow** (a draft that could not be saved,
-  a stop that did not confirm, a voice or attachment error above the composer) is
-  `OkouBanner`: a hairline card at chat radius, a 16 pt glyph, one footnote sentence, its
-  actions as footnote-semibold text buttons and an optional ✕. `.status` is muted; `.problem`
-  only lifts the text to `foreground`. It is never red and never a tinted fill. The composer
-  shows these banners and nothing hand-built.
-- **Chat feedback floats above the bottom controls** in `ChatFeedbackSurface`: above the
-  list footer or the chat composer, following its height and the keyboard without moving
-  the content. Anchor to visible controls, not blank space reserved for hidden ones; keep
-  the 8 pt gap above the visible surface. For you is the exception: its card's directions sit
-  just above its dock, so it floats the surface under its header (see [For you](../../mobile/design/features/for-you.md)). A horizontal swipe in either direction dismisses
-  it; the close button and VoiceOver escape do too. A plain toast, with nothing to undo or
-  open, has no close button and no action. Do not use a vertical dismissal gesture
-  near the bottom-edge system gestures. Finished-action feedback expires after six idle
-  seconds while visible, restarting after touch interaction, presentation handoff, or
-  foregrounding; it stays available while VoiceOver is enabled. Pending operations and errors
-  do not expire. A direct Archive or Unarchive offers one Undo on the originating
-  page, including the list shown automatically after archiving the open chat. Choosing a
-  different chat, list filter, or page ends that Undo. An immediate Undo from the automatic
-  return reopens the chat with its draft. A successful Undo shows one plain “Undone”
-  confirmation, which VoiceOver announces. A failed change offers Retry on its source page.
-  The scroll-to-bottom control stays above the feedback. A finished action
-  ("Chat archived · Undo") or a sync failure with Retry, one at a time. Liquid Glass at
-  card radius, a 16 pt muted Lucide glyph (a small spinner while retrying), one 15 pt
-  medium line, an optional semibold `foreground` action (as `OkouBanner`'s) and a ✕; at
-  accessibility sizes the action
-  moves under the text. Routine synchronization is silent — no "Updating chats…" line —
-  and a failure shows only after it has lasted 300 ms. Confirm in place first where
-  possible (a copy glyph turning into a check).
-- **Thinking** uses `OkouThinkingMark` beside the transcript's current activity. The
-  brand mark uses Web's brush texture, four-color cycle, breathing scale and light sweep.
-  Reduce Motion holds the orange mark with its texture visible.
-- **Running** in a chat preview uses `OkouRunningIndicator`, the web's breathing dot: a `running`
-  (sky-600) dot breathing between 0.64× / 34 % and 0.88× / 52 % with a ring that
-  spreads to 1.56× once per 2.4 s cycle. All indicators share one clock.
-- **A working chat** in the sidebar uses `OkouRunningSpinner`: a 14 pt `running` arc
-  over 28 % of a circle on a 20 % track of the same blue, one turn per second
-  (`OkouMotion.runningSpin`), every spinner on one clock. It is drawn rather than a system
-  spinner, so under Reduce Motion it holds still as a 70 % arc.
-- `OkouUsageMeter` is the one allowance row: name left, "80% remaining" right
-  (15 pt monospaced digits, muted), a 6 pt capsule that fills with what is left, and
-  the reset below in caption — "Resets in 2 hr 10 min" under a day, otherwise
-  "Resets Thu 9:00 AM". Every provider reads "remaining", never "used" (Claude counts
-  used, Codex counts left; the screen picks one). The fill is `foreground`, orange at
-  25 % or less, red at 0 % with "Limit reached" as the value. Show only windows the
-  API returns, shortest first; never draw an empty bar.
-- Streamed run text is published at most every 120 ms; a sync failure surfaces after
-  300 ms; "Copied" confirmations last 1.5 s.
-
-### Content
-
-Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, quotes, rules, and tables through public style hooks. Fenced code is `OkouCodeBlockStyle` (web `.wmde-markdown pre`): a `state-hover` fill with a hairline and an 8 pt corner, a 32 pt header with only the language (caption medium, muted) and a copy glyph that turns into a check, 85 % Geist Mono at the web's 1.45 line height with 12 pt padding, scrolling sideways. Table header and zebra rows use the neutral `state-selected` / `state-hover` layers. Lifted tables fit within the available transcript width whenever column minimums (readable floor, widest unbreakable non-CJK word, and inline code chips) fit, scrolling sideways only when those minimums exceed the container width. Inline code follows the web chip (85 % Geist Mono, `gray-200`, 0.2 em × 0.4 em padding, 4 pt corner). Textual's inline style sets only font and colours, so `withInlineCodeChips()` turns a short span (at most 40 characters, not inside a link) into an `OkouInlineCodeChip` attachment: its placeholder reserves only the body line's ascent and the chip hangs into the descent, because SwiftUI adds a lowered placeholder's offset to the line height. Longer spans stay styled text so they can wrap, VoiceOver gets plain text (an attachment would read as an image), and a selection copies the code. Code syntax highlighting retains the renderer-owned language token palette; it is content coloring rather than a UI action/status palette.
-
-- **Cards in the transcript** use `ChatCardSurface` (`OkouSurfaceStyle`, chat radius) and
-  open with `ChatCardHeader`, as the web's `AssistantErrorCard`: a 16 pt glyph in
-  `muted-foreground` on the title's first line (no tile behind it), the title in callout medium,
-  every detail line in subheadline `muted-foreground`. Callers never restyle the details, so a
-  card uses at most three sizes. A paused run uses the same surface and single-line header
-  (`circle-pause`, "Run paused — resume anytime."). Assistant reply prose, actions, and finish
-  dividers sit 6 pt inside the 20 pt transcript margin; framed surfaces (tables, top-level fenced
-  code blocks, diagrams, HTML previews, media galleries, and inline or deliverable cards) align
-  symmetrically to the 20 pt margin on both edges.
-- **Cards with a separate detail sheet** use `ChatCardSummary` for a fixed line
-  budget across request states. The card keeps its title, secondary label, and
-  status in two lines at standard sizes and reserves a separate status line at
-  accessibility sizes. The native sheet owns the full details and review actions.
-  For a compact provider summary, place a 40 pt `OkouLogoTile` on the same
-  `ChatCardSurface` as the title and review count. Use `ViewThatFits` to move
-  the count below the full title when the two labels cannot share a line.
-- **Forms on cards** keep confirmations and short required choices inline with
-  an explicit submit button. Longer choices and mixed forms use the summary and
-  approval sheet. Preserve the draft on dismissal and keep the close control
-  separate from actions that send a response.
-- **Card actions** use `ChatCardButtonStyle`: the web's small outline button (`gray-400`
-  hairline on the background fill, 8 pt corner, the pressed state laid over the fill),
-  `.primary` for the card's single committing action, `.detail` for a bare text action. A
-  destructive role (Discard, Deny) keeps the outline and turns its label red; every commit
-  that leaves the company asks for confirmation first.
-- **Results in the transcript** keep the web's shapes in the app's card style. A
-  picture or video is `OkouResultTile`, the web's Markdown image: one fixed 200 × 180 pt
-  frame (`mediaTileWidth`, `cardMediaHeight`) with the whole picture fitted inside on the
-  `state-hover` ground, nothing cropped, no caption. A website, slides or a document is
-  `OkouResultCard`, the web's `SitePreviewCard`: the transcript card heading
-  (`ChatCardHeader`: muted glyph, title, one detail line such as "Slides · PPTX ·
-  2.3 MB" or "Website · lumina.okou.app") over one 16:9 cover for every kind (a site or a page fills it from the top; a deck's first slide sits in it whole, so a 4:3 slide is centred on the neutral ground), at most
-  400 pt wide; any other file is the heading alone. Tiles and cards share the chat card
-  corner and hairline. The shape comes from the result as the message writes it, never
-  from what loads, so the row's height is fixed before the picture arrives. The cover is
-  the server's preview image; without one a website is drawn once off screen at
-  1280 × 720 (`SitePreviewSnapshotter`, which also gives the card the page's title, as the
-  web's card shows the live page) and a PDF or deck under 25 MB draws its first page with
-  Quick Look. A file the user attached uses the same tile and card. A link in the text to
-  a hosted site, published page or chat file gets its card after the passage that names
-  it, once per message; the text keeps the link. Deliverables produced only in collapsed
-  work steps surface below the final answer (before its actions): a single deliverable uses
-  the same `MessageArtifactCard`; two or more show a compact horizontal rail of
-  `ChatCardHeader` cards with a "View all" sheet (`NavigationStack`, inset grouped `List`,
-  `okouGroupedBackground()`, `okouSheetBackground()`, `OkouCloseToolbarItem`).
-- **Message actions** under the last answer of a turn are the web's: copy and share
-  (`copy`, `share-2`), 16 pt glyphs in `gray-600` (the web's muted-foreground at 60 %), 32 pt
-  apart (`messageActionPitch`), the first glyph on the answer's text edge. Copy turns into a
-  check in place. When credit usage is available for that run, the usage chip (`coins` +
-  tabular digits) sits inline to the right of the actions.
-- **"Keep going" follow-ups** copy the web: a run-section label in the native serif
-  italic (`Font.okou(_:design: .serif)`, the face the web's `ui-serif` resolves to)
-  at 50 % `muted-foreground`, a 1 pt rule in `divider` at 40 %, and quick-reply cards
-  in the neutral `state-hover` layer (`state-pressed` while pressed) with
-  `muted-foreground` text at 80 %, chat radius (`OkouRadius.chat`), at most two lines.
-  Compact widths use a horizontal rail; regular widths (iPad) stack rows vertically inside
-  the centered 760 pt transcript column. The timestamp is the web's chat timestamp
-  ("Sep 8, 6:33 PM").
+- **iPad pointer feedback:** Use `okouPlainButtonStyle()` for plain SwiftUI
+  buttons (passing `.circle`, `.capsule`, or the surface rounded rectangle) and
+  `enableOkouPointerInteraction()` for standalone UIKit buttons; apply
+  `okouHoverEffect` to finished labels and keep system toolbars, menus, and
+  text fields on native pointer behavior.
+- **Toolbar close & back indicator:** Place `OkouCloseToolbarItem` at the
+  trailing end (never `.cancellationAction`). Set Lucide `chevron-left` once
+  at launch via `OkouNavigationBar.applyBackIndicator()` so system Back matches
+  Lucide weight instead of SF Symbols.
+- **Menus & pickers:** Keep a `Menu` label sized to its control (full-width
+  labels open system menus from the middle of a row). Use `okouValuePicker()`
+  so global `foreground` tint does not override `trailingValue` (`gray-700`).
+- **Grouped rows:** Rely on `okouGroupedBackground()` for the `52 pt`
+  `OkouControl.groupedRow` floor and `OkouRowLabel` (`28 pt` leading slot); do
+  not mix leading-icon and text-only rows in one card (their separators inset
+  differently). Whole-row choice buttons drop system vertical padding and claim
+  the full `52 pt` target.
+- **Search sheet focus & edges:** Use `OkouSearchField` (native `UITextField`)
+  inside `OkouSearchPage` with `okouSheetBackground(OkouColor.background)` at
+  the sheet root; request initial focus in `viewIsAppearing` (not after
+  presentation) and keep `.hard` top scroll edge on the filter `safeAreaBar`.
+- **Empty states, shimmer & banners:** Always use `OkouEmptyState` instead of
+  `ContentUnavailableView` (whose styles inherit parent font/foreground). Apply
+  `okouShimmer()` once per skeleton group (`OkouChatSkeleton` /
+  `OkouPictureLoading`) and use `OkouBanner` rather than ad-hoc status strips.
+- **Markdown, inline code & cards:** Style Textual Markdown through
+  `OkouMarkdownStyle` / `OkouCodeBlockStyle`. `withInlineCodeChips()` converts
+  short non-link spans (`<= 40` chars) into `OkouInlineCodeChip` attachments
+  reserving body ascent only so line height stays stable, while keeping longer
+  spans and VoiceOver on plain styled text. Use `ViewThatFits` inside
+  `ChatCardSummary` for compact headers, `SitePreviewSnapshotter` (`1280 × 720`)
+  for missing website covers, and Quick Look for PDF/deck covers under `25 MB`.
+- **Suggestion overlays:** `OkouSuggestionPanel` / `OkouSuggestionRow` keep the
+  composer's `UITextView` first responder active while scrolling or inserting
+  candidates and self-size inside available height without moving the editor.
 
 ### Identity
 
@@ -656,16 +368,6 @@ Preset identifiers and SVG URLs use the initial tile. Keep persisted avatar
 values with their owning service; this presentation policy does not rewrite
 another client's avatar configuration. Unavailable custom images use the same
 initial tile.
-
-Composer suggestions use `OkouSuggestionRow` inside `OkouSuggestionPanel`.
-The `@` menu opens directly on the matches. When computers appear, leading
-icons distinguish chats from computers. Chat titles may wrap to two lines.
-The `/` menu keeps its title and close button in `OkouSuggestionHeader`.
-Workflow names retain a trailing slash command and an optional description.
-Both pickers share an editor-anchored overlay and a native table. The editor
-retains first responder while the list scrolls or inserts a candidate. Empty
-queries have no implicit selection. The table measures self-sizing content
-within the available height so the editor stays in place as matches change.
 
 #### Workspace artwork
 

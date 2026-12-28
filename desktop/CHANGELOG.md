@@ -1,5 +1,85 @@
 # Changelog
 
+## [1.61.1](https://github.com/okou-ai/okou/compare/desktop-v1.61.0...desktop-v1.61.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** integrate mac window controls into the chat sidebar ([#60732](https://github.com/okou-ai/okou/issues/60732)) ([35cd676](https://github.com/okou-ai/okou/commit/35cd676d3949a474d1c46bdf09c7be4e395e2e55))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.61.0](https://github.com/okou-ai/okou/compare/desktop-v1.60.4...desktop-v1.61.0) (2026-12-28)
+
+
+### Features
+
+* connect mcp agents to approved devices and connector apis ([#60711](https://github.com/okou-ai/okou/issues/60711)) ([1db3620](https://github.com/okou-ai/okou/commit/1db3620bb67fb2f8c3689cdef587913e809c7d80))
+
+
+### Bug Fixes
+
+* avoid unnecessary reconnects on agent exit and mac capture interruptions ([#60728](https://github.com/okou-ai/okou/issues/60728)) ([f7943c5](https://github.com/okou-ai/okou/commit/f7943c527b3451071052b205f4c41f664802fbda))
+* **desktop:** add native context menus to chat ([#60690](https://github.com/okou-ai/okou/issues/60690)) ([7aa23cf](https://github.com/okou-ai/okou/commit/7aa23cf34f3c4479aeae9ac295bb5ae7b8b9d904))
+* **desktop:** allow terminal sessions on this mac ([#60724](https://github.com/okou-ai/okou/issues/60724)) ([1f9857b](https://github.com/okou-ai/okou/commit/1f9857b5a65718ffb1ebc5c8247861d0ee59e162))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.60.4](https://github.com/okou-ai/okou/compare/desktop-v1.60.3...desktop-v1.60.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** capture hang context and verify Sparkle debug symbols ([#60509](https://github.com/okou-ai/okou/issues/60509)) ([f2b8d99](https://github.com/okou-ai/okou/commit/f2b8d99a4e6d6a3907fe55d593e49c2ce0139d63))
+* **desktop:** center the disconnected remote desktop view in standalone windows ([#60674](https://github.com/okou-ai/okou/issues/60674)) ([772e792](https://github.com/okou-ai/okou/commit/772e792c35db39957df8ee1128d15116b9cd72f3))
+* **desktop:** restore copy link in the mac chat window ([#60686](https://github.com/okou-ai/okou/issues/60686)) ([bf6ab27](https://github.com/okou-ai/okou/commit/bf6ab275a74822cc407fdc7889b2a23d06aad623))
+* **desktop:** return home before closing chat with cmd+w ([#60672](https://github.com/okou-ai/okou/issues/60672)) ([8a494b1](https://github.com/okou-ai/okou/commit/8a494b19e25ec1c3c275e0eb2ceaa8f1bb986a12))
+
+## [1.60.3](https://github.com/okou-ai/okou/compare/desktop-v1.60.2...desktop-v1.60.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** verify macos node previews from the user applications folder ([#60644](https://github.com/okou-ai/okou/issues/60644)) ([d13d16b](https://github.com/okou-ai/okou/commit/d13d16b0a083950a2bd205be521c48fe9f7a8860))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.60.2](https://github.com/okou-ai/okou/compare/desktop-v1.60.1...desktop-v1.60.2) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.60.1](https://github.com/okou-ai/okou/compare/desktop-v1.60.0...desktop-v1.60.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **release:** track node tool inputs and enforce configured release dependencies ([#60527](https://github.com/okou-ai/okou/issues/60527)) ([7eec839](https://github.com/okou-ai/okou/commit/7eec8395b1c87a931fc136ac93c4fd256648a828))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.60.0](https://github.com/okou-ai/okou/compare/desktop-v1.59.1...desktop-v1.60.0) (2026-12-28)
+
+
+### Features
+
+* **desktop:** start in chat and manage this mac from computer ([#60337](https://github.com/okou-ai/okou/issues/60337)) ([fec324a](https://github.com/okou-ai/okou/commit/fec324ac2fa7971654fa652dd573d1802ef06710))
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Bug Fixes
+
+* **release:** build pinned agent tools and finish testflight publication on upload ([#60467](https://github.com/okou-ai/okou/issues/60467)) ([8bef5cc](https://github.com/okou-ai/okou/commit/8bef5ccac66ef97ce9f888d5eb0315150beed72e))
+
 ## [1.59.1](https://github.com/okou-ai/okou/compare/desktop-v1.59.0...desktop-v1.59.1) (2026-12-28)
 
 ### Release Dependencies

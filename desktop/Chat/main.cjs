@@ -7,15 +7,20 @@ const {
   Menu,
   shell,
 } = require("electron");
+const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
 const readline = require("node:readline");
 const {
+  computerRequest,
+  canOpenExternal,
   secure,
   internal,
   trustedFrame,
+  permissionRequestHandler,
   acceptsIdentity,
   previewAPI,
   canNavigate,
+  commandWAction,
   canRefresh,
   isNewVersion,
 } = require("./policy.cjs");
@@ -32,6 +37,13 @@ const preferences = {
   webSecurity: true,
   webviewTag: false,
   devTools: false,
+};
+// Keep the workspace switcher at 46 pt. By default Electron mirrors the
+// buttons' top inset below them, moving the switcher when the inset changes.
+const chatTitleBar = {
+  titleBarStyle: "hidden",
+  titleBarOverlay: { height: 46 },
+  trafficLightPosition: { x: 10, y: 19 },
 };
 let exiting = false;
 
@@ -50,7 +62,7 @@ function fail() {
 
 function configureNavigation(contents, origin, allowed) {
   const openExternal = (url) => {
-    if (secure(url)) shell.openExternal(url).catch(() => {});
+    if (canOpenExternal(url, origin)) shell.openExternal(url).catch(() => {});
   };
   contents.on("will-navigate", (event) => {
     if (allowed(event.url)) return;
@@ -109,18 +121,7 @@ function configureNavigation(contents, origin, allowed) {
       ["media", "notifications"].includes(permission),
   );
   contents.session.setPermissionRequestHandler(
-    (wc, permission, callback, details) => {
-      const microphone =
-        permission === "media" &&
-        details.mediaTypes?.length === 1 &&
-        details.mediaTypes[0] === "audio";
-      callback(
-        wc === contents &&
-          details.isMainFrame &&
-          internal(details.requestingUrl, origin) &&
-          (microphone || permission === "notifications"),
-      );
-    },
+    permissionRequestHandler(contents, origin),
   );
 }
 
@@ -211,6 +212,7 @@ async function openChat(config, lines) {
     minHeight: 580,
     show: false,
     title: "Okou",
+    ...chatTitleBar,
     webPreferences: {
       ...preferences,
       preload: path.join(__dirname, "preload.cjs"),
@@ -283,7 +285,16 @@ async function openChat(config, lines) {
   );
 
   let ready = false;
+  installContextMenu(win, origin, () => ready && !exiting, require("electron"));
   let wantsWindow = false;
+  contents.on("before-input-event", (event, input) => {
+    if (!ready || exiting) return;
+    const action = commandWAction(input, contents, origin);
+    if (!action) return;
+    event.preventDefault();
+    if (action === "home") contents.send("chat:home");
+    if (action === "close") win.close();
+  });
   const show = () => {
     if (!ready || !wantsWindow || exiting) return;
     wantsWindow = false;
@@ -297,10 +308,33 @@ async function openChat(config, lines) {
     wantsWindow = false;
     win.hide();
   });
+  let computer;
+  const sendComputer = () => {
+    if (ready && !exiting && computer && internal(contents.getURL(), origin)) {
+      contents.send("chat:computer", computer);
+    }
+  };
   lines.on("line", (line) => {
     if (line === "show") {
       wantsWindow = true;
       show();
+      return;
+    }
+    try {
+      const update = JSON.parse(line);
+      if (update.computer) {
+        computer = update.computer;
+        sendComputer();
+      } else if (
+        ready &&
+        !exiting &&
+        internal(contents.getURL(), origin) &&
+        update.threadId
+      ) {
+        contents.send("chat:thread", update.threadId);
+      }
+    } catch {
+      fail();
     }
   });
   contents.on("render-process-gone", fail);
@@ -320,6 +354,7 @@ async function openChat(config, lines) {
       return false;
     }
     ready = true;
+    sendComputer();
     refresh.setVersion(version);
     if (signInOrigin) {
       signInOrigin = null;
@@ -332,12 +367,10 @@ async function openChat(config, lines) {
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();
   });
-  ipcMain.on("chat:account", (event) => {
-    if (trusted(event) && ready) {
-      void dialog.showMessageBox(win, {
-        message: "Manage your account and workspace in Okou Desktop.",
-      });
-    }
+  ipcMain.on("chat:open", (event, action, connectionId) => {
+    if (exiting || !ready || !trusted(event)) return;
+    const request = computerRequest(action, connectionId);
+    if (request) process.stdout.write(JSON.stringify(request) + "\n");
   });
   const transfer = config.transfer;
   delete config.transfer;
@@ -351,6 +384,7 @@ async function start() {
     setTimeout(fail, 15000).unref();
     const win = new BrowserWindow({
       show: false,
+      ...chatTitleBar,
       webPreferences: {
         ...preferences,
         preload: path.join(__dirname, "preload.cjs"),
@@ -362,6 +396,9 @@ async function start() {
     );
     if (!isolated || !win.webContents.getLastWebPreferences().sandbox)
       return fail();
+    // The web surface must reach the top of the window, including on launch
+    // before the first chat is shown.
+    if (win.getContentSize()[1] !== win.getSize()[1]) return fail();
     return finish("smoke-ok");
   }
   const lines = readline.createInterface({ input: process.stdin });

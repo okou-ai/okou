@@ -40,7 +40,7 @@ import {
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { setupServiceStatus$ } from "./instatus-status.ts";
 import { setupRealtime$ } from "./realtime.ts";
-import { detach, Reason } from "./utils.ts";
+import { detach, Reason, resetSignal } from "./utils.ts";
 
 const runAppRealtimeDaemons$ = command(
   async (
@@ -66,7 +66,14 @@ const runAppRealtimeDaemons$ = command(
   },
 );
 
+const resetMemberRealtime$ = resetSignal();
+
 const onSessionChanged$ = command(({ set }, change: SessionChange) => {
+  // watchOrgSwitch$ bootstraps the next member in a new document. Retire
+  // this member's transport before a pending renewal can use the new session.
+  if (change === "replaced") {
+    set(resetMemberRealtime$);
+  }
   set(resetForYouFeedVersion$);
   set(invalidateUserModels$);
   set(invalidateSubscriptions$);
@@ -79,9 +86,13 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
 });
 
 const initializeAuthenticatedRealtime$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+  async (
+    { get, set },
+    root: AbortSignal,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
     const [, user] = await Promise.all([
-      set(setupClerk$, onSessionChanged$, signal),
+      set(setupClerk$, onSessionChanged$, root),
       get(clerkUser$),
     ]);
     signal.throwIfAborted();
@@ -102,10 +113,11 @@ const initializeAuthenticatedRealtime$ = command(
 
 /** Run user-scoped application realtime services for the root lifecycle. */
 export const setupAuthenticatedRealtime$ = command(
-  ({ set }, signal: AbortSignal): void => {
-    set(prepareChatThreadEventSource$, signal);
-    set(closeNodeTunnelsOnExit$, signal);
-    const initialization = set(initializeAuthenticatedRealtime$, signal);
+  ({ set }, root: AbortSignal): void => {
+    set(prepareChatThreadEventSource$, root);
+    set(closeNodeTunnelsOnExit$, root);
+    const signal = set(resetMemberRealtime$, root);
+    const initialization = set(initializeAuthenticatedRealtime$, root, signal);
     // Claim readiness before authentication or realtime setup settles, so
     // startup failures remain visible to consumers.
     const chatDatabaseRealtime = set(

@@ -53,12 +53,15 @@ const agentPhoneCode = {
 const phonePath = "/settings/agentphone";
 const whatsAppPath = "/settings/whatsapp";
 
-function signedAgentPhoneQuery(channel = "sms", sig = "42".repeat(32)) {
+function signedAgentPhoneQuery(
+  channel = "sms",
+  { handle = agentPhoneRequested, sig = "42".repeat(32) } = {},
+) {
   return (
     "?" +
     new URLSearchParams({
       channel,
-      handle: agentPhoneRequested,
+      handle,
       agent: "local-device",
       ts: "1795159200",
       sig,
@@ -95,7 +98,7 @@ async function followSettings(label: string) {
 
 test("agentphone-connect-page-001 A malformed local proof explains why linking cannot start", async () => {
   await openAgentPhonePage(
-    phonePath + signedAgentPhoneQuery("sms", "local-invalid"),
+    phonePath + signedAgentPhoneQuery("sms", { sig: "local-invalid" }),
   );
   await expect(
     screen.findByText("The signature on this link is not valid."),
@@ -104,6 +107,49 @@ test("agentphone-connect-page-001 A malformed local proof explains why linking c
     screen.queryByText("Connect", { selector: "button" }),
   ).not.toBeInTheDocument();
 });
+
+const phonePrompt = "Is this your phone number?";
+test.each([
+  ["sms", agentPhoneRequested, phonePrompt],
+  ["imessage", agentPhoneRequested, phonePrompt],
+  ["imessage", "river+chat@example.com", "Is this your account?"],
+  ["whatsapp", agentPhoneRequested, phonePrompt],
+])(
+  "The first %s connection shows %s before a single confirmation",
+  async (channel, handle, prompt) => {
+    const requests: string[] = [];
+    const whatsapp = channel === "whatsapp";
+    context.mocks.api(
+      whatsapp
+        ? integrationsWhatsappContract.getConnectStatus
+        : phoneApi.getConnectStatus,
+      ({ respond }) => {
+        return respond(200, { kind: "connect" });
+      },
+    );
+    context.mocks.api(
+      whatsapp
+        ? integrationsWhatsappContract.connectWhatsapp
+        : phoneApi.connectAgentPhone,
+      ({ body, respond }) => {
+        requests.push(body.phoneHandle);
+        return respond(200, { phoneHandle: body.phoneHandle });
+      },
+    );
+    await openAgentPhonePage(
+      (whatsapp ? whatsAppPath : phonePath) +
+        signedAgentPhoneQuery(channel, { handle }),
+    );
+    await screen.findByText(prompt);
+    expect(screen.getByText(handle)).toBeVisible();
+    expect(requests).toStrictEqual([]);
+    click(screen.getByText("Connect", { selector: "button" }));
+    await screen.findByRole("heading", {
+      name: whatsapp ? "WhatsApp connected" : "Phone number connected",
+    });
+    expect(requests).toStrictEqual([handle]);
+  },
+);
 
 test("agentphone-connect-page-003 The signed recipient recognizes the number already linked", async () => {
   linkedAgentPhone(agentPhoneRequested);
@@ -910,6 +956,24 @@ test("telegram-settings-005 A different linked identity shows both accounts and 
   );
 });
 
+test.each([
+  ["tgUserName=river&tgDisplayName=River+Li", "@river"],
+  ["tgDisplayName=River+Li", "River Li"],
+])(
+  "Telegram identifies the requested account as %s before connecting",
+  async (query, label) => {
+    botState(context);
+    await openTelegram(
+      context,
+      telegramPath + signedQuery.replace("?", "?" + query + "&"),
+    );
+    await screen.findByText("Is this your account?");
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByText("99001")).toBeVisible();
+    expect(screen.getByText("Connect", { selector: "button" })).toBeEnabled();
+  },
+);
+
 test("telegram-settings-006 The signed link survives a pending save and is consumed only after successful binding", async () => {
   botState(context);
   const gate = createDeferredPromise<void>(context.signal),
@@ -924,6 +988,8 @@ test("telegram-settings-006 The signed link survives a pending save and is consu
     return respond(200, { telegramUserId: id, botUsername: "support_bot" });
   });
   await openTelegram(context, telegramPath + signedQuery);
+  await screen.findByText("99001");
+  expect(requests).toStrictEqual([]);
   click(await screen.findByText("Connect"));
   await received.promise;
   expect(location.search).toContain("sig=");

@@ -92,6 +92,8 @@
     <string name="computers_policy_allow_30d">Allow for 30 days</string>
     <string name="computers_policy_active">Partial access</string>
     <string name="computers_policy_blocked">Blocked</string>
+    <string name="computers_policy_syncing">Saved, syncing…</string>
+    <string name="computers_policy_unconfirmed">Saved, access unconfirmed</string>
     <string name="computers_policy_block">Block access</string>
     <string name="computers_policy_stop_network">Stop network access</string>
     <string name="computers_sharing">Sharing</string>
@@ -100,6 +102,7 @@
     <string name="computers_sharing_choose_members">Choose members</string>
     <string name="computers_sharing_no_members">No other workspace members yet.</string>
     <string name="computers_sharing_members_failed">Couldn’t load members</string>
+    <string name="computers_sharing_members_refresh_failed">Couldn’t refresh. Showing the last loaded members.</string>
     <string name="computers_sharing_loading_members">Loading members</string>
     <string name="computers_rename">Rename computer</string>
     <string name="computers_rename_label">Computer name</string>

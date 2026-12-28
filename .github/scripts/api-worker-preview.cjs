@@ -787,6 +787,7 @@ async function main(mode) {
     hyperdrive: target.hyperdrive,
     placement: target.placement,
     r2_buckets: generated.r2_buckets,
+    media: { binding: "MEDIA" },
     vars: { CHAT_LAUNCH_PRODUCER: names.worker },
     observability: {
       ...base.observability,

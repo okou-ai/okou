@@ -1,3 +1,4 @@
+import { useDesktopFileMenu } from "../okou-page/desktop-menu.ts";
 import {
   MediaQuoteButton,
   useChatMediaQuoteEnabled,
@@ -143,6 +144,8 @@ interface MediaImageProps {
   insideLink?: boolean;
   /** Present when the surface can present this image without leaving it. */
   onActivate?: () => void;
+  desktopPreview?: () => unknown;
+  filename?: string;
   resolutionFailed?: boolean;
 }
 
@@ -150,6 +153,16 @@ interface MediaImageProps {
 const MARKDOWN_IMAGE_THUMBNAIL_SIZE = { width: 400, height: 360 } as const;
 // 2x Retina target for the w-[min(100%,400px)] aspect-[16/10] video poster.
 const MARKDOWN_VIDEO_POSTER_SIZE = { width: 800, height: 500 } as const;
+
+function markdownThumbnail(src: string | undefined) {
+  return src === undefined
+    ? undefined
+    : r2ImageTransformUrl(
+        src,
+        MARKDOWN_IMAGE_THUMBNAIL_SIZE,
+        resolveArtifactImageTransformOrigin(),
+      );
+}
 
 function MediaImage({
   threadId,
@@ -159,19 +172,15 @@ function MediaImage({
   load,
   insideLink = false,
   onActivate,
+  desktopPreview,
+  filename,
   resolutionFailed = false,
 }: MediaImageProps) {
   const { t } = useTranslation();
+  const menu = useDesktopFileMenu();
   const loadStatus = useGet(load.status$);
   const imageStatus = resolutionFailed ? "error" : loadStatus;
-  const thumbnailSrc =
-    src === undefined
-      ? undefined
-      : r2ImageTransformUrl(
-          src,
-          MARKDOWN_IMAGE_THUMBNAIL_SIZE,
-          resolveArtifactImageTransformOrigin(),
-        );
+  const thumbnailSrc = markdownThumbnail(src);
   const markLoaded = useSet(load.loaded$);
   const markFailed = useSet(load.failed$);
   const mediaQuoteEnabled = useChatMediaQuoteEnabled();
@@ -211,6 +220,18 @@ function MediaImage({
         <img
           key={thumbnailSrc}
           src={thumbnailSrc}
+          onContextMenu={(event) => {
+            if (imageStatus === "loaded") {
+              menu(event, {
+                url,
+                filename: filename ?? alt,
+                image: true,
+                threadId,
+                preview: desktopPreview ?? onActivate,
+                shareAvailable: !!desktopPreview,
+              });
+            }
+          }}
           alt={alt}
           loading="lazy"
           onLoad={markLoaded}
@@ -393,6 +414,7 @@ function ArtifactTextLink({
 }) {
   const viewSignal = useViewSignal();
   const openArtifact = useSet(openMarkdownArtifact$);
+  const menu = useDesktopFileMenu();
   const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
   const download = useAttachmentLink(
     isArtifactPreviewSupported(display) ? null : display,
@@ -401,6 +423,23 @@ function ArtifactTextLink({
     <PlainLink
       {...rest}
       href={download?.href ?? href}
+      onContextMenu={(event) => {
+        menu(event, {
+          url: card.signals.url,
+          filename: display.filename,
+          image: display.kind === "image",
+          threadId: card.threadId,
+          preview: download
+            ? undefined
+            : () => {
+                return openArtifact(
+                  { ...card, imagePreviewMode: "sidebar" },
+                  viewSignal,
+                );
+              },
+          shareAvailable: !download,
+        });
+      }}
       icon={<ArtifactLinkIcon artifact={display} />}
       onClick={(event) => {
         if (download) {
@@ -534,12 +573,11 @@ function ChatTextLink({
   const enabled = useGet(chatExternalLinkCopy$);
   const { t } = useTranslation();
   const link = <PlainLink href={href} {...rest} />;
-  const url = enabled ? URL.parse(href, window.location.href) : null;
-  if (
-    !url ||
-    (url.protocol !== "https:" && url.protocol !== "http:") ||
-    url.origin === window.location.origin
-  ) {
+  const url =
+    enabled && !href.startsWith("#")
+      ? URL.parse(href, window.location.href)
+      : null;
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) {
     return link;
   }
   return (
@@ -580,6 +618,13 @@ function ArtifactImage({
     <MediaImage
       src={src}
       url={card.signals.url}
+      filename={card.signals.filename}
+      desktopPreview={() => {
+        return openArtifact(
+          { ...card, imagePreviewMode: "sidebar" },
+          viewSignal,
+        );
+      }}
       alt={alt}
       threadId={card.threadId}
       load={card.signals.previewImageLoad}

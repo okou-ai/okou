@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.ConnectorAuthorizationReturnInbox
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.WorkspaceForYouResponses
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
@@ -1229,6 +1230,7 @@ class SessionModel(
             canRead = { current(ticket, snapshot) },
             foreground =
                 combine(foreground, mutable) { active, state -> active && !state.signingOut },
+            clock = MemorySnapshotClock,
             onFailure = { error, retryable ->
                 if (!retryable) throw error
                 if (failures < 3 && ++failures == 3) {
@@ -1700,6 +1702,7 @@ class SessionModel(
         retryContinuousForegroundRead(
             canRead = { current(ticket, snapshot) },
             foreground = foreground,
+            clock = MemorySnapshotClock,
             onFailure = { error, retryable ->
                 if (!current(ticket, snapshot) || workspaceFailure(ticket, snapshot, error)) {
                     false

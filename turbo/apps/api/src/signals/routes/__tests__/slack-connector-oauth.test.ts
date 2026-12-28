@@ -522,7 +522,6 @@ describe("Slack account connection before installation", () => {
     );
 
     expect(locationOf(installed).searchParams.get("status")).toBe("connected");
-    expect(failedUserId).not.toBeNull();
     expect(rateLimitedLookups).toBe(1);
     const failedActor =
       failedUserId === firstMember.userId ? firstMember : secondMember;

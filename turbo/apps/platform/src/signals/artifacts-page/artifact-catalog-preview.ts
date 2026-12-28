@@ -9,7 +9,10 @@ import { fetchPreviewText } from "../text-preview.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { apiClient$ } from "../api-client.ts";
 import { panelSession$ } from "../chat-page/panel-location.ts";
-import { resolveSidebarPreview } from "../attachment-resource-url.ts";
+import {
+  resolveArtifactSiteSidebarPreview,
+  resolveSidebarPreview,
+} from "../attachment-resource-url.ts";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
@@ -103,6 +106,9 @@ export function createCatalogArtifactPreviewSignals(
       threadId || "file" in detail
         ? source.url
         : currentHostedSiteUrl(source.url, get(hostedSiteUrlChanges$));
+    if (detail.kind === "hosted-site" || detail.kind === "presentation") {
+      return resolveArtifactSiteSidebarPreview(get(apiClient$), detail.id, url);
+    }
     return resolveSidebarPreview(get(apiClient$), url, source.contentType);
   });
   return createSidebarPreview(

@@ -1,7 +1,4 @@
-import {
-  markForkLanding$,
-  takeForkLanding$,
-} from "../chat-page/chat-thread-fork.ts";
+import { takeForkLanding$ } from "../chat-page/chat-thread-fork.ts";
 import { setupAmbientClips$ } from "../okou-page/website-motion-preview.ts";
 import { detachedNavigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
@@ -38,7 +35,7 @@ export const setupProjectPage$ = command(
     const landing = set(takeForkLanding$, projectId, signal);
     const workspaceDraft = await set(ensureDraft$, signal);
     set(setupAmbientClips$, signal);
-    set(setWorkspaceComposerContext$, { workspaceDraft, projectId });
+    set(setWorkspaceComposerContext$, { workspaceDraft, projectId }, landing);
     set(get(workspaceChatComposerSignals$).setup$, signal);
     set(setTalkDraft$, workspaceDraft.draft);
     set(resetChatPageModelSelection$);
@@ -51,9 +48,6 @@ export const setupProjectPage$ = command(
     const [project] = await Promise.all([
       set(resolveProject$, projectId, signal),
       set(workspaceDraft.load$, signal),
-      landing
-        ? set(markForkLanding$, landing, workspaceDraft.draft, signal)
-        : undefined,
     ]);
     signal.throwIfAborted();
     if (!project) {

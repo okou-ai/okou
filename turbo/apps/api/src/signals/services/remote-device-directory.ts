@@ -33,6 +33,8 @@ import {
   NODE_RESOURCES_CAPABILITY,
   NODE_AGENT_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
+  NODE_AGENT_PTY_CAPABILITY,
+  NODE_CHROME_CAPABILITY,
   supportsTunnelV3,
   supportsV3ServiceSessions,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -81,7 +83,7 @@ export function remoteDeviceView(
 
 // Use a bounded index lookup per row in the existing directory queries.
 // On shared hosts, look up the viewer's history, never the host owner's.
-function accessFields(viewer: RemoteDeviceOwner, runActive: SQL | undefined) {
+function accessFields(viewer: RemoteDeviceOwner, agentGuard: SQL | undefined) {
   const latest = new QueryBuilder()
     .select({ at: auditEvents.occurredAt })
     .from(auditEvents)
@@ -96,7 +98,7 @@ function accessFields(viewer: RemoteDeviceOwner, runActive: SQL | undefined) {
     .orderBy(sql`${desc(auditEvents.occurredAt)} NULLS LAST`)
     .limit(1);
   return {
-    ...(!runActive && {
+    ...(!agentGuard && {
       lastAccessedAt: sql`(${latest})`.mapWith(
         nullableDriverValueDecoder(auditEvents.occurredAt),
       ),
@@ -104,12 +106,43 @@ function accessFields(viewer: RemoteDeviceOwner, runActive: SQL | undefined) {
   };
 }
 
+const inspection$ = command(
+  async (
+    { set },
+    host: Pick<
+      typeof computerUseHosts.$inferSelect,
+      keyof typeof hostAvailabilityFields
+    >,
+    signal: AbortSignal,
+  ) => {
+    const result = await settle(
+      set(computerUseHostAvailability$, host, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.ok) {
+      return {
+        status: result.value.online
+          ? ("online" as const)
+          : ("offline" as const),
+        ablyLatencyMs: result.value.ablyLatencyMs,
+      };
+    }
+    // An unavailable presence provider must not make a host look offline.
+    if (result.error instanceof HTTPException && result.error.status === 503) {
+      return {};
+    }
+    throw result.error;
+  },
+);
+
 const sharedDevices$ = command(
   async (
     { get, set },
     owner: RemoteDeviceOwner,
-    runActive: SQL | undefined,
+    agentGuard: SQL | undefined,
     signal: AbortSignal,
+    dialer: boolean,
   ) => {
     const db = get(db$);
     const devices: RemoteDirectoryDevice[] = [];
@@ -121,7 +154,8 @@ const sharedDevices$ = command(
         capabilities: computerUseHosts.supportedCapabilities,
         appVersion: computerUseHosts.appVersion,
         grant: remoteMemberGrants,
-        ...accessFields(owner, runActive),
+        ...accessFields(owner, agentGuard),
+        ...(dialer ? { host: hostAvailabilityFields } : {}),
       })
       .from(computerUseHosts)
       .leftJoin(
@@ -131,7 +165,7 @@ const sharedDevices$ = command(
           eq(remoteMemberGrants.userId, owner.userId),
         ),
       )
-      .where(and(sharedConnection(owner), runActive));
+      .where(and(sharedConnection(owner), agentGuard));
     signal.throwIfAborted();
     if (shared.length && (await set(mayUseSharedHost$, owner, signal))) {
       const groups = new Map<string, typeof shared>();
@@ -153,16 +187,20 @@ const sharedDevices$ = command(
           { accessAllowed: false, accessExpiresAt: null },
           nowDate(),
         );
+        const status = host.host
+          ? await set(inspection$, host.host, signal)
+          : {};
         devices.push({
+          ...status,
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
           lastAccessedAt: host.lastAccessedAt?.toISOString(),
           ...sessionFeatures(host.capabilities, "standalone"),
-          ...(!runActive
+          ...(!agentGuard
             ? softwareFields(host.appVersion, "standalone", false)
             : {}),
-          ...(!runActive ? browserFeatures(host.capabilities) : {}),
+          ...(!agentGuard ? browserFeatures(host.capabilities) : {}),
           managed: true,
           services,
           accessAllowed: services.some((policy) => {
@@ -176,10 +214,10 @@ const sharedDevices$ = command(
               kind: "standalone",
               lastSeenAt: host.lastSeenAt.toISOString(),
               supportsRemoteDesktop:
-                !runActive &&
+                !agentGuard &&
                 supportsTunnelV3(host.capabilities) &&
                 host.capabilities.includes(NODE_SCREEN_CAPABILITY),
-              ...terminalFeatures(host.capabilities, runActive),
+              ...terminalFeatures(host.capabilities, agentGuard, dialer),
             },
           ],
         });
@@ -201,9 +239,11 @@ function sessionFeatures(
 
 function terminalFeatures(
   capabilities: readonly string[],
-  runActive: SQL | undefined,
+  agentGuard: SQL | undefined,
+  dialer = false,
 ) {
-  return !runActive &&
+  return (!agentGuard ||
+    (dialer && capabilities.includes(NODE_AGENT_PTY_CAPABILITY))) &&
     supportsTunnelV3(capabilities) &&
     capabilities.includes(NODE_TERMINAL_CAPABILITY)
     ? {
@@ -277,17 +317,20 @@ function directoryDevice(
     "id" | "displayName" | "accessAllowed" | "accessExpiresAt" | "hostKind"
   > & {
     appVersion: string;
+    permissions: typeof computerUseHosts.$inferSelect.permissions;
     capabilities: readonly string[];
   },
   lastSeenAt: Date,
   {
-    runActive,
+    agentGuard,
+    dialer,
     includeDetails,
     includeSoftware,
     saved,
     share,
   }: {
-    runActive: SQL | undefined;
+    agentGuard: SQL | undefined;
+    dialer: boolean;
     includeDetails: boolean;
     includeSoftware: boolean;
     saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
@@ -332,7 +375,7 @@ function directoryDevice(
     id: row.id,
     displayName: row.displayName,
     ...sessionFeatures(row.capabilities, row.hostKind),
-    ...(!runActive ? features : {}),
+    ...(!agentGuard ? features : {}),
     ...(includeDetails && includeSoftware
       ? softwareFields(
           row.appVersion,
@@ -349,7 +392,17 @@ function directoryDevice(
       {
         ...connection,
         supportsRemoteDesktop,
-        ...terminalFeatures(row.capabilities, runActive),
+        ...terminalFeatures(row.capabilities, agentGuard, dialer),
+        ...(dialer
+          ? {
+              supportsBrowser:
+                row.hostKind === "desktop" &&
+                supportsRemoteDesktop &&
+                row.permissions.accessibility &&
+                row.permissions.screenRecording &&
+                row.capabilities.includes(NODE_CHROME_CAPABILITY),
+            }
+          : {}),
       },
     ],
   };
@@ -359,6 +412,7 @@ function directoryFields(includeStatus: boolean) {
   return {
     ...connectionFields(),
     hostKind: computerUseHosts.hostKind,
+    permissions: computerUseHosts.permissions,
     lastSeenAt: computerUseHosts.lastSeenAt,
     appVersion: computerUseHosts.appVersion,
     capabilities: computerUseHosts.supportedCapabilities,
@@ -371,11 +425,17 @@ export const readRemoteDeviceDirectory$ = command(
   async (
     { get, set },
     owner: RemoteDeviceOwner,
-    run:
-      { active: SQL; inspect?: string; includeSoftware: boolean } | undefined,
+    agent:
+      | {
+          active: SQL;
+          inspect?: string;
+          includeSoftware: boolean;
+          dialer?: boolean;
+        }
+      | undefined,
     signal: AbortSignal,
   ): Promise<RemoteDirectoryDevice[]> => {
-    const { active: runActive, inspect } = run ?? {};
+    const { active: agentGuard, inspect } = agent ?? {};
     const db = get(db$);
     const devices: RemoteDirectoryDevice[] = [];
     signal.throwIfAborted();
@@ -386,7 +446,7 @@ export const readRemoteDeviceDirectory$ = command(
         computerUseHosts,
         eq(computerUseHosts.id, remoteShares.connectionId),
       )
-      .where(and(ownedConnection(owner), runActive));
+      .where(and(ownedConnection(owner), agentGuard));
     signal.throwIfAborted();
     const audiences = new Map(
       ownedShares.map(({ share }) => {
@@ -400,7 +460,7 @@ export const readRemoteDeviceDirectory$ = command(
         computerUseHosts,
         eq(computerUseHosts.id, remoteServiceGrants.connectionId),
       )
-      .where(and(ownedConnection(owner), runActive));
+      .where(and(ownedConnection(owner), agentGuard));
     signal.throwIfAborted();
     const byHost = new Map<
       string,
@@ -415,17 +475,18 @@ export const readRemoteDeviceDirectory$ = command(
     const rows = await db
       .select({
         ...directoryFields(includeStatus),
-        ...accessFields(owner, runActive),
+        ...accessFields(owner, agentGuard),
       })
       .from(computerUseHosts)
-      .where(and(ownedConnection(owner), runActive));
+      .where(and(ownedConnection(owner), agentGuard));
     signal.throwIfAborted();
     for (const { lastSeenAt, lastAccessedAt, host, ...row } of rows) {
       const requested = inspect === "all" || inspect === row.id;
       const device = directoryDevice(row, lastSeenAt, {
-        runActive,
-        includeDetails: !run || requested,
-        includeSoftware: run ? run.includeSoftware : true,
+        agentGuard,
+        dialer: agent?.dialer === true,
+        includeDetails: !agent || requested,
+        includeSoftware: agent ? agent.includeSoftware : true,
         saved: byHost.get(row.id),
         share: audiences.get(row.id),
       });
@@ -434,31 +495,20 @@ export const readRemoteDeviceDirectory$ = command(
       }
       // Each availability check revalidates host authority through the database.
       if (requested && host) {
-        const result = await settle(
-          set(computerUseHostAvailability$, host, signal),
-          signal,
-        );
-        signal.throwIfAborted();
-        // An unavailable presence provider must not make a host look offline.
-        if (result.ok) {
-          devices.push({
-            ...device,
-            status: result.value.online ? "online" : "offline",
-            ablyLatencyMs: result.value.ablyLatencyMs,
-          });
-        } else if (
-          result.error instanceof HTTPException &&
-          result.error.status === 503
-        ) {
-          devices.push(device);
-        } else {
-          throw result.error;
-        }
+        devices.push({ ...device, ...(await set(inspection$, host, signal)) });
       } else {
         devices.push(device);
       }
     }
-    devices.push(...(await set(sharedDevices$, owner, runActive, signal)));
+    devices.push(
+      ...(await set(
+        sharedDevices$,
+        owner,
+        agentGuard,
+        signal,
+        agent?.dialer === true,
+      )),
+    );
     signal.throwIfAborted();
     return devices.sort((a, b) => {
       return (

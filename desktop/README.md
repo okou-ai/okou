@@ -6,11 +6,27 @@ uses Clerk's native macOS SDK.
 
 ## Open Okou
 
-The Status page opens the configured Web app in the default browser. With
-`desktopWebChat` enabled for the verified workspace, the same button launches
-one sandboxed Electron window on demand. The menu item still opens the native
-window. Closing chat leaves the host running. Switch accounts and workspaces
-in Desktop. The Web window cannot control the native host.
+With `desktopWebChat` enabled for the verified workspace, foreground launch,
+Dock reopen and **Open Okou** go straight to one sandboxed chat window.
+Closing chat leaves the host running. Sign-in, workspace changes, required
+updates and startup recovery stay native. With the switch off, Desktop keeps
+its native Status page and opens the configured Web app in the default browser.
+
+In the chat window, Command-W returns to the home page (`/`). On the home
+page, Command-W closes the window. The red close button works from any page.
+
+Open **Settings → This Mac** to manage the local host, even before it
+registers. Set up **Computer use**, manage the **Chrome extension** when
+enabled, view logs, check for updates or take this Mac online or offline.
+Neither setup blocks chat. The sidebar and device directory match the Web
+app. Registered Macs appear under **My devices** alongside other devices.
+When this Mac is online, you can open its **Terminal**. **Desktop** is
+available only for other computers.
+
+Only the verified main frame can request a native panel or a viewer by
+connection ID. Swift checks the current workspace, switches and inventory.
+Host power changes require native confirmation. Chat receives display state
+over the private pipe. It never receives native session credentials.
 
 The helper uses an in-memory partition and redeems a single-use Clerk transfer
 over a private pipe. Never log the transfer URL. Command-R refreshes the Web
@@ -22,7 +38,7 @@ and refresh policy. The packaged smoke test starts the sandbox offline.
 
 ## First Mac setup
 
-The `desktopOnboarding` Lab switch adds two optional panels between Account
+With native Status, `desktopOnboarding` adds two optional panels between Account
 and Permissions during first setup. It defaults on in staff workspaces and
 off elsewhere. The normal sign-in, workspace picker and permission controls
 remain available without the switch. Macs that have already shown their
@@ -37,9 +53,7 @@ connection guide keep the regular Status view.
   across a macOS permission restart. When online, Desktop reuses a project for
   the same Mac and path or creates one with that binding. This links a folder
   rather than uploading its contents. **Open Okou** opens its project composer,
-  or Home without a folder. The button uses the browser by default and the
-  signed-in chat window when `desktopWebChat` is enabled. A pending import
-  stays available until the window is ready. The user sends the first message.
+  or Home without a folder. The user sends the first message.
 
 ## Native remote desktop
 
@@ -56,12 +70,20 @@ workspaces. After changing the switch, bring Desktop back to the foreground
 to refresh it. Turning it off closes the viewer and hides the tab and its
 menu shortcut. Hosting on this Mac is independent of the switch.
 
+In the chat window, select a computer to open Dashboard. **Terminal** and
+**Desktop** open as tabs in the same panel. Use **Open in a new window**
+to launch the native viewer. Shared links ask for confirmation before
+connecting. Closing the panel or viewer disconnects it and leaves shell
+tasks running.
+
+### Native Status navigation
+
 The View menu numbers shortcuts in toolbar order. With Computers visible,
 ⌘1–⌘4 open Status, Computers, Logs and Settings. With Computers hidden,
 ⌘2 opens Logs and ⌘3 opens Settings.
 
 **Status** manages this Mac. Open **Computers** (⌘2) after signing in and
-selecting a workspace to browse other computers. Search and filters only
+selecting a workspace to browse computers. Search and filters only
 change the sidebar. Selecting a computer automatically loads its resource
 usage, network traffic and connection route in **Dashboard**. For shared
 computers, Desktop checks access as the dashboard loads. You can connect
@@ -336,6 +358,16 @@ process below.
 
 ### Error diagnostics
 
+Desktop keeps the five-second Sentry hang threshold. The `desktopHang` context
+records the last known AppKit activation state, the current Sparkle phase and
+seconds since the last observed wake, if any. While a main-queue request is
+still pending, a utility queue takes up to three earlier snapshots. Only the
+last 32 main-thread frames per sample are retained as image names and offsets.
+Use the event's matching binary UUIDs when resolving those offsets. Compare the
+samples with the watchdog stack before attributing the delay to a single call.
+The sample delay measures time since the queue request, not the duration of
+the function at the top of the stack.
+
 Host state synchronization failures upload a correlated episode to the Desktop Sentry project.
 The first retryable failed attempt emits an info event; recovery, stopping the host,
 or rejection of its authority emits an info summary with the same `episodeId`.
@@ -503,6 +535,12 @@ native launches and upgrades retain the new native session. The native applicati
 reads `desktop-preferences.json` and preserves the existing
 `computerUseInstallationId`, `keepAwakeEnabled`, and unrelated settings.
 
+For a fresh sign-in on a shared test Mac, launch the development app with
+`OKOU_DESKTOP_PREVIEW_PROFILE` set to a new UUID. A Clerk test build uses this
+UUID for a separate Keychain service, preferences directory, installation ID
+and instance lock. Reuse the UUID to reopen that test profile with the same
+build. Omit it for the usual development profile. Release builds ignore it.
+
 The legacy `RELEASES.json` endpoint pins the retained signed Native 0.52.2
 migration ZIP. Installed Electron/Squirrel clients replace the entire `.app`
 and execute `Contents/Frameworks/Squirrel.framework/Resources/ShipIt` inside
@@ -548,8 +586,8 @@ native ZIP behind deployment of its appcast route. Native releases use the
 canonical API's channel/blocked-version selection; the legacy Squirrel feed
 always returns the retained migration hop.
 
-Release builds generate the app dSYM into the sibling `dSYMs/` directory,
-outside the distributed app. Canonical artifacts retain it in
+Release builds collect the app dSYM and the arm64 slice of Sparkle's dSYM in
+the sibling `dSYMs/` directory, outside the distributed app. Canonical artifacts retain both in
 `okou-dsyms.tar.gz`; the manifest binds both archives to the same commit,
 version, size and SHA-256. Promotion checks binary/dSYM UUIDs before and after
 signing and against the published ZIP and mounted DMG, including retained assets

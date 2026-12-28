@@ -42,6 +42,11 @@ On a new V3 Control session, the browser on `https://app.okou.ai` can open
 use browser iroh for this page. Once open,
 authentication or dial failures end the attempt. Renewal keeps the same link.
 
+Control replies are JSON text. If the socket closes before a reply, the
+handshake deadline expires or a binary frame arrives in place of a reply,
+discard that socket and stop automatic dialing for the failed exchange.
+Fresh demand starts a new handshake with a new challenge and ticket.
+
 The resident node checks Host and Origin. It signs the newline-separated
 values `okou-loopback-v3`, local host ID, browser challenge and fresh node
 nonce with its registered iroh key. The existing connect request verifies
@@ -119,7 +124,7 @@ The host verifies the signature, issuer, host, endpoint, subject, registration
 generation, sharing membership, session ID, operation and expiry. It consumes
 the ID once on that QUIC session. The 45-second window applies to opening
 the stream. It does not limit an established session. A stream grant cannot
-open or renew a tunnel. A connection ticket alone cannot open a shell or screen.
+open or renew a tunnel. A browser connection ticket alone cannot open a shell or screen.
 
 ## Computer service sessions
 
@@ -140,10 +145,34 @@ routes or relay credentials. Thread clients repeat the original Sandbox dial
 request and check the Thread, Run and endpoint before sending
 `reauth` on the existing connection.
 
-| Service       | Operations                                                                            | Example stream header                                                   |
-| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome` | `{"target":"svc:control","operation":"fs"}`                             |
-| `svc:network` | `tcp`                                                                                 | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+| Service       | Operations                                                                                                           | Example stream header                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome`, `agent-pty`, `agent-sessions` | `{"target":"svc:control","operation":"fs"}`                             |
+| `svc:network` | `tcp`                                                                                                                | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+
+An external Agent starts with a local verifier and sends its SHA-256
+challenge to `remote_connect`. MCP returns an opaque permit bound to the
+challenge, OAuth principal, organization, client, device, endpoint, service
+and access version. Its deadline is the earliest of OAuth expiry, service
+grant expiry and one hour after issue. The permit cannot authenticate
+ordinary API calls. See the [dialer guide](../crates/okou-node/README.md#connect-from-an-mcp-client).
+
+The dialer presents `permit`, `verifier` and `operation` to
+`POST /api/mcp/remote/ticket`. A renewal also supplies `renewEndpoint`.
+Each exchange checks membership, feature availability, the current device
+grant and the pinned access version. Each ticket carries a single operation,
+a fixed access deadline and an expiry of at most five minutes (90 seconds
+for Chrome). The dialer sends `reauth` on the active connection. It stops
+on renewal failure and never replays a stream.
+
+Hosts advertising `node.agent-pty.v1` and `node.terminal.v1` accept
+`agent-pty` and, with `node.agent.v1`, `agent-sessions` for non-owner CLI
+Control tickets. The first uses a separate pool of up to 16 Agent PTYs.
+The second opens the local coding Agent protocol. Neither grants the human
+`terminal` or `desktop` operation. On either protocol, an input with
+`ack: true` requests an `inputQueued` frame with an `accepted` boolean.
+It confirms queue admission only. Agent session snapshots include `bytes`,
+the decoded byte count of the initial screen before live frames.
 
 Both sides use the existing framing and operation payloads. The Node checks
 the signed operation before dispatch. The browser and an agent have different
@@ -195,7 +224,10 @@ supported actions on that tab. Closing the stream releases the debugger
 without closing the tab. A reconnect requires a new binding.
 
 The Native Messaging protocol version is 2. The API includes `chrome_run` in
-the signed agent ticket for `svc:chrome`. Renewals must preserve this identity.
+the signed agent ticket for `svc:chrome`. The wire name is retained for installed
+Nodes. Its value is an opaque, server-issued browser session UUID, stable
+across renewals and independent of the agent principal. Credentials issued
+before browser sessions carried the Run UUID in this slot until expiry.
 The Node supplies it to the extension for both bindings and actions. A stream
 label or caller-provided thread ID cannot authorize access to task state.
 
@@ -284,7 +316,8 @@ opening target streams. On failure the node sends `error` and closes the link.
     "fileVersion",
     "mkdirParents",
     "removeRecursive",
-    "renameOverwrite"
+    "renameOverwrite",
+    "transfer"
   ],
   "limits": {
     "maxStreams": 128
@@ -311,8 +344,11 @@ Run grants without desktop resources or interactive browser/owner sessions.
 { "type": "error", "code": "ticket_expired", "message": "Ticket expired" }
 ```
 
-Handshake error codes: `unsupported_version`, `ticket_invalid`,
-`ticket_expired`, `wrong_audience`, `protocol_error`.
+Handshake error codes include `unsupported_version`, `ticket_invalid`,
+`ticket_expired`, `wrong_audience` and `protocol_error`. After the Sandbox
+validates an exact Agent or Context grant, a missing or cancelled publisher
+returns `publication_unavailable`. A live target with a different publication
+epoch returns `publication_stale`. TCP resolves targets per stream.
 
 ### Re-authentication
 
@@ -698,7 +734,7 @@ each path and enforces the current folder grant.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
 `mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `fileVersion`,
-`mkdirParents`, `removeRecursive` and `renameOverwrite` independently for sessions
+`mkdirParents`, `removeRecursive`, `renameOverwrite` and `transfer` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
 read and ordinary PUT available. The flags describe protocol support. Every
@@ -752,16 +788,25 @@ ownership.
   comes from the scan, without a stat per child. Use each returned path verbatim, including for same-named
   Android mounts. On native hosts each page requires both read and search
   (execute) permission on the directory so the returned paths work with `stat`.
-  - `limit` defaults to 100 and accepts 1 through 200. Pass an opaque
+  - `limit` defaults to 100 and accepts 1 through 200. Pass the opaque
     `nextCursor` as `cursor` with the same path on the next request. A
-    malformed cursor returns `400`. A change to names or entry types, or
-    using another path, returns `409`. Restart at the first page in that case.
-    Changing a file's size or modification time alone does not restart paging.
-  - Every page checks live access. A host can reuse a sorted window for up
-    to 15 seconds after checking the local directory identity and change
-    times. Metadata in that window reflects the scan. Use `stat` for current
-    details. Storage without a reliable change stamp requires a fresh scan.
-    Reaching the window limit resumes after the last key in another window.
+    malformed cursor returns `400`. Every page checks live access. Revoked
+    access returns `403`. Omit `cursor` to start a fresh scan.
+  - A host can reuse a sorted window for up to 15 seconds after checking
+    the local directory identity and change times. Native directories without
+    a reliable change stamp and the Android virtual root rescan on each page.
+    Metadata reflects the scan. Use `stat` for current details.
+  - For Android folders without a reliable change stamp, `nextCursor`
+    automatically continues the same snapshot within a window. It can omit
+    new entries and show deleted entries, previous names or previous types.
+    The snapshot lasts up to 15 seconds from the scan. Reading a page does
+    not extend its lifetime. Expiry, eviction, replacement or a different
+    directory identity returns `409 stale_cursor`.
+  - At a window boundary the host rescans the full directory before resuming
+    after the last key. A different path or a change to names or entry types
+    detected on any rescan returns `409 stale_cursor`. Restart without a
+    cursor in that case. Changes to file size or modification time alone
+    do not invalidate the cursor.
   - `nextCursor: null` ends pagination. Only `incomplete: false` on a
     finished scan means all entries were returned. A scan can omit
     unrepresentable or ambiguous names. Native hosts also omit paths that
@@ -927,6 +972,87 @@ Older nodes can return 404 or 405. The client can keep showing the folder basena
 Directory archives are intentionally not part of `svc:fs`; directory transfer
 uses rsync over `svc:exec`.
 
+#### Single-file transfer
+
+Require `transfer` in the welcome before opening the file operation. Desktop
+and standalone hosts support this extension. Use one authenticated file
+stream per regular file. Send HTTP/1.1 `POST /v1/fs/transfer` with
+`Connection: Upgrade`, `Upgrade: okou-transfer/1` and a JSON body of at most
+64 KiB. Use one of the following request bodies. The path is the exact remote
+file address under the existing file grant. The local address stays local.
+
+```json
+{
+  "direction": "upload",
+  "path": "~/note",
+  "file": {
+    "stamp": { "size": 42, "mtime": 1728000000, "mtimeNs": 123456789 },
+    "mode": 493
+  }
+}
+```
+
+```json
+{ "direction": "download", "path": "~/note", "existing": null }
+```
+
+For a download, set `existing` to the destination's `stamp` to offer it for
+comparison, or `null` to request a copy. The receiver retains its local
+version check either way. Size is the unsigned byte count. Modification time
+uses signed whole Unix seconds and a nanosecond fraction from 0 to 999999999.
+The source must supply `mode` as an integer from 0 to 511 containing only the
+nine ordinary Unix permission bits (493 represents octal `0755`). Never send
+special bits, ownership or access control lists.
+
+No query options or HTTP preconditions apply. Reject directories, unknown
+directions and unsupported versions before staging. The sender needs a
+reliable byte count. If a source reports zero length but yields data, reject
+it as unsupported before offering or skipping the file.
+
+- `204` means skipped. The native quick check requires equal size, seconds
+  and nonzero, equal nanosecond fractions. It assumes accurate timestamps.
+  An edit that preserves both size and timestamp can go undetected. Local
+  version tokens guard against concurrent changes on one endpoint only.
+- `101 Switching Protocols` accepts the stream. Each control record below
+  uses the tunnel's four-byte big-endian length and up to 64 KiB of UTF-8
+  JSON. On download the host first sends one metadata record with the same
+  fields as `file`. On upload the open request already supplied that record.
+- For a writable file of at most 4 KiB with a whole-second timestamp, the
+  native receiver requests a direct copy to save a round trip. A read-only
+  target still participates in comparison so an unchanged repeat can skip
+  without attempting a replacement.
+- If the offered size and whole-second time match and both fractions are
+  zero, the host requests a content check by including
+  `Okou-Compare: sha256` in the `101` response. Both sides hash
+  their own file. After any download metadata, the sender supplies exactly
+  32 raw SHA-256 bytes and waits for a framed JSON boolean. Closing the
+  stream during comparison cancels the scan, even after all 32 bytes arrive.
+  On `true`, the sender rechecks the source and sends the framed JSON string
+  `"unchanged"` or `"sourceChanged"`. Only `"unchanged"` confirms a skip.
+  A missing or invalid confirmation fails the check without staging data.
+  On `false`, continue with the full payload, including when the receiver
+  has write access but lacks read permission. Reject an unsupported check
+  or malformed reply. Without the header, proceed directly to the payload.
+- The sender streams exactly `size` raw bytes, checks that the source is
+  still current and sends the JSON string `"commit"` or `"sourceChanged"`.
+  The receiver requires the explicit commit even for an empty file. End of
+  stream, incomplete records and source changes discard the unpublished stage.
+- The receiver flushes the stage, sets its modification time, syncs it and
+  checks the pinned parent. Before exclusive creation it applies the source
+  mode subject to the receiver's creation defaults (umask or inherited
+  permissions). A version-checked replacement retains the destination's
+  access rules as in PUT. A skip leaves permissions untouched. A completed
+  publication returns the JSON string `"committed"`.
+  The receiver can send `{"failed":{"code":"…","message":"…"}}` early,
+  including the usual file error reason when available. The sender must
+  read replies while writing to avoid waiting on a full stream. It accepts
+  `"committed"` only after writing the entire `"commit"` record.
+
+After attempting commit, a sender without a valid receipt must report an
+unknown outcome and must not replay the write. The receiver already knows
+its local result if the receipt cannot be delivered. A single-file transfer
+never changes transport on failure.
+
 ### `svc:terminal`
 
 The browser opens a Control stream on hosts advertising `node.terminal.v1`.
@@ -1084,7 +1210,8 @@ and output. Local machine access is not a credential isolation boundary.
   reaps the leader is `cancelled`.
 - rsync `upload`/`download`: `running`, then `succeeded`/`failed`/`cancelled`
   with `bytesTransferred` instead of output.
-- `upload` through `PUT /v1/fs/write`: one `succeeded` record.
+- `upload` through `PUT /v1/fs/write` or an incoming file transfer: one
+  `succeeded` record on publication.
 - `pipe`: one record per host, port and session, `running` at the first
   `tcp` stream to that destination and `succeeded` when the session ends.
 
@@ -1118,6 +1245,17 @@ The built-in producer publishes only `svc:agent:context` over a Unix socket.
 A separate publisher can offer a custom `svc:agent` on a loopback port.
 Only the built-in target accepts a browser ticket. Web checks the Thread ID
 and displayed Run ID on each connection before opening the stream.
+
+Every browser Context grant must include the ticket's epoch in
+`target.publicationEpoch` (32 lowercase hex digits). Web requires this field
+before dialing. CLI grants may omit it.
+
+On `publication_stale` at hello, Web can refresh discovery once under the
+same Run throttle. It requires a fresh grant for the same Thread and Run
+with a changed endpoint or epoch. On `publication_unavailable` or a second
+rejection, Web waits for the next demand event. It skips the last rejected
+publication while the view stays open. Web never retries a generic
+`policy_denied` based on its message.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size

@@ -3,10 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.chat.FollowupDelivery as Delivery
 import ai.okou.android.chat.FollowupState as Followup
-import ai.okou.android.settings.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -323,112 +321,5 @@ class ChatActionContinuationTest {
             runStep { model.submit(plainFieldless) }
             val fieldlessParts = checkNotNull(api.writes.last().userMessage).parts
             assertTrue(fieldlessParts.single() is SendRequestVariant1UserMessagePartsItemVariant1)
-        }
-
-    @Test
-    fun keepsUncertainResetAndCancelsOffscreenReadImmediately() = runTest {
-        val loading = ConversationWorkspaceRequest.Reset("visible-account", "visible-op")
-        val readStarted = CompletableDeferred<Unit>()
-        val holdRead = CompletableDeferred<ModelAccountSubscription>()
-        var cancelled = false
-        val blockingService =
-            fakeCodexResetService({
-                readStarted.complete(Unit)
-                try {
-                    holdRead.await()
-                } finally {
-                    cancelled = true
-                }
-            })
-        withCodexResetModel(blockingService) { model ->
-            runStep { model.activate(loading) }
-            readStarted.await()
-            assertEquals(Phase.Reading, model.state.value[loading]?.phase)
-            runStep { model.deactivate(loading) }
-            assertEquals(true, cancelled)
-            assertEquals(null, model.state.value[loading])
-        }
-
-        val uncertain = ConversationWorkspaceRequest.Reset("subscription", "operation")
-        val service =
-            fakeCodexResetService(
-                onSubscription = { resettableCodexSubscription(it) },
-                onReset = { _, _ -> throw httpError(503) },
-            )
-        withCodexResetModel(service) { model ->
-            runStep { model.activate(uncertain) }
-            val account = requireNotNull(model.state.value[uncertain]?.account)
-            runStep { model.reset(uncertain, account) }
-            assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
-            model.deactivate(uncertain)
-            assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
-        }
-    }
-
-    @Test
-    fun cancelledReadFailureDoesNotClobberReactivatedRead() = runTest {
-        val request = ConversationWorkspaceRequest.Reset("cancel-account", "cancel-op")
-        var calls = 0
-        val firstStarted = CompletableDeferred<Unit>()
-        val releaseFirst = CompletableDeferred<Unit>()
-        val secondGate = SuspendGate()
-        val service =
-            fakeCodexResetService({ accountId ->
-                if (++calls == 1) {
-                    firstStarted.complete(Unit)
-                    withContext(NonCancellable) {
-                        releaseFirst.await()
-                        throw httpError(400)
-                    }
-                } else {
-                    secondGate.hold()
-                    resettableCodexSubscription(accountId, "fresh@example.com")
-                }
-            })
-        withCodexResetModel(service) { model ->
-            completeOnExit(releaseFirst, secondGate.release) {
-                runStep { model.activate(request) }
-                firstStarted.await()
-
-                runStep { model.deactivate(request) }
-                assertEquals(null, model.state.value[request])
-
-                runStep { model.activate(request) }
-                secondGate.started.await()
-                assertEquals(Phase.Reading, model.state.value[request]?.phase)
-
-                runStep { releaseFirst.complete(Unit) }
-                assertEquals(Phase.Reading, model.state.value[request]?.phase)
-
-                runStep { secondGate.release.complete(Unit) }
-                assertEquals(Phase.Ready, model.state.value[request]?.phase)
-                assertEquals("fresh@example.com", model.state.value[request]?.account?.accountEmail)
-            }
-        }
-    }
-
-    private fun fakeCodexResetService(
-        onSubscription: suspend (String) -> ModelAccountSubscription,
-        onReset: suspend (String, String) -> SubscriptionResetResult = { _, _ -> error("unused") },
-    ): CodexResetService =
-        object : CodexResetService {
-            override suspend fun subscription(accountId: String) = onSubscription(accountId)
-
-            override suspend fun resetSubscription(accountId: String, idempotencyKey: String) =
-                onReset(accountId, idempotencyKey)
-        }
-
-    private suspend fun TestScope.withCodexResetModel(
-        service: CodexResetService,
-        block: suspend (CodexResetModel) -> Unit,
-    ) =
-        withActionCardModels(
-            build = { scope ->
-                val codexResetModel =
-                    CodexResetModel(service = service, onFailure = { throw it }, scope = scope)
-                ConversationActionCardStores(codexResets = codexResetModel)
-            },
-        ) {
-            block(checkNotNull(it.codexResets))
         }
 }

@@ -3,7 +3,7 @@ import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 // skills step and the workflows page's import dialog.
 import type { Command } from "ccstate";
 import type { ReactNode } from "react";
-import { useGet, useLoadable } from "ccstate-react";
+import { useGet, useLoadable, useLoadableState } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, Copy, FileText, Loader2 } from "lucide-react";
@@ -477,11 +477,12 @@ export function SkillImportPanel({
   const results = useLoadable(signals.imported$);
   const prompt = session?.prompt ?? null;
   const { t } = useTranslation();
-  const pending = useGet(signals.preparing$) ? (
-    <SkillImportPromptPending embedded={compact} />
-  ) : (
-    <SkillImportPromptFailed embedded={compact} />
-  );
+  const pending =
+    useLoadableState(signals.issuance$) === "hasError" ? (
+      <SkillImportPromptFailed embedded={compact} />
+    ) : (
+      <SkillImportPromptPending embedded={compact} />
+    );
 
   if (compact && promptToggle) {
     return (

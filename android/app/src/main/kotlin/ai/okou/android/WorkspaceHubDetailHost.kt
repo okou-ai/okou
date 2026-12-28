@@ -67,7 +67,7 @@ internal fun WorkspaceDirectWorkflowHost(
                     origin.artifacts?.sourceId ?: (origin.target as? WorkspaceTarget.Chat)?.id
                 actions.closeWorkflows()
                 if (threadId != null) {
-                    actions.showConversationNavigationError(
+                    state.conversationActions.showConversationNavigationError(
                         threadId,
                         state.platform.strings.linkUnavailable,
                     )
@@ -135,6 +135,8 @@ internal fun WorkspaceHubDetailHost(
     val models = frame.models
     val chrome = state.chrome
     val actions = state.actions
+    val hubActions = state.hubActions
+    val conversationActions = state.conversationActions
     when (kind) {
         HubDetailKind.Workflow -> {
             // Retain hub route across the phone Pop exit after selection clears.
@@ -169,7 +171,7 @@ internal fun WorkspaceHubDetailHost(
                             detailSnackbar,
                         )
                     },
-                    onBack = actions::closeHubWorkflowDetail,
+                    onBack = hubActions::closeWorkflowDetail,
                     onDeleted = chrome::disableWorkflowLink,
                     onUse = { detail ->
                         actions.workflowDraft(
@@ -215,7 +217,7 @@ internal fun WorkspaceHubDetailHost(
                 detailAnnouncements = chrome.connectorDetailAnnouncements,
                 actionsEnabled = frame.workspaceReady,
                 startupRecovery = startupRecovery.takeIf { models.chats == null },
-                onBack = actions::closeHubConnectorDetail,
+                onBack = hubActions::closeConnectorDetail,
                 pendingPermissionExit = chrome.pendingPermissionExit,
                 dismissPermissionExit = { chrome.pendingPermissionExit = null },
                 pendingEditorExit = chrome.pendingCustomEditorExit,
@@ -239,9 +241,9 @@ internal fun WorkspaceHubDetailHost(
                 detailAnnouncements = chrome.computersDetailAnnouncements,
                 actionsEnabled = frame.workspaceReady,
                 startupRecovery = startupRecovery.takeIf { models.chats == null },
-                onBack = actions::closeHubComputerDetail,
-                onDeleted = actions::handleDeletedHubComputer,
-                onNewChat = actions::startComputerChat,
+                onBack = hubActions::closeComputerDetail,
+                onDeleted = hubActions::handleDeletedComputer,
+                onNewChat = conversationActions::startComputerChat,
             )
         }
         HubDetailKind.Artifact -> {
@@ -262,7 +264,7 @@ internal fun WorkspaceHubDetailHost(
                             parseArtifact = artifactsModel::parseArtifact,
                             onQuoteAccepted = { request ->
                                 state.platform.cancelNotificationRouting()
-                                actions.openArtifactSourceFromHub(request)
+                                conversationActions.openArtifactSourceFromHub(request)
                             },
                         )
                     }
@@ -277,18 +279,18 @@ internal fun WorkspaceHubDetailHost(
                     actions =
                         rememberArtifactPreviewActions(
                             threads = models.threadsState.value,
-                            onSource = actions::openArtifactSourceFromHub,
+                            onSource = conversationActions::openArtifactSourceFromHub,
                             chatReturn = chrome.hubChatReturn,
                             quoteHandler = hubQuoteHandler,
                         ),
-                    onBack = actions::closeHubArtifactDetail,
+                    onBack = hubActions::closeArtifactDetail,
                     startupRecovery = startupRecovery.takeIf { models.chats == null },
                 )
             }
             if (retainedArtifactId != null) {
                 previewVisit.previews.Content(
                     retainedArtifactId,
-                    retain = { actions.retainHubArtifactPreview(previewVisit, retainedArtifactId) },
+                    retain = { hubActions.retainArtifactPreview(previewVisit, retainedArtifactId) },
                     content = artifactContent,
                 )
             } else {

@@ -1,4 +1,10 @@
-import { cn, Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
+import {
+  Button,
+  cn,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@okouai/ui";
 import { AlertCircle, Info } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -43,6 +49,47 @@ export function ChatActionCardIcon({
 // With no answer below it, a stacked line can use that room before it is cut.
 const ALONE_CLASS = "line-clamp-3 @[640px]:line-clamp-1";
 
+/**
+ * The info mark that ends a line, and what it opens. Only the mark reacts, so a
+ * pointer crossing the text on its way to the answer opens nothing. The button
+ * is 24px in a 20px line, and touch gets 44px without moving anything.
+ */
+export function ChatActionCardDetails({
+  children,
+}: {
+  readonly children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={240}
+        closeDelay={180}
+        render={
+          <Button
+            variant="quiet"
+            size="icon-2xs"
+            highlightWhenOpen
+            aria-label={t(($) => {
+              return $.authorization.permissionBatch.details;
+            })}
+            className="-my-0.5 shrink-0 [&_svg]:size-3.5 pointer-coarse:before:-inset-x-2.5"
+          />
+        }
+      >
+        <Info aria-hidden />
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="max-h-(--available-height) w-80 max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere"
+      >
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function ChatActionCardLine({
   alone,
   details,
@@ -54,65 +101,29 @@ function ChatActionCardLine({
   readonly error: boolean;
   readonly children: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const text = (
-    <span
-      role={error ? "alert" : undefined}
-      className={cn("min-w-0", alone && !details ? ALONE_CLASS : "truncate")}
-      title={typeof children === "string" ? children : undefined}
-    >
-      {children}
-    </span>
-  );
-  const mark = error && (
-    <AlertCircle className="mt-[3px] size-3.5 shrink-0" aria-hidden />
-  );
-  const tone = error ? "text-destructive" : "text-muted-foreground";
-  if (!details) {
-    return (
-      <div
-        className={cn(
-          "flex min-w-0 items-start gap-1.5 text-sm leading-5",
-          tone,
-        )}
-      >
-        {mark}
-        {text}
-      </div>
-    );
-  }
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            className={cn(
-              "flex h-5 max-w-full items-start gap-1.5 rounded text-left text-sm leading-5 hover:bg-state-hover",
-              tone,
-              !error && "hover:text-foreground",
-            )}
-          />
-        }
-      >
-        {mark}
-        {text}
-        <Info
-          size={13}
-          role="img"
-          className="-ml-0.5 h-5 shrink-0"
-          aria-label={t(($) => {
-            return $.authorization.permissionBatch.details;
-          })}
+    <div
+      className={cn(
+        "flex min-w-0 items-start text-sm leading-5",
+        details ? "gap-0.5" : "gap-1.5",
+        error ? "text-destructive" : "text-muted-foreground",
+      )}
+    >
+      {error && (
+        <AlertCircle
+          className={cn("mt-[3px] size-3.5 shrink-0", details && "mr-1")}
+          aria-hidden
         />
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="max-h-(--available-height) w-80 max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere"
+      )}
+      <span
+        role={error ? "alert" : undefined}
+        className={cn("min-w-0", alone && !details ? ALONE_CLASS : "truncate")}
+        title={typeof children === "string" ? children : undefined}
       >
-        {details}
-      </PopoverContent>
-    </Popover>
+        {children}
+      </span>
+      {details && <ChatActionCardDetails>{details}</ChatActionCardDetails>}
+    </div>
   );
 }
 
@@ -135,7 +146,7 @@ export function ChatActionCardFacts({
 
 /**
  * One line that says what is being asked, one that says for what, and the
- * answer. Anything longer belongs in `details`, which the second line opens.
+ * answer. Anything longer belongs in `details`, behind the second line's mark.
  * A failure takes that line's place, so an error on a card that can still be
  * answered must leave the request readable, there or in `details`.
  */

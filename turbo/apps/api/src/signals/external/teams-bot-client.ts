@@ -12,6 +12,7 @@ import {
   type ZodType,
 } from "zod";
 
+import { teamsFileDownloadKind } from "../../lib/teams-file-url";
 import { env, optionalEnv } from "../../lib/env";
 import { safeJsonParse, safeUrlParse, settle } from "../utils";
 
@@ -517,17 +518,6 @@ function teamsGraphShareContentUrl(sharedUrl: string): string {
   return `${graphBaseUrl()}/shares/${encodeURIComponent(shareId)}/driveItem/content`;
 }
 
-function shouldAuthorizeTeamsFileDownload(url: string): boolean {
-  const parsed = safeUrlParse(url);
-  if (!parsed) {
-    return false;
-  }
-  return (
-    parsed.hostname.toLowerCase().endsWith(".trafficmanager.net") &&
-    parsed.pathname.includes("/v3/attachments/")
-  );
-}
-
 function fetchTeamsGraphGet(
   args: {
     readonly url: string;
@@ -602,23 +592,6 @@ async function fetchTeamsGraphJson<T>(
   return { kind: "ok", data: parsed.data };
 }
 
-function isTeamsPreauthenticatedFileUrl(value: string): boolean {
-  const url = safeUrlParse(value);
-  if (
-    !url ||
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.port
-  ) {
-    return false;
-  }
-  return (
-    url.hostname.endsWith(".sharepoint.com") ||
-    url.hostname.endsWith(".files.1drv.com")
-  );
-}
-
 async function resolveTeamsGraphFileUrl(
   args: { readonly tenantId: string; readonly url: string },
   signal: AbortSignal,
@@ -657,7 +630,11 @@ async function resolveTeamsGraphFileUrl(
   const location = response.headers.get("location");
   await response.body?.cancel();
   signal.throwIfAborted();
-  if (location && isTeamsPreauthenticatedFileUrl(location)) {
+  if (
+    location &&
+    teamsFileDownloadKind({ url: location, downloadInfo: true }) ===
+      "preauthenticated"
+  ) {
     return { kind: "ok", downloadUrl: location };
   }
   return teamsApiError(
@@ -680,26 +657,26 @@ export async function fetchTeamsFile(
     accept: "application/octet-stream",
   };
   let url = args.url;
-  const botAttachment = shouldAuthorizeTeamsFileDownload(url);
-  if (botAttachment) {
+  const kind = teamsFileDownloadKind(args);
+  if (!kind) {
+    return teamsApiError(502, "Invalid Microsoft Teams file download URL");
+  }
+  if (kind === "bot-attachment") {
     const accessToken = await fetchTeamsBotAccessToken(signal);
     if (accessToken.kind === "teams-error") {
       return accessToken;
     }
     headers.authorization = `Bearer ${accessToken.accessToken}`;
-  } else if (args.downloadMode === "graph") {
+  } else if (kind === "graph") {
     const resolved = await resolveTeamsGraphFileUrl(args, signal);
     if (resolved.kind === "teams-error") {
       return resolved;
     }
     url = resolved.downloadUrl;
-  } else if (args.downloadInfo && !isTeamsPreauthenticatedFileUrl(url)) {
-    return teamsApiError(502, "Invalid Microsoft Teams file download URL");
   }
   if (
     args.returnDownloadUrl &&
-    !botAttachment &&
-    (args.downloadInfo || args.downloadMode === "graph")
+    (kind === "preauthenticated" || kind === "graph")
   ) {
     return {
       kind: "ok",
@@ -710,7 +687,11 @@ export async function fetchTeamsFile(
   return await fetchTeamsResponse(
     {
       url,
-      init: { method: "GET", headers },
+      init: {
+        method: "GET",
+        headers,
+        redirect: kind === "bot-attachment" ? "error" : "follow",
+      },
       okStatuses: [200, 404],
       onHttpError: async (error, s) => {
         await error.response.body?.cancel();

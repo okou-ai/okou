@@ -45,6 +45,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
 
 import {
@@ -640,6 +641,42 @@ test("Reconnect opens the provider from the dialog that follows identity verific
   expect(provider.destination.href).toBe(renewedGithub);
   expect(opened.calls).toMatchObject([{ url: "about:blank" }]);
   expect(provider.popup.closed).toBeFalsy();
+});
+test("a blocked popup after verification explains how to retry and releases Reconnect", async () => {
+  const telemetry = context.mocks.sentry();
+  initSentry();
+  const dialog = await verifiedGithubReconnect();
+  context.mocks.browser.open(null);
+  click(await findEnabledButton("Open GitHub", dialog));
+  await expect(
+    screen.findByText(/allow pop-ups for this site/i),
+  ).resolves.toBeInTheDocument();
+  await expect(reconnectCard()).resolves.toBeEnabled();
+  expect(dialog).not.toBeInTheDocument();
+  expect(
+    telemetry.reports.filter((item) => {
+      return item.type === "exception";
+    }),
+  ).toStrictEqual([]);
+});
+test("an authorization navigation fault closes the blank tab and releases Reconnect", async () => {
+  const telemetry = context.mocks.sentry();
+  initSentry();
+  const dialog = await verifiedGithubReconnect();
+  const popup = context.mocks.browser.authWindow();
+  const fault = new Error("Authorization navigation failed");
+  Object.defineProperty(popup.location, "href", {
+    set() {
+      throw fault;
+    },
+  });
+  context.mocks.browser.open(popup);
+  click(await findEnabledButton("Open GitHub", dialog));
+  await expect(reconnectCard()).resolves.toBeEnabled();
+  expect(popup.closed).toBeTruthy();
+  expect(telemetry.reports).toContainEqual(
+    expect.objectContaining({ type: "exception", error: fault }),
+  );
 });
 test("After verification is known to be required, Reconnect opens no window until the dialog is used", async () => {
   const dialog = await verifiedGithubReconnect();

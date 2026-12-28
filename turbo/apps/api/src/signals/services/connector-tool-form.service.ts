@@ -1,5 +1,12 @@
 import { connectorCatalogReleaseSchema } from "@okouai/api-contracts/contracts/connector-catalog";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import {
+  DRIVE_MCP,
+  workspaceMcpService,
+  workspaceMcpOnly,
+} from "./google-workspace-access";
 import { v5 as uuidv5 } from "uuid";
 import { command } from "ccstate";
 import { and, eq, gt } from "drizzle-orm";
@@ -15,6 +22,7 @@ import {
   type infer as Infer,
 } from "zod";
 import {
+  mcpUploadReferenceSchema,
   toolConfirmationPayloadSchema,
   type ToolAnswer,
   type ToolRequest,
@@ -126,7 +134,7 @@ function confirmationPayload(state: PendingToolCall) {
     grant: grantTarget(state),
     source: "Okou",
     title: "Allow connector tool?",
-    message: `Allow ${state.slug} to use ${state.toolName} across all your accounts and chats in this workspace? This covers all routes with this name and lets the current request continue.`,
+    message: `Allow ${workspaceMcpService(state.slug)?.label ?? state.slug} to use ${state.toolName} across all your accounts and chats in this workspace? This covers all routes with this name and lets the current request continue.`,
     requestedSchema: {
       type: "object",
       properties: {
@@ -230,6 +238,22 @@ const loadToolForm$ = command(
     );
     signal.throwIfAborted();
     if (!form.success || row.connectionId !== form.data.state.connectionId) {
+      return null;
+    }
+    // Rollback invalidates open forms, but an answered form is still a receipt.
+    if (
+      form.data.kind === "tool-pending" &&
+      workspaceMcpService(form.data.state.slug) &&
+      !workspaceMcpOnly(
+        await set(
+          loadUserFeatureSwitchContext$,
+          owner.orgId,
+          owner.userId,
+          signal,
+        ),
+        form.data.state.slug,
+      )
+    ) {
       return null;
     }
     return { row, ...form.data };
@@ -409,6 +433,21 @@ export const consumeToolForm$ = command(
       form.state.toolName !== request.toolName
     ) {
       return null;
+    }
+    // A missing or changed local file must not spend a saved grant. Firewall
+    // admission below checks the complete projected call, including its digest.
+    if (!matchesRequest) {
+      const upload =
+        request.slug === DRIVE_MCP &&
+        (request.toolName === "create_file" ||
+          request.toolName === "upload_file_revision")
+          ? mcpUploadReferenceSchema.safeParse(
+              form.state.arguments.base64Content,
+            ).data
+          : undefined;
+      if (!isDeepStrictEqual(request.upload, upload)) {
+        return null;
+      }
     }
     // The CLI needs the answer to build a provider continuation. Only the
     // Firewall can consume that approval, once it observes the actual request.

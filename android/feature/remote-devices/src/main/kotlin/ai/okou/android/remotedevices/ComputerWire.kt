@@ -86,6 +86,7 @@ internal data class ComputerWelcome(
     val clipboard: Boolean = false,
     val desktopLink: DesktopLink? = null,
     val displaySwitch: Boolean = false,
+    val privacyScreen: Boolean = false,
 )
 
 internal interface DesktopLink {
@@ -150,12 +151,14 @@ internal suspend fun ComputerStream.hello(
     if (requireGrants && welcome["streamGrants"] != JsonPrimitive(true)) {
         throw SessionException(ViewerFailure.Unsupported)
     }
+    val features = welcome["screenFeatures"]?.jsonArray.orEmpty()
+    val switching = JsonPrimitive("displaySwitch") in features
     return ComputerWelcome(
         welcome.string("sessionId").also { require(it.isNotEmpty()) },
-        welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("pixelScroll")) == true,
-        welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("clipboard")) == true,
-        displaySwitch =
-            welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("displaySwitch")) == true,
+        pixelScroll = JsonPrimitive("pixelScroll") in features,
+        clipboard = JsonPrimitive("clipboard") in features,
+        displaySwitch = switching,
+        privacyScreen = switching && JsonPrimitive("privacyScreen") in features,
     )
 }
 

@@ -417,13 +417,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             CompositionLocalProvider(densityOverride) {
                 Column(Modifier.fillMaxSize()) {
                     Button({
-                        model.list.saveConversationModel(
-                            CHAT_PERSONAL,
-                            "next-model",
-                            null,
-                            false,
-                            selectingModel = true,
-                        )
+                        model.list.selectConversationModel(CHAT_PERSONAL, "next-model", emptyList())
                     }) {
                         Text("Choose model")
                     }

@@ -2,7 +2,7 @@ import { command, computed } from "ccstate";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 
 import { notFound } from "../../lib/error";
-import { organizationAuthContext$ } from "../auth/auth-context";
+import { remoteIdentity$, agentCredential$ } from "../auth/remote";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
 import {
@@ -13,11 +13,11 @@ import { computerUseSessionHostRoutes } from "./computer-use-session-hosts";
 import type { RouteEntry } from "../route-entry";
 
 const hostOwner$ = computed((get) => {
-  const auth = get(organizationAuthContext$);
+  const auth = get(remoteIdentity$);
   return {
     orgId: auth.orgId,
     userId: auth.userId,
-    ...(auth.tokenType === "agent" ? { deviceRunId: auth.runId } : {}),
+    credentialActive: get(agentCredential$)?.active,
   };
 });
 
@@ -48,6 +48,7 @@ const computerUseAuthOptions = {
 const computerUseHostListAuthOptions = {
   ...computerUseAuthOptions,
   agentAccess: "computer-use:write",
+  remoteAgent: true,
 } as const;
 
 export const computerUseRoutes: readonly RouteEntry[] = [

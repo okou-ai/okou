@@ -273,7 +273,7 @@ class ReplyMarkdown(
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,
-                htmlPreview = readOnlyHtmlPreview || actionContext?.htmlPreviewEnabled == true,
+                htmlPreview = readOnlyHtmlPreview || actionContext != null,
             )
     }
     private val recap = blocks.singleOrNull()?.kind == HistoryBlockKind.WorkflowRecap
@@ -894,7 +894,7 @@ fun conversationMarkdownFindPassages(
                     externalActions = externalActions,
                 ),
             timeFormat = timeFormat,
-            htmlPreview = actionContext?.htmlPreviewEnabled == true,
+            htmlPreview = true,
         )
         .markdownFindPassages(imageNames)
 
@@ -999,7 +999,7 @@ fun conversationMarkdownForCopy(
     messageKey: String? = null,
     optionsText: OptionsText? = null,
     streaming: Boolean = false,
-    htmlPreviewEnabled: Boolean = false,
+    htmlPreview: Boolean = false,
     artifacts: ConversationArtifactPresentation? = null,
     artifactParser: ConversationArtifactParser? = artifacts?.parser,
     copyHooks: MarkdownCopyHooks =
@@ -1019,6 +1019,6 @@ fun conversationMarkdownForCopy(
             artifactParser = artifactParser,
         ),
         streaming = streaming,
-        htmlPreview = htmlPreviewEnabled,
+        htmlPreview = htmlPreview,
     )
 }

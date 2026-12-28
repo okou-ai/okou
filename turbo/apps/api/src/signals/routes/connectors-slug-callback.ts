@@ -1,4 +1,9 @@
 import {
+  workspaceMcpService,
+  workspaceMcpOnly,
+} from "../services/google-workspace-access";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import {
   boundConnectorRedirect$,
   type ConnectorProviderQuery,
 } from "../services/connector-oauth-return.service";
@@ -19,10 +24,7 @@ import {
   type ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
-import {
-  connectorGrantScopes,
-  resolveConnectorAuthClient,
-} from "@okouai/connectors/connector-auth-method";
+import { connectorGrantScopes } from "@okouai/connectors/connector-auth-method";
 import {
   exchangeConnectorAuthCodeWithMethod,
   parseConnectorAuthCodeCallback,
@@ -36,7 +38,7 @@ import { pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { publishMemberSignal$ } from "../external/realtime";
 import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
-import { optionalEnv } from "../../lib/env";
+import { resolveConnectorOAuthClient } from "../services/connector-oauth-request.service";
 import { logger } from "../../lib/log";
 import type { StoredBuiltinOAuthState } from "../services/connector-oauth-state.service";
 import { recordConnectorOAuthCompletion$ } from "../services/connector-oauth-completion.service";
@@ -99,6 +101,7 @@ type OAuthCallbackDiagnostics = {
 
 type CallbackBaseState = {
   readonly identity: CallbackIdentity;
+  readonly oauthClientId: string | null;
   readonly oauthRequestedScopes: readonly string[];
   readonly resolvedMethod: ResolvedConnectorActionMethod;
   readonly account: ConnectorAccountMutationIntent;
@@ -137,6 +140,7 @@ function hasRequiredAndroidGoogleGrant(
 
 async function exchangeTokenForConnector(args: {
   readonly resolvedMethod: ResolvedConnectorActionMethod;
+  readonly oauthClientId: string | null;
   readonly authorizationUrl: string | null;
   readonly code: string;
   readonly redirectUri: string;
@@ -150,9 +154,9 @@ async function exchangeTokenForConnector(args: {
   ) {
     throw new Error("Connector execution is not configured");
   }
-  const authClient = resolveConnectorAuthClient(
-    args.resolvedMethod.method.client,
-    optionalEnv,
+  const authClient = resolveConnectorOAuthClient(
+    args.resolvedMethod.runtimeMethod,
+    { oauthClientId: args.oauthClientId },
   );
   if (!authClient) {
     throw new Error(
@@ -208,6 +212,7 @@ function resolveStoredCallbackState(args: {
       orgId: args.storedState.orgId,
     },
     resolvedMethod,
+    oauthClientId: args.storedState.oauthClientId,
     oauthRequestedScopes: resolveOAuthRequestedScopeSnapshot(
       args.storedState.oauthRequestedScopes,
       connectorGrantScopes(resolvedMethod.method.grant),
@@ -291,6 +296,7 @@ const persistAndFinishBuiltinCallback$ = command(
         snapshot: args.resolvedMethod.snapshot,
         outputs: args.token.outputs,
         userInfo: args.token.userInfo,
+        oauthClientId: args.oauthClientId,
         oauthRequestedScopes: args.oauthRequestedScopes,
         oauthGrantedScopes: args.grantedScopes,
         expiresIn: args.token.expiresIn,
@@ -493,6 +499,7 @@ async function exchangeAndValidateCallbackGrant(
         )
       : await exchangeTokenForConnector({
           resolvedMethod: resolvedState.resolvedMethod,
+          oauthClientId: resolvedState.oauthClientId,
           authorizationUrl: stored.authorizationUrl,
           code: grant.code,
           redirectUri: stored.redirectUri,
@@ -563,6 +570,23 @@ const completeClaimedConnectorCallback$ = command(
     const { callback } = args;
     const { stored, grantKind } = callback;
     const { connectorSlug } = stored;
+    const workspace = workspaceMcpService(connectorSlug);
+    if (
+      workspace &&
+      !workspaceMcpOnly(
+        await set(
+          loadUserFeatureSwitchContext$,
+          stored.orgId,
+          stored.userId,
+          signal,
+        ),
+        connectorSlug,
+      )
+    ) {
+      return callbackFailure(
+        `${workspace.label} is unavailable for this account`,
+      );
+    }
     const resolver = get(connectorActionResolverForSnapshot(args.snapshot));
     const resolvedState = resolveStoredCallbackState({
       connectorSlug,

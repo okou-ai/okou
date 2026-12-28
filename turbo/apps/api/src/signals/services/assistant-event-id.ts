@@ -13,6 +13,26 @@ export function assistantEventIdForRunEvent(
   return uuidv5(`${runId}:${runEventId}`, ASSISTANT_EVENT_ID_NAMESPACE);
 }
 
+export function storedAssistantEventIdentity(
+  runId: string,
+  runEventId: string,
+) {
+  const hasLoneSurrogate = /\p{Surrogate}/u.test(runEventId);
+  // Keep the streaming UUID for every UTF-8 ID, including NUL. A lone
+  // surrogate cannot be UTF-8 encoded. A JSON tuple escapes it without
+  // colliding with the normal run UUID prefix or a literal escape.
+  const id = hasLoneSurrogate
+    ? uuidv5(JSON.stringify([runId, runEventId]), ASSISTANT_EVENT_ID_NAMESPACE)
+    : assistantEventIdForRunEvent(runId, runEventId);
+  return {
+    id,
+    runEventId:
+      hasLoneSurrogate || runEventId.includes("\0")
+        ? JSON.stringify(runEventId)
+        : runEventId,
+  };
+}
+
 export function integrationCompletionFallbackEventIdForRun(
   runId: string,
 ): string {

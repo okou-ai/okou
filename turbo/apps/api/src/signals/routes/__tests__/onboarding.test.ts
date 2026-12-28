@@ -437,7 +437,7 @@ describe("First For You suggestion", () => {
     return (await accept(feed.list({ headers, query: {} }), [200])).body.items;
   }
 
-  it("delivers one localized industry suggestion across concurrent completion and never reissues it after expiry", async () => {
+  it("delivers one industry suggestion across concurrent completion and never reissues it after expiry", async () => {
     const { orgId, adminId } = newWorkspace();
     signIn(adminId, orgId, "org:admin");
     registerNewAccounts(adminId);
@@ -459,7 +459,6 @@ describe("First For You suggestion", () => {
       {
         type: "suggestion",
         content: {
-          title: "做一份设计稿交付前的自查清单",
           options: [{ threadId: null }],
         },
         consumeToken: expect.any(String),

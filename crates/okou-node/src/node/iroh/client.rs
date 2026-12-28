@@ -29,6 +29,8 @@ pub struct ExecOutput {
     pub exit_code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
+    pub truncated: Vec<exec_codec::TruncatedPayload>,
+    pub signal: Option<String>,
 }
 
 /// Metadata negotiated on the control stream of a native `iroh` tunnel session.
@@ -77,23 +79,37 @@ impl PendingTargetStream {
 
     /// Reads the server's `Control::Opened` or `Control::Error` reply, returning the
     /// ready bidirectional stream or the exact server rejection error code.
-    pub async fn finish_open(mut self) -> Result<IrohBiStream, String> {
+    pub async fn finish_open(self) -> Result<IrohBiStream, String> {
+        self.finish_open_io().await.map_err(|err| err.to_string())
+    }
+
+    /// Keep TCP target failures distinct from session and policy errors.
+    pub async fn finish_open_io(mut self) -> std::io::Result<IrohBiStream> {
         Self::read_opened(&mut self.stream).await?;
         Ok(self.stream)
     }
 
-    async fn read_opened(reader: &mut (impl tokio::io::AsyncRead + Unpin)) -> Result<(), String> {
+    async fn read_opened(reader: &mut (impl tokio::io::AsyncRead + Unpin)) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
         let reply: Control = timeout(HANDSHAKE_TIMEOUT, read_json(reader))
             .await
-            .map_err(|_| "Timed out reading Opened".to_string())?
-            .map_err(|err| format!("Failed reading Opened: {err}"))?;
+            .map_err(|_| Error::new(ErrorKind::TimedOut, "Timed out reading Opened"))?
+            .map_err(|err| Error::other(format!("Failed reading Opened: {err}")))?;
 
         match reply {
             Control::Opened => Ok(()),
             Control::Error { code, message } => {
-                Err(format!("Stream open rejected ({code}): {message}"))
+                let kind = match code.as_str() {
+                    "refused" => ErrorKind::ConnectionRefused,
+                    "timeout" => ErrorKind::TimedOut,
+                    _ => ErrorKind::Other,
+                };
+                Err(Error::new(
+                    kind,
+                    format!("Stream open rejected ({code}): {message}"),
+                ))
             }
-            other => Err(format!("Unexpected open reply: {other:?}")),
+            other => Err(Error::other(format!("Unexpected open reply: {other:?}"))),
         }
     }
 }
@@ -101,7 +117,7 @@ impl PendingTargetStream {
 /// Active native `iroh` QUIC tunnel session.
 pub struct IrohSession {
     conn: Connection,
-    control: IrohBiStream,
+    control: tokio::sync::Mutex<IrohBiStream>,
     welcome: WelcomeInfo,
 }
 
@@ -158,7 +174,7 @@ impl IrohSession {
             } if endpoint_id.as_deref() == Some(conn.remote_id().to_string().as_str()) => {
                 Ok(Self {
                     conn,
-                    control,
+                    control: tokio::sync::Mutex::new(control),
                     welcome: WelcomeInfo {
                         node_id,
                         endpoint_id,
@@ -241,11 +257,15 @@ impl IrohSession {
             .await
     }
 
-    async fn request(
+    pub async fn request<B>(
         &self,
         target: &str,
-        request: Request<Full<Bytes>>,
-    ) -> Result<Response<Incoming>, String> {
+        request: Request<B>,
+    ) -> Result<Response<Incoming>, String>
+    where
+        B: http_body::Body<Data = Bytes> + Send + Unpin + 'static,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
         if target == "svc:fs" {
             crate::node::files::check_support(
                 request.method(),
@@ -287,7 +307,9 @@ impl IrohSession {
             .map_err(|err| err.to_string())?;
         tokio::spawn(connection.with_upgrades());
         let open = async move {
-            PendingTargetStream::read_opened(&mut recv).await?;
+            PendingTargetStream::read_opened(&mut recv)
+                .await
+                .map_err(|err| err.to_string())?;
             let _ = ready.send(recv);
             Ok::<_, String>(())
         };
@@ -297,7 +319,7 @@ impl IrohSession {
         response.map_err(|err| format!("HTTP request failed: {err}"))
     }
 
-    pub(super) async fn http_response(
+    pub async fn http_response(
         &self,
         target: &str,
         method: &str,
@@ -340,8 +362,23 @@ impl IrohSession {
     }
 
     pub async fn exec_script(&self, script: &str) -> Result<ExecOutput, String> {
-        let body = serde_json::to_vec(&serde_json::json!({ "script": script }))
-            .map_err(|err| format!("Failed to encode exec request: {err}"))?;
+        self.exec_with_signal(script, None, std::future::pending(), |_| {})
+            .await
+    }
+
+    pub async fn exec_with_signal(
+        &self,
+        script: &str,
+        max_transfer_bytes: Option<u64>,
+        stop: impl std::future::Future<Output = ()>,
+        mut observe: impl FnMut(&[u8]),
+    ) -> Result<ExecOutput, String> {
+        tokio::pin!(stop);
+        let mut stopped = false;
+        let body = serde_json::to_vec(
+            &serde_json::json!({ "script": script, "maxTransferBytes": max_transfer_bytes }),
+        )
+        .map_err(|err| format!("Failed to encode exec request: {err}"))?;
         let request = Request::post("/v1/exec")
             .header("Host", "node")
             .header("Connection", "Upgrade")
@@ -371,22 +408,30 @@ impl IrohSession {
         let mut decoder = ExecDecoder::default();
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
-        let mut exit_code = None;
-        let mut done = false;
+        let mut truncated = Vec::new();
+        let mut exit = None;
 
-        while !done {
+        while exit.is_none() {
             while let Some((msg_type, payload)) = decoder
                 .next_message()
                 .map_err(|err| format!("Exec codec error: {err}"))?
             {
+                if matches!(msg_type, exec_codec::STDOUT | exec_codec::STDERR) {
+                    observe(&payload);
+                }
                 match msg_type {
                     exec_codec::STDOUT => stdout.extend_from_slice(&payload),
                     exec_codec::STDERR => stderr.extend_from_slice(&payload),
+                    exec_codec::TRUNCATED => {
+                        truncated.push(
+                            serde_json::from_slice(&payload)
+                                .map_err(|err| format!("Invalid TRUNCATED payload: {err}"))?,
+                        );
+                    }
                     exec_codec::EXIT => {
-                        let exit: ExitPayload = serde_json::from_slice(&payload)
+                        let exit_payload: ExitPayload = serde_json::from_slice(&payload)
                             .map_err(|err| format!("Invalid exec EXIT payload: {err}"))?;
-                        exit_code = exit.code;
-                        done = true;
+                        exit = Some(exit_payload);
                         break;
                     }
                     exec_codec::ERROR => {
@@ -397,12 +442,17 @@ impl IrohSession {
                     _ => {}
                 }
             }
-            if done {
+            if exit.is_some() {
                 break;
             }
-            let n = stream
-                .read(&mut chunk)
-                .await
+            let n = tokio::select! {
+                result = stream.read(&mut chunk) => result,
+                () = &mut stop, if !stopped => {
+                    stopped = true;
+                    stream.write_all(&exec_codec::encode(exec_codec::SIGNAL, b"KILL")).await.map_err(|e| e.to_string())?;
+                    continue;
+                }
+            }
                 .map_err(|err| format!("Failed reading exec stream: {err}"))?;
             if n == 0 {
                 break;
@@ -413,8 +463,12 @@ impl IrohSession {
         }
 
         let _ = stream.shutdown().await;
+        let exit =
+            exit.ok_or("Exec stream closed before exit. Check the outcome before retrying")?;
         Ok(ExecOutput {
-            exit_code,
+            exit_code: exit.code,
+            signal: exit.signal,
+            truncated,
             stdout: String::from_utf8_lossy(&stdout).into_owned(),
             stderr: String::from_utf8_lossy(&stderr).into_owned(),
         })
@@ -422,25 +476,35 @@ impl IrohSession {
 
     /// Performs in-session ticket re-authentication on the control stream.
     pub async fn reauth(&mut self, ticket: &str) -> Result<u64, String> {
+        let exp = self.renew(ticket).await?;
+        self.welcome.ticket_exp = exp;
+        Ok(exp)
+    }
+
+    /// Renew while other tasks own active target streams.
+    pub async fn renew(&self, ticket: &str) -> Result<u64, String> {
+        let mut control = self.control.lock().await;
         write_json(
-            &mut self.control,
+            &mut *control,
             &Control::Reauth {
                 ticket: ticket.to_string(),
             },
         )
         .await
         .map_err(|err| format!("Failed sending Reauth: {err}"))?;
-        match read_json::<Control>(&mut self.control)
+        match read_json::<Control>(&mut *control)
             .await
             .map_err(|err| format!("Failed reading ReauthOk: {err}"))?
         {
-            Control::ReauthOk { ticket_exp } => {
-                self.welcome.ticket_exp = ticket_exp;
-                Ok(ticket_exp)
-            }
+            Control::ReauthOk { ticket_exp } => Ok(ticket_exp),
             Control::Error { code, message } => Err(format!("Reauth rejected ({code}): {message}")),
             other => Err(format!("Unexpected reauth reply: {other:?}")),
         }
+    }
+
+    /// Wait for a lost or revoked session, even when no target streams are open.
+    pub async fn closed(&self) -> String {
+        self.conn.closed().await.to_string()
     }
 
     /// Gracefully closes the underlying QUIC connection.

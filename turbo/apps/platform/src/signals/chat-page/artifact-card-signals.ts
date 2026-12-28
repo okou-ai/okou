@@ -88,8 +88,14 @@ export function createArtifactSignals(
   descriptor: ArtifactDescriptor,
   artifactReads?: MessageArtifactReads,
 ): ArtifactSignals {
+  const ownerArtifactId$ = artifactReads
+    ? computed(async (get) => {
+        return (await get(artifactReads.detail$))?.owner?.artifactId;
+      })
+    : undefined;
   const preview = createAttachmentPreviewSignals(descriptor.url, {
     contentType: descriptor.contentType,
+    artifactId$: ownerArtifactId$,
   });
   const descriptor$ = computed(async (get): Promise<ArtifactDescriptor> => {
     if (descriptor.kind !== "file" || !artifactReads) {
@@ -118,8 +124,12 @@ export function createArtifactSignals(
     if (kind !== "html" && kind !== "video") {
       return undefined;
     }
-    let url = (await get(preview.presignedToken$))?.previewImageUrl;
-    if (!url && artifactReads) {
+    const cover = await get(preview.coverSource$);
+    if (cover) {
+      return cover;
+    }
+    let url: string | undefined;
+    if (artifactReads) {
       const metadata = (await get(artifactReads.detail$))?.preview;
       if (metadata?.kind === "video") {
         url = metadata.posterUrl;
@@ -168,11 +178,18 @@ export function createArtifactCardSignalsRegistry(
     },
     ({ descriptor, reads }) => {
       const card = createArtifactSignals(descriptor, reads);
-      // Text links have no running preview. Never resolve an unopened link
-      // just to find out whether an Ably message belongs to it.
+      // Text links have no running preview. Match live cards against the
+      // artifact ID already resolved with their preview grant instead of
+      // forcing an unread detail lookup on unrelated publication notices.
+      const artifactId$ = computed(async (get) => {
+        return (await get(card.presignedToken$))?.artifactId;
+      });
       const subscribe$ =
         !descriptor.linkOnly && shouldRefreshArtifactPreview(card.kind)
-          ? createArtifactSubscription(reads, card.refresh$)
+          ? createArtifactSubscription(reads, {
+              artifactId$,
+              refreshPreview$: card.refresh$,
+            })
           : noSubscription$;
       return { ...card, subscribe$ };
     },

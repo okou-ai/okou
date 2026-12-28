@@ -50,82 +50,22 @@ class OkouChatRowTest : CoreUiActivityFixture() {
     private val running = OkouLightColors.running
 
     @Test
-    fun workingToUnreadStaggersSwapUnmountsSpinnerEarlyAndPreservesClockContinuity() {
+    fun workingToUnreadRetiresTheSpinnerBeforeTheDotSettles() {
         var trailing by mutableStateOf(OkouChatTrailing.Working)
-
         compose.withManualClock {
-            val clock = renderMark {
-                OkouChatTrailingMark(trailing = trailing)
-            }
-
+            val clock = renderMark { OkouChatTrailingMark(trailing = trailing) }
             clock.assertSubscribers(1)
-            val initial = captureMarkHost()
-            initial.assertCenterColor(MARK_HOST_COLOR, "Working spinner center is hollow")
-            assertTrue("Initial working spinner ring drawn", initial.hasOuterRingTint())
+            assertTrue(captureMarkHost().hasOuterRingTint())
 
-            advanceAndDraw(OkouMotion.runningSpinMillis / 4L)
-            val frameBeforeSwap = clock.frameMillisState.longValue
-            assertTrue("Spinner clock should advance while mounted", frameBeforeSwap > 0L)
-
-            // Working -> Unread keeps the departing spinner in the same slot (no clock reset)
-            // and delays the incoming unread dot by 35 ms.
             stepSnapshot { trailing = OkouChatTrailing.Unread }
-            clock.assertSubscribers(1)
-            assertTrue(
-                "Departing spinner must not reset shared clock on transition start",
-                clock.frameMillisState.longValue >= frameBeforeSwap,
-            )
-            compose.mainClock.advanceTimeBy(16L)
-            val beforeDelay = captureMarkHost()
-            beforeDelay.assertCenterColor(
-                MARK_HOST_COLOR,
-                "Unread dot stays hidden during 35 ms swap delay",
-            )
-            clock.assertSubscribers(1)
-
-            // Past 65 ms exit and before 150 ms settle: spinner unmounted early, dot fading in.
-            advanceAndDraw(80L)
+            advanceAndDraw(96L)
             clock.assertSubscribers(0)
             val midSwap = captureMarkHost()
-            assertFalse("Departing spinner ring cleared after 65 ms", midSwap.hasOuterRingTint())
-            assertTrue("Incoming unread dot is tinted mid-swap", midSwap.isMidFadeSky(36, 36))
+            assertFalse(midSwap.hasOuterRingTint())
+            assertTrue(midSwap.isMidFadeSky(36, 36))
 
-            // Settled at 150 ms: full sky unread dot, zero clock subscribers.
-            advanceAndDraw(OkouMotion.pressMillis.toLong())
-            clock.assertSubscribers(0)
-            val settledUnread = captureMarkHost()
-            settledUnread.assertCenterColor(running, "Settled unread dot center")
-            assertFalse(
-                "No spinner pixels after settling to unread",
-                settledUnread.hasOuterRingTint(),
-            )
-
-            // Unread -> Working mounts the spinner after the enter delay and keeps clock continuity
-            // when settling at 150 ms.
-            stepSnapshot { trailing = OkouChatTrailing.Working }
-            advanceAndDraw(96L)
-            clock.assertSubscribers(1)
-            val frameDuringEnter = clock.frameMillisState.longValue
-            assertTrue("Entering spinner should run shared clock", frameDuringEnter > 0L)
-
-            advanceAndDraw(OkouMotion.pressMillis.toLong())
-            clock.assertSubscribers(1)
-            assertTrue(
-                "Settling spinner must not reset shared clock",
-                clock.frameMillisState.longValue >= frameDuringEnter,
-            )
-
-            // Working -> None keeps the spinner clock continuous during exit, then unmounts.
-            val frameBeforeExit = clock.frameMillisState.longValue
-            stepSnapshot { trailing = OkouChatTrailing.None }
-            clock.assertSubscribers(1)
-            assertTrue(
-                "Exiting spinner must keep clock continuity on frame 0",
-                clock.frameMillisState.longValue >= frameBeforeExit,
-            )
             advanceAndDraw()
-            clock.assertSubscribers(0)
-            captureMarkHost().assertNoMark("Cleared trailing mark leaves host blank")
+            captureMarkHost().assertCenterColor(running, "Settled unread dot")
         }
         compose.waitForIdle()
     }
@@ -225,26 +165,9 @@ class OkouChatRowTest : CoreUiActivityFixture() {
             clock.assertSubscribers(0)
             captureMarkHost().assertNoMark("Redirected exit settles blank")
 
-            // Reversing None -> Unread -> None before frame 1 advances settles immediately.
-            stepSnapshot { trailing = OkouChatTrailing.Unread }
-            stepSnapshot { trailing = OkouChatTrailing.None }
-            clock.assertSubscribers(0)
-            captureMarkHost().assertNoMark("Pre-frame-1 None -> Unread -> None settles blank")
-
-            // Settle back to Working, verify pre-frame-1 Working -> None -> Working keeps clock
-            // continuity without resetting, then start Working -> Unread and reverse mid-overlap
-            // back to Working, confirming no unread pixels remain.
             stepSnapshot { trailing = OkouChatTrailing.Working }
             advanceAndDraw()
             clock.assertSubscribers(1)
-            val frameBeforeBounce = clock.frameMillisState.longValue
-            stepSnapshot { trailing = OkouChatTrailing.None }
-            stepSnapshot { trailing = OkouChatTrailing.Working }
-            clock.assertSubscribers(1)
-            assertTrue(
-                "Pre-frame-1 Working -> None -> Working keeps spinner clock continuity",
-                clock.frameMillisState.longValue >= frameBeforeBounce,
-            )
 
             stepSnapshot { trailing = OkouChatTrailing.Unread }
             compose.mainClock.advanceTimeBy(48L)

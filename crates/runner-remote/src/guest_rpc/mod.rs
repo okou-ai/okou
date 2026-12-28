@@ -30,7 +30,8 @@ pub(crate) fn standard_request_deadline(
     started: Instant,
     transport_deadline: Instant,
 ) -> Option<Instant> {
-    let remaining_ms = remaining_ms.filter(|&ms| ms > 1_000)?;
+    let remaining_ms =
+        remaining_ms.filter(|&ms| ms > runner_rpc_proto::STANDARD_TERMINAL_RESERVE_MS)?;
     Some(transport_deadline.min(started + Duration::from_millis(remaining_ms.min(60_000))))
 }
 
@@ -59,21 +60,12 @@ pub enum CleanupError {
     Owner,
 }
 
-#[derive(Clone)]
 pub struct Runtime {
     browser: Option<Arc<browser::BrowserRuntime>>,
     pub usage: Option<run_usage::Runtime>,
     pub telemetry: Option<crate::telemetry::Sink>,
     pub debug_events: Option<crate::debug_events::Sink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
-}
-
-impl runner_provider::AblySideMessageHandler for Runtime {
-    fn handle(&self, message: &ably_subscriber::Message) -> bool {
-        self.browser
-            .as_ref()
-            .is_some_and(|runtime| runtime.handle(message))
-    }
 }
 
 /// The stream and permit move together into a consumer. Host work may retain

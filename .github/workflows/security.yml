@@ -315,7 +315,9 @@ jobs:
           tar -xzf "$archive" actionlint
 
       - name: Check Release Please workspace coverage
-        run: .github/scripts/checks/check-release-please-workspace-coverage.sh
+        run: |
+          .github/scripts/checks/check-release-please-workspace-coverage.sh
+          python3 .github/scripts/tests/check-release-please-component-releases-test.py
 
       - name: Run workflow static checks
         shell: bash
@@ -396,8 +398,8 @@ jobs:
           # sh default used by container jobs.
           .github/scripts/checks/check-workflow-shell-compatibility.sh
 
-      - name: Test local setup, cloudflared provisioning and review prompt scripts
-        run: node --test scripts/prepare.node-test.mjs scripts/cloudflared-ssh.node-test.mjs scripts/review-prompts.node-test.mjs
+      - name: Test repository scripts
+        run: node --test scripts/*.node-test.mjs
 
       - name: Test owned Runner memory calibration collector
         run: python3 .github/scripts/tests/runner-memory-calibrate-test.py

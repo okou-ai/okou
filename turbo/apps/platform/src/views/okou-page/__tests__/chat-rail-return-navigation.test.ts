@@ -39,6 +39,7 @@ const incident = chatListThread(32, "Incident notes");
 const archived = chatListThread(31, "Archived context", { archived: true });
 const projectId = "77777777-0000-4000-8000-000000000031";
 const timestamp = "2026-06-02T11:30:00Z";
+const sideChatQuery = `?pnl_type=chat&pnl_threadId=${incident.id}`;
 
 function railLink(label: string): HTMLElement {
   const rail = screen.getByTestId("labeled-nav-rail");
@@ -55,7 +56,6 @@ async function openChatWorkspace(
   threads: ReturnType<typeof chatListThread>[],
   path: string,
   keepPanel = false,
-  shortcut = false,
 ) {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
@@ -71,7 +71,6 @@ async function openChatWorkspace(
     path,
     featureSwitches: {
       [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel,
-      [FeatureSwitchKey.WorkspacePanelShortcut]: shortcut,
     },
   });
   await waitFor(() => {
@@ -100,6 +99,10 @@ function menuChoice(label: string) {
 
 function panelKey() {
   return { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
+}
+
+function newChatKey() {
+  return { key: "O", code: "KeyO", metaKey: true, shiftKey: true };
 }
 
 test("a folded side chat stays unread until the reply is revealed", async () => {
@@ -141,7 +144,6 @@ test("a folded side chat stays unread until the reply is revealed", async () => 
     context,
     ...pageOptions,
     path: `/chats/${release.id}?pnl_type=chat&pnl_threadId=${incident.id}&pnl_collapsed=1`,
-    featureSwitches: { [FeatureSwitchKey.WorkspacePanelShortcut]: true },
   });
   const reply = await screen.findByText("Unseen side reply");
   expect(reply).not.toBeVisible();
@@ -162,7 +164,7 @@ test("a folded side chat stays unread until the reply is revealed", async () => 
 test("Cmd+Shift+B keeps the same side chat and history entry while folding and unfolding", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   const path = `/chats/${release.id}?pnl_type=chat&pnl_threadId=${incident.id}`;
-  await openChatWorkspace([release, incident], path, false, true);
+  await openChatWorkspace([release, incident], path);
   const pane = await screen.findByTestId("chat-thread-sidebar-pane");
   const editor = await within(pane).findByRole("textbox", { name: "Message" });
   const entries = window.history.length;
@@ -191,7 +193,6 @@ test("an inherited folded URL stays folded across chats until the same panel is 
     [release, incident, next],
     "/chats/" + release.id + folded,
     true,
-    true,
   );
   const pane = await screen.findByTestId("chat-thread-sidebar-pane");
   const title = await within(pane).findByText("Incident notes", {
@@ -218,12 +219,7 @@ test("Ctrl+Shift+B opens this chat's artifacts and a new side chat replaces the 
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [], nextCursor: null });
   });
-  await openChatWorkspace(
-    [release, incident],
-    "/chats/" + release.id,
-    false,
-    true,
-  );
+  await openChatWorkspace([release, incident], "/chats/" + release.id);
   fireEvent.keyDown(document, panelKey());
   const artifacts = await screen.findByTestId("thread-sidebar-artifacts");
   expect(location.search).toBe(
@@ -241,17 +237,6 @@ test("Ctrl+Shift+B opens this chat's artifacts and a new side chat replaces the 
   });
   expect(title).toBeVisible();
   expect(location.search).toBe(`?pnl_type=chat&pnl_threadId=${incident.id}`);
-});
-
-test("the disabled shortcut leaves the browser key alone and a folded link readable", async () => {
-  const path = `/chats/${release.id}?pnl_type=chat&pnl_threadId=${incident.id}&pnl_collapsed=1`;
-  await openChatWorkspace([release, incident], path);
-  const title = await screen.findByText("Incident notes", {
-    selector: '[data-testid="chat-thread-header-title"]',
-  });
-  expect(fireEvent.keyDown(document, panelKey())).toBeTruthy();
-  expect(title).toBeVisible();
-  expect(location.pathname + location.search).toBe(path);
 });
 
 test.each([
@@ -374,9 +359,9 @@ test.each([true, false])(
   },
 );
 
-test("Okou rail returns to the last visited chat thread with its sidebar pane, and returns home when clicked inside chat", async () => {
-  const threadPath = `/chats/${release.id}`;
-  const expectedReturn = `${threadPath}?pnl_type=chat&pnl_threadId=${incident.id}`;
+test("the Okou rail keeps the side chat on the last thread and at home with the beta enabled", async () => {
+  const expectedReturn = `/chats/${release.id}${sideChatQuery}`;
+  const home = `/${sideChatQuery}`;
   await openChatWorkspace(
     [release, incident],
     `${expectedReturn}#event-00000000-0000-4000-8000-000000000001`,
@@ -385,7 +370,7 @@ test("Okou rail returns to the last visited chat thread with its sidebar pane, a
 
   const okouInChat = railLink("Okou");
   expect(okouInChat).toHaveAttribute("aria-current", "page");
-  expect(okouInChat).toHaveAttribute("href", "/");
+  expect(okouInChat).toHaveAttribute("href", home);
 
   await goToWorkflows();
 
@@ -400,25 +385,40 @@ test("Okou rail returns to the last visited chat thread with its sidebar pane, a
     ).toBe(expectedReturn);
   });
   expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
-  expect(railLink("Okou")).toHaveAttribute("href", "/");
+  expect(railLink("Okou")).toHaveAttribute("href", home);
 
   click(railLink("Okou"));
   await waitFor(() => {
-    expect(window.location.pathname + window.location.search).toBe("/");
+    expect(window.location.pathname + window.location.search).toBe(home);
   });
 
   await goToWorkflows();
-  expect(railLink("Okou")).toHaveAttribute("href", "/");
+  expect(railLink("Okou")).toHaveAttribute("href", home);
 
   click(railLink("Okou"));
   await waitFor(() => {
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname + window.location.search).toBe(home);
   });
 });
 
-test("Cmd+Shift+O restores the split chat and filter from Workflows, then returns to the inbox", async () => {
+test("Cmd+Shift+O closes the side chat when going home by default", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  const splitChat = `/chats/${release.id}?pnl_type=chat&pnl_threadId=${incident.id}`;
+  await openChatWorkspace(
+    [release, incident],
+    `/chats/${release.id}${sideChatQuery}`,
+  );
+  const title = { selector: '[data-testid="chat-thread-header-title"]' };
+  await screen.findByText("Incident notes", title);
+  fireEvent.keyDown(document, newChatKey());
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/");
+    expect(screen.queryByText("Incident notes", title)).toBeNull();
+  });
+});
+
+test("Cmd+Shift+O keeps the side chat from Workflows through the inbox with the beta enabled", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  const splitChat = `/chats/${release.id}${sideChatQuery}`;
   await openChatWorkspace([release, incident, archived], splitChat, true);
   click(await findFastControl("button", "Open chat list menu"));
   click(await menuChoice("All"));
@@ -427,7 +427,7 @@ test("Cmd+Shift+O restores the split chat and filter from Workflows, then return
   });
 
   await goToWorkflows();
-  const shortcut = { key: "O", code: "KeyO", metaKey: true, shiftKey: true };
+  const shortcut = newChatKey();
   fireEvent.keyDown(document, shortcut);
   await waitFor(() => {
     expect(location.pathname + location.search).toBe(splitChat);
@@ -438,11 +438,16 @@ test("Cmd+Shift+O restores the split chat and filter from Workflows, then return
   expect(location.pathname + location.search).toBe(splitChat);
   fireEvent.keyDown(document, shortcut);
   await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/");
+    expect(location.pathname + location.search).toBe(`/${sideChatQuery}`);
     expect(sidebarThreadTitles()).toStrictEqual([
       "Release plan",
       "Incident notes",
     ]);
+    expect(
+      screen.getByText("Incident notes", {
+        selector: '[data-testid="chat-thread-header-title"]',
+      }),
+    ).toBeVisible();
   });
 });
 
@@ -466,7 +471,7 @@ test("Okou rail returns to the last visited project page from a non-chat tab", a
 
   await openChatWorkspace([release], preview, true);
   expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
-  expect(railLink("Okou")).toHaveAttribute("href", "/");
+  expect(railLink("Okou")).toHaveAttribute("href", "/?pnl_type=queue");
 
   await goToWorkflows();
   expect(railLink("Okou")).toHaveAttribute("href", preview);
@@ -478,7 +483,9 @@ test("Okou rail returns to the last visited project page from a non-chat tab", a
 
   click(railLink("Okou"));
   await waitFor(() => {
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname + window.location.search).toBe(
+      "/?pnl_type=queue",
+    );
   });
 });
 

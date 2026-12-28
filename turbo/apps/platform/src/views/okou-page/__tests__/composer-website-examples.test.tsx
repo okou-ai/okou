@@ -20,12 +20,13 @@ import {
 const context = testContext();
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function setupWebsitePage() {
+async function setupWebsitePage(templatePage = true) {
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.ComposerWebsiteCategories]: true,
+      [FeatureSwitchKey.PresentationTemplatePage]: templatePage,
     },
   });
 }
@@ -68,11 +69,10 @@ test("the purpose filters use the catalog's covers, full previews and template I
     within(gallery).getByRole("tablist", { name: "Website purpose" }),
   ).toBeInTheDocument();
   expect(within(gallery).queryByText(court.title)).not.toBeInTheDocument();
-  expect(
-    Array.from(gallery.querySelectorAll("img"), (image) => {
-      return image.getAttribute("src");
-    }),
-  ).toStrictEqual(
+  const images = Array.from(gallery.querySelectorAll("img"), (image) => {
+    return image.getAttribute("src");
+  });
+  expect(images.slice(0, websites.length)).toStrictEqual(
     websites.map((item) => {
       return r2ImageTransformUrl(item.previewImageUrl, {
         width: 416,
@@ -80,7 +80,8 @@ test("the purpose filters use the catalog's covers, full previews and template I
       });
     }),
   );
-  const search = within(gallery).getByLabelText("Search examples");
+  expect(images).toHaveLength(websites.length + 9);
+  const search = screen.getByLabelText("Search examples");
   click(await findAction("tab", "Booking", gallery));
   expect(
     within(gallery).queryByText("Enterprise software demo"),
@@ -89,15 +90,14 @@ test("the purpose filters use the catalog's covers, full previews and template I
   await expect(
     within(gallery).findByText("No matching examples"),
   ).resolves.toBeInTheDocument();
-  click(getNamedButton("Show all examples", gallery));
+  await fill(search, "");
+  click(await findAction("tab", "All", gallery));
   expect(search).toHaveValue("");
   expect(
     within(gallery).getByText("Enterprise software demo"),
   ).toBeInTheDocument();
   await fill(search, "Blueprint Grid");
-  click(
-    await within(gallery).findByLabelText(`Preview template ${court.title}`),
-  );
+  click(await findAction("button", "Court and lesson booking", gallery));
   const modal = await screen.findByRole("dialog");
   const preview = within(modal).getByTitle(
     `${court.title} website full preview`,
@@ -126,10 +126,20 @@ test("switching examples updates the suggested template and brief while retainin
   await setupWebsitePage();
   const editor = await findComposerEditor();
   await fill(editor, "My own brief.");
-  click(await findAction("button", "Shop a collection", await openWebsite()));
+  click(
+    await findAction(
+      "button",
+      "Use template Shop a collection",
+      await openWebsite(),
+    ),
+  );
   await expectInlineTemplate("Gallery Wall");
   click(
-    await findAction("button", "Brand studio consulting", await openWebsite()),
+    await findAction(
+      "button",
+      "Use template Brand studio consulting",
+      await openWebsite(),
+    ),
   );
   await expectInlineTemplate("Dot Matrix");
   expect(editor).toHaveTextContent("book a call");
@@ -200,7 +210,7 @@ test("Create reopens on Website among its type tabs after Research", async () =>
 
 test("Website from the Create card shows only its examples under its own title and closes from that line", async () => {
   mockTemplateChat();
-  await setupWebsitePage();
+  await setupWebsitePage(false);
   const create = await screen.findByRole("region", { name: "Create" });
   click(getNamedButton("Website", create));
   await screen.findByRole("region", { name: "Website examples" });
@@ -352,3 +362,130 @@ test.each([false, true])(
     expect(video.paused).toBeTruthy();
   },
 );
+
+test("the Holiday category lists all New Year and Christmas websites once with preview, search and switching", async () => {
+  const chat = mockTemplateChat();
+  await setupWebsitePage();
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep our brand colors.");
+  const gallery = await openWebsite();
+
+  click(await findAction("tab", "Holiday", gallery));
+  expect(
+    within(gallery).queryByText("Enterprise software demo"),
+  ).not.toBeInTheDocument();
+
+  const expectedTitles = [
+    "Golden Fortune 2027",
+    "Wish fireworks",
+    "The last train of 2026",
+    "Midnight Pinball 2027",
+    "Maison Verre 2027",
+    "Snow together",
+    "Starlit tree",
+    "Christmas photo booth",
+    "Tinsel mirrors",
+  ];
+  const holidayCards = await Promise.all(
+    expectedTitles.map((title) => {
+      return findAction("button", title, gallery);
+    }),
+  );
+  expect(gallery.querySelectorAll("img")).toHaveLength(expectedTitles.length);
+  for (let index = 1; index < holidayCards.length; index++) {
+    expect(
+      holidayCards[index - 1]!.compareDocumentPosition(holidayCards[index]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+  expect(
+    holidayCards[0]!.querySelector("video[data-preview-url]"),
+  ).toHaveAttribute(
+    "data-preview-url",
+    expect.stringContaining("/fortune.mp4"),
+  );
+  expect(
+    holidayCards.at(-1)!.querySelector("video[data-preview-url]"),
+  ).toHaveAttribute("data-preview-url", expect.stringContaining("/tinsel.mp4"));
+
+  const search = screen.getByLabelText("Search examples");
+  await fill(search, "Christmas");
+  expect(within(gallery).getByText("Starlit tree")).toBeInTheDocument();
+  expect(within(gallery).getByText("Wish fireworks")).toBeInTheDocument();
+  expect(
+    within(gallery).queryByText("Golden Fortune 2027"),
+  ).not.toBeInTheDocument();
+
+  await fill(search, "New Year");
+  expect(within(gallery).getByText("Golden Fortune 2027")).toBeInTheDocument();
+  expect(within(gallery).getByText("Wish fireworks")).toBeInTheDocument();
+  expect(within(gallery).queryByText("Starlit tree")).not.toBeInTheDocument();
+
+  await fill(search, "");
+  click(await findAction("button", "Wish fireworks", gallery));
+  const modal = await screen.findByRole("dialog");
+  const preview = within(modal).getByTitle(
+    "Wish fireworks website full preview",
+  );
+  expect(preview).toHaveAttribute(
+    "src",
+    expect.stringContaining("/fireworks/index.html"),
+  );
+  expect(preview).toHaveAttribute(
+    "sandbox",
+    "allow-same-origin allow-scripts allow-downloads",
+  );
+  expect(preview).toHaveAttribute(
+    "allow",
+    expect.stringContaining("camera 'src'"),
+  );
+  expect(preview).toHaveAttribute("referrerpolicy", "no-referrer");
+  click(getNamedButton("Use this example", modal));
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(editor).toHaveTextContent("fireworks/index.html");
+  });
+  expect(editor).toHaveTextContent("Keep our brand colors.");
+
+  // Switching to a catalog example replaces the holiday prompt with a template chip.
+  click(await findAction("tab", "Shopping", gallery));
+  click(await findAction("button", "Use template Shop a collection", gallery));
+  await expectInlineTemplate("Gallery Wall");
+  expect(editor).not.toHaveTextContent("fireworks/index.html");
+  expect(editor).toHaveTextContent("Keep our brand colors.");
+
+  // Switching back to a holiday example clears the previous example chip.
+  click(await findAction("tab", "Holiday", gallery));
+  click(
+    await findAction("button", "Use template Golden Fortune 2027", gallery),
+  );
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("fortune/index.html");
+  });
+  expect(editor).not.toHaveTextContent("Gallery Wall");
+  expect(editor).not.toHaveTextContent("browse the collection");
+  expect(editor).toHaveTextContent("Keep our brand colors.");
+
+  click(getNamedButton("Send"));
+  await waitFor(() => {
+    expect(chat.sentMessages).toHaveLength(1);
+  });
+  expect(chat.selectedTemplates).toStrictEqual([]);
+});
+
+test("the Holiday category renders immediately without waiting for the remote template catalog", async () => {
+  mockTemplateChat();
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
+    await gate.promise;
+    return respond(200, buildBuiltinTemplatesResponse());
+  });
+  await setupWebsitePage(false);
+  const gallery = await openWebsite();
+  expect(gallery).toHaveAttribute("aria-busy", "true");
+  click(await findAction("tab", "Holiday", gallery));
+  expect(gallery).not.toHaveAttribute("aria-busy");
+  await findAction("button", "Golden Fortune 2027", gallery);
+  await findAction("button", "Christmas photo booth", gallery);
+  gate.resolve();
+});

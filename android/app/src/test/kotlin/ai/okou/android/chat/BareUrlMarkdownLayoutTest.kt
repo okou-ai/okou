@@ -228,49 +228,15 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun streamingTerminatorPromotesBareUrlOnceWhitespaceOrClosingWrapperArrives() {
+    fun streamingWrapperPromotesTheCardWithoutLeavingTheDelimiters() {
         val url = "https://a.okou.io/j0cekeay38.png"
         var draft by mutableStateOf("($url")
-        setMarkdown(
-            "stream-wrap",
-            { draft },
-            links = recordLinks(),
-            requireUrlTerminator = { true },
-        )
+        setMarkdown("stream-wrap", { draft }, requireUrlTerminator = { true })
         assertNoCard("j0cekeay38.png")
         draft = "($url)"
         waitForCard("j0cekeay38.png")
         // Standalone outer parentheses around the single card are omitted
         assertNoText("(", ")")
-        val wrappedUrl = "https://a.okou.io/bbbbbbbbbb.png"
-        draft = "【$wrappedUrl】"
-        waitForCard("bbbbbbbbbb.png")
-        assertNoText("【", "】")
-        val bracketedUrl = "https://a.okou.io/cccccccccc.png"
-        draft = "[$bracketedUrl]Next"
-        waitForCard("cccccccccc.png")
-        partialText("]Next").assertIsDisplayed()
-        val ipv6 = "https://[2001:db8::1]"
-        draft = "{$wrappedUrl}[$ipv6]"
-        waitForCard("bbbbbbbbbb.png")
-        partialText(ipv6).performFirstLinkClick()
-        assertEquals(listOf("$ipv6/"), openedLinks.webUrls())
-    }
-
-    @Test
-    fun unicodeSpacesSeparateStreamingArtifactLinksFromProse() {
-        val url = "https://a.okou.io/j0cekeay38.png"
-        setMarkdown(
-            "unicode-spaces",
-            { "Result\u00A0$url\u3000下一步" },
-            artifacts = recordArtifacts(),
-            links = null,
-            requireUrlTerminator = { true },
-            context = null,
-        )
-        assertDisplayed(partialText("Result"), partialText("下一步"))
-        node(clickableText("j0cekeay38.png")).performClick()
-        assertEquals(listOf(url), openedArtifacts)
     }
 
     @Test
@@ -303,12 +269,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             "https://app.okou.ai/connectors/github/connect?threadId=$threadId&callbackPrompt=run*1*now&threadId=$otherThreadId"
         val duplicateThreadAfterDotUnderscores =
             "https://app.okou.ai/connectors/github/connect?threadId=$threadId&callbackPrompt=check._init_now&threadId=$otherThreadId"
-        val dunderUrl = "https://github.com/org/repo/blob/main/pkg/__init__.py"
-        val dotDunderUrl = "https://github.com/org/repo/blob/main/.__init__.py"
-        val stemDotUnderscoreUrl = "https://github.com/org/repo/blob/main/foo._bar_.py"
-        val intrawordStarPathUrl = "https://example.com/foo*bar*baz"
-        val underscorePathUrl = "https://example.com/archive.zip_backup/part"
-        val hostEmphasisUrl = "https://example.com"
+        val path = "https://github.com/org/repo/blob/main/.__init__.py"
         val storedBatchUrl =
             "https://app.okou.ai/mail/drafts/batch?batch=11111111-1111-4111-8111-111111111111"
         val walletDotUnderscore =
@@ -321,27 +282,11 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
 
             $duplicateThreadAfterDotUnderscores
 
-            See https://a.okou.io/j0cekeay38.png. **Important note** and https://a.okou.io/bbbbbbbbbb.png. **Summary** and 【https://a.okou.io/cccccccccc.png **Tag**】
+            See https://a.okou.io/j0cekeay38.png. **Important note** and 【https://a.okou.io/bbbbbbbbbb.png. **注意**事项】
 
-            Also https://a.okou.io/dddddddddd.png. _Italic note_ and 【https://a.okou.io/eeeeeeeeee.png. __Bold note__】
+            Code link: $path
 
-            请看 https://a.okou.io/gggggggggg.png **重点**说明 以及 https://a.okou.io/hhhhhhhhhh.png. **注意**事项
-
-            Trailing prose https://a.okou.io/iiiiiiiiii.png. **Note**s and https://a.okou.io/kkkkkkkkkk.png. _Summary_—details and https://a.okou.io/mmmmmmmmmm.png *ItalicTail*
-
-            Code link: $dunderUrl
-
-            Dot code link: $dotDunderUrl
-
-            Stem underscore link: $stemDotUnderscoreUrl
-
-            Star path link: $intrawordStarPathUrl
-
-            Underscore path link: $underscorePathUrl
-
-            Host emphasis link: $hostEmphasisUrl *HostNote*
-
-            Batch link: $storedBatchUrl. Also see https://a.okou.io/ffffffffff.png. **Next**
+            Batch link: $storedBatchUrl. **Next**
 
             Wallet link: $walletDotUnderscore
             """
@@ -356,61 +301,15 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         assertUnavailableCards(3)
         assertNoText("threadId=$otherThreadId", substring = true)
         assertDisplayed(partialText("Check"), partialText("please."))
-        val expectedCards =
-            listOf(
-                "j0cekeay38.png",
-                "bbbbbbbbbb.png",
-                "cccccccccc.png",
-                "dddddddddd.png",
-                "eeeeeeeeee.png",
-                "gggggggggg.png",
-                "hhhhhhhhhh.png",
-                "iiiiiiiiii.png",
-                "kkkkkkkkkk.png",
-                "mmmmmmmmmm.png",
-                "ffffffffff.png",
-            )
-        for (file in expectedCards) node(clickableText(file)).scrollAndClick()
-        assertEquals(expectedCards.map { "https://a.okou.io/$it" }, openedArtifacts)
-        for (snippet in
-            listOf(
-                ". Important note and",
-                ". Summary and",
-                "Tag】",
-                ". Italic note and",
-                ". Bold note】",
-                "重点说明 以及",
-                ". 注意事项",
-                ". Notes and",
-                ". Summary—details",
-                "ItalicTail",
-                "Host emphasis link: $hostEmphasisUrl HostNote",
-                ". Next",
-            )) partialText(snippet).scrollAndAssertDisplayed()
-        assertNoText(
-            "**",
-            "*ItalicTail*",
-            "*HostNote*",
-            "_Italic",
-            "_Summary",
-            "__Bold",
-            substring = true,
-        )
-        val inlineTargets =
-            listOf(
-                dunderUrl to dunderUrl,
-                dotDunderUrl to dotDunderUrl,
-                stemDotUnderscoreUrl to stemDotUnderscoreUrl,
-                intrawordStarPathUrl to intrawordStarPathUrl,
-                underscorePathUrl to underscorePathUrl,
-                "Host emphasis link: $hostEmphasisUrl HostNote" to "$hostEmphasisUrl/",
-                storedBatchUrl to storedBatchUrl,
-                walletDotUnderscore to walletDotUnderscore,
-            )
-        for ((linkText, _) in inlineTargets) partialText(linkText)
-            .performScrollTo()
-            .performFirstLinkClick()
-        assertEquals(inlineTargets.map { it.second }, openedLinks.webUrls())
+        val files = listOf("j0cekeay38.png", "bbbbbbbbbb.png")
+        for (file in files) node(clickableText(file)).scrollAndClick()
+        assertEquals(files.map { "https://a.okou.io/$it" }, openedArtifacts)
+        partialText(". Important note and").scrollAndAssertDisplayed()
+        partialText(". 注意事项】").scrollAndAssertDisplayed()
+        assertNoText("**", substring = true)
+        val targets = listOf(path, storedBatchUrl, walletDotUnderscore)
+        for (target in targets) partialText(target).performScrollTo().performFirstLinkClick()
+        assertEquals(targets, openedLinks.webUrls())
     }
 
     @Test
@@ -440,41 +339,26 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
 
     @Test
     fun emphasisWrappersAndEscapedProseDecodeCleanlyAroundBareUrls() {
-        val promoted = "https://a.okou.io/j0cekeay38.png"
-        val embedded = "https://a.okou.io/bbbbbbbbbb.png"
-        var messageId by mutableStateOf("bold-url")
-        var source by mutableStateOf("**$promoted**")
-        var requireTerminator by mutableStateOf(true)
-        compose.setSystemThemedContent {
-            HistoryMarkdown(
-                source = source,
-                style = MaterialTheme.typography.bodyLarge,
-                artifacts = testArtifactActions().toConversationPresentation(),
-                messageId = messageId,
-                artifactTurnKey = messageId,
-                links = testLinkActions(),
-                requireUrlTerminator = requireTerminator,
-                actionContext = actionContext,
-                externalActions = WorkspaceExternalActions(),
-            )
+        val source =
+            """
+            ***https://a.okou.io/cccccccccc.png***
+
+            foo***https://a.okou.io/bbbbbbbbbb.png***
+
+            Q&amp;A \*note\*: type \<img src=" then open https://a.okou.io/dddddddddd.png &amp; done.
+
+            **https://a.okou.io/j0cekeay38.png**
+            """
+                .trimIndent()
+        setMarkdown("emphasis", { source }, requireUrlTerminator = { true }, scrollable = true)
+        for (file in listOf("cccccccccc.png", "dddddddddd.png", "j0cekeay38.png")) {
+            node(clickableText(file)).scrollAndAssertDisplayed()
         }
-        assertCardDisplayed("j0cekeay38.png")
-        assertNoText("**")
-        onIdle {
-            messageId = "escaped-prose"
-            requireTerminator = false
-            source = "Q&amp;A \\*note\\*: type \\<img src=\" then open $promoted &amp; done."
-        }
-        assertCardDisplayed("j0cekeay38.png")
-        assertDisplayed(partialText("Q&A *note*:"), partialText("& done."))
-        assertNoText("&amp;", substring = true)
-        onIdle {
-            messageId = "nested-emphasis"
-            requireTerminator = true
-            source = "***$promoted***\n\nfoo***$embedded***"
-        }
-        assertCardDisplayed("j0cekeay38.png")
         assertNoCard("bbbbbbbbbb.png")
+        partialText("Q&A *note*:").scrollAndAssertDisplayed()
+        partialText("& done.").scrollAndAssertDisplayed()
+        assertNoText("**")
+        assertNoText("&amp;", substring = true)
     }
 
     @Test

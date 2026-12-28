@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { singleton } from "../../../../lib/singleton";
+import type { runnerBrowserInvalidateSchema } from "@okouai/api-contracts/contracts/runner-control";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { http, HttpResponse } from "msw";
 import { vi } from "vitest";
@@ -517,6 +518,9 @@ export function createRunsApi(context: TestContext) {
         bytes: string,
         encoding: string | null,
       ) => Response | Promise<Response>;
+      readonly browserInvalidationReply?: (
+        body: zInfer<typeof runnerBrowserInvalidateSchema>,
+      ) => Response | Promise<Response>;
       readonly activityReply?: (args: {
         readonly runId: string;
         readonly request: Request;
@@ -529,6 +533,12 @@ export function createRunsApi(context: TestContext) {
     };
     const hostname = options.hostname ?? `runner-${identity.runnerId}.okou.app`;
     const authorization = `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`;
+    context.registerRunnerControl(
+      hostname,
+      identity.runnerId,
+      identity.heartbeatGeneration,
+      options.browserInvalidationReply,
+    );
     server.use(
       http.post(
         `https://${hostname}/runners/${identity.runnerId}/control/runs/:runId/dispatch`,

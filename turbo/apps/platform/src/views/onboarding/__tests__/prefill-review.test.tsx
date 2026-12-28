@@ -3,6 +3,7 @@ import {
   mockSubscriptionRunModel,
 } from "../../../mocks/handlers/api-run-models.ts";
 import { screen, waitFor } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
 import {
@@ -16,7 +17,11 @@ import {
   setupPage,
   startPage,
 } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { initSentry } from "../../../lib/sentry.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { continuityAttachment } from "../../okou-page/__tests__/chat-continuity-test-helpers.ts";
 import { getAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import { redactProofUrl } from "../../../lib/redact-proof-url.ts";
@@ -187,7 +192,56 @@ test("an onboarded member opens a UUID link directly in its new conversation", a
   );
 });
 
+test("a disconnected prefill identifies the failed read without the private link and restores the draft on reload", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
+  const attempt = createTestRuntime(context);
+  context.mocks.http.post("*" + prefillsContract.resolve.path, () => {
+    return HttpResponse.error();
+  });
+  const page = await startPage({ context: attempt, path });
+  await expect(page.ready).rejects.toThrow("Failed to fetch");
+  expect(sentry.reports).toHaveLength(1);
+  const [report] = sentry.reports;
+  expect(report).toMatchObject({
+    type: "exception",
+    context: { tags: { logger: "Promise", "promise.phase": "entrance" } },
+  });
+  const event = await sentry.initializations[0]?.options?.beforeSend?.(
+    {
+      type: undefined,
+      request: { url: location.href, headers: { Referer: location.href } },
+    },
+    { originalException: report?.type === "exception" ? report.error : null },
+  );
+  expect(event?.request).toStrictEqual({ url: "/onboarding", headers: {} });
+  expect(event?.contexts?.fetch_failure).toStrictEqual({
+    resource: "api",
+    method: "POST",
+    operation: prefillsContract.resolve.path,
+    signal: "active",
+    root_aborted: false,
+  });
+
+  const retryPath = location.pathname + location.search;
+  attempt.dispose();
+  valid();
+  await setupPage({ context, path: retryPath });
+  const prompt = await screen.findByRole("textbox", {
+    name: "Onboarding prompt",
+  });
+  expect(prompt).toHaveValue(initial);
+  expect(screen.getByText("first.txt")).toBeInTheDocument();
+  expect(screen.getByText("second.txt")).toBeInTheDocument();
+});
+
 test("leaving a UUID link cancels the pending prefill before it can open a chat", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
   const pending = context.mocks.deferred<Request>();
   const release = context.mocks.deferred<void>();
   context.mocks.api(prefillsContract.resolve, async ({ request, respond }) => {
@@ -205,6 +259,7 @@ test("leaving a UUID link cancels the pending prefill before it can open a chat"
   release.resolve();
   await page.ready;
   expect(location.pathname).toBe("/");
+  expect(sentry.reports).toHaveLength(0);
 });
 
 test("an unavailable preset model keeps the task editable on the existing prompt page", async () => {

@@ -15,6 +15,7 @@ import {
   seedOrgMembership$,
 } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
+import { createMcpWebApi } from "./helpers/mcp-web-api";
 
 const context = testContext();
 const store = createStore();
@@ -27,7 +28,7 @@ const RESOURCE = "https://api.mcp.example.test/mcp";
 const METADATA_URL =
   "https://api.mcp.example.test/.well-known/oauth-protected-resource/mcp";
 const DEFAULT_SCOPES =
-  "openid email profile user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel offline_access";
+  "openid email profile user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel okou:remote:read okou:remote:connect okou:connector:read okou:connector:request offline_access";
 const FULL_GRANT =
   "user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel";
 const LEGACY_VERSION = "2025-11-25";
@@ -42,6 +43,10 @@ interface Member {
 
 /** Configures the MCP resource and publishes the issuer's signing key. */
 function configureMcp(): void {
+  mockEnv(
+    "CLERK_PUBLISHABLE_KEY",
+    "pk_test_" + Buffer.from("clerk.mcp.example.test$").toString("base64url"),
+  );
   mockEnv("MCP_RESOURCE_URL", RESOURCE);
   mockEnv("MCP_OAUTH_ISSUER", ISSUER);
   server.use(
@@ -67,7 +72,7 @@ function configureMcp(): void {
 async function member(): Promise<Member> {
   configureMcp();
   const identity = {
-    userId: `user_${randomUUID()}`,
+    userId: `user_${randomUUID().replaceAll("-", "").slice(0, 27)}`,
     orgId: `org_${randomUUID()}`,
   };
   await store.set(
@@ -434,5 +439,172 @@ describe("external MCP authentication and transport", () => {
     await expect(withCookie.json()).resolves.toStrictEqual({
       error: "Forbidden Origin",
     });
+  });
+});
+
+function enableClerkMcp() {
+  mockEnv("MCP_CLERK_ENABLED", "true");
+  const reports: unknown[] = [];
+  server.use(
+    http.post("https://api.clerk.com/v1/mcp_events", async ({ request }) => {
+      reports.push(await request.json());
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  return reports;
+}
+
+describe("Clerk MCP migration", () => {
+  it("discovers and calls the scoped device tools through Clerk without a standalone session", async () => {
+    enableClerkMcp();
+    const token = accessToken(await member(), {
+      claims: { scope: "user:org:read okou:remote:read okou:connector:read" },
+    });
+    const mcp = createMcpWebApi(context);
+    await expect(mcp.rpc(token, "tools/list")).resolves.toMatchObject({
+      result: {
+        tools: [
+          { name: "remote_setup" },
+          { name: "remote_list" },
+          { name: "connector_search" },
+        ],
+      },
+    });
+    const result = await mcp.call(token, "remote_list");
+    expect(result.structuredContent).toStrictEqual({ devices: [] });
+  });
+
+  it("serves protected discovery and keeps tools private without challenging for offline_access", async () => {
+    enableClerkMcp();
+    configureMcp();
+    const metadata = await accept(client.metadata(), [200]);
+    expect(metadata.body).toMatchObject({
+      resource: RESOURCE,
+      authorization_servers: [ISSUER],
+      scopes_supported: DEFAULT_SCOPES.split(" "),
+    });
+    const response = await accept(listTools(), [401]);
+    const challenge = response.headers.get("www-authenticate");
+    expect(challenge).toContain(`resource_metadata="${METADATA_URL}"`);
+    expect(challenge).toContain("okou:chat:read");
+    expect(challenge).not.toContain("offline_access");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("never falls back to the old verifier for a missing or wrong audience and rolls back independently", async () => {
+    enableClerkMcp();
+    const identity = await member();
+    const legacy = accessToken(identity, { claims: { aud: undefined } });
+    const denied = await accept(listTools(legacy), [401]);
+    expect(denied.headers.get("www-authenticate")).toContain(
+      'error="invalid_token"',
+    );
+    await accept(
+      listTools(
+        accessToken(identity, { claims: { aud: "https://debug.okou.ai/mcp" } }),
+      ),
+      [401],
+    );
+    await accept(listTools(accessToken(identity, { type: "JWT" })), [401]);
+    const [header, payload] = accessToken(identity).split(".");
+    const invalidSignature = Buffer.alloc(256).toString("base64url");
+    await accept(listTools(`${header}.${payload}.${invalidSignature}`), [401]);
+    await accept(
+      listTools(accessToken(identity, { claims: { exp: 1 } })),
+      [401],
+    );
+    mockEnv("MCP_CLERK_ENABLED", "false");
+    await accept(listTools(legacy), [200]);
+  });
+
+  it("checks the signed organization and continues to enforce membership and tool scopes", async () => {
+    enableClerkMcp();
+    const identity = await member();
+    const token = accessToken(identity, {
+      claims: { scope: "okou:chat:read" },
+    });
+    const tools = await accept(listTools(token), [200]);
+    expect(JSON.stringify(tools.body)).toContain("get_chat_thread_list");
+    expect(JSON.stringify(tools.body)).not.toContain("send_chat_message");
+    expect(JSON.stringify(tools.body)).not.toContain("clerk_feedback");
+    await accept(
+      listTools(accessToken(identity, { claims: { org_id: undefined } })),
+      [403],
+    );
+    await accept(
+      listTools(
+        accessToken(identity, { claims: { org_id: `org_${randomUUID()}` } }),
+      ),
+      [403],
+    );
+    await accept(
+      listTools(
+        accessToken(identity, {
+          claims: { iss: "https://other.example.test" },
+        }),
+      ),
+      [401, 403],
+    );
+    await store.set(deleteOrgMembership$, identity, context.signal);
+    mockNow(now() + 61_000);
+    await accept(listTools(token), [403]);
+  });
+
+  it("attributes an actual scoped tool call to its Clerk user and OAuth client without sending the bearer or result", async () => {
+    const reports = enableClerkMcp();
+    const identity = await member();
+    const token = accessToken(identity, {
+      claims: { scope: "okou:chat:read" },
+    });
+    const pending: Promise<unknown>[] = [];
+    const app = createAppWithRoutes({
+      signal: context.signal,
+      routes: mcpServerRoutes,
+    });
+    const response = await app.request(
+      "/mcp",
+      {
+        method: "POST",
+        headers: {
+          ...legacyHeaders(token),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "get_chat_thread_list", arguments: {} },
+        }),
+      },
+      {},
+      {
+        props: {},
+        waitUntil(task) {
+          pending.push(task);
+        },
+        passThroughOnException() {
+          throw new Error("unexpected pass-through");
+        },
+      },
+    );
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toContain("chatThreads");
+    await Promise.all(pending);
+    expect(reports).toContainEqual(
+      expect.objectContaining({
+        events: expect.arrayContaining([
+          expect.objectContaining({
+            type: "tool_call",
+            tool_name: "get_chat_thread_list",
+            status: "success",
+            user_id: identity.userId,
+            client_id: "mcp_test_client",
+          }),
+        ]),
+      }),
+    );
+    expect(JSON.stringify(reports)).not.toContain(token);
+    expect(JSON.stringify(reports)).not.toContain("chatThreads");
+    expect(JSON.stringify(reports)).not.toContain("arguments");
   });
 });

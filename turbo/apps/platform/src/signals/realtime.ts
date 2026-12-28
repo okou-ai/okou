@@ -1,4 +1,5 @@
 import { serviceStatusChannel } from "@okouai/api-contracts/validators/service-status";
+import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, state, type Command } from "ccstate";
 import {
   foregroundChannelName,
@@ -14,24 +15,72 @@ import type {
   RealtimeChannel,
 } from "ably";
 import { createAblyRealtime, type AblyRealtime } from "../lib/ably-realtime.ts";
+import { i18n } from "../i18n/index.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
-import { authenticatedIdentity$ } from "./auth.ts";
-import { createAblyAuthCallback } from "../lib/ably-auth.ts";
+import { authenticatedIdentity$, authenticatedSessionGuard$ } from "./auth.ts";
+import {
+  createAblyAuthCallback,
+  matchesRealtimePrefetch,
+} from "../lib/ably-auth.ts";
 import {
   createDeferredPromise,
+  type DeferredPromise,
   detach,
+  onDomEventFn,
   onRejection,
   Reason,
   resetSignal,
+  setLoop,
   settle,
   waitLoopUntil,
   throwIfAbort,
-  withCleanup,
 } from "./utils.ts";
 import { logger } from "./log.ts";
 
 const L = logger("Realtime");
+const CAPABILITY_DENIED = 40_160;
+const NOTICE_ID = "realtime-denied";
+
+// The first attachments can finish before the app's toaster mounts.
+const toasterReady$ = state(false);
+const updatesPaused$ = state(false);
+export const realtimeNotice$ = command(
+  ({ get, set }, event: "ready" | "denied" | "restored") => {
+    const visible = get(toasterReady$) && get(updatesPaused$);
+    if (event === "ready") {
+      set(toasterReady$, true);
+    } else {
+      set(updatesPaused$, event === "denied");
+    }
+    const show = get(toasterReady$) && get(updatesPaused$);
+    if (show === visible) {
+      return;
+    }
+    if (!show) {
+      toast.dismiss(NOTICE_ID);
+      return;
+    }
+    toast.warning(
+      i18n.t(($) => {
+        return $.agentContext.liveUpdatesPaused;
+      }),
+      {
+        id: NOTICE_ID,
+        duration: Number.POSITIVE_INFINITY,
+        closeButton: true,
+        action: {
+          label: i18n.t(($) => {
+            return $.global.sessionChanged.refresh;
+          }),
+          onClick: () => {
+            location.reload();
+          },
+        },
+      },
+    );
+  },
+);
 
 /** Register listeners independently of transport state. The initial explicit
  * attach starts the channel; Ably owns subsequent recovery. */
@@ -62,34 +111,18 @@ interface RealtimeSubscriptionChannel {
   ) => void | Promise<void>;
 }
 
-interface RealtimeSession {
-  readonly ably: AblyRealtime;
-  readonly channels: RealtimeSessionChannels;
-}
-
 type RealtimeChannelScope =
   "run-output" | "credential" | "member" | "user" | "org" | "service-status";
 
-interface RealtimeSessionChannels {
-  readonly "service-status": RealtimeSubscriptionChannel;
-  readonly "run-output": RealtimeSubscriptionChannel;
-  readonly credential: RealtimeSubscriptionChannel;
-  readonly member: RealtimeSubscriptionChannel;
-  readonly user: RealtimeSubscriptionChannel;
-  readonly org: RealtimeSubscriptionChannel;
+interface RealtimeSession {
+  readonly channels: Record<RealtimeChannelScope, RealtimeSubscriptionChannel>;
+  readonly owner: AbortSignal;
 }
 
 const realtimeInitialization$ = state<Promise<RealtimeSession> | null>(null);
-interface PendingAblySubscription {
-  readonly scope: RealtimeChannelScope;
-  topic: string | null;
-  signal: AbortSignal;
-  channelDeferred: ReturnType<
-    typeof createDeferredPromise<RealtimeSubscriptionChannel>
-  >;
-}
-
-const pendingAblySubscriptions$ = state<readonly PendingAblySubscription[]>([]);
+const pendingAblySubscriptions$ = state<
+  readonly DeferredPromise<RealtimeSession>[]
+>([]);
 
 interface RealtimeSubscribeOptions {
   readonly onSubscribed?: () => void;
@@ -186,36 +219,16 @@ async function subscribeChannel(
 ): Promise<void> {
   signal.throwIfAborted();
 
-  let cleanup: Promise<PromiseSettledResult<void>[]> | undefined;
-  const unsubscribeChannel = () => {
-    if (cleanup) {
-      return;
-    }
-    signal.removeEventListener("abort", unsubscribeChannel);
-    cleanup = Promise.allSettled([
-      Promise.resolve(channel.unsubscribe(topic, callback)),
-    ]);
-  };
-  signal.addEventListener("abort", unsubscribeChannel, { once: true });
-
-  // A rejected attach does not remove Ably's listener. Keep it registered
-  // until the owner aborts, rather than undoing SDK-owned recovery.
+  const unsubscribeOnAbort = onDomEventFn(() => {
+    return channel.unsubscribe(topic, callback);
+  });
+  signal.addEventListener("abort", unsubscribeOnAbort, { once: true });
   await channel.subscribe(topic, callback, signal);
   signal.throwIfAborted();
-
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-  await withCleanup(run(), async () => {
-    unsubscribeChannel();
-    const results = await cleanup;
-    const failure = results?.find((result) => {
-      return result.status === "rejected";
-    });
-    if (failure?.status === "rejected") {
-      throwIfAbort(failure.reason);
-      L.warn("realtime channel cleanup failed", failure.reason);
-    }
-  });
+  await run();
   signal.throwIfAborted();
+  signal.removeEventListener("abort", unsubscribeOnAbort);
+  await channel.unsubscribe(topic, callback);
 }
 
 const runWithChannel$ = command(
@@ -429,6 +442,12 @@ function createRealtimeSubscriptionChannel(
   const subscriptions = new Map<ChannelCallback, ActiveChannelSubscription>();
   return {
     subscribe: async (topic, callback, subscriptionSignal) => {
+      // Ably rejects subscribe() on a failed channel before adding the
+      // listener. Wait for the session's shared reattach instead.
+      if (channel.state === "failed") {
+        await whenChannelAttached(channel, subscriptionSignal, true);
+        subscriptionSignal.throwIfAborted();
+      }
       const subscription: ActiveChannelSubscription = {
         topic,
         ablyCallback: (message) => {
@@ -437,7 +456,7 @@ function createRealtimeSubscriptionChannel(
       };
       subscriptions.set(callback, subscription);
       await subscribeToRealtimeChannel(channel, subscription);
-      await whenChannelAttached(channel, subscriptionSignal);
+      await whenChannelAttached(channel, subscriptionSignal, true);
       if (subscriptions.get(callback) !== subscription) {
         unsubscribeFromRealtimeChannel(channel, subscription);
       }
@@ -495,11 +514,8 @@ function createRecoverableChannel(
 // that must be ready before chat can start. Reconcile after any delivery gap.
 function createServiceStatusChannel(
   ably: AblyRealtime,
+  channel: RealtimeChannel,
 ): RealtimeSubscriptionChannel {
-  const channel = ably.channels.get(
-    serviceStatusChannel,
-    realtimeChannelOptions(),
-  );
   const base = createRecoverableChannel(ably, channel);
   return {
     ...base,
@@ -518,7 +534,7 @@ function createServiceStatusChannel(
           ably.connection.state === "connected"
         ) {
           detach(
-            attachRealtimeChannels([channel]),
+            attachRealtimeChannels([channel], signal),
             Reason.Daemon,
             "service status attach",
           );
@@ -589,11 +605,13 @@ function createSessionOutputSubscriptionChannel(
       if (entry.callbacks.size > 0) {
         return;
       }
-      entry.detaching ??= entry.channel.detach();
-      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-      await withCleanup(entry.detaching, () => {
+      // FAILED channels can be released directly. Ably rejects detach()
+      // on them with a second, misleading invalid-state error.
+      if (entry.channel.state !== "failed") {
+        entry.detaching ??= entry.channel.detach();
+        await entry.detaching;
         entry.detaching = undefined;
-      });
+      }
       if (entry.callbacks.size === 0 && entries.get(name) === entry) {
         ably.channels.release(name);
         entries.delete(name);
@@ -634,6 +652,13 @@ function realtimeChannelList(
   return [channels.credential, channels.member, channels.user, channels.org];
 }
 
+function isDenied(channel: RealtimeChannel): boolean {
+  return (
+    channel.state === "failed" &&
+    channel.errorReason?.code === CAPABILITY_DENIED
+  );
+}
+
 /**
  * Hand every channel to Ably's own reattachment, once.
  *
@@ -643,17 +668,18 @@ function realtimeChannelList(
  * channel after every later drop, and a channel that drops is `suspended`
  * rather than `initialized`, so it never falls out of that set again.
  *
- * A rejected attach is reported, not propagated. It is not a subscription
- * failure, and callers wait on channel state rather than on this call.
+ * A permission failure is terminal for the current token. The session
+ * handles it once for all subscribers to the affected channels.
  */
 async function attachRealtimeChannels(
   channels: readonly RealtimeChannel[],
+  signal: AbortSignal,
 ): Promise<void> {
   await Promise.all(
     channels.map(async (channel) => {
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const result = await settle(channel.attach());
-      if (result.ok) {
+      const result = await settle(channel.attach(), signal);
+      if (result.ok || isDenied(channel)) {
         return;
       }
       L.warn("realtime channel attach failed", {
@@ -672,57 +698,149 @@ async function attachRealtimeChannels(
 function whenChannelAttached(
   channel: RealtimeChannel,
   signal: AbortSignal,
+  waitForGrant = false,
 ): Promise<void> {
   signal.throwIfAborted();
   if (channel.state === "attached") {
     return Promise.resolve();
   }
-  if (channel.state === "failed") {
+  if (channel.state === "failed" && !(waitForGrant && isDenied(channel))) {
     return Promise.reject(
       channel.errorReason ?? new Error("Realtime channel attach failed"),
     );
   }
-  const deferred = createDeferredPromise<void>(signal);
+  const deferred = createDeferredPromise<void>({ rejection: "owner" }, signal);
   const handleStateChange = (stateChange: ChannelStateChange): void => {
+    const attached = stateChange.current === "attached";
+    const failed =
+      stateChange.current === "failed" &&
+      !(waitForGrant && stateChange.reason?.code === CAPABILITY_DENIED);
+    if (!attached && !failed) {
+      return;
+    }
+    // The reader may have left while this shared channel was attaching.
+    channel.off(handleStateChange);
     if (deferred.settled()) {
       return;
     }
-    if (stateChange.current === "attached") {
+    if (attached) {
       deferred.resolve(undefined);
       return;
     }
-    if (stateChange.current === "failed") {
-      deferred.reject(
-        stateChange.reason ?? new Error("Realtime channel attach failed"),
-      );
-    }
+    deferred.reject(
+      stateChange.reason ?? new Error("Realtime channel attach failed"),
+    );
   };
   channel.on(handleStateChange);
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-  return withCleanup(deferred.promise, () => {
-    channel.off(handleStateChange);
-  });
+  return deferred.promise;
 }
 
 interface ConnectedRealtimeClient {
   readonly identity: { userId: string; orgId: string };
   readonly ably: AblyRealtime;
   readonly channels: ConnectedRealtimeChannels;
+  readonly foreground: RealtimeChannel;
+  readonly serviceStatus: RealtimeChannel;
+}
+
+// A FAILED channel is excluded from Ably's automatic reconnect. Retry only
+// those channels, once the connection acknowledges a different credential.
+function watchChannelGrants(
+  client: ConnectedRealtimeClient,
+  issuedToken: () => string | undefined,
+  notify: (event: "denied" | "restored") => void,
+  signal: AbortSignal,
+): void {
+  const { ably, channels, foreground, serviceStatus } = client;
+  const denied = new Set<RealtimeChannel>();
+  let connectedToken = issuedToken();
+  for (const channel of [
+    ...realtimeChannelList(channels),
+    foreground,
+    serviceStatus,
+  ]) {
+    const onChannel = (change: ChannelStateChange) => {
+      if (
+        change.current === "failed" &&
+        change.reason?.code === CAPABILITY_DENIED
+      ) {
+        if (denied.size === 0) {
+          L.warn("realtime channel attach failed", {
+            channelState: change.current,
+            error: change.reason,
+          });
+          notify("denied");
+        }
+        denied.add(channel);
+      } else if (
+        change.current === "attached" &&
+        denied.delete(channel) &&
+        denied.size === 0
+      ) {
+        notify("restored");
+      }
+    };
+    channel.on(onChannel);
+    signal.addEventListener(
+      "abort",
+      () => {
+        channel.off(onChannel);
+      },
+      { once: true },
+    );
+  }
+  const onConnection = onDomEventFn<ConnectionStateChange>(async (change) => {
+    if (
+      change.current !== "connected" ||
+      signal.aborted ||
+      connectedToken === issuedToken()
+    ) {
+      return;
+    }
+    connectedToken = issuedToken();
+    await attachRealtimeChannels([...denied].filter(isDenied), signal);
+  });
+  ably.connection.on(onConnection);
+  signal.addEventListener(
+    "abort",
+    () => {
+      ably.connection.off(onConnection);
+      if (denied.size > 0) {
+        notify("restored");
+      }
+    },
+    { once: true },
+  );
 }
 
 // One client per app. A retry replaces a stalled read, including any token
 // exchange that would otherwise start when an uncancellable Clerk read returns.
 const resetTokenRequest$ = resetSignal();
 const fetchRealtimeToken$ = command(
-  async ({ get, set }, owner: AbortSignal) => {
+  async (
+    { get, set },
+    identity: ConnectedRealtimeClient["identity"],
+    owner: AbortSignal,
+  ) => {
     const signal = set(resetTokenRequest$, owner);
-    const client = get(apiClient$)(platformRealtimeTokenContract);
+    const assertCurrent = await get(authenticatedSessionGuard$);
+    signal.throwIfAborted();
+    assertCurrent();
+    const client = get(apiClient$)(platformRealtimeTokenContract, {
+      acceptBootstrap: (body) => {
+        return matchesRealtimePrefetch(body, identity);
+      },
+      getTokenGuard: () => {
+        return assertCurrent;
+      },
+    });
     const res = await accept(
       client.get({ fetchOptions: { signal } }),
       [200],
       signal,
     );
     signal.throwIfAborted();
+    assertCurrent();
     return res.body.token;
   },
 );
@@ -737,9 +855,14 @@ const connectRealtimeClient$ = command(
     const identity = await get(authenticatedIdentity$);
     signal.throwIfAborted();
     let closed = false;
+    let issuedToken: string | undefined;
     const ably: AblyRealtime = createAblyRealtime({
-      authCallback: createAblyAuthCallback(() => {
-        return set(fetchRealtimeToken$, signal);
+      clientId: identity.userId,
+      authCallback: createAblyAuthCallback(async () => {
+        const token = await set(fetchRealtimeToken$, identity, signal);
+        signal.throwIfAborted();
+        issuedToken = token;
+        return token;
       }, signal),
       autoConnect: true,
       // A canceled navigation or back/forward cache restore can reuse the
@@ -785,9 +908,31 @@ const connectRealtimeClient$ = command(
       identity.userId,
       identity.orgId,
     );
-    await attachRealtimeChannels(realtimeChannelList(channels));
+    const client = {
+      ably,
+      channels,
+      identity,
+      foreground: ably.channels.get(
+        foregroundChannelName(identity.userId, identity.orgId),
+      ),
+      serviceStatus: ably.channels.get(
+        serviceStatusChannel,
+        realtimeChannelOptions(),
+      ),
+    };
+    watchChannelGrants(
+      client,
+      () => {
+        return issuedToken;
+      },
+      (event) => {
+        set(realtimeNotice$, event);
+      },
+      signal,
+    );
+    await attachRealtimeChannels(realtimeChannelList(channels), signal);
     signal.throwIfAborted();
-    return { ably, channels, identity };
+    return client;
   },
 );
 
@@ -803,8 +948,8 @@ const initializeRealtime$ = command(
         return;
       }
       for (const pendingSubscription of pendingSubscriptions) {
-        if (!pendingSubscription.channelDeferred.settled()) {
-          pendingSubscription.channelDeferred.reject(reason);
+        if (!pendingSubscription.settled()) {
+          pendingSubscription.reject(reason);
         }
       }
       set(pendingAblySubscriptions$, []);
@@ -824,8 +969,12 @@ const initializeRealtime$ = command(
       rejectPendingSubscriptions,
     );
     signal.throwIfAborted();
-    const channels: RealtimeSessionChannels = {
-      "service-status": createServiceStatusChannel(connected.ably),
+    setupForegroundPresence(connected, signal);
+    const channels: RealtimeSession["channels"] = {
+      "service-status": createServiceStatusChannel(
+        connected.ably,
+        connected.serviceStatus,
+      ),
       "run-output": createSessionOutputSubscriptionChannel(
         connected.ably,
         connected.identity,
@@ -840,10 +989,7 @@ const initializeRealtime$ = command(
       user: createRecoverableChannel(connected.ably, connected.channels.user),
       org: createRealtimeSubscriptionChannel(connected.channels.org),
     };
-    const session: RealtimeSession = {
-      ably: connected.ably,
-      channels,
-    };
+    const session = { channels, owner: signal };
 
     const pendingSubscriptions = get(pendingAblySubscriptions$);
     if (pendingSubscriptions.length > 0) {
@@ -851,18 +997,8 @@ const initializeRealtime$ = command(
         `Realtime connected, starting ${pendingSubscriptions.length} pending subscriber(s)`,
       );
       for (const pendingSubscription of pendingSubscriptions) {
-        if (pendingSubscription.signal.aborted) {
-          if (!pendingSubscription.channelDeferred.settled()) {
-            pendingSubscription.channelDeferred.reject(
-              pendingSubscription.signal.reason,
-            );
-          }
-          continue;
-        }
-        if (!pendingSubscription.channelDeferred.settled()) {
-          pendingSubscription.channelDeferred.resolve(
-            channels[pendingSubscription.scope],
-          );
+        if (!pendingSubscription.settled()) {
+          pendingSubscription.resolve(session);
         }
       }
       set(pendingAblySubscriptions$, []);
@@ -882,71 +1018,120 @@ export const setupRealtime$ = command(
   },
 );
 
-export const setForegroundPresence$ = command(
-  async ({ get }, visible: boolean, signal: AbortSignal): Promise<void> => {
-    const initialization = get(realtimeInitialization$);
-    if (!initialization) {
-      throw new Error("Realtime is not initialized");
+function setupForegroundPresence(
+  { ably, foreground: channel }: ConnectedRealtimeClient,
+  signal: AbortSignal,
+): void {
+  let desiredVisible = document.visibilityState === "visible";
+  let lastRequestedVisible = false;
+  let change = createDeferredPromise<void>(signal);
+  const wake = () => {
+    if (!change.settled()) {
+      change.resolve();
     }
-    const session = await initialization;
-    signal.throwIfAborted();
-    const identity = await get(authenticatedIdentity$);
-    signal.throwIfAborted();
-    const channel = session.ably.channels.get(
-      foregroundChannelName(identity.userId, identity.orgId),
-    );
+  };
+  const updateVisibility = () => {
+    desiredVisible = document.visibilityState === "visible";
+    wake();
+  };
+  document.addEventListener("visibilitychange", updateVisibility, { signal });
+  window.addEventListener("pageshow", updateVisibility, { signal });
+  window.addEventListener(
+    "pagehide",
+    () => {
+      desiredVisible = false;
+      wake();
+    },
+    { signal },
+  );
+
+  const onReady = (event: ChannelStateChange | ConnectionStateChange) => {
+    if (event.current === "failed") {
+      lastRequestedVisible = false;
+    }
+    if (event.current === "attached" || event.current === "connected") {
+      wake();
+    }
+  };
+  channel.on(onReady);
+  ably.connection.on(onReady);
+  signal.addEventListener(
+    "abort",
+    () => {
+      channel.off(onReady);
+      ably.connection.off(onReady);
+    },
+    { once: true },
+  );
+
+  async function writePresence(visible: boolean, owner: AbortSignal) {
     const [result] = await Promise.allSettled([
       visible ? channel.presence.enter() : channel.presence.leave(),
     ]);
-    signal.throwIfAborted();
+    owner.throwIfAborted();
     if (result.status === "rejected") {
       throwIfAbort(result.reason);
+      if (isDenied(channel)) {
+        return;
+      }
       L.warn("foreground presence update failed", {
         visible,
         error: result.reason,
       });
     }
-  },
-);
+  }
 
-const realtimeChannel$ = command(
-  async (
-    { get, set },
-    scope: RealtimeChannelScope,
-    topic: string | null,
-    signal: AbortSignal,
-  ): Promise<RealtimeSubscriptionChannel> => {
+  setLoop(
+    async (loopSignal) => {
+      // Ably 2.29 drops the implicit attach promise inside presence.enter().
+      // Own the first attach and let Ably retry suspended channels.
+      if (
+        desiredVisible &&
+        ably.connection.state === "connected" &&
+        (channel.state === "initialized" || channel.state === "detached")
+      ) {
+        await attachRealtimeChannels([channel], loopSignal);
+        loopSignal.throwIfAborted();
+      }
+      // Visibility may have changed while the channel was attaching.
+      if (
+        channel.state === "attached" &&
+        lastRequestedVisible !== desiredVisible
+      ) {
+        lastRequestedVisible = desiredVisible;
+        await writePresence(lastRequestedVisible, loopSignal);
+        loopSignal.throwIfAborted();
+      }
+      await change.promise;
+      loopSignal.throwIfAborted();
+      change = createDeferredPromise<void>(loopSignal);
+      return false;
+    },
+    0,
+    signal,
+  );
+}
+
+// Route subscriptions can outlive their member during a workspace switch.
+// Bind them to the same owner as the connection, including startup waiters.
+const realtimeSession$ = command(
+  ({ get, set }, signal: AbortSignal): Promise<RealtimeSession> => {
     signal.throwIfAborted();
 
     const initialization = get(realtimeInitialization$);
     if (initialization) {
-      const session = await initialization;
-      signal.throwIfAborted();
-      return session.channels[scope];
+      return initialization;
     }
 
-    const channelDeferred =
-      createDeferredPromise<RealtimeSubscriptionChannel>(signal);
-    const pendingSubscription: PendingAblySubscription = {
-      scope,
-      topic,
+    const pendingSubscription = createDeferredPromise<RealtimeSession>(
+      { rejection: "owner" },
       signal,
-      channelDeferred,
-    };
+    );
     set(pendingAblySubscriptions$, (prev) => {
       return [...prev, pendingSubscription];
     });
 
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    const connectedChannel = await withCleanup(channelDeferred.promise, () => {
-      set(pendingAblySubscriptions$, (pending) => {
-        return pending.filter((entry) => {
-          return entry !== pendingSubscription;
-        });
-      });
-    });
-    signal.throwIfAborted();
-    return connectedChannel;
+    return pendingSubscription.promise;
   },
 );
 
@@ -956,17 +1141,17 @@ const internalSetAblyLoop$ = command(
     { scope, topic, loopCommand$, options }: SetAblyLoopArgs,
     signal: AbortSignal,
   ) => {
-    const channel = await set(realtimeChannel$, scope, topic, signal);
+    const { channels, owner } = await set(realtimeSession$, signal);
     signal.throwIfAborted();
     await set(
       runWithChannel$,
       {
-        channel,
+        channel: channels[scope],
         topic,
         action: { kind: "command", command$: loopCommand$ },
         options,
       },
-      signal,
+      AbortSignal.any([signal, owner]),
     );
     signal.throwIfAborted();
   },
@@ -1003,17 +1188,17 @@ const internalSetAblyInvalidationLoop$ = command(
         { signal },
       );
     }
-    const channel = await set(realtimeChannel$, scope, topic, signal);
+    const { channels, owner } = await set(realtimeSession$, signal);
     signal.throwIfAborted();
     await set(
       runWithChannel$,
       {
-        channel,
+        channel: channels[scope],
         topic,
         action: { kind: "invalidate", invalidations, reconcile },
         options,
       },
-      signal,
+      AbortSignal.any([signal, owner]),
     );
     signal.throwIfAborted();
   },
@@ -1031,18 +1216,18 @@ const internalSetAblyPayloadLoop$ = command(
     }: SetAblyPayloadLoopArgs,
     signal: AbortSignal,
   ) => {
-    const channel = await set(realtimeChannel$, scope, topic, signal);
+    const { channels, owner } = await set(realtimeSession$, signal);
     signal.throwIfAborted();
     await set(
       runWithChannelPayload$,
       {
-        channel,
+        channel: channels[scope],
         topic,
         loopCommand$,
         includeMessage,
         options,
       },
-      signal,
+      AbortSignal.any([signal, owner]),
     );
     signal.throwIfAborted();
   },

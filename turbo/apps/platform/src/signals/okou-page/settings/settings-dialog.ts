@@ -1,9 +1,10 @@
+import { observeSubscriptionUsage$ } from "../../external/user-models.ts";
+import { scheduleUsageResets$ } from "./personal-model-providers.ts";
 import { setupMyInstructions$ } from "../../my-okou.ts";
 import {
   clearAuditParams,
   refreshAuditHistory$,
 } from "../../audit-page/audit-page-signals.ts";
-import { workspaceComputers$ } from "../../external/feature-switch.ts";
 import { reloadQueueData$ } from "../../queue-page/queue-signals.ts";
 import {
   clearBillingEntry$,
@@ -63,6 +64,7 @@ export const SETTINGS_SECTIONS = [
   "preference",
   "my-okou",
   "chat",
+  "this-mac",
   "tools",
   "model",
   "debug",
@@ -147,6 +149,8 @@ const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
   const section = get(internalActiveSection$);
   if (section === "access-history") {
     set(refreshAuditHistory$);
+  } else if (section === "model") {
+    set(observeSubscriptionUsage$, scheduleUsageResets$, sectionSignal);
   } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
     return set(setupMyInstructions$, sectionSignal);
   }
@@ -437,10 +441,7 @@ export const checkUnifiedSettingsParam$ = command(
       set(clearBillingScrollTarget$);
       return;
     }
-    if (
-      !isSettingsSection(value) ||
-      (value === "computers" && !get(workspaceComputers$))
-    ) {
+    if (!isSettingsSection(value)) {
       set(clearBillingScrollTarget$);
       const next = new URLSearchParams(get(searchParams$));
       next.delete("settings");

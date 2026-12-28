@@ -23,6 +23,7 @@ const storedOAuthStateSelection = Object.freeze({
   orgId: connectorOauthStates.orgId,
   redirectUri: connectorOauthStates.redirectUri,
   authorizationUrl: connectorOauthStates.authorizationUrl,
+  oauthClientId: connectorOauthStates.oauthClientId,
   oauthRequestedScopes: connectorOauthStates.oauthRequestedScopes,
   codeVerifier: connectorOauthStates.codeVerifier,
   oauthContext: connectorOauthStates.oauthContext,

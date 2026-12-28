@@ -65,16 +65,6 @@ internal enum class WorkspaceSearchType {
     fun includes(type: WorkspaceSearchType) = this == All || this == type
 }
 
-data class SearchMessageHit(
-    val threadId: String,
-    val seqId: Long,
-    val content: String,
-    val ranges: List<IntRange>,
-    // Navigation uses the indexed source, while ranges describe the readable excerpt.
-    internal val sourceRange: IntRange? = ranges.minByOrNull { it.first },
-    val sentAt: Long? = null,
-)
-
 data class SearchWorkflowHit(
     val id: String,
     val name: String,
@@ -212,7 +202,7 @@ data class SearchArtifactHit(
 data class SearchArtifactPage(val hits: List<SearchArtifactHit>, val nextCursor: String?)
 
 interface WorkspaceSearchService {
-    suspend fun searchMessages(keyword: String, htmlPreviewEnabled: Boolean): List<SearchMessageHit>
+    suspend fun searchMessages(keyword: String): List<SearchMessageHit>
 
     suspend fun searchArtifacts(keyword: String): SearchArtifactPage
 }
@@ -267,7 +257,6 @@ internal data class WorkspaceSearchResults(
     val artifacts: SearchRead<SearchArtifactHit> = SearchRead.Scheduled,
     val messagesReadStartedAt: TimeMark? = null,
     val artifactsReadStartedAt: TimeMark? = null,
-    val htmlPreviewEnabled: Boolean = false,
 )
 
 class WorkspaceSearchModel
@@ -305,22 +294,13 @@ internal constructor(
         type: WorkspaceSearchType,
         artifactsAvailable: Boolean = false,
         visible: Boolean = true,
-        htmlPreviewEnabled: Boolean = false,
     ) {
         if (!authorized()) return
         val previousType = visibleType.value
         if (mutable.value.keyword != keyword) {
             searches.values.forEach { it.cancel() }
             searches.clear()
-            mutable.value = WorkspaceSearchResults(keyword, htmlPreviewEnabled = htmlPreviewEnabled)
-        } else if (mutable.value.htmlPreviewEnabled != htmlPreviewEnabled) {
-            searches.remove(WorkspaceSearchType.Messages)?.cancel()
-            mutable.value =
-                mutable.value.copy(
-                    htmlPreviewEnabled = htmlPreviewEnabled,
-                    messages = SearchRead.Scheduled,
-                    messagesReadStartedAt = null,
-                )
+            mutable.value = WorkspaceSearchResults(keyword)
         }
         if (!artifactsAvailable) clearArtifacts(SearchRead.Scheduled)
         visibleType.value = type.takeIf { visible && keyword.isNotEmpty() }
@@ -330,7 +310,7 @@ internal constructor(
                 WorkspaceSearchType.Messages,
                 refresh = previousType?.includes(WorkspaceSearchType.Messages) != true,
                 inScope = { it.includes(WorkspaceSearchType.Messages) },
-                read = { SearchRead.Ready(service.searchMessages(keyword, htmlPreviewEnabled)) },
+                read = { SearchRead.Ready(service.searchMessages(keyword)) },
             ) { state, read, startedAt ->
                 state.copy(
                     messages = state.messages.updated(read),

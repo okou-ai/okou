@@ -86,6 +86,7 @@ interface Candidate {
 }
 
 interface RetirementProgress {
+  notificationErrors: number;
   phase:
     | "read-window"
     | "find-provider"
@@ -151,7 +152,10 @@ function nativeConnectionFailure(error: unknown) {
 }
 
 /** Never pass provider messages, validation input or SQL to the logger. */
-function browserWindowFailure(error: unknown) {
+export function browserWindowFailure(error: unknown) {
+  if (error instanceof ZodError) {
+    return { errorKind: "validation" as const, errorClass: "ZodError" };
+  }
   if (error instanceof BrowserUseWindowHealthError) {
     return {
       errorKind:
@@ -208,7 +212,7 @@ function browserWindowFailure(error: unknown) {
 
 type BrowserWindowFailure = ReturnType<typeof browserWindowFailure>;
 type SharedProbePhase = "find-provider" | "check-native-window";
-interface SharedProbeFailure {
+export interface SharedProbeFailure {
   readonly phase: SharedProbePhase;
   readonly primaryWindowId: number;
   readonly failure: BrowserWindowFailure;
@@ -490,7 +494,7 @@ const claimBrowserWindowRetirement$ = command(
     },
     progress: RetirementProgress,
     signal: AbortSignal,
-  ): Promise<Window | null> => {
+  ) => {
     const { profile, window: current, connection, nativeMissing } = target;
     const owner = {
       orgId: profile.orgId,
@@ -533,21 +537,10 @@ const claimBrowserWindowRetirement$ = command(
         ),
       )
       .returning({
-        ...browserChatWindowColumns(windows),
         threadDeleted: orphanedWindow().mapWith(pgBooleanDecoder),
       });
     signal.throwIfAborted();
-    if (!closing) {
-      return null;
-    }
-    if (!closing.threadDeleted) {
-      await set(
-        publishBrowserRunnerInvalidation$,
-        { ...owner, instanceId: profile.instanceId },
-        signal,
-      );
-    }
-    return browserChatWindow(closing);
+    return closing;
   },
 );
 
@@ -565,19 +558,7 @@ const markBrowserProviderGone$ = command(
         ),
       );
     signal.throwIfAborted();
-    if (!affected.rowCount) {
-      return false;
-    }
-    await set(
-      publishBrowserRunnerInvalidation$,
-      {
-        orgId: profile.orgId,
-        userId: profile.userId,
-        instanceId: profile.instanceId,
-      },
-      signal,
-    );
-    return true;
+    return (affected.rowCount ?? 0) > 0;
   },
 );
 
@@ -606,7 +587,7 @@ const retireBrowserWindow$ = command(
       .where(identity)
       .limit(1);
     signal.throwIfAborted();
-    let current = currentRow ? browserChatWindow(currentRow) : null;
+    const current = currentRow ? browserChatWindow(currentRow) : null;
     if (!current) {
       return "unchanged";
     }
@@ -621,7 +602,19 @@ const retireBrowserWindow$ = command(
     if (observed.kind === "gone") {
       progress.phase = "mark-provider-gone";
       const changed = await set(markBrowserProviderGone$, profile, signal);
-      return changed ? "provider-gone" : "unchanged";
+      if (!changed) {
+        return "unchanged";
+      }
+      progress.notificationErrors = await set(
+        publishBrowserRunnerInvalidation$,
+        {
+          orgId: profile.orgId,
+          userId: profile.userId,
+          instanceId: profile.instanceId,
+        },
+        signal,
+      );
+      return progress.notificationErrors === 0 ? "provider-gone" : "unchanged";
     }
     if (observed.kind === "healthy") {
       // Rotate healthy observations as well as failures in the bounded sweep.
@@ -634,6 +627,7 @@ const retireBrowserWindow$ = command(
       return "unchanged";
     }
     const { connection, nativeMissing } = observed;
+    let threadDeleted = target.threadId === null;
     if (current.state === "active") {
       const closing = await set(
         claimBrowserWindowRetirement$,
@@ -645,10 +639,15 @@ const retireBrowserWindow$ = command(
       if (!closing) {
         return "unchanged";
       }
-      current = closing;
-    } else if (target.threadId !== null) {
-      // Notify before release so a replacement window on the same instance cannot race it.
-      await set(publishBrowserRunnerInvalidation$, owner, signal);
+      threadDeleted = closing.threadDeleted;
+    }
+    if (!threadDeleted) {
+      // Fence the exact lifetime on both initial retirement and closing retries.
+      progress.notificationErrors = await set(
+        publishBrowserRunnerInvalidation$,
+        { ...owner, primaryWindowId: current.primaryWindowId },
+        signal,
+      );
     }
     if (connection && !nativeMissing) {
       progress.phase = "close-native-window";
@@ -680,56 +679,41 @@ const retireBrowserWindow$ = command(
   },
 );
 
-const stopEmptyBrowser$ = command(
+const claimEmptyBrowserStop$ = command(
+  async ({ set }, candidate: Profile, signal: AbortSignal) => {
+    const db = set(writeDb$);
+    // The existing active-instance FK also protects a concurrent admission
+    // invisible to this statement's initial no-active-window snapshot.
+    const claim = await settleIncludingAbort(
+      db
+        .update(profiles)
+        .set({ status: "stopping", updatedAt: nowDate() })
+        .where(
+          and(
+            exactProfile(candidate),
+            eq(profiles.status, "active"),
+            noWindows("active"),
+          ),
+        ),
+    );
+    signal.throwIfAborted();
+    if (!claim.ok) {
+      if (isForeignKeyViolation(claim.error)) {
+        return false;
+      }
+      throw claim.error;
+    }
+    return (claim.value.rowCount ?? 0) > 0;
+  },
+);
+
+const stopBrowserProvider$ = command(
   async (
     { set },
-    {
-      candidate,
-      skipActiveClaimInvalidation,
-    }: {
-      readonly candidate: Profile;
-      readonly skipActiveClaimInvalidation?: boolean;
-    },
+    candidate: Profile,
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
-    if (candidate.status === "active") {
-      // The existing active-instance FK also protects a concurrent admission
-      // invisible to this statement's initial no-active-window snapshot.
-      const claim = await settleIncludingAbort(
-        db
-          .update(profiles)
-          .set({ status: "stopping", updatedAt: nowDate() })
-          .where(
-            and(
-              exactProfile(candidate),
-              eq(profiles.status, "active"),
-              noWindows("active"),
-            ),
-          ),
-      );
-      signal.throwIfAborted();
-      if (!claim.ok) {
-        if (isForeignKeyViolation(claim.error)) {
-          return false;
-        }
-        throw claim.error;
-      }
-      if ((claim.value.rowCount ?? 0) === 0) {
-        return false;
-      }
-      if (!skipActiveClaimInvalidation) {
-        await set(
-          publishBrowserRunnerInvalidation$,
-          {
-            orgId: candidate.orgId,
-            userId: candidate.userId,
-            instanceId: candidate.instanceId,
-          },
-          signal,
-        );
-      }
-    }
     if (!candidate.providerSessionId) {
       throw new Error("A shared Browser stop has no provider session");
     }
@@ -858,7 +842,7 @@ export const stopBrowserForRestart$ = command(
       signal,
     );
     const [stopped] = await joinAll([
-      set(stopEmptyBrowser$, { candidate: first.restart_stopping }, signal),
+      set(stopBrowserProvider$, first.restart_stopping, signal),
       joinAll(
         claim.value.flatMap(({ restart_closing: window }) => {
           return window
@@ -917,13 +901,7 @@ const recoverBrowserCreations$ = command(
           .returning();
         signal.throwIfAborted();
         if (bound) {
-          stopped += (await set(
-            stopEmptyBrowser$,
-            { candidate: bound },
-            signal,
-          ))
-            ? 1
-            : 0;
+          stopped += (await set(stopBrowserProvider$, bound, signal)) ? 1 : 0;
         }
       })();
       const recovered = await settleIncludingAbort(recoveryWork);
@@ -945,12 +923,11 @@ const recoverBrowserCreations$ = command(
   },
 );
 
-type ReconcileBrowserWindowResult =
-  | { readonly outcome: WindowReconciliation }
-  | {
-      readonly outcome: "failed";
-      readonly sharedProbeFailure?: SharedProbeFailure;
-    };
+interface ReconcileBrowserWindowResult {
+  readonly outcome: WindowReconciliation | "failed";
+  readonly sharedProbeFailure?: SharedProbeFailure;
+  readonly notificationErrors: number;
+}
 
 const reconcileBrowserWindow$ = command(
   async (
@@ -960,13 +937,19 @@ const reconcileBrowserWindow$ = command(
     deferSharedProbeLog: boolean,
     signal: AbortSignal,
   ): Promise<ReconcileBrowserWindowResult> => {
-    const progress: RetirementProgress = { phase: "read-window" };
+    const progress: RetirementProgress = {
+      phase: "read-window",
+      notificationErrors: 0,
+    };
     const result = await settleIncludingAbort(
       set(retireBrowserWindow$, row, observation, progress, signal),
     );
     signal.throwIfAborted();
     if (result.ok) {
-      return { outcome: result.value };
+      return {
+        outcome: result.value,
+        notificationErrors: progress.notificationErrors,
+      };
     }
     const failure = browserWindowFailure(result.error);
     const sharedProbeFailure =
@@ -1017,7 +1000,11 @@ const reconcileBrowserWindow$ = command(
       }
       throw rotated.error;
     }
-    return { outcome: "failed", sharedProbeFailure };
+    return {
+      outcome: "failed",
+      sharedProbeFailure,
+      notificationErrors: progress.notificationErrors,
+    };
   },
 );
 
@@ -1123,6 +1110,7 @@ const reconcileBrowserCandidates$ = command(
       );
       signal.throwIfAborted();
       checked += 1;
+      errors += result.notificationErrors;
       if (result.outcome === "released") {
         closedInstances.add(row.profile.instanceId);
       } else if (result.outcome === "provider-gone") {
@@ -1308,18 +1296,26 @@ const reconcileBrowserWindows$ = command(
     signal.throwIfAborted();
     let stopped = 0;
     for (const candidate of empty) {
-      const result = await settleIncludingAbort(
-        set(
-          stopEmptyBrowser$,
-          {
-            candidate,
-            skipActiveClaimInvalidation: reconciled.invalidatedInstances.has(
-              candidate.instanceId,
-            ),
-          },
-          signal,
-        ),
-      );
+      const result = await settleIncludingAbort(async () => {
+        if (
+          candidate.status === "active" &&
+          !(await set(claimEmptyBrowserStop$, candidate, signal))
+        ) {
+          return false;
+        }
+        if (!reconciled.invalidatedInstances.has(candidate.instanceId)) {
+          errors += await set(
+            publishBrowserRunnerInvalidation$,
+            {
+              orgId: candidate.orgId,
+              userId: candidate.userId,
+              instanceId: candidate.instanceId,
+            },
+            signal,
+          );
+        }
+        return await set(stopBrowserProvider$, candidate, signal);
+      });
       signal.throwIfAborted();
       if (result.ok) {
         stopped += result.value ? 1 : 0;

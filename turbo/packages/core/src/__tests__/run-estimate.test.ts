@@ -285,7 +285,12 @@ describe("run estimate calibration", () => {
       });
       expect(predictRunEstimate(image, rates, 80).estimatedCredits).toBe(175);
     }
-    expect(runEstimateMinuteRange(210)).toEqual({ low: 3, high: 5 });
+    expect(runEstimateMinuteRange({ ...image, estimatedSeconds: 210 })).toEqual(
+      {
+        low: 3,
+        high: 5,
+      },
+    );
   });
 
   it("calibrates the Okou base once per run independently of image count and price", () => {
@@ -340,8 +345,30 @@ describe("run estimate calibration", () => {
     ).toBeNull();
   });
 
+  it.each([
+    [5, 1, 3],
+    [8, 2, 5],
+    [10, 2, 6],
+    [20, 5, 12],
+  ])(
+    "uses 16–35 seconds per slide for a %i-slide presentation",
+    (pages, low, high) => {
+      expect(
+        runEstimateMinuteRange({
+          kind: "presentation",
+          pages,
+          estimatedSeconds: 400,
+        }),
+      ).toEqual({ low, high });
+    },
+  );
+
   it("scores against the rounded chat interval, including the short-task upper bound", () => {
-    expect(runEstimateMinuteRange(40)).toEqual({ low: 0, high: 2 });
-    expect(runEstimateMinuteRange(320)).toEqual({ low: 5, high: 7 });
+    expect(runEstimateMinuteRange({ ...sample, estimatedSeconds: 40 })).toEqual(
+      { low: 0, high: 2 },
+    );
+    expect(
+      runEstimateMinuteRange({ ...sample, estimatedSeconds: 320 }),
+    ).toEqual({ low: 5, high: 7 });
   });
 });

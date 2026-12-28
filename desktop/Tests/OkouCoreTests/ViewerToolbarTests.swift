@@ -7,6 +7,50 @@ import XCTest
 
 @MainActor
 final class ViewerToolbarTests: XCTestCase {
+  func testDisconnectedDesktopMatchesTerminalAndKeepsNavigationAtTheTop() async throws {
+    _ = NSApplication.shared
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1024, height: 700), styleMask: [.titled, .resizable],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+
+    func show(desktop: Bool, standalone: Bool, fullScreen: Bool = false) async throws -> NSView {
+      let view = DisconnectedViewer(
+        name: "Studio Mac", error: ComputerFailure.unavailable.localizedDescription,
+        isStandalone: standalone,
+        navigation: desktop ? Button("Computer information") {} : nil,
+        exitFullScreen: fullScreen ? Button("Exit full screen") {} : nil,
+        disconnect: {}, reconnect: {})
+      let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+      host.sizingOptions = []
+      window.contentView = host
+      window.orderFront(nil)
+      try await checkVisible(["Dashboard", "Reconnect"], in: host)
+      return host
+    }
+
+    func distanceFromTop(_ title: String, in host: NSView) throws -> CGFloat {
+      let frame = try XCTUnwrap(button(title, in: host).accessibilityFrame?(), title)
+      let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
+      XCTAssertTrue(bounds.contains(frame), title)
+      return bounds.maxY - frame.midY
+    }
+
+    for size in [NSSize(width: 1024, height: 700), NSSize(width: 720, height: 460)] {
+      window.setContentSize(size)
+      let terminal = try await show(desktop: false, standalone: true)
+      let baseline = try distanceFromTop("Reconnect", in: terminal)
+      let desktop = try await show(desktop: true, standalone: true)
+      XCTAssertEqual(try distanceFromTop("Reconnect", in: desktop), baseline, accuracy: 1)
+    }
+
+    let embedded = try await show(desktop: true, standalone: false)
+    XCTAssertLessThan(try distanceFromTop("Computer information", in: embedded), 56)
+    let fullScreen = try await show(desktop: true, standalone: true, fullScreen: true)
+    XCTAssertLessThan(try distanceFromTop("Exit full screen", in: fullScreen), 56)
+  }
+
   func testToolsStayVisibleAcrossControlAndWindowChanges() async throws {
     _ = NSApplication.shared
     let input = ComputerInput(

@@ -9,6 +9,8 @@ import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.signin.R as SignInR
+import ai.okou.android.preferences.MemberLocale
+import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.*
 import android.os.LocaleList
@@ -31,43 +33,51 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LocalizedResourcesTest {
+    private val supportedTags = MemberLocale.entries.map { it.languageTag() }
+
     @Test
     @Config(sdk = [28, 35])
     fun nativeLocaleMatchingSupportsEveryLanguageAndChineseScriptFallback() {
-        val cases =
+        val english = resourcesFor("en-US")
+        // Pick a label from each module whose translations differ from its English fallback.
+        val labels =
             listOf(
-                Triple("en-US", "Settings", "System"),
-                Triple("pt-BR", "Configurações", "Sistema"),
-                Triple("ja-JP", "設定", "システム"),
-                Triple("ko-KR", "설정", "시스템"),
-                Triple("id-ID", "Setelan", "Sistem"),
-                Triple("de-DE", "Einstellungen", "System"),
-                Triple("es-ES", "Ajustes", "Sistema"),
-                Triple("it-IT", "Impostazioni", "Sistema"),
-                Triple("fr-FR", "Paramètres", "Système"),
-                Triple("hi-IN", "सेटिंग", "सिस्टम"),
-                Triple("zh-CN", "设置", "跟随系统"),
-                Triple("zh-TW", "設定", "跟隨系統"),
-                Triple("zh-Hans", "设置", "跟随系统"),
-                Triple("zh-Hant", "設定", "跟隨系統"),
-                Triple("zh-HK", "設定", "跟隨系統"),
-                Triple("fr-CA", "Paramètres", "Système"),
+                R.string.settings,
+                SettingsR.string.appearance_dark,
+                ForYouR.string.for_you_empty,
+                SignInR.string.sign_in_welcome,
+                ConnectorsR.string.connector_name_skip,
+                MediaR.string.artifact_find,
+                ArtifactsR.string.artifact_find_hint,
+                ConversationR.string.conversation_open_browser,
             )
-        for ((tag, settings, system) in cases) {
+        for (tag in supportedTags) {
             val resources = resourcesFor(tag)
-            assertEquals(tag, settings, resources.getString(R.string.settings))
-            assertEquals(tag, system, resources.getString(SettingsR.string.appearance_system))
             assertEquals(tag, "Okou", resources.getString(UiR.string.app_name))
-            val caughtUp = resources.getString(ForYouR.string.for_you_empty)
-            val signInWelcome = resources.getString(SignInR.string.sign_in_welcome)
-            if (tag == "en-US") {
-                assertEquals(tag, "All caught up", caughtUp)
-                assertEquals(tag, "Welcome to Okou", signInWelcome)
-            } else {
-                assertTrue(tag, caughtUp.isNotBlank() && caughtUp != "All caught up")
-                assertTrue(tag, signInWelcome.isNotBlank() && signInWelcome != "Welcome to Okou")
+            for (id in labels) {
+                val label = resources.getString(id)
+                val message = "$tag ${resources.getResourceEntryName(id)}"
+                assertTrue(message, label.isNotBlank())
+                if (tag != "en-US") assertNotEquals(message, english.getString(id), label)
             }
         }
+
+        val aliases =
+            mapOf(
+                "zh-CN" to "zh-Hans",
+                "zh-TW" to "zh-Hant",
+                "zh-HK" to "zh-Hant",
+                "fr-CA" to "fr-FR",
+            )
+        for ((tag, expected) in aliases) {
+            val actual = resourcesFor(tag)
+            val canonical = resourcesFor(expected)
+            for (id in labels) assertEquals(tag, canonical.getString(id), actual.getString(id))
+        }
+        assertNotEquals(
+            resourcesFor("zh-Hans").getString(R.string.settings),
+            resourcesFor("zh-Hant").getString(R.string.settings),
+        )
 
         // Verify androidResources.localeFilters retains third-party library translations for
         // supported locales (including zh-rCN/zh-rTW/zh-rHK, pt-rBR, and values-in) while pruning
@@ -75,7 +85,6 @@ class LocalizedResourcesTest {
         val navigateUp = AppCompatR.string.abc_action_bar_up_description
         val playEnable = PlayServicesBaseR.string.common_google_play_services_enable_button
         val clerkSignUp = ClerkUiR.string.clerk_sign_up
-        val english = resourcesFor("en-US")
         val englishNavigateUp = english.getString(navigateUp)
         val englishPlayEnable = english.getString(playEnable)
         val englishClerkSignUp = english.getString(clerkSignUp)
@@ -106,26 +115,19 @@ class LocalizedResourcesTest {
 
     @Test
     fun replyDurationUsesEachLanguagePatternForTheCompoundUnit() {
-        val cases =
-            listOf(
-                "en-US" to "1 hr 29 min",
-                "de-DE" to "1 h 29 min",
-                "es-ES" to "1 h 29 min",
-                "fr-FR" to "1\u00A0h\u00A029\u00A0min",
-                "hi-IN" to "1 घं॰ 29 मि॰",
-                "id-ID" to "1 jam 29 menit",
-                "it-IT" to "1 h 29 min",
-                "ja-JP" to "1時間29分",
-                "ko-KR" to "1시간 29분",
-                "pt-BR" to "1 h 29 min",
-                "zh-Hans" to "1 小时 29 分钟",
-                "zh-Hant" to "1 小時 29 分鐘",
-            )
-        for ((tag, hoursAndMinutes) in cases) {
+        for (tag in supportedTags) {
             val resources = resourcesFor(tag)
+            val hours = resources.getString(ConversationR.string.conversation_work_hours, 1)
+            val minutes = resources.getString(ConversationR.string.conversation_work_minutes, 29)
+            val separator =
+                when (tag) {
+                    "ja-JP" -> ""
+                    "fr-FR" -> "\u00A0"
+                    else -> " "
+                }
             assertEquals(
                 tag,
-                hoursAndMinutes,
+                hours + separator + minutes,
                 formatWorkDuration(resources, WorkDuration(1, 29, 0)),
             )
         }
@@ -170,21 +172,6 @@ class LocalizedResourcesTest {
 
     @Test
     fun connectorAccountNamingPromptAndPresetsResolveAcrossAllSupportedLocales() {
-        val cases =
-            listOf(
-                Triple("en-US", "Name your Gmail account", "Skip"),
-                Triple("zh-Hans", "给你的Gmail账号起个名字", "跳过"),
-                Triple("zh-Hant", "給你的Gmail帳號起個名字", "跳過"),
-                Triple("de-DE", "Gmail-Konto benennen", "Überspringen"),
-                Triple("es-ES", "Asigna un nombre a tu cuenta de Gmail", "Omitir"),
-                Triple("fr-FR", "Nommer votre compte Gmail", "Ignorer"),
-                Triple("hi-IN", "अपने Gmail खाते को नाम दें", "छोड़ें"),
-                Triple("id-ID", "Beri nama akun Gmail Anda", "Lewati"),
-                Triple("it-IT", "Assegna un nome al tuo account Gmail", "Salta"),
-                Triple("ja-JP", "Gmail アカウントに名前を付ける", "スキップ"),
-                Triple("ko-KR", "Gmail 계정 이름 지정", "건너뛰기"),
-                Triple("pt-BR", "Nomeie sua conta do Gmail", "Pular"),
-            )
         val presetIds =
             listOf(
                 ConnectorsR.string.connector_name_preset_primary,
@@ -194,51 +181,27 @@ class LocalizedResourcesTest {
                 ConnectorsR.string.connector_name_preset_customer,
                 ConnectorsR.string.connector_name_preset_company,
             )
-        for ((tag, expectedTitle, expectedSkip) in cases) {
+        for (tag in supportedTags) {
             val resources = resourcesFor(tag)
-            val title = resources.getString(ConnectorsR.string.connector_name_prompt_title, "Gmail")
-            val description =
-                resources.getString(ConnectorsR.string.connector_name_prompt_description)
-            val skip = resources.getString(ConnectorsR.string.connector_name_skip)
-            assertEquals(tag, expectedTitle, title)
-            assertEquals(tag, expectedSkip, skip)
-            assertTrue(tag, description.isNotBlank())
+            val title =
+                resources.getString(ConnectorsR.string.connector_name_prompt_title, "TestMail")
+            assertTrue(tag, "TestMail" in title)
+            assertTrue(
+                tag,
+                resources
+                    .getString(ConnectorsR.string.connector_name_prompt_description)
+                    .isNotBlank(),
+            )
             val presets = presetIds.map(resources::getString)
             assertTrue(tag, presets.all(String::isNotBlank))
-            assertEquals(tag, 6, presets.toSet().size)
+            assertEquals(tag, presetIds.size, presets.toSet().size)
         }
     }
 
     @Test
-    fun previewFindAndBrowserActionsResolveAcrossAllSupportedLocales() {
-        data class Labels(val tag: String, val find: String, val hint: String, val browser: String)
-
-        val cases =
-            listOf(
-                Labels("en-US", "Find", "Find in preview", "Open browser"),
-                Labels("zh-Hans", "查找", "在预览中查找", "打开浏览器"),
-                Labels("zh-Hant", "尋找", "在預覽中尋找", "開啟瀏覽器"),
-                Labels("de-DE", "Suchen", "In Vorschau suchen", "Browser öffnen"),
-                Labels("es-ES", "Buscar", "Buscar en la vista previa", "Abrir navegador"),
-                Labels("fr-FR", "Rechercher", "Rechercher dans l’aperçu", "Ouvrir le navigateur"),
-                Labels("hi-IN", "खोजें", "प्रीव्यू में खोजें", "ब्राउज़र खोलें"),
-                Labels("id-ID", "Cari", "Cari di pratinjau", "Buka browser"),
-                Labels("it-IT", "Cerca", "Cerca nell’anteprima", "Apri il browser"),
-                Labels("ja-JP", "検索", "プレビュー内を検索", "ブラウザを開く"),
-                Labels("ko-KR", "찾기", "미리보기에서 찾기", "브라우저 열기"),
-                Labels("pt-BR", "Buscar", "Buscar na visualização", "Abrir navegador"),
-            )
-        for ((tag, expectedFind, expectedHint, browser) in cases) {
+    fun previewFindShowsEmptyStatesAndBothCountsAcrossAllSupportedLocales() {
+        for (tag in supportedTags) {
             val resources = resourcesFor(tag)
-            val find = resources.getString(MediaR.string.artifact_find)
-            val hint = resources.getString(ArtifactsR.string.artifact_find_hint)
-            assertEquals(tag, expectedFind, find)
-            assertEquals(tag, expectedHint, hint)
-            assertEquals(
-                tag,
-                browser,
-                resources.getString(ConversationR.string.conversation_open_browser),
-            )
             for (id in
                 listOf(
                     ArtifactsR.string.artifact_find_no_matching_files,
@@ -248,7 +211,10 @@ class LocalizedResourcesTest {
                 listOf(
                     ArtifactsR.plurals.artifact_find_filtered_files,
                     ArtifactsR.plurals.artifact_find_filtered_rows,
-                )) assertTrue(tag, resources.getQuantityString(id, 3, 1, 3).isNotBlank())
+                )) {
+                val counts = resources.getQuantityString(id, 37, 12, 37)
+                assertTrue("$tag $counts", "12" in counts && "37" in counts)
+            }
         }
     }
 }

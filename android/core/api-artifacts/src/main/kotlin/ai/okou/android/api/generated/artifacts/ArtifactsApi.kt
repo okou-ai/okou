@@ -218,8 +218,7 @@ fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
                         value["keyword"].let { field ->
                             (field is JsonPrimitive &&
                                 field.isString &&
-                                field.content.length >= 1 &&
-                                field.content.length <= 256)
+                                field.content.codePointCount(0, field.content.length) in 1..256)
                         }) &&
                     (!value.containsKey("direction") ||
                         value["direction"].let { field ->
@@ -298,7 +297,7 @@ fun ArtifactFavoritesQuery.toQueryParameters(): Map<String, String> {
                         value["cursor"].let { field ->
                             (field is JsonPrimitive &&
                                 field.isString &&
-                                field.content.length <= 2048)
+                                field.content.codePointCount(0, field.content.length) <= 2048)
                         }) &&
                     (!value.containsKey("category") ||
                         value["category"].let { field ->
@@ -329,8 +328,7 @@ fun ArtifactFavoritesQuery.toQueryParameters(): Map<String, String> {
                         value["keyword"].let { field ->
                             (field is JsonPrimitive &&
                                 field.isString &&
-                                field.content.length >= 1 &&
-                                field.content.length <= 256)
+                                field.content.codePointCount(0, field.content.length) in 1..256)
                         })),
             )
             .count { it } == 1,

@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.53.0](https://github.com/okou-ai/okou/compare/okou-node-v1.52.0...okou-node-v1.53.0) (2026-12-28)
+
+
+### Features
+
+* **okou-node:** stream regular files over svc:fs in both directions ([#60589](https://github.com/okou-ai/okou/issues/60589)) ([ea15c9e](https://github.com/okou-ai/okou/commit/ea15c9e4df64ae09a49650da61e28222005a66e4))
+
+## [1.52.0](https://github.com/okou-ai/okou/compare/okou-node-v1.51.3...okou-node-v1.52.0) (2026-12-28)
+
+
+### Features
+
+* connect mcp agents to approved devices and connector apis ([#60711](https://github.com/okou-ai/okou/issues/60711)) ([1db3620](https://github.com/okou-ai/okou/commit/1db3620bb67fb2f8c3689cdef587913e809c7d80))
+
+## [1.51.3](https://github.com/okou-ai/okou/compare/okou-node-v1.51.2...okou-node-v1.51.3) (2026-12-28)
+
+
+### Performance Improvements
+
+* **node:** start sandbox relays on the first remote dial ([#60637](https://github.com/okou-ai/okou/issues/60637)) ([a54ef21](https://github.com/okou-ai/okou/commit/a54ef21fa5a073c0bad801bcf7203acf54b6c368))
+
+## [1.51.2](https://github.com/okou-ai/okou/compare/okou-node-v1.51.1...okou-node-v1.51.2) (2026-12-28)
+
+
+### Performance Improvements
+
+* **okou-node:** reuse android directory snapshots across pages ([#60538](https://github.com/okou-ai/okou/issues/60538)) ([ddc944b](https://github.com/okou-ai/okou/commit/ddc944bdbf37650533a0cb8be321ca039b771402))
+
+## [1.51.1](https://github.com/okou-ai/okou/compare/okou-node-v1.51.0...okou-node-v1.51.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **node:** refresh stale run diagnostics publications once ([#60489](https://github.com/okou-ai/okou/issues/60489)) ([6e0c406](https://github.com/okou-ai/okou/commit/6e0c4062c2101a9eab2b9a8ec20531dc4abff619))
+* **release:** track node tool inputs and enforce configured release dependencies ([#60527](https://github.com/okou-ai/okou/issues/60527)) ([7eec839](https://github.com/okou-ai/okou/commit/7eec8395b1c87a931fc136ac93c4fd256648a828))
+
 ## [1.51.0](https://github.com/okou-ai/okou/compare/okou-node-v1.50.0...okou-node-v1.51.0) (2026-12-28)
 
 

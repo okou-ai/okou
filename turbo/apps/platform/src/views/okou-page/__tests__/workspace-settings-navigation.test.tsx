@@ -73,18 +73,6 @@ test("A member opening a Computers settings link lands in personal preferences",
   );
 });
 
-test("A disabled Computers settings link keeps the original directory available", async () => {
-  context.mocks.data.org({ role: "admin" });
-  await setupPage({
-    context,
-    path: "/computers?settings=computers",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
-  });
-  await screen.findByText("Okou computers");
-  expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
-  expect(new URLSearchParams(location.search).has("settings")).toBeFalsy();
-});
-
 test("settings-dialog-007 a member arriving through workspace Settings sees Theme and personal navigation", async () => {
   context.mocks.data.org({ role: "member" });
   await setupPage({ context, path: "/?settings=general" });

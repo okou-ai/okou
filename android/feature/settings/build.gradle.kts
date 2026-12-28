@@ -6,6 +6,7 @@ plugins {
 
 android {
     namespace = "ai.okou.android.feature.settings"
+    testFixtures { enable = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         animationsDisabled = true
@@ -27,6 +28,10 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     debugImplementation(libs.compose.ui.test.manifest)
+    testFixturesApi(libs.mockwebserver)
+    testFixturesApi(libs.serialization.json)
+    testFixturesApi(testFixtures(project(":core:network")))
+    testFixturesImplementation(libs.junit)
     testImplementation(libs.activity.compose)
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.coroutines.test)

@@ -714,7 +714,7 @@ class WorkflowModel(
         // The user can leave the source chat while Run now is in flight. Reads started
         // on the next page can still contain the deleted rule or its old delivery.
         refreshChatConnections()
-        chatRead.replace()
+        chatRead.replace(keepScheduledRetry = true)
         if (rulesRead.pending != null) {
             rulesRead.cancel()
             loadDirectoryRules()

@@ -32,14 +32,16 @@ class ChatListProjection {
         private val renameBaseline: Pair<String?, String?>?,
         val renameSnapshotCursor: ChatCursor?,
     ) {
-        var unconfirmed = false
+        // HTTP acknowledgment precedes the first readback. Target recovery starts after it.
+        var cursorBeforeAcknowledgedWrite: ChatCursor? = null
+        var awaitingRecovery = false
         var confirmedMembershipChanged = false
         var renameAcknowledgement: RenameAcknowledgement? = null
 
         val visibleEdit: ChatRowEdit?
             get() = edit.takeIf {
                 renameAcknowledgement == RenameAcknowledgement.ShowSubmittedName ||
-                    optimistic && !(unconfirmed && confirmedMembershipChanged)
+                    optimistic && !(awaitingRecovery && confirmedMembershipChanged)
             }
 
         fun keepsRenameBaseline(row: ConfirmedChat?): Boolean =
@@ -227,6 +229,10 @@ class ChatListProjection {
             unobservedModelEvents.add(lastEventId)
         }
 
+        /** Replay of the final event can confirm the write while HTTP is still in flight. */
+        val awaitingEvent: Boolean
+            get() = lastEventId in unobservedModelEvents
+
         fun acknowledge(): Boolean {
             // A refresh can replay and compact the event before the HTTP response arrives.
             if (!unobservedModelEvents.remove(lastEventId)) return false
@@ -245,13 +251,29 @@ class ChatListProjection {
         }
     }
 
-    fun acknowledgedEventIds(includeRenames: Boolean): Set<String> =
-        if (acknowledgedModels.isEmpty() && (!includeRenames || rowEdits.isEmpty())) emptySet()
+    fun acknowledgeRowEdit(edit: ChatRowEdit, cursorBeforeWrite: ChatCursor) {
+        when (edit.field) {
+            ChatRowField.Archive,
+            ChatRowField.Mute,
+            ChatRowField.Pin -> {
+                val pending = rowEdits.firstOrNull { it.edit == edit } ?: return
+                pending.cursorBeforeAcknowledgedWrite = cursorBeforeWrite
+            }
+            else -> Unit
+        }
+    }
+
+    fun acknowledgedEventIds(includeRowEdits: Boolean): Set<String> =
+        if (acknowledgedModels.isEmpty() && (!includeRowEdits || rowEdits.isEmpty())) emptySet()
         else
             buildSet {
-                if (includeRenames)
+                if (includeRowEdits)
                     for (pending in rowEdits) {
-                        if (pending.renameAcknowledgement != null) add(pending.edit.eventId)
+                        if (
+                            pending.renameAcknowledgement != null ||
+                                pending.cursorBeforeAcknowledgedWrite != null
+                        )
+                            add(pending.edit.eventId)
                     }
                 for (receipts in acknowledgedModels.values) {
                     for (receipt in receipts) add(receipt.lastEventId)
@@ -295,7 +317,7 @@ class ChatListProjection {
         val discarded =
             rowEdits
                 .filter { pending ->
-                    pending.unconfirmed &&
+                    pending.awaitingRecovery &&
                         pending.edit.action == ChatRowAction.MoveProject &&
                         pending.edit.value != null &&
                         projects.none { it.id == pending.edit.value }
@@ -308,7 +330,7 @@ class ChatListProjection {
 
     fun confirmEdits(edits: List<ChatRowEdit>): Boolean {
         val unresolved = rowEdits.filter { it.edit in edits }
-        unresolved.forEach { it.unconfirmed = true }
+        unresolved.forEach { it.awaitingRecovery = true }
         return unresolved.isEmpty()
     }
 
@@ -382,14 +404,59 @@ class ChatListProjection {
         return chats.filterNot { it.threadId in observed }
     }
 
-    /** Returns whether the rows or previews need to be published with the read status. */
+    class Reconciliation
+    internal constructor(
+        val rowsChanged: Boolean,
+        val replayedModelEvents: Set<String>,
+        private val lastAcknowledgedSelection: Map<String, String>,
+        private val previousSeq: Long,
+        private val read: ChatListSync.Result,
+        private val saved: ChatCheckpoint,
+    ) {
+        /** A final row alone cannot distinguish A from a trip through B and back to A. */
+        fun forEachModelSelection(
+            threadId: String,
+            switchReceipt: String?,
+            accept: (String?) -> Unit,
+        ) {
+            val afterEventId = switchReceipt ?: lastAcknowledgedSelection[threadId]
+            var confirmed = afterEventId == null || afterEventId in read.eventIdsBeforeRebase
+            fun visit(checkpoint: ChatCheckpoint, since: Long) {
+                if (checkpoint.cursor.seqId <= since) return
+                if (checkpoint.snapshotCursor.seqId > since) {
+                    if (checkpoint.snapshotCursor.eventId == afterEventId) confirmed = true
+                    if (confirmed)
+                        checkpoint.archive.chatThreads
+                            .firstOrNull { it.id == threadId }
+                            ?.let { accept(it.selectedModel) }
+                }
+                val start = checkpoint.events.indexOfLast { it.cursor().seqId <= since } + 1
+                for (i in start until checkpoint.events.size) {
+                    val event = checkpoint.events[i] as? ChatEventsEventsItemVariant1 ?: continue
+                    if (!confirmed) {
+                        if (event.id == afterEventId) confirmed = true
+                    } else if (
+                        event.chatThreadId == threadId &&
+                            event.kind == ChatEventsEventsItemVariant1Kind.MODEL_SELECTION_UPDATED
+                    ) {
+                        accept(event.selectedModel)
+                    }
+                }
+            }
+            visit(read.checkpoint, previousSeq)
+            // Cache persistence can return a newer checkpoint than the network read.
+            if (saved !== read.checkpoint) visit(saved, read.checkpoint.cursor.seqId)
+        }
+    }
+
     fun reconcile(
         read: ChatListSync.Result,
         checkpoint: ChatCheckpoint,
         rows: ReplayedChats,
         completedAttempts: Map<String, OutgoingAttempt>,
         acknowledgedBeforeRead: Set<String>,
-    ): Boolean {
+    ): Reconciliation {
+        val previousSeq = confirmedCheckpoint?.cursor?.seqId ?: 0L
         val checkpointChanged = confirmedCheckpoint !== checkpoint
         val editsBefore = rowEdits
         val activityCount = outgoingActivity.size
@@ -404,6 +471,16 @@ class ChatListProjection {
                         checkpoint.events.forEach { it.cursor().eventId?.let(::add) }
                     }
                     addAll(read.eventIdsBeforeRebase)
+                    // A read started after the write returned can cover its ID through
+                    // compaction, even if an earlier read already installed this snapshot.
+                    for (pending in editsBefore) {
+                        val beforeWrite = pending.cursorBeforeAcknowledgedWrite ?: continue
+                        if (
+                            pending.edit.eventId in acknowledgedBeforeRead &&
+                                checkpoint.snapshotCursor.seqId > beforeWrite.seqId
+                        )
+                            add(pending.edit.eventId)
+                    }
                     val deleteTargets =
                         editsBefore
                             .asSequence()
@@ -420,19 +497,22 @@ class ChatListProjection {
                     val recoveryTargets =
                         editsBefore
                             .asSequence()
-                            .filter { it.unconfirmed && it.canRecoverByTarget }
+                            .filter { it.awaitingRecovery && it.canRecoverByTarget }
                             .mapTo(hashSetOf()) { it.edit.threadId }
                     if (recoveryTargets.isNotEmpty()) {
                         val byId = findChatsByIds(rows.byRecency, recoveryTargets)
                         for (pending in editsBefore) {
-                            if (!pending.unconfirmed || !pending.canRecoverByTarget) continue
+                            if (!pending.awaitingRecovery || !pending.canRecoverByTarget) continue
                             val edit = pending.edit
                             val row = byId[edit.threadId]
                             if (row?.let(pending::matchesTarget) == true) add(edit.eventId)
                         }
                     }
                 }
-        if (unobservedModelEvents.isNotEmpty()) unobservedModelEvents.removeAll(observed)
+        val replayedModelEvents =
+            if (unobservedModelEvents.isEmpty()) emptySet()
+            else unobservedModelEvents.intersect(observed)
+        if (replayedModelEvents.isNotEmpty()) unobservedModelEvents.removeAll(replayedModelEvents)
         if (hasPendingMutations) {
             settleRowEdits(
                 observed,
@@ -445,12 +525,29 @@ class ChatListProjection {
                 if (attempt.threadId in settledThreads) outgoingActivity.remove(id)
             }
         }
-        val modelsChanged = settleModelReceipts(checkpoint, rows, observed, acknowledgedBeforeRead)
+        val lastAcknowledgedSelection = mutableMapOf<String, String>()
+        val modelsChanged =
+            settleModelReceipts(
+                checkpoint,
+                rows,
+                observed,
+                acknowledgedBeforeRead,
+                lastAcknowledgedSelection,
+            )
         if (checkpointChanged || modelsChanged) restore(checkpoint, rows)
-        return checkpointChanged ||
-            modelsChanged ||
-            rowEdits !== editsBefore ||
-            outgoingActivity.size != activityCount
+        val rowsChanged =
+            checkpointChanged ||
+                modelsChanged ||
+                rowEdits !== editsBefore ||
+                outgoingActivity.size != activityCount
+        return Reconciliation(
+            rowsChanged,
+            replayedModelEvents,
+            lastAcknowledgedSelection,
+            previousSeq,
+            read,
+            checkpoint,
+        )
     }
 
     private fun settleModelReceipts(
@@ -458,6 +555,7 @@ class ChatListProjection {
         rows: ReplayedChats,
         observed: Set<String>,
         acknowledgedBeforeRead: Set<String>,
+        lastAcknowledgedSelection: MutableMap<String, String>,
     ): Boolean {
         if (acknowledgedModels.isEmpty()) return false
         val byId = findChatsByIds(rows.threads, acknowledgedModels.keys)
@@ -479,6 +577,13 @@ class ChatListProjection {
                         eventId in acknowledgedBeforeRead &&
                             checkpoint.snapshotCursor.seqId > receipt.cursorBeforeWrite
                 }
+            // The picker already showed the last HTTP success. Older events cannot
+            // invalidate choices made on that model, even if replay is still catching up.
+            val last = entry.value.last().lastEventId
+            lastAcknowledgedSelection[entry.key] =
+                if (settledThrough == entry.value.lastIndex && last !in observed)
+                    checkNotNull(checkpoint.snapshotCursor.eventId)
+                else last
             if (settledThrough < 0) continue
             val remaining = entry.value.drop(settledThrough + 1)
             if (remaining.isEmpty()) iterator.remove() else entry.setValue(remaining)

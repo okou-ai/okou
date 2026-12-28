@@ -35,6 +35,13 @@ class RenameDraft(
 ) {
     private var confirmed by mutableStateOf(initialName)
 
+    val normalizedName: String
+        get() = normalize(input.text.toString())
+
+    // Save and IME Done can run after an edit but before the next composition.
+    fun nameToSave(form: RenameForm): String? =
+        form.name.takeIf { form.canSave && it == normalizedName }
+
     fun canAdopt(readOnly: Boolean = false): Boolean =
         !readOnly && canAdoptConfirmedForm(input.text.toString() != confirmed, input)
 
@@ -69,8 +76,11 @@ fun renameForm(
     val changed = name != normalize(confirmedName)
     val error =
         when {
-            name.isEmpty() && changed -> RenameFieldError.Required
-            maxLength != null && name.length > maxLength -> RenameFieldError.TooLong
+            !changed -> null
+            name.isEmpty() -> RenameFieldError.Required
+            maxLength != null &&
+                name.length > maxLength &&
+                name.codePointCount(0, name.length) > maxLength -> RenameFieldError.TooLong
             else -> null
         }
     return RenameForm(name, error, enabled && changed && error == null)

@@ -11,7 +11,6 @@ import {
   startPage,
 } from "../../../__tests__/page-helper.ts";
 import { initSentry } from "../../../lib/sentry.ts";
-import { bootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
 import {
   getIntegrationCard,
   findAction,
@@ -560,7 +559,7 @@ test("integrations-discord-048 disconnect remains busy until the new account sta
   expect(within(card()).queryByText("Connected")).toBeNull();
 });
 
-test("integrations-discord-039 the Works root becomes interactive only after Discord is ready", async () => {
+test("integrations-discord-039 Works allows managing Slack while Discord is loading", async () => {
   const release = context.mocks.deferred<void>();
   statusService(context, async () => {
     await release.promise;
@@ -572,16 +571,23 @@ test("integrations-discord-039 the Works root becomes interactive only after Dis
     workspaceName: "Okou HQ",
   });
   const page = await startPage({ context, path: "/works", auth: harbor.auth });
+  await page.content;
   await screen.findByText(/Okou HQ/u);
   expect(card().querySelector('[aria-busy="true"]')).toBeInTheDocument();
   expect(within(card()).queryByText(description)).not.toBeInTheDocument();
-  expect(bootstrapSkeleton()).not.toHaveAttribute("aria-hidden", "true");
-  expect(document.getElementById("root")).toHaveAttribute("inert");
   expect(card().querySelector("button")).toBeNull();
+  const options = await findAction(
+    "button",
+    "More options",
+    getIntegrationCard("Slack"),
+  );
+  click(options);
+  await expect(findAction("button", "Disconnect")).resolves.toBeEnabled();
+  click(options);
   release.resolve();
   await page.ready;
-  expect(bootstrapSkeleton()).toHaveAttribute("aria-hidden", "true");
-  expect(document.getElementById("root")).not.toHaveAttribute("inert");
+  await expect(findDiscordButton("Connect")).resolves.toBeEnabled();
+  expect(card().querySelector('[aria-busy="true"]')).toBeNull();
 });
 
 test("Discord keeps an in-flight notification read when leaving and returning", async () => {

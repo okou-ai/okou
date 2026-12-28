@@ -50,7 +50,7 @@ export function ArtifactPreviewActionGroup({
   const hostedSite = getHostedSiteShareScope(surface);
   const siteSession = useGet(hostedSite.session$);
   const sitePending = usePreviewActionPending(
-    siteSession?.sourceUrl === url ? siteSession.hasSettings$ : undefined,
+    siteSession?.sourceUrl === url ? siteSession.directCopyUrl$ : undefined,
   );
   const sharingPending =
     shareAvailable &&

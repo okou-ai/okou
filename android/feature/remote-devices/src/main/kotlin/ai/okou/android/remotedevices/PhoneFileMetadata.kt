@@ -28,12 +28,14 @@ internal fun fileListing(
     incomplete: Boolean,
     more: Boolean = false,
     stamp: String? = null,
+    directory: String? = null,
     discard: Boolean = false,
 ) = buildJsonObject {
     put("entries", JsonArray(entries))
     put("incomplete", incomplete)
     if (more) put("more", true)
     if (stamp != null) put("stamp", stamp)
+    if (directory != null) put("directory", directory)
     if (discard) put("discard", true)
 }
 

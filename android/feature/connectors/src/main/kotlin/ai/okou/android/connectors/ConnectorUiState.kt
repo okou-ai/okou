@@ -131,7 +131,16 @@ data class ConnectorAction(
                     problem == ConnectorProblem.VerificationNetwork)
 }
 
-data class ConnectorImpact(val accountId: String, val read: ConnectorRead<Long>)
+sealed interface ConnectorImpact {
+    val accountId: String
+
+    data class Checking(override val accountId: String) : ConnectorImpact
+
+    data class Failed(override val accountId: String, val failure: ConnectorReadFailure) :
+        ConnectorImpact
+
+    data class Confirmed(override val accountId: String, val count: Long) : ConnectorImpact
+}
 
 internal class PendingOAuthWrite(
     val baseline: CustomConnectorDefinition,

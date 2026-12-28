@@ -10,6 +10,15 @@ export function workspaceMcpOnly() {
   return okouEnvironmentValue("WORKSPACE_MCP_ONLY") === "1";
 }
 
+// Run snapshots provide guidance. The API still checks the live rollout.
+export function googleAgentRequirements() {
+  return {
+    gmailMcpOnly: workspaceMcpOnly(),
+    driveMcpOnly: okouEnvironmentValue("GOOGLE_DRIVE_MCP_ONLY") === "1",
+    slidesMcpOnly: okouEnvironmentValue("GOOGLE_SLIDES_MCP_ONLY") === "1",
+  };
+}
+
 export function getOkouToken(): string | undefined {
   return okouEnvironmentValue("TOKEN");
 }

@@ -6,20 +6,11 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEventsEventsItem
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.ProjectEventsEventsItem
-import ai.okou.android.artifacts.ArtifactCatalogCache
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPage
-import ai.okou.android.artifacts.ConfirmedArtifactCatalog
-import ai.okou.android.artifacts.ConfirmedRelatedChatRead
-import ai.okou.android.artifacts.ConfirmedRelatedChats
-import ai.okou.android.artifacts.ConfirmedWorkflowResources
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import android.content.Context
 import android.database.SQLException
 import android.database.sqlite.SQLiteDatabaseCorruptException
-import android.util.AtomicFile
 import android.util.Log
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -29,7 +20,6 @@ import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.Collections
 import java.util.WeakHashMap
@@ -49,30 +39,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 
 private const val HISTORY_RECORD_BATCH_SIZE = 128
 // Reserve one of 999 SQLite bind parameters for the workspace scope.
 private const val HISTORY_SCOPE_BATCH_SIZE = 998
-private const val MAX_READING_ANCHORS = 200
 private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
-// Keep the existing related chat fields at the top level for older cache records.
-@Serializable
-private data class CachedChatRelations(
-    val created: ConfirmedRelatedChatRead? = null,
-    val communicating: ConfirmedRelatedChatRead? = null,
+internal data class ArtifactCatalogPrefix(
+    val confirmedAt: Long,
+    val nextCursor: String?,
+    val size: Int,
 )
-
-@Serializable
-private data class WorkflowCacheRecord(
-    val authorization: String,
-    val snapshot: ConfirmedWorkflowResources,
-)
-
-@Serializable
-private data class UnreadCacheRecord(val authorization: String, val snapshot: CachedUnread)
 
 /** One application-owned Room database. Leases fence consumers, not database lifetime. */
 class ChatCacheStore
@@ -110,15 +89,7 @@ internal constructor(
     @Volatile private var databaseEpoch = 0L
     private val file = directory.resolve("chats.db")
 
-    internal fun removeLegacyReadingAnchors() {
-        val legacy = Regex("""[0-9a-f]{64}-reading\.json(?:\.(?:bak|new))?""")
-        directory.listFiles()?.forEach { if (legacy.matches(it.name) && it.isFile) it.delete() }
-    }
-
-    private fun ensureDirectory() {
-        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory)
-            throw IOException("Cannot create chat cache")
-    }
+    internal fun removeLegacyReadingAnchors() = ReadingPositionFile.removeLegacyFiles(directory)
 
     // Admission is short. Close and recovery stop new admissions while existing users drain.
     private suspend fun <T> withDatabase(
@@ -137,7 +108,7 @@ internal constructor(
                         database
                             ?: run {
                                 if (!create && !retried && !file.exists()) return null
-                                ensureDirectory()
+                                directory.ensureChatCacheDirectory()
                                 createDatabase(file).also { database = it }
                             }
                     databaseUsers.update { it + 1 }
@@ -238,17 +209,11 @@ internal constructor(
             CachedChats(checkpoint, scope.confirmedAt, databaseEpoch)
         }
 
-    internal suspend fun prepareChatList(
-        identity: WorkspaceIdentity,
-        projectionDispatcher: CoroutineDispatcher,
-    ): PreparedChatList? {
-        val saved =
-            withContext(dispatcher) {
-                readChats(identity.workspaceStorageKey(), identity.authorizationScope)
-            } ?: return null
-        val rows = withContext(projectionDispatcher) { replayChatList(saved.checkpoint) }
-        return PreparedChatList(identity, saved, rows)
-    }
+    /** Read the scoped checkpoint without opening or replacing a workspace lease. */
+    internal suspend fun readStartupChats(identity: WorkspaceIdentity): CachedChats? =
+        withContext(dispatcher) {
+            readChats(identity.workspaceStorageKey(), identity.authorizationScope)
+        }
 
     /** Close the application resource after its consumers stop (also used by test teardown). */
     suspend fun close(): Unit =
@@ -293,8 +258,7 @@ internal constructor(
         ChatListCache,
         ProjectListCache,
         ConversationHistoryCache,
-        ChatHistoryWarmingCache,
-        ArtifactCatalogCache {
+        ChatHistoryWarmingCache {
         @Volatile internal var retired = false
         private val leaseGuard = Any()
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
@@ -307,8 +271,11 @@ internal constructor(
         // A changed tail or a replaced prefix invalidates only that chat's live tokens.
         private val historyRevisions =
             Collections.newSetFromMap(WeakHashMap<HistoryCacheRevision, Boolean>())
-        private val unreadFile = AtomicFile(directory.resolve("$key-unread.json"))
-        private val workflowsFile = AtomicFile(directory.resolve("$key-workflows.json"))
+        private val unreadFile =
+            ChatSnapshotFile(directory, "$key-unread.json", "the unread snapshot")
+        private val workflowsFile =
+            ChatSnapshotFile(directory, "$key-workflows.json", "workflow resources cache")
+        private val readingFile = ReadingPositionFile(directory, key)
 
         // Confirmed lists compare this with their last persisted snapshot's epoch.
         override val databaseEpoch: Long
@@ -370,33 +337,24 @@ internal constructor(
             previous?.takeIf { isCurrentHistoryRevision(threadId, it) }
                 ?: HistoryCacheRevision(threadId, databaseEpoch).also { historyRevisions.add(it) }
 
-        override suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? =
+        internal suspend fun <T> readArtifactCatalog(
+            threadId: String,
+            decode: (ChatArtifactCatalogRecord, List<ChatArtifactItemRecord>) -> T,
+        ): T? =
             withContext(dispatcher) {
                 readSnapshot(this@Lease) { dao ->
                     val catalog = dao.artifactCatalog(key, threadId)
-                    if (catalog?.authorization != authorization) {
-                        return@readSnapshot null
-                    }
-                    val items =
-                        dao.artifactItems(key, threadId).map {
-                            ArtifactItem(
-                                it.id,
-                                it.title,
-                                ArtifactKind.valueOf(it.kind),
-                                it.createdAt,
-                            )
-                        }
-                    ConfirmedArtifactCatalog(
-                        ArtifactPage(items, catalog.nextCursor),
-                        catalog.confirmedAt,
-                    )
+                    if (catalog?.authorization != authorization) return@readSnapshot null
+                    decode(catalog, dao.artifactItems(key, threadId))
                 }
             }
 
-        override suspend fun saveArtifactCatalog(
+        internal suspend fun writeArtifactCatalog(
             threadId: String,
-            snapshot: ConfirmedArtifactCatalog,
-            appendedTo: ConfirmedArtifactCatalog?,
+            confirmedAt: Long,
+            nextCursor: String?,
+            appendedTo: ArtifactCatalogPrefix?,
+            records: (scope: String, start: Int) -> List<ChatArtifactItemRecord>,
         ) {
             withContext(dispatcher) {
                 persist(
@@ -409,9 +367,9 @@ internal constructor(
                             appendedTo != null &&
                                 stored?.authorization == authorization &&
                                 stored.confirmedAt == appendedTo.confirmedAt &&
-                                stored.nextCursor == appendedTo.page.nextCursor
+                                stored.nextCursor == appendedTo.nextCursor
                         )
-                            appendedTo.page.items.size
+                            appendedTo.size
                         else {
                             dao.deleteArtifactCatalog(key, threadId)
                             0
@@ -421,29 +379,17 @@ internal constructor(
                             key,
                             threadId,
                             authorization,
-                            snapshot.confirmedAt,
-                            snapshot.page.nextCursor,
+                            confirmedAt,
+                            nextCursor,
                         ),
                     )
-                    dao.putArtifactItems(
-                        snapshot.page.items.drop(previousSize).mapIndexed { index, item ->
-                            ChatArtifactItemRecord(
-                                key,
-                                threadId,
-                                previousSize + index,
-                                item.id,
-                                item.title,
-                                item.kind.name,
-                                checkNotNull(item.createdAt),
-                            )
-                        },
-                    )
+                    dao.putArtifactItems(records(key, previousSize))
                     true
                 }
             }
         }
 
-        override suspend fun invalidateArtifactCatalogs(ids: Set<String>) {
+        internal suspend fun invalidateArtifactCatalogs(ids: Set<String>) {
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->
                     ids.chunked(500).forEach { dao.invalidateArtifactCatalogs(key, it) }
@@ -452,7 +398,7 @@ internal constructor(
             }
         }
 
-        override suspend fun deleteArtifactCatalog(threadId: String?) {
+        internal suspend fun deleteArtifactCatalog(threadId: String?) {
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->
                     if (threadId == null) dao.deleteArtifactCatalogs(key)
@@ -462,58 +408,50 @@ internal constructor(
             }
         }
 
-        override suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats? =
+        internal suspend fun <T> readRelatedResources(
+            threadId: String,
+            serializer: KSerializer<T>,
+        ): T? =
             withContext(dispatcher) {
                 readDatabase(this@Lease) { db ->
                     val row = db.chats().relatedResources(key, threadId)
                     if (row?.authorization != authorization) return@readDatabase null
-                    val cached =
-                        try {
-                            OkouPersistenceJson.decodeFromString<CachedChatRelations>(row.payload)
-                        } catch (_: SerializationException) {
-                            Log.w("ChatCacheStore", "Ignoring unreadable chat resource cache")
-                            return@readDatabase null
-                        }
-                    ConfirmedRelatedChats(cached.created, cached.communicating).takeIf {
-                        it.oldestConfirmation != null
+                    try {
+                        OkouPersistenceJson.decodeFromString(serializer, row.payload)
+                    } catch (_: SerializationException) {
+                        Log.w("ChatCacheStore", "Ignoring unreadable chat resource cache")
+                        null
                     }
                 }
             }
 
-        override suspend fun loadWorkflowResources(): ConfirmedWorkflowResources? =
+        private fun <T> ChatSnapshotFile.readCurrent(serializer: KSerializer<T>): T? {
+            checkCurrent()
+            val record = read(serializer) ?: return null
+            checkCurrent()
+            return record.snapshot.takeIf { record.authorization == authorization }
+        }
+
+        private suspend fun <T> ChatSnapshotFile.writeCurrent(serializer: KSerializer<T>, data: T) {
+            checkCurrent()
+            write(serializer, AuthorizedSnapshot(authorization, data), ::checkCurrent)
+            if (!current()) delete()
+            checkCurrent()
+        }
+
+        internal suspend fun <T> readWorkflowResources(serializer: KSerializer<T>): T? =
             withContext(dispatcher) {
-                workflowsLock.withLock {
-                    checkCurrent()
-                    val record =
-                        try {
-                            OkouPersistenceJson.decodeFromString<WorkflowCacheRecord>(
-                                workflowsFile.readFully().decodeToString(),
-                            )
-                        } catch (_: FileNotFoundException) {
-                            return@withLock null
-                        } catch (_: IOException) {
-                            Log.w("ChatCacheStore", "Could not read workflow resources cache")
-                            return@withLock null
-                        } catch (_: SerializationException) {
-                            Log.w("ChatCacheStore", "Could not decode workflow resources cache")
-                            return@withLock null
-                        }
-                    checkCurrent()
-                    record.snapshot.takeIf { record.authorization == authorization }
-                }
+                workflowsLock.withLock { workflowsFile.readCurrent(serializer) }
             }
 
-        override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) {
-            if (data == null) {
-                deleteRelatedResources(threadId)
-                return
-            }
+        internal suspend fun <T> writeRelatedResources(
+            threadId: String,
+            serializer: KSerializer<T>,
+            data: T,
+        ) {
             withContext(dispatcher) {
                 persist(clear = { it.deleteRelatedResources(key, threadId) }, saved = {}) { dao ->
-                    val payload =
-                        OkouPersistenceJson.encodeToString(
-                            CachedChatRelations(data.created, data.communicating),
-                        )
+                    val payload = OkouPersistenceJson.encodeToString(serializer, data)
                     val record = ChatRelatedResourceRecord(key, threadId, authorization, payload)
                     dao.putRelatedResources(record)
                     true
@@ -521,41 +459,20 @@ internal constructor(
             }
         }
 
-        override suspend fun saveWorkflowResources(data: ConfirmedWorkflowResources?) {
+        internal suspend fun <T> writeWorkflowResources(serializer: KSerializer<T>, data: T?) {
             withContext(dispatcher) {
                 workflowsLock.withLock {
                     if (data == null) {
                         if (!leaseActive()) throw CancellationException("Chat cache owner retired")
-                        workflowsFile.delete()
-                        if (workflowsFile.baseFile.exists()) {
-                            throw IOException("Could not remove workflow resources cache")
-                        }
-                        return@withLock
-                    }
-                    checkCurrent()
-                    val encoded =
-                        OkouPersistenceJson.encodeToString(
-                            WorkflowCacheRecord(authorization, data),
-                        )
-                    ensureDirectory()
-                    val output = workflowsFile.startWrite()
-                    var committed = false
-                    try {
-                        output.write(encoded.encodeToByteArray())
-                        currentCoroutineContext().ensureActive()
-                        checkCurrent()
-                        workflowsFile.finishWrite(output)
-                        committed = true
-                        if (!current()) workflowsFile.delete()
-                        checkCurrent()
-                    } finally {
-                        if (!committed) workflowsFile.failWrite(output)
+                        workflowsFile.evict()
+                    } else {
+                        workflowsFile.writeCurrent(serializer, data)
                     }
                 }
             }
         }
 
-        override suspend fun deleteRelatedResources(threadId: String?) {
+        internal suspend fun deleteRelatedResources(threadId: String?) {
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->
                     dao.deleteRelatedResources(key, threadId)
@@ -564,44 +481,11 @@ internal constructor(
             }
         }
 
-        private val readingFile = AtomicFile(directory.resolve("reading-$key.json"))
-        private var readingAnchors: LinkedHashMap<String, ConversationAnchor>? = null
-
-        // Access order is persisted on the next change, without writing on every read.
-        private fun anchors(): LinkedHashMap<String, ConversationAnchor>? {
-            readingAnchors?.let {
-                return it
-            }
-            val positions = LinkedHashMap<String, ConversationAnchor>(16, 0.75f, true)
-            try {
-                val saved =
-                    OkouPersistenceJson.decodeFromString<Map<String, ConversationAnchor>>(
-                        readingFile.readFully().decodeToString(),
-                    )
-                for ((id, anchor) in saved) {
-                    if (anchor.offsetDp.isFinite() && anchor.eventId.isNotEmpty())
-                        positions[id] = anchor
-                }
-                while (positions.size > MAX_READING_ANCHORS) positions.remove(
-                    positions.keys.first(),
-                )
-            } catch (_: FileNotFoundException) {
-                if (readingFile.baseFile.exists()) return null
-            } catch (_: IOException) {
-                Log.w("ChatCacheStore", "Could not read conversation positions")
-                return null
-            } catch (_: SerializationException) {
-                Log.w("ChatCacheStore", "Could not decode conversation positions")
-            }
-            readingAnchors = positions
-            return positions
-        }
-
         override suspend fun loadReadingAnchor(threadId: String): ConversationAnchor? =
             withContext(dispatcher) {
                 readingLock.withLock {
                     checkCurrent()
-                    val anchor = if (removal(threadId) == null) anchors()?.get(threadId) else null
+                    val anchor = if (removal(threadId) == null) readingFile.load(threadId) else null
                     checkCurrent()
                     anchor
                 }
@@ -617,93 +501,20 @@ internal constructor(
             withContext(dispatcher) {
                 readingLock.withLock {
                     checkCurrent()
-                    val positions = anchors() ?: return@withLock false
-                    if (anchor == null) {
-                        if (positions.remove(threadId) == null) return@withLock true
-                    } else {
-                        positions[threadId] = anchor
-                        if (positions.size > MAX_READING_ANCHORS)
-                            positions.remove(positions.keys.first())
-                    }
-                    // A failed rewrite must not make a later removal look complete in memory.
-                    readingAnchors = null
-                    try {
-                        ensureDirectory()
-                        val bytes =
-                            OkouPersistenceJson.encodeToString<Map<String, ConversationAnchor>>(
-                                    positions,
-                                )
-                                .encodeToByteArray()
-                        val output = readingFile.startWrite()
-                        try {
-                            output.write(bytes)
-                            currentCoroutineContext().ensureActive()
-                            checkCurrent()
-                            readingFile.finishWrite(output)
-                        } catch (error: Exception) {
-                            readingFile.failWrite(output)
-                            throw error
-                        }
-                        // AtomicFile can log a failed rename without throwing. Verify an
-                        // actual removal before lifting the history barrier.
-                        if (anchor == null && !readingFile.readFully().contentEquals(bytes))
-                            throw IOException("Could not remove conversation position")
-                        readingAnchors = positions
-                        true
-                    } catch (_: IOException) {
-                        Log.w("ChatCacheStore", "Could not save conversation positions")
-                        false
-                    }
+                    readingFile.save(threadId, anchor, ::checkCurrent)
                 }
             }
 
         override suspend fun loadUnread(): CachedUnread? =
             withContext(dispatcher) {
-                unreadLock.withLock {
-                    checkCurrent()
-                    val record =
-                        try {
-                            OkouPersistenceJson.decodeFromString<UnreadCacheRecord>(
-                                unreadFile.readFully().decodeToString(),
-                            )
-                        } catch (_: FileNotFoundException) {
-                            return@withLock null
-                        } catch (_: IOException) {
-                            Log.w("ChatCacheStore", "Could not read the unread snapshot")
-                            return@withLock null
-                        } catch (_: SerializationException) {
-                            Log.w("ChatCacheStore", "Could not decode the unread snapshot")
-                            return@withLock null
-                        }
-                    checkCurrent()
-                    record.snapshot.takeIf { record.authorization == authorization }
-                }
+                unreadLock.withLock { unreadFile.readCurrent(CachedUnread.serializer()) }
             }
 
         override suspend fun saveUnread(snapshot: CachedUnread): Boolean =
             withContext(dispatcher) {
                 unreadLock.withLock {
-                    checkCurrent()
-                    val data =
-                        OkouPersistenceJson.encodeToString(
-                            UnreadCacheRecord(authorization, snapshot),
-                        )
                     try {
-                        // The Room writer can create this parent concurrently on first use.
-                        ensureDirectory()
-                        val output = unreadFile.startWrite()
-                        var committed = false
-                        try {
-                            output.write(data.encodeToByteArray())
-                            currentCoroutineContext().ensureActive()
-                            checkCurrent()
-                            unreadFile.finishWrite(output)
-                            committed = true
-                            if (!current()) unreadFile.delete()
-                            checkCurrent()
-                        } finally {
-                            if (!committed) unreadFile.failWrite(output)
-                        }
+                        unreadFile.writeCurrent(CachedUnread.serializer(), snapshot)
                         true
                     } catch (_: IOException) {
                         Log.w("ChatCacheStore", "Could not update the unread snapshot")

@@ -3998,29 +3998,6 @@ function runBearerHeaders(token: string) {
   return { authorization: `Bearer ${token}` };
 }
 
-function acceptRunAblyBatchPublish() {
-  context.mocks.ably.batchPublish.mockImplementation((spec) => {
-    const entries = Array.isArray(spec) ? spec : [spec];
-    const results = entries.flatMap((entry) => {
-      const channels: readonly unknown[] = Array.isArray(entry.channels)
-        ? entry.channels
-        : [entry.channels];
-      return channels.map((channel) => {
-        return {
-          channel: String(channel),
-          messageId: randomUUID(),
-          serials: [null],
-        };
-      });
-    });
-    return Promise.resolve({
-      successCount: results.length,
-      failureCount: 0,
-      results,
-    });
-  });
-}
-
 function findInlineCustomFirewall(
   firewalls: readonly ExecutionFirewallEntry[] | undefined,
   customConnectorId: string,
@@ -4099,7 +4076,6 @@ describe("connectors BDD Run flows", () => {
     runsApi.acceptStorageDownloads();
     runsApi.acceptTelemetryIngest();
     chatCallbacks.disableVapid();
-    acceptRunAblyBatchPublish();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
 
     const trackedRuns: TrackedConnectorRun[] = [];
@@ -4136,7 +4112,6 @@ describe("connectors BDD Run flows", () => {
         mockOptionalEnv("RUNNER_DEFAULT_GROUP", resolvedRunnerGroup);
       }
       context.mocks.ably.publish.mockResolvedValue(undefined);
-      acceptRunAblyBatchPublish();
       const result = await settleIncludingAbort(async () => {
         await Promise.allSettled([runnerGroupPromise, orgCreatedPromise]);
         const activeRuns = trackedRuns.filter((tracked) => {

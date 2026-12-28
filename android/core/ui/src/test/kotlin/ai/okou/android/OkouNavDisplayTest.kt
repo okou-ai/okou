@@ -472,7 +472,6 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         scale.floatValue = 0f
         var stack by mutableStateOf(listOf("same:1"))
         var mountCount = 0
-        var retainedCounter by mutableIntStateOf(0)
         setThemedContent(registerBackInput = false) {
             Box(Modifier.size(300.dp, 240.dp)) {
                 OkouNavDisplay(
@@ -483,20 +482,15 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                     transition = { from, to, _ -> if (from == to) null else Direction.Push },
                 ) { route ->
                     val localToken = remember { ++mountCount }
-                    retainedCounter = localToken
                     Box(Modifier.fillMaxSize().testTag("reduced-$route")) {
                         Text("$route:$localToken")
                     }
                 }
             }
         }
-        compose.onNodeWithTag("reduced-same:1").assertIsDisplayed()
-        assertEquals(1, mountCount)
-        assertEquals(1, retainedCounter)
+        compose.onNodeWithText("same:1:1").assertIsDisplayed()
         compose.runOnIdle { stack = listOf("same:2") }
-        compose.onNodeWithTag("reduced-same:2").assertIsDisplayed()
-        assertEquals(1, mountCount)
-        assertEquals(1, retainedCounter)
+        compose.onNodeWithText("same:2:1").assertIsDisplayed()
         compose.runOnIdle { stack = listOf("same:2", "other:1") }
         compose.onNodeWithTag("reduced-other:1").assertIsDisplayed()
         compose.onNodeWithTag("reduced-same:2", useUnmergedTree = true).assertDoesNotExist()
@@ -505,39 +499,32 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         compose.onNodeWithTag("reduced-other:1", useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test
-    fun predictiveBackCommitSlidesExitingPageSmoothlyBeforeRemoval() {
+    @Test fun predictiveCommitContinuesFromRelease() = checkCommitSlide(0.5f)
+
+    @Test fun zeroProgressStartStillSlidesOnCommit() = checkCommitSlide(null)
+
+    private fun checkCommitSlide(progress: Float?) {
         renderOnPage1()
         val initial = pageUnclipped(1)
-        drag(progress = 0.5f)
-        val draggedLeft = pageUnclipped(1).left
-        // On commit, the opaque top page continues sliding right from its release offset while the
-        // underlay finishes parallaxing back to rest and lifts its scrim.
+        if (progress == null) {
+            compose.updateAndSettle {
+                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            }
+        } else drag(progress)
+        pageNode(0, unmerged = true).assertExists()
+        val released = pageUnclipped(1).left
+        if (progress != null) assertTrue(released > initial.left)
         withManualClock {
             applyOnIdle { backInput.backCompleted() }
-            var sawIntermediateSlide = false
-            repeat(20) {
-                compose.drawFrame()
-                val page1Nodes =
-                    compose
-                        .onAllNodesWithTag("nav-page-1", useUnmergedTree = true)
-                        .fetchSemanticsNodes()
-                if (page1Nodes.isNotEmpty()) {
-                    val currentLeft = pageUnclipped(1, unmerged = true).left
-                    if (
-                        currentLeft > draggedLeft + 5.dp &&
-                            currentLeft < initial.right - 5.dp &&
-                            capturePixels().sample(0.95f) == Color.Blue
-                    )
-                        sawIntermediateSlide = true
-                }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = WholeSlideMillis) {
+                val left = pageUnclipped(1, unmerged = true).left
+                assertTrue("Page jumped back from $released to $left", left >= released)
+                left > released + 5.dp && left < initial.right - 5.dp
             }
-            val message =
-                "Expected predictive-back commit to continue sliding smoothly from release"
-            assertTrue(message, sawIntermediateSlide)
-            compose.advanceAndSettle(200)
+            assertEquals(Color.Blue, capturePixels().sample(0.95f))
+            compose.advanceAndSettle(WholeSlideMillis)
             assertEquals(initial, pageUnclipped(0))
-            assertEquals(Color.Red, capturePixels().sample(0.5f))
+            assertEquals(Color.Red, capturePixels().sample())
             pageNode(1, unmerged = true).assertDoesNotExist()
         }
     }
@@ -566,10 +553,6 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
     @Test
     fun multiPaneSceneScopedLiveTransitionLayerIsNotOverwrittenBySceneLifecycleDecorator() {
         var coverFirstEntry by mutableStateOf(false)
-        val observedLifecycle = mutableMapOf<Int, Lifecycle.State>()
-        val observedEffective = mutableMapOf<Int, Lifecycle.State>()
-        val observedResumed = mutableMapOf<Int, Boolean>()
-        val observedInteractive = mutableMapOf<Int, Boolean>()
 
         val twoEntryStrategy =
             object : SceneStrategy<Int> {
@@ -609,132 +592,23 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                     modifier = Modifier.fillMaxSize(),
                     sceneStrategies = strategies,
                 ) { page ->
-                    val owner = LocalLifecycleOwner.current
-                    val state by owner.lifecycle.currentStateAsState()
-                    observedLifecycle[page] = state
-                    observedEffective[page] = rememberEffectiveLifecycleState()
-                    observedResumed[page] = rememberDestinationResumed()
-                    observedInteractive[page] = LocalDestinationInteractive.current
+                    observePage(page)
                     Box(Modifier.fillMaxSize().testTag(pageTag(page)))
                 }
             }
         }
 
-        assertEquals(Lifecycle.State.RESUMED, observedLifecycle[0])
-        assertEquals(Lifecycle.State.RESUMED, observedEffective[0])
-        assertEquals(true, observedResumed[0])
-        assertEquals(true, observedInteractive[0])
-        assertEquals(Lifecycle.State.RESUMED, observedLifecycle[1])
-        assertEquals(true, observedInteractive[1])
-
+        fun assertPanes(first: Lifecycle.State) {
+            compose.runOnIdle {
+                assertPageState(0, first, interactive = first == Lifecycle.State.RESUMED)
+                assertPageState(1, Lifecycle.State.RESUMED, interactive = true)
+            }
+        }
+        assertPanes(Lifecycle.State.RESUMED)
         applyOnIdle { coverFirstEntry = true }
-        compose.waitForIdle()
-        assertEquals(Lifecycle.State.CREATED, observedLifecycle[0])
-        assertEquals(Lifecycle.State.CREATED, observedEffective[0])
-        assertEquals(false, observedResumed[0])
-        assertEquals(false, observedInteractive[0])
-        assertEquals(Lifecycle.State.RESUMED, observedLifecycle[1])
-        assertEquals(Lifecycle.State.RESUMED, observedEffective[1])
-        assertEquals(true, observedResumed[1])
-        assertEquals(true, observedInteractive[1])
-
+        assertPanes(Lifecycle.State.CREATED)
         applyOnIdle { coverFirstEntry = false }
-        compose.waitForIdle()
-        assertEquals(Lifecycle.State.RESUMED, observedLifecycle[0])
-        assertEquals(Lifecycle.State.RESUMED, observedEffective[0])
-        assertEquals(true, observedResumed[0])
-        assertEquals(true, observedInteractive[0])
-    }
-
-    @Test
-    fun nonAnimatedSceneHandoffPreservesMovedEntryLifecycleOwnerAndInteractivity() {
-        var wide by mutableStateOf(false)
-        val detailOwners = mutableListOf<LifecycleOwner>()
-        var detailPauseCount = 0
-        var detailDisposals = 0
-        var detailSawInactive = false
-        var listMounted = false
-
-        val twoPaneStrategy =
-            object : SceneStrategy<String> {
-                override fun SceneStrategyScope<String>.calculateScene(
-                    entries: List<NavEntry<String>>,
-                ): Scene<String>? {
-                    if (!wide || entries.size < 2) return null
-                    val first = entries[0]
-                    val second = entries[1]
-                    return object : Scene<String> {
-                        override val key: Any = "two-pane"
-                        override val entries: List<NavEntry<String>> = listOf(first, second)
-                        override val previousEntries: List<NavEntry<String>> = emptyList()
-                        override val content: @Composable () -> Unit = {
-                            Row(Modifier.fillMaxSize()) {
-                                Box(Modifier.weight(1f).fillMaxHeight()) { first.Content() }
-                                Box(Modifier.weight(1f).fillMaxHeight()) { second.Content() }
-                            }
-                        }
-                    }
-                }
-            }
-
-        setThemedContent(registerBackInput = false) {
-            val strategies = remember { listOf(twoPaneStrategy) }
-            val stack = if (wide) listOf("list", "detail") else listOf("detail")
-            Box(Modifier.size(300.dp, 240.dp)) {
-                OkouNavDisplay(
-                    backStack = stack,
-                    modifier = Modifier.fillMaxSize(),
-                    contentKey = { it },
-                    sceneStrategies = strategies,
-                    transition = { _, _, _ -> null },
-                ) { entry ->
-                    if (entry == "detail") {
-                        val owner = LocalLifecycleOwner.current
-                        val interactive = LocalDestinationInteractive.current
-                        if (!interactive) detailSawInactive = true
-                        SideEffect { detailOwners += owner }
-                        DisposableEffect(Unit) { onDispose { detailDisposals++ } }
-                        DisposableEffect(owner) {
-                            val observer = LifecycleEventObserver { _, event ->
-                                if (event == Lifecycle.Event.ON_PAUSE) detailPauseCount++
-                            }
-                            owner.lifecycle.addObserver(observer)
-                            onDispose { owner.lifecycle.removeObserver(observer) }
-                        }
-                        Box(Modifier.fillMaxSize().testTag("handoff-detail"))
-                    } else {
-                        DisposableEffect(Unit) {
-                            listMounted = true
-                            onDispose { listMounted = false }
-                        }
-                        Box(Modifier.fillMaxSize().testTag("handoff-list"))
-                    }
-                }
-            }
-        }
-
-        compose.onNodeWithTag("handoff-detail").assertIsDisplayed()
-        assertFalse(listMounted)
-        withManualClock {
-            applyOnIdle { wide = true }
-            compose.drawFrame()
-            compose.advanceAndSettle(100)
-            compose.onNodeWithTag("handoff-list").assertIsDisplayed()
-            compose.onNodeWithTag("handoff-detail").assertIsDisplayed()
-            assertTrue(listMounted)
-
-            applyOnIdle { wide = false }
-            compose.drawFrame()
-            compose.advanceAndSettle(100)
-            compose.onNodeWithTag("handoff-detail").assertIsDisplayed()
-            compose.onNodeWithTag("handoff-list", useUnmergedTree = true).assertDoesNotExist()
-            assertFalse(listMounted)
-        }
-
-        assertEquals(1, detailOwners.distinct().size)
-        assertEquals(0, detailPauseCount)
-        assertEquals(0, detailDisposals)
-        assertFalse(detailSawInactive)
+        assertPanes(Lifecycle.State.RESUMED)
     }
 
     private fun pageBounds(tag: String) =
@@ -787,6 +661,7 @@ internal abstract class OkouNavDisplayFixture {
     protected val backInput = DirectNavigationEventInput()
     protected var backStack by mutableStateOf(listOf(0))
     protected var containerWidth by mutableStateOf(300.dp)
+    protected var primary by mutableStateOf(Color.Red)
     protected var layoutDirection by mutableStateOf(LayoutDirection.Ltr)
     protected var label by mutableStateOf("Initial")
     protected var pauseOnDrag by mutableStateOf(false)
@@ -867,7 +742,11 @@ internal abstract class OkouNavDisplayFixture {
         content: @Composable () -> Unit,
     ) {
         compose.setContent {
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) { content() }
+            MaterialTheme(
+                colorScheme = lightColorScheme(background = Color.White, primary = primary),
+            ) {
+                content()
+            }
         }
         if (registerBackInput)
             compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
@@ -885,7 +764,7 @@ internal abstract class OkouNavDisplayFixture {
         pageNode(pages.last()).assertIsDisplayed()
     }
 
-    protected fun render() = setThemedContent {
+    protected fun render(ignoreBack: Boolean = false) = setThemedContent {
         val tick = hostTick
         CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             BackHandler { outerBacks++ }
@@ -895,7 +774,7 @@ internal abstract class OkouNavDisplayFixture {
                     modifier = Modifier.fillMaxSize(),
                     onBack =
                         if (allowBack && backStack.size > 1) {
-                            { backStack = backStack.dropLast(1) }
+                            { if (!ignoreBack) backStack = backStack.dropLast(1) }
                         } else {
                             null
                         },
@@ -905,7 +784,7 @@ internal abstract class OkouNavDisplayFixture {
                     observePage?.invoke(page)
                     val color =
                         when (page) {
-                            0 -> Color.Red
+                            0 -> MaterialTheme.colorScheme.primary
                             1 -> Color.Blue
                             else -> Color.Green
                         }
@@ -941,24 +820,5 @@ internal abstract class OkouNavDisplayFixture {
 
     protected companion object {
         const val CONTAINER_TAG = "nav-container"
-    }
-}
-
-class OkouNavRouteMetadataTest {
-    @Test
-    fun okouNavRouteChecksRuntimeTypeAndReturnsNullOnMismatch() {
-        fun entryWithRoute(route: Any) =
-            NavEntry(
-                key = "detail",
-                contentKey = "detail",
-                metadata = mapOf(OkouNavRouteMetadataKey to route),
-            ) {}
-        val matching = entryWithRoute("detail")
-        val mismatched = entryWithRoute(42)
-        val missing = NavEntry(key = "detail", contentKey = "detail") {}
-
-        assertEquals("detail", matching.okouNavRoute())
-        assertNull(mismatched.okouNavRoute())
-        assertNull(missing.okouNavRoute())
     }
 }

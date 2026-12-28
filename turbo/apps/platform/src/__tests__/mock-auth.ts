@@ -17,6 +17,7 @@ type SessionTouchImpl = (options?: { intent?: "focus" }) => Promise<void>;
 interface MockedClerkSession {
   readonly id: string;
   readonly lastActiveOrganizationId: string | null;
+  readonly lastActiveToken: { readonly getRawString: () => string };
   readonly getToken: GetTokenImpl;
   readonly touch: SessionTouchImpl;
 }
@@ -236,6 +237,7 @@ function clearMockedAuth() {
   mockedClerk.on = defaultClerkStatusOn;
   mockedClerk.off = defaultClerkStatusOff;
   mockedClerk.openUserProfile.mockReset();
+  mockedClerk.client.reload.mockReset();
   mockedClerk.openSignIn.mockReset();
   mockedClerk.openSignIn.mockResolvedValue(undefined);
   mockedClerk.signOut.mockReset();
@@ -493,6 +495,12 @@ export const mockedClerk = {
     if (!internalMockedSession) {
       return null;
     }
+    const { token } = internalMockedSession;
+    const lastActiveToken = {
+      getRawString() {
+        return token;
+      },
+    };
     const recoverableSession = internalMockedClientSessions.find((session) => {
       return session.status === "pending";
     });
@@ -503,6 +511,7 @@ export const mockedClerk = {
         get lastActiveOrganizationId() {
           return internalMockedOrganization?.id ?? null;
         },
+        lastActiveToken,
         getToken: sessionGetToken,
         touch: sessionTouch,
       };
@@ -514,6 +523,7 @@ export const mockedClerk = {
       get lastActiveOrganizationId() {
         return internalMockedOrganization?.id ?? null;
       },
+      lastActiveToken,
       getToken: sessionGetToken,
       touch: sessionTouch,
     };
@@ -522,6 +532,17 @@ export const mockedClerk = {
   sessionTouch,
   clientSignInCreate,
   client: {
+    reload: vi.fn<
+      () => Promise<{
+        lastActiveSessionId: string | null;
+        signedInSessions: readonly {
+          id: string;
+          status: string;
+          lastActiveOrganizationId: string | null;
+          user: { id: string };
+        }[];
+      }>
+    >(),
     get sessions() {
       return internalMockedClientSessions;
     },

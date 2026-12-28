@@ -20,6 +20,7 @@ import {
   Cpu,
   CreditCard,
   History,
+  Laptop,
   MessageCircle,
   ReceiptText,
   ShieldCheck,
@@ -33,11 +34,10 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../../../i18n/index.ts";
+import { thisMac$ } from "../../../../signals/desktop-computer.ts";
+import { ThisMacSection } from "./sections/this-mac-section.tsx";
 import { ComputersSection } from "./sections/computers-section.tsx";
-import {
-  featureSwitches$,
-  workspaceComputers$,
-} from "../../../../signals/external/feature-switch.ts";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
@@ -84,6 +84,7 @@ const SECTION_CONFIG = {
   preference: { Component: PreferenceSection, icon: SlidersHorizontal },
   "my-okou": { Component: MyOkouSection, icon: UserRound },
   chat: { Component: ChatSection, icon: MessageCircle },
+  "this-mac": { Component: ThisMacSection, icon: Laptop },
   tools: { Component: ToolsSection, icon: Wrench },
   model: { Component: PersonalProvidersTab, icon: Cpu },
   debug: { Component: DebugSection, icon: Bug },
@@ -135,13 +136,13 @@ const STATIC_SECTION_META = {
       }),
     };
   },
-  tools: () => {
+  "this-mac": () => {
     return {
       title: i18n.t(($) => {
-        return $.settings.dialog.sections.tools.title;
+        return $.thisMac.title;
       }),
       description: i18n.t(($) => {
-        return $.settings.paidTools.description;
+        return $.thisMac.description;
       }),
     };
   },
@@ -246,14 +247,29 @@ const STATIC_SECTION_META = {
     };
   },
 } as const satisfies Record<
-  Exclude<SettingsSection, "usage-records">,
+  Exclude<SettingsSection, "usage-records" | "tools">,
   () => { title: string; description: string }
 >;
 
 function sectionMetaFor(
   section: SettingsSection,
   showUsageDashboard: boolean,
+  showImageNativeCopy = false,
 ): { title: string; description: string } {
+  if (section === "tools") {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.tools.title;
+      }),
+      description: showImageNativeCopy
+        ? i18n.t(($) => {
+            return $.settings.paidTools.descriptionWithNativeFallback;
+          })
+        : i18n.t(($) => {
+            return $.settings.paidTools.description;
+          }),
+    };
+  }
   if (section !== "usage-records") {
     return STATIC_SECTION_META[section]();
   }
@@ -275,15 +291,14 @@ function sectionMetaFor(
   };
 }
 
-// A section whose feature switch is off is left out of the sidebar, and a link
-// that names it opens Preference instead.
+// Unavailable sections stay out of navigation and their links open Preference.
 function switchedOffSections(
   showDebug: boolean,
-  showComputers: boolean,
+  showThisMac: boolean,
 ): ReadonlySet<SettingsSection> {
   const hidden = new Set<SettingsSection>();
-  if (!showComputers) {
-    hidden.add("computers");
+  if (!showThisMac) {
+    hidden.add("this-mac");
   }
   if (!showDebug) {
     hidden.add("debug");
@@ -300,6 +315,7 @@ function buildSidebarGroups(
       "preference",
       "my-okou",
       "chat",
+      "this-mac",
       "tools",
       "access-history",
       "debug",
@@ -321,9 +337,7 @@ function buildSidebarGroups(
       label: i18n.t(($) => {
         return $.settings.dialog.groups.workspace;
       }),
-      sections: hiddenSections.has("computers")
-        ? ["general", "people"]
-        : ["general", "people", "computers"],
+      sections: ["general", "people", "computers"],
     });
   }
   groups.push(
@@ -512,10 +526,9 @@ function SettingsDialog({
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
-  const hiddenSections = switchedOffSections(
-    showDebug,
-    useGet(workspaceComputers$),
-  );
+  const showImageNativeCopy =
+    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] ?? false;
+  const hiddenSections = switchedOffSections(showDebug, !!useGet(thisMac$));
 
   // If the user lost admin while the dialog is open, fall back to a safe section
   const availableSection = resolveAvailableSettingsSection(
@@ -525,7 +538,11 @@ function SettingsDialog({
   const resolvedSection: SettingsSection = hiddenSections.has(availableSection)
     ? "preference"
     : availableSection;
-  const meta = sectionMetaFor(resolvedSection, showUsageDashboard);
+  const meta = sectionMetaFor(
+    resolvedSection,
+    showUsageDashboard,
+    showImageNativeCopy,
+  );
   const SectionComponent = SECTION_CONFIG[resolvedSection].Component;
 
   return (

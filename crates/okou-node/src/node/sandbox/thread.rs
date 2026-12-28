@@ -5,6 +5,7 @@ use crate::node::{
     context::{NodeContext, NodeContextOptions, NodeKind},
     host_runtime::{self, Endpoint, Host, Relays},
     iroh::identity::{IrohIdentity, IrohTransportRegistration},
+    policy::PolicyError,
     ticket::{PublicKeySet, TicketClaims, TicketKeys, parse_key_set},
     v3_presence,
 };
@@ -20,7 +21,10 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{io::AsyncWriteExt, sync::watch};
+use tokio::{
+    io::AsyncWriteExt,
+    sync::{Notify, watch},
+};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -111,18 +115,33 @@ impl Services {
         self.attached.load(Ordering::Acquire)
     }
 
-    pub(in crate::node) fn exact(&self, claims: &TicketClaims) -> Option<Arc<Local>> {
-        let [target] = claims.scope.as_slice() else {
-            return None;
+    pub(in crate::node) fn exact(&self, claims: &TicketClaims) -> Result<Arc<Local>, PolicyError> {
+        let ([target], Some(epoch)) = (claims.scope.as_slice(), claims.epoch) else {
+            return Err(PolicyError::new(
+                "ticket_invalid",
+                "Expected an exact grant",
+            ));
         };
-        let entries = self.local.lock().ok()?;
-        if self.presence.borrow().get("epoch")?.as_str()? != claims.epoch?.simple().to_string() {
-            return None;
-        }
-        entries
+        let entries = self
+            .local
+            .lock()
+            .map_err(|_| PolicyError::new("internal", "Registry unavailable"))?;
+        // Only a live target can benefit from rediscovery, even if the epoch also changed.
+        let owner = entries
             .get(target)
             .filter(|local| !local.cancelled.is_cancelled())
-            .cloned()
+            .ok_or_else(|| {
+                PolicyError::new("publication_unavailable", "Target is not published")
+            })?;
+        let presence = self.presence.borrow();
+        let current = presence
+            .get("epoch")
+            .and_then(Value::as_str)
+            .ok_or_else(|| PolicyError::new("internal", "Missing publication epoch"))?;
+        if current != epoch.simple().to_string() {
+            return Err(PolicyError::new("publication_stale", "Publication changed"));
+        }
+        Ok(owner.clone())
     }
 
     pub(in crate::node) fn tcp(&self, host: &str, port: u16) -> Option<Arc<Local>> {
@@ -165,6 +184,8 @@ struct Registered {
     run_id: Uuid,
     subject: String,
     v3_channel: String,
+    #[serde(default)]
+    relay_on_demand: bool,
     #[serde(flatten)]
     keys: PublicKeySet,
     iroh_relays: Vec<String>,
@@ -255,11 +276,12 @@ impl Node {
         let host = ThreadHost {
             node: self.clone(),
             endpoint_id,
+            relay_requested: Notify::new(),
         };
         // The Run adapter reports the terminal cause alongside withdrawal.
         let _ = host_runtime::run(
             &host,
-            Endpoint::Run(Box::new(identity)),
+            Endpoint::Run(Box::new(identity), &host.relay_requested),
             &binding,
             watch::channel(()).1,
             &self.shutdown,
@@ -271,6 +293,7 @@ impl Node {
 struct ThreadHost {
     node: Arc<Node>,
     endpoint_id: String,
+    relay_requested: Notify,
 }
 
 impl ThreadHost {
@@ -307,6 +330,12 @@ impl Host for ThreadHost {
     ) -> Result<host_runtime::Registration<String>, HostFailure> {
         let services = &self.node.services;
         let registered = self.node.write_transport("register", transport).await?;
+        // New sandboxes can register with an API that issues tickets without waking
+        // the host. Remove eager binding and the serde default once those APIs have
+        // drained and are no longer supported rollback targets.
+        if !registered.relay_on_demand {
+            self.relay_requested.notify_one();
+        }
         let thread_id = services.dispatch.chat_thread_id;
         let ctx = NodeContext::new(NodeContextOptions {
             kind: NodeKind::Sandbox,
@@ -371,7 +400,7 @@ impl Host for ThreadHost {
         config.presence_data = Some(self.node.services.presence.subscribe());
         v3_presence::listen(
             config,
-            v3_presence::Host::Run(&self.node.services.attached),
+            v3_presence::Host::Run(&self.node.services.attached, &self.relay_requested),
             stop.cancelled(),
         )
         .await

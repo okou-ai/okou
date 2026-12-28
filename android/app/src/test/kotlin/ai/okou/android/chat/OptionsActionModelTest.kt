@@ -361,13 +361,18 @@ class OptionsActionModelTest {
     @Test
     fun confirmCancelsInFlightStatusResyncAndSubmitsSelectedOption() = runWithModel {
         val resyncGate = CompletableDeferred<Unit>()
+        var cancelled = false
         var failFirstRead = true
         api.observe = { thread, event ->
             if (failFirstRead) {
                 failFirstRead = false
                 throw ApiFailure.IncompatibleResponse()
             }
-            resyncGate.await()
+            try {
+                resyncGate.await()
+            } finally {
+                cancelled = !currentCoroutineContext().isActive
+            }
             InputObservation(thread, event, disposition = null)
         }
         activateAndRun()
@@ -378,6 +383,7 @@ class OptionsActionModelTest {
 
         model.selectOption(request, "warm")
         confirmAndRun()
+        assertTrue(cancelled)
         val confirmed = card()
         assertEquals(FollowupState.Sent, confirmed.followup)
         assertEquals("warm", confirmed.selectedOption.id)

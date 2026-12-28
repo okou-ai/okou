@@ -139,12 +139,6 @@ final class BankingActionStore {
       try checkOwner(generation)
       invalidate()
       _ = try await read()
-      try checkOwner(generation)
-      _ = try await commands.send(
-        thread: thread, text: action.callbackPrompt, clientEventID: callbackID)
-      try checkOwner(generation)
-      update { $0.continued = true }
-      await didContinue()
     }
   }
 
@@ -307,6 +301,13 @@ private struct BankingActionCardValue: View {
   }
 }
 
+extension ChatBankingWorkspaceStatus {
+  func selectedAccountIDs(edits: Set<String>? = nil) -> Set<String> {
+    let selected = edits ?? Set(activeGrant?.accountIds ?? [])
+    return selected.intersection(healthyAccounts.map(\.id))
+  }
+}
+
 private struct BankingActionCardContent: View {
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: BankingActionStore
@@ -315,28 +316,23 @@ private struct BankingActionCardContent: View {
   let presentation: BankingActionStore.Presentation
   let loadError: String?
   @State private var showsDetails = false
-  @State private var selectedAccountIDs: Set<String> = []
-  @State private var initializedSelection = false
+  @State private var editedAccountIDs: Set<String>?
   @State private var duration: ChatBankingGrantDuration = .sevenDays
 
   private var error: String? { loadError ?? presentation.error }
   private var healthyAccounts: [ChatBankingWorkspaceStatus.Account] {
     status?.healthyAccounts ?? []
   }
+  private var grantedAccountIDs: Set<String> {
+    status?.selectedAccountIDs() ?? []
+  }
   private var activeGrantMatches: Bool {
-    guard let grant = status?.activeGrant else { return false }
-    return grant.purpose == store.action.reason && !grant.accountIds.isEmpty
+    status?.activeGrant?.purpose == store.action.reason && !grantedAccountIDs.isEmpty
   }
 
   var body: some View {
+    let selected = status?.selectedAccountIDs(edits: editedAccountIDs) ?? []
     Button {
-      if !initializedSelection, let active = status?.activeGrant {
-        selectedAccountIDs = Set(active.accountIds)
-        initializedSelection = true
-      } else if !initializedSelection {
-        selectedAccountIDs = Set(healthyAccounts.map(\.id))
-        initializedSelection = true
-      }
       showsDetails = true
     } label: {
       ChatCardSummary(
@@ -346,6 +342,9 @@ private struct BankingActionCardContent: View {
     }
     .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("banking-action-card")
+    .onChange(of: status?.activeGrant) { _, grant in
+      if grant != nil { editedAccountIDs = nil }
+    }
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(
         title: String(localized: "Banking access")
@@ -397,13 +396,9 @@ private struct BankingActionCardContent: View {
         if !healthyAccounts.isEmpty {
           Section {
             ForEach(healthyAccounts) { account in
-              let isSelected = selectedAccountIDs.contains(account.id)
+              let isSelected = selected.contains(account.id)
               Button {
-                if isSelected {
-                  selectedAccountIDs.remove(account.id)
-                } else {
-                  selectedAccountIDs.insert(account.id)
-                }
+                editedAccountIDs = selected.symmetricDifference([account.id])
               } label: {
                 HStack(spacing: OkouSpace.md) {
                   VStack(alignment: .leading, spacing: OkouSpace.two) {
@@ -429,24 +424,27 @@ private struct BankingActionCardContent: View {
           } header: {
             Text("Accounts").okouSectionHeader()
           }
-          Section {
-            Picker("Allow for", selection: $duration) {
-              Text("1 hour").tag(ChatBankingGrantDuration.oneHour)
-              Text("24 hours").tag(ChatBankingGrantDuration.twentyFourHours)
-              Text("\(7) days").tag(ChatBankingGrantDuration.sevenDays)
-              Text("\(30) days").tag(ChatBankingGrantDuration.thirtyDays)
+          .disabled(activeGrantMatches || presentation.isWorking)
+          if !activeGrantMatches {
+            Section {
+              Picker("Allow for", selection: $duration) {
+                Text("1 hour").tag(ChatBankingGrantDuration.oneHour)
+                Text("24 hours").tag(ChatBankingGrantDuration.twentyFourHours)
+                Text("\(7) days").tag(ChatBankingGrantDuration.sevenDays)
+                Text("\(30) days").tag(ChatBankingGrantDuration.thirtyDays)
+              }
+              .okouValuePicker()
+              .disabled(presentation.isWorking)
+            } header: {
+              Text("Duration").okouSectionHeader()
             }
-            .okouValuePicker()
-            .disabled(presentation.isWorking)
-          } header: {
-            Text("Duration").okouSectionHeader()
           }
         }
         Section {
           OkouApprovalLinkRow(title: "View on Web", destination: store.action.originalURL)
         }
       } footer: {
-        footerActions
+        footerActions(selectedAccountIDs: selected)
       }
       .sheet(
         isPresented: Binding(
@@ -468,14 +466,14 @@ private struct BankingActionCardContent: View {
     if loading { return String(localized: "Checking banking access…") }
     if error != nil { return String(localized: "Check banking status") }
     if status?.session?.status == "pending" { return String(localized: "Waiting for connection") }
-    if activeGrantMatches, let count = status?.activeGrant?.accountIds.count {
-      return String(localized: "\(count) accounts allowed")
+    if activeGrantMatches {
+      return String(localized: "\(grantedAccountIDs.count) accounts allowed")
     }
     return healthyAccounts.isEmpty
       ? String(localized: "Connect bank account") : String(localized: "Select accounts to allow")
   }
 
-  @ViewBuilder private var footerActions: some View {
+  @ViewBuilder private func footerActions(selectedAccountIDs: Set<String>) -> some View {
     if loading {
       OkouLoadingRow("Checking banking access…")
     } else if healthyAccounts.isEmpty {
@@ -495,15 +493,12 @@ private struct BankingActionCardContent: View {
         Button {
           requireAIDataSharing { Task { await store.continueChat() } }
         } label: {
-          ChatSettingsActionLabel(title: "Continue chat", isBusy: presentation.isWorking)
+          ChatSettingsActionLabel(title: "Continue", isBusy: presentation.isWorking)
         }
         .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
         .disabled(presentation.isWorking || presentation.continued)
       }
     } else {
-      Text("The chat will continue after you allow access.")
-        .okouSectionNote()
-        .multilineTextAlignment(.center)
       Button {
         requireAIDataSharing {
           Task {

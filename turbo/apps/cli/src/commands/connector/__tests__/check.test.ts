@@ -66,49 +66,102 @@ beforeEach(() => {
   });
 });
 
-it("directs Gmail HTTP diagnostics and grant requests to MCP approval in an MCP-only Run", async () => {
-  vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
-  await admitted(cli, { slug: "gmail" });
-  const base = "https://gmail.googleapis.com/gmail/v1";
-  const path = "/users/me/messages";
-  const url = base + path;
-  diagnose(cli, {
-    ...route,
-    connector: {
-      ...connector,
-      target: { kind: "builtin", connectorSlug: "gmail" },
-      label: "Gmail",
-    },
-    base,
-    relativePath: path,
-    run: { status: "configured", bases: [base] },
-    environmentNames: ["GMAIL_TOKEN"],
-    permission: {
-      kind: "matched",
-      permissions: [
-        {
-          name: "messages.read",
-          policy: { outcome: "ask", basis: "ask-list" },
-        },
-      ],
-    },
-  });
-  const search = "okou connector search google-gmail-mcp --json";
-  expect(await text("--url", url)).toContain(search);
-  expect(await json("--url", url)).toMatchObject({
-    actions: [{ kind: "guidance" }, { kind: "command", command: search }],
-  });
-  const grant = await cli.runCli([
-    "connector",
-    "permission-request",
+it.each([
+  [
     "gmail",
-    "--permission",
+    "Gmail",
+    "https://gmail.googleapis.com/gmail/v1",
+    "/users/me/messages",
+    "GMAIL_TOKEN",
     "messages.read",
-    "--url",
-    url,
-  ]);
-  expect(grant.code).toBe(1);
-  expect(grant.stderr).toContain(search);
+    "google-gmail-mcp",
+    "OKOU_WORKSPACE_MCP_ONLY",
+  ],
+  [
+    "google-drive",
+    "Drive",
+    "https://www.googleapis.com/drive/v3",
+    "/files",
+    "GOOGLE_DRIVE_TOKEN",
+    "files.list",
+    "google-workspace-drive-mcp",
+    "OKOU_GOOGLE_DRIVE_MCP_ONLY",
+  ],
+  [
+    "google-drive",
+    "Drive",
+    "https://slides.googleapis.com",
+    "/v1/presentations/abc",
+    "GOOGLE_DRIVE_TOKEN",
+    "presentations.read",
+    "google-workspace-slides-mcp",
+    "OKOU_GOOGLE_SLIDES_MCP_ONLY",
+  ],
+] as const)(
+  "directs %s (%s) diagnostics and grant requests for %s to the matching service",
+  async (slug, label, base, path, token, permission, official, flag) => {
+    vi.stubEnv(flag, "1");
+    await admitted(cli, { slug });
+    const url = base + path;
+    diagnose(cli, {
+      ...route,
+      connector: {
+        ...connector,
+        target: { kind: "builtin", connectorSlug: slug },
+        label,
+      },
+      base,
+      relativePath: path,
+      run: { status: "configured", bases: [base] },
+      environmentNames: [token],
+      permission: {
+        kind: "matched",
+        permissions: [
+          {
+            name: permission,
+            policy: { outcome: "ask", basis: "ask-list" },
+          },
+        ],
+      },
+    });
+    const search = `okou connector search ${official} --json`;
+    expect(await text("--url", url)).toContain(search);
+    expect(await json("--url", url)).toMatchObject({
+      actions: [{ kind: "guidance" }, { kind: "command", command: search }],
+    });
+    const grant = await cli.runCli([
+      "connector",
+      "permission-request",
+      slug,
+      "--permission",
+      permission,
+      "--url",
+      url,
+    ]);
+    expect(grant.code).toBe(1);
+    expect(grant.stderr).toContain(search);
+  },
+);
+
+it("routes an unavailable Slides URL on a legacy Drive account to Slides", async () => {
+  vi.stubEnv("OKOU_GOOGLE_SLIDES_MCP_ONLY", "1");
+  diagnose(cli, {
+    outcome: "target-unavailable",
+    target: { kind: "builtin", connectorSlug: "google-drive" },
+    reason: "not-admitted",
+  });
+  const url = "https://slides.googleapis.com/v1/presentations/abc";
+  const result = await check("--url", url, "--json");
+  expect(result.code).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    actions: [
+      { kind: "guidance" },
+      {
+        kind: "command",
+        command: "okou connector search google-workspace-slides-mcp --json",
+      },
+    ],
+  });
 });
 
 it("keeps an unavailable Gmail diagnostic without retrying the HTTP route", async () => {

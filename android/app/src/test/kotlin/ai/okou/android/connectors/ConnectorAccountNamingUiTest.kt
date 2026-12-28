@@ -133,9 +133,15 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             connectGmail(fixture)
             val input = namingInput()
             val save = sheetButton("Save")
-            input.replaceTextAndExpect("x".repeat(256)) { save.assertIsNotEnabled() }
+            val limitName = "x".repeat(254) + "🚀"
+            input.replaceTextAndExpect("\uFEFF$limitName ") { save.assertIsEnabled() }
+            input.replaceTextAndExpect(limitName + "x") { save.assertIsNotEnabled() }
+            input.performImeAction()
             sheetText("The account name exceeds the character limit of 255.").assertIsDisplayed()
-            input.replaceTextAndExpect("") { save.assertIsNotEnabled() }
+            input.replaceTextAndExpect("\uFEFF") { save.assertIsNotEnabled() }
+            input.performImeAction()
+            sheetButton("Skip").assertIsEnabled()
+            assertEquals(0, fixture.renameRequests.get())
             assertMissing(
                 "The account name exceeds the character limit of 255.",
                 "Enter an account name.",
@@ -144,7 +150,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             workChip.performClick().assertIsSelected()
             save.assertIsEnabled()
             fixture.rejectConnection = true
-            save.clickAndExpect { compose.waitText(NAMING_UI_NET_FAIL) }
+            save.clickAndExpect { compose.waitForRetryError(NAMING_UI_NET_FAIL) }
             compose.onAllNodes(hasText(NAMING_UI_NET_FAIL)).assertCountEquals(1)
             workChip.assertIsSelected()
             input.assertTextContains("Work")
@@ -173,7 +179,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             input.assertTextContains("Work")
             save.assertIsEnabled()
             // Matching the confirmed remote name disables Save; changing it re-enables Save.
-            input.replaceTextAndExpect("Remote Billing") { save.assertIsNotEnabled() }
+            input.replaceTextAndExpect("\uFEFFRemote Billing ") { save.assertIsNotEnabled() }
             input.performTextReplacement("Team Billing")
             save.assertIsEnabled().clickAndExpect { assertSavedName(fixture, "Team Billing") }
         }

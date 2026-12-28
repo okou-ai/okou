@@ -8,6 +8,7 @@ export {
   buttonVariants,
   type ButtonProps,
 } from "./components/ui/button";
+export { ButtonGroup } from "./components/ui/button-group";
 export {
   SplitButton,
   type SplitButtonProps,
@@ -33,7 +34,12 @@ export {
   InlineReferenceContent,
   inlineReferenceVariants,
 } from "./components/ui/inline-reference";
-export { IconButton, type IconButtonProps } from "./components/ui/icon-button";
+export {
+  DeferredIconButton,
+  IconButton,
+  type DeferredIconButtonProps,
+  type IconButtonProps,
+} from "./components/ui/icon-button";
 export { Checkbox } from "./components/ui/checkbox";
 export {
   ToggleButton,
@@ -177,7 +183,10 @@ export {
 
 // Utilities
 export { cn } from "./lib/utils";
-export { openIsolatedWindow } from "./lib/open-isolated-window";
+export {
+  openIsolatedWindow,
+  openIsolatedWindowAt,
+} from "./lib/open-isolated-window";
 export {
   BrandGithub,
   BrandNotion,

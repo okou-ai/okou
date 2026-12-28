@@ -1,0 +1,73 @@
+import { Button } from "@okouai/ui";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useTranslation } from "react-i18next";
+import { now } from "../../lib/time.ts";
+import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
+import { remoteDeviceDirectory$ } from "../../signals/remote-device-directory.ts";
+import { getNodeCapabilities } from "./remote-node-actions.tsx";
+
+// A URL from another person must not start a shell. Require a user gesture.
+export function MacViewerPrompt({
+  connectionId,
+  action,
+  onConfirm,
+  onClose,
+}: {
+  readonly connectionId: string;
+  readonly action: "desktop" | "terminal";
+  readonly onConfirm?: () => void;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const mac = useGet(thisMac$);
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  const open = useSet(openMacViewer$);
+  const device = devices?.find((item) => {
+    return item.connections.some((c) => {
+      return c.id === connectionId;
+    });
+  });
+  const connection = device?.connections.find((c) => {
+    return c.id === connectionId;
+  });
+  const available = getNodeCapabilities(device, connection, now(), mac)[action];
+  return (
+    <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-5">
+      <h2 className="max-w-full truncate text-base font-medium">
+        {device?.displayName}
+      </h2>
+      {available ? (
+        <Button
+          onClick={() => {
+            if (onConfirm) {
+              onConfirm();
+            } else {
+              open(action, connectionId);
+              onClose();
+            }
+          }}
+        >
+          {t(($) => {
+            return action === "desktop"
+              ? $.thisMac.openDesktop
+              : $.thisMac.openTerminal;
+          })}
+        </Button>
+      ) : (
+        devices &&
+        mac && (
+          <p>
+            {t(($) => {
+              return $.remoteControlSetup.resourceUnavailable;
+            })}
+          </p>
+        )
+      )}
+      <Button variant="quiet" onClick={onClose}>
+        {t(($) => {
+          return $.chat.workspace.back;
+        })}
+      </Button>
+    </div>
+  );
+}

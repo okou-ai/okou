@@ -16,14 +16,9 @@ import {
 
 import { ChatThreadStateIndicator } from "./sidebar-shared.tsx";
 import { Link } from "../router/link.tsx";
-import {
-  ComputerSectionHeader,
-  computerRowRadius,
-  computerSectionClassName,
-} from "./computer-section.tsx";
 
 type Usage = QueueResponse["concurrency"];
-type Surface = "directory" | "settings" | "panel";
+type Surface = "settings" | "panel";
 
 function personalUsage(usage: Usage | undefined, userId: string | undefined) {
   return (
@@ -70,96 +65,6 @@ function ActivityBar({
   );
 }
 
-function UsageStat({
-  value,
-  label,
-  dot,
-  emphasis = false,
-}: {
-  readonly value: number;
-  readonly label: string;
-  readonly dot: string;
-  readonly emphasis?: boolean;
-}) {
-  // Every stat shares one type scale and starts at the top of its cell, so the
-  // three numbers sit on one baseline even when a label wraps.
-  return (
-    <div className="grid min-w-0 content-start gap-1">
-      <span
-        key={value}
-        className="text-2xl leading-8 font-semibold tabular-nums motion-safe:animate-thinking-in"
-      >
-        {value}
-      </span>
-      <span
-        className={cn(
-          "flex min-w-0 items-start gap-1.5 text-sm",
-          !emphasis && "text-muted-foreground",
-        )}
-      >
-        <span
-          aria-hidden
-          className={cn("mt-1.5 size-2 shrink-0 rounded-full", dot)}
-        />
-        {label}
-      </span>
-    </div>
-  );
-}
-
-function CapacityUsage({ usage }: { readonly usage: Usage }) {
-  const { t } = useTranslation();
-  const user = useLastResolved(user$);
-  const mine = personalUsage(usage, user?.id);
-  const { active, available } = usage;
-  const full = available === 0;
-  return (
-    <div className="grid gap-3">
-      <div
-        className="grid grid-cols-3 gap-x-4 gap-y-3 pb-1"
-        role="status"
-        aria-atomic="true"
-      >
-        {user && (
-          <>
-            <UsageStat
-              emphasis
-              value={mine}
-              dot="bg-primary"
-              label={t(($) => {
-                return $.computers.working;
-              })}
-            />
-            <UsageStat
-              value={Math.max(0, active - mine)}
-              dot={full ? "bg-foreground/75" : "bg-muted-foreground/60"}
-              label={t(($) => {
-                return $.computers.others;
-              })}
-            />
-          </>
-        )}
-        {available >= 0 && (
-          <UsageStat
-            value={available}
-            dot="border border-muted-foreground/40 bg-muted"
-            label={t(($) => {
-              return $.queue.status.availableNow;
-            })}
-          />
-        )}
-      </div>
-      <ActivityBar usage={usage} mine={mine} />
-      <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.computers.privacy;
-        })}
-      </p>
-      {full && <WaitHint />}
-    </div>
-  );
-}
-
 function WaitHint() {
   const { t } = useTranslation();
   return (
@@ -186,7 +91,6 @@ function ActiveChats({
 }) {
   const closeSettings = useSet(closeSettingsModal$);
   const closePanel = useSet(closeQueuePanel$);
-  const grouped = surface !== "directory";
   const { t } = useTranslation();
   const threads = useLastLoadable(activeComputerThreads$);
   const user = useLastResolved(user$);
@@ -196,12 +100,7 @@ function ActiveChats({
   const chats = threads.state === "hasData" ? threads.data : undefined;
   const mine = personalUsage(usage, user?.id);
   return (
-    <div
-      className={cn(
-        "grid min-w-0",
-        grouped ? "gap-3" : "gap-2 border-t border-divider pt-4",
-      )}
-    >
+    <div className="grid min-w-0 gap-3">
       <h3 className="flex items-center gap-2 text-sm font-medium">
         {t(($) => {
           return $.computers.active;
@@ -222,7 +121,7 @@ function ActiveChats({
         <>
           <div
             className={
-              grouped && chats.length
+              chats.length
                 ? "min-w-0 overflow-hidden rounded-xl border border-surface-border bg-card py-1.5"
                 : "contents"
             }
@@ -240,19 +139,10 @@ function ActiveChats({
                   key={item.id}
                   pathname="/chats/:threadId"
                   beforeNavigate={
-                    surface === "settings"
-                      ? closeSettings
-                      : surface === "panel"
-                        ? closePanel
-                        : undefined
+                    surface === "settings" ? closeSettings : closePanel
                   }
                   options={{ pathParams: { threadId: item.id } }}
-                  className={cn(
-                    "group flex min-w-0 items-center gap-3 transition-colors hover:bg-state-hover focus-visible:bg-state-hover motion-safe:animate-thinking-in",
-                    grouped
-                      ? "px-4 py-3 @lg:px-5"
-                      : cn("-mx-2 px-2 py-2", computerRowRadius),
-                  )}
+                  className="group flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-state-hover focus-visible:bg-state-hover motion-safe:animate-thinking-in @lg:px-5"
                 >
                   {/* The same breathing glyph the chat list shows for this chat. */}
                   <span className="flex size-4 shrink-0 items-center justify-center">
@@ -421,8 +311,8 @@ export function CloudComputers({
     (surface === "panel" || usage?.limit !== 0) ? (
       <Action usage={usage} />
     ) : null;
-  const content = (
-    <>
+  return (
+    <div className="@container flex min-w-0 flex-col gap-6 sm:gap-8">
       {load.state === "hasError" ? (
         <div role="alert">
           {t(($) => {
@@ -441,36 +331,11 @@ export function CloudComputers({
           </Button>
         </div>
       ) : usage ? (
-        surface !== "directory" ? (
-          <WorkspaceUsage usage={usage} action={controls} />
-        ) : (
-          <CapacityUsage usage={usage} />
-        )
+        <WorkspaceUsage usage={usage} action={controls} />
       ) : (
         <Skeleton className="h-25 @lg:h-20" aria-busy="true" />
       )}
       <ActiveChats usage={usage} surface={surface} />
-    </>
-  );
-  if (surface !== "directory") {
-    return (
-      <div className="@container flex min-w-0 flex-col gap-6 sm:gap-8">
-        {content}
-      </div>
-    );
-  }
-  return (
-    <section className={computerSectionClassName}>
-      <ComputerSectionHeader
-        title={t(($) => {
-          return $.computers.cloud;
-        })}
-        description={t(($) => {
-          return $.computers.rule;
-        })}
-        actions={controls}
-      />
-      {content}
-    </section>
+    </div>
   );
 }

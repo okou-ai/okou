@@ -16,7 +16,7 @@ import { uuid } from "zod";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { gmailRunAttachments } from "@okouai/db/schema/gmail-run-attachment";
-import type { AgentAuthContext } from "../../types/auth";
+import type { RunAgentAuthContext } from "../../types/auth";
 import { nowDate } from "../../lib/time";
 import { normalizeWebUploadContentType } from "../../lib/uploads-constants";
 import { writeDb$ } from "../external/db";
@@ -94,7 +94,7 @@ export const stageGmailRunAttachments$ = command(
 export const gmailRunDownload$ = command(
   async (
     { set },
-    auth: AgentAuthContext,
+    auth: RunAgentAuthContext,
     handle: string,
     signal: AbortSignal,
   ) => {

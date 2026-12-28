@@ -155,7 +155,6 @@ internal data class WorkspaceModels(
     val feedbackInOverlay: Boolean,
     val workflowTimezone: String,
     val debugRunLinksEnabled: Boolean,
-    val htmlPreviewEnabled: Boolean,
     val chatFormsEnabled: Boolean,
     val mediaGalleryEnabled: Boolean = false,
     val showReplyAvatars: Boolean = true,
@@ -170,7 +169,7 @@ internal data class WorkspaceModels(
     val chats: ChatListModel? = dependencies.chats
     val cachedStartupChats: ChatListModel? = dependencies.cachedStartupChats
     val history: ConversationHistoryModel? = dependencies.history
-    val authorizedHistory = history.takeIf { chats != null }
+    val authorizedHistory = dependencies.authorizedHistory
     val composer: ChatComposerModel? = dependencies.composer
     val controls: RunControlsModel? = dependencies.controls
     val projectExpansion: ProjectExpansionModel? = dependencies.projectExpansion
@@ -466,9 +465,11 @@ internal class WorkspaceState(
     var pendingComposerEntry by mutableStateOf<PendingComposerEntry?>(null)
 
     val actions = WorkspaceNavigationActions(this)
+    val hubActions = WorkspaceHubActions(this)
+    val conversationActions = WorkspaceConversationActions(this)
 
     private val openComposerAttachmentCallback: (ChatAttachmentReference) -> Unit = { attachment ->
-        actions.openChatArtifact(attachment.attachmentPreviewId(), null)
+        conversationActions.openChatArtifact(attachment.attachmentPreviewId(), null)
     }
 
     val openComposerAttachment: ((ChatAttachmentReference) -> Unit)?

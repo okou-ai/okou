@@ -17,7 +17,6 @@ import type { ArtifactShareTarget } from "@okouai/api-contracts/contracts/artifa
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../i18n/index.ts";
 import { accept } from "../lib/accept.ts";
-import { copyAttachmentLinkToClipboard } from "../views/okou-page/attachment-url.ts";
 import { apiClient$, type ApiClientFactory } from "./api-client.ts";
 import type { ArtifactShareIdentity } from "./attachment-resource-url.ts";
 import { authenticatedWebFile } from "../lib/message-url.ts";
@@ -277,33 +276,15 @@ function createArtifactShareScope() {
       : null;
   });
   const people = createSharePeopleSignals(peopleTarget$);
-  const resetOpenSignal$ = resetSignal();
   const linkCopy = createShareLinkCopy();
   const close$ = command(({ set }) => {
     set(open$, false);
     set(people.setSearchOpen$, false);
-    set(resetOpenSignal$);
     set(linkCopy.clear$);
   });
-  const show$ = command(async ({ get, set }, parentSignal: AbortSignal) => {
-    const signal = set(resetOpenSignal$, parentSignal);
+  const show$ = command(({ set }) => {
     set(people.reload$);
     set(open$, true);
-    const details = await get(details$);
-    signal.throwIfAborted();
-    if (!details?.status) {
-      set(open$, false);
-      if (details) {
-        await copyAttachmentLinkToClipboard(details.copyUrl, signal);
-      }
-    }
-  });
-  const copy$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const details = await get(details$);
-    signal.throwIfAborted();
-    if (details?.status) {
-      await set(linkCopy.copy$, details.copyUrl, signal);
-    }
   });
   const { pending$: pendingAudience$, change$ } = createAudienceChange(
     persist$,
@@ -317,7 +298,7 @@ function createArtifactShareScope() {
     }),
     close$,
     show$,
-    copy$,
+    copy$: linkCopy.copy$,
     copiedUrl$: linkCopy.copiedUrl$,
     people,
     peopleInputId: `artifact-people-${crypto.randomUUID()}`,

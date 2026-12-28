@@ -577,15 +577,17 @@ impl ConnectorRuntimeSyncHandle {
             .await;
     }
 
-    pub async fn notify_connector_runtime_sync_until_cancelled(
+    /// Admit a validated batch under one registry snapshot. A stopped
+    /// coordinator cannot accept work. Unregistered targets need no wake.
+    pub async fn notify_connector_runtime_batch(
         &self,
-        run_id: RunId,
-        target: ConnectorRuntimeTarget,
+        runs: &[RunId],
+        targets: &[ConnectorRuntimeTarget],
         cancel: &CancellationToken,
-    ) {
+    ) -> bool {
         self.core
-            .notify_connector_runtime_sync_until_cancelled(run_id, target, cancel)
-            .await;
+            .notify_connector_runtime_sync_inner(runs, targets, Some(cancel))
+            .await
     }
 
     #[cfg(test)]
@@ -746,7 +748,7 @@ impl ConnectorRuntimeSyncCore {
     }
 
     async fn notify_connector_runtime_sync(&self, run_id: RunId, target: ConnectorRuntimeTarget) {
-        self.notify_connector_runtime_sync_inner(run_id, target, None)
+        self.notify_connector_runtime_sync_inner(&[run_id], &[target], None)
             .await;
     }
 
@@ -756,38 +758,44 @@ impl ConnectorRuntimeSyncCore {
         target: ConnectorRuntimeTarget,
         cancel: &CancellationToken,
     ) {
-        self.notify_connector_runtime_sync_inner(run_id, target, Some(cancel))
+        self.notify_connector_runtime_sync_inner(&[run_id], &[target], Some(cancel))
             .await;
     }
 
     async fn notify_connector_runtime_sync_inner(
         &self,
-        run_id: RunId,
-        target: ConnectorRuntimeTarget,
+        runs: &[RunId],
+        targets: &[ConnectorRuntimeTarget],
         cancel: Option<&CancellationToken>,
-    ) {
+    ) -> bool {
         if self.inner.cancel.is_cancelled() || cancel.is_some_and(CancellationToken::is_cancelled) {
-            return;
+            return false;
         }
         let mut active_runs = self.inner.active_runs.lock().await;
         if self.inner.cancel.is_cancelled() || cancel.is_some_and(CancellationToken::is_cancelled) {
-            return;
+            return false;
         }
-        let Some(active) = active_runs.get_mut(&run_id) else {
-            return;
-        };
-        if active.cancel.is_cancelled() {
-            return;
+        let now = tokio::time::Instant::now();
+        for &run_id in runs {
+            let Some(active) = active_runs.get_mut(&run_id) else {
+                continue;
+            };
+            if active.cancel.is_cancelled() {
+                continue;
+            }
+            for target in targets {
+                let Some(connector) = active.connectors.get_mut(target) else {
+                    continue;
+                };
+                connector.generation += 1;
+                let target = ConnectorSyncTarget {
+                    target: target.clone(),
+                    generation: connector.generation,
+                };
+                self.replace_schedule_locked(active, run_id, &target, Some(now));
+            }
         }
-        let Some(connector) = active.connectors.get_mut(&target) else {
-            return;
-        };
-        connector.generation += 1;
-        let target = ConnectorSyncTarget {
-            target,
-            generation: connector.generation,
-        };
-        self.replace_schedule_locked(active, run_id, &target, Some(tokio::time::Instant::now()));
+        true
     }
 
     async fn enqueue_scheduled_sync(&self, request: SyncRequest, cancel: &CancellationToken) {

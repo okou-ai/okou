@@ -502,7 +502,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     LaunchedEffect(connectors, pendingCreatedCustom?.id) {
         if (connectors != null && pendingCreatedCustom != null) {
             connectors.consumeCreatedCustomConnector(pendingCreatedCustom.id)
-            state.actions.selectCreatedCustomConnector(pendingCreatedCustom)
+            state.hubActions.selectCreatedCustomConnector(pendingCreatedCustom)
         }
     }
     val activeConnectorFilter = hub.connectorBrowseFilter.takeIf { hub.searchActive }
@@ -534,7 +534,6 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         hub.searchKeyword,
         activeHubSearch.type,
         hub.searchArtifactsAvailable,
-        htmlPreviewEnabled = models.htmlPreviewEnabled,
         visible = hub.searchActive && !hub.phoneHubDetailVisible,
     )
 }
@@ -552,6 +551,7 @@ internal fun WorkspaceNavigationEffects(
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
+    val conversationActions = state.conversationActions
     val hub = state.hub
     val chats = models.chats
     val listOwner = models.listOwner
@@ -678,7 +678,7 @@ internal fun WorkspaceNavigationEffects(
                         history.transcript == null)
             }
             if (findHost.visit === findVisit) {
-                if (findVisible) actions.closeFind() else findHost.visit = null
+                if (findVisible) conversationActions.closeFind() else findHost.visit = null
             }
         }
     }
@@ -688,7 +688,7 @@ internal fun WorkspaceNavigationEffects(
             forYou.takeOpenChat(requestedChat)
             val destination = models.threadsState.value.visibleChat(requestedChat)
             if (destination != null) {
-                actions.openChat(destination)
+                conversationActions.openChat(destination)
                 state.navigation = state.navigation.copy(forYouReturnThread = destination.id)
             } else {
                 forYou.chatUnavailable()
@@ -748,7 +748,7 @@ internal fun WorkspaceNavigationEffects(
                 if (state.activeChatId == resolved.chat.id) {
                     actionCards?.onConversationReopened(resolved.chat.id)
                 }
-                actions.openChat(resolved.chat, refreshIfSame = true)
+                conversationActions.openChat(resolved.chat, refreshIfSame = true)
                 afterOpen(consumed)
             }
             ThreadResolution.Missing,
@@ -826,7 +826,7 @@ internal fun WorkspaceNavigationEffects(
                 if (chats == null) return@LaunchedEffect
                 if (entry.consume() == null) return@LaunchedEffect
                 actions.dismissOverlaysForDeepLink()
-                actions.openSearch()
+                state.hubActions.openSearch()
             }
             AppEntryAction.NewChat,
             AppEntryAction.VoiceInput,
@@ -878,7 +878,7 @@ internal fun WorkspaceNavigationEffects(
                     artifacts?.showArtifactVisit(null)
                 }
             }
-        actions.clearConversationLinks()
+        conversationActions.clearConversationLinks()
         composer?.closeDraftPreview(restoreFocus = false)
         platform.focus.clearFocus()
         platform.keyboard?.hide()
@@ -923,7 +923,7 @@ internal fun WorkspaceNavigationEffects(
             if (hub.artifactSource != null) {
                 if (thread != null) models.history?.open(thread)
                 else if (selection.missingFromReadyList) {
-                    actions.returnFromArtifactSource(chatUnavailable = true)
+                    conversationActions.returnFromArtifactSource(chatUnavailable = true)
                 }
             } else if (pending != null && state.navigation.target == target) {
                 chrome.conversations.open(pending.key)
@@ -946,9 +946,9 @@ internal fun WorkspaceNavigationEffects(
                     )
                 ) {
                     MissingChatFallback.ReturnFromArtifactSource ->
-                        actions.returnFromArtifactSource(chatUnavailable = true)
+                        conversationActions.returnFromArtifactSource(chatUnavailable = true)
                     MissingChatFallback.ReturnFromUnavailableLink ->
-                        actions.returnFromUnavailableLink(checkNotNull(linkedFrom))
+                        conversationActions.returnFromUnavailableLink(checkNotNull(linkedFrom))
                     MissingChatFallback.ReturnToWorkflows -> actions.returnToWorkflows()
                     MissingChatFallback.ReturnToForYou ->
                         state.navigation =
@@ -957,7 +957,7 @@ internal fun WorkspaceNavigationEffects(
                                 forYouReturnThread = null,
                             )
                     MissingChatFallback.ReturnToListWithError -> {
-                        actions.returnToList()
+                        conversationActions.returnToList()
                         chrome.listNavigationErrors.add(
                             ListNavigationError(
                                 state.navigation.search.isOpen,
@@ -994,7 +994,7 @@ internal fun WorkspaceNavigationEffects(
             if (provisionalChat != null) {
                 if (session.createdId != null && live.createdThreadId == session.createdId) {
                     chrome.conversations.handOffComposer(draftKey, session.createdId)
-                    actions.openChat(
+                    conversationActions.openChat(
                         provisionalChat,
                         keepAttachmentVisit =
                             chatArtifacts?.previewVisit?.threadId == provisionalId ||
@@ -1017,8 +1017,8 @@ internal fun WorkspaceNavigationEffects(
         if (hub.workspaceActive && session.conversationMissing) {
             if (state.navigation.chatAutomations) {
                 state.navigation.chatResourcesId?.let { workflows?.forgetChatAutomations(it) }
-                actions.closeResources()
-            } else if (inlineArtifactLink != null) actions.closeResources()
+                conversationActions.closeResources()
+            } else if (inlineArtifactLink != null) conversationActions.closeResources()
             else if (draftPreviewVisit != null) composer?.closeDraftPreview(restoreFocus = false)
         }
     }
@@ -1099,6 +1099,8 @@ internal fun rememberWorkspaceBackNavigation(
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
+    val conversationActions = state.conversationActions
+    val hubActions = state.hubActions
     val hub = state.hub
     val navigation = state.navigation
     val settings = navigation.settings
@@ -1171,8 +1173,7 @@ internal fun rememberWorkspaceBackNavigation(
         } else null
     val workflowGuardActive =
         state.handoffPending || workflowGuards?.let { it.editing || it.writing } == true
-    val settingsPredictiveBackEnabled =
-        !directTool && settings != null && settings != SettingsDestination.Instructions
+    val settingsPredictiveBackEnabled = !directTool && settings != null && !settings.isOverlay
     val searchOwnsFallbackBack =
         hub.searchActive && (listWidth == null || navigation.search == SearchRoute.Open)
     val searchShowsAll = state.activeHubSearch.type == WorkspaceSearchType.All
@@ -1327,13 +1328,13 @@ internal fun rememberWorkspaceBackNavigation(
             when (detailPage) {
                 is WorkspaceDetailPage.FullCode -> actions::closeCodeReader
                 is WorkspaceDetailPage.InlineArtifact -> ({
-                        actions.closeResources(returnToCard = true)
+                        conversationActions.closeResources(returnToCard = true)
                     })
                 is WorkspaceDetailPage.DraftPreview -> ({
                         composer?.closeDraftPreview(restoreFocus = true)
                     })
                 is WorkspaceDetailPage.Resources -> ({
-                        actions.closeResources(returnToActions = true)
+                        conversationActions.closeResources(returnToActions = true)
                     })
                 is WorkspaceDetailPage.Find -> if (!searchOwnsFallbackBack) backAction else null
                 is WorkspaceDetailPage.Main -> if (!searchOwnsFallbackBack) backAction else null
@@ -1345,15 +1346,15 @@ internal fun rememberWorkspaceBackNavigation(
             !hub.workspaceActive -> null
             expandedCode -> WorkspacePaneBack(WorkspacePane.Start, actions::closeCodeReader)
             phoneHubBack == HubDetailKind.Artifact ->
-                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubArtifactDetail)
+                WorkspacePaneBack(WorkspacePane.Start, hubActions::closeArtifactDetail)
             phoneHubBack == HubDetailKind.Connector &&
                 !connectorPermissionsOpen &&
                 !connectorEditorOwnsBack ->
-                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubConnectorDetail)
+                WorkspacePaneBack(WorkspacePane.Start, hubActions::closeConnectorDetail)
             phoneHubBack == HubDetailKind.Computer ->
-                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubComputerDetail)
+                WorkspacePaneBack(WorkspacePane.Start, hubActions::closeComputerDetail)
             phoneHubBack == HubDetailKind.Workflow && !workflowGuardActive ->
-                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubWorkflowDetail)
+                WorkspacePaneBack(WorkspacePane.Start, hubActions::closeWorkflowDetail)
             phoneDetailReturnsToStart -> WorkspacePaneBack(WorkspacePane.Start, backAction)
             else -> null
         }
@@ -1463,13 +1464,13 @@ internal fun WorkspaceBackHandlers(
             when (backNavigation.fallbackBackStep) {
                 WorkspaceFallbackBackStep.CloseCodeReader -> state.actions.closeCodeReader()
                 WorkspaceFallbackBackStep.CloseHubArtifactDetail ->
-                    state.actions.closeHubArtifactDetail()
+                    state.hubActions.closeArtifactDetail()
                 WorkspaceFallbackBackStep.CloseHubConnectorDetail ->
-                    state.actions.closeHubConnectorDetail()
+                    state.hubActions.closeConnectorDetail()
                 WorkspaceFallbackBackStep.CloseHubComputerDetail ->
-                    state.actions.closeHubComputerDetail()
-                WorkspaceFallbackBackStep.ShowAllSearch -> state.actions.searchBack()
-                WorkspaceFallbackBackStep.CloseSearch -> state.actions.closeSearch()
+                    state.hubActions.closeComputerDetail()
+                WorkspaceFallbackBackStep.ShowAllSearch -> state.hubActions.searchBack()
+                WorkspaceFallbackBackStep.CloseSearch -> state.hubActions.closeSearch()
                 WorkspaceFallbackBackStep.Back -> state.actions.back(backNavigation.backStep)
             }
         }

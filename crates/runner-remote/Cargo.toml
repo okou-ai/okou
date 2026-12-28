@@ -1,6 +1,6 @@
 [package]
 name = "runner-remote"
-version = "0.38.2"
+version = "0.39.1"
 edition.workspace = true
 description = "Runner guest RPC, browser and usage services"
 
@@ -8,7 +8,6 @@ description = "Runner guest RPC, browser and usage services"
 test-support = []
 
 [dependencies]
-ably-subscriber.workspace = true
 api-contracts.workspace = true
 guest-contracts.workspace = true
 runner-browser.workspace = true

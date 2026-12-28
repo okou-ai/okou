@@ -4,6 +4,7 @@ import ai.okou.android.chat.ConnectorConversationAction as CardAction
 import ai.okou.android.chat.ConversationActionBlock as ActionBlock
 import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.settings.CodexResetRequest
 import java.util.Locale
 import org.commonmark.node.*
 import org.junit.Assert.*
@@ -72,6 +73,9 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         for (url in
             listOf(
                 "https://example.com/archive.zip_backup/part",
+                "https://example.com/foo._bar_.py",
+                "https://example.com/pkg/__init__.py",
+                "https://example.com/foo*bar*baz",
                 "https://example.com/report.md_2026",
                 "https://example.com/report.md*production",
                 "https://example.com/report.md*production*",
@@ -269,7 +273,11 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
 
     @Test
     fun streamingUrlBoundaryHoldsUnterminatedTailUntilWhitespaceOrClosingWrapper() {
-        val raw = "Open https://a.okou.io/abc1234567.png"
+        val url = "https://a.okou.io/abc1234567.png"
+        val raw = "Open $url"
+        val separated = bareLinks("Result\u00A0$url\u3000下一步").single()
+        assertEquals(url, separated.destination)
+        assertTrue(separated.terminated)
         assertFalse(hasStreamingUrlBoundary(raw, raw.length))
         assertFalse(hasStreamingUrlBoundary("$raw.", raw.length))
         for (suffix in listOf(" ", "\n", ")", "）", "】", ". Next", "。 ")) assertTrue(
@@ -385,7 +393,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         val expected =
             ExternalBlock.WorkspaceAction(
                 reset,
-                ConversationWorkspaceRequest.Reset(accountId, requestId),
+                CodexResetRequest(accountId, requestId),
             )
         assertEquals(expected, action(reset))
         assertUnavailable(

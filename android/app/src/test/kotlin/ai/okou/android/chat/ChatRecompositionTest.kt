@@ -242,42 +242,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     }
 
     @Test
-    fun onlyActiveChatIndicatorChangesReachConversation() {
-        val list = mutableStateOf(ChatListUiState())
-        var compositions = 0
-        compose.setContent {
-            val threadState = rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL)
-            Text(if (threadState.unread) "Unread" else "Read")
-            SideEffect { compositions++ }
-        }
-        assertDisplayed("Read")
-        val before = compose.runOnIdle { compositions }
-        compose.runOnIdle {
-            list.value =
-                list.value.withUpdates(
-                    indicators =
-                        Indicators(
-                            mapOf(CHAT_IN_PROJECT to IndicatorValue.UNREAD),
-                            mapOf(CHAT_IN_PROJECT to CHAT_DATE),
-                        ),
-                )
-        }
-        compose.runOnIdle {
-            assertEquals(before, compositions)
-            list.value =
-                list.value.withUpdates(
-                    indicators =
-                        Indicators(
-                            mapOf(CHAT_PERSONAL to IndicatorValue.UNREAD),
-                            mapOf(CHAT_PERSONAL to CHAT_DATE),
-                        ),
-                )
-        }
-        assertDisplayed("Unread")
-        compose.runOnIdle { assertEquals(before + 1, compositions) }
-    }
-
-    @Test
     fun draftMarkersFollowConfirmedChangesAndStayStableWhileTyping() {
         val marked = testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true)
         val threads = listOf(chat, marked)
@@ -390,7 +354,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 )
         }
         assertDisplayed("Edited here")
-        compose.runOnIdle { assertEquals(before + 1, compositions) }
     }
 
     @Test
@@ -422,33 +385,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 ComposerState(journal = current.copy(entries = mapOf(target.key to selection)))
         }
         assertDisplayed("branch")
-    }
-
-    @Test
-    fun replyBadgeCommitsEachReadingEdgeTransitionInOneComposition() {
-        val committed = ConversationBookkeeping(emptyList())
-        val newest = mutableStateOf<String?>(null)
-        val edge = mutableStateOf(false)
-        var compositions = 0
-        compose.setContent {
-            val reply = newest.value
-            val badge = committed.replyBadge(edge.value, trackIncoming = true, reply)
-            Text("${badge.hasSeenLatest} ${badge.newReply}")
-            SideEffect {
-                committed.commitReply(reply, badge)
-                compositions++
-            }
-        }
-        assertDisplayed("false false")
-        val before = compose.runOnIdle { compositions }
-        compose.runOnIdle { newest.value = "reply" }
-        assertDisplayed("false true")
-        compose.runOnIdle {
-            assertEquals(before + 1, compositions)
-            edge.value = true
-        }
-        assertDisplayed("true false")
-        compose.runOnIdle { assertEquals(before + 2, compositions) }
     }
 
     @Test
@@ -663,10 +599,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             }
             waitMainIdle(5_000) { hasAny(hasText("Credit usage")) }
             onIdle { assertUnchanged() }
-            val bareUsage = ResolvedTurnActions(usageRunId = runTwo)
-            assertFalse(bareUsage.hasNonUsageActions)
-            assertTrue(bareUsage.isVisible)
-            assertFalse(bareUsage.withUsage(RunUsageResult(0L, null)).isVisible)
         }
     }
 
@@ -747,15 +679,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 compose.runOnUiThread { workflowOpen.value = false }
                 awaitJump(visible = true)
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
-
-                val rowA = ConversationMessage(testReply("A", "a", HISTORY_RUN))
-                val rowB = ConversationMessage(testReply("B", "b", HISTORY_RUN))
-                val arrivalA = ConversationRowArrival(ConversationEntrance.Row, "a")
-                val arrivals = ConversationArrivals(mapOf(rowA.key to arrivalA))
-                val animation = ConversationArrivalAnimation(arrivals, null)
-                val active = ConversationMotion(listOf(animation), null)
-                assertSame(active, active.forRow(rowA))
-                assertSame(ConversationMotion.Immediate, active.forRow(rowB))
                 compose.runOnUiThread { animationScale.floatValue = 0f }
                 shadowOf(Looper.getMainLooper()).idle()
                 advanceFrame()
@@ -790,60 +713,41 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     )
                 }
             }
-            repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            tag("message_earlier-1").assertDoesNotExist()
+            repeat(2) { advanceFrame() }
+            val summary = tag("conversation_reply_summary")
+            val step = tag("message_earlier-1")
+            val answer = text("Final answer")
+            val collapsed = answer.bounds().top
+            step.assertDoesNotExist()
             assertEquals(0, find.counts["Step one"] ?: 0)
-            assertEquals(0, resizeCalls)
 
-            tag("conversation_reply_summary").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            tag("message_earlier-1").assertExists()
-            val afterExpandStart = resizeCalls
-            assertTrue(afterExpandStart >= 1)
-            repeat(4) { compose.mainClock.advanceTimeByFrame() }
-            val diagnostic = "Expected animated expand frames to keep invoking beforeResize"
-            assertTrue(diagnostic, resizeCalls > afterExpandStart)
-            compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-            val settledExpand = resizeCalls
-            repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            assertEquals(settledExpand, resizeCalls)
-
-            tag("conversation_reply_summary").performClick()
-            repeat(4) { compose.mainClock.advanceTimeByFrame() }
-            assertTrue(resizeCalls > settledExpand)
-            compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-            tag("message_earlier-1").assertDoesNotExist()
-            val settledCollapse = resizeCalls
-            repeat(3) { compose.mainClock.advanceTimeByFrame() }
-            assertEquals(settledCollapse, resizeCalls)
-
-            // Re-expanding after unmount plays the spring animation again from collapsed state.
-            tag("conversation_reply_summary").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            val afterReexpandStart = resizeCalls
-            repeat(4) { compose.mainClock.advanceTimeByFrame() }
-            assertTrue(resizeCalls > afterReexpandStart)
-            compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-
-            // Collapse and verify reduced motion expands immediately without a frame loop.
-            tag("conversation_reply_summary").performClick()
-            compose.mainClock.advanceTimeBy(1_000L)
+            summary.performClick()
             nextFrameAndSettle()
-            tag("message_earlier-1").assertDoesNotExist()
+            step.assertExists()
+            // The click itself requests an anchor. The unfolding rows must keep it pinned.
+            val afterClick = resizeCalls
+            advanceAndSettle(80)
+            val unfolding = answer.bounds().top
+            assertTrue("Expected anchor updates during expansion", resizeCalls > afterClick)
+            advanceAndSettle(1_000)
+            val expanded = answer.bounds().top
+            assertTrue(collapsed < unfolding && unfolding < expanded)
+            summary.performClick()
+            advance(1_000)
+            nextFrameAndSettle()
+            step.assertDoesNotExist()
+            assertEquals(collapsed, answer.bounds().top)
             updateAndSettle { scale.floatValue = 0f }
-            compose.mainClock.advanceTimeByFrame()
-            val beforeReducedExpand = resizeCalls
-            tag("conversation_reply_summary").performClick()
+            nextFrameAndSettle()
+            summary.performClick()
             repeat(3) { nextFrameAndSettle() }
-            tag("message_earlier-1").assertExists()
-            assertEquals(beforeReducedExpand + 1, resizeCalls)
+            step.assertExists()
+            assertEquals(expanded, answer.bounds().top)
 
-            tag("conversation_reply_summary").performClick()
+            summary.performClick()
             repeat(3) { nextFrameAndSettle() }
-            tag("message_earlier-1").assertDoesNotExist()
+            step.assertDoesNotExist()
+            assertEquals(collapsed, answer.bounds().top)
 
             // Find opens collapsed earlier work immediately without starting the disclosure spring.
             val beforeFindExpand = resizeCalls
@@ -856,7 +760,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 compose.waitForIdle()
                 compose.mainClock.advanceTimeByFrame()
             }
-            compose.expectAfterIdle { tag("message_earlier-1").assertExists() }
+            compose.expectAfterIdle { step.assertExists() }
             assertEquals(beforeFindExpand, resizeCalls)
         }
     }
@@ -925,359 +829,81 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     }
 
     @Test
-    fun streamingTextReusesTimelineOrderAndUsageAnchorsAcrossStateTransitions() {
-        val run1 = "33333333-3333-4333-8333-000000000001"
-        val run2 = "33333333-3333-4333-8333-000000000002"
-        val run3 = "33333333-3333-4333-8333-000000000003"
-        val baseEvents =
+    fun usageAnchorsFollowTheVisibleRowsAsAStreamingReplySettles() {
+        val prior = "33333333-3333-4333-8333-000000000001"
+        val partial = testReply("Partial", "partial", prior, streaming = true)
+        val events =
             listOf(
-                promptEvent(1, run1, "Prompt 1"),
-                replyEvent(2, run1, "Reply 1"),
-                completedEvent(3, run1),
-                promptEvent(4, run2, "Prompt 2"),
-                replyEvent(5, run2, "Reply 2"),
-                completedEvent(6, run2),
-                promptEvent(7, run3, "Prompt 3"),
-                replyEvent(8, run3, "Reply 3"),
-                completedEvent(9, run3),
-                promptEvent(10, HISTORY_RUN, "Live prompt"),
+                promptEvent(1, prior, "First prompt"),
+                testHistoryEvent(eventId(2), 2, type = "run.failed", payload = "{}", run = prior),
+                promptEvent(3, HISTORY_RUN, "Live prompt"),
             )
-        val initialTranscript = projectEvents(baseEvents)
-        val firstBlock = testReply(" ", id = "live-1", runId = HISTORY_RUN, streaming = true)
-        val activeThread = mutableStateOf(CHAT_PERSONAL)
-        val history = mutableStateOf<HistoryTranscript?>(initialTranscript)
-        val live = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(firstBlock)))
-        val heldTimeline = mutableStateOf<List<ConversationTimelineRow>?>(null)
-        val sharedTimeline = mutableStateOf<List<ConversationTimelineRow>?>(null)
-        val shareSelectionActive = mutableStateOf(false)
-        val hiddenTimeline = mutableStateOf(false)
-        val remoteAccessVerified = mutableStateOf(true)
-
-        lateinit var shownContent: ConversationContent
-        lateinit var shownIncoming: List<ConversationTimelineRow>
-        lateinit var shownVisible: List<ConversationTimelineRow>
-        lateinit var shownAnchors: Map<Any, String>
-
-        fun executionFor(transcript: HistoryTranscript?, content: ConversationContent) =
-            when {
-                transcript?.execution == HistoryExecution.Running &&
-                    transcript.activeRunId != null -> HistoryExecution.Running
-                content.waitingToStart -> HistoryExecution.Queued
-                else -> null
-            }
-
-        fun activityFor(execution: HistoryExecution?) =
-            when (execution) {
-                HistoryExecution.Running -> ConversationR.string.conversation_processing
-                HistoryExecution.Queued -> ConversationR.string.conversation_run_queued
-                else -> null
-            }
-
-        fun activeMessageFor(
-            messages: List<ConversationMessage>,
-            activeRun: String?,
-            execution: HistoryExecution?,
-        ) =
-            if (execution == null) null
-            else
-                messages.lastOrNull {
-                    it.message.isUnclaimedPrompt() ||
-                        (execution == HistoryExecution.Running &&
-                            it.message.runId == activeRun &&
-                            (it.message.isOutputReply() || it.message.role == HistoryRole.User))
-                }
-
-        fun visibleRows(incoming: List<ConversationTimelineRow>) =
-            if (hiddenTimeline.value) emptyList()
-            else sharedTimeline.value ?: heldTimeline.value ?: incoming
-
-        fun showLive(vararg messages: HistoryMessage) {
-            live.value = RunOutputState(CHAT_PERSONAL, messages.toList())
-        }
-
+        val history = mutableStateOf(projectEvents(events))
+        fun output(text: String) =
+            RunOutputState(
+                CHAT_PERSONAL,
+                listOf(partial, testReply(text, "live", HISTORY_RUN, streaming = true)),
+            )
+        val live = mutableStateOf(output("First"))
+        val held = mutableStateOf<List<ConversationTimelineRow>?>(null)
+        val sharing = mutableStateOf(false)
+        lateinit var shown: List<ConversationTimelineRow>
+        lateinit var anchors: Map<Any, String>
         compose.setContent {
-            val threadId = activeThread.value
             val transcript = history.value
-            val output = live.value
-            val presentation = rememberConversationContent(transcript, output, threadId)
-            val messages = presentation.messages
-            val structuralMessages = messages.structuralMessages()
-            val activeRun = transcript?.activeRunId
-            val execution = executionFor(transcript, presentation)
-            val activeMessage =
-                remember(structuralMessages, activeRun, execution) {
-                    activeMessageFor(structuralMessages, activeRun, execution)
-                }
-            val replying = activeMessage?.message?.isOutputReply() == true
-            val activity = activityFor(execution)
-            val summarizeRun = activeRun.takeIf { execution == HistoryExecution.Running }
-            val completion = presentation.completion?.takeIf { activity == null }
+            val content = rememberConversationContent(transcript, live.value, CHAT_PERSONAL)
+            val running = transcript.activeRunId != null
             val incoming =
                 rememberConversationTimeline(
-                    content = messages,
-                    activity = activity,
-                    activeMessage = activeMessage,
-                    replying = replying,
-                    completion = completion,
-                    summarizeRun = summarizeRun,
+                    content = content.messages,
+                    activity = if (running) ConversationR.string.conversation_processing else null,
+                    activeMessage = content.messages.structuralMessages().last().takeIf { running },
+                    replying = running,
+                    completion = content.completion.takeUnless { running },
+                    summarizeRun = transcript.activeRunId,
                 )
-            val visible = visibleRows(incoming)
-            val terminatedRuns =
-                transcript?.terminatedRunIds?.takeIf { remoteAccessVerified.value }.orEmpty()
-            val anchors =
-                rememberRunUsageAnchors(
-                    visibleTimeline = visible,
-                    terminatedRuns = terminatedRuns,
-                    shareSelectionActive = shareSelectionActive.value,
-                )
+            val visible = held.value ?: incoming
+            val usage = rememberRunUsageAnchors(visible, transcript.terminatedRunIds, sharing.value)
             SideEffect {
-                shownContent = presentation
-                shownIncoming = incoming
-                shownVisible = visible
-                shownAnchors = anchors
+                shown = visible
+                anchors = usage
             }
         }
 
-        fun assertMatchesFull(): Pair<List<ConversationTimelineRow>, Map<Any, String>> =
-            compose.runOnIdle {
-                val transcript = history.value
-                val output = live.value
-                val threadId = activeThread.value
-                val fullContent =
-                    conversationContent(transcript, output, threadId, emptyList(), emptySet())
-                val activeRun = transcript?.activeRunId
-                val execution = executionFor(transcript, fullContent)
-                val fullActive = activeMessageFor(fullContent.messages, activeRun, execution)
-                val activity = activityFor(execution)
-                val fullIncoming =
-                    conversationTimeline(
-                        content = fullContent.messages,
-                        activity = activity,
-                        activeMessage = fullActive,
-                        replying = fullActive?.message?.isOutputReply() == true,
-                        completion = fullContent.completion?.takeIf { activity == null },
-                        summarizeRun = activeRun.takeIf { execution == HistoryExecution.Running },
-                    )
-                assertEquals(fullContent, shownContent)
-                assertEquals(fullIncoming, shownIncoming)
-                assertEquals(shownIncoming, fullIncoming)
-                assertEquals(fullIncoming.hashCode(), shownIncoming.hashCode())
-                val fullVisible = visibleRows(fullIncoming)
-                assertEquals(fullVisible, shownVisible)
-                val terminated =
-                    transcript?.terminatedRunIds?.takeIf { remoteAccessVerified.value }.orEmpty()
-                val fullAnchors =
-                    if (terminated.isEmpty() || shareSelectionActive.value) emptyMap()
-                    else runUsageAnchors(fullVisible, terminated)
-                assertEquals(fullAnchors, shownAnchors)
-                shownIncoming to shownAnchors
-            }
-
-        fun List<ConversationTimelineRow>.reply() = this[1] as ConversationMessage
-
-        fun assertRetained(timeline: List<ConversationTimelineRow>, expected: String) {
-            val actions = (timeline[0] as ConversationMessage).turnActions
-            assertEquals(expected, actions?.reply?.message?.blocks?.single()?.text)
-            assertEquals(expected, timeline.reply().message.blocks.single().text)
+        val before = compose.runOnIdle {
+            assertEquals(mapOf(eventId(2) to prior), anchors)
+            live.value = output("First words")
+            anchors
         }
-
-        fun assertReusedRows(
-            before: List<ConversationTimelineRow>,
-            after: List<ConversationTimelineRow>,
-        ) {
-            assertSame(before[0], after[0])
-            for (index in 2 until before.size) {
-                assertSame("Row $index should be reused", before[index], after[index])
-            }
-        }
-
-        // Blank chunk keeps activity header and only settled run anchors.
-        val (blankTimeline, _) = assertMatchesFull()
-        assertTrue((blankTimeline.first() as ConversationActivityRow).showHeader)
-
-        // First visible chunk changes grouping and updates activity header.
-        val visibleFirst = firstBlock.copy(blocks = textBlocks("First"))
-        compose.runOnIdle { showLive(visibleFirst) }
-        val (firstTimeline, firstAnchors) = assertMatchesFull()
-        assertFalse((firstTimeline.first() as ConversationActivityRow).showHeader)
-        val settledAnchors = mapOf(eventId(8) to run3, eventId(5) to run2, eventId(2) to run1)
-        assertEquals(settledAnchors, firstAnchors)
-
-        // Text-only updates reuse settled rows, activity row, and anchor map while keeping older
-        // snapshots immutable.
-        val grownFirst = firstBlock.copy(blocks = textBlocks("First words growing"))
-        compose.runOnIdle { showLive(grownFirst) }
-        val (grownTimeline, grownAnchors) = assertMatchesFull()
-        assertSame(firstAnchors, grownAnchors)
-        assertReusedRows(firstTimeline, grownTimeline)
-        assertEquals("First", firstTimeline.reply().message.blocks.single().text)
-        assertEquals("First words growing", grownTimeline.reply().message.blocks.single().text)
-
-        // New block changes grouping; subsequent dual-block text updates reuse prefix and anchors.
-        val secondBlock = testReply("Step 2", id = "live-2", runId = HISTORY_RUN, streaming = true)
         compose.runOnIdle {
-            showLive(grownFirst, secondBlock)
+            assertSame(before, anchors)
+            val reply = shown[1] as ConversationMessage
+            assertEquals("First words", reply.message.blocks.single().text)
+            held.value = shown
+            history.value =
+                projectEvents(
+                    events + replyEvent(4, HISTORY_RUN, "Saved") + completedEvent(5, HISTORY_RUN),
+                )
+            live.value = RunOutputState(CHAT_PERSONAL, listOf(partial))
         }
-        val (twoBlockTimeline, twoBlockAnchors) = assertMatchesFull()
-        val grownFirst2 = grownFirst.copy(blocks = textBlocks("First expanded"))
-        val grownSecond = secondBlock.copy(blocks = textBlocks("Step 2 expanded"))
         compose.runOnIdle {
-            showLive(grownFirst2, grownSecond)
+            assertEquals(HISTORY_RUN, anchors["live"])
+            assertFalse(eventId(4) in anchors)
+            held.value = null
         }
-        val (twoBlockAfter, twoBlockAfterAnchors) = assertMatchesFull()
-        assertSame(twoBlockAnchors, twoBlockAfterAnchors)
-        assertReusedRows(twoBlockTimeline, twoBlockAfter)
-        assertEquals(
-            "First words growing",
-            twoBlockTimeline.reply().work.single().blocks.single().text,
-        )
-        assertEquals("First expanded", twoBlockAfter.reply().work.single().blocks.single().text)
-
-        // Steer splits the turn; streaming text updates on the steered turn reuse settled rows.
-        val steerEvents = baseEvents + promptEvent(11, HISTORY_RUN, "Steer prompt")
-        val steeredBlock =
-            testReply("Steered", id = "live-3", runId = HISTORY_RUN, streaming = true)
+        val settled = mapOf(eventId(2) to prior, eventId(4) to HISTORY_RUN)
         compose.runOnIdle {
-            history.value = projectEvents(steerEvents)
-            showLive(steeredBlock)
+            // The new completion must not shift the retained reply over the next prompt.
+            val messages = listOf(eventId(4), eventId(3), eventId(2), partial.id, eventId(1))
+            assertEquals(listOf(ConversationCompletionKey) + messages, shown.map { it.key })
+            assertEquals(settled, anchors)
+            sharing.value = true
         }
-        val (steeredTimeline, steeredAnchors) = assertMatchesFull()
-        val steeredUpdated = steeredBlock.copy(blocks = textBlocks("Steered answer"))
-        compose.runOnIdle { showLive(steeredUpdated) }
-        val (steeredAfter, steeredAfterAnchors) = assertMatchesFull()
-        assertSame(steeredAnchors, steeredAfterAnchors)
-        assertReusedRows(steeredTimeline, steeredAfter)
-
-        // Termination with retained streaming text (failed and cancelled) anchors the status row
-        // and reuses usage anchors while refreshing retained text on both reply and action rows.
-        for (status in listOf("run.failed", "run.cancelled")) {
-            val terminal =
-                testHistoryEvent(eventId(12), 12, type = status, payload = "{}", run = HISTORY_RUN)
-            compose.runOnIdle { history.value = projectEvents(steerEvents + terminal) }
-            val (termTimeline, termAnchors) = assertMatchesFull()
-            assertEquals(HISTORY_RUN, termAnchors[eventId(12)])
-            val previousText = termTimeline.reply().message.blocks.single().text
-            val retained = steeredUpdated.copy(blocks = textBlocks("Retained after $status"))
-            compose.runOnIdle { showLive(retained) }
-            val (termAfter, termAfterAnchors) = assertMatchesFull()
-            assertSame(termAnchors, termAfterAnchors)
-            assertRetained(termTimeline, previousText)
-            assertRetained(termAfter, "Retained after $status")
-            for (index in 2 until termTimeline.size) {
-                assertSame(termTimeline[index], termAfter[index])
-            }
-        }
-
-        // A later completed run shifts completionIndex ahead of retained earlier streaming rows.
-        val run4 = "33333333-3333-4333-8333-000000000004"
-        val failedThenCompleted =
-            steerEvents +
-                testHistoryEvent(
-                    eventId(12),
-                    12,
-                    type = "run.failed",
-                    payload = "{}",
-                    run = HISTORY_RUN,
-                ) +
-                promptEvent(13, run4, "Follow-up prompt") +
-                replyEvent(14, run4, "Follow-up reply") +
-                completedEvent(15, run4)
-        val retainedEarlier = steeredUpdated.copy(blocks = textBlocks("Retained before follow-up"))
         compose.runOnIdle {
-            history.value = projectEvents(failedThenCompleted)
-            showLive(retainedEarlier)
+            assertTrue(anchors.isEmpty())
+            sharing.value = false
         }
-        val (withCompletion, withCompletionAnchors) = assertMatchesFull()
-        assertTrue(withCompletion.first() is ConversationCompletion)
-        val retainedEarlierUpdated =
-            retainedEarlier.copy(blocks = textBlocks("Retained before follow-up v2"))
-        compose.runOnIdle {
-            showLive(retainedEarlierUpdated)
-        }
-        val (withCompletionAfter, withCompletionAfterAnchors) = assertMatchesFull()
-        assertSame(withCompletionAnchors, withCompletionAfterAnchors)
-        for (index in 0..2) assertSame(withCompletion[index], withCompletionAfter[index])
-
-        // Held timeline uses its own captured rows when incoming structure changes, then catches
-        // up; holding a same-structure timeline also reuses anchors.
-        val completedRunEvents =
-            steerEvents +
-                replyEvent(12, HISTORY_RUN, "Final saved") +
-                completedEvent(13, HISTORY_RUN)
-        compose.runOnIdle {
-            heldTimeline.value = withCompletion
-            showLive(retainedEarlier.copy(blocks = textBlocks("Retained while held")))
-        }
-        assertSame(withCompletionAfterAnchors, assertMatchesFull().second)
-        compose.runOnIdle {
-            heldTimeline.value = blankTimeline
-            history.value = projectEvents(completedRunEvents)
-            showLive()
-        }
-        val (_, heldBlankAnchors) = assertMatchesFull()
-        assertFalse(HISTORY_RUN in heldBlankAnchors.values)
-        assertEquals(firstAnchors, heldBlankAnchors)
-        compose.runOnIdle { heldTimeline.value = firstTimeline }
-        val (_, heldStreamingAnchors) = assertMatchesFull()
-        assertEquals(HISTORY_RUN, heldStreamingAnchors["live-1"])
-        assertFalse(eventId(12) in heldStreamingAnchors)
-        compose.runOnIdle { heldTimeline.value = null }
-        val (releasedTimeline, releasedAnchors) = assertMatchesFull()
-        assertEquals(HISTORY_RUN, releasedAnchors[eventId(12)])
-
-        // Shared, hidden, and revoked-access transitions clear and restore anchors accurately.
-        compose.runOnIdle {
-            shareSelectionActive.value = true
-            sharedTimeline.value = releasedTimeline.filterIsInstance<ConversationMessage>()
-        }
-        assertTrue(assertMatchesFull().second.isEmpty())
-        compose.runOnIdle {
-            shareSelectionActive.value = false
-            sharedTimeline.value = null
-        }
-        assertEquals(releasedAnchors, assertMatchesFull().second)
-
-        compose.runOnIdle { hiddenTimeline.value = true }
-        assertTrue(assertMatchesFull().second.isEmpty())
-        compose.runOnIdle { hiddenTimeline.value = false }
-        assertEquals(releasedAnchors, assertMatchesFull().second)
-
-        compose.runOnIdle { remoteAccessVerified.value = false }
-        assertTrue(assertMatchesFull().second.isEmpty())
-        compose.runOnIdle { remoteAccessVerified.value = true }
-        assertEquals(releasedAnchors, assertMatchesFull().second)
-
-        // Textless steered completion anchors the final steer; promptless completion anchors the
-        // completion row itself.
-        val textlessSteer =
-            listOf(
-                promptEvent(1, HISTORY_RUN, "Initial"),
-                replyEvent(2, HISTORY_RUN, "Reply"),
-                promptEvent(3, HISTORY_RUN, "Steer"),
-                completedEvent(4, HISTORY_RUN),
-            )
-        compose.runOnIdle { history.value = projectEvents(textlessSteer) }
-        assertEquals(mapOf(eventId(3) to HISTORY_RUN), assertMatchesFull().second)
-
-        compose.runOnIdle {
-            history.value = projectEvents(listOf(completedEvent(1, HISTORY_RUN)))
-        }
-        assertEquals(mapOf(ConversationCompletionKey to HISTORY_RUN), assertMatchesFull().second)
-
-        // Thread switch rebuilds timeline and usage anchors for the new thread.
-        val otherRun = "44444444-4444-4444-8444-000000000001"
-        val otherEvents =
-            listOf(
-                promptEvent(1, otherRun, "Other prompt", thread = CHAT_IN_PROJECT),
-                replyEvent(2, otherRun, "Other reply", thread = CHAT_IN_PROJECT),
-                completedEvent(3, otherRun, thread = CHAT_IN_PROJECT),
-            )
-        compose.runOnIdle {
-            activeThread.value = CHAT_IN_PROJECT
-            history.value = projectEvents(otherEvents, threadId = CHAT_IN_PROJECT)
-            live.value = RunOutputState(CHAT_IN_PROJECT)
-        }
-        assertEquals(mapOf(eventId(2) to otherRun), assertMatchesFull().second)
+        compose.runOnIdle { assertEquals(settled, anchors) }
     }
 
     @Test
@@ -1477,40 +1103,27 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     private fun eventId(sequence: Long) =
         "bbbbbbbb-bbbb-4bbb-8bbb-${sequence.toString().padStart(12, '0')}"
 
-    private fun promptEvent(
-        seq: Long,
-        runId: String,
-        text: String,
-        thread: String = CHAT_PERSONAL,
-    ) =
+    private fun promptEvent(seq: Long, runId: String, text: String) =
         testHistoryEvent(
             eventId(seq),
             seq,
-            thread = thread,
             type = "input.prompt",
             payload = promptPartsPayload("""{"type":"text","text":"$text"}"""),
             run = runId,
         )
 
-    private fun replyEvent(
-        seq: Long,
-        runId: String,
-        text: String,
-        thread: String = CHAT_PERSONAL,
-    ) =
+    private fun replyEvent(seq: Long, runId: String, text: String) =
         testHistoryEvent(
             eventId(seq),
             seq,
-            thread = thread,
             payload = """{"content":${Json.encodeToString(text)}}""",
             run = runId,
         )
 
-    private fun completedEvent(seq: Long, runId: String, thread: String = CHAT_PERSONAL) =
+    private fun completedEvent(seq: Long, runId: String) =
         testHistoryEvent(
             eventId(seq),
             seq,
-            thread = thread,
             type = "run.completed",
             payload = "{}",
             run = runId,

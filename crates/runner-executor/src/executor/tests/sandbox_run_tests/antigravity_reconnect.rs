@@ -12,7 +12,7 @@ use crate::executor::tests::support::{
     sandbox_read_file_error, test_executor_config_with_http, test_executor_http_client,
 };
 
-use super::network_snapshot::run_with_network_snapshot;
+use super::network_snapshot::{run_with_network_snapshot, run_with_network_snapshot_and_telemetry};
 
 async fn run_antigravity_failure(
     http: &HttpClient,
@@ -219,6 +219,128 @@ async fn run_antigravity_scenario(
     let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
 
     run_with_network_snapshot(&factory, &context, &config, scenario.snapshot).await
+}
+
+#[tokio::test]
+async fn agent_execute_pairs_the_final_reason_with_the_selected_antigravity_evidence() {
+    use guest_contracts::antigravity_failure::{
+        AntigravityFailureEvidence, AntigravityFailureSourceKind, AntigravityNoticeKind,
+        AntigravityRpcMethod,
+    };
+    use guest_contracts::failure_report::GuestFailureReport;
+
+    let notice = |status| AntigravityFailureEvidence {
+        source_kind: AntigravityFailureSourceKind::FramedNotice,
+        notice_kind: Some(AntigravityNoticeKind::HttpError),
+        http_status: Some(status),
+        rpc_method: None,
+        rpc_code: None,
+    };
+    let model_selection = AntigravityFailureEvidence {
+        source_kind: AntigravityFailureSourceKind::RpcError,
+        notice_kind: None,
+        http_status: None,
+        rpc_method: Some(AntigravityRpcMethod::SessionSetConfigOption),
+        rpc_code: Some(-32602),
+    };
+    let http = test_executor_http_client();
+    for (evidence, reason, snapshot, expected) in [
+        (
+            notice(404),
+            Some(FailureReason::ProviderBadRequest),
+            None,
+            json!({
+                "failure_reason": "provider_bad_request",
+                "antigravity_failure_source_kind": "framed_notice",
+                "antigravity_notice_kind": "http_error",
+                "antigravity_http_status": 404,
+            }),
+        ),
+        (
+            notice(400),
+            None,
+            Some(json!({"state": "available"})),
+            json!({
+                "antigravity_failure_source_kind": "framed_notice",
+                "antigravity_notice_kind": "http_error",
+                "antigravity_http_status": 400,
+            }),
+        ),
+        (
+            model_selection,
+            Some(FailureReason::UnsupportedModel),
+            Some(json!({"state": "available"})),
+            json!({
+                "failure_reason": "unsupported_model",
+                "antigravity_failure_source_kind": "rpc_error",
+                "antigravity_rpc_method": "session_set_config_option",
+                "antigravity_rpc_code": -32602,
+            }),
+        ),
+        (
+            model_selection,
+            Some(FailureReason::UnsupportedModel),
+            Some(json!({"state": "available", "antigravity": "reconnect_required"})),
+            json!({
+                "failure_reason": "reconnect_required",
+                "antigravity_failure_source_kind": "rpc_error",
+                "antigravity_rpc_method": "session_set_config_option",
+                "antigravity_rpc_code": -32602,
+            }),
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let config = test_executor_config_with_http(dir.path(), http.clone()).await;
+        let context = antigravity_oauth_context();
+        let mut diagnostic = FailureDiagnostic::new(
+            FailureClass::CliNonzero,
+            AgentFramework::Antigravity,
+            PromptMetadata::from_prompt("private prompt"),
+        )
+        .with_cli_exit_code(1)
+        .with_failure_detail_source(FailureDetailSource::AntigravityResult);
+        diagnostic.failure_reason = reason;
+        diagnostic.antigravity_failure = Some(evidence);
+        let report = GuestFailureReport::new(
+            context.run_id.to_string(),
+            Some("safe failure message"),
+            Some(diagnostic),
+        )
+        .unwrap();
+        let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::with_wait_process_code(
+            1,
+        ));
+        overrides.push_read_file_result(Ok(Some(report.encode().unwrap())));
+        let factory = MockSandboxFactory::with_overrides(overrides);
+        let mut telemetry = test_telemetry(&config, &context);
+        let outcome = run_with_network_snapshot_and_telemetry(
+            &factory,
+            &context,
+            &config,
+            snapshot,
+            &mut telemetry,
+        )
+        .await;
+        assert_eq!(outcome.exit_code(), 1);
+        let mut rows = telemetry.pending_rows();
+        let mut operations = rows
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .filter(|row| row["action_type"] == "agent_execute");
+        let row = operations.next().unwrap();
+        assert!(operations.next().is_none());
+        assert_eq!(row["success"], false);
+        assert_eq!(row["error"], "safe failure message");
+        assert!(row["duration_ms"].is_u64());
+        row.as_object_mut().unwrap().retain(|key, _| {
+            !matches!(
+                key.as_str(),
+                "ts" | "action_type" | "success" | "duration_ms" | "error" | "runner_startup_path"
+            )
+        });
+        assert_eq!(*row, expected);
+    }
 }
 
 #[tokio::test]

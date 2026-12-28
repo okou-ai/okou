@@ -951,11 +951,15 @@ def _requestheaders_after_authority(
         and "mcpEndpoint" in classification.firewall_allow.api_entry
     ):
         # Tool admission needs the complete message, even for header-only credentials.
+        allow = classification.firewall_allow
+        limit = mcp_firewall.request_limit(
+            flow, allow.api_entry["mcpEndpoint"], allow.name, allow.mcp_tools
+        )
         flow.request.stream = False
         body_check = request_body_admission.check_request_headers(
             flow,
             request_end_stream=request_end_stream,
-            max_body_bytes=mcp_firewall.MAX_REQUEST_BYTES,
+            max_body_bytes=limit,
             method_allows_missing_content_length=flow.request.method in ("GET", "DELETE"),
         )
         if body_check.kind != "ok":
@@ -965,7 +969,7 @@ def _requestheaders_after_authority(
                 body_check=body_check,
                 error="invalid_mcp_framing",
                 message="MCP request body cannot be inspected",
-                max_body_bytes=mcp_firewall.MAX_REQUEST_BYTES,
+                max_body_bytes=limit,
             )
         else:
             _restore_request_headers_probe_metadata(flow, metadata_snapshot)

@@ -1,3 +1,4 @@
+import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
@@ -40,7 +41,10 @@ import { isCreateTask, useTemplatePages } from "./create-template-page.tsx";
 import { CapabilityHomeContent } from "./capability-home-page.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { RunEstimateChip } from "./run-estimate-chip.tsx";
-import { MessagePdfAction } from "./message-pdf-action.tsx";
+import {
+  ExportMessagePdfClick,
+  MessagePdfAction,
+} from "./message-pdf-action.tsx";
 import { VisualizationPreferencesChip } from "./visualization-preferences-chip.tsx";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { Toolbar } from "@base-ui/react/toolbar";
@@ -271,7 +275,10 @@ import {
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
-import type { ChatClipboardAttachment } from "../../signals/okou-page/clipboard.ts";
+import type {
+  ChatClipboardAttachment,
+  ChatClipboardPayload,
+} from "../../signals/okou-page/clipboard.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type {
   HeaderAutomationSignals,
@@ -323,6 +330,7 @@ import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,
+  isAutoSelectedModel,
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import type { ChatRunModelSelection } from "../../signals/chat-page/chat-event-state.ts";
@@ -375,7 +383,7 @@ import {
   changeThreadEmoji$,
   openRenameChatThreadDialogForThreadId$,
 } from "../../signals/chat-page/chat-thread-rename.ts";
-import { ChatComposer } from "./chat-composer.tsx";
+import { ChatComposer, composerMessage } from "./chat-composer.tsx";
 import { ComposerCapabilityTray } from "./composer-capability-tray.tsx";
 import { RAIL_ITEM_ENTER, railItemEnterDelay } from "./composer-rail.tsx";
 import {
@@ -391,6 +399,7 @@ import {
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { AvatarFromUrl } from "./sidebar-shared.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
@@ -602,8 +611,8 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   }
 
   return (
-    <ChatPageHeader>
-      <div className="flex min-w-0 items-center gap-2 pr-3">
+    <ChatPageHeader className="mac-window:gap-x-10">
+      <div className="flex min-w-0 items-center gap-2 pr-3 mac-window:pr-0">
         <ChatThreadHeaderTitle thread={thread} />
         <SettledChatThreadActions thread={thread}>
           <ChatThreadMutedButton thread={thread} />
@@ -1062,7 +1071,7 @@ function ChatThreadEmojiPreview() {
           </span>
         </>
       ) : (
-        <span className="text-xs text-muted-foreground/70">
+        <span className="text-xs text-muted-foreground">
           {t(($) => {
             return $.chat.thread.pickEmoji;
           })}
@@ -1223,7 +1232,7 @@ function ChatThreadEmojiSection({
           {label}
         </span>
         {shortcutHint && (
-          <span className="text-[11px] text-muted-foreground/70">
+          <span className="text-[11px] text-muted-foreground">
             {shortcutHint}
           </span>
         )}
@@ -1295,7 +1304,7 @@ function ChatThreadEmojiGrid({
             {shortcutDigit !== null && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-0 right-0.5 text-[9px] leading-none text-muted-foreground/60"
+                className="pointer-events-none absolute bottom-0 right-0.5 text-[9px] leading-none text-muted-foreground"
               >
                 {shortcutDigit}
               </span>
@@ -2612,7 +2621,7 @@ function formatCompactDuration(totalSeconds: number): string {
 }
 
 const RUN_SECTION_LABEL_CLASS =
-  "min-w-0 max-w-full shrink-0 break-words font-serif text-sm leading-5 italic text-muted-foreground/50";
+  "min-w-0 max-w-full shrink-0 break-words font-serif text-sm leading-5 italic text-muted-foreground";
 const RUN_SECTION_ROW_CLASS =
   "grid grid-cols-1 @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:items-start";
 
@@ -2755,17 +2764,40 @@ function ModelWorkSectionRow({
   section: RunWorkSectionControl;
 }) {
   const models = useLastResolved(userModels$);
+  const { hideAvatar } = useGet(chatReplyLayout$);
   const entry = findUserModel(models, model);
+  const icon =
+    hideAvatar &&
+    (isAutoSelectedModel(model) || entry?.provider === "built-in") ? (
+      <ProviderIcon type="built-in" className="size-[1lh]" />
+    ) : entry && entry.provider !== "built-in" ? (
+      <ConnectorIcon
+        icon={RUN_MODEL_ICONS[entry.provider]}
+        className={hideAvatar ? "size-[1lh]" : "size-4"}
+      />
+    ) : undefined;
   return (
     <RunWorkSectionRow
       {...section}
       modelName={userModelShortName(models, model)}
+      separateModelIcon={hideAvatar && icon !== undefined}
       modelIcon={
-        entry && entry.provider !== "built-in" ? (
-          <span role="img" aria-label={entry.name} className="inline-flex">
-            <ConnectorIcon icon={RUN_MODEL_ICONS[entry.provider]} size={16} />
+        icon && (
+          <span
+            role="img"
+            aria-label={userModelDisplayName(models, model)}
+            className={
+              hideAvatar
+                ? cn(
+                    CHAT_THREAD_RESPONSE_LINE_CLASS,
+                    "mr-2 flex w-7 shrink-0 items-center justify-center @[960px]:-ml-[46px] @[960px]:mr-2.5 @[960px]:w-9",
+                  )
+                : "inline-flex"
+            }
+          >
+            {icon}
           </span>
-        ) : undefined
+        )
       }
     />
   );
@@ -2774,6 +2806,7 @@ function ModelWorkSectionRow({
 function RunWorkSectionRow({
   modelName,
   modelIcon,
+  separateModelIcon,
   startTime,
   endTime,
   stepCount,
@@ -2782,6 +2815,7 @@ function RunWorkSectionRow({
 }: RunWorkSectionControl & {
   modelName?: string;
   modelIcon?: ReactNode;
+  separateModelIcon?: boolean;
 }) {
   const collapsible = stepCount > 0;
   const showModel = modelName !== undefined;
@@ -2789,9 +2823,11 @@ function RunWorkSectionRow({
   const numberFormat = useGet(numberFormat$);
   const content = (
     <>
-      <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
-        {modelIcon ?? <Hourglass aria-hidden />}
-      </span>
+      {!separateModelIcon && (
+        <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
+          {modelIcon ?? <Hourglass aria-hidden />}
+        </span>
+      )}
       <span
         className={cn(
           "min-w-0",
@@ -2853,7 +2889,7 @@ function RunWorkSectionRow({
           aria-hidden
           size={16}
           className={cn(
-            "ml-1 shrink-0 text-muted-foreground/70 transition-transform",
+            "ml-1 shrink-0 text-muted-foreground transition-transform",
             expanded && "rotate-90",
           )}
         />
@@ -2870,6 +2906,7 @@ function RunWorkSectionRow({
       data-chat-selection-actions-disabled
       className="flex min-h-9 items-center"
     >
+      {separateModelIcon && modelIcon}
       {collapsible ? (
         <Button
           type="button"
@@ -5662,14 +5699,11 @@ function RunLogsAction({ runId }: { runId: string }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={label}
-          className={cn(
-            buttonVariants({
-              variant: "quiet",
-              size: "icon-xs",
-              iconSize: "sm",
-            }),
-            "text-muted-foreground/60",
-          )}
+          className={buttonVariants({
+            variant: "quiet",
+            size: "icon-xs",
+            iconSize: "sm",
+          })}
         >
           <ChartLine />
         </a>
@@ -5715,7 +5749,6 @@ function UserMessageActions({
                 iconSize="sm"
                 showTooltip
                 onClick={onClick}
-                className="text-muted-foreground/60"
                 aria-label={t(($) => {
                   return $.chat.actions.copyMessage;
                 })}
@@ -6434,6 +6467,7 @@ function UserMessageContent({
   onOpenMedia: (
     entry: Extract<UserMessageRenderPart, { type: "file" }>,
     kind: "image" | "video",
+    imagePreviewMode?: "sidebar",
   ) => void;
   document: UserMessageRenderDocument;
   /** Sits directly left of the bubble, for example the pending spinner. */
@@ -6457,11 +6491,15 @@ function UserMessageContent({
         const kind = image ? "image" : "video";
         media.push(
           <MessageMediaPreview
+            threadId={threadId}
             key={fileId}
             kind={kind}
             signals={signals}
             filename={filename}
             attachment
+            preview={() => {
+              onOpenMedia(entry, kind, "sidebar");
+            }}
             onPreview={() => {
               onOpenMedia(entry, kind);
             }}
@@ -6691,6 +6729,57 @@ function UserMessageDelivery({ eventId }: { eventId: string }) {
   );
 }
 
+function messagePayload(
+  document: NonNullable<EnrichedChatEvent["userMessageRenderDocument"]>,
+): ChatClipboardPayload {
+  const [answer] = document.parts;
+  if (document.parts.length === 1 && answer?.type === "ai_question_answer") {
+    return { text: answerText(answer), attachments: [] };
+  }
+  const userMessage = document.document;
+  return {
+    text: messageDocumentToPrompt(userMessage) ?? "",
+    attachments: clipboardAttachmentsFromUserMessage(userMessage),
+    userMessage,
+  };
+}
+
+function useUserMessageMenu(
+  thread: ChatPanelSignals,
+  renderDocument: EnrichedChatEvent["userMessageRenderDocument"],
+) {
+  const viewSignal = useViewSignal();
+  const paste = useSet(thread.composer.draft.pasteMessage$);
+  const copyEvent = useSet(thread.copyEvent$);
+  return (click: ReactMouseEvent) => {
+    if (
+      !renderDocument ||
+      !(click.target instanceof Element) ||
+      !click.target.closest(
+        '[data-slot="chat-user-message"],[data-slot="chat-user-message-attachments"]',
+      ) ||
+      click.target.closest("a,button,input,textarea,[contenteditable=true]")
+    ) {
+      return;
+    }
+    desktopMenu(
+      click,
+      [
+        {
+          copyMessage: () => {
+            return copyEvent(messagePayload(renderDocument), viewSignal);
+          },
+          reuse: () => {
+            const content = composerMessage(messagePayload(renderDocument));
+            return paste({ ...content, append: true }, viewSignal);
+          },
+        },
+      ],
+      viewSignal,
+    );
+  };
+}
+
 function PagedUserMessage({
   event,
   thread,
@@ -6705,6 +6794,7 @@ function PagedUserMessage({
   const renderDocument = event.userMessageRenderDocument;
   const viewSignal = useViewSignal();
   const openPreview = useOpenAttachmentPreview();
+  const menu = useUserMessageMenu(thread, renderDocument);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
   const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
@@ -6726,12 +6816,14 @@ function PagedUserMessage({
   const nonContentRenderPart = userMessageAnnotationRenderPart(renderDocument);
   const annotationPart =
     nonContentRenderPart?.type === "source" ? nonContentRenderPart : undefined;
+  const showCopy = canCopy && sharingPhase === "idle";
   const pulled = stackedOnPrevious && !collapseForSharing;
   return (
     <div
       id={inputPromptRunAnchor(inputEvent)}
       ref={turnOnRef}
       data-role="user"
+      onContextMenu={showCopy ? menu : undefined}
       data-chat-scroll-anchor-event-id={event.id}
       data-turn-created-at={event.createdAt}
       data-chat-user-message-stacked={pulled || undefined}
@@ -6762,7 +6854,7 @@ function PagedUserMessage({
                 folding={thread.userMessageFolding}
                 threadId={thread.threadId}
                 document={renderDocument}
-                onOpenMedia={({ part, signals }, kind) => {
+                onOpenMedia={({ part, signals }, kind, imagePreviewMode) => {
                   const input = {
                     threadId: thread.threadId,
                     filename: part.filenameSnapshot,
@@ -6773,7 +6865,12 @@ function PagedUserMessage({
                   };
                   openPreview(
                     kind === "image"
-                      ? { ...input, kind, sourceEventId: event.id }
+                      ? {
+                          ...input,
+                          kind,
+                          sourceEventId: event.id,
+                          imagePreviewMode,
+                        }
                       : { ...input, kind },
                   );
                 }}
@@ -6785,26 +6882,10 @@ function PagedUserMessage({
                   still pulled up by the height this row holds. */}
               {collapseForSharing ? null : (
                 <UserMessageActions
-                  showCopy={canCopy && sharingPhase === "idle"}
+                  showCopy={showCopy}
                   onCopy={() => {
-                    const [answer] = renderDocument.parts;
-                    if (
-                      renderDocument.parts.length === 1 &&
-                      answer?.type === "ai_question_answer"
-                    ) {
-                      return copyEvent(
-                        { text: answerText(answer), attachments: [] },
-                        viewSignal,
-                      );
-                    }
-                    const userMessage = renderDocument.document;
                     return copyEvent(
-                      {
-                        text: messageDocumentToPrompt(userMessage) ?? "",
-                        attachments:
-                          clipboardAttachmentsFromUserMessage(userMessage),
-                        userMessage,
-                      },
+                      messagePayload(renderDocument),
                       viewSignal,
                     );
                   }}
@@ -6914,11 +6995,7 @@ function RunWorkSectionContent({
   section,
   main,
 }: RunWorkSectionProps) {
-  const model = useLastResolved(featureSwitches$)?.[
-    FeatureSwitchKey.ChatReplyModelAvatar
-  ]
-    ? group.runModel
-    : undefined;
+  const model = group.runModel;
   const showHistory =
     (section.expanded || section.stepCount === 0) &&
     section.hiddenEvents.length > 0;
@@ -7002,6 +7079,56 @@ function PagedAssistantGroup(props: PagedAssistantGroupProps) {
   );
 }
 
+function useReplyMenu() {
+  const menuSignal = useViewSignal();
+  return (event: ReactMouseEvent) => {
+    if (
+      !window.okouDesktop?.contextMenu ||
+      !(event.target instanceof Element) ||
+      !event.target.closest("[data-chat-selection-source]") ||
+      event.target.closest(
+        "a,button,img,input,textarea,[contenteditable=true],[data-chat-run-work-history-list]",
+      )
+    ) {
+      return;
+    }
+    // Keep streaming, sharing and permission states in sync with the toolbar.
+    const groupElement = event.currentTarget;
+    function action(name: string) {
+      const button = groupElement.querySelector<HTMLElement>(
+        '[data-desktop-action="' + name + '"]:not(:disabled)',
+      );
+      if (!button) {
+        return;
+      }
+      return () => {
+        if (!button.isConnected) {
+          return;
+        }
+        if (name === "exportPDF" && button instanceof HTMLButtonElement) {
+          button.dispatchEvent(new ExportMessagePdfClick());
+        } else {
+          button.click();
+        }
+      };
+    }
+    desktopMenu(
+      event,
+      [
+        {
+          copyReply: action("copyReply"),
+          forkReply: action("forkReply"),
+        },
+        {
+          exportPDF: action("exportPDF"),
+          shareReply: action("shareReply"),
+        },
+      ],
+      menuSignal,
+    );
+  };
+}
+
 function AssistantGroupLayout({
   group,
   thread,
@@ -7015,6 +7142,7 @@ function AssistantGroupLayout({
   finalEvent: EnrichedChatEvent | undefined;
   children: ReactNode;
 }) {
+  const menu = useReplyMenu();
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
@@ -7046,6 +7174,7 @@ function AssistantGroupLayout({
   return (
     <div
       id={groupElementId}
+      onContextMenu={menu}
       ref={turnOnRef}
       data-role="assistant"
       data-chat-run-id={runId}
@@ -7207,7 +7336,7 @@ function UsageChip({
         render={
           <button
             type="button"
-            className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground/70 hover:bg-state-hover hover:text-foreground transition-colors duration-150"
+            className="relative inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground transition-colors duration-150 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2"
             aria-label={`${ariaLabel} ${total}`}
           >
             <Coins size={16} />
@@ -7350,7 +7479,7 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
       <ChevronRight
         aria-hidden
         size={16}
-        className="shrink-0 text-muted-foreground/60"
+        className="shrink-0 text-muted-foreground"
       />
     </>
   );
@@ -7446,7 +7575,7 @@ function RelatedArtifactsDialog({
                 variant="quiet"
                 size="xs"
                 iconSize="sm"
-                className="gap-1.5 px-2 text-xs text-muted-foreground/60 tabular-nums"
+                className="gap-1.5 px-2 text-xs tabular-nums"
                 aria-label={triggerLabel}
                 data-testid="chat-run-related-artifacts-trigger"
               >
@@ -7536,7 +7665,7 @@ function PagedGroupPrimaryActions({
                     size="icon-xs"
                     iconSize="sm"
                     onClick={onClick}
-                    className="text-muted-foreground/60"
+                    data-desktop-action="copyReply"
                     aria-label={t(($) => {
                       return $.chat.actions.copyMessage;
                     })}
@@ -7565,11 +7694,11 @@ function PagedGroupPrimaryActions({
             variant="quiet"
             size="icon-xs"
             iconSize="sm"
-            className="text-muted-foreground/60"
             aria-label={t(($) => {
               return $.chat.fork.fromHere;
             })}
             onClick={onFork}
+            data-desktop-action="forkReply"
           >
             <Split />
           </Button>

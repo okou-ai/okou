@@ -958,7 +958,9 @@ async fn eight_reads_bound_capacity_fifo_and_observation_under_continuous_arriva
     let mut ids = Vec::new();
     for _ in 0..24 {
         let id = RunId::new_v4();
-        let (intent, pending) = watch::channel(None);
+        let intent = RunCancellationHandle::new();
+        let mut pending = intent.stop_intent();
+        pending.borrow_and_update();
         intents.push(pending);
         ids.push(id);
         let mut reader = Box::pin(read_loop(

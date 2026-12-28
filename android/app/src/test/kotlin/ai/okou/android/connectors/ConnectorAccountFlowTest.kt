@@ -407,14 +407,16 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         assertMissing("Enter an account name.")
         val input = tag("connector-input").performClick()
         val save = text("Save")
-        input.replaceTextAndExpect("  工作日历  ") { save.assertIsNotEnabled() }
-        input.replaceTextAndExpect("   ") { save.assertIsNotEnabled() }
+        input.replaceTextAndExpect("\uFEFF 工作日历  ") { save.assertIsNotEnabled() }
+        input.replaceTextAndExpect("\uFEFF") { save.assertIsNotEnabled() }
         assertDisplayed("Enter an account name.")
         input.assertIsFocused()
-        input.replaceTextAndExpect("x".repeat(256)) { save.assertIsNotEnabled() }
+        val limitName = "x".repeat(254) + "🚀"
+        input.replaceTextAndExpect(limitName + "x") { save.assertIsNotEnabled() }
+        input.performImeAction()
         assertDisplayed("The account name exceeds the character limit of 255.")
-        input.performTextReplacement("  Meeting calendar  ")
-        save.clickAndExpect { compose.waitText("Meeting calendar") }
+        input.replaceTextAndExpect(" \uFEFF$limitName ") { save.assertIsEnabled() }
+        save.clickAndExpect { compose.waitText(limitName) }
     }
 
     @Test
@@ -472,7 +474,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             val save = text("Save").assertIsEnabled()
             assertMissing(NET_FAIL)
             fixture.rejectConnection = true
-            save.clickAndExpect { compose.waitText(NET_FAIL) }
+            save.clickAndExpect { compose.waitForRetryError(NET_FAIL) }
             input.assertIsFocused()
             compose.waitText("Meeting calendar")
             save.assertIsEnabled()

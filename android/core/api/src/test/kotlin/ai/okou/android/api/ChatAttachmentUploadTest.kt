@@ -67,6 +67,7 @@ class ChatAttachmentUploadTest {
     private inner class SingleUpload(file: File) : Upload(file) {
         val prepareCalls = AtomicInteger()
         val putCalls = AtomicInteger()
+        val completions = CopyOnWriteArrayList<String>()
         var prepare: (Int) -> MockResponse = { prepared() }
         var put: (Int) -> MockResponse = { okPut() }
         var complete: (Int) -> MockResponse = { completed() }
@@ -80,7 +81,14 @@ class ChatAttachmentUploadTest {
             when (request.requestUrl!!.encodedPath) {
                 "/api/uploads/prepare" -> prepare(prepareCalls.incrementAndGet())
                 "/put/file" -> put(putCalls.incrementAndGet())
-                "/api/uploads/complete" -> complete(completeCalls.incrementAndGet())
+                "/put/restarted" -> {
+                    putCalls.incrementAndGet()
+                    okPut()
+                }
+                "/api/uploads/complete" -> {
+                    completions += request.body.readUtf8()
+                    complete(completeCalls.incrementAndGet())
+                }
                 else -> error("Unexpected path ${request.path}")
             }
 
@@ -97,24 +105,34 @@ class ChatAttachmentUploadTest {
         MockResponse().setResponseCode(code).setHeader("Retry-After", "0")
 
     @Test
-    fun singlePutRetriesReusePreparedUrlWithoutRepeatingPrepare() = runTest {
+    fun finalPutUsesANewUploadAndOnlyConfirmsItsFile() = runTest {
         val file = folder.newFile("photo.bin").apply { writeBytes(ByteArray(32) { it.toByte() }) }
         val upload = SingleUpload(file)
+        upload.prepare = { attempt ->
+            if (attempt == 1) upload.prepared()
+            else
+                prepareSingleJson(upload.baseUrl, file.name, file.length(), NEW_ID).toJsonResponse()
+        }
+        upload.complete = {
+            completeSingleJson(file.name, file.length(), NEW_ID).toJsonResponse()
+        }
         upload.put = { attempt ->
             when (attempt) {
                 1 -> retry()
                 2 -> MockResponse().setResponseCode(425)
                 3,
                 4 -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                else -> okPut()
+                else -> retry(429)
             }
         }
         upload.withClient {
             val result = send()
-            assertEquals(UPLOAD_ID, result.id)
+            assertEquals(NEW_ID, result.id)
             assertEquals(file.length(), result.size)
         }
-        upload.assertCalls(1, 5, 1)
+        upload.assertCalls(2, 5, 1)
+        assertTrue(upload.completions.single().contains(NEW_ID))
+        assertFalse(upload.completions.single().contains(UPLOAD_ID))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -207,9 +225,12 @@ class ChatAttachmentUploadTest {
     private inner class Multipart(name: String) : Upload(folder.newFile(name)) {
         private val chunk = 5L * 1024 * 1024
         val size = chunk + 16L
+        val prepareCalls = AtomicInteger()
         val part1Calls = AtomicInteger()
         val part2Calls = AtomicInteger()
-        val abortCalls = AtomicInteger()
+        private val id: String
+            get() = if (prepareCalls.get() == 1) UPLOAD_ID else NEW_ID
+
         var part1: (Int) -> MockResponse = { retry() }
         var part2: () -> MockResponse = { okPut() }
 
@@ -219,27 +240,26 @@ class ChatAttachmentUploadTest {
 
         override fun dispatch(request: RecordedRequest): MockResponse =
             when (request.requestUrl!!.encodedPath) {
-                "/api/uploads/prepare" ->
-                    prepareMultipartJson(baseUrl, file.name, size, chunk).toJsonResponse()
-                "/put/part1" -> part1(part1Calls.incrementAndGet())
-                "/put/part2" -> {
+                "/api/uploads/prepare" -> {
+                    prepareCalls.incrementAndGet()
+                    prepareMultipartJson(baseUrl, file.name, size, chunk, id).toJsonResponse()
+                }
+                "/put/$id/part1" -> part1(part1Calls.incrementAndGet())
+                "/put/$id/part2" -> {
                     part2Calls.incrementAndGet()
                     part2()
                 }
                 "/api/uploads/multipart/complete" -> {
                     completeCalls.incrementAndGet()
-                    """{"id":"$UPLOAD_ID","url":"$ARTIFACT_URL"}""".toJsonResponse()
-                }
-                "/api/uploads/multipart/abort" -> {
-                    abortCalls.incrementAndGet()
-                    """{"id":"$UPLOAD_ID"}""".toJsonResponse()
+                    check(request.body.readUtf8().contains("upload-$id"))
+                    """{"id":"$id","url":"$ARTIFACT_URL"}""".toJsonResponse()
                 }
                 else -> error("Unexpected path ${request.path}")
             }
     }
 
     @Test
-    fun multipartUploadsRunPartsConcurrentlyAndRetryFailedPartWithoutAbort() = runTest {
+    fun multipartUploadsRunPartsConcurrentlyAndRetryFailedPart() = runTest {
         val upload = Multipart("large.bin")
         val part1Arrived = CountDownLatch(1)
         val part2Arrived = CountDownLatch(1)
@@ -264,39 +284,67 @@ class ChatAttachmentUploadTest {
         }
         assertEquals(2, upload.part1Calls.get())
         assertEquals(1, upload.part2Calls.get())
-        assertEquals(0, upload.abortCalls.get())
+        assertEquals(1, upload.prepareCalls.get())
         assertEquals(1, upload.completeCalls.get())
         upload.assertProgress()
     }
 
     @Test
-    fun multipartUploadAbortsWhenPartRetriesExhaust() = runTest {
+    fun freshMultipartSessionResendsTheSuccessfulPartsToo() = runTest {
+        val upload = Multipart("restart.bin")
+        val part2Arrived = CountDownLatch(1)
+        upload.part2 = {
+            part2Arrived.countDown()
+            okPut()
+        }
+        upload.part1 = {
+            check(part2Arrived.await(5, TimeUnit.SECONDS))
+            if (upload.prepareCalls.get() == 1) retry() else okPut()
+        }
+        upload.withClient {
+            releaseLatches(part2Arrived) { assertEquals(NEW_ID, send().id) }
+        }
+        assertEquals(5, upload.part1Calls.get())
+        assertEquals(2, upload.part2Calls.get())
+        assertEquals(2, upload.prepareCalls.get())
+        assertEquals(1, upload.completeCalls.get())
+    }
+
+    @Test
+    fun multipartUploadReportsTheStorageErrorAfterOneRestart() = runTest {
         val upload = Multipart("exhaust.bin")
         upload.withClient {
             val error = expectFailure<SignedTransferHttpException> { send(upload.size) }
             assertEquals(503, error.status)
         }
         assertEquals(5, upload.part1Calls.get())
-        assertEquals(1, upload.abortCalls.get())
+        assertEquals(2, upload.prepareCalls.get())
         assertEquals(0, upload.completeCalls.get())
         assertFalse(100 in upload.progress)
     }
 
-    private fun prepareSingleJson(baseUrl: String, filename: String, size: Long): String =
-        """{"id":"$UPLOAD_ID","filename":"$filename","contentType":"application/octet-stream","size":$size,"url":"$ARTIFACT_URL","uploadUrl":"$baseUrl/put/file","uploadHeaders":{"x-amz-meta-test":"1"}}"""
+    private fun prepareSingleJson(
+        baseUrl: String,
+        filename: String,
+        size: Long,
+        id: String = UPLOAD_ID,
+    ): String =
+        """{"id":"$id","filename":"$filename","contentType":"application/octet-stream","size":$size,"url":"$ARTIFACT_URL","uploadUrl":"$baseUrl/put/${if (id == NEW_ID) "restarted" else "file"}","uploadHeaders":{"x-amz-meta-test":"1"}}"""
 
-    private fun completeSingleJson(filename: String, size: Long): String =
-        """{"id":"$UPLOAD_ID","filename":"$filename","contentType":"application/octet-stream","size":$size,"url":"$ARTIFACT_URL"}"""
+    private fun completeSingleJson(filename: String, size: Long, id: String = UPLOAD_ID): String =
+        """{"id":"$id","filename":"$filename","contentType":"application/octet-stream","size":$size,"url":"$ARTIFACT_URL"}"""
 
     private fun prepareMultipartJson(
         baseUrl: String,
         filename: String,
         size: Long,
         partSize: Long,
+        id: String,
     ): String =
-        """{"id":"$UPLOAD_ID","filename":"$filename","contentType":"application/octet-stream","size":$size,"url":"$ARTIFACT_URL","multipart":{"uploadId":"upload-1","partSize":$partSize,"parts":[{"partNumber":1,"uploadUrl":"$baseUrl/put/part1"},{"partNumber":2,"uploadUrl":"$baseUrl/put/part2"}]}}"""
+        """{"id":"$id","filename":"$filename","contentType":"application/octet-stream","size":$size,"url":"$ARTIFACT_URL","multipart":{"uploadId":"upload-$id","partSize":$partSize,"parts":[{"partNumber":1,"uploadUrl":"$baseUrl/put/$id/part1"},{"partNumber":2,"uploadUrl":"$baseUrl/put/$id/part2"}]}}"""
 
     private companion object {
+        const val NEW_ID = "6ab23456-2345-4abc-8000-1234567890ab"
         const val UPLOAD_ID = "12345678-1234-4234-8234-123456789abc"
         const val ARTIFACT_URL = "/artifacts/de14229e13894503b4f8bb96d59656d6.bin"
     }

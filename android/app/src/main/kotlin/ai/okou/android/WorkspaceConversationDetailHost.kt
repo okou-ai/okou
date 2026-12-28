@@ -430,6 +430,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
+    val conversationActions = state.conversationActions
     val actionableThread = session.actionableThread
     val browserTitle = stringResource(BrowserR.string.conversation_browser_session_title)
     val queueCount = queue.countState?.value ?: 0
@@ -482,7 +483,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
                 ?.let { id ->
                     ConversationToolbarDestination(
                         label = resourcesLabel,
-                        onClick = { actions.openResources(id) },
+                        onClick = { conversationActions.openResources(id) },
                     )
                 },
         openAutomations =
@@ -492,16 +493,16 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
                 ?.let { id ->
                     ConversationToolbarDestination(
                         label = automationsLabel,
-                        onClick = { actions.openResources(id, automations = true) },
+                        onClick = { conversationActions.openResources(id, automations = true) },
                     )
                 },
         openBrowser =
             actionableThread
                 ?.id
                 ?.takeIf { frame.workspaceReady }
-                ?.let { id -> { actions.openConversationBrowser(id, browserTitle) } },
+                ?.let { id -> { conversationActions.openConversationBrowser(id, browserTitle) } },
         actionsFocus = chrome.resourcesFocus,
-        onFind = actionableThread?.let { selected -> { actions.openFind(selected) } },
+        onFind = actionableThread?.let { selected -> { conversationActions.openFind(selected) } },
         canShare = {
             frame.workspaceReady &&
                 actionableThread?.id?.let { models.sharing?.canShare(it) } == true
@@ -640,7 +641,7 @@ internal fun WorkspaceConversationSubpageHost(
     val models = frame.models
     val session = frame.session
     val chrome = state.chrome
-    val actions = state.actions
+    val actions = state.conversationActions
     val listWidth = frame.listWidth
     val detailBackAction = frame.backNavigation.detailBackAction
     when (page) {
@@ -689,7 +690,7 @@ internal fun WorkspaceConversationSubpageHost(
                         parseArtifact = chatArtifacts::parseArtifact,
                         onQuoteAccepted = {
                             state.platform.cancelNotificationRouting()
-                            actions.closeResources(returnToActions = false, returnToCard = false)
+                            actions.closeResources()
                         },
                     )
                 val previewActions =
@@ -747,7 +748,7 @@ internal fun WorkspaceConversationSubpageHost(
                         enabled = frame.workspaceReady,
                         onClose = { actions.closeResources(returnToActions = true) },
                         onOpenRule = { workflowId, ruleId ->
-                            actions.openWorkflows(
+                            state.actions.openWorkflows(
                                 workflowId,
                                 WorkflowTab.Automations,
                                 "automation:$ruleId",
@@ -769,8 +770,8 @@ internal fun WorkspaceConversationSubpageHost(
                     .collectAsStateWithLifecycle()
             if (LocalDestinationInteractive.current) {
                 LifecycleResumeEffect(history, resourcesId) {
-                    history.invalidate(resourcesId)
-                    onPauseOrDispose {}
+                    history.setResourcesVisible(resourcesId, true)
+                    onPauseOrDispose { history.setResourcesVisible(resourcesId, false) }
                 }
             }
             val threads = models.threadsState.value
@@ -792,7 +793,7 @@ internal fun WorkspaceConversationSubpageHost(
                     parseArtifact = chatArtifacts::parseArtifact,
                     onQuoteAccepted = {
                         state.platform.cancelNotificationRouting()
-                        actions.closeResources(returnToActions = false, returnToCard = false)
+                        actions.closeResources()
                     },
                 )
             chrome.resourcesPageState.Content(
@@ -813,7 +814,11 @@ internal fun WorkspaceConversationSubpageHost(
                             onOpenWorkflow =
                                 if (models.workflows != null) {
                                     { id, key ->
-                                        actions.openWorkflows(id, WorkflowTab.Automations, key)
+                                        state.actions.openWorkflows(
+                                            id,
+                                            WorkflowTab.Automations,
+                                            key,
+                                        )
                                     }
                                 } else null,
                         ),
@@ -841,7 +846,6 @@ internal fun WorkspaceConversationSubpageHost(
             Box(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
                 ConversationFind(
                     visit,
-                    htmlPreviewEnabled = models.htmlPreviewEnabled,
                     chatFormsEnabled = models.chatFormsEnabled,
                     artifactParser = WorkspaceArtifactParser,
                     externalActions = WorkspaceExternalActions(),
@@ -1212,7 +1216,7 @@ private fun WorkspaceConversationTranscriptHost(
     val session = frame.session
     val queue = frame.queue
     val chrome = state.chrome
-    val actions = state.actions
+    val actions = state.conversationActions
     val currentMain = pageContext.currentMain
     val chatTarget = pageContext.chatTarget
     val pageThread = pageContext.pageThread
@@ -1438,7 +1442,7 @@ private fun WorkspaceConversationTranscriptHost(
                         if (canForkReply) {
                             { output, selection ->
                                 composerHost.canActOnEditor() &&
-                                    actions.openFork(
+                                    state.actions.openFork(
                                         threadId,
                                         output,
                                         selection?.toComposerFeedbackSelection(),
@@ -1462,7 +1466,6 @@ private fun WorkspaceConversationTranscriptHost(
                         } else null,
                     remoteAccessVerified = frame.workspaceReady,
                     debugRunLinksEnabled = models.debugRunLinksEnabled,
-                    htmlPreviewEnabled = models.htmlPreviewEnabled,
                     chatFormsEnabled = models.chatFormsEnabled,
                     showReplyAvatars = models.showReplyAvatars,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
@@ -1483,7 +1486,7 @@ private fun WorkspaceConversationTranscriptHost(
                     linkPosition = frame.linkPosition.takeIf { currentMain && chatTarget != null },
                     onLink =
                         if (chatTarget != null) {
-                            { link, source -> actions.openMessageLink(link, source) }
+                            actions::openMessageLink
                         } else null,
                     onBrowserUnavailable = actions::reportBrowserUnavailable,
                     canOpenUserReference = { item ->
@@ -1569,14 +1572,16 @@ private fun WorkspaceConversationTranscriptHost(
                                 if (chrome.restoreModelAccountsFailureId == failure.id) {
                                     { chrome.restoreModelAccountsFailureId = null }
                                 } else null,
-                            onOpenModelAccounts = { actions.openModelAccountsRecovery(failure.id) },
+                            onOpenModelAccounts = {
+                                state.actions.openModelAccountsRecovery(failure.id)
+                            },
                             onOpenClaude = {
                                 actions.openConversationWebLink(
                                     "https://claude.ai",
                                     confirmedTarget.threadId,
                                 )
                             },
-                            onOpenCredits = actions::openCreditsRecovery,
+                            onOpenCredits = state.actions::openCreditsRecovery,
                             onNewChat = { actions.openRecoveryNewChat(confirmedTarget.projectId) },
                             savingModelState = savingModelState,
                         )
@@ -1691,7 +1696,7 @@ private fun WorkspaceConversationBottomBar(
                     isCurrentDestination = pageContext.interaction::canAct,
                     beforeSend = {
                         if (session.wideWelcome) {
-                            actions.startNewChat(null, resetDestination = false)
+                            state.conversationActions.startNewChat(null, resetDestination = false)
                         }
                     },
                     sendAvailable =

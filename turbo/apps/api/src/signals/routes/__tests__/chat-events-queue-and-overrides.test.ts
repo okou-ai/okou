@@ -6,7 +6,6 @@ import {
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
-import { cronSteerRunTimeBudgetContract } from "@okouai/api-contracts/contracts/cron";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -15,12 +14,11 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { browserRoutes } from "../browser";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { cronSteerRunTimeBudgetRoutes } from "../cron-steer-run-time-budget";
 import {
   createBddApi,
   type ApiTestUser,
@@ -42,7 +40,6 @@ import { publicRunOwner } from "./helpers/public-run-owner";
 import { readThreadModelCredits } from "./helpers/public-thread-usage";
 
 const RUN_TIME_BUDGET_STEER_AT_MS = 115 * 60 * 1000;
-const BUDGET_FALLBACK_EPOCH_MS = Date.parse("2020-01-01T00:00:00.000Z");
 const CODEX_FIREWALL_NAME = "model-provider:codex-oauth-token";
 
 const context = testContext();
@@ -60,10 +57,6 @@ const chatThreadCreateClient = setupApp({
   context,
   routes: chatThreadCreateRoutes,
 })(chatThreadsContract);
-const cronSteerClient = setupApp({
-  context,
-  routes: cronSteerRunTimeBudgetRoutes,
-})(cronSteerRunTimeBudgetContract);
 
 function configureSharedRunMocks(openrouterKey: string | undefined): void {
   fixture.chatCallbacks.acceptChatObjectStorage();
@@ -77,7 +70,6 @@ async function prepareLimitedFreeActor(
   options: {
     readonly userOptions?: ApiTestUserOptions;
     readonly openrouterKey?: string;
-    readonly clockTime?: () => number;
     readonly beforeRuns?: () => Promise<void>;
     readonly afterRuns?: () => Promise<void>;
   } = {},
@@ -90,7 +82,6 @@ async function prepareLimitedFreeActor(
     "CRON_SECRET",
   ]);
   const owner = publicRunOwner(context, actor, {
-    clockTime: options.clockTime,
     restoreEnvironment: () => {
       captured();
       mockOptionalEnv("OPENROUTER_API_KEY", previousOpenrouterKey);
@@ -107,18 +98,12 @@ async function prepareLimitedFreeActor(
   return { actor, owner };
 }
 
-async function prepareSecondAutoActor(
-  actor: ApiTestUser,
-  options: {
-    readonly clockTime?: () => number;
-  } = {},
-) {
+async function prepareSecondAutoActor(actor: ApiTestUser) {
   const captured = captureConnectorExternalState(context, [
     "OPENROUTER_API_KEY",
     "CRON_SECRET",
   ]);
   const owner = publicRunOwner(context, actor, {
-    clockTime: options.clockTime,
     restoreEnvironment: captured,
   });
   await owner.run(async () => {
@@ -631,80 +616,6 @@ describe("chat-events-model-overrides", () => {
 
 describe("chat-events-budget-steer", () => {
   it(
-    "chat-events-budget-steer-001 the scheduled fallback warns active Runs and skips completed Runs",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      let currentTime = BUDGET_FALLBACK_EPOCH_MS;
-      const clockTime = () => {
-        return currentTime;
-      };
-      const { actor: activeActor, owner: activeOwner } =
-        await prepareLimitedFreeActor({
-          openrouterKey: "bdd-openrouter-key",
-          clockTime,
-        });
-      const { actor: completedActor, owner: completedOwner } =
-        await prepareSecondAutoActor(fixture.bdd.user(), { clockTime });
-
-      const activeRun = await activeOwner.run(() => {
-        return fixture.sendChatRun(activeActor, {
-          prompt: "Stay active past the budget warning threshold",
-          model: null,
-        });
-      });
-      const completedRun = await completedOwner.run(() => {
-        return fixture.sendChatRun(completedActor, {
-          prompt: "Finish before the budget sweep",
-          model: null,
-        });
-      });
-
-      await activeOwner.executionInput(activeRun.runId);
-      const completedExecution = await completedOwner.executionInput(
-        completedRun.runId,
-      );
-
-      currentTime = BUDGET_FALLBACK_EPOCH_MS + 60_000;
-      await completedOwner.run(async () => {
-        await fixture.completeChatRunOk(completedRun.runId, {
-          authorization: `Bearer ${completedExecution.sandboxToken}`,
-        });
-      });
-
-      currentTime =
-        BUDGET_FALLBACK_EPOCH_MS + RUN_TIME_BUDGET_STEER_AT_MS + 60_000;
-      const cronResponse = await withMockNowForTest(currentTime, async () => {
-        return await accept(
-          cronSteerClient.steer({
-            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-          }),
-          [200],
-        );
-      });
-
-      expect(cronResponse.status).toBe(200);
-
-      const activeThread = await fixture.chat.listThreadEvents(
-        activeActor,
-        activeRun.threadId,
-      );
-      expect(findBudgetEvents(activeThread.events)).toHaveLength(1);
-
-      const completedReadback = await fixture.api.readThreadRunOutcome(
-        completedActor,
-        completedRun.threadId,
-        completedRun.runId,
-      );
-      expect(completedReadback.status).toBe("completed");
-      const completedThread = await fixture.chat.listThreadEvents(
-        completedActor,
-        completedRun.threadId,
-      );
-      expect(findBudgetEvents(completedThread.events)).toStrictEqual([]);
-    },
-  );
-
-  it(
     "chat-events-budget-steer-003 revokes an unsteered warning at completion and never gives it to the next run",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -858,7 +769,11 @@ describe("chat-events-message-queue", () => {
       );
     }
 
+    context.mocks.runnerControl.mockClear();
     await takeOver();
+    expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+      ["active-input", { runIds: [runId] }],
+    ]);
     const handBack = randomUUID();
     await fixture.chat.requestSendEvent(
       actor,

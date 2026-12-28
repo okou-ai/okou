@@ -8,11 +8,17 @@ import { chatThreadPdfFilenameContract } from "@okouai/api-contracts/contracts/c
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 export function pdfServices(
   context: TestContext,
-  filename: string | Promise<string>,
+  filename: string | Promise<string> | null,
+  rendering?: Promise<void>,
 ) {
   context.mocks.api(
     chatThreadPdfFilenameContract.generate,
     async ({ respond }) => {
+      if (filename === null) {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Message unavailable" },
+        });
+      }
       return respond(200, await filename);
     },
   );
@@ -51,6 +57,7 @@ export function pdfServices(
     );
   }
   context.mocks.browser.dedicatedWorker(async (request) => {
+    await rendering;
     return {
       ok: true,
       blob: await renderMessagePdf(request as PdfWorkerRequest),

@@ -62,6 +62,7 @@ import {
   SESSION_HISTORY_ENCODING_ZSTD,
 } from "../contracts/runners";
 import { RUNNER_HEARTBEAT_GENERATION_HEADER } from "../contracts/runner-primitives";
+import { SESSION_BACKUP_OBSOLETE } from "../contracts/runner-session-backups";
 import {
   STORAGE_MANIFEST_MAX_FILES,
   STORAGE_MANIFEST_MAX_PATH_BYTES,
@@ -76,6 +77,11 @@ import {
   RUNNER_DISPATCH_MAX_BODY_BYTES,
   RUNNER_DISPATCH_MAX_VALIDITY_MS,
 } from "../contracts/runner-dispatch";
+import {
+  RUNNER_CONTROL_MAX_BODY_BYTES,
+  RUNNER_CONTROL_MAX_RUNS,
+  RUNNER_CONTROL_MAX_TARGET_PAIRS,
+} from "../contracts/runner-control";
 
 export type RustConstantValue =
   | {
@@ -479,6 +485,26 @@ export const rustConstantBindings = [
   },
   {
     rustModulePath: ["runners"],
+    rustConstName: "RUNNER_CONTROL_MAX_BODY_BYTES",
+    value: rustU64(RUNNER_CONTROL_MAX_BODY_BYTES),
+    rustDoc: [
+      "Maximum unencoded JSON bytes per batched Runner control request.",
+    ],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "RUNNER_CONTROL_MAX_RUNS",
+    value: rustU64(RUNNER_CONTROL_MAX_RUNS),
+    rustDoc: ["Maximum distinct Runs per batched Runner control request."],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "RUNNER_CONTROL_MAX_TARGET_PAIRS",
+    value: rustU64(RUNNER_CONTROL_MAX_TARGET_PAIRS),
+    rustDoc: ["Maximum Run and target pairs per connector wake request."],
+  },
+  {
+    rustModulePath: ["runners"],
     rustConstName: "CONNECTOR_RUNTIME_SYNC_TARGETS_MAX",
     value: rustU64(CONNECTOR_RUNTIME_SYNC_TARGETS_MAX),
     rustDoc: [
@@ -492,6 +518,14 @@ export const rustConstantBindings = [
     value: rustString(CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE),
     rustDoc: [
       "API error code returned when connector runtime synchronization targets a terminal run.",
+    ],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "SESSION_BACKUP_OBSOLETE",
+    value: rustString(SESSION_BACKUP_OBSOLETE),
+    rustDoc: [
+      "Upload-only 404 for a deleted Thread or a superseded source Run.",
     ],
   },
   {

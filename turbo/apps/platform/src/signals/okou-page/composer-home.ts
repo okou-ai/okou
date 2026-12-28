@@ -15,6 +15,7 @@ import {
 } from "../utils.ts";
 import type { ComposerTask } from "./composer-task-chips.ts";
 import type { CapabilitySurface } from "../../lib/posthog.ts";
+import { updateWithViewTransition } from "../../lib/view-transition.ts";
 import { createCapabilityCards } from "./capability-card-telemetry.ts";
 import type {
   WorkflowRecommendationActions,
@@ -32,6 +33,7 @@ type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
  * one of its choices opens that kind on its own.
  */
 export type HomeSwap = (
+  | { readonly kind: "find-people" }
   | {
       readonly kind: "explore";
       readonly explore: HomeExploreKind;
@@ -224,6 +226,11 @@ function createHomeSwapCommand(
     const update = () => {
       signal.throwIfAborted();
       switch (change.kind) {
+        case "find-people": {
+          set(cards.research.click$, "find_people");
+          set(home.openExplore$, "search");
+          break;
+        }
         case "explore": {
           set(cards[change.explore].click$, change.cover ? "card" : "explore");
           set(home.openExplore$, change.explore);
@@ -259,10 +266,10 @@ function createHomeSwapCommand(
       "startViewTransition" in document &&
       CSS.supports("selector(:active-view-transition-type(a))")
     ) {
-      await document.startViewTransition({
+      await updateWithViewTransition({
         update,
         types: [HOME_SWAP_TRANSITION],
-      }).updateCallbackDone;
+      });
     } else {
       update();
     }

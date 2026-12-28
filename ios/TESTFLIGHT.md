@@ -11,8 +11,9 @@ or App Store release submission is part of routine publication. The release job
 checks out the exact release target and consumes its verified, immutable device
 archive built on main. It signs/exports a standard **TestFlight & App Store**
 IPA (`testFlightInternalTestingOnly=false`) and uploads it to App Store Connect
-without resolving packages, compiling, or retesting. Automated distribution still
-assigns builds only to the configured internal group. After internal acceptance,
+without resolving packages, compiling, or retesting. The publisher finishes
+when App Store Connect accepts the upload. Apple processes the build and handles
+automatic distribution. After internal acceptance,
 select the same build in App Store Connect for external testing and submit it for
 TestFlight App Review, or submit it separately for an App Store release. Neither
 review nor external distribution is automatic. Previously uploaded internal-only
@@ -26,9 +27,9 @@ In the Max & Zoe, Inc. team (`C5UWSXYB67`):
    Connect record if necessary. Resolve any pending developer agreements with
    the Account Holder.
 2. Create an internal group (for example, `Internal`), add at least one eligible
-   App Store Connect user, and have testers accept their invitations. The job
-   assigns each processed build to this group; automatic distribution may also
-   be enabled in App Store Connect.
+   App Store Connect user, and have testers accept their invitations. Enable
+   automatic distribution in App Store Connect for this group to receive new
+   builds automatically. Otherwise, assign each build manually after processing.
 3. Provision an **Apple Distribution** certificate and its private key, plus
    separate **App Store Connect** distribution profiles for `ai.okou.ios`,
    `ai.okou.ios.notifications`, `ai.okou.ios.widgets` and `ai.okou.ios.share`. Register all three
@@ -71,11 +72,10 @@ In the Max & Zoe, Inc. team (`C5UWSXYB67`):
    | `IOS_APP_STORE_CONNECT_API_KEY_ID`     | Key ID shown in App Store Connect          |
    | `IOS_APP_STORE_CONNECT_API_ISSUER_ID`  | Team issuer ID shown in App Store Connect  |
 
-   Verify it can access this app, upload builds, and manage internal build/group
-   relationships. Keep Desktop's existing `APP_STORE_CONNECT_API_*` credentials
-   unchanged: its Developer-role notarization key does not provide the App
-   Manager permission required to assign builds to testing groups. API private
-   keys can only be downloaded once; retain a secure backup and never log them.
+   Verify it can access this app, upload builds, and read groups and testers.
+   Keep Desktop's existing `APP_STORE_CONNECT_API_*` credentials unchanged.
+   API private keys can only be downloaded once. Retain a secure backup and
+   never log them.
 
 6. Use the Sentry Apple iOS project `ios` in the existing `okou` organization.
    Set the repository variable `SENTRY_PROJECT_IOS=ios`; publication uses the
@@ -116,22 +116,20 @@ Xcode upload validation still applies to the final distribution build.
   When iOS inputs change, the release refresh explicitly dispatches the real iOS
   workflow on the release branch. It does not manufacture a passing iOS check.
   Merge-group validation continues to run normally.
-- Upload completion is not publication completion. The job waits up to 30 minutes
-  for the exact app/version/build to finish processing, assigns it only to the
-  configured internal group, and reads back both group membership and the
-  `IN_BETA_TESTING` state. Missing export compliance, invalid builds, API access
-  errors, and timeouts fail the job. This is API evidence of availability;
-  installation and login require separate device acceptance.
+- Before upload, the job checks the configured internal group and requires at
+  least one tester. It records the exact version, build number and release commit
+  after a successful upload. The `Verified iOS` step identifies this verified IPA
+  upload. The job does not poll Apple or assign builds to groups. Check processing,
+  export compliance and tester access in App Store Connect.
 - A missing or mismatched canonical archive/test record stops publication before
   App Store Connect preparation. Restore the exact object or correct the cause;
   never select a latest successful archive or rebuild inside the publishing job.
-- On failure, inspect the publishing job and App Store Connect. Re-run the failed
-  publishing job after resolving the cause; it allocates a new build number for
-  the same release source. Re-running the whole release-please workflow may no
-  longer report a newly created release, so prefer **Re-run failed jobs**. Never
-  change a published release tag to recover a failed upload. Reruns check out the
-  original release target; fixes to publishing scripts on main require a release
-  containing those fixes.
+- On failure, check App Store Connect for the exact build before retrying.
+  If Apple accepted it, resolve any processing or group issues there. Rerunning
+  the publisher allocates another build number. For a confirmed failed upload,
+  fix the cause and rerun only the publishing job. Keep the release tag intact.
+  Reruns check out the original release target. Script fixes on main require a
+  release containing those fixes.
 - Before App Store Connect preparation, the publishing job verifies the app and
   extension Mach-O UUIDs against their exact archive dSYMs, uploads both to Sentry,
   and waits for processing. It then reads back both debug IDs from the configured
@@ -182,8 +180,9 @@ python3 ios/scripts/upload-sentry-symbols.test.py
 ```
 
 The HTTP tests use a real loopback server and generated test signing keys. They
-cover JWT verification, pagination, internal-group enforcement, build selection,
-processing, persistent group assignment, access errors, and timeout behavior.
+cover JWT verification, pagination, internal-group enforcement, build selection
+and API errors. The separate availability tests cover upload provenance,
+processing state, expiration and group membership.
 They do not upload an app, read production data, or replace a signed CI archive
 and TestFlight installation check.
 
@@ -192,8 +191,10 @@ and TestFlight installation check.
 Run **iOS distribution availability** on `main` with the channel, exact
 marketing version and build number. It performs read-only Apple queries. The
 release publisher must already have recorded that exact upload and source
-commit. Select a build published after the publisher started recording this
-mapping.
+commit. If the merge queue pushed another commit after the release in the
+same batch, verification uses the `ios-release-mapping-<release SHA>` artifact
+to find the publishing run. GitHub retains it for 90 days. The receipt always
+identifies the tagged release commit.
 
 - For TestFlight, the build must be valid, unexpired and in testing for
   `IOS_INTERNAL_GROUP_NAME` and each group in the optional newline-separated

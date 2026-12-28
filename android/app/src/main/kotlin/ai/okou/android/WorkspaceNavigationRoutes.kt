@@ -128,7 +128,7 @@ internal sealed interface WorkspaceScreen {
                 is Workspace -> "workspace"
                 is DirectConnector -> "direct-connector:$slug"
                 is DirectWorkflow -> "direct-workflow:${route.id}"
-                is Settings -> "settings-${page.overviewKey().name}"
+                is Settings -> "settings-${page.screen.name}"
             }
 
     data class Workspace(override val depth: Int) : WorkspaceScreen
@@ -142,21 +142,9 @@ internal sealed interface WorkspaceScreen {
         val baseDepth: Int,
     ) : WorkspaceScreen {
         override val depth: Int
-            get() =
-                baseDepth +
-                    when (page) {
-                        SettingsDestination.Overview,
-                        SettingsDestination.Instructions -> 1
-                        SettingsDestination.FeatureSwitches,
-                        SettingsDestination.OpenSourceLicenseDetail,
-                        SettingsDestination.MemberCreditBalances -> 3
-                        else -> 2
-                    }
+            get() = baseDepth + page.depth
     }
 }
-
-internal fun SettingsDestination.overviewKey() =
-    if (this == SettingsDestination.Instructions) SettingsDestination.Overview else this
 
 internal fun workspaceScreenDirection(
     from: WorkspaceScreen,
@@ -405,7 +393,6 @@ internal fun WorkspaceSearchLifecycleEffect(
     keyword: String,
     type: WorkspaceSearchType,
     artifactsAvailable: Boolean,
-    htmlPreviewEnabled: Boolean,
     visible: Boolean,
 ) {
     if (search == null) return
@@ -415,13 +402,12 @@ internal fun WorkspaceSearchLifecycleEffect(
                 .currentStateAsState()
                 .value
                 .isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(search, keyword, type, artifactsAvailable, htmlPreviewEnabled, active) {
+    LaunchedEffect(search, keyword, type, artifactsAvailable, active) {
         search.update(
             keyword,
             type,
             artifactsAvailable,
             visible = active,
-            htmlPreviewEnabled = htmlPreviewEnabled,
         )
     }
     DisposableEffect(search) { onDispose { search.pauseReads() } }

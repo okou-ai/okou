@@ -5,6 +5,8 @@ import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.ConversationActionContext as ActionContext
 import ai.okou.android.connectors.*
 import ai.okou.android.connectors.MemberConfirmationCallback as Confirmation
+import ai.okou.android.settings.CodexResetModel
+import ai.okou.android.settings.CodexResetRequest
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.InputModeManager
@@ -305,7 +307,7 @@ internal abstract class CodexResetCardFixture : ActivityComposeFixture() {
     private val resetThreadId = "10000000-0000-7000-8000-000000000001"
     protected val resetAccountId = "22222222-2222-4222-8222-222222222222"
     protected val resetKey = "33333333-3333-4333-8333-333333333333"
-    protected val resetRequest = ConversationWorkspaceRequest.Reset(resetAccountId, resetKey)
+    protected val resetRequest = CodexResetRequest(resetAccountId, resetKey)
     protected val resetIdentity = "codex-team-account@example.test"
     private val resetLink = "/subscriptions/$resetAccountId/reset?idempotencyKey=$resetKey"
     private val activeCardsJob = AtomicReference<Job?>(null)

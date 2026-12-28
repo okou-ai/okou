@@ -6,7 +6,7 @@ import Foundation
 /// One conversation owns both the cached read and an explicit authorization attempt.
 @MainActor
 final class ComputerAuthorizationStore {
-  /// The explicit grant, denial or continuation attempt.
+  /// The explicit grant or continuation attempt.
   struct Attempt: Equatable {
     var isWorking = false
     var needsContinuation = false
@@ -139,9 +139,7 @@ final class ComputerAuthorizationStore {
     do { _ = try await read() } catch {}
   }
 
-  enum Decision { case approve, deny, revoke }
-
-  func decide(_ decision: Decision) async {
+  func approve() async {
     guard isActive, !closed, operation == nil, !Task.isCancelled else { return }
     didRetainInteraction(self)
     update {
@@ -161,51 +159,30 @@ final class ComputerAuthorizationStore {
         invalidate()
         var current = try await read()
         try checkOwner(generation)
-        switch decision {
-        case .approve:
-          if current.effectiveStatus(at: .now) == .pending {
-            guard current.approvalBlockedReason == nil else {
-              throw ChatError.invalidContract("This request cannot be approved right now.")
-            }
-            let continues = action.callbackPrompt != nil
-            update { $0.needsContinuation = continues }
-            try await commands.approvalClient.applyComputerAuthorization(action)
-            try checkOwner(generation)
-            invalidate()
-            current = try await read()
-            try checkOwner(generation)
-          }
-          guard current.effectiveStatus(at: .now) == .approved else {
-            throw ChatError.invalidContract("This authorization is no longer available.")
-          }
-          if needsContinuation, let prompt = action.callbackPrompt {
-            let history = try await sync.eventHistory(threadID: thread.id)
-            try checkOwner(generation)
-            if !history.persistedEventIDs.contains(current.id.lowercased()) {
-              _ = try await commands.send(
-                thread: thread, text: prompt, clientEventID: current.id,
-                chatThreadSortEventID: current.id)
-            }
-            try checkOwner(generation)
-            update {
-              $0.needsContinuation = false
-              $0.hasContinued = true
-            }
-          }
-        case .deny:
-          guard action.kind == .shell, current.effectiveStatus(at: .now) == .pending else {
-            throw ChatError.invalidContract("This request can no longer be denied.")
-          }
-          _ = try await commands.approvalClient.denyShellAuthorization(id: action.identifier)
+        if current.effectiveStatus(at: .now) == .pending {
+          update { $0.needsContinuation = action.callbackPrompt != nil }
+          try await commands.approvalClient.applyComputerAuthorization(action)
           try checkOwner(generation)
-          update { $0.needsContinuation = false }
-        case .revoke:
-          guard action.kind == .shell, current.effectiveStatus(at: .now) == .approved else {
-            throw ChatError.invalidContract("This access can no longer be revoked.")
-          }
-          _ = try await commands.approvalClient.revokeShellAuthorization(id: action.identifier)
+          invalidate()
+          current = try await read()
           try checkOwner(generation)
-          update { $0.needsContinuation = false }
+        }
+        guard current.effectiveStatus(at: .now) == .approved else {
+          throw ChatError.invalidContract("This authorization is no longer available.")
+        }
+        if needsContinuation, let prompt = action.callbackPrompt {
+          let history = try await sync.eventHistory(threadID: thread.id)
+          try checkOwner(generation)
+          if !history.persistedEventIDs.contains(current.id.lowercased()) {
+            _ = try await commands.send(
+              thread: thread, text: prompt, clientEventID: current.id,
+              chatThreadSortEventID: current.id)
+          }
+          try checkOwner(generation)
+          update {
+            $0.needsContinuation = false
+            $0.hasContinued = true
+          }
         }
         try checkOwner(generation)
         invalidate()

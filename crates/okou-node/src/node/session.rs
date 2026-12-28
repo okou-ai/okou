@@ -213,9 +213,7 @@ async fn serve_session(
         Ok(claims) => claims,
         Err(err) => return reject_session(&mut control, err.code(), &err.to_string()).await,
     };
-    // TCP streams select a publisher independently. Agent and Context
-    // sessions still end when their original publisher withdraws.
-    let mut publisher = None;
+    let mut exact_services = None;
     let kind = match kind {
         LinkKind::Iroh { endpoint_id, path } if ctx.kind == NodeKind::Sandbox => {
             let Some(services) = ctx.thread_services.get() else {
@@ -224,17 +222,8 @@ async fn serve_session(
             if !services.attached() {
                 return reject_session(&mut control, "unauthorized", "Presence offline").await;
             }
-            if claims.service.is_none() {
-                publisher = services.exact(&claims);
-                if publisher.is_none() {
-                    return reject_session(
-                        &mut control,
-                        "policy_denied",
-                        "No matching publication",
-                    )
-                    .await;
-                }
-            }
+            // TCP selects a publisher per stream. Agent and Context bind at hello.
+            exact_services = claims.service.is_none().then_some(services);
             LinkKind::Sandbox {
                 run_id: services.run_id(),
                 subject: services.subject.clone(),
@@ -249,6 +238,14 @@ async fn serve_session(
     }
     let mut policy = match SessionPolicy::admit(kind, versions, claims, client) {
         Ok(policy) => policy,
+        Err(err) => return reject_session(&mut control, err.code, &err.message).await,
+    };
+    // Report publication state only after validating the Run, subject and endpoint.
+    let publisher = match exact_services
+        .map(|services| services.exact(policy.claims()))
+        .transpose()
+    {
+        Ok(owner) => owner,
         Err(err) => return reject_session(&mut control, err.code, &err.message).await,
     };
     let access = if matches!(policy.link(), LinkKind::Iroh { .. }) {
@@ -339,6 +336,9 @@ async fn serve_session(
             super::files::FEATURES
                 .iter()
                 .copied()
+                .filter(|&feature| {
+                    feature != "transfer" || super::files::supports_transfer(ctx.kind)
+                })
                 .map(String::from)
                 .collect()
         } else {
@@ -442,9 +442,8 @@ async fn serve_session(
                 // Exact grants must still identify the original publisher.
                 Ok(next)
                     if publisher.as_ref().is_some_and(|owner| {
-                        !ctx.thread_services
-                            .get()
-                            .and_then(|services| services.exact(&next))
+                        !exact_services
+                            .and_then(|services| services.exact(&next).ok())
                             .is_some_and(|current| Arc::ptr_eq(&current, owner))
                     }) =>
                 {
@@ -581,6 +580,18 @@ async fn serve_stream(
                 };
             }
             return forward.await;
+        }
+        // Agent operations require their own signed CLI scopes. Never accept a web
+        // stream grant or project a human's interactive access onto this session.
+        Target::Service(
+            scope @ (super::ticket::SCOPE_AGENT_PTY | super::ticket::SCOPE_AGENT_SESSIONS),
+        ) => {
+            write_json(&mut stream, &Control::Opened).await?;
+            if scope == super::ticket::SCOPE_AGENT_SESSIONS {
+                super::terminal::agent::serve(stream, &ctx).await?
+            } else {
+                super::terminal::serve(stream, &ctx.agent_terminals).await?
+            }
         }
         Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
             if scope == super::ticket::SCOPE_SCREEN

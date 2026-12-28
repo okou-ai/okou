@@ -130,7 +130,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     @Test
     @KeyboardInput
     fun emailHelpOpensTheProfileAndRestoresKeyboardFocusOnDismissal() {
-        app.settings.emailDelivery = "no-email"
+        app.settings.email.delivery = "no-email"
         openSettings()
         val row = text("Email updates").performScrollTo()
         row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)

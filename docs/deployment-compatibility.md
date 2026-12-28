@@ -469,12 +469,13 @@ this proof with the audit and its selection logic when replacing this pin.
 A new submission
 starts with its full snapshot.
 
-After TestFlight verifies internal availability, `report-ios-api-usage` checks
+After App Store Connect accepts the upload, `report-ios-api-usage` checks
 out the exact release commit and freezes its iOS contracts. The release summary
 compares Swift references with the submission pinned at that commit. Download
 `ios-api-usage-<version>-<build>` from that workflow run within 90 days.
-Match the version, build and commit to the publisher's verification step before
-copying `build.json` and `<commit>.json.gz` into `ios-submission/`.
+Match the version, build and commit to the publisher's verified upload before
+copying `build.json` and `<commit>.json.gz` into `ios-submission/`. Raising a
+minimum still requires a separate availability check.
 
 The artifact also contains `usage.json` with source locations per method and
 path and `summary.md` with new, restored and missing references. When the pin

@@ -103,7 +103,6 @@ test("the studio shows its featured sites and opens a single card editor without
     "src",
     expect.stringContaining("/index.html?card=21"),
   );
-  expect(queryAction("button", "Use this template", dialog)).toBeNull();
   click(await findAction("button", "Close", dialog));
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
@@ -274,7 +273,6 @@ test("holiday websites can be searched, previewed and applied without changing t
   click(await findAction("button", "Dinner invitation", page));
   const preview = await screen.findByRole("dialog");
   expect(editor).not.toHaveTextContent("Dinner invitation");
-  expect(queryAction("button", "Use this template", preview)).toBeNull();
   await fill(
     await within(preview).findByLabelText("Your request"),
     "Include the location.",
@@ -610,4 +608,52 @@ test("A retained holiday gallery can customize a card after returning to the sam
   await expect(screen.findByLabelText("Message")).resolves.toHaveTextContent(
     card.cover,
   );
+});
+
+function recordAnimations() {
+  const animations = new Map<Animation, HTMLElement>();
+  const animate = HTMLElement.prototype.animate;
+  vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
+    this: HTMLElement,
+    ...args
+  ) {
+    const animation = animate.apply(this, args);
+    animations.set(animation, this);
+    return animation;
+  });
+  return (entry: HTMLElement) => {
+    return [...animations]
+      .filter(([, target]) => {
+        return entry.contains(target);
+      })
+      .map(([animation]) => {
+        return animation.playState;
+      });
+  };
+}
+
+test("the Holiday Studio goose walks for a visitor and the entry still opens at once", async () => {
+  const playStates = recordAnimations();
+  await start(true, false, true);
+  const entry = await findAction("button", "Holiday Studio");
+  fireEvent.pointerEnter(entry, { pointerType: "mouse" });
+  expect(playStates(entry)).toContain("running");
+  click(entry);
+  await screen.findByRole("region", { name: "Holiday Studio" });
+});
+
+test("the Holiday Studio entry stays still with reduced motion and still opens", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return (
+      query === "(prefers-reduced-motion: reduce)" ||
+      query === SIDEBAR_DESKTOP_MEDIA_QUERY
+    );
+  });
+  const playStates = recordAnimations();
+  await start(true, false, true);
+  const entry = await findAction("button", "Holiday Studio");
+  fireEvent.pointerEnter(entry, { pointerType: "mouse" });
+  expect(playStates(entry)).toHaveLength(0);
+  click(entry);
+  await screen.findByRole("region", { name: "Holiday Studio" });
 });

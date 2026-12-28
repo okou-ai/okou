@@ -1,0 +1,5 @@
+/* Emit the canvas and viewport utilities outside cascade layers for happy-dom. */
+@reference "../../css/index.css";
+@tailwind utilities source(none);
+@source "../../../signals/terminal-stream.ts";
+@source "../remote-terminal.tsx";

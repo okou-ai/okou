@@ -1,3 +1,6 @@
+import { useGet } from "ccstate-react";
+import type { DesktopComputer } from "../../lib/desktop-chat.ts";
+import { canOpenViewer, thisMac$ } from "../../signals/desktop-computer.ts";
 import type {
   RemoteDeviceConnection,
   RemoteDirectoryDevice,
@@ -11,11 +14,21 @@ export function getNodeCapabilities(
   device: RemoteDirectoryDevice | undefined,
   connection: RemoteDeviceConnection | undefined,
   time: number,
+  mac: DesktopComputer | null | undefined,
 ) {
+  if (
+    mac !== undefined &&
+    (!device?.supportsTunnelV3 || !device.serviceSessions)
+  ) {
+    return { terminal: false, desktop: false };
+  }
   return {
-    terminal: connection?.supportsTerminal,
+    terminal:
+      connection?.supportsTerminal &&
+      canOpenViewer(mac, "terminal", connection.id),
     desktop:
       connection?.supportsRemoteDesktop &&
+      canOpenViewer(mac, "desktop", connection.id) &&
       device &&
       (device.ownerAccess || deviceAccessAllowed(device, time, "desktop")),
   };
@@ -37,7 +50,12 @@ export function NodeActions({
   ) => ReactNode;
 }) {
   const { t } = useTranslation();
-  const { terminal, desktop } = getNodeCapabilities(device, connection, time);
+  const { terminal, desktop } = getNodeCapabilities(
+    device,
+    connection,
+    time,
+    useGet(thisMac$),
+  );
   return (
     <>
       {terminal &&

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.AppFilesFixture
+import ai.okou.android.artifacts.ArtifactCatalogCache
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -34,6 +35,12 @@ abstract class ChatCacheStoreFixture : AppFilesFixture() {
             close()
         }
     }
+
+    internal suspend fun withArtifactCache(
+        root: File,
+        owner: WorkspaceIdentity = identity,
+        block: suspend (ArtifactCatalogCache) -> Unit,
+    ) = cache(root).withLeaseAndCloseStore(owner) { block(ChatArtifactCache(it)) }
 
     protected fun execSql(root: File, vararg statements: String): Unit =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->

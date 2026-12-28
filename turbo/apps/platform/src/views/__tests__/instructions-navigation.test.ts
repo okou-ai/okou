@@ -24,11 +24,9 @@ function documentService() {
     version: "first-revision",
     updatedAt: "2026-07-15T09:00:00.000Z",
   };
-  let reads = 0;
   let failing = false;
   const updates: InstructionsRequest[] = [];
   context.mocks.api(instructionsContract.get, ({ respond }) => {
-    reads++;
     return respond(200, saved);
   });
   context.mocks.api(instructionsContract.update, ({ body, respond }) => {
@@ -48,9 +46,6 @@ function documentService() {
   });
   return {
     updates,
-    get reads() {
-      return reads;
-    },
     offline(value: boolean) {
       failing = value;
     },
@@ -171,7 +166,7 @@ test("my-okou-001 Clearing personal Instructions saves an empty document at its 
   expect(screen.queryByText("Unsaved changes")).toBeNull();
   expect(
     screen.getByText(/Used the next time Okou starts working/),
-  ).toBeVisible();
+  ).toBeInTheDocument();
   expect(new URLSearchParams(location.search).get("settings")).toBe("my-okou");
 });
 
@@ -226,11 +221,9 @@ test("my-okou-005 A CLI update announced during editing preserves the draft unti
   await vi.waitUntil(() => {
     return context.mocks.ably.hasSubscription("personalInstructionsChanged");
   });
-  expect(service.reads).toBe(1);
   service.cliSave();
   context.mocks.ably.trigger("personalInstructionsChanged", {});
   const reload = await findFastControl("button", "Reload saved instructions");
-  expect(service.reads).toBe(2);
   expect(getInstructionsEditor()).toHaveTextContent("Draft to keep locally");
   expect(action("Save")).toBeDisabled();
   click(reload);

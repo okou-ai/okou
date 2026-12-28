@@ -43,6 +43,7 @@ import {
   type ArtifactShareStatus,
 } from "../../signals/artifact-sharing.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { copyAttachmentLinkToClipboard } from "./attachment-url.ts";
 
 function ShareChoiceText({
   label,
@@ -401,17 +402,42 @@ interface ShareButtonProps {
   readonly ariaLabel?: string;
 }
 
-function ShareButtonPlaceholder({
+export function ShareLinkButton({
+  url,
+  ...props
+}: ShareButtonProps & { readonly url?: string }) {
+  const signal = useViewSignal();
+  return (
+    <ShareIconButton
+      {...props}
+      onClick={
+        url
+          ? () => {
+              detach(
+                copyAttachmentLinkToClipboard(url, signal),
+                Reason.DomCallback,
+              );
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+export function ShareIconButton({
   className,
   iconSize = 16,
   ariaLabel,
-}: ShareButtonProps) {
+  onClick,
+}: ShareButtonProps & { readonly onClick?: () => void }) {
   const { t } = useTranslation();
   return (
     <Button
       variant="quiet"
       size="icon-sm"
       className={className}
+      disabled={!onClick}
+      onClick={onClick}
       aria-label={
         ariaLabel ??
         t(($) => {
@@ -516,19 +542,28 @@ function ShareSessionMenu({
   const title = t(($) => {
     return $.artifacts.actions.share;
   });
-  const recipient = loadable.state === "hasData" && !loadable.data?.status;
+  if (loadable.state === "hasData" && !loadable.data?.status) {
+    return (
+      <ShareLinkButton
+        ariaLabel={ariaLabel ?? title}
+        className={className}
+        iconSize={iconSize}
+        url={loadable.data?.copyUrl}
+      />
+    );
+  }
   const failed = loadable.state === "hasError";
   const loading = !details && loadable.state === "loading";
   return (
     <Popover
-      open={requestedOpen && !recipient}
+      open={requestedOpen}
       onOpenChange={(next, details) => {
         if (people.busy) {
           details.cancel();
           return;
         }
         if (next) {
-          detach(open(signal), Reason.DomCallback);
+          open();
         } else {
           close();
         }
@@ -537,6 +572,7 @@ function ShareSessionMenu({
     >
       <PopoverTrigger
         aria-label={ariaLabel ?? title}
+        disabled={loading}
         render={
           <Button
             variant="quiet"
@@ -583,7 +619,9 @@ function ShareSessionMenu({
           copied: !!details?.status && copiedUrl === details.copyUrl,
           disabled: !details?.status,
           onCopy: () => {
-            detach(copy(signal), Reason.DomCallback);
+            if (details?.status) {
+              detach(copy(details.copyUrl, signal), Reason.DomCallback);
+            }
           },
         }}
       />
@@ -621,7 +659,7 @@ export function ArtifactShareMenu({
           <ShareSessionMenu session={scope.session} {...buttonProps} />
         </ViewLifetime>
       ) : (
-        <ShareButtonPlaceholder {...buttonProps} />
+        <ShareIconButton {...buttonProps} />
       )}
     </span>
   );

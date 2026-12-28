@@ -81,8 +81,10 @@ final class ConversationHandoffTests: XCTestCase {
     let sheet = await share(server)
     sheet.toggle(try XCTUnwrap(sheet.groups.first))
     XCTAssertEqual(sheet.selectedCount, 1)
+    sheet.audience = .private
     sheet.cancel()
     sheet.start()
+    XCTAssertEqual(sheet.audience, .public)
     XCTAssertTrue(sheet.selectedIDs.isEmpty)
     XCTAssertNil(sheet.create())
     XCTAssertTrue(server.writes.withLock { $0.isEmpty })

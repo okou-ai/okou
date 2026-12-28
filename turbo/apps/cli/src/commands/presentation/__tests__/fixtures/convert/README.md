@@ -46,6 +46,13 @@ The `convert.test.ts` command test checks transport, not visual fidelity.
   radii from the original other axis before clamping each to half its own
   dimension. Each pair must have identical native geometry; all four stay native.
 
+`svg-text-path.html` exercises the retained picture path. Convert the fixture
+and render the PPTX with `okou presentation screenshot`. Both arcs must show
+“Water” in white and “cycle” in gold. LibreOffice used to omit the gold word
+on the upper, stroked arc. Check that the lower, unstroked control is unchanged.
+The two labels remain vector content, so `--verify` should still report both
+as missing from native text.
+
 Native conversion is deliberately bounded. Paint servers, filters, masks,
 clipping, composited group or fill/stroke opacity, markers, dashes, even-odd fills, nested
 viewports, nonuniform stroke transforms and complex text use the same explicit
@@ -401,3 +408,13 @@ F04 includes an inline-flex badge: materialize it with its owning cell so an
 empty inline box cannot move the baseline and enlarge previously correct rows.
 Its outlined badge uses only an inset shadow, which must survive even when the
 source has no background fill or CSS border.
+
+## Chalkboard static reveals
+
+Convert `chalkboard.html` with the default selector and `--verify --json`.
+Compare all eight rendered slides to the same HTML with `?view=all`. For each
+page N expect “Question N”, “First answer N” and “Second answer N” exactly
+once, plus “Explanation N” on pages 1–7 only (31 native strings, 23 revealed).
+The gold circle and blue square must both appear on every page. The note,
+invalid beats and unmarked waiting content must stay invisible. In a borrowed
+session the answers must be waiting again after export or a failed capture.

@@ -28,7 +28,7 @@ struct DisplayCatalog {
   var current: DisplaySource? { sources[active] }
 
   mutating func update(
-    _ displays: [DisplaySource], primary: UInt32, requested: UInt32? = nil
+    _ displays: [DisplaySource], primary: UInt32, requested: UInt32? = nil, restarting: Bool = false
   ) -> Bool {
     let old = current
     var next: [UInt32: DisplaySource] = [:]
@@ -40,7 +40,8 @@ struct DisplayCatalog {
         nextID += 1
       }
     }
-    guard next != sources || self.primary != primary || requested != nil || epoch == 0 else {
+    let reset = restarting || requested != nil || epoch == 0
+    guard next != sources || self.primary != primary || reset else {
       return false
     }
     self.primary = primary
@@ -52,7 +53,7 @@ struct DisplayCatalog {
       if next[requested] != nil { active = requested }
     }
     if current == nil { active = 0 }
-    if epoch == 0 || old != current || requested != nil { epoch += 1 }
+    if reset || old != current { epoch += 1 }
     return true
   }
 

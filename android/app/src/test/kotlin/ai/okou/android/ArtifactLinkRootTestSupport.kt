@@ -3,12 +3,29 @@ package ai.okou.android
 import android.content.ClipboardManager
 import androidx.compose.ui.test.*
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 
 internal const val PRIVATE_LINK_CONFIRMATION =
     "Link copied. Only you and invited people can open it."
 private const val OWNER_LINK = "https://app.okou.ai/artifacts/ownerlink1"
 internal const val SHARED_LINK = "https://app.okou.ai/artifacts/sharedlnk1"
+
+internal fun ArtifactCatalogRootTestFixture.interceptArtifactVisibility(
+    id: String,
+    handler: (RecordedRequest) -> MockResponse,
+) = interceptCommands { request, previous ->
+    if (request.path == "/api/artifacts/$id/visibility") handler(request) else previous(request)
+}
+
+internal fun ArtifactCatalogRootTestFixture.openArtifactMenu(
+    action: String,
+    awaitButton: Boolean = false,
+) {
+    if (awaitButton) waitDesc("More actions")
+    desc("More actions").performClick()
+    clickAfter(action)
+}
 
 internal fun ArtifactCatalogRootTestFixture.installPreviewOnlyImage() =
     ArtifactApiFixture(app.fixture, imageDownloadAllowed = false).apply { install() }

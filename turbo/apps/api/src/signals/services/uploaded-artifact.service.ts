@@ -29,6 +29,7 @@ import {
   resolvePrivateArtifactUrl$,
 } from "./private-artifact-storage.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
+import { videoPosterUrls$ } from "./video-poster.service";
 
 const log = logger("uploaded-artifact");
 
@@ -130,12 +131,22 @@ interface UploadedArtifactIdentity {
   readonly resolvePrivateUrl?: boolean;
 }
 
-/** Batch-resolve persisted thumbnail metadata from `artifacts` for one owner's files. */
+interface PreviewFile {
+  readonly id: string;
+  readonly revisionId: string;
+  readonly contentType: string | undefined;
+}
+
+function videoRevision(file: PreviewFile | undefined) {
+  return file?.contentType?.startsWith("video/") ? file.revisionId : undefined;
+}
+
+/** Match the thumbnail to the bytes, keeping the caller's stable file ID as the key. */
 export const uploadedArtifactPreviewImageUrls$ = command(
   async (
-    { get },
+    { get, set },
     args: {
-      readonly ids: readonly string[];
+      readonly files: readonly PreviewFile[];
       readonly userId: string;
       readonly orgId: string | undefined;
     },
@@ -145,13 +156,13 @@ export const uploadedArtifactPreviewImageUrls$ = command(
     if (!args.orgId) {
       return result;
     }
-    const validIds = [
-      ...new Set(
-        args.ids.filter((id) => {
-          return uuid().safeParse(id).success;
-        }),
-      ),
-    ];
+    const files = new Map<string, PreviewFile>();
+    for (const file of args.files) {
+      if (uuid().safeParse(file.id).success) {
+        files.set(file.id, file);
+      }
+    }
+    const validIds = [...files.keys()];
     if (validIds.length === 0) {
       return result;
     }
@@ -160,6 +171,7 @@ export const uploadedArtifactPreviewImageUrls$ = command(
       .select({
         kind: artifacts.kind,
         entityId: artifacts.entityId,
+        currentFileId: artifacts.currentFileId,
         imageFileId: imageArtifacts.fileId,
         thumbnail: artifacts.thumbnail,
         sourceUrl: artifacts.sourceUrl,
@@ -197,62 +209,54 @@ export const uploadedArtifactPreviewImageUrls$ = command(
       if (!fileId || result.has(fileId)) {
         continue;
       }
+      const revision = videoRevision(files.get(fileId));
+      if (revision && (row.currentFileId ?? fileId) !== revision) {
+        continue;
+      }
       const thumbnailUrl = row.thumbnail?.url ?? null;
       result.set(
         fileId,
         thumbnailUrl && thumbnailUrl !== row.sourceUrl ? thumbnailUrl : null,
       );
     }
+    // Ordinary uploads have no catalog publication. Batch-load only missing
+    // video derivatives, keeping non-video resolution on the original query.
+    const missing = [...files.values()].filter((file) => {
+      return videoRevision(file) && !result.has(file.id);
+    });
+    if (missing.length > 0) {
+      const ids = missing.map((file) => {
+        return file.revisionId;
+      });
+      const posters = await set(
+        videoPosterUrls$,
+        { ids, userId: args.userId, orgId: args.orgId },
+        signal,
+      );
+      for (const file of missing) {
+        result.set(file.id, posters.get(file.revisionId) ?? null);
+      }
+    }
     return result;
   },
 );
 
-/** Resolve persisted thumbnail metadata from the canonical `artifacts` table. */
 export const uploadedArtifactPreviewImageUrl$ = command(
   async (
-    { get },
-    args: Pick<UploadedArtifactIdentity, "id" | "userId" | "orgId">,
+    { set },
+    args: Pick<UploadedArtifactIdentity, "userId" | "orgId"> & PreviewFile,
     signal: AbortSignal,
   ): Promise<string | null> => {
-    if (!args.orgId || !uuid().safeParse(args.id).success) {
-      return null;
-    }
-    const db = get(db$);
-    const [row] = await db
-      .select({
-        thumbnail: artifacts.thumbnail,
-        sourceUrl: artifacts.sourceUrl,
-      })
-      .from(artifacts)
-      .where(
-        and(
-          eq(artifacts.authorUserId, args.userId),
-          eq(artifacts.orgId, args.orgId),
-          isNull(artifacts.deletedAt),
-          isNotNull(artifacts.thumbnail),
-          or(
-            and(eq(artifacts.kind, "file"), eq(artifacts.entityId, args.id)),
-            and(
-              eq(artifacts.kind, "image"),
-              inArray(
-                artifacts.entityId,
-                db
-                  .select({ id: imageArtifacts.id })
-                  .from(imageArtifacts)
-                  .where(eq(imageArtifacts.fileId, args.id)),
-              ),
-            ),
-          ),
-        ),
-      )
-      .orderBy(desc(artifacts.updatedAt))
-      .limit(1);
-    signal.throwIfAborted();
-    const thumbnailUrl = row?.thumbnail?.url ?? null;
-    if (!thumbnailUrl || thumbnailUrl === row?.sourceUrl) {
-      return null;
-    }
-    return thumbnailUrl;
+    const covers = await set(
+      uploadedArtifactPreviewImageUrls$,
+      {
+        files: [args],
+        userId: args.userId,
+        orgId: args.orgId,
+      },
+      signal,
+    );
+    return covers.get(args.id) ?? null;
   },
 );
 

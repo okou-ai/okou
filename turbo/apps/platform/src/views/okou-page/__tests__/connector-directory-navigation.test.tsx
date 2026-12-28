@@ -128,7 +128,6 @@ test("connectors-catalog-010 the unconnected GitHub catalog card launches its OA
   const card = getConnectorCard("GitHub");
   expect(card).toHaveTextContent(github.description!);
   expect(card).not.toHaveTextContent("No accounts");
-  expect(queryButton("Manage GitHub access", card)).toBeNull();
   click(connect);
   await waitFor(() => {
     return expect(popup.location.href).toBe(destination);

@@ -1,11 +1,58 @@
+import {
+  readSingleRichClipboardWrite,
+  readClipboardItemText,
+  parseChatClipboardPayload,
+} from "./chat-clipboard-test-helpers.ts";
+import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
+import {
+  artifactReferencesContract,
+  artifactReferencePath,
+} from "@okouai/api-contracts/contracts/artifact-references";
+import type { DesktopMenu } from "../../../lib/desktop-menu.ts";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import {
+  completedConversation,
+  selectPassage,
+  feedbackItems,
+} from "./chat-capability-test-helpers.ts";
+import { chatListThread } from "./chat-list-test-helpers.ts";
+import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
+import {
+  ATTACHMENT_THREAD_ID,
+  ATTACHMENT_RUN_ID,
+  mockMessageArtifactDetails,
+  artifactFile,
+  mockAttachmentChat,
+  findNamedLink,
+} from "./chat-attachment-test-helpers.ts";
+import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
-import { screen, waitFor, within } from "@testing-library/react";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import type { DesktopComputer } from "../../../lib/desktop-chat.ts";
+import { deviceId } from "./remote-device-approval-test-helpers.ts";
+import { screen, waitFor, within, fireEvent } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findButton } from "./chat-run-test-fixtures.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
+import {
+  createChatRunFixtures,
+  findButton,
+  findEnabledButton,
+  RUN_THREAD_ID,
+  RUN_PATH,
+  sendText,
+} from "./chat-run-test-fixtures.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   acme,
@@ -16,34 +63,6 @@ import {
 } from "./switcher-directory-fixture.ts";
 
 const context = testContext();
-
-function desktop() {
-  const checks = new Set<() => Promise<boolean>>();
-  const bridge = {
-    verify: vi.fn<NonNullable<Window["okouDesktop"]>["verify"]>(() => {
-      return Promise.resolve(true);
-    }),
-    failed: vi.fn<() => void>(),
-    manageAccount: vi.fn<() => void>(),
-    onRefreshCheck: (check: () => Promise<boolean>) => {
-      checks.add(check);
-      return () => {
-        checks.delete(check);
-      };
-    },
-  } satisfies NonNullable<Window["okouDesktop"]>;
-  vi.stubGlobal("okouDesktop", bridge);
-  return {
-    ...bridge,
-    canRefresh() {
-      const [check] = checks;
-      if (checks.size !== 1 || !check) {
-        throw new Error("Expected a single mounted composer");
-      }
-      return check();
-    },
-  };
-}
 
 test("the Mac window verifies the owner and directs workspace changes to Desktop", async () => {
   const bridge = desktop();
@@ -118,6 +137,56 @@ test("confirmation keeps the provider in Desktop's cookie partition and a blocke
   await screen.findByText(/GitHub opens in a new window/u);
 });
 
+test.each(["completion", "stop"])(
+  "Mac refresh is safe again after sending and run %s",
+  async (outcome) => {
+    const bridge = desktop();
+    const gate = context.mocks.deferred<void>();
+    const run = createChatRunFixtures(context).installRunChat({
+      sendGate: gate.promise,
+    });
+    await setupPage({ context, path: RUN_PATH });
+    await sendText("Review the launch plan.");
+    await expect(bridge.canRefresh()).resolves.toBeFalsy();
+    gate.resolve();
+    const stop = await findEnabledButton("Stop");
+    if (outcome === "stop") {
+      click(stop);
+      await screen.findByText("Run paused — resume anytime.");
+    } else {
+      run.completeRun("The plan is ready.");
+      await screen.findByText("The plan is ready.");
+    }
+    await findButton("Send");
+    await waitFor(async () => {
+      await expect(bridge.canRefresh()).resolves.toBeTruthy();
+    });
+  },
+);
+
+test("Mac refresh is safe after the audio worklet fails to start", async () => {
+  const bridge = desktop();
+  const opening = context.mocks.deferred<void>();
+  const worklet = context.mocks.deferred<void>();
+  context.mocks.browser.voiceInput({
+    rms: 0.25,
+    pcmWorkletReady: () => {
+      opening.resolve();
+      return worklet.promise;
+    },
+  });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledButton("Voice input"));
+  await opening.promise;
+  await screen.findByText("Opening microphone...");
+  await expect(bridge.canRefresh()).resolves.toBeFalsy();
+  worklet.reject(new Error("Failed to load the recording worklet"));
+  await findEnabledButton("Voice input");
+  await waitFor(async () => {
+    await expect(bridge.canRefresh()).resolves.toBeTruthy();
+  });
+});
+
 test("a pending draft holds the Mac refresh until the server acknowledges it", async () => {
   const bridge = desktop();
   const received = context.mocks.deferred<void>();
@@ -139,4 +208,567 @@ test("a pending draft holds the Mac refresh until the server acknowledges it", a
     await expect(bridge.canRefresh()).resolves.toBeTruthy();
   });
   expect(editor).toHaveTextContent("Keep my last edit");
+});
+
+test("Mac refresh becomes available again after the sent message finishes", async () => {
+  const bridge = desktop();
+  const run = createChatRunFixtures(context).installRunChat({});
+  await setupPage({ context, path: RUN_PATH });
+  await findComposerEditor();
+  await expect(bridge.canRefresh()).resolves.toBeTruthy();
+  await sendText("Check one message");
+  await findEnabledButton("Stop");
+  await expect(bridge.canRefresh()).resolves.toBeFalsy();
+
+  run.completeRun("Work confirmed.");
+  await screen.findByText("Work confirmed.");
+  await findButton("Send");
+  await waitFor(async () => {
+    await expect(bridge.canRefresh()).resolves.toBeTruthy();
+  });
+});
+
+const localId = "b0000000-0000-4000-8000-000000000002";
+
+function computerWindow(initial: Partial<DesktopComputer> = {}) {
+  const bridge = macComputer(initial);
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [localId, deviceId].map((id) => {
+        const name = id === localId ? "My laptop" : "Build Mac";
+        return {
+          id,
+          displayName: name,
+          ownerAccess: true,
+          serviceSessions: true,
+          supportsTunnelV3: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id,
+              kind: "desktop" as const,
+              displayName: name,
+              supportsTerminal: true,
+              supportsAgent: true,
+              supportsRemoteDesktop: true,
+              lastSeenAt: null,
+            },
+          ],
+        };
+      }),
+    });
+  });
+  return bridge;
+}
+
+test("Mac chat opens local controls in personal settings before registration", async () => {
+  const { open, update } = computerWindow();
+  context.mocks.data.org({ role: "member" });
+  await setupPage({ context, path: "/?settings=preference" });
+  await findComposerEditor();
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "This Mac", settings));
+  const region = await within(settings).findByRole("region", {
+    name: "This Mac",
+  });
+  expect(open).not.toHaveBeenCalled();
+  const card = within(region);
+  expect(card.getByText("Local Mac")).toBeInTheDocument();
+  expect(card.getByText("Setup needed")).toBeInTheDocument();
+  expect(
+    queryFastControl("button", "Install…", region),
+  ).not.toBeInTheDocument();
+  for (const label of ["Set up", "Set up Chrome", "Logs", "Settings"]) {
+    click(await findFastControl("button", label, region));
+  }
+  expect(open.mock.calls).toStrictEqual([
+    ["permissions"],
+    ["chrome"],
+    ["logs"],
+    ["settings"],
+  ]);
+  update({ permissionsReady: true, status: "connecting" });
+  await card.findByText("Connecting…");
+  expect(
+    queryFastControl("button", "Install…", region),
+  ).not.toBeInTheDocument();
+  update({ permissionsReady: true, status: "online", connectionId: localId });
+  click(await findFastControl("button", "Install…", region));
+  expect(open).toHaveBeenLastCalledWith("chrome");
+  click(await findFastControl("button", "More options", region));
+  click(await findFastControl("menuitem", "Go offline"));
+  expect(open).toHaveBeenLastCalledWith("offline");
+  update({ permissionsReady: true, chromeAvailable: false, status: "offline" });
+  await card.findByText("Offline");
+  expect(card.queryByText("Chrome extension")).not.toBeInTheDocument();
+});
+
+test("a browser opening a local Mac settings link stays in personal preferences", async () => {
+  await setupPage({ context, path: "/?settings=this-mac" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByText("Theme");
+  expect(queryFastControl("button", "This Mac", settings)).toBeNull();
+});
+
+test("older Mac clients list this Mac but only offer viewers for other devices", async () => {
+  const { open, update } = computerWindow();
+  await setupPage({ context, path: "/" });
+  update({ permissionsReady: true, status: "online", connectionId: localId });
+  click(await findFastControl("link", "Devices"));
+  await screen.findByRole("heading", { name: "Remote devices" });
+  const devices = within(
+    await screen.findByRole("tabpanel", { name: /My devices\s*2/ }),
+  );
+  await devices.findByText("My laptop");
+  await devices.findByText("Build Mac");
+  click(devices.getByLabelText("Terminal"));
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await within(panel).findByRole("region", { name: "Terminal" });
+  click(devices.getByLabelText("Desktop"));
+  await within(panel).findByRole("region", { name: "Desktop" });
+  expect(open).not.toHaveBeenCalled();
+  update({
+    computersAvailable: false,
+    chromeAvailable: false,
+    connectionId: localId,
+  });
+  await waitFor(() => {
+    expect(devices.queryByLabelText("Terminal")).not.toBeInTheDocument();
+    expect(devices.queryByLabelText("Desktop")).not.toBeInTheDocument();
+  });
+});
+
+function thisMacWindow() {
+  return computerWindow({
+    connectionId: localId,
+    permissionsReady: true,
+    status: "online",
+    supportsLocalTerminal: true,
+  });
+}
+
+test("the Mac device details dialog gives way to the requested panel", async () => {
+  const { open } = thisMacWindow();
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&remoteDevice=${deviceId}`,
+  });
+  const dialog = await screen.findByRole("dialog");
+  click(await findFastControl("link", "Desktop", dialog));
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await within(panel).findByRole("region", { name: "Desktop" });
+  expect(new URLSearchParams(location.search).has("remoteDevice")).toBeFalsy();
+  expect(open).not.toHaveBeenCalled();
+});
+
+test("this Mac opens its own terminal alongside Agent and blocks its own desktop", async () => {
+  const { open } = thisMacWindow();
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&pnl_type=dashboard&pnl_connectionId=${localId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const panel = await screen.findByRole("region", { name: "My laptop" });
+  await findFastControl("tab", "Agent", panel);
+  click(await findFastControl("tab", "Terminal", panel));
+  await within(panel).findByRole("region", { name: "Terminal" });
+  expect(open).not.toHaveBeenCalled();
+  expect(queryFastControl("tab", "Desktop", panel)).not.toBeInTheDocument();
+  click(await findFastControl("button", "Open in a new window", panel));
+  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId);
+});
+
+test("a link to this Mac's desktop cannot open a viewer", async () => {
+  const { open } = thisMacWindow();
+  await setupPage({ context, path: `/computers?desktop=${localId}` });
+  await screen.findByText(
+    "This configuration is unavailable or you no longer have access.",
+  );
+  expect(
+    queryFastControl("button", "Open Remote Desktop"),
+  ).not.toBeInTheDocument();
+  expect(open).not.toHaveBeenCalled();
+});
+
+test("a link to this Mac's terminal requires a click before opening the native viewer", async () => {
+  const { open } = thisMacWindow();
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  await setupPage({ context, path: `/computers?terminal=${localId}` });
+  const button = await findFastControl("button", "Open Terminal");
+  expect(open).not.toHaveBeenCalled();
+  click(button);
+  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId);
+  await screen.findByRole("heading", { name: "Remote devices" });
+  expect(verifySession).not.toHaveBeenCalled();
+});
+
+test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out", async () => {
+  const { open } = thisMacWindow();
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&pnl_type=dashboard&pnl_connectionId=${deviceId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await findFastControl("tab", "Agent", panel);
+  click(await findFastControl("tab", "Terminal", panel));
+  await within(panel).findByRole("region", { name: "Terminal" });
+  click(await findFastControl("tab", "Desktop", panel));
+  await within(panel).findByRole("region", { name: "Desktop" });
+  expect(new URLSearchParams(location.search).get("pnl_type")).toBe("desktop");
+  expect(open).not.toHaveBeenCalled();
+  click(await findFastControl("button", "Open in a new window", panel));
+  expect(open).toHaveBeenCalledExactlyOnceWith("desktop", deviceId);
+});
+
+test.each([
+  ["terminal", "Open Terminal", "Terminal"],
+  ["desktop", "Open Remote Desktop", "Desktop"],
+])(
+  "Mac %s panel links wait for confirmation before connecting inline",
+  async (type, label, title) => {
+    const { open } = computerWindow();
+    context.mocks.api(orgContract.reverification, ({ respond }) => {
+      return respond(200, { enabled: true, required: true });
+    });
+    await setupPage({
+      context,
+      path: `/computers?scope=remote-control&pnl_type=${type}&pnl_connectionId=${deviceId}`,
+    });
+    const button = await findFastControl("button", label);
+    expect(verifySession).not.toHaveBeenCalled();
+    click(button);
+    const panel = await screen.findByRole("region", { name: "Build Mac" });
+    await within(panel).findByRole("region", { name: title });
+    await waitFor(() => {
+      expect(verifySession).toHaveBeenCalledWith();
+    });
+    expect(open).not.toHaveBeenCalled();
+  },
+);
+
+const answer = "The launch plan is ready.";
+
+async function menuConversation() {
+  const show = vi.fn<DesktopMenu>().mockResolvedValue(undefined);
+  desktop(undefined, show);
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: completedConversation(answer),
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const reply = await screen.findByText(answer);
+  return { reply, show };
+}
+
+test("Mac context menu targets the selected passage before the whole reply and preserves the draft", async () => {
+  const { reply, show } = await menuConversation();
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this outline");
+  fireEvent.contextMenu(reply);
+  expect(show).toHaveBeenCalledWith(
+    ["copyReply", "forkReply", "-", "exportPDF", "shareReply"],
+    undefined,
+  );
+  await selectPassage("launch");
+  show.mockResolvedValueOnce({ action: "quote" });
+  fireEvent.contextMenu(reply, { clientX: 32, clientY: 30 });
+  expect(show).toHaveBeenLastCalledWith([
+    "copySelection",
+    "-",
+    "quote",
+    "forkSelection",
+    "-",
+    "lookup",
+  ]);
+  await screen.findByRole("textbox", { name: "Ask or comment on this quote" });
+  expect(feedbackItems()[0]).toHaveTextContent("launch");
+  expect(editor).toHaveTextContent("Keep this outline");
+  expect(show).toHaveBeenCalledTimes(2);
+});
+
+test("Mac reuse appends a sent message without sending or replacing the current draft", async () => {
+  const { show } = await menuConversation();
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep my draft");
+  show.mockResolvedValueOnce({ action: "reuse" });
+  fireEvent.contextMenu(await screen.findByText("Prepare the first response"));
+  expect(show).toHaveBeenCalledWith(["copyMessage", "reuse"], undefined);
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(
+      /Keep my draft\s*Prepare the first response/,
+    );
+  });
+  await expect(findEnabledButton("Send")).resolves.toBeEnabled();
+  fireEvent.contextMenu(editor);
+  expect(show).toHaveBeenCalledTimes(1);
+});
+
+test("Mac sidebar context actions pin the targeted chat while the current composer stays put", async () => {
+  const show = vi
+    .fn<DesktopMenu>()
+    .mockResolvedValueOnce({ action: "pin" })
+    .mockResolvedValue(undefined);
+  desktop(undefined, show);
+  const other = chatListThread(14, "Another project");
+  mockSidebarThreadStory(context, [other]);
+  await setupPage({ context, path: "/" });
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this outline");
+  fireEvent.contextMenu(await screen.findByText("Another project"));
+  expect(show).toHaveBeenCalledWith(
+    [
+      "side",
+      "-",
+      "pin",
+      "markUnread",
+      "mute",
+      "-",
+      "fork",
+      "rename",
+      "move",
+      "-",
+      "archive",
+      "delete",
+    ],
+    undefined,
+  );
+  await waitFor(() => {
+    fireEvent.contextMenu(screen.getByText("Another project"));
+    expect(show).toHaveBeenLastCalledWith(
+      expect.arrayContaining(["unpin"]),
+      undefined,
+    );
+  });
+  expect(editor).toHaveTextContent("Keep this outline");
+});
+
+async function openMacImagePreview(show: DesktopMenu) {
+  desktop(undefined, show);
+  const fileId = "quay.png";
+  mockAttachmentChat(context, {
+    chatEvents: [
+      {
+        id: crypto.randomUUID(),
+        role: "user",
+        content: "Inspect the quay",
+        createdAt: "2026-03-10T01:00:00Z",
+        fileParts: [
+          {
+            type: "file",
+            filenameSnapshot: fileId,
+            fileId,
+            contentType: "image/png",
+          },
+        ],
+      },
+    ],
+  });
+  const downloadUrl = "https://media.example.test/original.png";
+  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+    return respond(200, {
+      url: "https://media.example.test/inline.png",
+      downloadUrl,
+      expiresAt: "2099-01-01T00:00:00Z",
+      publicUrl: null,
+    });
+  });
+  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  click(await findNamedLink("Preview quay.png"));
+  const viewer = await screen.findByTestId("artifact-sidebar");
+  return { viewer, fileId, downloadUrl };
+}
+
+test("Mac preview saves the authorized original, ignores its margin and never offers sharing for an upload", async () => {
+  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  const show = vi
+    .fn<DesktopMenu>()
+    .mockResolvedValue({ action: "saveImage", deliver });
+  const { viewer, fileId, downloadUrl } = await openMacImagePreview(show);
+  fireEvent.contextMenu(
+    await within(viewer).findByTestId("zoomable-image-canvas"),
+  );
+  expect(show).not.toHaveBeenCalled();
+  fireEvent.contextMenu(
+    await within(viewer).findByTestId("artifact-sidebar-body-image"),
+  );
+  expect(show).toHaveBeenCalledWith(
+    ["copyImage", "saveImage", "openFile", "reveal"],
+    expect.objectContaining({ name: fileId }),
+  );
+  await waitFor(() => {
+    expect(deliver).toHaveBeenCalledWith(downloadUrl);
+  });
+});
+
+test("Mac Copy Image requests fresh pixels and reports a failed image read without replacing the clipboard", async () => {
+  context.mocks.browser.requestCacheMode();
+  const reads: RequestCache[] = [];
+  context.mocks.http.get(
+    "https://media.example.test/inline.png",
+    ({ request }) => {
+      reads.push(request.cache);
+      return HttpResponse.error();
+    },
+  );
+  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  const { viewer } = await openMacImagePreview(() => {
+    return Promise.resolve({ action: "copyImage", deliver });
+  });
+  fireEvent.contextMenu(
+    await within(viewer).findByTestId("artifact-sidebar-body-image"),
+  );
+  await expect(
+    screen.findByText("Download failed"),
+  ).resolves.toBeInTheDocument();
+  expect(reads).toStrictEqual(["reload"]);
+  expect(deliver).not.toHaveBeenCalled();
+});
+
+test("Mac code menus preserve indentation and do not leak into the reply menu", async () => {
+  const code = "function read() {\n  return true;\n}";
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const show = vi.fn<DesktopMenu>().mockResolvedValue({ action: "copyCode" });
+  desktop(undefined, show);
+  const fence = "```";
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: completedConversation(
+      [fence + "typescript", code, fence].join("\n"),
+    ),
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const body = await waitFor(() => {
+    const el = document.querySelector("pre code");
+    if (!el) {
+      throw new Error("Expected the code block");
+    }
+    return el;
+  });
+  fireEvent.contextMenu(body);
+  expect(show).toHaveBeenCalledTimes(1);
+  expect(show).toHaveBeenCalledWith(["copyCode", "saveCode"], undefined);
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([code + "\n"]);
+  });
+});
+
+test("Mac file sharing opens the existing private access picker without creating a public link", async () => {
+  const show = vi.fn<DesktopMenu>().mockResolvedValue({ action: "shareFile" });
+  desktop(undefined, show);
+  const fileId = "ba81e000-c558-46d5-a15c-a8fcb50fed25";
+  const artifactId = "5fd5e4ad-7030-48f2-a35d-b4cbf65b2d14";
+  const path = artifactReferencePath(fileId, "Chart.png");
+  mockAttachmentChat(context, {
+    chatEvents: [
+      {
+        role: "assistant",
+        content: "Review the [chart](" + path + ").",
+        runId: ATTACHMENT_RUN_ID,
+        runEventId: "chart-upload",
+        sequenceNumber: 1,
+        createdAt: "2026-03-10T00:00:01Z",
+      },
+    ],
+  });
+  mockMessageArtifactDetails(context, (url) => {
+    return [
+      artifactFile("Chart.png", {
+        url,
+        artifactId,
+        id: fileId,
+        contentType: "image/png",
+      }),
+    ];
+  });
+  const original = "https://media.example.test/authorized-chart.png";
+  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+    return respond(200, {
+      url: original,
+      downloadUrl: original,
+      expiresAt: "2099-01-01T00:00:00Z",
+      artifactId,
+      filename: "Chart.png",
+      contentType: "image/png",
+      target: { kind: "file", id: fileId },
+    });
+  });
+  context.mocks.api(artifactAccessContract.getVisibility, ({ respond }) => {
+    return respond(200, {
+      artifactId,
+      kind: "file",
+      visibility: "private",
+      ownerUrl: "https://app.okou.ai" + path,
+      shareUrl: null,
+      shortUrl: null,
+      organization: { id: "org_test", name: "Acme" },
+    });
+  });
+  context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
+    return respond(200, { shares: [], invitations: [] });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+  });
+  fireEvent.contextMenu(await findNamedLink("chart"));
+  expect(show).toHaveBeenCalledWith(
+    expect.arrayContaining(["shareFile", "preview", "saveImage"]),
+    expect.objectContaining({ key: path, name: path.split("/").at(-1) }),
+  );
+  await expect(
+    screen.findByRole("combobox", { name: "Who can access" }),
+  ).resolves.toHaveTextContent("Invited people");
+});
+
+test("Mac Copy Message uses the same structured payload as the composer", async () => {
+  const { show } = await menuConversation();
+  const clipboard = context.mocks.browser.clipboardWrite();
+  show.mockResolvedValueOnce({ action: "copyMessage" });
+  fireEvent.contextMenu(await screen.findByText("Prepare the first response"));
+  const item = await readSingleRichClipboardWrite(clipboard);
+  await expect(readClipboardItemText(item, "text/plain")).resolves.toBe(
+    "Prepare the first response",
+  );
+  const payload = parseChatClipboardPayload(
+    await readClipboardItemText(item, "text/html"),
+  );
+  expect(payload.userMessage?.parts).toStrictEqual([
+    { type: "text", text: "Prepare the first response" },
+  ]);
+});
+
+test("Mac Copy Reply writes the complete answer only once", async () => {
+  const { reply, show } = await menuConversation();
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  show.mockResolvedValueOnce({ action: "copyReply" });
+  fireEvent.contextMenu(reply);
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([answer]);
+  });
+});
+
+test("Mac reply sharing asks for an audience before any link is created", async () => {
+  const { reply, show } = await menuConversation();
+  show.mockResolvedValueOnce({ action: "shareReply" });
+  fireEvent.contextMenu(reply);
+  const menu = await screen.findByRole("menu");
+  expect(within(menu).getByText("Organization")).toBeVisible();
+});
+
+test("Mac Fork from Here keeps the original draft behind the fork dialog", async () => {
+  const { reply, show } = await menuConversation();
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this draft");
+  show.mockResolvedValueOnce({ action: "forkReply" });
+  fireEvent.contextMenu(reply);
+  const dialog = await screen.findByRole("dialog");
+  await expect(
+    within(dialog).findByRole("textbox", { name: "Message" }),
+  ).resolves.toBeVisible();
+  expect(editor).toHaveTextContent("Keep this draft");
 });

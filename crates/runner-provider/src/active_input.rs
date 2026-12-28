@@ -71,20 +71,12 @@ const ACTIVE_INPUT_NOTIFICATION_CAPACITY: usize = 256;
 /// after a wakeup: there is no periodic recheck and no read retry.
 #[derive(Clone)]
 pub struct ActiveInputNotifications {
-    sender: broadcast::Sender<ActiveInputWake>,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum ActiveInputWake {
-    /// An `active-input` push for one run.
-    Run(RunId),
-    /// Every active run: pushes may have been lost while Ably was disconnected.
-    All,
+    sender: broadcast::Sender<RunId>,
 }
 
 pub struct ActiveInputSubscription {
     run_id: RunId,
-    receiver: broadcast::Receiver<ActiveInputWake>,
+    receiver: broadcast::Receiver<RunId>,
 }
 
 impl ActiveInputNotifications {
@@ -102,12 +94,7 @@ impl ActiveInputNotifications {
     }
 
     pub fn notify(&self, run_id: RunId) {
-        let _ = self.sender.send(ActiveInputWake::Run(run_id));
-    }
-
-    /// Wake every subscribed run once, e.g. after Ably reconnects.
-    pub fn notify_all(&self) {
-        let _ = self.sender.send(ActiveInputWake::All);
+        let _ = self.sender.send(run_id);
     }
 }
 
@@ -121,9 +108,8 @@ impl ActiveInputSubscription {
     pub(crate) async fn wait(&mut self) {
         loop {
             match self.receiver.recv().await {
-                Ok(ActiveInputWake::Run(run_id)) if run_id == self.run_id => return,
-                Ok(ActiveInputWake::All) => return,
-                Ok(ActiveInputWake::Run(_)) => {}
+                Ok(run_id) if run_id == self.run_id => return,
+                Ok(_) => {}
                 // A lagged receiver may have missed its own wakeup.
                 Err(broadcast::error::RecvError::Lagged(_)) => return,
                 // No wakeup can arrive any more; never spin on a closed channel.
@@ -173,7 +159,7 @@ impl ActiveInputSource {
         }
     }
 
-    /// Local queues poll; API sources wait for a run or reconnect wakeup.
+    /// Local queues poll. API sources wait for a wake for this run.
     /// The caller owns cancellation.
     pub async fn wait_until_next_read(&mut self) {
         match self {

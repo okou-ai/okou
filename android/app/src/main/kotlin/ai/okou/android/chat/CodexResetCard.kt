@@ -2,15 +2,18 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
-import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.settings.CodexResetModel
+import ai.okou.android.settings.CodexResetModel.Phase
+import ai.okou.android.settings.CodexResetRequest
 import ai.okou.android.settings.ModelAccountQuotaRow
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.SubscriptionResetOutcome
+import ai.okou.android.settings.isCodex
 import ai.okou.android.settings.quotas
 import ai.okou.android.settings.rememberModelAccountResetClock
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +30,7 @@ import java.text.NumberFormat
 
 @Composable
 internal fun CodexResetCard(
-    request: ConversationWorkspaceRequest.Reset,
+    request: CodexResetRequest,
     modifier: Modifier = Modifier,
 ) {
     val cards = LocalConversationActionCards.current
@@ -43,7 +46,8 @@ internal fun CodexResetCard(
     }
     val account = entry.account
     val refreshing = entry.phase == Phase.Reading
-    val canReset = entry.phase == Phase.Ready && account?.canReset() == true
+    val eligibleAccount = entry.eligibleAccount
+    val canReset = entry.phase == Phase.Ready && eligibleAccount != null
     val focus =
         rememberCardOverlayFocus(
             cards,
@@ -100,7 +104,7 @@ internal fun CodexResetCard(
                 if (entry.retryingApply) R.string.recovery_reset_retry
                 else R.string.recovery_reset_title
             canReset ||
-                (refreshing || entry.phase == Phase.ReadFailed) && account?.canReset() == true ->
+                (refreshing || entry.phase == Phase.ReadFailed) && eligibleAccount != null ->
                 R.string.recovery_reset_title
             entry.phase == Phase.RetryApply -> R.string.recovery_reset_retry
             else -> null
@@ -146,7 +150,7 @@ internal fun CodexResetCard(
                             else if (canReset) {
                                 // Spending a credit is confirmed in the conversation's dialog.
                                 close()
-                                focus.open(ConversationCardOverlay.Reset(request, account))
+                                focus.open(ConversationCardOverlay.Reset(request, eligibleAccount))
                             }
                         },
                         enabled = canReset || entry.phase == Phase.RetryApply,
@@ -200,7 +204,7 @@ private fun CodexResetDetails(account: ModelAccountSubscription) {
 
 @Composable
 internal fun CodexResetModel.activeEntry(
-    request: ConversationWorkspaceRequest.Reset,
+    request: CodexResetRequest,
 ): CodexResetModel.Entry {
     LifecycleResumeEffect(this, request) {
         activate(request)

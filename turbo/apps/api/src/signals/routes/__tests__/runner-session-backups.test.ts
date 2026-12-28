@@ -487,7 +487,8 @@ describe("Runner Session backups", () => {
       // Once a successor finishes, the old producer can no longer upload.
       const read = await session.startReader();
       await session.completeReader(read.runId);
-      await accept(access(session.uploadRequest), [404]);
+      const superseded = await accept(access(session.uploadRequest), [404]);
+      expect(superseded.body.error.code).toBe("SESSION_BACKUP_OBSOLETE");
     },
   );
 
@@ -540,7 +541,11 @@ describe("Runner Session backups", () => {
       const otherGroup = await runs.registerDirectRunner("vm0/another-group", {
         hostname,
       });
-      await accept(access({ ...session.uploadRequest, ...otherGroup }), [404]);
+      const wrongGroup = await accept(
+        access({ ...session.uploadRequest, ...otherGroup }),
+        [404],
+      );
+      expect(wrongGroup.body.error.code).toBe("NOT_FOUND");
       const collector = await runs.registerDirectRunner(entitled.runnerGroup, {
         hostname,
       });
@@ -588,7 +593,11 @@ describe("Runner Session backups", () => {
         [401],
       );
       expect(sandbox.body.error.code).toBe("UNAUTHORIZED");
-      await accept(access({ ...uploadRequest, runnerId: randomUUID() }), [404]);
+      const unknown = await accept(
+        access({ ...uploadRequest, runnerId: randomUUID() }),
+        [404],
+      );
+      expect(unknown.body.error.code).toBe("NOT_FOUND");
       await accept(
         access({
           ...uploadRequest,
@@ -596,10 +605,11 @@ describe("Runner Session backups", () => {
         }),
         [404],
       );
-      await accept(
+      const wrongProfile = await accept(
         access({ ...uploadRequest, profile: "another-profile" }),
         [404],
       );
+      expect(wrongProfile.body.error.code).toBe("NOT_FOUND");
       const maxBytes = 5115 * 1024 ** 2;
       const maxGrant = await accept(
         access({ ...uploadRequest, bytes: maxBytes }),
@@ -639,7 +649,8 @@ describe("Runner Session backups", () => {
       const upload = await session.requestUpload(next);
       expect(upload.put().status).toBe(200);
       resume.resolve();
-      await accept(pending, [404]);
+      const superseded = await accept(pending, [404]);
+      expect(superseded.body.error.code).toBe("SESSION_BACKUP_OBSOLETE");
     },
   );
 
@@ -745,15 +756,23 @@ describe("Runner Session backups", () => {
       session.storage.overrideNextHead(() => {
         return objectResponse({ ...head, ETag: "" });
       });
-      await accept(access(session.uploadRequest), [404]);
+      const unusable = await accept(access(session.uploadRequest), [404]);
+      expect(unusable.body.error.code).toBe("NOT_FOUND");
       session.storage.overrideNextHead(() => {
         return new HttpResponse(null, { status: 404 });
       });
       await accept(access(read), [404]);
 
       await session.remove();
-      await accept(access(read), [404]);
-      await accept(access(session.uploadRequest), [404]);
+      const unavailable = await accept(access(read), [404]);
+      expect(unavailable.body.error.code).toBe("NOT_FOUND");
+      const deleted = await accept(access(session.uploadRequest), [404]);
+      expect(deleted.body.error.code).toBe("SESSION_BACKUP_OBSOLETE");
+      const unverified = await accept(
+        access({ ...session.uploadRequest, runnerId: randomUUID() }),
+        [404],
+      );
+      expect(unverified.body.error.code).toBe("NOT_FOUND");
       expect(session.storage.signedGets.size).toBe(1);
       // Thread deletion revokes grants immediately; R2 lifecycle expires the private object.
       expect(session.storage.current()?.ETag).toBe(head?.ETag);

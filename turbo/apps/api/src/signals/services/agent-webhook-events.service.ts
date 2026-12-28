@@ -3,7 +3,11 @@ import { command } from "ccstate";
 import type { AgentEvent, RunEventBatch } from "../../lib/run-events";
 import { eventDeliveryUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
-import { isForeignKeyViolation, isLockNotAvailable } from "../../lib/pg-errors";
+import {
+  isForeignKeyViolation,
+  isLockNotAvailable,
+  safeSqlStateCode,
+} from "../../lib/pg-errors";
 import { now } from "../../lib/time";
 import { materializeRunOutputEvents$ } from "./run-output-materialization.service";
 import {
@@ -74,7 +78,8 @@ export const receiveAgentEvents$ = command(
         L.error("Required database run output projection failed", {
           runId: payload.runId,
           ...range,
-          error: projectionResult.error,
+          errorCode: safeSqlStateCode(projectionResult.error),
+          ...outputFailure,
         });
       }
       return eventDeliveryUnavailable(

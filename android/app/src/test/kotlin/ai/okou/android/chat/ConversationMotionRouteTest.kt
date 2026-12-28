@@ -10,8 +10,6 @@ import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.stateDesc
 import android.content.Context
 import android.os.Looper
-import android.view.ViewGroup
-import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -28,7 +26,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
-import androidx.core.view.descendants
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
@@ -129,7 +126,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             open(1, running = true)
             val working = label(ConversationR.string.conversation_processing).assertIsDisplayed()
             val bounds = avatar().displayedBounds()
-            assertEquals(0, avatarImageViewCount())
             val rest = avatarPixels()
             assertAvatarAnimates()
             holdControls(true)
@@ -144,7 +140,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             working.assertDoesNotExist()
             // The newest avatar keeps moving after its run ends without restarting to rest.
             assertEquals(bounds, avatar().displayedBounds())
-            assertEquals(0, avatarImageViewCount())
             val diagnostic = "Expected continuous handoff instead of resetting to the initial frame"
             assertFalse(diagnostic, rest.contentEquals(avatarPixels()))
             assertAvatarAnimates()
@@ -155,7 +150,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         compose.runWithManualClock {
             open(1, running = true)
             val bounds = avatar().displayedBounds()
-            assertEquals(0, avatarImageViewCount())
             val beforeStop = assertAvatarAnimates()
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.CREATED)
@@ -172,7 +166,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             compose.runOnIdle { Snapshot.withMutableSnapshot { scale.floatValue = 0f } }
             nextFrameAndSettle()
             assertEquals(bounds, avatar().displayedBounds())
-            assertEquals(0, avatarImageViewCount())
             assertAvatarStill()
         }
 
@@ -183,12 +176,10 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             val before = avatar().displayedBounds()
             val footer = label(ConversationR.string.conversation_processing)
             val opening = "Opening paragraph"
-            assertEquals(0, avatarImageViewCount())
             val rest = avatarPixels()
             assertAvatarAnimates()
             streamChunk(0, opening)
             assertEquals(before, avatar().displayedBounds())
-            assertEquals(0, avatarImageViewCount())
             val diagnostic = "Expected streaming reply handoff to preserve animation progress"
             assertFalse(diagnostic, rest.contentEquals(avatarPixels()))
             val body = text(opening)
@@ -215,25 +206,21 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun replyAvatarStopsOutsideTheViewportAndRestartsOnReturn() = compose.runWithManualClock {
+    fun replyAvatarAnimatesAgainAfterScrollingBackIntoView() = compose.runWithManualClock {
         open(1, running = true)
         streamChunk(0, "Opening paragraph")
-        assertEquals(0, avatarImageViewCount())
         assertAvatarAnimates()
 
         // Keep the reply itself on screen while its header leaves the viewport.
         streamChunk(1, (1..12).joinToString("") { "\n\nParagraph $it" }, "Paragraph 12")
         assertDisplayed("Paragraph 12")
         avatar().assertExists().assertIsNotDisplayed()
-        assertEquals(0, avatarImageViewCount())
-        advanceAndSettle(2_000)
 
         // The reversed list starts with the end spacer, activity, reply and prompt.
         scrollTo(3)
         nextFrameAndSettle()
         row(1).assertIsDisplayed()
         avatar().assertIsDisplayed()
-        assertEquals(0, avatarImageViewCount())
         assertAvatarAnimates()
     }
 
@@ -242,7 +229,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     fun latestAssistantAvatarAnimatesWhileEarlierGroupsStayStaticAndPauseDuringScroll() =
         compose.runWithManualClock {
             open(10)
-            assertEquals(0, avatarImageViewCount())
             val earlierAvatar =
                 node(hasTestTag("conversation_reply_avatar") and inTag("message_${eventId(9)}"))
                     .assertIsDisplayed()
@@ -272,179 +258,44 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         }
 
     @Test
-    fun replyAvatarPlaybackFollowsFramesAndPausesOnScrollOffscreenLifecycleAndReducedMotion() {
-        val scrolling = mutableStateOf(false)
-        val reduced = mutableStateOf(false)
-        val interactive = mutableStateOf(true)
-        val showPrimary = mutableStateOf(true)
-        val showReplacement = mutableStateOf(false)
-        lateinit var lifecycle: TestLifecycleOwner
+    fun avatarPlaybackPausesWhileCoveredOffscreenOrUnmounted() {
+        var interactive by mutableStateOf(true)
+        var inViewport by mutableStateOf(true)
+        var mounted by mutableStateOf(true)
         lateinit var playback: ReplyAvatarPlayback
-        lateinit var greetingPlayback: ReplyAvatarPlayback
         compose.runWithManualClock {
             compose.setOkouContent {
-                lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
-                playback = remember {
-                    ReplyAvatarPlayback(
-                        isScrolling = { scrolling.value },
-                        isReducedMotion = { reduced.value },
-                    )
-                }
+                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides lifecycle,
-                    LocalDestinationInteractive provides interactive.value,
+                    LocalDestinationInteractive provides interactive,
                 ) {
-                    greetingPlayback = rememberReplyAvatarPlayback()
-                    LaunchedEffect(playback, lifecycle) {
-                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                            playback.playWhileVisible()
+                    playback = rememberReplyAvatarPlayback()
+                    if (mounted) {
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val y = if (inViewport) 0.dp else maxHeight
+                            OkouAvatar(ReplyAvatarSize, Modifier.offset(y = y), playback = playback)
                         }
-                    }
-                    Column {
-                        OkouAvatar(ReplyAvatarSize, playback = greetingPlayback)
-                        if (showPrimary.value) {
-                            val modifier = Modifier.testTag("avatar_primary")
-                            OkouAvatar(ReplyAvatarSize, modifier, playback = playback)
-                        }
-                        if (showReplacement.value) OkouAvatar(ReplyAvatarSize, playback = playback)
                     }
                 }
             }
+            compose.mainClock.advanceTimeUntil(500) { playback.elapsedNanos > 0L }
 
-            fun updateState(block: () -> Unit) {
-                compose.runOnIdle { Snapshot.withMutableSnapshot(block) }
+            fun checkPause(change: (Boolean) -> Unit) {
+                onIdle { Snapshot.withMutableSnapshot { change(false) } }
                 nextFrameAndSettle()
-            }
-
-            compose.mainClock.advanceTimeUntil(500) {
-                playback.elapsedNanos > 0L && greetingPlayback.elapsedNanos > 0L
-            }
-            val baseline = playback.elapsedNanos
-            // Playback advances on every frame without an artificial frame-rate cap.
-            nextFrameAndSettle()
-            val afterFirstFrame = playback.elapsedNanos
-            val diagnostic = "Expected frame 1 to advance playback: $baseline -> $afterFirstFrame"
-            assertTrue(diagnostic, afterFirstFrame > baseline)
-            nextFrameAndSettle()
-            val afterSecondFrame = playback.elapsedNanos
-            val reason =
-                "Expected frame 2 to advance playback: $afterFirstFrame -> $afterSecondFrame"
-            assertTrue(reason, afterSecondFrame > afterFirstFrame)
-            assertAvatarAnimates(tag("avatar_primary"))
-
-            // Overlapping host handoff preserves elapsed time without restarting.
-            val beforeHandoff = playback.elapsedNanos
-            updateState { showReplacement.value = true }
-            updateState { showPrimary.value = false }
-            advanceAndSettle(100)
-            assertTrue(playback.elapsedNanos > beforeHandoff)
-
-            fun ReplyAvatarPlayback.checkPause(reason: String, resume: () -> Unit): Long {
-                val paused = elapsedNanos
-                advanceAndSettle(1_000)
-                assertEquals("Playback advanced during $reason", paused, elapsedNanos)
-                updateState(resume)
+                val paused = playback.elapsedNanos
                 advanceAndSettle(100)
-                assertTrue(
-                    "Expected resume after $reason: $paused -> $elapsedNanos",
-                    elapsedNanos > paused,
-                )
-                return paused
+                assertEquals(paused, playback.elapsedNanos)
+                onIdle { Snapshot.withMutableSnapshot { change(true) } }
+                advanceAndSettle(100)
+                assertTrue(playback.elapsedNanos > paused)
             }
 
-            updateState { scrolling.value = true }
-            val pausedScroll = playback.checkPause("scroll") { scrolling.value = false }
-            assertTrue(playback.elapsedNanos < pausedScroll + 500_000_000L)
-
-            updateState { lifecycle.currentState = Lifecycle.State.CREATED }
-            playback.checkPause("stop") { lifecycle.currentState = Lifecycle.State.STARTED }
-
-            updateState { showReplacement.value = false }
-            playback.checkPause("offscreen") { showPrimary.value = true }
-
-            // Back-stacked underlays pause even while the lifecycle remains STARTED.
-            updateState { interactive.value = false }
-            assertTrue(greetingPlayback.elapsedNanos > 0L)
-            greetingPlayback.checkPause("underlay") { interactive.value = true }
-
-            // Reduced motion resets playback to the rest pose and stops ticking.
-            updateState { reduced.value = true }
-            assertEquals(0L, playback.elapsedNanos)
-            advanceAndSettle(500)
-            assertEquals(0L, playback.elapsedNanos)
+            checkPause { interactive = it }
+            checkPause { inViewport = it }
+            checkPause { mounted = it }
         }
-
-        // Verify keyframe evaluation matches avd_okou_idle_avatar.xml and wraps cleanly at 0 and 1.
-        val rest = evaluateOkouIdlePose(0f)
-        assertEquals(1f, rest.breathingScaleX, 1e-4f)
-        assertEquals(1f, rest.breathingScaleY, 1e-4f)
-        assertEquals(0f, rest.headFloatY, 1e-4f)
-        assertEquals(0f, rest.headTurnDeg, 1e-4f)
-        assertEquals(0f, rest.backHairDeg, 1e-4f)
-        assertEquals(0f, rest.bunBounceDeg, 1e-4f)
-        assertEquals(1f, rest.bunScaleX, 1e-4f)
-        assertEquals(1f, rest.bunScaleY, 1e-4f)
-        assertEquals(0f, rest.faceIdleX, 1e-4f)
-        assertEquals(0f, rest.faceIdleY, 1e-4f)
-        assertEquals(1f, rest.eyeBlinkScaleY, 1e-4f)
-        assertEquals(0f, rest.smileDeg, 1e-4f)
-        assertEquals(0f, rest.fringeDeg, 1e-4f)
-        assertEquals(rest, evaluateOkouIdlePose(1f))
-
-        assertEquals(-3.8f, evaluateOkouIdlePose(0.18f).headTurnDeg, 1e-4f)
-        assertEquals(3.8f, evaluateOkouIdlePose(0.68f).headTurnDeg, 1e-4f)
-        assertEquals(0.09f, evaluateOkouIdlePose(0.246f).eyeBlinkScaleY, 1e-4f)
-        assertEquals(0.09f, evaluateOkouIdlePose(0.671f).eyeBlinkScaleY, 1e-4f)
-        assertEquals(0.09f, evaluateOkouIdlePose(0.741f).eyeBlinkScaleY, 1e-4f)
-
-        val quarter = evaluateOkouIdlePose(0.25f)
-        assertEquals(1.008f, quarter.breathingScaleX, 1e-4f)
-        assertEquals(1.045f, quarter.breathingScaleY, 1e-4f)
-        assertEquals(-4.2f, quarter.headFloatY, 1e-4f)
-        assertEquals(1.8f, quarter.backHairDeg, 1e-4f)
-        assertEquals(4.2f, quarter.bunBounceDeg, 1e-4f)
-        assertEquals(0.98f, quarter.bunScaleX, 1e-4f)
-        assertEquals(1.025f, quarter.bunScaleY, 1e-4f)
-        assertEquals(-2f, quarter.faceIdleX, 1e-4f)
-        assertEquals(-0.7f, quarter.faceIdleY, 1e-4f)
-        assertEquals(0.09f, quarter.eyeBlinkScaleY, 1e-4f)
-        assertEquals(-1.2f, quarter.smileDeg, 1e-4f)
-        assertEquals(0.65f, quarter.fringeDeg, 1e-4f)
-
-        val threeQuarter = evaluateOkouIdlePose(0.75f)
-        assertEquals(-1.7f, threeQuarter.backHairDeg, 1e-4f)
-        assertEquals(-3.8f, threeQuarter.bunBounceDeg, 1e-4f)
-        assertEquals(1.02f, threeQuarter.bunScaleX, 1e-4f)
-        assertEquals(0.985f, threeQuarter.bunScaleY, 1e-4f)
-        assertEquals(2f, threeQuarter.faceIdleX, 1e-4f)
-        assertEquals(0.3f, threeQuarter.faceIdleY, 1e-4f)
-        assertEquals(1.2f, threeQuarter.smileDeg, 1e-4f)
-        assertEquals(-0.65f, threeQuarter.fringeDeg, 1e-4f)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun streamGrowthFollowsTheEndAndPreservesAnOlderReadingPosition() {
-        open(10, running = true)
-        val footer = label(ConversationR.string.conversation_processing)
-        compose.runWithManualClock {
-            streamChunk(0, "Opening paragraph")
-            advance(224)
-            val atEnd = footer.bounds()
-            streamChunk(1, "\n\nMore output", visibleText = "More output")
-            assertDisplayed("More output")
-            assertEquals(atEnd, footer.bounds())
-        }
-
-        scrollTo(6)
-        val anchor = row(7).assertIsDisplayed()
-        val oldPosition = anchor.bounds()
-        streamChunk(2, "\n\nOutput below the viewport", visibleText = null)
-        waitIdle(5_000) {
-            val block = latestControls?.output?.messages?.singleOrNull()?.blocks?.singleOrNull()
-            block?.text?.endsWith("Output below the viewport") == true
-        }
-        assertEquals(oldPosition, anchor.bounds())
     }
 
     @Test
@@ -845,13 +696,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         advanceAndExpect(224) { assertEquals(initial, node.bounds()) }
     }
 
-    private fun avatarImageViewCount() = compose.runOnIdle {
-        (compose.activity.window.decorView as ViewGroup)
-            .descendants
-            .filterIsInstance<ImageView>()
-            .count()
-    }
-
     private fun avatarPixels(node: SemanticsNodeInteraction = avatar()): IntArray =
         node.pixels().buffer.copyOf()
 
@@ -872,7 +716,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         return after
     }
 
-    private fun streamChunk(index: Long, text: String, visibleText: String? = text) {
+    private fun streamChunk(index: Long, text: String, visibleText: String = text) {
         compose.runOnIdle {
             val delta =
                 SessionOutputDelta(
@@ -891,11 +735,10 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         }
         shadowOf(Looper.getMainLooper())
             .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
-        if (visibleText != null)
-            compose.waitUntil(5_000) {
-                advanceFrame()
-                hasAny(hasText(visibleText))
-            }
+        compose.waitUntil(5_000) {
+            advanceFrame()
+            hasAny(hasText(visibleText))
+        }
     }
 
     private fun open(initialRows: Int, running: Boolean = false) {

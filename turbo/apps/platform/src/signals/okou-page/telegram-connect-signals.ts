@@ -9,7 +9,7 @@ import {
 import { telegramClient$ } from "./telegram-client.ts";
 import { telegramBots$, reloadTelegramBots$ } from "./telegram.ts";
 import { onboardingStatus$, reloadOnboardingStatus$ } from "./onboarding.ts";
-import { resetSignal, withCleanup } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 
 export const telegramConnectLinkStatus$ = computed(async (get) => {
   const parsed = parseTelegramConnectParams(get(searchParams$));
@@ -72,43 +72,34 @@ export const connectTelegramAccount$ = command(
         set(resetConnection$);
       }
     });
-    const confirm = async () => {
-      // Signed confirmation must retain its proof while setup opens separately.
-      const setup = await get(onboardingStatus$);
-      signal.throwIfAborted();
-      if (!setup.hasOrg) {
-        return null;
-      }
-      const current = await get(telegramConnectLinkStatus$);
-      signal.throwIfAborted();
-      owner.assertCurrent();
-      if (current?.status.linked) {
-        return null;
-      }
-      const result = await set(
-        linkTelegramAccount$,
-        {
-          telegramBotId: params.telegramBotId,
-          connectSignature: signature,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      const remaining = new URLSearchParams(get(searchParams$));
-      for (const key of [
-        "tgUser",
-        "tgUserName",
-        "tgDisplayName",
-        "ts",
-        "sig",
-      ]) {
-        remaining.delete(key);
-      }
-      set(replaceSearchParams$, remaining, {}, get(hash$));
-      set(refreshTelegramConnection$);
-      return result;
-    };
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    return await withCleanup(confirm(), unsubscribe);
+    signal.addEventListener("abort", unsubscribe, { once: true });
+    // Signed confirmation must retain its proof while setup opens separately.
+    const setup = await get(onboardingStatus$);
+    signal.throwIfAborted();
+    if (!setup.hasOrg) {
+      return null;
+    }
+    const current = await get(telegramConnectLinkStatus$);
+    signal.throwIfAborted();
+    owner.assertCurrent();
+    if (current?.status.linked) {
+      return null;
+    }
+    const result = await set(
+      linkTelegramAccount$,
+      {
+        telegramBotId: params.telegramBotId,
+        connectSignature: signature,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    const remaining = new URLSearchParams(get(searchParams$));
+    for (const key of ["tgUser", "tgUserName", "tgDisplayName", "ts", "sig"]) {
+      remaining.delete(key);
+    }
+    set(replaceSearchParams$, remaining, {}, get(hash$));
+    set(refreshTelegramConnection$);
+    return result;
   },
 );

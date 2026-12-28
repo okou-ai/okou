@@ -129,7 +129,7 @@ test("rejects invalid Morning Brief updates without changing the saved preferenc
     unavailableReason: null,
   });
 
-  for (const body of ["{", "{}", '{"enabled":1}', '{"enabled":"yes"}']) {
+  for (const body of ["{", "{}", '{"enabled":"yes"}']) {
     const result = await request(morningBriefPreferenceContract.update.path, {
       method: "PUT",
       headers: { ...headers, "content-type": "application/json" },

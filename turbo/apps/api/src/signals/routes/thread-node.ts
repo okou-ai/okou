@@ -17,7 +17,7 @@ import {
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
-import { notFound } from "../../lib/error";
+import { notFound, providerUnavailable } from "../../lib/error";
 import { now } from "../../lib/time";
 import type { NodeAssignment } from "../../types/auth";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -27,6 +27,7 @@ import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
   createNodePresenceToken$,
+  requestThreadNodeRelay$,
   threadNodePresenceEpoch$,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
@@ -36,6 +37,7 @@ import {
 } from "../services/iroh-transport";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import { sandboxNodeSources } from "../services/run-execution-defaults";
+import { settle } from "../utils";
 import { deviceHostHandlers } from "./computer-use-session-hosts";
 
 const missing = notFound("No matching Thread node");
@@ -167,6 +169,7 @@ function registration(operation: "register" | "state") {
           dispatch.nodeAssignment,
         ),
         subject: `${orgId}:${userId}`,
+        relayOnDemand: true as const,
         keys: nodeTicketPublicKeys(),
         irohRelays: [...relay.relayUrls],
         irohRelayToken: relay.relayToken,
@@ -271,12 +274,13 @@ export const connectThreadNode$ = command(
       return missing;
     }
     const { endpointId, relayUrls, directAddrs } = node.transport;
+    const channelName = channel(node.runId, endpointId, {
+      runnerId: node.runnerId,
+      heartbeatGeneration: node.generation,
+    });
     const epoch = await set(
       threadNodePresenceEpoch$,
-      channel(node.runId, endpointId, {
-        runnerId: node.runnerId,
-        heartbeatGeneration: node.generation,
-      }),
+      channelName,
       auth.userId,
       signal,
     );
@@ -293,6 +297,17 @@ export const connectThreadNode$ = command(
     signal.throwIfAborted();
     if (!relay) {
       return irohRelayUnavailable;
+    }
+    // Runs register just the signed identity. Until the first state update,
+    // dialers use the authorized directory while the host comes online.
+    if (relayUrls.length === 0 && directAddrs.length === 0) {
+      const wake = await settle(
+        set(requestThreadNodeRelay$, channelName, signal),
+        signal,
+      );
+      if (!wake.ok) {
+        return providerUnavailable("Node wake is temporarily unavailable");
+      }
     }
     // Presence and relay I/O may outlive either Run. Pin the original instance
     // and recheck both sides immediately before signing.
@@ -331,6 +346,7 @@ export const connectThreadNode$ = command(
           nodeId: threadId,
           runId: node.runId,
           endpointId,
+          ...(browser ? { publicationEpoch: epoch } : {}),
           relayUrls: [...relay.relayUrls],
           relayToken: relay.relayToken,
           relayRegions: relay.relayRegions,

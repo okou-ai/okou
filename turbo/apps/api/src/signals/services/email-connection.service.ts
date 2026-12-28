@@ -43,9 +43,8 @@ export function ownsVerifiedEmail(user: ClerkUser, address: string): boolean {
   );
 }
 
-export function connectedOAuthMailConnectorCondition() {
+export function connectedOAuthConnectorCondition() {
   return and(
-    inArray(connectors.connectorSlug, ["gmail", "outlook-mail"]),
     or(
       eq(connectors.authMethod, "oauth"),
       eq(connectors.automaticAuthType, "oauth"),
@@ -400,34 +399,38 @@ export const connectedMailAccounts$ = command(
         and(
           eq(connectors.userId, owner.userId),
           eq(connectors.orgId, owner.orgId),
-          connectedOAuthMailConnectorCondition(),
+          inArray(connectors.connectorSlug, ["gmail", "outlook-mail"]),
+          connectedOAuthConnectorCondition(),
           isNotNull(connectors.externalEmail),
         ),
       );
     signal.throwIfAborted();
-    return accounts;
+    // Graph profile addresses can label existing links without establishing
+    // ownership of an inbound sender address.
+    const gmailAddresses = new Set<string>();
+    for (const account of accounts) {
+      if (account.provider === "gmail" && account.email) {
+        gmailAddresses.add(account.email.toLowerCase());
+      }
+    }
+    return { accounts, gmailAddresses };
   },
 );
 
-/** Import current OAuth accounts once; deleted and foreign bindings keep their existing ownership. */
-export const syncConnectedMailAccounts$ = command(
+/** Import Gmail addresses once, preserving disconnected links and other owners. */
+export const syncGmailAddresses$ = command(
   async (
     { set },
     args: {
       readonly userId: string;
       readonly orgId: string;
-      readonly accounts: readonly { readonly email: string | null }[];
+      readonly addresses: ReadonlySet<string>;
     },
     signal: AbortSignal,
   ) => {
-    const addresses = [
-      ...new Set(
-        args.accounts.flatMap((account) => {
-          const address = email().safeParse(account.email?.toLowerCase());
-          return address.success ? [address.data] : [];
-        }),
-      ),
-    ];
+    const addresses = [...args.addresses].filter((address) => {
+      return email().safeParse(address).success;
+    });
     if (addresses.length === 0) {
       return;
     }
@@ -458,12 +461,11 @@ export const connectEmailFromMailAccount$ = command(
     },
     signal: AbortSignal,
   ) => {
+    if (args.connectorSlug !== "gmail") {
+      return;
+    }
     const address = email().safeParse(args.email?.toLowerCase());
-    if (
-      (args.connectorSlug !== "gmail" &&
-        args.connectorSlug !== "outlook-mail") ||
-      !address.success
-    ) {
+    if (!address.success) {
       return;
     }
     // Email linking must not replace another workspace's active sender binding.

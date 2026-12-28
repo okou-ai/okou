@@ -739,7 +739,7 @@ fun ConnectorDetails(
             confirmedLabel = confirmedAccountLabel,
             canModify = canModify && confirmedAccount != null,
             action = action?.takeIf { it.target == manualRenameEditor.target },
-            save = { model.submitRename(manualRenameEditor, it) },
+            save = { model.submitRename(manualRenameEditor, it, unnamedAccount) },
             cancel = { if (!busy) returnFromRename(manualRenameEditor) },
             readFeedback =
                 rememberConnectorReadFeedback(accountNotice, announcements, policyFailureErrors),
@@ -921,7 +921,7 @@ fun ConnectorDetails(
                                         confirmedDisplayName = confirmedAccountDisplayName,
                                         canModify = canModify && confirmedAccount != null,
                                         action = action?.takeIf { it.target == editor.target },
-                                        save = { model.submitRename(editor, it) },
+                                        save = { model.submitRename(editor, it, unnamedAccount) },
                                         skip = { if (!busy) closePostConnectNaming(editor) },
                                         onRemoteNamed = { closePostConnectNaming(editor) },
                                         readFeedback = sheetReadFeedback,
@@ -1027,10 +1027,10 @@ fun ConnectorDetails(
     if (disconnectImpact != null && account != null) {
         ConnectorDisconnectDialog(
             account,
-            disconnectImpact.read,
+            disconnectImpact,
             canModify,
             action?.takeIf { it.target.connectionId == account.id },
-            confirm = { model.disconnect(account.id) },
+            confirm = model::disconnect,
             cancel = {
                 if (!busy) {
                     restoreActionFocus = disconnectFocus
@@ -1635,19 +1635,19 @@ private fun ConnectorAccountAction(
 @Composable
 private fun ConnectorDisconnectDialog(
     account: ConnectorSavedAccount,
-    impact: ConnectorRead<Long>,
+    impact: ConnectorImpact,
     canModify: Boolean,
     action: ConnectorAction?,
-    confirm: () -> Unit,
+    confirm: (ConnectorImpact.Confirmed) -> Unit,
     cancel: () -> Unit,
 ) {
-    val count = impact.data
+    val confirmed = impact as? ConnectorImpact.Confirmed
     OkouConfirmationDialog(
         title = stringResource(R.string.connector_disconnect_title),
         confirm = stringResource(R.string.connector_disconnect),
         onDismiss = cancel,
-        onConfirm = confirm,
-        confirmEnabled = canModify && count != null,
+        onConfirm = { confirmed?.let(confirm) },
+        confirmEnabled = canModify && confirmed != null,
         dismissEnabled = action?.busy != true,
         destructive = true,
         pendingConfirmLabel = stringResource(UiR.string.okou_action_submitting),
@@ -1664,22 +1664,25 @@ private fun ConnectorDisconnectDialog(
                 Text(account.identity)
             }
             Text(stringResource(R.string.connector_disconnect_copy))
-            when {
-                count != null && count > 0 -> {
-                    val displayed = count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    Text(
-                        pluralStringResource(
-                            R.plurals.connector_impact_count,
-                            displayed,
-                            displayed,
-                        ),
+            when (impact) {
+                is ConnectorImpact.Checking -> ConnectorProgress(R.string.connector_loading_impact)
+                is ConnectorImpact.Failed ->
+                    ConnectorStatusBanner(
+                        if (impact.failure == ConnectorReadFailure.Network)
+                            R.string.connector_network_failed
+                        else R.string.connector_impact_failed,
                     )
-                }
-                count == null && impact.failure == ConnectorReadFailure.Network ->
-                    ConnectorStatusBanner(R.string.connector_network_failed)
-                count == null && impact.failure != null ->
-                    ConnectorStatusBanner(R.string.connector_impact_failed)
-                count == null -> ConnectorProgress(R.string.connector_loading_impact)
+                is ConnectorImpact.Confirmed ->
+                    if (impact.count > 0) {
+                        val displayed = impact.count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                        Text(
+                            pluralStringResource(
+                                R.plurals.connector_impact_count,
+                                displayed,
+                                displayed,
+                            ),
+                        )
+                    }
             }
         }
     }
@@ -1762,5 +1765,4 @@ internal fun ConnectorProgress(label: Int) {
 }
 
 @Composable
-fun ConnectorSavedAccount.label() =
-    displayName ?: identity ?: stringResource(R.string.connector_account)
+fun ConnectorSavedAccount.label() = savedLabel ?: stringResource(R.string.connector_account)

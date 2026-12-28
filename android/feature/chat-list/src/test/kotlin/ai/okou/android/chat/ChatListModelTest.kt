@@ -11,6 +11,7 @@ import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
 import ai.okou.android.chat.ProjectCreatePhase as CreatePhase
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
@@ -22,6 +23,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class ChatListModelTest : ChatListTestFixture() {
+    @Test
+    fun chatRenameOnlySendsTheNameStillShownOnTheActivePage() {
+        val titles = mutableListOf<String>()
+        refreshedModelTest({ renameWrite = { _, title, _ -> titles += title } }) { _, model ->
+            val names = WorkspaceNamePresentation()
+            names.manageChat(WorkspaceRenameTarget.Chat(CHAT_PERSONAL, false), restoreFocus = false)
+            val management = names.editor as ChatManagement
+            val title = model.singleThread.title.orEmpty()
+            fun openRename() =
+                RenameEditor(title).also {
+                    management.page = ChatManagementPage.Rename(it)
+                    it.field.input.setTextAndPlaceCursorAtEnd("Beta")
+                }
+            val first = openRename()
+            val form = first.form(title, enabled = true)
+            first.field.input.setTextAndPlaceCursorAtEnd("Gamma")
+            runStep { names.submitRename(first, form, model) }
+            assertEquals("Gamma", first.field.input.text.toString())
+
+            first.field.input.setTextAndPlaceCursorAtEnd("Beta")
+            management.page = ChatManagementPage.Actions
+            val active = openRename()
+            runStep { names.submitRename(first, form, model) }
+            assertNull(first.submitted)
+            assertTrue(titles.isEmpty())
+
+            runStep { names.submitRename(active, active.form(title, enabled = true), model) }
+            assertEquals(listOf("Beta"), titles)
+            assertEquals("Beta", active.submitted?.name)
+        }
+    }
+
     @Test
     fun aFailedRenameAllowsANewSaveBeforeTheOriginalEventArrives() {
         val latest = gate()
@@ -312,6 +345,15 @@ internal class ChatListModelTest : ChatListTestFixture() {
     }
 }
 
+private fun FakeChatListService.replaceExpiredList(row: ConfirmedChat) {
+    chatSnapshotRead = { chatSnapshot(eventId = seqId(19), seqId = 19) }
+    chatArchiveRead = { ChatArchive(listOf(row)) }
+    eventsRead = { since ->
+        if (since == 17L) throw httpError(410)
+        EmptyChatEvents
+    }
+}
+
 internal class ChatListUnreadModelTest : ChatListTestFixture() {
     @Test
     fun newerIndicatorsRetireTheCachedUnreadSnapshotAndLocalReadIntent() = runTest {
@@ -398,6 +440,59 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun replacingAnAutomaticReadRetiresOnlyTheUndoWhoseChatBecomesUnread() = runTest {
+        val newer = "2026-11-13T00:01:00.000Z"
+        val service =
+            ArchiveService().apply {
+                statusRead = { unreadIndicators() }
+                readWrite = { _, _ -> ReadState(CHAT_DATE) }
+            }
+        withRefreshedModel(service, settle = true) { model ->
+            runRowAction(model, Action.Archive, CHAT_IN_PROJECT, settle = true)
+            val archive = checkNotNull(model.state.rowUndo)
+            model.selectFilter(Filter.Unread)
+            service.statusRead = { EmptyIndicators }
+            settleAfter {
+                assertTrue(
+                    model.performRowAction(CHAT_PERSONAL, Action.MarkRead, fromConversation = true),
+                )
+            }
+            val read = checkNotNull(model.state.conversationUndo)
+
+            fun display(seq: Long, at: String) =
+                checkNotNull(
+                    model.projectAutomaticRead(
+                        CHAT_PERSONAL,
+                        HistoryReadBoundary(seqId(seq), seq, at),
+                    ),
+                )
+
+            val releaseFirst = display(38, newer)
+            service.statusRead = { unreadIndicators(at = newer) }
+            refreshIndicators(model, settle = true)
+            assertFalse(model.isUnread())
+            assertSame(read, model.state.conversationUndo)
+
+            // The replacement display no longer covers the latest unread reply.
+            val releaseNext = display(37, CHAT_DATE)
+            assertTrue(model.isUnread())
+            assertNull(model.state.conversationUndo)
+            releaseFirst()
+            assertFalse(model.undoRowAction(read))
+            releaseNext()
+
+            service.statusRead = { EmptyIndicators }
+            refreshIndicators(model, settle = true)
+            assertFalse(model.isUnread())
+            assertNull(model.state.conversationUndo)
+            assertSame(archive, model.state.rowUndo)
+            undoRow(model, archive, settle = true)
+            assertFalse(model.state.thread(CHAT_IN_PROJECT).archived)
+            assertFalse(model.state.hasRowActionFailures)
+        }
+    }
+
+    @Test
     fun wallClockJumpDuringRefreshKeepsTheUnreadSnapshot() = runTest {
         val cache = InMemoryChatListCache()
         var now = 1_000_000L
@@ -473,6 +568,154 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
             complete(earlierReadback, EmptyIndicators, settle = true)
             assertNull(model.state.rowUndo)
             assertTrue(model.isUnread())
+        }
+    }
+
+    @Test
+    fun rejectedMarkUnreadDropsReadUndoWhenAReplacementMutedTheChat() {
+        val response = deferred<ReadState>()
+        settledModelTest({
+            statusRead = { unreadIndicators() }
+            readWrite = { _, _ -> ReadState(CHAT_DATE) }
+            unreadWrite = { response.await() }
+        }) { service, model ->
+            model.selectFilter(Filter.Unread)
+            service.statusRead = { throw IOException("Indicators unavailable") }
+            runRowAction(model, Action.MarkRead, settle = true)
+            assertEquals(Action.MarkRead, model.state.rowUndo?.action)
+            model.selectFilter(Filter.Inbox)
+            runRowAction(model, Action.MarkUnread)
+            service.replaceExpiredList(model.singleConfirmed.copy(muted = true))
+            refreshList(model, settle = true)
+            reject(response, httpError(400), settle = true)
+            assertEquals(true, model.singleThread.muted)
+            assertEquals(Action.MarkUnread, model.state.failedRowAction?.action)
+            assertFalse(model.isUnread())
+            assertNull(model.state.rowUndo)
+        }
+    }
+
+    @Test
+    fun pinReadbackDuringUnconfirmedMarkUnreadKeepsOnlyAValidUndoAfterRollback() = runTest {
+        for (muted in listOf(false, true)) {
+            val service =
+                Service().apply {
+                    statusRead = { unreadIndicators() }
+                    readWrite = { _, _ -> ReadState(CHAT_DATE) }
+                    unreadWrite = { throw lostResponse() }
+                }
+            withRefreshedModel(service, settle = true) { model ->
+                model.selectFilter(Filter.Unread)
+                service.statusRead = { EmptyIndicators }
+                runRowAction(model, Action.MarkRead, settle = true)
+                val offer = checkNotNull(model.state.rowUndo)
+                model.selectFilter(Filter.Inbox)
+                val verification = deferred<Indicators>()
+                service.statusRead = { verification.await() }
+                runRowAction(model, Action.MarkUnread)
+                assertTrue(model.isUnread())
+                assertTrue(model.state.pendingRowActions.isEmpty())
+                assertFalse(model.undoRowAction(offer))
+                service.pinWrite = { _, order, _ ->
+                    service.replaceExpiredList(
+                        model.singleConfirmed.copy(
+                            muted = muted,
+                            pinnedAt = CHAT_DATE,
+                            pinOrder = order,
+                        ),
+                    )
+                }
+                runRowAction(model, Action.Pin, settle = true)
+                assertNotNull(model.singleConfirmed.pinnedAt)
+                reject(verification, IOException("Indicators unavailable"), settle = true)
+                assertFalse(model.isUnread())
+                assertEquals(muted, model.singleThread.muted)
+                if (muted) assertNull(model.state.rowUndo)
+                else assertSame(offer, model.state.rowUndo)
+            }
+        }
+    }
+
+    @Test
+    fun markUnreadConfirmedByTheCursorRetiresReadUndoEvenWithoutAnIndicator() = runTest {
+        for (beforeRetry in listOf(false, true)) {
+            val service =
+                Service().apply {
+                    statusRead = { unreadIndicators() }
+                    readWrite = { _, _ -> ReadState(CHAT_DATE) }
+                    unreadWrite = { throw if (beforeRetry) connectFailure() else lostResponse() }
+                    detailRead = { ThreadDetail(null) }
+                }
+            withRefreshedModel(service, settle = true) { model ->
+                model.selectFilter(Filter.Unread)
+                service.statusRead = { EmptyIndicators }
+                runRowAction(model, Action.MarkRead, settle = true)
+                assertEquals(Action.MarkRead, model.state.rowUndo?.action)
+                model.selectFilter(Filter.Inbox)
+                if (beforeRetry)
+                    service.statusRead = { throw IOException("Indicators unavailable") }
+                runRowAction(model, Action.MarkUnread, settle = true)
+                if (beforeRetry) assertTrue(model.isUnread())
+                assertNull(model.state.failedRowAction)
+                assertNull(model.state.rowUndo)
+            }
+        }
+    }
+
+    @Test
+    fun rejectedReadDoesNotRestoreAnUnreadActionWhoseVerificationAlreadyFinished() =
+        checkOverlappingReads(loseSecondResponse = false)
+
+    @Test
+    fun twoLostResponsesKeepUndoDisabledUntilTheCursorResolvesTheEarlierUnread() =
+        checkOverlappingReads(loseSecondResponse = true)
+
+    private fun checkOverlappingReads(loseSecondResponse: Boolean) = runTest {
+        for (unreadConfirmed in listOf(false, true)) {
+            val service =
+                Service().apply {
+                    statusRead = { unreadIndicators() }
+                    readWrite = { _, _ -> ReadState(CHAT_DATE) }
+                    unreadWrite = { throw lostResponse() }
+                    detailRead = { ThreadDetail(if (unreadConfirmed) null else CHAT_DATE) }
+                }
+            withRefreshedModel(service, settle = true) { model ->
+                model.selectFilter(Filter.Unread)
+                service.statusRead = { EmptyIndicators }
+                runRowAction(model, Action.MarkRead, settle = true)
+                val offer = checkNotNull(model.state.rowUndo)
+                model.selectFilter(Filter.Inbox)
+
+                val verification = deferred<Indicators>()
+                val nextRead = deferred<ReadState>()
+                service.statusRead = { verification.await() }
+                service.readWrite = { _, _ -> nextRead.await() }
+                runRowAction(model, Action.MarkUnread)
+                assertTrue(model.isUnread())
+                runRowAction(model, Action.MarkRead)
+                if (loseSecondResponse) {
+                    reject(nextRead, lostResponse())
+                    assertTrue(model.state.pendingRowActions.isEmpty())
+                    assertSame(offer, model.state.rowUndo)
+                } else complete(verification, EmptyIndicators, settle = true)
+                assertFalse(model.isUnread())
+                assertFalse(model.undoRowAction(offer))
+
+                if (loseSecondResponse) complete(verification, EmptyIndicators, settle = true)
+                else reject(nextRead, httpError(400), settle = true)
+                assertEquals(Action.MarkRead, model.state.failedRowAction?.action)
+                assertFalse(model.isUnread())
+                if (unreadConfirmed) {
+                    assertNull(model.state.rowUndo)
+                    assertFalse(model.undoRowAction(offer))
+                } else {
+                    assertSame(offer, model.state.rowUndo)
+                    service.unreadWrite = { ReadState(null) }
+                    service.statusRead = { unreadIndicators() }
+                    undoRow(model, offer, settle = true)
+                    assertTrue(model.isUnread())
+                }
+            }
         }
     }
 
@@ -849,6 +1092,66 @@ internal class ChatListRowActionsModelTest : ChatListTestFixture() {
                 assertNull(model.state.rowUndo)
                 assertFalse(model.state.thread(CHAT_PERSONAL).archived)
                 assertEquals(1, inverseWrites)
+            }
+        }
+    }
+
+    @Test
+    fun archiveReversedInAReplacementSnapshotClearsTheOptimisticRowAndUndo() = runTest {
+        for (failReadback in listOf(false, true)) {
+            val service = Service()
+            withRefreshedModel(service, settle = true) { model ->
+                val original = model.singleThread
+                service.archiveWrite = { _, _, _ -> }
+                if (failReadback) service.eventsRead = { throw IOException("Readback unavailable") }
+                else service.replaceExpiredList(original)
+
+                runRowAction(model, Action.Archive, settle = true)
+                if (failReadback) {
+                    assertTrue(model.singleThread.archived)
+                    assertEquals(Action.Archive, model.state.rowUndo?.action)
+                    service.replaceExpiredList(original)
+                    refreshList(model, settle = true)
+                }
+                assertEquals(Phase.Ready, model.state.listPhase)
+                assertFalse(model.singleThread.archived)
+                assertNull(model.state.rowUndo)
+            }
+        }
+    }
+
+    @Test
+    fun rejectedActionRechecksArchiveUndoAgainstTheSnapshotReceivedDuringTheWrite() = runTest {
+        for (action in listOf(Action.Unarchive, Action.MarkUnread)) {
+            for (archived in listOf(false, true)) {
+                val service = Service()
+                withRefreshedModel(service, settle = true) { model ->
+                    service.archiveWrite = { _, _, _ -> }
+                    service.eventsRead = { throw IOException("Readback unavailable") }
+                    val offer = archiveForUndo(model)
+                    model.selectFilter(Filter.Archived)
+
+                    val write = gate()
+                    suspend fun reject(): Nothing {
+                        write.await()
+                        throw httpError(400)
+                    }
+                    service.archiveWrite = { _, _, _ -> reject() }
+                    service.unreadWrite = { reject() }
+                    service.statusRead = { throw IOException("Indicators unavailable") }
+                    service.replaceExpiredList(model.singleConfirmed.copy(archived = archived))
+                    runRowAction(model, action)
+                    refreshList(model, settle = true)
+                    assertEquals(action, model.state.pendingRowActions[CHAT_PERSONAL])
+                    assertEquals(archived, model.singleConfirmed.archived)
+
+                    release(write, settle = true)
+                    assertTrue(model.state.pendingRowActions.isEmpty())
+                    assertEquals(action, model.state.failedRowAction?.action)
+                    assertEquals(archived, model.singleThread.archived)
+                    if (archived) assertSame(offer, model.state.rowUndo)
+                    else assertNull(model.state.rowUndo)
+                }
             }
         }
     }
@@ -1817,6 +2120,43 @@ internal class ChatListProjectMembershipModelTest : ChatListTestFixture() {
 
 internal class ChatListProjectNameTest : ChatListTestFixture() {
     private val nameAtLimit = "a".repeat(119) + "🚀"
+
+    @Test
+    fun projectRenameChecksTheRenderedEditBeforeValidatingOrSending() {
+        refreshedModelTest(HeldProjectRenameService(), settle = true) { service, model ->
+            val names = WorkspaceNamePresentation()
+            val project = model.singleProject
+            names.openProject(project.id, restoreFocus = false, list = model.state)
+            val editor = (names.editor as ProjectRename).editor
+            fun edit(name: String): RenameForm {
+                editor.field.input.setTextAndPlaceCursorAtEnd(name)
+                return editor.form(project.name, enabled = true)
+            }
+            val rendered = edit("Beta")
+            edit("Gamma")
+            runStep { names.submitRename(editor, rendered, model) }
+            assertTrue(service.sent.isEmpty())
+            assertNull(editor.submitted)
+            assertEquals("Gamma", editor.field.input.text.toString())
+
+            val overlong = edit(nameAtLimit + "x")
+            names.submitRename(editor, rendered, model)
+            assertNull(editor.field.overlongSubmission)
+            names.submitRename(editor, overlong, model)
+            assertEquals(nameAtLimit + "x", editor.field.overlongSubmission)
+
+            val valid = edit("\uFEFFBeta ")
+            names.openProject(project.id, restoreFocus = false, list = model.state)
+            runStep { names.submitRename(editor, valid, model) }
+            assertTrue(service.sent.isEmpty())
+            val active = (names.editor as ProjectRename).editor
+            active.field.input.setTextAndPlaceCursorAtEnd("\uFEFFBeta ")
+            runStep { names.submitRename(active, active.form(project.name, true), model) }
+            assertEquals(listOf(checkNotNull(active.submitted).eventId), service.sent)
+            release(service.response, settle = true)
+            assertEquals("Beta", model.singleProject.name)
+        }
+    }
 
     @Test
     fun folderSuggestionKeepsTheLastWholeCodePointAndPlacesTheCursorAfterIt() {

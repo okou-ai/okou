@@ -17,7 +17,7 @@ import { deleteChatThread$ } from "../services/chat-thread.service";
 import { reconcileBrowsers$ } from "../services/browser-reconcile.service";
 import { cleanupBrowserScreenshots$ } from "../services/browser-screenshot-cleanup.service";
 import { dispatchCancelSideEffects$ } from "../services/run-cancel.service";
-import { publishBrowserInvalidationsForRuns$ } from "../services/remote-runtime-wakeup.service";
+import { sendRunnerControl } from "../external/runner-control";
 import { bestEffort, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 
@@ -78,15 +78,15 @@ const deleteAndCleanUp$ = command(
     }
 
     // The deleted thread no longer identifies the cancelled Runs in live discovery.
-    await set(
-      publishBrowserInvalidationsForRuns$,
+    await sendRunnerControl(
       result.cancelledRuns.filter((run) => {
         return (
+          run.runnerGroup &&
           run.runnerCancellationChanged &&
           (run.alreadyCancelled || run.previousStatus === "running")
         );
       }),
-      null,
+      { path: "runs/browser/invalidate", instanceId: null },
       signal,
     );
     await set(reconcileBrowsers$, args, signal);

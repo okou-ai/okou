@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.*
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 
 fun MockWebServer.requireRequest(): RecordedRequest =
@@ -49,3 +50,27 @@ inline fun <T> withMockApiTransport(
         server.start()
         server.testApiTransport(version, tokens).use { transport -> block(server, transport) }
     }
+
+fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
+
+fun RecordedRequest.jsonBody(): JsonObject =
+    Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
+
+open class MockApiCommands {
+    @Volatile var commandResponse: (RecordedRequest) -> MockResponse? = { null }
+
+    fun interceptCommand(handler: (RecordedRequest) -> MockResponse?) {
+        val previous = commandResponse
+        commandResponse = { request -> handler(request) ?: previous(request) }
+    }
+
+    fun interceptCommandPath(
+        path: String,
+        method: String? = null,
+        handler: (RecordedRequest) -> MockResponse?,
+    ) = interceptCommand { request ->
+        if (request.requestUrl?.encodedPath == path && (method == null || request.method == method))
+            handler(request)
+        else null
+    }
+}

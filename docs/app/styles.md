@@ -9,6 +9,24 @@ First-party CSS class selectors are not a second component API. New CSS modules,
 `<style>` elements, runtime stylesheet injection, and CSS-in-JS are subject to
 the same boundary because they otherwise bypass Tailwind and the token system.
 
+## Before overriding a component
+
+Start with the [shared component](../../turbo/packages/ui/src/components/ui/)
+and its props, slots and variants. Compare its implementation with the
+relevant shadcn `base-vega` example and the public API of the
+[installed Base UI version](../../turbo/pnpm-lock.yaml). Check whether an
+existing Tailwind utility or token already expresses the layout or style.
+
+Trace the failure from the caller through the wrapper to the rendered element.
+Remove the conflicting customization before adding another one. For example,
+if a menu loses focus on close, check whether its trigger stays mounted and
+receives the primitive's ref and props. Fix a dropped ref at the wrapper.
+Scheduling another `.focus()` can steal focus from the next dialog.
+
+When the standard behavior cannot meet a requirement, explain the gap in the
+code or PR. Keep the exception with the component that owns that behavior and
+verify both the exception and the ordinary path.
+
 ## Where to look
 
 Building something:
@@ -756,6 +774,11 @@ only where the action is owned. Explain changes to `preventDefault`,
 Give intentional focus transfers a destination and preserve default focus
 return on ordinary dismissal.
 
+For menus and dialogs, compose the shared shadcn triggers and content so Base UI
+handles opening, keyboard navigation and focus return. When focus must move to a
+different control, use the primitive's `initialFocus` or `finalFocus` where
+supported. Check that the destination still exists when the old surface closes.
+
 ### Semantic elements and Base UI composition
 
 Choose the final DOM element before choosing the styling or primitive:
@@ -811,8 +834,9 @@ non-button tooltip target keeps its original semantics and focusability.
 Existing full-card buttons keep their hit area. Shared Dialog viewport,
 safe-area, and portal ownership remain at the shared component boundary.
 
-The project locks Base UI 1.7.0 and uses shadcn `base-vega`. Verify the installed
-primitive's public types before adopting a newer documentation example. See
+The project uses shadcn `base-vega`. Check the
+[locked Base UI version](../../turbo/pnpm-lock.yaml) and the primitive's public
+types before adopting a newer documentation example. See
 [Base UI composition](https://base-ui.com/react/handbook/composition),
 [Button semantics](https://base-ui.com/react/components/button#rendering-links-as-buttons),
 and [shadcn links](https://ui.shadcn.com/docs/components/base/button#as-link).
@@ -1027,7 +1051,8 @@ wide. Every state fits the same two lines, so the cards share one height at a
 given width and an answer never moves the transcript:
 
 - The title asks the question. The second line says for what, and for how much.
-- Anything longer goes in `details`, which opens from the second line.
+- Anything longer goes in `details`, which opens from the info mark that ends the
+  second line, on hover or press.
 - `error` takes the second line's place. It never adds a third.
 - The answer, or what became of it, is the only thing on the right.
 - The button is filled when pressing it grants or commits. It is `neutral` when
@@ -1106,6 +1131,12 @@ constraint rather than a state-location one. The shared toaster deliberately
 portals to `document.body` with its own priority above ordinary app dialogs.
 That is the app's notification policy, not a universal ordering rule for toasts
 or a way to outrank the browser's top layer.
+
+Opening a popup must leave the trigger under the pointer through mouse release.
+Keep local popup hosts out of the trigger row's layout. With `display: contents`,
+the portal's own wrapper can become a flex or grid item even if the popup is
+fixed. In a browser, press the trigger, hold the pointer still and release.
+Check the hit target at both events and repeat in native fullscreen if supported.
 
 An app-local surface renders in a stable host owned by the layout. An action
 bar can use `sticky` to remain visible within its scrollport; sticky positioning

@@ -284,6 +284,7 @@ async function registerDirectRunnerForTest() {
   const authorization = `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`;
   const dispatchedRuns = new Map<string, DispatchedRunInfo>();
   mockOptionalEnv("RUNNER_DEFAULT_GROUP", group);
+  context.registerRunnerControl(hostname, runnerId, 1);
   server.use(
     http.post(
       `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,
@@ -1633,7 +1634,6 @@ describe("shared-thread-artifacts", () => {
               "private, no-store, must-revalidate"
           );
         });
-      expect(signedGetCall).toBeDefined();
       expect(signedGetCall?.[2]).toMatchObject({ expiresIn: 60 });
 
       const slackImage = await accept(

@@ -1,12 +1,17 @@
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import { screen, within, waitFor } from "@testing-library/react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import { act, screen, within, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
+import userEvent from "@testing-library/user-event";
 import {
+  click,
   queryAllByRoleFast,
   setupPage,
   startPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 
 const context = testContext();
 
@@ -105,6 +110,278 @@ test("hosted-site-access-004 lets a denied reader retry the website or switch ac
   ).toBeEnabled();
   expect(linkTarget(card, "Try again")).toBe(site + "/journals");
   expect(document.title).toBe(title + " | Okou");
+});
+
+const journalPath = "/issue?edition=7";
+const accessPath =
+  "/hosted-site-access?" +
+  new URLSearchParams({ reason: "denied", url: site + journalPath });
+const accountReturn = "https://app.okou.ai" + accessPath + "&resume=1";
+function openReaderPage(
+  quickSwitch: boolean,
+  otherSession: "active" | "ended" | "multiple" = "active",
+) {
+  const reader = {
+    id: "reader",
+    fullName: "Alex Rivera",
+    email: "alex@example.com",
+    clientSessions: [
+      {
+        id: "reader-session",
+        status: "active",
+        user: { fullName: "Alex Rivera" },
+      },
+      {
+        id: "editor-session",
+        status: otherSession === "ended" ? "ended" : "active",
+        user: {
+          fullName: "Jamie Chen",
+          primaryEmailAddress: { emailAddress: "jamie@example.com" },
+        },
+      },
+      {
+        id: "author-session",
+        status: otherSession === "multiple" ? "active" : "ended",
+        user: {
+          fullName: "Morgan Lee",
+          primaryEmailAddress: { emailAddress: "morgan@example.com" },
+        },
+      },
+      {
+        id: "former-session",
+        status: "ended",
+        user: { fullName: "Former reader" },
+      },
+    ],
+  };
+  return setupPage({
+    context,
+    host: "app.okou.ai",
+    path: accessPath,
+    auth: {
+      user: reader,
+      session: { id: "reader-session", token: "reader-token" },
+    },
+    featureSwitches: {
+      [FeatureSwitchKey.HostedSiteAccountSwitch]: quickSwitch,
+    },
+  });
+}
+
+test("a modal sign-in keeps the website return when the active workspace changes", async () => {
+  const clerk = context.mocks.clerk();
+  await openReaderPage(false);
+  const trigger = await screen.findByText("Switch account", {
+    selector: "button",
+  });
+  expect(screen.queryByText("jamie@example.com")).toBeNull();
+  click(trigger);
+  await waitFor(() => {
+    expect(mockedClerk.openSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        forceRedirectUrl: accountReturn,
+        fallbackRedirectUrl: accountReturn,
+      }),
+    );
+  });
+  act(() => {
+    clerk.user(
+      { id: "editor", fullName: "Jamie Chen" },
+      { id: "new", token: "editor-token" },
+    );
+    clerk.organization({ activeOrg: { id: "editor-org", name: "Editorial" } });
+    clerk.stateChanged();
+  });
+  // Clerk owns the handoff. The global workspace listener must leave it intact.
+  expect(location.href).toBe("https://app.okou.ai" + accessPath);
+});
+
+async function openAccountChoices() {
+  const trigger = await screen.findByText("Switch account", {
+    selector: "button",
+  });
+  click(trigger);
+  await screen.findByText("jamie@example.com");
+  return trigger;
+}
+
+test("a reader with one alternative must open the menu and choose that account", async () => {
+  const redirects = context.mocks.browser.locationReplace();
+  await openReaderPage(true);
+  const trigger = await screen.findByText("Switch account", {
+    selector: "button",
+  });
+  expect(screen.queryByText("jamie@example.com")).toBeNull();
+  expect(
+    screen.getByRole("heading", { name: "Try another account" }),
+  ).toBeInTheDocument();
+  const main = screen.getByRole("main");
+  expect(main).toHaveTextContent("alex@example.com can’t access this website.");
+  expect(
+    screen.getByText("Try again", { selector: "a[href]" }),
+  ).toHaveAttribute("href", site + journalPath);
+  click(trigger);
+  const account = await screen.findByText("jamie@example.com");
+  expect(account.closest('[role="menuitem"]')).toHaveAccessibleName(
+    "Jamie Chen jamie@example.com Switch",
+  );
+  expect(screen.queryByText("Alex Rivera")).toBeNull();
+  expect(screen.queryByText("Former reader")).toBeNull();
+  expect(screen.queryByText("Morgan Lee")).toBeNull();
+  expect(mockedClerk.setActive).not.toHaveBeenCalled();
+  expect(redirects.calls).toHaveLength(0);
+  click(account);
+  await waitFor(() => {
+    expect(redirects.calls).toStrictEqual([accountReturn]);
+  });
+  expect(mockedClerk.setActive).toHaveBeenCalledWith(
+    expect.objectContaining({ session: "editor-session" }),
+  );
+  expect(mockedClerk.openSignIn).not.toHaveBeenCalled();
+  // The old document still exists while the new page is loading.
+  expect(trigger).toBeDisabled();
+  expect(screen.getByText("Switching accounts…")).toBeInTheDocument();
+  expect(screen.queryByText("Try again", { selector: "a[href]" })).toBeNull();
+});
+
+test("closing the chooser leaves the account unchanged and selecting a later row switches only to that account", async () => {
+  const redirects = context.mocks.browser.locationReplace();
+  await openReaderPage(true, "multiple");
+  const trigger = await openAccountChoices();
+  expect(screen.getByText("morgan@example.com")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByText("jamie@example.com")).toBeNull();
+  });
+  expect(mockedClerk.setActive).not.toHaveBeenCalled();
+  expect(redirects.calls).toHaveLength(0);
+  click(trigger);
+  click(await screen.findByText("morgan@example.com"));
+  await waitFor(() => {
+    expect(redirects.calls).toStrictEqual([accountReturn]);
+  });
+  expect(mockedClerk.setActive).toHaveBeenCalledTimes(1);
+  expect(mockedClerk.setActive).toHaveBeenCalledWith(
+    expect.objectContaining({ session: "author-session" }),
+  );
+});
+
+test("a lone signed-in reader can use another login without a stale account choice", async () => {
+  await openReaderPage(true, "ended");
+  const add = await screen.findByText("Sign in with another account", {
+    selector: "button",
+  });
+  expect(screen.queryByText("jamie@example.com")).toBeNull();
+  expect(
+    screen.queryByText("Switch account", { selector: "button" }),
+  ).toBeNull();
+  expect(screen.getByText("alex@example.com")).toBeInTheDocument();
+  click(add);
+  await waitFor(() => {
+    expect(mockedClerk.openSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({ forceRedirectUrl: accountReturn }),
+    );
+  });
+  expect(mockedClerk.setActive).not.toHaveBeenCalled();
+  expect(add).toBeEnabled();
+  expect(
+    screen.getByText("Try again", { selector: "a[href]" }),
+  ).toHaveAttribute("href", site + journalPath);
+});
+
+test("while switching, competing actions are unavailable until a failed switch settles", async () => {
+  const pending = createDeferredPromise<void>(
+    { rejection: "owner" },
+    context.signal,
+  );
+  await openReaderPage(true);
+  mockedClerk.setActive.mockImplementationOnce(() => {
+    return pending.promise;
+  });
+  const account = await openAccountChoices();
+  click(screen.getByText("jamie@example.com"));
+  await screen.findByText("Switching accounts…");
+  expect(account).toBeDisabled();
+  expect(
+    screen.getByText("Sign in with another account", { selector: "button" }),
+  ).toBeDisabled();
+  expect(screen.queryByText("Try again", { selector: "a[href]" })).toBeNull();
+  pending.reject(new Error("Session expired"));
+  await screen.findByRole("alert");
+  expect(account).toBeEnabled();
+  expect(screen.queryByText("Switching accounts…")).toBeNull();
+});
+
+test("a failed quick switch leaves the reader able to sign in to another account", async () => {
+  await openReaderPage(true);
+  mockedClerk.setActive.mockRejectedValueOnce(new Error("Session ended"));
+  await openAccountChoices();
+  click(screen.getByText("jamie@example.com"));
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+    "Couldn’t switch accounts. Try again.",
+  );
+  click(
+    screen.getByText("Sign in with another account", { selector: "button" }),
+  );
+  await waitFor(() => {
+    expect(mockedClerk.openSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({ forceRedirectUrl: accountReturn }),
+    );
+  });
+});
+
+test.each([site, "https://journal.example.net"])(
+  "the signed-in account returns through the verified origin %s with its original path",
+  async (origin) => {
+    context.mocks.api(
+      hostContract.resolveCustomDomain,
+      ({ params, respond }) => {
+        expect(params.hostname).toBe("journal.example.net");
+        return respond(200, {
+          siteId: "debc91b1-686e-422c-bbaa-3099e9c6a05f",
+          publicSlug: "journal",
+          revision: "60f39550-ea37-4968-be5f-71897d3702a0",
+        });
+      },
+    );
+    const redirects = context.mocks.browser.locationReplace();
+    const query = new URLSearchParams({
+      reason: "denied",
+      url: origin + journalPath,
+      resume: "1",
+    });
+    await startPage({
+      context,
+      host: "app.okou.ai",
+      path: "/hosted-site-access?" + query,
+    });
+    await waitFor(() => {
+      expect(redirects.calls).toStrictEqual([
+        origin + "/.okou/auth/start?returnTo=%2Fissue%3Fedition%3D7",
+      ]);
+    });
+  },
+);
+
+test("a return cannot automatically navigate to a custom domain whose binding was removed", async () => {
+  context.mocks.api(hostContract.resolveCustomDomain, ({ respond }) => {
+    return respond(200, null);
+  });
+  const redirects = context.mocks.browser.locationReplace();
+  const query = new URLSearchParams({
+    reason: "denied",
+    url: "https://former.example.net/issue",
+    resume: "1",
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/hosted-site-access?" + query,
+  });
+  expect(
+    screen.getByRole("heading", { name: "You can’t view this website" }),
+  ).toBeInTheDocument();
+  expect(redirects.calls).toStrictEqual([]);
 });
 
 test("hosted-site-access-005 lets a reader retry the original temporarily unavailable page", async () => {

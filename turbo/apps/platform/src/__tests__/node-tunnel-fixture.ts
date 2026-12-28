@@ -4,12 +4,17 @@ import {
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { MAX_STREAMS } from "@okouai/core/node-tunnel/protocol";
-import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
+import {
+  TestNode,
+  type TestStream,
+} from "@okouai/core/node-tunnel/__tests__/test-node";
+import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { literal, number, object, string, tuple, enum as zEnum } from "zod";
 
 import { now } from "../lib/time.ts";
 import type { TestContext } from "../signals/__tests__/test-helpers.ts";
 import { setPureBrowserIrohDialer$ } from "../signals/node-tunnel-transport.ts";
+import { createDeferredPromise } from "../signals/utils.ts";
 const endpointId = "a".repeat(64);
 const TICKET_TTL_SECONDS = 300;
 const HEAD_END = "\r\n\r\n";
@@ -46,6 +51,11 @@ interface NodeFsResponse {
 interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
+  readonly controlAvailable?: () => boolean;
+  readonly publication?: {
+    discover: () => string;
+    hello: () => "publication_stale" | "publication_unavailable" | undefined;
+  };
   readonly diagnostics?: LiveRunDiagnostics;
   readonly onDiagnosticsOpen?: (
     send: (frame: LiveRunDiagnostics) => void,
@@ -70,6 +80,9 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   const encoder = new TextEncoder();
   const fsSessionTickets: string[] = [];
   const active = new Set<TestNode>();
+  let withholdWelcome: (() => void) | undefined;
+  let pauseProfiles: (() => void) | undefined;
+  let resetSubscription: ((onClose: () => void) => void) | undefined;
 
   const target = {
     nodeId: options.nodeId,
@@ -102,7 +115,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         return respond(200, {
           ticket,
           ticketExp,
-          target: { ...target, runId: threadRun() },
+          target: {
+            ...target,
+            runId: threadRun(),
+            publicationEpoch: options.publication?.discover() ?? "a".repeat(32),
+          },
         });
       },
     );
@@ -121,6 +138,14 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         if (query.service !== "control") {
           throw new Error("Expected a Control ticket");
         }
+        if (options.controlAvailable?.() === false) {
+          return respond(500, {
+            error: {
+              code: "INTERNAL_SERVER_ERROR",
+              message: "Unable to connect",
+            },
+          });
+        }
         const ticket = `node-ticket-${tickets.size + 1}`;
         const ticketExp =
           Math.floor(now() / 1000) +
@@ -138,10 +163,12 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
 
   function createNode() {
     let sessionTicket: string | undefined;
+    let onSessionClose: (() => void) | undefined;
     return new TestNode(
       {
         onClose(closed) {
           active.delete(closed);
+          onSessionClose?.();
         },
         control(message) {
           if (message.type === "hello") {
@@ -150,7 +177,20 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             if (ticketExp === undefined) {
               throw new Error("hello carried a ticket the API did not issue");
             }
+            const rejection = options.publication?.hello();
+            if (rejection) {
+              return {
+                type: "error",
+                code: rejection,
+                message: "No matching publication",
+              };
+            }
             sessionTicket = ticket;
+            if (withholdWelcome) {
+              withholdWelcome();
+              withholdWelcome = undefined;
+              return;
+            }
             return {
               type: "welcome",
               version: 3,
@@ -188,6 +228,12 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
                   }).parse(header).operation,
               }
             : openSchema.parse(header);
+          if (target === agentTarget || target === "svc:resources") {
+            resetSubscription = (onClose) => {
+              onSessionClose = onClose;
+              stream.reset();
+            };
+          }
           if (target === agentTarget && options.diagnostics) {
             await stream.accept();
             const reader = stream.body().readable.getReader();
@@ -228,6 +274,15 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             const frame = new Uint8Array(data.length + 4);
             new DataView(frame.buffer).setUint32(0, data.length);
             frame.set(data, 4);
+            if (pauseProfiles) {
+              const partial = pauseProfiles;
+              pauseProfiles = undefined;
+              const writer = stream.body().writable.getWriter();
+              await writer.write(frame.subarray(0, 2));
+              writer.releaseLock();
+              partial();
+              return;
+            }
             stream.send(frame.subarray(0, 2));
             stream.send(frame.subarray(2));
             stream.end();
@@ -287,48 +342,66 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             return;
           }
           fsSessionTickets.push(sessionTicket);
-          await stream.accept();
-          const { readable, writable } = stream.body();
-          const request = await new Response(readable).text();
-          const response = await serve(request);
-          await answer(response).pipeTo(writable);
+          await serveNodeFs(stream, options.fs);
         },
       },
       options.direct,
     );
   }
 
-  function serve(head: string) {
-    const target = /^GET (\S+) HTTP\/1\.1\r\n/u.exec(head)?.[1];
-    if (target === undefined) {
-      throw new Error(`The fake node only serves GET, got "${head}"`);
+  let pendingDial: ReturnType<typeof createIrohWasmDialer> | undefined;
+  context.store.set(setPureBrowserIrohDialer$, (params) => {
+    if (pendingDial) {
+      const dial = pendingDial;
+      pendingDial = undefined;
+      return dial(params);
     }
-    const url = new URL(target, "http://okou-node");
-    return options.fs({ path: url.pathname, query: url.searchParams });
-  }
-
-  function answer(response: NodeFsResponse) {
-    const body = encoder.encode(JSON.stringify(response.body));
-    const head = encoder.encode(
-      [
-        `HTTP/1.1 ${response.status} ${REASON_PHRASES.get(response.status) ?? "Internal Server Error"}`,
-        "Content-Type: application/json; charset=utf-8",
-        `Content-Length: ${body.byteLength}`,
-        "Cache-Control: no-store",
-        "Connection: close",
-      ].join("\r\n") + HEAD_END,
-    );
-    return new Blob([head, body]).stream();
-  }
-
-  context.store.set(setPureBrowserIrohDialer$, () => {
     const link = createNode();
     active.add(link);
     return Promise.resolve({ link });
   });
   return {
+    stallNextDial() {
+      const started = context.mocks.deferred<void>();
+      const dial = createDeferredPromise<never>(
+        { rejection: "owner" },
+        context.signal,
+      );
+      pendingDial = createIrohWasmDialer({
+        loadWasm: () => {
+          return Promise.resolve();
+        },
+        connectFn() {
+          started.resolve();
+          return dial.promise;
+        },
+      });
+      return {
+        started: started.promise,
+        timeOut() {
+          dial.reject("iroh-wasm QUIC connect failed: timed out");
+        },
+      };
+    },
     activeConnections() {
       return active.size;
+    },
+    // Reset just the stream. The client closes the session during cleanup.
+    resetSubscription(onClose: () => void) {
+      if (!resetSubscription) {
+        throw new Error("No subscription to reset");
+      }
+      resetSubscription(onClose);
+    },
+    withholdNextWelcome() {
+      const hello = context.mocks.deferred<void>();
+      withholdWelcome = hello.resolve;
+      return hello.promise;
+    },
+    withholdNextProfileList() {
+      const partial = context.mocks.deferred<void>();
+      pauseProfiles = partial.resolve;
+      return partial.promise;
     },
     crash() {
       for (const node of active) {
@@ -340,4 +413,28 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
       return [...fsSessionTickets];
     },
   };
+}
+
+export async function serveNodeFs(stream: TestStream, fs: NodeOptions["fs"]) {
+  await stream.accept();
+  const { readable, writable } = stream.body();
+  const request = await new Response(readable).text();
+  const target = /^GET (\S+) HTTP\/1\.1\r\n/u.exec(request)?.[1];
+  if (target === undefined) {
+    throw new Error(`The fake node only serves GET, got "${request}"`);
+  }
+  const url = new URL(target, "http://okou-node");
+  const response = await fs({ path: url.pathname, query: url.searchParams });
+  const encoder = new TextEncoder();
+  const body = encoder.encode(JSON.stringify(response.body));
+  const head = encoder.encode(
+    [
+      `HTTP/1.1 ${response.status} ${REASON_PHRASES.get(response.status) ?? "Internal Server Error"}`,
+      "Content-Type: application/json; charset=utf-8",
+      `Content-Length: ${body.byteLength}`,
+      "Cache-Control: no-store",
+      "Connection: close",
+    ].join("\r\n") + HEAD_END,
+  );
+  await new Blob([head, body]).stream().pipeTo(writable);
 }

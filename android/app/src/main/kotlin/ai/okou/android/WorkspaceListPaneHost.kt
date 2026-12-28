@@ -61,7 +61,8 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
                     { restoreFocus -> names.openProjectCreation(restoreFocus) }
                 },
             // Beside its list, the chat is already in view.
-            returnToChat = state.actions::returnToChat.takeIf { frame.listWidth == null },
+            returnToChat =
+                state.conversationActions::returnToChat.takeIf { frame.listWidth == null },
         )
     }
     if (namePresentation?.restoreCreationFocus == true) {
@@ -114,7 +115,7 @@ internal fun WorkspaceSearchButtonHost(state: WorkspaceState, frame: WorkspaceFr
     OkouFloatingIconButton(
         icon = UiR.drawable.okou_ic_search,
         contentDescription = stringResource(R.string.chat_search_short),
-        onClick = state.actions::openSearch,
+        onClick = state.hubActions::openSearch,
         modifier =
             Modifier.focusRequester(chrome.searchEntryFocus).testTag("workspace_search_entry"),
     )
@@ -180,6 +181,8 @@ internal fun WorkspaceListPaneHost(
     val backNavigation = frame.backNavigation
     val chrome = state.chrome
     val actions = state.actions
+    val hubActions = state.hubActions
+    val conversationActions = state.conversationActions
     val hub = frame.hub
     val activeHubSearch = frame.activeHubSearch
     val listWidth = frame.listWidth
@@ -196,7 +199,7 @@ internal fun WorkspaceListPaneHost(
                 listSearch,
                 ownsBack = backNavigation.searchPredictiveBackEnabled,
                 animateNavigation = frame.animateNavigation,
-                closeSearch = actions::closeSearch,
+                closeSearch = hubActions::closeSearch,
             )
         } else null
     // The inbox stands on the sidebar's ground, as on iOS; search keeps the page's own. Only the
@@ -260,7 +263,7 @@ internal fun WorkspaceListPaneHost(
                     workspaceAvatar?.let { avatar ->
                         { Box(Modifier.padding(start = headerEdge)) { avatar() } }
                     },
-                searchBack = { WorkspaceSearchBackButton(actions::searchBack) },
+                searchBack = { WorkspaceSearchBackButton(hubActions::searchBack) },
                 field = { fieldModifier, search ->
                     WorkspaceListSearchFieldHost(
                         state = state,
@@ -322,8 +325,8 @@ internal fun WorkspaceListPaneHost(
                 searchComputersAvailable = hub.searchComputersAvailable,
                 handoffPending = frame.handoffPending,
                 createError = frame.workflowDraftError?.takeIf { it.workflowId == null }?.message,
-                onSelectType = actions::selectHubSearchType,
-                guardResultNavigation = { actions.guardHubEdit(it) },
+                onSelectType = hubActions::selectSearchType,
+                guardResultNavigation = { hubActions.guardEdit(it) },
                 actionErrors = { searchSnackbar ->
                     listOf(
                         frame.listNavigationError
@@ -342,27 +345,27 @@ internal fun WorkspaceListPaneHost(
                         },
                     )
                 },
-                onOpenChat = actions::openHubChat,
-                onOpenMessage = actions::openSearchMessage,
-                onOpenSearchWorkflow = actions::openSearchWorkflow,
-                onOpenSearchArtifact = actions::openSearchArtifact,
-                onOpenSearchConnector = actions::openSearchConnector,
-                onOpenSearchComputer = actions::openSearchComputer,
-                onSelectArtifactFilter = actions::selectArtifactFilter,
-                onSelectArtifactItem = actions::selectArtifactItem,
-                onSelectWorkflowScope = actions::selectWorkflowScope,
-                onSelectWorkflowItem = actions::selectWorkflowItem,
+                onOpenChat = conversationActions::openHubChat,
+                onOpenMessage = conversationActions::openSearchMessage,
+                onOpenSearchWorkflow = hubActions::openSearchWorkflow,
+                onOpenSearchArtifact = hubActions::openSearchArtifact,
+                onOpenSearchConnector = hubActions::openSearchConnector,
+                onOpenSearchComputer = hubActions::openSearchComputer,
+                onSelectArtifactFilter = hubActions::selectArtifactFilter,
+                onSelectArtifactItem = hubActions::selectArtifactItem,
+                onSelectWorkflowScope = hubActions::selectWorkflowScope,
+                onSelectWorkflowItem = hubActions::selectWorkflowItem,
                 onCreateWorkflow = actions::createWorkflow,
                 onWorkflowDraftFocusRestored = actions::clearWorkflowDraftFocus,
-                onSelectConnectorScope = actions::selectConnectorScope,
-                onSelectConnectorCategory = actions::selectConnectorCategory,
-                onSelectConnectorItem = actions::selectConnectorItem,
+                onSelectConnectorScope = hubActions::selectConnectorScope,
+                onSelectConnectorCategory = hubActions::selectConnectorCategory,
+                onSelectConnectorItem = hubActions::selectConnectorItem,
                 restoreCreateCustomConnectorFocus = chrome.restoreCreateCustomFocus,
-                onCreateCustomConnector = actions::openNewCustomConnector,
+                onCreateCustomConnector = hubActions::openNewCustomConnector,
                 onCreateCustomConnectorFocusRestored = { chrome.restoreCreateCustomFocus = false },
-                onSelectComputersScope = actions::selectComputersScope,
-                onSelectComputerItem = actions::selectComputerItem,
-                onOpenCloudActiveChat = actions::openCloudActiveChat,
+                onSelectComputersScope = hubActions::selectComputersScope,
+                onSelectComputerItem = hubActions::selectComputerItem,
+                onOpenCloudActiveChat = conversationActions::openCloudActiveChat,
                 onManageCloudLimit = financialActions?.manageCloudLimit(state.platform),
             )
         } else {
@@ -388,15 +391,15 @@ internal fun WorkspaceListPaneHost(
                 startupRecovery = startupRecovery,
                 ground = ground,
                 snackbar = models.snackbar,
-                onOpenChat = actions::openListChat,
-                onOpenProvisionalChat = actions::openProvisionalChat,
+                onOpenChat = conversationActions::openListChat,
+                onOpenProvisionalChat = conversationActions::openProvisionalChat,
                 onRowAction = { id, action -> actions.rowAction(id, action) },
                 onMoveFocusFinished = { request ->
                     if (chrome.moveFocus == request) chrome.moveFocus = null
                 },
                 onRenameFocusFinished = actions::finishRenameFocus,
                 onConfirmProjectDelete = { id -> chrome.confirmingProjectDelete = id },
-                onNewChat = { actions.startNewChat(it) },
+                onNewChat = { conversationActions.startNewChat(it) },
                 onOpenForYou = actions::openForYou,
                 barLeading = { WorkspaceProfileButtonHost(state, frame.updateAvailable) },
                 barTrailing = { WorkspaceSearchButtonHost(state, frame) },

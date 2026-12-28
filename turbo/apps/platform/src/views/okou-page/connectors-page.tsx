@@ -1,16 +1,20 @@
+import { thisMac$ } from "../../signals/desktop-computer.ts";
+import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { ComputersDirectory } from "./computers-directory.tsx";
 
-import { standaloneDesktopId$ } from "../../signals/remote-desktop.ts";
+import {
+  closeRemotePanel$,
+  standaloneDesktopId$,
+} from "../../signals/remote-desktop.ts";
+import { agentConnection$ } from "../../signals/remote-agent.ts";
+import { StandaloneAgent } from "./remote-agent.tsx";
 import { terminalConnection$ } from "../../signals/remote-terminal.ts";
 import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { selectedRemoteDeviceId$ } from "../../signals/remote-devices.ts";
 import { SelectedRemoteDevice } from "./remote-device-directory.tsx";
-import {
-  BuiltinConnectorAccountDialogs,
-  useBuiltinConnectorConnectHandlers,
-} from "./builtin-connector-account-dialogs.tsx";
+import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.tsx";
 import { remoteResource$ } from "../../signals/remote-resource-detail.ts";
 import type { ReactNode } from "react";
 import type { Computed } from "ccstate";
@@ -107,7 +111,6 @@ import {
   SegmentControlItem,
 } from "@okouai/ui";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
-import { ConnectorAccountNameDialog } from "./components/settings/connector-account-name-dialog.tsx";
 
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -131,7 +134,7 @@ function ConnectorsScopeCount({
   // The count pairs its own line height: an arbitrary font size carries none,
   // and the segment must not take its box from an ancestor.
   return (
-    <span className="text-[11px]/4 tabular-nums text-muted-foreground/70">
+    <span className="text-[11px]/4 tabular-nums text-muted-foreground">
       {numberFormat.format(count.data)}
     </span>
   );
@@ -312,7 +315,7 @@ function DirectoryCategoryFilterMenu({
                       {section.menuLabel}
                     </span>
                     {total !== undefined && (
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground/70">
+                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                         {total}
                       </span>
                     )}
@@ -929,8 +932,24 @@ export function ConnectorsPage() {
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
+  const agentId = useGet(agentConnection$);
+  const mac = useGet(thisMac$);
+  const close = useSet(closeRemotePanel$);
+  const target = terminalId ?? desktopId;
+  if (mac !== undefined && target) {
+    return (
+      <MacViewerPrompt
+        action={terminalId ? "terminal" : "desktop"}
+        connectionId={target}
+        onClose={close}
+      />
+    );
+  }
   if (terminalId) {
     return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
+  }
+  if (agentId) {
+    return <StandaloneAgent key={agentId} connectionId={agentId} />;
   }
   if (desktopId) {
     return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
@@ -960,9 +979,7 @@ function ConnectorsDirectoryPage() {
         </PageScrollArea>
       </main>
 
-      <BuiltinConnectorAccountDialogs />
       <CustomConnectorDirectoryDialogs />
-      <ConnectorAccountNameDialog />
       <ManagedConnectorAccessDialog />
     </div>
   );

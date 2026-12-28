@@ -251,7 +251,7 @@ test("chat-composer-create-002 queuing a presentation keeps the member's typed i
   await screen.findByText("Review the initial outline");
   const editor = await findComposerEditor();
   const shelf = await openCreateTab("Presentation");
-  click(await within(shelf).findByText("Paper magazine"));
+  click(await findFastControl("button", "Use template Paper magazine", shelf));
   await findFastControl("button", "Remove Presentation");
   await fill(editor, text);
   click(await screen.findByLabelText("Slide count"));

@@ -9,9 +9,10 @@ import ai.okou.android.RenameTextField
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
+import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
-import ai.okou.android.normalizedRenameName
+import ai.okou.android.renameForm
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -45,13 +46,16 @@ internal fun connectorAccountNamingForm(
     input: CharSequence,
     confirmedDisplayName: String?,
     enabled: Boolean,
-    maxLength: Int?,
 ): RenameForm {
-    val name = normalizedRenameName(input)
-    val baseline = normalizedRenameName(confirmedDisplayName.orEmpty())
-    val error = if (maxLength != null && name.length > maxLength) RenameFieldError.TooLong else null
-    val canSave = enabled && name.isNotEmpty() && name != baseline && error == null
-    return RenameForm(name = name, error = error, canSave = canSave)
+    val form =
+        renameForm(
+            input,
+            confirmedDisplayName.orEmpty(),
+            enabled,
+            CONNECTOR_ACCOUNT_NAME_LIMIT,
+            String::trimJsWhitespace,
+        )
+    return if (form.error == RenameFieldError.Required) form.copy(error = null) else form
 }
 
 @Composable
@@ -62,7 +66,7 @@ internal fun rememberConnectorAccountNamingSheetSpec(
     confirmedDisplayName: String?,
     canModify: Boolean,
     action: ConnectorAction?,
-    save: (String) -> Unit,
+    save: (RenameForm) -> Unit,
     skip: () -> Unit,
     onRemoteNamed: () -> Unit,
     readFeedback: SnackbarHostState,
@@ -75,7 +79,10 @@ internal fun rememberConnectorAccountNamingSheetSpec(
     val latestOnRemoteNamed by rememberUpdatedState(onRemoteNamed)
     LaunchedEffect(editor, confirmedDisplayName, saving, acknowledged) {
         if (confirmedDisplayName != null && !acknowledged) {
-            if (confirmedDisplayName.isNotBlank() && draft.canAdopt(readOnly = saving)) {
+            if (
+                confirmedDisplayName.trimJsWhitespace().isNotEmpty() &&
+                    draft.canAdopt(readOnly = saving)
+            ) {
                 latestOnRemoteNamed()
             } else {
                 editor.receive(confirmedDisplayName, readOnly = saving)
@@ -87,20 +94,14 @@ internal fun rememberConnectorAccountNamingSheetSpec(
             input = draft.input.text,
             confirmedDisplayName = confirmedDisplayName,
             enabled = canModify && !locked,
-            maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
         )
     val tooLong = stringResource(R.string.connector_rename_too_long, CONNECTOR_ACCOUNT_NAME_LIMIT)
-    val errorMessage =
-        when (form.error) {
-            RenameFieldError.TooLong -> tooLong
-            RenameFieldError.Required,
-            null -> null
-        }
+    val errorMessage = tooLong.takeIf { form.error == RenameFieldError.TooLong }
     val problem =
         action?.problem?.takeUnless {
             editor.submitted != null &&
                 confirmedDisplayName != null &&
-                editor.submitted == normalizedRenameName(confirmedDisplayName)
+                editor.submitted == confirmedDisplayName.trimJsWhitespace()
         }
     val saveFailureMessage = stringResource(UiR.string.chat_rename_save_failed)
     val feedback =
@@ -112,6 +113,7 @@ internal fun rememberConnectorAccountNamingSheetSpec(
     val skipLabel = stringResource(R.string.connector_name_skip)
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
+    val submit = { save(form) }
     val displayedIdentity = identity?.takeIf(String::isNotBlank)
     return ConnectorSheetSpec(
         title = stringResource(R.string.connector_name_prompt_title, connectorName),
@@ -129,7 +131,7 @@ internal fun rememberConnectorAccountNamingSheetSpec(
                 cancelLabel = skipLabel,
                 confirmLabel = if (locked) savingLabel else saveLabel,
                 cancel = skip,
-                confirm = { save(form.name) },
+                confirm = submit,
                 confirmEnabled = form.canSave,
                 modifier = Modifier.padding(top = OkouFormLayout.ActionGap),
                 cancelEnabled = !locked,
@@ -151,7 +153,7 @@ internal fun rememberConnectorAccountNamingSheetSpec(
             message = message,
             hasError = message != null,
             supportReferences = listOf(tooLong, saveFailureMessage),
-            submit = { if (form.canSave) save(form.name) },
+            submit = submit,
             modifier = Modifier.testTag("connector-input"),
         )
         FlowRow(
@@ -159,11 +161,10 @@ internal fun rememberConnectorAccountNamingSheetSpec(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            val currentName = normalizedRenameName(draft.input.text)
             for (preset in ConnectorAccountNamePreset.entries) {
                 val label = stringResource(preset.labelRes)
                 OkouFilterChip(
-                    selected = currentName == label,
+                    selected = form.name == label,
                     onClick = { editor.applyPreset(label) },
                     label = { Text(label) },
                     modifier = Modifier.testTag("connector-name-preset-${preset.key}"),

@@ -382,6 +382,7 @@ internal class PhoneFileTransfer(
                     relative,
                     !entry.writable,
                     request["cached"]?.jsonPrimitive?.contentOrNull,
+                    request["snapshot"]?.jsonPrimitive?.boolean == true,
                 )
             }
         return when (op) {
@@ -470,7 +471,8 @@ internal class PhoneFileTransfer(
             reading = true
             owner.updateActivity(session)
         }
-        val limit = minOf(65536L, length ?: Long.MAX_VALUE).toInt()
+        // Amortize both live grant checks on large files. Keep the smaller buffer for pipes.
+        val limit = if (length == null) 64 * 1024 else minOf(length, 256L * 1024).toInt()
         val data = readBuffer ?: ByteArray(limit)
         val count = checkNotNull(input).read(data, 0, limit)
         checkGrant()

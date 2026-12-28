@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.CanonicalOptional.Absent
 import ai.okou.android.api.generated.CanonicalOptional.Present
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier.PRIORITY
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind.*
 import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier as Tier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort as Effort
@@ -16,17 +17,15 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
+private fun httpFail(code: Int, retryAfter: Long? = null): Nothing =
+    throw ApiFailure.Http(code, null, null, retryAfter)
+
+private fun TestScope.release(g: CompletableDeferred<Unit>) = runStep { g.complete(Unit) }
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
     private val projectB = "22222222-2222-4222-8222-222222222222"
     private val projectC = "33333333-3333-4333-8333-333333333333"
-
-    private fun httpFail(code: Int, retryAfter: Long? = null): Nothing =
-        throw ApiFailure.Http(code, null, null, retryAfter)
-
-    private fun ConfirmedChat.effortOf(model: String) = modelSettings?.get(model)?.effort?.name
-
-    private fun TestScope.release(g: CompletableDeferred<Unit>) = runStep { g.complete(Unit) }
 
     private inner class Env(
         val scope: TestScope,
@@ -71,7 +70,7 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         block: suspend Env.() -> Unit,
     ) = runTest { withRefreshedModel(wrapped) { Env(this, service, it).block() } }
 
-    private open inner class ProjectService : Service() {
+    private inner class ProjectService : Service() {
         private val names =
             linkedMapOf(CHAT_PROJECT to "Research", projectB to "Operations", projectC to "Archive")
         private val projectTail = mutableListOf<ProjectEventsEventsItem>()
@@ -447,6 +446,11 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         assertEquals("Planning", st().projects.single().name)
         assertTrue(list().deleteFeedback.isEmpty())
     }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal class ConversationModelEditTest : ChatListTestFixture() {
+    private fun ConfirmedChat.effortOf(model: String) = modelSettings?.get(model)?.effort?.name
 
     private fun modelEditTest(
         write: suspend (SetThreadModelRequest) -> Unit = {},
@@ -456,8 +460,11 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         withRefreshedModel(service) { model -> block(service, model) }
     }
 
-    private fun ChatListModel.selectModel(model: String, threadId: String = CHAT_PERSONAL) =
-        saveConversationModel(threadId, model, null, false, selectingModel = true)
+    private fun ChatListModel.selectModel(
+        model: String,
+        threadId: String = CHAT_PERSONAL,
+        supportedEfforts: List<Effort> = Effort.entries,
+    ) = selectConversationModel(threadId, model, supportedEfforts)
 
     private fun ChatListModel.editModel(
         model: String,
@@ -512,18 +519,46 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
 
     @Test
     fun delayedHttpReceiptKeepsTheNewerCanonicalModel() {
-        val acknowledge = gate()
-        modelEditTest({ acknowledge.await() }) { service, model ->
+        fun checkReceipt(timeout: Boolean, queueMatchingSwitch: Boolean = false) {
+            val response = gate()
+            modelEditTest({ response.await() }) { service, model ->
+                runStep { model.selectModel("first-model") }
+                if (queueMatchingSwitch) model.selectModel("other-client-model")
+                service.listRead = { page(confirmedEvents(service.requests.single(), seq = 18)) }
+                refreshList(model)
+                val reads = service.reads
+                assertEquals("other-client-model", model.confirmedChat.selectedModel)
+                assertEquals("other-client-model", model.displayedChat.selectedModel)
+                if (!queueMatchingSwitch)
+                    assertFalse(model.uiState.value.hasPendingModelSwitch(CHAT_PERSONAL))
+
+                if (timeout) reject(response, ApiFailure.Network(SocketTimeoutException()))
+                else release(response)
+
+                assertEquals(listOf("first-model"), service.models)
+                assertNull(model.edits)
+                assertEquals("other-client-model", model.displayedChat.selectedModel)
+                assertEquals(reads, service.reads)
+            }
+        }
+
+        checkReceipt(timeout = false)
+        checkReceipt(timeout = true)
+        checkReceipt(timeout = true, queueMatchingSwitch = true)
+
+        // An effort picked before HTTP returns belongs to the model now visible in the list.
+        val response = gate()
+        modelEditTest({ response.await() }) { service, model ->
             runStep { model.selectModel("first-model") }
             service.listRead = { page(confirmedEvents(service.requests.single(), seq = 18)) }
             refreshList(model)
-            val reads = service.reads
-            assertEquals("other-client-model", model.confirmedChat.selectedModel)
+            model.editModel(checkNotNull(model.displayedChat.selectedModel), Effort.LOW)
+            assertEquals("LOW", model.displayedChat.effortOf("other-client-model"))
 
-            release(acknowledge)
+            release(response)
+            assertEquals(listOf("first-model", "other-client-model"), service.models)
+            assertEquals("LOW", model.confirmedChat.effortOf("other-client-model"))
             assertNull(model.edits)
-            assertEquals("other-client-model", model.displayedChat.selectedModel)
-            assertEquals(reads, service.reads)
         }
     }
 
@@ -560,7 +595,7 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         val reject = gate()
         val personalWrites = mutableListOf<SetThreadModelRequest>()
         val service =
-            object : ProjectService() {
+            object : ChatListService by ProjectOrganizationService() {
                 override suspend fun setThreadModel(
                     threadId: String,
                     request: SetThreadModelRequest,
@@ -572,8 +607,8 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
                     }
                 }
             }
-        projectTest(service) {
-            fun chat(id: String) = st().confirmedThreads.single { it.id == id }
+        refreshedModelTest(service) { _, model ->
+            fun chat(id: String) = model.uiState.value.confirmedThreads.single { it.id == id }
             runStep { model.selectModel("rejected") }
             model.editModel("rejected", effort = Effort.HIGH)
             runStep { model.selectModel("accepted", CHAT_IN_PROJECT) }
@@ -585,9 +620,9 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
             assertNull(personalWrites.single().reasoningEffort)
             assertNull(chat(CHAT_PERSONAL).withModelEdits(model.edits).selectedModel)
             assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
-            assertEquals(setOf(CHAT_PERSONAL), st().conversationModelEdits.keys)
+            assertEquals(setOf(CHAT_PERSONAL), model.uiState.value.conversationModelEdits.keys)
             model.dismissSingleSaveFailure(R.string.chat_model_save_failed)
-            assertTrue(st().conversationModelEdits.isEmpty())
+            assertTrue(model.uiState.value.conversationModelEdits.isEmpty())
         }
     }
 
@@ -637,6 +672,319 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         }
     }
 
+    private fun withHighInFlight(
+        loseHighResponse: Boolean = false,
+        holdB: CompletableDeferred<Unit>? = null,
+        block: TestScope.(ModelService, ChatListModel, CompletableDeferred<Unit>) -> Unit,
+    ) {
+        val holdHigh = gate()
+        modelEditTest({ request ->
+            if (request.model == "b") holdB?.await()
+            if (request.reasoningEffort == Effort.HIGH) {
+                holdHigh.await()
+                if (loseHighResponse) throw ApiFailure.Network(SocketTimeoutException())
+            }
+        }) { service, model ->
+            runStep { model.selectModel("a") }
+            runStep { model.editModel("a", Effort.MEDIUM) }
+            service.requests.clear()
+
+            runStep { model.editModel("a", Effort.HIGH) }
+            assertEquals(Effort.HIGH, service.requests.single().reasoningEffort)
+            block(service, model, holdHigh)
+        }
+    }
+
+    @Test
+    fun switchingAwayAndBackPreservesTheQueuedEffort() = withHighInFlight { service, model, high ->
+        model.editModel("a", Effort.MEDIUM)
+        model.selectModel("b")
+        assertNull(model.displayedChat.effortOf("b"))
+        model.selectModel("a")
+        assertEquals("a", model.displayedChat.selectedModel)
+        assertEquals("MEDIUM", model.displayedChat.effortOf("a"))
+
+        release(high)
+        assertEquals(listOf("a", "a"), service.models)
+        assertEquals(Effort.MEDIUM, service.requests.last().reasoningEffort)
+        assertEquals(Present(null), service.requests.last().codexServiceTier)
+        assertEquals("a", model.confirmedChat.selectedModel)
+        assertEquals("MEDIUM", model.confirmedChat.effortOf("a"))
+        assertNull(model.edits)
+    }
+
+    @Test
+    fun returningWhileTheSwitchIsInFlightDropsAnEffortNoLongerOffered() {
+        val holdB = gate()
+        withHighInFlight(holdB = holdB) { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
+            model.selectModel("b")
+            release(high)
+            assertEquals(listOf("a", "b"), service.models)
+
+            model.selectModel("a", supportedEfforts = listOf(Effort.HIGH))
+            assertEquals("a", model.displayedChat.selectedModel)
+            assertEquals("HIGH", model.displayedChat.effortOf("a"))
+
+            release(holdB)
+            assertEquals(listOf("a", "b", "a"), service.models)
+            assertNull(service.requests.last().reasoningEffort)
+            assertEquals(Present(null), service.requests.last().codexServiceTier)
+            assertEquals("a", model.confirmedChat.selectedModel)
+            assertEquals("HIGH", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+    }
+
+    @Test
+    fun returningAfterAnUncertainWriteExplicitlyRestoresTheQueuedEffort() {
+        fun checkReturn(chooseBeforeSwitch: Boolean) =
+            withHighInFlight(loseHighResponse = true) { service, model, high ->
+                if (chooseBeforeSwitch) model.editModel("a", Effort.MEDIUM)
+                model.selectModel("b")
+                model.selectModel("a")
+                if (!chooseBeforeSwitch) model.editModel("a", Effort.MEDIUM)
+                assertEquals("MEDIUM", model.displayedChat.effortOf("a"))
+                release(high)
+
+                // A return without an effort only confirms the model and Standard speed.
+                val efforts =
+                    if (chooseBeforeSwitch) listOf(Effort.HIGH, Effort.MEDIUM)
+                    else listOf(Effort.HIGH, null, Effort.MEDIUM)
+                assertEquals(efforts, service.requests.map { it.reasoningEffort })
+                assertTrue(service.models.all { it == "a" })
+                assertEquals("MEDIUM", model.confirmedChat.effortOf("a"))
+                model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
+                assertNull(model.edits)
+            }
+
+        checkReturn(chooseBeforeSwitch = true)
+        checkReturn(chooseBeforeSwitch = false)
+    }
+
+    @Test
+    fun aNewerEffortReplacesTheRestoredChoiceBeforeDispatch() =
+        withHighInFlight { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
+            model.selectModel("b")
+            model.selectModel("a")
+            model.editModel("a", Effort.LOW)
+            assertEquals("LOW", model.displayedChat.effortOf("a"))
+
+            release(high)
+            assertEquals(listOf("a", "a"), service.models)
+            assertEquals(Effort.LOW, service.requests.last().reasoningEffort)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+
+    @Test
+    fun anEffortThatResetsSpeedSupersedesFastQueuedAfterReturning() =
+        withHighInFlight { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
+            model.selectModel("b")
+            model.selectModel("a")
+            model.editModel("a", fast = true)
+            assertEquals(PRIORITY, model.displayedChat.serviceTier)
+
+            // The refreshed route no longer offers Fast.
+            model.editModel("a", Effort.LOW, fast = false)
+            assertNull(model.displayedChat.serviceTier)
+            assertEquals("LOW", model.displayedChat.effortOf("a"))
+
+            release(high)
+            assertEquals(listOf("a", "a"), service.models)
+            assertEquals(Effort.LOW, service.requests.last().reasoningEffort)
+            assertEquals(Present(null), service.requests.last().codexServiceTier)
+            assertNull(model.confirmedChat.serviceTier)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+
+    @Test
+    fun anEffortWithoutSpeedKeepsFastQueuedAfterReturning() =
+        withHighInFlight { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
+            model.selectModel("b")
+            model.selectModel("a")
+            model.editModel("a", fast = true)
+            model.editModel("a", Effort.LOW)
+            assertEquals(PRIORITY, model.displayedChat.serviceTier)
+
+            release(high)
+            assertEquals(listOf("a", "a", "a"), service.models)
+            assertEquals(Effort.LOW, service.requests[1].reasoningEffort)
+            assertEquals(Present(null), service.requests[1].codexServiceTier)
+            assertEquals(Present(Tier.FAST), service.requests.last().codexServiceTier)
+            assertEquals(PRIORITY, model.confirmedChat.serviceTier)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+
+    @Test
+    fun aThrottledEffortDoesNotResetSpeedChosenAfterIt() {
+        modelEditTest({ request ->
+            if (request.reasoningEffort == Effort.HIGH) httpFail(429, 10L)
+        }) { service, model ->
+            runStep { model.selectModel("a") }
+            service.requests.clear()
+            runStep { model.editModel("a", Effort.HIGH, fast = false) }
+
+            // Fast became available while High was waiting to retry.
+            model.editModel("a", fast = true)
+            runStep { model.editModel("a", Effort.LOW) }
+
+            assertEquals(
+                listOf(Effort.HIGH, null, Effort.LOW),
+                service.requests.map { it.reasoningEffort },
+            )
+            assertEquals(Present(Tier.FAST), service.requests[1].codexServiceTier)
+            assertEquals(Absent, service.requests.last().codexServiceTier)
+            assertEquals(PRIORITY, model.confirmedChat.serviceTier)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+    }
+
+    @Test
+    fun aThrottledReturnKeepsItsEffortAcrossAnotherRoundTrip() {
+        fun checkReturn(beforeThrottle: Boolean) {
+            val high = gate()
+            val medium = gate()
+            val holdC = gate()
+            modelEditTest({ request ->
+                if (request.reasoningEffort == Effort.HIGH) high.await()
+                if (request.reasoningEffort == Effort.MEDIUM && !medium.isCompleted) {
+                    medium.await()
+                    httpFail(429, 10L)
+                }
+                if (request.model == "c") holdC.await()
+            }) { service, model ->
+                runStep { model.selectModel("a") }
+                service.requests.clear()
+                runStep { model.editModel("a", Effort.HIGH) }
+                model.editModel("a", Effort.MEDIUM)
+                model.selectModel("b")
+                model.selectModel("a")
+                release(high)
+                val firstReturn = service.requests.last()
+                assertEquals(Effort.MEDIUM, firstReturn.reasoningEffort)
+
+                model.selectModel("c")
+                if (!beforeThrottle) release(medium)
+                model.selectModel("a")
+                assertEquals("MEDIUM", model.displayedChat.effortOf("a"))
+                if (beforeThrottle) release(medium)
+                release(holdC)
+
+                val expected =
+                    if (beforeThrottle) listOf("a", "a", "a") else listOf("a", "a", "c", "a")
+                assertEquals(expected, service.models)
+                val lastReturn = service.requests.last()
+                assertNotEquals(firstReturn.eventId, lastReturn.eventId)
+                assertEquals(Effort.MEDIUM, lastReturn.reasoningEffort)
+                assertEquals(Present(null), lastReturn.codexServiceTier)
+                assertEquals("MEDIUM", model.confirmedChat.effortOf("a"))
+                assertNull(model.edits)
+            }
+        }
+
+        checkReturn(beforeThrottle = true)
+        checkReturn(beforeThrottle = false)
+    }
+
+    @Test
+    fun aNewEffortReplacesAThrottledReturnBeforeApplyingFast() {
+        val holdB = gate()
+        modelEditTest({ request ->
+            if (request.model == "b") holdB.await()
+            if (request.reasoningEffort == Effort.MEDIUM) httpFail(429, 10L)
+        }) { service, model ->
+            runStep { model.selectModel("b") }
+            model.selectModel("a")
+            model.editModel("a", Effort.MEDIUM)
+            model.selectModel("b")
+            model.selectModel("a")
+            release(holdB)
+            assertEquals("b", model.confirmedChat.selectedModel)
+            val throttled = service.requests.last()
+            assertEquals(Effort.MEDIUM, throttled.reasoningEffort)
+
+            model.editModel("a", fast = true)
+            runStep { model.editModel("a", Effort.LOW) }
+
+            assertEquals(listOf("b", "a", "a", "a"), service.models)
+            val replacement = service.requests[2]
+            assertNotEquals(throttled.eventId, replacement.eventId)
+            assertEquals(Effort.LOW, replacement.reasoningEffort)
+            assertEquals(Present(null), replacement.codexServiceTier)
+            assertEquals(Present(Tier.FAST), service.requests.last().codexServiceTier)
+            assertEquals("a", model.confirmedChat.selectedModel)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertEquals(PRIORITY, model.confirmedChat.serviceTier)
+            assertNull(model.edits)
+        }
+    }
+
+    @Test
+    fun returningDuringBackoffDoesNotRetryAnUnsupportedEffort() {
+        modelEditTest({ request ->
+            if (request.reasoningEffort == Effort.MEDIUM) httpFail(429, 10L)
+        }) { service, model ->
+            runStep { model.selectModel("a") }
+            runStep { model.editModel("a", Effort.HIGH) }
+            service.requests.clear()
+            runStep { model.editModel("a", Effort.MEDIUM) }
+
+            model.selectModel("b")
+            runStep { model.selectModel("a", supportedEfforts = listOf(Effort.HIGH)) }
+
+            assertEquals(Effort.MEDIUM, service.requests.single().reasoningEffort)
+            assertEquals("HIGH", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+    }
+
+    @Test
+    fun settlingOnAnotherModelDiscardsTheQueuedEffortAndSpeed() {
+        withHighInFlight { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
+            model.editModel("a", fast = true)
+            model.selectModel("b")
+            assertEquals("b", model.displayedChat.selectedModel)
+            assertNull(model.displayedChat.serviceTier)
+
+            release(high)
+            assertEquals(listOf("a", "b"), service.models)
+            assertNull(service.requests.last().reasoningEffort)
+            assertEquals(Present(null), service.requests.last().codexServiceTier)
+            assertEquals("b", model.confirmedChat.selectedModel)
+            assertNull(model.confirmedChat.effortOf("b"))
+            assertNull(model.edits)
+        }
+
+        // The switch to B can settle by replay before its HTTP response.
+        val first = gate()
+        val second = gate()
+        modelEditTest({ (if (it.model == "b") second else first).await() }) { service, model ->
+            runStep { model.selectModel("a") }
+            model.editModel("a", Effort.MEDIUM)
+            model.selectModel("b")
+            release(first)
+            val (a, b) = service.requests
+            service.listRead = { page(modelEvents(a, seq = 18) + modelEvents(b, seq = 20)) }
+            refreshList(model)
+            assertEquals("b", model.confirmedChat.selectedModel)
+
+            model.selectModel("a")
+            assertNull(model.displayedChat.effortOf("a"))
+            release(second)
+            assertEquals(listOf("a", "b", "a"), service.models)
+            assertNull(service.requests.last().reasoningEffort)
+            assertNull(model.edits)
+        }
+    }
+
     @Test
     fun rapidModelAndSettingChangesCoalesceWhileAWriteIsInFlight() {
         val holdFirst = gate()
@@ -673,24 +1021,18 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
 
     @Test
     fun revertingDuringThrottledRetrySettlesWithoutExtraWriteButConvergesAfterUncertainWrite() {
-        var mode = "seed"
-        val holdUncertain = gate()
+        var holdUncertain: CompletableDeferred<Unit>? = null
         modelEditTest({ request ->
-            when (mode) {
-                "seed" -> Unit
-                "throttle" -> httpFail(429, 10L)
-                "uncertain" ->
-                    if (request.codexServiceTier == Present(Tier.FAST)) {
-                        holdUncertain.await()
-                        throw ApiFailure.Network(SocketTimeoutException())
-                    }
+            if (request.codexServiceTier == Present(Tier.FAST)) {
+                val hold = holdUncertain ?: httpFail(429, 10L)
+                hold.await()
+                throw ApiFailure.Network(SocketTimeoutException())
             }
         }) { service, model ->
             runStep { model.selectModel("gpt-test") }
             service.requests.clear()
 
             // Toggle Fast on -> 429 backoff -> toggle back to Standard -> settles silently.
-            mode = "throttle"
             runStep { model.editModel("gpt-test", fast = true) }
             assertEquals(1, service.requests.size)
 
@@ -700,15 +1042,26 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
             assertEquals(1, service.requests.size)
             assertAllNull(model.confirmedChat.serviceTier, model.edits)
 
-            // Toggle Fast on -> uncertain timeout while reverted to Standard -> sends follow-up.
-            service.requests.clear()
-            mode = "uncertain"
-            runStep { model.editModel("gpt-test", fast = true) }
-            model.editModel("gpt-test", fast = false)
-            release(holdUncertain)
-            assertEquals(2, service.requests.size)
-            assertEquals(Present(null), service.requests.last().codexServiceTier)
-            assertNull(model.confirmedChat.serviceTier)
+            fun checkTimeout(changeEffort: Boolean) {
+                service.requests.clear()
+                val hold = gate()
+                holdUncertain = hold
+                runStep { model.editModel("gpt-test", fast = true) }
+                if (changeEffort) model.editModel("gpt-test", Effort.LOW)
+                model.editModel("gpt-test", fast = false)
+                release(hold)
+
+                val tiers =
+                    if (changeEffort) listOf(Present(Tier.FAST), Absent, Present(null))
+                    else listOf(Present(Tier.FAST), Present(null))
+                assertEquals(tiers, service.requests.map { it.codexServiceTier })
+                assertNull(model.confirmedChat.serviceTier)
+                model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
+                assertNull(model.edits)
+            }
+
+            checkTimeout(changeEffort = false)
+            checkTimeout(changeEffort = true)
         }
     }
 
@@ -777,6 +1130,10 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         get() = confirmedChat.withModelEdits(edits)
 
     private fun confirmedEvents(request: SetThreadModelRequest, seq: Long) =
+        modelEvents(request, seq) +
+            modelEvent(UUID.randomUUID().toString(), seq + 2, "other-client-model")
+
+    private fun modelEvents(request: SetThreadModelRequest, seq: Long) =
         listOf(
             modelEvent(checkNotNull(request.eventId), seq, checkNotNull(request.model)),
             chatEventWire(
@@ -784,7 +1141,6 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
                 seq + 1,
                 kind = "service_tier_updated",
             ),
-            modelEvent(UUID.randomUUID().toString(), seq + 2, "other-client-model"),
         )
 
     private fun modelEvent(id: String, seq: Long, model: String) =

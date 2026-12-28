@@ -81,6 +81,7 @@ final class ComposerVoiceInputStore {
   /// The phase of a composer without voice input.
   static let idlePhase = Computed { _ in Phase.idle }
   private let client: VoiceInputClient
+  private let lifecycleTasks: LifecycleTasks
   private let storage: VoiceDraftStorage
   private let capture: any VoiceAudioCapture
   private let allowsVoiceMessages: Bool
@@ -110,11 +111,13 @@ final class ComposerVoiceInputStore {
     client: VoiceInputClient, storage: VoiceDraftStorage,
     capture: any VoiceAudioCapture = NativeVoiceAudioCapture(),
     store: CCState.Store,
+    lifecycleTasks: LifecycleTasks,
     allowsVoiceMessages: Bool = true,
     featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil,
     didRequireUpgrade: @escaping @MainActor (Error) -> Void
   ) {
     self.client = client
+    self.lifecycleTasks = lifecycleTasks
     self.storage = storage
     self.capture = capture
     self.allowsVoiceMessages = allowsVoiceMessages
@@ -383,6 +386,10 @@ final class ComposerVoiceInputStore {
 
 // Finishing, discarding and suspending an active recording.
 extension ComposerVoiceInputStore {
+  private func trackDiscard(_ cleanup: Task<Void, Never>?) {
+    if let cleanup { lifecycleTasks.track(cleanup) }
+  }
+
   private func insertUploadedRecording(
     _ fileID: String, session: VoiceDraftSession, id: UUID, composer: ComposerDraftStore,
     owner: UUID
@@ -394,7 +401,7 @@ extension ComposerVoiceInputStore {
       error = "Save the draft on this device before discarding the recording."
       return
     }
-    try await session.discard()
+    trackDiscard(try await session.discard())
     guard generation == owner else { return }
     recordingID = nil
     insertion = nil
@@ -472,7 +479,7 @@ extension ComposerVoiceInputStore {
         return
       }
       _ = await preparationTask?.result
-      await session.discardStaging(recordingID: id)
+      trackDiscard(await session.discardStaging(recordingID: id))
       let hasPreparedText = await session.hasPreparedText
       guard generation == owner, composer.canEditVoice, !snapshot.voiceOnly else { return }
       if !hasPreparedText {
@@ -500,7 +507,7 @@ extension ComposerVoiceInputStore {
         error = "Text was inserted. Save the draft on this device before discarding the recording."
         return
       }
-      try await session.discard()
+      trackDiscard(try await session.discard())
       guard generation == owner else { return }
       recordingID = nil
       insertion = nil
@@ -537,7 +544,7 @@ extension ComposerVoiceInputStore {
     transcriptionTask = nil
     preparationTask = nil
     do {
-      if let session { try await session.discard() } else { try storage.remove() }
+      if let session { trackDiscard(try await session.discard()) } else { try storage.remove() }
       guard generation == owner else { return }
       error = nil
       insertion = nil

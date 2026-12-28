@@ -42,6 +42,9 @@ export const featureSwitches$ = computed(async (get) => {
 // Links need a synchronous href before a click, including for open-in-new-tab.
 // Bootstrap and Lab updates both wait for the server's evaluated switches.
 const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
+export const runEstimateEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.RunEstimate];
+});
 export const composerVoiceOnly$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerVoiceOnly];
 });
@@ -58,12 +61,6 @@ export const chatReplyLayout$ = computed((get) => {
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
 });
-export const workspaceComputers$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceComputers];
-});
-export const workspacePanelShortcut$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelShortcut];
-});
 export const smoothMailDraftExpansion$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.SmoothMailDraftExpansion];
 });
@@ -75,6 +72,20 @@ export const imagePanelThumbnails$ = computed((get) => {
 });
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
+});
+export const presentationColorThemes$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationColorThemes];
+});
+export const presentationTemplatePage$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationTemplatePage];
+});
+export const composerImageCategories$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerImageCategories];
+});
+export const composerWebsiteCategories$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[
+    FeatureSwitchKey.ComposerWebsiteCategories
+  ];
 });
 
 export const loadFeatureSwitches$ = command(

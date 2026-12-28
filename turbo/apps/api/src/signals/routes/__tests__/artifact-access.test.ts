@@ -1174,7 +1174,6 @@ describe("Unified artifact access API", () => {
       [200],
     );
     const entry = beforeCatalog.body.artifacts[0];
-    expect(entry).toBeDefined();
     if (!entry) {
       throw new Error("Expected uploaded file in owner library catalog");
     }

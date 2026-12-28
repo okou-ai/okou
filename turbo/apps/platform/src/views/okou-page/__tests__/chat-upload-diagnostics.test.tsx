@@ -19,18 +19,21 @@ function storage(host = "upload.example.org") {
     size,
     url: "https://cdn.example.org/video",
   };
-  const endpoint = `https://${host}/confidential/private-object?X-Amz-Signature=private-signature`;
+  let session = 0;
   context.mocks.api(uploadsContract.prepare, ({ respond }) => {
+    const uploadId = "movie-" + ++session;
+    const endpoint = `https://${host}/confidential/private-object/${uploadId}?X-Amz-Signature=private-signature`;
     return respond(200, {
       ...record,
       multipart: {
-        uploadId: "movie",
+        uploadId,
         partSize: size,
         parts: [{ partNumber: 1, uploadUrl: endpoint }],
       },
     });
   });
-  context.mocks.api(uploadsContract.completeMultipart, ({ respond }) => {
+  context.mocks.api(uploadsContract.completeMultipart, ({ body, respond }) => {
+    expect(body.uploadId).toBe("movie-" + session);
     return respond(200, record);
   });
   const telemetry = context.mocks.sentry();
@@ -53,17 +56,27 @@ test("chat-upload-diagnostics-002 a video upload can recover on the last attempt
   const failures = [
     HttpResponse.error(),
     new HttpResponse(null, { status: 408 }),
-    new HttpResponse(null, { status: 429 }),
+    new HttpResponse(null, {
+      status: 429,
+      headers: {
+        "Retry-After": "0",
+        "Access-Control-Expose-Headers": "Retry-After",
+      },
+    }),
     new HttpResponse(null, { status: 503 }),
   ];
-  context.mocks.http.put("https://upload.example.org/*", async () => {
-    const failure = failures.shift();
-    if (failure) {
-      return failure;
-    }
-    await retry.promise;
-    return new HttpResponse(null, { status: 200 });
-  });
+  context.mocks.http.put(
+    "https://upload.example.org/*",
+    async ({ request }) => {
+      const failure = failures.shift();
+      if (failure) {
+        return failure;
+      }
+      expect(new URL(request.url).pathname).toMatch(/movie-2$/);
+      await retry.promise;
+      return new HttpResponse(null, { status: 200 });
+    },
+  );
   await attach();
   await expect(
     screen.findByRole("progressbar", { name: "Loading " + filename }),
@@ -98,11 +111,13 @@ test("chat-upload-diagnostics-001 A storage outage leaves the named video failed
           "diagnostics" in report.error
         );
       });
-    expect(
-      exceptions.map((report) => {
-        return report.error;
-      }),
-    ).toContainEqual(
+    const errors = exceptions.map((report) => {
+      return report.error;
+    });
+    expect(JSON.stringify(errors)).not.toMatch(
+      /private-object|private-signature|private-recording/,
+    );
+    expect(errors).toContainEqual(
       expect.objectContaining({
         diagnostics: expect.objectContaining({
           file_size: size,
@@ -110,6 +125,11 @@ test("chat-upload-diagnostics-001 A storage outage leaves the named video failed
           part_number: 1,
           part_count: 1,
           attempt: 5,
+          restarted: true,
+          source_probe: "readable",
+          transfer_stage: expect.stringMatching(
+            /^(no_progress_observed|progress_observed|body_sent)$/,
+          ),
           request_event: "error",
           response_status: 0,
           target_origin: "other",
@@ -127,7 +147,13 @@ test("chat-upload-diagnostics-003 a storage refusal reports the HTTP status with
   const host = "private-account.r2.cloudflarestorage.com";
   const telemetry = storage(host);
   context.mocks.http.put(`https://${host}/*`, () => {
-    return new HttpResponse(null, { status: 403 });
+    return new HttpResponse(null, {
+      status: 403,
+      headers: {
+        "Retry-After": "17",
+        "Access-Control-Expose-Headers": "Retry-After",
+      },
+    });
   });
   await attach();
   await screen.findByText("Failed to upload " + filename + ".");
@@ -140,8 +166,11 @@ test("chat-upload-diagnostics-003 a storage refusal reports the HTTP status with
         error: expect.objectContaining({
           diagnostics: expect.objectContaining({
             attempt: 1,
+            restarted: false,
+            transfer_stage: "response_readable",
             request_event: "load",
             response_status: 403,
+            retry_after_ms: 17_000,
             target_origin: "cloudflare_r2",
             network_observation: "http_response",
           }),

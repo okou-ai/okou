@@ -81,7 +81,7 @@ data class ConversationShareState(
     val rows: List<ConversationMessage> = emptyList(),
     val selected: Set<String> = emptySet(),
     val panel: ConversationSharePanel? = null,
-    val audience: ConversationShareVisibilityAudience = ConversationShareVisibilityAudience.PRIVATE,
+    val audience: ConversationShareVisibilityAudience = ConversationShareVisibilityAudience.PUBLIC,
     val progress: ConversationShareProgress? = ConversationShareProgress.Preparing,
     val problem: ConversationShareProblem? = null,
     val link: ConversationShareLink? = null,
@@ -344,9 +344,10 @@ class ConversationShareVisit(
             )
     }
 
-    fun create() {
+    fun create(reviewed: ConversationShareState) {
         val current = mutable.value
         if (!current.canCreate) return
+        if (current.selected != reviewed.selected || current.audience != reviewed.audience) return
         launch(ConversationShareProgress.Creating) {
             val previous = attempt
             if (previous != null) {
@@ -446,10 +447,11 @@ class ConversationShareVisit(
             )
     }
 
-    fun saveAccess() {
+    fun saveAccess(reviewed: ConversationShareState) {
         val current = mutable.value
         val link = current.link ?: return
         if (!current.canSaveAccess) return
+        if (link != reviewed.link || current.audience != reviewed.audience) return
         launch(ConversationShareProgress.Checking) {
             val before = readLink(link.id)
             if (before.audience != link.audience || before.audience == current.audience) {

@@ -639,7 +639,6 @@ export const clientContractImportManifest = [
       "cronPruneMemoryVersionsContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
-      "cronReconcileImageGenerationsContract",
       "cronRefreshCodexTokensContract",
       "cronRenewGmailWatchesContract",
       "cronRenewGoogleCalendarWatchesContract",
@@ -1175,6 +1174,11 @@ export const clientContractImportManifest = [
   {
     module: "mcp-chat-tools",
     contracts: ["mcpChatCommandContract"],
+    bindings: [],
+  },
+  {
+    module: "mcp-connect",
+    contracts: ["mcpConnectContract", "mcpDialerContract"],
     bindings: [],
   },
   {

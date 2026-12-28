@@ -197,21 +197,25 @@ internal fun resolveSelectedHubDetail(
         else -> null
     }
 
+internal val WorkspaceSearchType.directoryDetailKind: HubDetailKind?
+    get() =
+        when (this) {
+            WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
+            WorkspaceSearchType.Artifacts -> HubDetailKind.Artifact
+            WorkspaceSearchType.Connectors -> HubDetailKind.Connector
+            WorkspaceSearchType.Computers -> HubDetailKind.Computer
+            WorkspaceSearchType.All,
+            WorkspaceSearchType.Chats,
+            WorkspaceSearchType.Messages -> null
+        }
+
 internal fun resolveActiveHubDetailKind(
     selectedHubDetail: HubDetailKind?,
     workspaceSearchOpen: Boolean,
     wide: Boolean,
     searchType: WorkspaceSearchType,
 ): HubDetailKind? =
-    selectedHubDetail
-        ?: when {
-            !workspaceSearchOpen -> null
-            wide && searchType == WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
-            wide && searchType == WorkspaceSearchType.Connectors -> HubDetailKind.Connector
-            wide && searchType == WorkspaceSearchType.Artifacts -> HubDetailKind.Artifact
-            wide && searchType == WorkspaceSearchType.Computers -> HubDetailKind.Computer
-            else -> null
-        }
+    selectedHubDetail ?: if (workspaceSearchOpen && wide) searchType.directoryDetailKind else null
 
 internal fun resolveConnectorBrowseFilter(
     workspaceSearchOpen: Boolean,
@@ -415,38 +419,11 @@ internal fun resolveWorkspaceBackStep(
         else WorkspaceBackStep.ReturnFindToResults
     }
     if (settings != null) {
-        return when (settings) {
-            SettingsDestination.OpenSourceLicenseDetail ->
-                WorkspaceBackStep.NavigateSettings(
-                    next = SettingsDestination.OpenSourceLicenses,
-                    resetReturnDirectly = false,
-                    clearModelAccountsFailure = false,
-                )
-            SettingsDestination.FeatureSwitches ->
-                WorkspaceBackStep.NavigateSettings(
-                    next = SettingsDestination.DeveloperOptions,
-                    resetReturnDirectly = true,
-                    clearModelAccountsFailure = false,
-                )
-            SettingsDestination.MemberCreditBalances ->
-                WorkspaceBackStep.NavigateSettings(
-                    next = SettingsDestination.CreditBalance,
-                    resetReturnDirectly = false,
-                    clearModelAccountsFailure = false,
-                )
-            SettingsDestination.Overview ->
-                WorkspaceBackStep.NavigateSettings(
-                    next = null,
-                    resetReturnDirectly = true,
-                    clearModelAccountsFailure = true,
-                )
-            else ->
-                WorkspaceBackStep.NavigateSettings(
-                    next = SettingsDestination.Overview.takeUnless { settingsReturnDirectly },
-                    resetReturnDirectly = true,
-                    clearModelAccountsFailure = false,
-                )
-        }
+        return WorkspaceBackStep.NavigateSettings(
+            next = settings.backDestination(settingsReturnDirectly),
+            resetReturnDirectly = !settings.preservesDirectReturn,
+            clearModelAccountsFailure = settings == SettingsDestination.Overview,
+        )
     }
     return when {
         linkReturnDepth > 0 -> WorkspaceBackStep.ReturnFromLink(linkReturnDepth)
@@ -802,47 +779,14 @@ internal fun buildOuterBackStack(
                         opensWorkflowDirectly(route = it, searchOpen = workflowOriginSearchOpen)
                     }
                     ?.let { WorkspaceScreen.DirectWorkflow(it, workflowDepth) }
-            val overview =
-                WorkspaceScreen.Settings(SettingsDestination.Overview, workspaceDepth).takeUnless {
-                    settingsReturnDirectly
+            buildList {
+                if (workflowBase != null) add(workflowBase)
+                add(base)
+                for (page in screen.page.ancestors(settingsReturnDirectly)) {
+                    add(WorkspaceScreen.Settings(page, workspaceDepth))
                 }
-            val ancestors =
-                when (screen.page) {
-                    SettingsDestination.Overview,
-                    SettingsDestination.Instructions -> listOfNotNull(workflowBase, base)
-                    SettingsDestination.OpenSourceLicenseDetail ->
-                        listOfNotNull(
-                            workflowBase,
-                            base,
-                            overview,
-                            WorkspaceScreen.Settings(
-                                SettingsDestination.OpenSourceLicenses,
-                                workspaceDepth,
-                            ),
-                        )
-                    SettingsDestination.FeatureSwitches ->
-                        listOfNotNull(
-                            workflowBase,
-                            base,
-                            overview,
-                            WorkspaceScreen.Settings(
-                                SettingsDestination.DeveloperOptions,
-                                workspaceDepth,
-                            ),
-                        )
-                    SettingsDestination.MemberCreditBalances ->
-                        listOfNotNull(
-                            workflowBase,
-                            base,
-                            overview,
-                            WorkspaceScreen.Settings(
-                                SettingsDestination.CreditBalance,
-                                workspaceDepth,
-                            ),
-                        )
-                    else -> listOfNotNull(workflowBase, base, overview)
-                }
-            deduplicateBackStack(ancestors + screen, WorkspaceScreen::key)
+                add(screen)
+            }
         }
         is WorkspaceScreen.Workspace -> {
             val returnRoute = workflowReturnRoute(workflowRoute, wide).takeIf { chatFromWorkflows }

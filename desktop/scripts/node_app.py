@@ -7,8 +7,7 @@ import tomllib
 import uuid
 from pathlib import Path
 
-from agent_tools import stage_agent_tools
-from build import REPO_ROOT, build_screen, notarize, run, stage_agent_desktop
+from build import REPO_ROOT, build_screen, notarize, run, stage_agent_desktop, stage_agent_tools
 
 
 def package(target, archive, identity):

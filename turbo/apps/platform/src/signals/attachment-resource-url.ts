@@ -6,6 +6,7 @@ import {
   resolveEditableHostedSiteDomain,
 } from "../lib/platform-host.ts";
 import { publicAttachmentUrl } from "../views/okou-page/attachment-url.ts";
+import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { hostContract } from "@okouai/api-contracts/client/host";
@@ -35,6 +36,8 @@ interface AttachmentPresignedToken {
   readonly contentType?: string;
   /** Independent screenshot or video poster, resolved separately from HTML. */
   readonly previewImageUrl?: string | null;
+  /** Stable catalog artifact ID for matching `artifact:changed` notifications. */
+  readonly artifactId?: string;
   /** Stable resource identity returned while resolving an artifact reference. */
   readonly artifactShareIdentity?: ArtifactShareIdentity;
   /**
@@ -75,6 +78,9 @@ async function readArtifactReferenceToken(
     expiresAt: response.body.expiresAt,
     contentType: response.body.contentType,
     previewImageUrl: response.body.previewImageUrl,
+    ...(response.body.artifactId
+      ? { artifactId: response.body.artifactId }
+      : {}),
     artifactShareIdentity: {
       ...(response.body.artifactId
         ? { artifactId: response.body.artifactId }
@@ -132,6 +138,46 @@ function createCurrentUrl$(url: string) {
   });
 }
 
+function toHostedSiteToken(
+  url: string,
+  body: {
+    readonly url: string;
+    readonly expiresAt: string | null;
+    readonly previewImageUrl?: string;
+  },
+  artifactId?: string,
+): AttachmentPresignedToken {
+  const source = new URL(url);
+  const resource = new URL(body.url);
+  resource.pathname = source.pathname;
+  resource.search = source.search;
+  resource.hash = source.hash;
+  return {
+    token: body.expiresAt === null ? url : resource.href,
+    expiresAt: body.expiresAt,
+    previewImageUrl: body.previewImageUrl,
+    ...(artifactId ? { artifactId } : {}),
+    publicUrl: url,
+  };
+}
+
+async function readArtifactSiteToken(
+  client: ApiClientFactory,
+  artifactId: string,
+  url: string,
+): Promise<AttachmentPresignedToken> {
+  const response = await accept(
+    client(artifactCatalogContract).preview({
+      params: { artifactId },
+      fetchOptions: { cache: "no-store" },
+    }),
+    [200],
+    undefined,
+    { showErrorToast: false },
+  );
+  return toHostedSiteToken(url, response.body, artifactId);
+}
+
 async function readHostedSiteToken(
   client: ApiClientFactory,
   url: string,
@@ -147,16 +193,7 @@ async function readHostedSiteToken(
     undefined,
     { showErrorToast: false },
   );
-  const resource = new URL(response.body.url);
-  resource.pathname = source.pathname;
-  resource.search = source.search;
-  resource.hash = source.hash;
-  return {
-    token: response.body.expiresAt === null ? url : resource.href,
-    expiresAt: response.body.expiresAt,
-    previewImageUrl: response.body.previewImageUrl,
-    publicUrl: url,
-  };
+  return toHostedSiteToken(url, response.body);
 }
 
 function readFileToken(
@@ -187,16 +224,24 @@ function createAttachmentPresignedToken$(
   url: string,
   refreshVersion$: State<number>,
   showErrorToast: boolean,
+  artifactId$?: Computed<Promise<string | undefined>>,
 ): Computed<Promise<AttachmentPresignedToken | null>> {
   if (isEditableHostedSiteUrl(url)) {
     const currentSource$ = createCurrentUrl$(url);
+    const isDeployment = hostedSiteLabel(new URL(url).hostname).startsWith(
+      "dpl-",
+    );
     return computed(async (get) => {
       get(refreshVersion$);
       const source = get(currentSource$);
       if (!(await get(clerk$)).user) {
         return null;
       }
-      return readHostedSiteToken(get(apiClient$), source);
+      const artifactId =
+        !isDeployment && artifactId$ ? await get(artifactId$) : undefined;
+      return artifactId
+        ? readArtifactSiteToken(get(apiClient$), artifactId, source)
+        : readHostedSiteToken(get(apiClient$), source);
     });
   }
   if (
@@ -245,7 +290,7 @@ export async function readPreviewThumbnailSource(
   inputUrl: string,
 ) {
   const url = publicAttachmentUrl(inputUrl);
-  const token = await readPreviewFileToken(client, url, true);
+  const token = await readPreviewFileToken(client, url, false);
   return { url: token?.token ?? url, contentType: token?.contentType };
 }
 
@@ -281,6 +326,24 @@ function resolveBrowserImageUrl(source: AttachmentThumbnailSource): string {
 }
 
 /** A sidebar shares one resolution between the preview and its actions. */
+export async function resolveArtifactSiteSidebarPreview(
+  client: ApiClientFactory,
+  artifactId: string,
+  url: string,
+) {
+  const token = await readArtifactSiteToken(client, artifactId, url);
+  return {
+    resourceUrl: token.token,
+    imageUrl: resolveBrowserImageUrl({
+      url: token.token,
+      contentType: "text/html",
+    }),
+    shareUrl: url,
+    artifactId,
+    artifactShareIdentity: undefined,
+  };
+}
+
 export async function resolveSidebarPreview(
   client: ApiClientFactory,
   url: string,
@@ -297,6 +360,7 @@ export async function resolveSidebarPreview(
       contentType: contentType ?? token?.contentType,
     }),
     shareUrl: token ? token.publicUrl : url,
+    artifactId: token?.artifactId,
     artifactShareIdentity: token?.artifactShareIdentity,
   };
 }
@@ -306,6 +370,7 @@ interface AttachmentPreviewOptions {
   readonly showErrorToast?: boolean;
   readonly resolvedToken?: AttachmentPresignedToken;
   readonly thumbnailSize?: AttachmentThumbnailSize;
+  readonly artifactId$?: Computed<Promise<string | undefined>>;
 }
 
 /** Share resource resolution until its owning preview is refreshed. */
@@ -319,6 +384,7 @@ export function createAttachmentPreviewSignals(
     showErrorToast = true,
     // 2x Retina default for the w-[200px] aspect-[10/9] inline Markdown thumbnail.
     thumbnailSize = { width: 400, height: 360 },
+    artifactId$,
   } = options;
   const url = publicAttachmentUrl(inputUrl);
   const refreshVersion$ = state(0);
@@ -331,7 +397,12 @@ export function createAttachmentPreviewSignals(
     ? computed(() => {
         return Promise.resolve(resolvedToken);
       })
-    : createAttachmentPresignedToken$(url, refreshVersion$, showErrorToast);
+    : createAttachmentPresignedToken$(
+        url,
+        refreshVersion$,
+        showErrorToast,
+        artifactId$,
+      );
   const resourceUrl$ = computed(async (get) => {
     get(refreshVersion$);
     const resource = (await get(presignedToken$))?.token ?? url;
@@ -358,6 +429,12 @@ export function createAttachmentPreviewSignals(
       };
     },
   );
+  const coverSource$ = computed(async (get) => {
+    const cover = (await get(presignedToken$))?.previewImageUrl;
+    return cover
+      ? readPreviewThumbnailSource(get(apiClient$), cover)
+      : undefined;
+  });
   const thumbnailUrl$ = computed(async (get) => {
     return attachmentThumbnailUrl(await get(thumbnailSource$), thumbnailSize);
   });
@@ -373,6 +450,7 @@ export function createAttachmentPreviewSignals(
     shareUrl$,
     artifactShareIdentity$,
     thumbnailSource$,
+    coverSource$,
     thumbnailUrl$,
   };
 }
