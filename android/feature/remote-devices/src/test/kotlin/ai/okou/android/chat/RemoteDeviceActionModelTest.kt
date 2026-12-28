@@ -454,7 +454,9 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         assertEquals(Status.Allowed, fixture.status(request))
         assertEquals(Followup.Sent, fixture.followup(request))
     }
+}
 
+internal class RemoteDeviceActionServiceTest : RemoteDeviceActionFixture() {
     @Test
     fun declinedReverificationStopsApprovalBeforeWriting() {
         var reverifyCalls = 0
