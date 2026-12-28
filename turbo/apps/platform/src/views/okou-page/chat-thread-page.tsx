@@ -323,6 +323,7 @@ import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,
+  isAutoSelectedModel,
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import type { ChatRunModelSelection } from "../../signals/chat-page/chat-event-state.ts";
@@ -391,6 +392,7 @@ import {
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { AvatarFromUrl } from "./sidebar-shared.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
@@ -2755,17 +2757,40 @@ function ModelWorkSectionRow({
   section: RunWorkSectionControl;
 }) {
   const models = useLastResolved(userModels$);
+  const { hideAvatar } = useGet(chatReplyLayout$);
   const entry = findUserModel(models, model);
+  const icon =
+    hideAvatar &&
+    (isAutoSelectedModel(model) || entry?.provider === "built-in") ? (
+      <ProviderIcon type="built-in" className="size-[1lh]" />
+    ) : entry && entry.provider !== "built-in" ? (
+      <ConnectorIcon
+        icon={RUN_MODEL_ICONS[entry.provider]}
+        className={hideAvatar ? "size-[1lh]" : "size-4"}
+      />
+    ) : undefined;
   return (
     <RunWorkSectionRow
       {...section}
       modelName={userModelShortName(models, model)}
+      separateModelIcon={hideAvatar && icon !== undefined}
       modelIcon={
-        entry && entry.provider !== "built-in" ? (
-          <span role="img" aria-label={entry.name} className="inline-flex">
-            <ConnectorIcon icon={RUN_MODEL_ICONS[entry.provider]} size={16} />
+        icon && (
+          <span
+            role="img"
+            aria-label={userModelDisplayName(models, model)}
+            className={
+              hideAvatar
+                ? cn(
+                    CHAT_THREAD_RESPONSE_LINE_CLASS,
+                    "mr-2 flex w-7 shrink-0 items-center justify-center @[960px]:-ml-[46px] @[960px]:mr-2.5 @[960px]:w-9",
+                  )
+                : "inline-flex"
+            }
+          >
+            {icon}
           </span>
-        ) : undefined
+        )
       }
     />
   );
@@ -2774,6 +2799,7 @@ function ModelWorkSectionRow({
 function RunWorkSectionRow({
   modelName,
   modelIcon,
+  separateModelIcon,
   startTime,
   endTime,
   stepCount,
@@ -2782,6 +2808,7 @@ function RunWorkSectionRow({
 }: RunWorkSectionControl & {
   modelName?: string;
   modelIcon?: ReactNode;
+  separateModelIcon?: boolean;
 }) {
   const collapsible = stepCount > 0;
   const showModel = modelName !== undefined;
@@ -2789,9 +2816,11 @@ function RunWorkSectionRow({
   const numberFormat = useGet(numberFormat$);
   const content = (
     <>
-      <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
-        {modelIcon ?? <Hourglass aria-hidden />}
-      </span>
+      {!separateModelIcon && (
+        <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
+          {modelIcon ?? <Hourglass aria-hidden />}
+        </span>
+      )}
       <span
         className={cn(
           "min-w-0",
@@ -2870,6 +2899,7 @@ function RunWorkSectionRow({
       data-chat-selection-actions-disabled
       className="flex min-h-9 items-center"
     >
+      {separateModelIcon && modelIcon}
       {collapsible ? (
         <Button
           type="button"
