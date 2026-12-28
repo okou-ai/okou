@@ -756,6 +756,11 @@ only where the action is owned. Explain changes to `preventDefault`,
 Give intentional focus transfers a destination and preserve default focus
 return on ordinary dismissal.
 
+For menus and dialogs, compose the shared shadcn triggers and content so Base UI
+handles opening, keyboard navigation and focus return. When focus must move to a
+different control, use the primitive's `initialFocus` or `finalFocus` where
+supported. Check that the destination still exists when the old surface closes.
+
 ### Semantic elements and Base UI composition
 
 Choose the final DOM element before choosing the styling or primitive:
@@ -811,8 +816,9 @@ non-button tooltip target keeps its original semantics and focusability.
 Existing full-card buttons keep their hit area. Shared Dialog viewport,
 safe-area, and portal ownership remain at the shared component boundary.
 
-The project locks Base UI 1.7.0 and uses shadcn `base-vega`. Verify the installed
-primitive's public types before adopting a newer documentation example. See
+The project uses shadcn `base-vega`. Check the
+[locked Base UI version](../../turbo/pnpm-lock.yaml) and the primitive's public
+types before adopting a newer documentation example. See
 [Base UI composition](https://base-ui.com/react/handbook/composition),
 [Button semantics](https://base-ui.com/react/components/button#rendering-links-as-buttons),
 and [shadcn links](https://ui.shadcn.com/docs/components/base/button#as-link).
@@ -1106,6 +1112,12 @@ constraint rather than a state-location one. The shared toaster deliberately
 portals to `document.body` with its own priority above ordinary app dialogs.
 That is the app's notification policy, not a universal ordering rule for toasts
 or a way to outrank the browser's top layer.
+
+Opening a popup must leave the trigger under the pointer through mouse release.
+Keep local popup hosts out of the trigger row's layout. With `display: contents`,
+the portal's own wrapper can become a flex or grid item even if the popup is
+fixed. In a browser, press the trigger, hold the pointer still and release.
+Check the hit target at both events and repeat in native fullscreen if supported.
 
 An app-local surface renders in a stable host owned by the layout. An action
 bar can use `sticky` to remain visible within its scrollport; sticky positioning
