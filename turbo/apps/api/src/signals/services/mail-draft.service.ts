@@ -35,6 +35,7 @@ import {
   type ThreadMailSummary,
 } from "@okouai/api-contracts/contracts/mail";
 import {
+  GMAIL_REVIEW_STALE_CODE,
   mailReviewDraftSchema,
   type MailReviewDraft,
 } from "@okouai/api-contracts/validators/mail";
@@ -4085,6 +4086,9 @@ export const reviewGmailDraft$ = command(
     ) {
       return {
         kind: "blocked" as const,
+        ...(row.provider === "gmail" && row.messageId !== args.review.messageId
+          ? { code: GMAIL_REVIEW_STALE_CODE }
+          : {}),
         message: "Gmail review unavailable. Refresh this email.",
       };
     }

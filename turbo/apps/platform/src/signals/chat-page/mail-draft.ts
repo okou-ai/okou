@@ -14,6 +14,8 @@ import type {
 } from "@okouai/api-contracts/contracts/mail";
 import {
   GMAIL_DRAFT_READ_TIMEOUT_CODE,
+  GMAIL_DRAFT_UNVERIFIED_CODE,
+  GMAIL_REVIEW_STALE_CODE,
   MAIL_RATE_LIMITED_CODE,
   type MailReviewDraft,
 } from "@okouai/api-contracts/validators/mail";
@@ -97,8 +99,20 @@ export interface MailAttachmentPreviews {
   readonly inlineImages: readonly MailInlineImagePreview[];
 }
 
+export type GmailTrashBlock =
+  typeof GMAIL_DRAFT_UNVERIFIED_CODE | typeof GMAIL_REVIEW_STALE_CODE;
+
+export function isGmailTrashBlock(
+  code: string | null,
+): code is GmailTrashBlock {
+  return (
+    code === GMAIL_DRAFT_UNVERIFIED_CODE || code === GMAIL_REVIEW_STALE_CODE
+  );
+}
+
 /**
  * Product-visible domain outcome for this tab's send/discard actions.
+ * - A Gmail Trash block requires a fresh read before any further action.
  * - "unknown": provider write outcome is uncertain; blocks resending even if
  *   readback still says "draft", until the server confirms "sent" or "deleted".
  * - "queued": server accepted the draft into the background send queue; cleared
@@ -106,7 +120,8 @@ export interface MailAttachmentPreviews {
  * - "failed": server rejected the last batch send attempt for this draft.
  * - "deleted": confirmed local discard, kept so batch rows can render Discarded.
  */
-export type MailDraftOutcome = "queued" | "failed" | "unknown" | "deleted";
+export type MailDraftOutcome =
+  "queued" | "failed" | "unknown" | "deleted" | GmailTrashBlock;
 
 export interface MailDraftMutationResult {
   readonly action: "send" | "delete";
@@ -404,8 +419,13 @@ function classifyMutationRejection(
   };
 }
 
-function isLockedOutcome(outcome: MailDraftOutcome | null): boolean {
-  return outcome === "unknown" || outcome === "queued" || outcome === "deleted";
+export function isLockedOutcome(outcome: MailDraftOutcome | null): boolean {
+  return (
+    outcome === "unknown" ||
+    outcome === "queued" ||
+    outcome === "deleted" ||
+    isGmailTrashBlock(outcome)
+  );
 }
 
 // The panel may replace its read registry while a provider write is unresolved.
@@ -465,6 +485,16 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
         write.status !== 204 &&
         write.status !== "declined"
       ) {
+        if (
+          action === "delete" &&
+          write.status === 400 &&
+          isGmailTrashBlock(write.body.error.code)
+        ) {
+          // The provider write was blocked. Keep the reviewed content on screen
+          // until a new read, without rethrowing or resuming the Trash request.
+          set(setOutcome$, write.body.error.code);
+          return { action, outcome: "failed" };
+        }
         const error = mailActionError(write);
         const classified = classifyMutationRejection(action, error);
         if (
@@ -853,7 +883,8 @@ export function createMailDraftSignals(
     // Preserve uncertain-send lock ("unknown"), local discard ("deleted"),
     // and last failed outcome ("failed") across readbacks; clear "queued" so
     // Ably `mailDraftChanged` reflects the server's delivered status.
-    if (get(outcome$) === "queued") {
+    const outcome = get(outcome$);
+    if (outcome === "queued" || isGmailTrashBlock(outcome)) {
       set(setOutcome$, null);
     }
     set(draftReloadVersion$, (version) => {
