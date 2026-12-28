@@ -5452,6 +5452,7 @@
     "options": "데스크톱 옵션",
     "pathRelay": "현재 경로 릴레이",
     "popout": "새 탭에서 열기",
+    "popoutWindow": "새 창에서 열기",
     "primaryDisplay": "기본",
     "privacy": "화면 가리기",
     "privacyBlack": "검은 화면",

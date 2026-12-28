@@ -10,10 +10,12 @@ import { getNodeCapabilities } from "./remote-node-actions.tsx";
 export function MacViewerPrompt({
   connectionId,
   action,
+  onConfirm,
   onClose,
 }: {
   readonly connectionId: string;
   readonly action: "desktop" | "terminal";
+  readonly onConfirm?: () => void;
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -37,8 +39,12 @@ export function MacViewerPrompt({
       {available ? (
         <Button
           onClick={() => {
-            open(action, connectionId);
-            onClose();
+            if (onConfirm) {
+              onConfirm();
+            } else {
+              open(action, connectionId);
+              onClose();
+            }
           }}
         >
           {t(($) => {

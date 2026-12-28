@@ -7,9 +7,12 @@ import { openAuditHistory$ } from "../../signals/okou-page/settings/settings-dia
 import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { ComputerVersion } from "./computer-version.tsx";
-import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
+import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { NodeActions, getNodeCapabilities } from "./remote-node-actions.tsx";
-import { remotePanel$ } from "../../signals/remote-node.ts";
+import {
+  openDirectoryViewer$,
+  remotePanel$,
+} from "../../signals/remote-node.ts";
 import {
   ComputerPresenceBadge,
   useComputerTitle,
@@ -91,7 +94,7 @@ import {
   Users,
   Trash2,
 } from "lucide-react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent, MouseEvent, ReactNode } from "react";
 import { i18n } from "../../i18n/index.ts";
 import { useTranslation } from "react-i18next";
 import {
@@ -929,51 +932,36 @@ function DeleteDeviceButton({
   );
 }
 
-function DeviceLink({
-  target,
-  label,
-}: {
-  readonly target: { terminal: string } | { desktop: string };
-  readonly label: string;
-}) {
+function useViewerLink() {
   const mac = useGet(thisMac$);
-  const openViewer = useSet(openMacViewer$);
-  if (mac !== undefined) {
-    return (
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          if ("desktop" in target) {
-            openViewer("desktop", target.desktop);
-          } else {
-            openViewer("terminal", target.terminal);
-          }
-        }}
-      >
-        {label}
-      </Button>
-    );
-  }
-  const options = {
-    searchParams: new URLSearchParams({
-      ...directoryParams,
-      pnl_type: "desktop" in target ? "desktop" : "terminal",
-      pnl_connectionId: "desktop" in target ? target.desktop : target.terminal,
-    }),
-  };
+  const open = useSet(openDirectoryViewer$);
   return (
-    <Link
-      pathname="/computers"
-      options={options}
-      className={buttonVariants({ variant: "outline", size: "sm" })}
-    >
-      {label}
-    </Link>
-  );
+    type: "terminal" | "desktop",
+    connectionId: string,
+    keywords?: string,
+  ) => {
+    const searchParams = new URLSearchParams({
+      ...directoryParams,
+      ...(keywords ? { keywords } : {}),
+      pnl_type: type,
+      pnl_connectionId: connectionId,
+    });
+    return {
+      options: { searchParams },
+      onClick(event: MouseEvent<HTMLAnchorElement>) {
+        if (mac !== undefined && shouldHandleLinkClick(event)) {
+          // A copied URL still requires confirmation on the receiving Mac.
+          event.preventDefault();
+          open(searchParams);
+        }
+      },
+    };
+  };
 }
+
 function useDeviceLinks(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
+  const viewerLink = useViewerLink();
   const desktop = device.connections.find((item) => {
     return item.supportsRemoteDesktop;
   });
@@ -983,21 +971,27 @@ function useDeviceLinks(device: RemoteDirectoryDevice) {
   const mac = useGet(thisMac$);
   const desktopLink = desktop &&
     getNodeCapabilities(device, desktop, now(), mac).desktop && (
-      <DeviceLink
-        target={{ desktop: desktop.id }}
-        label={t(($) => {
+      <Link
+        pathname="/computers"
+        {...viewerLink("desktop", desktop.id)}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        {t(($) => {
           return $.remoteDesktop.title;
         })}
-      />
+      </Link>
     );
   const terminalLink = terminal &&
     getNodeCapabilities(device, terminal, now(), mac).terminal && (
-      <DeviceLink
-        target={{ terminal: terminal.id }}
-        label={t(($) => {
+      <Link
+        pathname="/computers"
+        {...viewerLink("terminal", terminal.id)}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        {t(($) => {
           return $.webTerminal.title;
         })}
-      />
+      </Link>
     );
   if (!desktopLink && !terminalLink) {
     return null;
@@ -1449,8 +1443,7 @@ function ComputerRowActions({
   readonly offline: boolean;
   readonly keywords: string;
 }) {
-  const native = useGet(thisMac$) !== undefined;
-  const openViewer = useSet(openMacViewer$);
+  const viewerLink = useViewerLink();
   return (
     <>
       {(paired || device.services) && (
@@ -1462,27 +1455,6 @@ function ComputerRowActions({
             {paired && !offline && (
               <NodeActions device={device} connection={paired} time={row.time}>
                 {(tab, Icon, label) => {
-                  if (native) {
-                    return (
-                      <Button
-                        key={tab}
-                        showTooltip
-                        variant="quiet"
-                        size="icon-sm"
-                        aria-label={label}
-                        className={
-                          tab === "desktop"
-                            ? "@xl:col-start-2"
-                            : "@xl:col-start-1"
-                        }
-                        onClick={() => {
-                          openViewer(tab, paired.id);
-                        }}
-                      >
-                        <Icon size={16} aria-hidden />
-                      </Button>
-                    );
-                  }
                   return (
                     <TooltipProvider key={tab} delay={200}>
                       <Tooltip>
@@ -1490,14 +1462,7 @@ function ComputerRowActions({
                           render={
                             <Link
                               pathname="/computers"
-                              options={{
-                                searchParams: new URLSearchParams({
-                                  ...directoryParams,
-                                  ...(keywords ? { keywords } : {}),
-                                  pnl_type: tab,
-                                  pnl_connectionId: paired.id,
-                                }),
-                              }}
+                              {...viewerLink(tab, paired.id, keywords)}
                               aria-label={label}
                               className={buttonVariants({
                                 variant: "quiet",

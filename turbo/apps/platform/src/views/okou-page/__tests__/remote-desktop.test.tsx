@@ -10,6 +10,7 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
+import { macComputer } from "./desktop-chat-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
@@ -1640,9 +1641,53 @@ test("switching away from the desktop shortcut releases control without discardi
   await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
 });
 
-test.each(["project", "chat"])(
+test("Mac Terminal needs a fresh click after viewer access is withdrawn and restored", async () => {
+  const connectionId = crypto.randomUUID();
+  const { update } = macComputer();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests });
+  await setupPage({ context, path: "/computers" });
+  click(await findFastControl("link", "Terminal"));
+  await screen.findByLabelText("Terminal input");
+  update({ computersAvailable: false });
+  await screen.findByText(
+    "This configuration is unavailable or you no longer have access.",
+  );
+  update({ computersAvailable: true });
+  await findFastControl("button", "Open Terminal");
+  expect(screen.queryByLabelText("Terminal input")).toBeNull();
+  expect(requests).toStrictEqual([{ type: "create" }]);
+});
+
+test("Mac Desktop only connects again on request when access returns", async () => {
+  const { open, update } = macComputer();
+  mockDevice(crypto.randomUUID());
+  context.mocks.browser.secureContext();
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop();
+  await setupPage({ context, path: "/computers" });
+  click(await findFastControl("link", /Build Mac/));
+  click(await findFastControl("tab", "Desktop"));
+  await screen.findByLabelText("Remote input");
+  expect(open).not.toHaveBeenCalled();
+  update({ computersAvailable: false });
+  await screen.findByText(
+    "This configuration is unavailable or you no longer have access.",
+  );
+  update({ computersAvailable: true });
+  await findFastControl("button", "Open Remote Desktop");
+  expect(screen.queryByLabelText("Remote input")).toBeNull();
+});
+
+test.each(["project", "chat", "Mac chat"])(
   "new terminals from the %s composer start in the bound folder",
   async (entry) => {
+    if (entry === "Mac chat") {
+      macComputer();
+    }
     const connectionId = crypto.randomUUID();
     const local = {
       ...project("Build"),

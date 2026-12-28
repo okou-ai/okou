@@ -5,7 +5,6 @@ import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
-  Button,
   panelHeaderClassName,
   cn,
   panelSurfaceClassName,
@@ -261,6 +260,13 @@ function useNode(connectionId: string) {
 function usePopout(tab: NodeTab, connectionId: string) {
   const session = useGet(nodePanel.terminal.terminalView$).id;
   const agent = useGet(nodePanel.agent.view$);
+  const mac = useGet(thisMac$);
+  const open = useSet(openMacViewer$);
+  if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
+    return () => {
+      open(tab, connectionId);
+    };
+  }
   if (tab === "agent") {
     const params = new URLSearchParams({
       scope: "remote-control",
@@ -303,23 +309,15 @@ function isNodeTab(value: unknown): value is NodeTab {
 function NodeControls({
   node,
   tab,
-  connectionId,
 }: {
   readonly node: ReturnType<typeof useNode>;
   readonly tab: NodeTab;
-  readonly connectionId: string;
 }) {
   const { t } = useTranslation();
-  const open = useSet(openMacViewer$);
-  const { title, terminal, desktop, agent, native } = node;
+  const { title, terminal, desktop, agent } = node;
   const iconClass = agent ? "hidden @lg:block" : undefined;
   return (
-    <div
-      className={cn(
-        "relative z-20 shrink-0 border-b border-divider px-2 py-1 @lg:px-4",
-        native && "flex items-center gap-1",
-      )}
-    >
+    <div className="relative z-20 shrink-0 border-b border-divider px-2 py-1 @lg:px-4">
       <TabsList
         aria-label={title}
         variant="plain"
@@ -336,10 +334,10 @@ function NodeControls({
             })}
           </span>
         </TabsTrigger>
-        {!native && terminal && (
+        {terminal && (
           <TerminalTab active={tab === "terminal"} iconClass={iconClass} />
         )}
-        {!native && desktop && (
+        {desktop && (
           <TabsTrigger value="desktop">
             <Monitor size={15} className={iconClass} />
             {t(($) => {
@@ -349,34 +347,6 @@ function NodeControls({
         )}
         {agent && <AgentTab active={tab === "agent"} />}
       </TabsList>
-      {native && terminal && (
-        <Button
-          variant="quiet"
-          size="sm"
-          onClick={() => {
-            open("terminal", connectionId);
-          }}
-        >
-          <SquareTerminal size={15} />
-          {t(($) => {
-            return $.webTerminal.title;
-          })}
-        </Button>
-      )}
-      {native && desktop && (
-        <Button
-          variant="quiet"
-          size="sm"
-          onClick={() => {
-            open("desktop", connectionId);
-          }}
-        >
-          <Monitor size={15} />
-          {t(($) => {
-            return $.remoteDesktop.title;
-          })}
-        </Button>
-      )}
     </div>
   );
 }
@@ -392,12 +362,19 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
   const disconnect = useSet(nodePanel.disconnect$);
   const terminalOpen = useGet(nodePanel.terminalOpen$);
   const desktopOpen = useGet(nodePanel.desktopOpen$);
-  const href = usePopout(tab, connectionId);
-  if (native && (requested === "terminal" || requested === "desktop")) {
+  const popout = usePopout(tab, connectionId);
+  if (
+    native &&
+    ((requested === "terminal" && (!terminalOpen || !terminal)) ||
+      (requested === "desktop" && (!desktopOpen || !desktop)))
+  ) {
     return (
       <MacViewerPrompt
         action={requested}
         connectionId={connectionId}
+        onConfirm={() => {
+          select(requested);
+        }}
         onClose={onClose}
       />
     );
@@ -418,7 +395,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
         </h2>
         <NodeStats />
         <div className="ml-auto flex shrink-0">
-          <RemotePanelActions href={href} onClose={onClose} />
+          <RemotePanelActions popout={popout} onClose={onClose} />
         </div>
       </header>
       <Tabs
@@ -430,7 +407,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
         }}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <NodeControls node={node} tab={tab} connectionId={connectionId} />
+        <NodeControls node={node} tab={tab} />
         <TabsContent value="dashboard" className="min-h-0 overflow-y-auto">
           <Dashboard name={title} supported={!!device?.supportsResources} />
         </TabsContent>
@@ -439,7 +416,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
             <AgentPanel panel={nodePanel.agent} connectionId={connectionId} />
           </TabsContent>
         )}
-        {!native && terminal && terminalOpen && (
+        {terminal && terminalOpen && (
           <TabsContent value="terminal" keepMounted className="min-h-0 flex-1">
             <RemoteTerminal
               embedded
@@ -449,7 +426,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
             />
           </TabsContent>
         )}
-        {!native && desktop && (desktopOpen || tab === "desktop") && (
+        {desktop && desktopOpen && (
           <TabsContent value="desktop" keepMounted className="min-h-0 flex-1">
             <RemoteDesktop
               embedded
