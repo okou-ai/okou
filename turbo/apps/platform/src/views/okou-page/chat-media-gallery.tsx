@@ -273,11 +273,13 @@ function MediaPreviewLink({
   item,
   ready,
   style,
+  overlay,
   children,
 }: {
   item: ChatMedia;
   ready: boolean;
   style?: CSSProperties;
+  overlay?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -293,7 +295,8 @@ function MediaPreviewLink({
     },
   );
   const previewEnabled = useGet(imagePreviewModeEnabled$);
-  const showActions = previewEnabled && item.kind === "image" && ready;
+  const framed = item.kind === "image";
+  const showActions = previewEnabled && framed && ready;
   const openPreview = (imagePreviewMode?: ImagePreviewMode) => {
     if (item.card) {
       detach(
@@ -319,7 +322,7 @@ function MediaPreviewLink({
           ? "absolute top-2 right-2"
           : "absolute inset-y-0 left-0 my-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]",
       )}
-      style={showActions ? undefined : style}
+      style={framed ? undefined : style}
       onClick={(event) => {
         if (shouldUseNativeAnchorNavigation(event)) {
           return;
@@ -345,10 +348,14 @@ function MediaPreviewLink({
       )}
     </a>
   );
-  return showActions ? (
-    <div className="absolute inset-y-0 left-0 my-auto size-full" style={style}>
+  return framed ? (
+    <div
+      className="@container/media-frame absolute inset-y-0 left-0 my-auto size-full"
+      style={style}
+    >
       {link}
-      <ImagePreviewActions onOpen={openPreview} />
+      {showActions && <ImagePreviewActions onOpen={openPreview} />}
+      {overlay}
     </div>
   ) : (
     link
@@ -400,6 +407,14 @@ function MediaFrame({
         item={item}
         ready={ready}
         style={item.layout ? undefined : style}
+        overlay={
+          <GalleryQuoteButton
+            item={item}
+            failed={failed}
+            thumbnail={thumbnail}
+            src={src}
+          />
+        }
       >
         {failed ? (
           <span className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
@@ -425,12 +440,6 @@ function MediaFrame({
           )
         )}
       </MediaPreviewLink>
-      <GalleryQuoteButton
-        item={item}
-        failed={failed}
-        thumbnail={thumbnail}
-        src={src}
-      />
     </>
   );
 }

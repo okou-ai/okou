@@ -1,7 +1,7 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
   click,
@@ -41,11 +41,13 @@ function installMediaConversation({
   markdown,
   gallery = true,
   quote = true,
+  imagePreviewMode = false,
   onSendRequest,
 }: {
   readonly markdown: string;
   readonly gallery?: boolean;
   readonly quote?: boolean;
+  readonly imagePreviewMode?: boolean;
   readonly onSendRequest?: (body: {
     readonly userMessage?: UserMessageDocument;
   }) => void;
@@ -68,6 +70,7 @@ function installMediaConversation({
     featureSwitches: {
       [FeatureSwitchKey.ChatMediaGallery]: gallery,
       [FeatureSwitchKey.ChatMediaQuote]: quote,
+      [FeatureSwitchKey.ImagePreviewMode]: imagePreviewMode,
     },
   });
 }
@@ -244,3 +247,44 @@ test("chat-media-quote-003 standalone markdown image exposes quote when gallery 
   expect(feedbackItems()).toHaveLength(1);
   expect(feedbackItems()[0]).toHaveTextContent(passage);
 });
+
+test.each([
+  { imagePreviewMode: false, mode: "default expand action" },
+  { imagePreviewMode: true, mode: "image preview mode actions" },
+])(
+  "chat-media-quote-004 fitted gallery image shares its frame bounds with the quote button under $mode",
+  async ({ imagePreviewMode }) => {
+    await installMediaConversation({
+      imagePreviewMode,
+      markdown: `![Meeting Notes](${imagePrefix}meeting-notes.png)`,
+    });
+
+    const image = await screen.findByRole("img", { name: "Meeting Notes" });
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1500, configurable: true },
+      naturalHeight: { value: 980, configurable: true },
+    });
+    fireEvent.load(image);
+
+    const previewLink = getAction("link", "Preview Meeting Notes");
+    const quoteButton = getAction("button", "Quote Meeting Notes");
+    const frame = previewLink.parentElement;
+    const slide = frame?.closest<HTMLElement>("[style*='transform']");
+
+    expect(previewLink.contains(quoteButton)).toBe(false);
+    expect(frame).not.toBeNull();
+    expect(frame).not.toBe(slide);
+    expect(quoteButton.parentElement).toBe(frame);
+    if (imagePreviewMode) {
+      expect(
+        getAction("button", "Enlarge image").closest("div")?.parentElement,
+      ).toBe(frame);
+    }
+
+    click(quoteButton);
+    await waitFor(() => {
+      expect(quotedMediaTray()).toHaveTextContent("Meeting Notes");
+    });
+    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  },
+);

@@ -58,7 +58,9 @@ export function MediaQuoteButton({
           ? cn(
               "top-2 bg-overlay/50 text-on-filled hover:bg-overlay/70 hover:text-on-filled",
               besideExpand ? "right-12" : "right-2",
-              besideExpand && previewActions && "xl:left-2 xl:right-auto",
+              besideExpand &&
+                previewActions &&
+                "xl:@[8rem]/media-frame:left-2 xl:@[8rem]/media-frame:right-auto xl:@max-[8rem]/media-frame:top-12 xl:@max-[8rem]/media-frame:right-2",
             )
           : "right-1.5 top-1 bg-background/95 text-muted-foreground hover:bg-muted hover:text-foreground",
       )}
