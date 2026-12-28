@@ -22,10 +22,8 @@ const listArtifactCatalogInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const query = get(queryOf(artifactCatalogContract.list));
-    // Rollout compatibility fallback (#60216). Surface: Old web/app -> API and Old iOS -> API.
-    // A retired Project filter must never widen to the whole workspace.
-    // Removal gate (docs/fallback.md §7): production web floor >= 0.1372.0 and iOS floor >= 0.139.0.
-    // Follow-up: #60508.
+    // A retired Project filter must never widen to the whole workspace. Remove
+    // after web (>= 0.1372.0) and iOS (>= 0.139.0) floors exclude old clients (#60508).
     if (query.projectId) {
       return {
         status: 200 as const,

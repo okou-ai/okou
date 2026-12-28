@@ -33,9 +33,7 @@ export const artifactFavoritesListQuerySchema = object({
   limit: coerce.number().int().positive().max(50).optional(),
   cursor: string().max(2048).optional(),
   category: zEnum(ARTIFACT_CATALOG_CATEGORIES).optional(),
-  // Rollout compatibility fallback (#60216). Surface: Old web/app -> API.
-  // Project-scoped requests return an empty page. Removal gate (docs/fallback.md §7):
-  // production web floor >= 0.1372.0 (excluding rollback targets). Follow-up: #60508.
+  // Legacy clients only. Project-scoped requests return an empty page.
   projectId: uuid().optional(),
   keyword: string().trim().min(1).max(256).optional(),
 });
@@ -92,7 +90,6 @@ export const artifactFavoritesContract = c.router({
       200: object({
         favorites: array(artifactFavoriteSchema),
         nextCursor: string().nullable(),
-        // Rollout compatibility fallback (#60216) echoing retired projectId queries. Follow-up: #60508.
         projectId: uuid().optional(),
       }),
       500: apiErrorSchema,

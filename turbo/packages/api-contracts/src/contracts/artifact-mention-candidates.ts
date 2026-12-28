@@ -69,9 +69,6 @@ export const artifactMentionCandidatesContract = initContract().router({
     summary:
       "Suggest the current user's artifacts by title across the workspace",
   },
-  // Rollout compatibility fallback (#60216). Surface: Old web/app -> API and Old iOS -> API.
-  // Removal gate (docs/fallback.md §7): production web floor >= 0.1372.0 and iOS floor >= 0.139.0
-  // with retired native route registrations removed. Follow-up: #60508.
   list: {
     method: "GET",
     path: "/api/chat-threads/:id/artifact-mention-candidates",
