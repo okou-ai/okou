@@ -44,6 +44,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
+    FeatureSwitchKey.ImageGenerationNativeCopy,
     FeatureSwitchKey.PresentationColorSwatches,
     FeatureSwitchKey.PresentationColorThemeSync,
     FeatureSwitchKey.ComposerWebsiteCategories,

@@ -5972,12 +5972,18 @@
     },
     "paidTools": {
       "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
+      "descriptionWithNativeFallback": "Alat-alat ini menggunakan kredit bawaan secara otomatis saat diperlukan. Matikan salah satunya untuk berhenti menggunakan alat Okou; langganan yang didukung tetap dapat menggunakan alatnya sendiri.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
+      "imageGenerationDescription": "Buat gambar dengan kredit Okou. Saat nonaktif, langganan yang didukung menggunakan alat gambarnya sendiri.",
       "imageModel": {
         "flux": "Foto produk dan detail tekstur",
         "gptImage": "Tata letak rumit dan instruksi terperinci",
         "label": "Model",
+        "modelNative": "Bawaan model",
+        "modelNativeDescription": "Gunakan alat gambar langganan Anda",
         "nanoBanana": "Beberapa gambar acuan dan edit sebagian",
+        "off": "Nonaktif",
+        "offDescription": "Nonaktifkan pembuatan gambar Okou",
         "qwen": "Teks Mandarin, poster, dan grafis",
         "recraft": "Ikon dan ilustrasi SVG yang bisa diedit",
         "saveError": "Model gambar Anda tidak tersimpan.",

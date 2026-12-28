@@ -18,6 +18,7 @@ export enum FeatureSwitchKey {
   ArtifactUploadFormat = "_artifactUploadFormat",
   TemplateUsage = "_templateUsage",
   ImageModelGuidance = "imageModelGuidance",
+  ImageGenerationNativeCopy = "imageGenerationNativeCopy",
   ComposerImageCategories = "composerImageCategories",
   HolidayTemplates = "holidayTemplates",
   NewYear = "newyear",
