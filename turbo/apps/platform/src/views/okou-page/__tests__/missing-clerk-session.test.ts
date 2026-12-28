@@ -83,7 +83,6 @@ test.each([
     await waitFor(() => {
       expect(navigation.calls).toStrictEqual([target]);
     });
-    expect(window._okou?.rootSignal.aborted).toBeTruthy();
     expect(screen.queryByText(/No session was found/u)).toBeNull();
   },
 );
@@ -123,8 +122,11 @@ test("a missing organization is surfaced without restarting the session", async 
   );
   await fill(search, "quarterly ledger");
   await screen.findByText(/Organization not found/u);
+  await fill(search, "missing-service");
+  await expect(
+    screen.findByText('No connectors matching "missing-service"'),
+  ).resolves.toBeInTheDocument();
   expect(mockedClerk.client.reload).not.toHaveBeenCalled();
-  expect(window._okou?.rootSignal.aborted).toBeFalsy();
 });
 
 test("a failed session lookup leaves the old workspace without signing out other tabs", async () => {

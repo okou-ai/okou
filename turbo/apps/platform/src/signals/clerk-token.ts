@@ -37,6 +37,10 @@ export function createSessionTokenReader() {
       return null;
     }
 
+    const lifecycle = window._okou;
+    if (!lifecycle) {
+      throw new Error("Platform lifecycle was not initialized");
+    }
     const request = owner
       ? (pending.get(owner) ??
         session.getToken({ ...tokenOptions, skipCache: true }))
@@ -44,18 +48,17 @@ export function createSessionTokenReader() {
     if (owner) {
       pending.set(owner, request);
     }
-    const guarded =
-      window._okou?.guardClerkSession(request, (error) => {
-        signal?.throwIfAborted();
-        if (!isMissingSession(error)) {
-          return null;
-        }
-        // A late rejection must not retire the replacement account.
-        if (clerk.session?.id !== session.id) {
-          throw new DOMException("Session changed", "AbortError");
-        }
-        return missingSessionDetails(session);
-      }) ?? request;
+    const guarded = lifecycle.guardClerkSession(request, (error) => {
+      signal?.throwIfAborted();
+      if (!isMissingSession(error)) {
+        return null;
+      }
+      // A late rejection must not retire the replacement account.
+      if (clerk.session?.id !== session.id) {
+        throw new DOMException("Session changed", "AbortError");
+      }
+      return missingSessionDetails(session);
+    });
     const token = await guarded.finally(() => {
       if (owner && pending.get(owner) === request) {
         pending.delete(owner);

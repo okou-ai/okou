@@ -177,12 +177,10 @@
               }
               if (sessionChanged) {
                 notice.querySelector("#app-force-upgrade-title").textContent =
-                  sessionPrompt.title || "Session changed";
+                  sessionPrompt.title;
                 notice.querySelector(
                   "#app-force-upgrade-description",
-                ).textContent =
-                  sessionPrompt.description ||
-                  "Refresh this page to continue with your current account.";
+                ).textContent = sessionPrompt.description;
               }
               notice.setAttribute("role", "dialog");
               notice.setAttribute("aria-modal", "true");
@@ -193,7 +191,7 @@
                 "[data-force-upgrade-reload]",
               );
               if (reloadButton) {
-                if (sessionPrompt?.refresh) {
+                if (sessionChanged) {
                   reloadButton.textContent = sessionPrompt.refresh;
                 }
                 for (const text of desktopDrafts) {
