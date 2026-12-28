@@ -323,6 +323,24 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                         .add(Document.COLUMN_DISPLAY_NAME, "note0")
                 }
             }
+            // A cursor window can fail while collecting the batch or checking its tail.
+            val normalCursor = childCursor
+            for (unread in listOf(1, 4096)) {
+                childCursor = { parent, columns ->
+                    object : MatrixCursor(columns) {
+                        override fun onMove(oldPosition: Int, newPosition: Int): Boolean {
+                            if (parent == "r/folder" && newPosition == unread) return false
+                            return super.onMove(oldPosition, newPosition)
+                        }
+                    }
+                }
+                val incomplete = session.transfer().removeTree(path)
+                assertEquals(500, incomplete.status)
+                assertFalse("changed" in incomplete)
+                assertEquals(4096, checkNotNull(folder.list()).size)
+            }
+
+            childCursor = normalCursor
             val ambiguous = session.transfer().removeTree(path)
             assertEquals(409, ambiguous.status)
             assertEquals("ambiguous_name", ambiguous.getValue("reason").jsonPrimitive.content)

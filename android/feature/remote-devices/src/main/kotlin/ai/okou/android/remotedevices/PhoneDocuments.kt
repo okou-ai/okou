@@ -131,6 +131,14 @@ internal class DocumentTree(
             read(it)
         }
 
+    private fun Cursor.nextDocument(): Boolean {
+        if (moveToNext()) return true
+        // A failed cursor window fetch also returns false, but leaves rows unread.
+        if (!isAfterLast) throw IncompleteDirectory()
+        requireComplete()
+        return false
+    }
+
     private fun Cursor.documents(
         limit: Int,
         include: (String, Boolean) -> Boolean,
@@ -138,7 +146,7 @@ internal class DocumentTree(
         val sizeColumn = getColumnIndex(Document.COLUMN_SIZE)
         val modifiedColumn = getColumnIndex(Document.COLUMN_LAST_MODIFIED)
         fun optionalLong(column: Int) = if (column < 0 || isNull(column)) null else getLong(column)
-        while (size < limit && moveToNext()) {
+        while (size < limit && nextDocument()) {
             signal.throwIfCanceled()
             val title = getString(1) ?: throw IOException("Missing document name")
             val directory = getString(2) == Document.MIME_TYPE_DIR
@@ -222,7 +230,7 @@ internal class DocumentTree(
         return PhoneEntryBatches(cursor) {
             cursor.requireComplete()
             if (relative.size + 1 >= MaxPhonePathDepth) {
-                fileListing(emptyList(), cursor.moveToNext())
+                fileListing(emptyList(), cursor.nextDocument())
             } else {
                 val rows = cursor.documents(256) { _, _ -> true }
                 val entries = rows.mapNotNull {
@@ -436,13 +444,13 @@ internal class DocumentTree(
             val rows = cursor.documents(limit) { _, _ -> true }
             val names = rows.mapTo(mutableSetOf()) { it.name }
             if (names.size != rows.size) throw AmbiguousDocument()
+            if (rows.size < limit) return@query rows to false
             var more = false
-            while (cursor.moveToNext()) {
+            while (cursor.nextDocument()) {
                 signal.throwIfCanceled()
                 if (cursor.getString(1) in names) throw AmbiguousDocument()
                 more = true
             }
-            cursor.requireComplete()
             rows to more
         }
 
