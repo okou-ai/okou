@@ -91,7 +91,7 @@ export const setupWorksPage$ = command(
     set(initWorksRedirect$);
     set(initSlackOrg$);
 
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
     await withCleanup(
       Promise.all([
         set(watchSlackConnection$, signal),

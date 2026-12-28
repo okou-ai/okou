@@ -1,20 +1,51 @@
-# `withCleanup`: remove duplicate state, preserve real ownership
+# Why Platform bans `withCleanup`
 
-**Do not introduce new `withCleanup` usages in Platform.**
-`ccstate/no-with-cleanup` is an error and points to this guide. Existing usages
-are frozen migration inventory, not an approved pattern for new code. Reduce
-that inventory by fixing the state and lifetime model, not by renaming the
-wrapper or moving its callback into a blanket `try/finally`.
+**What would still be broken after a page reload?** If the page is usable
+again, remove the failure callback. Let the original error propagate. Keep the
+steps required for a successful operation in the normal flow. Do not add a
+`finally`, a replacement wrapper, an automatic reload, or a new lint waiver.
 
-Read [Platform ccstate](../platform-ccstate.md), the
-[async lifecycle reference](../platform-ccstate.md#asynchronous-ownership),
-and [request state versus business state](../../react.md#separate-loading-state-from-business-state).
-The related [onRejection](onRejection.md) and [tapError](tapError.md) guides define
-failure boundaries; cleanup is not another place to implement error recovery.
+## Why skip frontend cleanup on failure?
 
-## What the helper does—and does not do
+1. **Cleanup can fail too.** A request that repairs a failed save can lose its
+   response or need another repair. Closing the tab can interrupt either
+   request. A failing finalizer can even hide the original error.
+2. **A reload usually restores the page.** A rare failure can leave temporary
+   state behind. If reloading clears it and lets the user try again, avoid
+   adding another failure path to every operation. A reload need not recover
+   every unsaved edit.
+3. **The server can guarantee consistency.** For resources that outlive a tab,
+   make the server responsible for the invariant. Commit related changes in
+   one transaction, expire abandoned leases, or reclaim orphaned resources
+   with an idempotent job. These work even if the client never comes back.
 
-The [implementation](../../../turbo/apps/platform/src/signals/utils.ts) awaits a
+## Examples of callbacks to remove
+
+| Operation                                                             | What to drop on failure                                                                                                                                                   |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Paste a message with attachments or fork a chat into a draft          | An extra save when attachment recovery fails. The unsaved paste or fork reference may disappear on reload.                                                                |
+| Restore a draft with a deleted attachment                             | A repair request solely to prevent another 404. The stale reference can recur. If it must disappear permanently, enforce that on the server.                              |
+| Accept an invitation, create a workspace, or disconnect a Link wallet | A forced refresh after a failed request. Read the authoritative state on the next load. Never replay a mutation to find out whether it committed.                         |
+| Open a chat or copy a selection                                       | Resetting the losing metadata lookup or repairing a temporary copy counter. Keep the check that prevents an old result from changing a new selection.                     |
+| Copy rich text or preview a file                                      | Restoring a temporary editor and selection or releasing a preview reader lock on every error. Keep the normal copy and preview size limit.                                |
+| Connect Telegram or follow a signed link                              | Extra disposal of account listeners and authorization handshakes. Keep account checks and normal handoff.                                                                 |
+| Subscribe to Ably, detach a channel, or wait for readiness            | Repeating unsubscribe, detach, listener removal, or pending-wait bookkeeping after failure. Preserve normal subscription lifetimes.                                       |
+| Read, create, append, update, or delete local voice drafts            | A separate failure callback to close IndexedDB after each operation. Deleting a draft the user discarded remains an explicit action.                                      |
+| Detect speech, load an audio worklet, or display the level meter      | Extra failure callbacks for the model session, module URL, and audio monitor.                                                                                             |
+| Record or stop voice input                                            | Two overlapping microphone resets on PCM completion and Stop. On normal Stop, flush the last samples and end the current recording. Discard still stops capture directly. |
+
+**Two useful boundaries**
+
+- Works should become interactive as part of page readiness. Avoid tying that
+  transition to every background integration check finishing successfully.
+- A preopened Discord, Link, or Telegram authorization window can survive a
+  reload of its opener. Give the opener responsibility for the unused window
+  until navigation hands it off. Keep this behavior without adding new uses of
+  `withCleanup`.
+
+## How the helper behaves
+
+The [implementation](../../turbo/apps/platform/src/signals/utils.ts) awaits a
 Promise, then awaits its cleanup callback in `finally`, on fulfillment or
 rejection, including cancellation.
 
@@ -27,9 +58,10 @@ rejection, including cancellation.
   throw.
 - Invalidating a resource is not the same as awaiting its refreshed value.
 
-The helper's name is not evidence that a callback is necessary disposal. Audit
-its writes and consumers: many historical callbacks merely repaired a second
-copy of request state.
+For request state and error handling, see [Platform ccstate](../app/platform-ccstate.md),
+[asynchronous ownership](../app/platform-ccstate.md#asynchronous-ownership),
+[request state versus business state](../react.md#separate-loading-state-from-business-state),
+[onRejection](../app/signals/onRejection.md) and [tapError](../app/signals/tapError.md).
 
 ## Anti-patterns and correct alternatives
 
@@ -125,10 +157,9 @@ outer Promise happens to settle:
 - If mutation success establishes the change, invalidate immediately after that
   accepted mutation, before unrelated callbacks or navigation that can fail.
   Do not delay all refreshes until an outer workflow succeeds.
-- If a mutation can commit despite a lost response or cancellation, reconcile
-  authoritative state through the existing owner/notification mechanism. A
-  rejected response is not proof of rollback. Preserve any explicitly required
-  failure-path reconciliation; do not silently move it to success-only code.
+- If a mutation can commit despite a lost response or cancellation, read the
+  authoritative state on reload or follow existing change notifications.
+  A rejected response alone cannot establish whether the mutation committed.
 - In a parallel batch, `Promise.all` rejects on the first failure while other
   writes may still run. One finalizer at that point is not an "all writes
   finished" boundary. Define per-write invalidation or a real batch completion
@@ -167,60 +198,27 @@ these semantics with either blanket rollback or permanent failure caching.
 
 ## Real disposal still needs a home
 
-No new `withCleanup` does **not** mean no cleanup. Pair acquisition with teardown
-at the actual resource owner or existing adapter. Listeners, subscriptions,
-object URLs, stream reader locks, database connections, model sessions, audio
-contexts, and temporary editors cannot be removed merely because request UI
-now uses a loadable.
+Put normal teardown in the action or adapter that owns the resource. For
+example, stopping a recording should stop its tracks even when the user keeps
+the page open. That fact alone does not justify an extra failure callback.
 
-Before changing a retained disposal path, establish:
+For a resource that survives a reload, establish who owns it before and after
+handoff. If a resource belongs to a particular session, check its identity so
+a late completion cannot release its replacement. Keep mandatory release
+steps in the owning protocol and keep durable recovery on the server.
 
-1. What is acquired, including partially acquired resources and synchronous
-   setup failures?
-2. Who owns it before and after successful handoff? For example, a preopened
-   OAuth window may need closing before navigation, but belong to the session
-   afterward. Do not close a successfully handed-off window unconditionally.
-3. Which paths release it: success, failure, cancellation, and replacement?
-   Can release safely run more than once, and can an old attempt affect a new one?
-4. Must asynchronous disposal finish before the operation settles, and what
-   happens if disposal fails while a primary error is already propagating?
+See [resource lifetimes](../react.md#pair-acquisition-with-teardown).
 
-Prefer the shared lifecycle or resource adapter instead of repeating release
-logic in consumers. A narrowly scoped native `try/finally` may express genuine
-acquire/use/release where the local syntax policy permits it; it is not the
-default migration or a reason to bypass existing lint policy. It must not
-recreate manual loading/error repair, speculative rollback, or a generic
-`withCleanup` replacement under another name. If the available owner cannot
-express a required lifetime, resolve that architecture explicitly rather than
-adding a new waiver.
+## Existing ESLint waivers
 
-Sometimes the correct reduction is deleting the obsolete feature and all its
-lifetime machinery. [PR #42329](https://github.com/okou-ai/okou/pull/42329)
-removes bulk invoice receipt ZIP downloads, including download state, toast and
-Blob-URL handling, rather than reimplementing their cleanup. It preserves
-individual invoice links; this is feature removal, not evidence that active
-resource users can omit disposal.
-
-See [resource lifetimes](../../react.md#pair-acquisition-with-teardown).
-
-## ESLint: frozen legacy inventory, not an exception mechanism
-
-`ccstate/no-with-cleanup` rejects new runtime use. Do not evade it through an
-alias, namespace access, re-export, local wrapper, or file-wide disable.
-The migration marks an existing reference with this next-line comment:
+`ccstate/no-with-cleanup` rejects new runtime references, including aliases,
+namespace access, and re-exports. Only frontend references that predate the
+20261228 cutoff carry a next-line waiver.
 
 ```ts
-// eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+// eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
 ```
 
-The date is the inventory cutoff, **not** a review approval. Do not add new
-waivers, copy one onto a new call, expand a legacy call to cover new work, or
-move it to another file to preserve the count. New resource-lifetime needs must
-use proper ownership without new `withCleanup`. When a legacy reference is
-removed, remove its waiver and unused import too. The permitted direction is
-reduction only.
-
-Review the design rather than the helper count: preserve cancellation,
-protocol idempotency, business progress, successful results, reconciliation timing, and
-real disposal. Do not substitute `onRejection`, `settle`, `bestEffort`, raw
-catch/finally state repair, or detached work to reproduce the same anti-pattern.
+Remove the waiver and any unused import when deleting a reference. Do not
+copy a waiver, expand the work inside a legacy call, or move it to another
+file to preserve the count.

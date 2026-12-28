@@ -27,7 +27,7 @@ export const joinWorkspace$ = command(
     }
     const clerk = await get(clerk$);
     signal.throwIfAborted();
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
     await withCleanup(
       (async () => {
         await invitation.accept();
@@ -54,7 +54,7 @@ export const createWorkspace$ = command(
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     const slug = `workspace-${crypto.randomUUID().slice(0, 8)}`;
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
     await withCleanup(
       (async () => {
         const org = await clerk.createOrganization({ name: slug, slug });

@@ -162,7 +162,7 @@ async function runLegacyClipboardCopy(
     await Promise.resolve();
     return copied;
   };
-  // eslint-disable-next-line ccstate/no-with-cleanup, ccstate/no-settle -- Legacy 20261022/20261029: existing withCleanup and settle only; do not add new usages.
+  // eslint-disable-next-line ccstate/no-with-cleanup, ccstate/no-settle -- Legacy 20261228: pre-existing frontend withCleanup. Legacy 20261029: existing settle. No new usages.
   const result = await withCleanup(settle(execute()), cleanup);
   return result.ok ? result.value : false;
 }

@@ -6,5 +6,5 @@ export default createSignalsHelperRule({
   description: "Disallow new Platform withCleanup usages",
   messageId: "noWithCleanup",
   message:
-    "Do not add withCleanup usages or legacy waivers. Existing usages may only be removed. Derive request state from loadables and preserve resource ownership. See docs/app/signals/withCleanup.md.",
+    "Do not use withCleanup or add a waiver. What would still be broken after a page reload? Drop unnecessary failure handling and let the server clean up persistent resources. See docs/apps/withCleanup.md.",
 });

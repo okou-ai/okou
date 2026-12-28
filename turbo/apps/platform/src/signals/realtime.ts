@@ -240,7 +240,7 @@ async function subscribeChannel(
     await run();
   };
 
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
   await withCleanup(start(), async () => {
     unsubscribeChannel();
     const results = await cleanup;
@@ -633,7 +633,7 @@ function createSessionOutputSubscriptionChannel(
       // on them with a second, misleading invalid-state error.
       if (entry.channel.state !== "failed") {
         entry.detaching ??= entry.channel.detach();
-        // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+        // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
         await withCleanup(entry.detaching, () => {
           entry.detaching = undefined;
         });
@@ -754,7 +754,7 @@ function whenChannelAttached(
     }
   };
   channel.on(handleStateChange);
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
   return withCleanup(deferred.promise, () => {
     channel.off(handleStateChange);
   });
@@ -1156,7 +1156,7 @@ const realtimeSession$ = command(
       return [...prev, pendingSubscription];
     });
 
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
     const session = await withCleanup(pendingSubscription.promise, () => {
       set(pendingAblySubscriptions$, (pending) => {
         return pending.filter((entry) => {

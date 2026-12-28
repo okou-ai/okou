@@ -8,7 +8,7 @@
 Read [Platform ccstate](../platform-ccstate.md),
 [request state versus business state](../../react.md#separate-loading-state-from-business-state),
 and the related [onRejection](onRejection.md), [tapError](tapError.md), and
-[withCleanup](withCleanup.md) guides.
+[withCleanup](../../apps/withCleanup.md) guides.
 
 ## What the helpers do
 
@@ -46,7 +46,7 @@ set(closeDialog$);
 Keep `Promise.allSettled` when independent operations must all finish and each
 outcome matters, including a batch whose size varies at runtime. Adding a
 placeholder promise to a single operation does not create independent work.
-Keep necessary [resource cleanup](withCleanup.md#real-disposal-still-needs-a-home)
+Keep necessary [resource cleanup](../../apps/withCleanup.md#real-disposal-still-needs-a-home)
 with the owner on success, failure and cancellation.
 
 ## Anti-patterns and correct alternatives

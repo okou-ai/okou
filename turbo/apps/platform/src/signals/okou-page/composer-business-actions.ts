@@ -289,7 +289,7 @@ export function createComposerDraftActions(
     ): Promise<void> => {
       // Insert the placeholders immediately, then persist the reconciled result.
       // In particular, never leave an unavailable pasted attachment in storage.
-      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
       await withCleanup(
         set(draft.restoreAttachments$, attachments, signal),
         () => {
