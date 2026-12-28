@@ -213,16 +213,18 @@ and preserve disclosure during focus, selection and scroll.
 
 ## Selection and copy
 
-For [reply selection](conversation.md#selection-quote-and-fork), Copy and Quote,
+When copying or quoting a [selection](conversation.md#selection-quote-and-fork),
 keep body text, independently selectable table cells, code and expanded or
 fallback diagram source. Exclude language headers, truncation footers, diagram
 controls and error notices. Trim whitespace and omit empty selections. Keep
 color values free of decoration and expose LaTeX source to assistive reading,
 Copy and search.
 
-For Copy reply and Find, use default visible preview text in reading order
-even offscreen. Include chart labels in place and only the summary of a closed
-disclosure. Separate blocks and keep amounts with units. Omit markup, hidden
+On Android, [Copy reply](conversation.md#reply-actions) and
+[Find messages](conversation-tools.md#find-messages) use the text visible by
+default in an HTML preview, even offscreen. Follow reading order, including
+chart labels in place and only the summary of a closed disclosure.
+Separate blocks and keep amounts with units. Omit markup, hidden
 content and controls. Loading placeholders and image-only previews contribute
 no text. A rendering or image failure retains the preview text. Ordinary HTML,
 disabled previews and interrupted or rejected content keep their source.

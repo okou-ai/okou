@@ -345,8 +345,8 @@ Order tonal actions as model switch, retry or continuation, then reset, with
 Align one compact row with the prose at the end of each turn with available
 actions. Omit it during share selection. Use `16`-unit icons and the
 [compact touch targets](../shared/foundations.md#spacing-shape-and-accessibility)
-and [toolbar colors](../shared/foundations.md#color-exceptions). Copy the
-rendered reply. Change `copy` to `check` for the [confirmation interval](../shared/motion.md#shared-rhythmic-timings-and-clocks).
+and [toolbar colors](../shared/foundations.md#color-exceptions). After a
+successful copy, change `copy` to `check` for the [confirmation interval](../shared/motion.md#shared-rhythmic-timings-and-clocks).
 A [share link for a reply](sharing.md#single-reply) includes the saved reply
 and any eligible prompts that led to it.
 
@@ -359,7 +359,8 @@ under that header. Keep controls steady and block further reply actions
 throughout panel opening, preview preparation and dismissal. Return keyboard
 focus to the initiating action.
 
-- Copy includes tables, image descriptions, permitted links and
+- `Copy reply` copies the [rendered text](conversation-content.md#selection-and-copy),
+  including tables, image descriptions, permitted links and
   [Options text](conversation-approvals.md#options-preview-and-confirmation).
   Honor the latest copy action. Use `Reply copied` through Android 12L, system
   feedback from Android 13 and `Couldn’t copy reply.` on failure.
@@ -368,10 +369,11 @@ focus to the initiating action.
   eligible. Hide an empty menu. Open [logs externally](../shared/layout-and-navigation.md#external-links)
   only for a known run with [debug access](../platform/android/developer-options.md) enabled.
 
-**iOS** presents `Copy response`, `Share response` and Credit usage. In the
-`share-2` menu, `Share text…` opens the system share sheet with only the
-reply text. Show inline progress while creating a workspace or public link
-and a check after copying.
+**iOS** presents `Copy response`, `Share response` and Credit usage.
+`Copy response` copies the original reply text, including Markdown syntax.
+In the `share-2` menu, `Share text…` passes the same text to the system share
+sheet without the prompt. Show inline progress while creating a workspace
+or public link and a check after copying.
 
 ### Fork from here
 
@@ -448,8 +450,8 @@ Combine built-in defaults and presets under `Okou`.
   interruption and return. Verify original images stay private.
 - Compare a historical failure with the latest one. Keep the user's draft
   when continuing or changing models.
-- Select and copy mixed content, then quote or fork it. On iOS check which
-  messages a share link includes and what `Share text…` sends to the system
-  sheet. Check focus on return.
+- Copy a reply with a Markdown link. Compare it with copying, quoting or
+  forking a selection. On iOS check what `Share text…` and a share link
+  include. Check focus on return.
 - Check feedback cancellation and failed saves, private ratings and a zero
   credit total in light and dark themes.
