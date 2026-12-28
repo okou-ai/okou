@@ -11,6 +11,7 @@ import {
   type TerminalAction,
 } from "@okouai/core/node-tunnel/terminal";
 import { command, computed, state, type Computed, type Command } from "ccstate";
+import { animationFrame } from "signal-timers";
 import { uuid } from "zod";
 
 import {
@@ -32,12 +33,12 @@ interface View {
   latency?: number;
   // The host-confirmed shell id gates control and input until the next snapshot.
   id?: string;
+  control: boolean;
 }
 function initial(): View {
-  return { phase: "connecting", ids: [] };
+  return { phase: "connecting", ids: [], control: false };
 }
 type Action = TerminalAction & { type: "create" | "attach" | "end" };
-type Focus = { type: "focus" };
 type Selection = "open" | "exit";
 interface TerminalNavigation {
   dashboard: ReturnType<typeof createResourceMonitor>;
@@ -47,7 +48,7 @@ interface TerminalNavigation {
 }
 function createTerminalSessions(sidebar?: TerminalNavigation) {
   const view$ = state<View>(initial());
-  const input = createTerminalInput<TerminalAction | Focus>();
+  const input = createTerminalInput<TerminalAction>();
   const params$ = sidebar ? panelRouteParams$ : searchParams$;
   const sessionKey = sidebar ? "pnl_sessionId" : "session";
   const sessionId$ = computed((get) => {
@@ -79,7 +80,7 @@ function createTerminalSessions(sidebar?: TerminalNavigation) {
       return;
     }
     if (action.type === "attach" || action.type === "create") {
-      set(update$, { phase: "connecting", id: undefined });
+      set(update$, { phase: "connecting", id: undefined, control: false });
       set(route$, action.type === "attach" ? action.id : undefined);
     }
     set(
@@ -110,7 +111,7 @@ function createTerminalSessions(sidebar?: TerminalNavigation) {
   const detached$ = command(({ get, set }): Selection | undefined => {
     const { id, ids } = get(view$);
     set(route$, undefined);
-    set(update$, { id: undefined, phase: "ready" });
+    set(update$, { id: undefined, control: false, phase: "ready" });
     // A removal can arrive before detach. Only resync if the list still
     // contains the shell (including a viewer detached because of lag).
     const follow = sidebar && get(sidebar.active$);
@@ -153,9 +154,6 @@ function createTerminalSessions(sidebar?: TerminalNavigation) {
       const { phase, id } = get(view$);
       if ((phase === "ready" && !id) || phase === "unavailable") {
         set(select$, "open");
-      } else if (id) {
-        // The mounted shell survives tab switches, but its keyboard loses focus.
-        set(input.send$, { type: "focus" });
       }
     }),
   };
@@ -165,7 +163,20 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
   const sessions = createTerminalSessions(sidebar);
   const { view$, sessionId$, terminalAction$, ensureSession$, resetView$ } =
     sessions;
-  const run$ = createTerminalReader(sessions, sidebar);
+  const screen$ = state<TerminalScreen | null>(null);
+  const retain$ = command(
+    ({ set }, screen: TerminalScreen, signal: AbortSignal) => {
+      set(screen$, screen);
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(screen$, null);
+        },
+        { once: true },
+      );
+    },
+  );
+  const run$ = createTerminalReader(sessions, retain$, sidebar);
   const resources = sidebar?.dashboard ?? createResourceMonitor("standalone");
   const connection = createTerminalStream(
     sidebar ? "terminal" : "standalone",
@@ -192,6 +203,17 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           id !== view.id
         ) {
           set(terminalAction$, { type: "attach", id });
+        } else if (view.id) {
+          // A retained tab missed viewport changes while hidden. Let the tab
+          // switch commit before measuring the same shell again.
+          animationFrame(
+            () => {
+              if (get(view$).id === view.id) {
+                get(screen$)?.resize(true);
+              }
+            },
+            { signal },
+          );
         }
       },
     ),
@@ -218,17 +240,10 @@ function tabOrder(current: string[], next: string[]) {
 type TerminalFrame = Awaited<ReturnType<Channel["receive"]>>;
 // An unavailable reply carries no id. Correlate it and snapshots with the
 // last attach/create sent on this channel, independently of history changes.
-function shellRequests(
-  channel: Channel,
-  send: (packet: Request) => void,
-  focus: () => Promise<void>,
-) {
+function shellRequests(channel: Channel, send: (packet: Request) => void) {
   let sentId: string | undefined;
   return {
-    write(packet: Request | Focus) {
-      if (packet.type === "focus") {
-        return focus();
-      }
+    write(packet: Request) {
       if (packet.type === "attach" || packet.type === "create") {
         sentId = packet.type === "attach" ? packet.id : undefined;
       }
@@ -306,8 +321,11 @@ function createShellScreen(
   };
 }
 
+type TerminalScreen = ReturnType<typeof createScreen>;
+
 function createTerminalReader(
   sessions: ReturnType<typeof createTerminalSessions>,
+  retain$: Command<void, [TerminalScreen, AbortSignal]>,
   sidebar?: TerminalNavigation,
 ) {
   const { view$, input, update$, select$, route$, sessionId$ } = sessions;
@@ -330,9 +348,8 @@ function createTerminalReader(
         },
         signal,
       );
-      const requests = shellRequests(channel, send, () => {
-        return screen.fit(true);
-      });
+      const requests = shellRequests(channel, send);
+      set(retain$, screen, signal);
       async function snapshot(
         message: Extract<TerminalFrame, { type: "snapshot" }>,
       ) {
@@ -383,6 +400,7 @@ function createTerminalReader(
             }
             case "control": {
               if (get(view$).id) {
+                set(update$, { control: message.control });
                 await screen.control(message.control);
                 signal.throwIfAborted();
               }
@@ -420,6 +438,7 @@ function createTerminalReader(
               set(route$, undefined);
               set(update$, {
                 phase: "unavailable",
+                control: false,
                 id: undefined,
               });
               send({ type: "list" });
