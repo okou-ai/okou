@@ -6,21 +6,28 @@ import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.hasSystemClipboardFeedback
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +37,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -41,54 +50,45 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 private enum class DesktopTool(@StringRes val label: Int) {
     Displays(R.string.computer_viewer_displays),
     Resolution(R.string.computer_resolution),
+    Privacy(R.string.computer_privacy),
     Statistics(R.string.computer_stats),
     Clipboard(R.string.computer_clipboard),
 }
 
 @Composable
-internal fun ViewerMenu(
-    switch: WorkspaceMenuItem?,
-    session: DesktopSession?,
-    onResolution: (CaptureLimit) -> Unit,
-) {
-    val target = session?.targets?.state?.collectAsStateWithLifecycle()?.value
-    val input = target?.input
+internal fun ViewerMenu(session: DesktopSession, onResolution: (CaptureLimit) -> Unit) {
+    val target by session.targets.state.collectAsStateWithLifecycle()
+    val input = target.input
     val owner = input?.control?.collectAsStateWithLifecycle()?.value
-    val clipboard = session?.clipboard?.exchange?.collectAsStateWithLifecycle()?.value
-    val displays = target?.takeIf { it.catalog?.showChoices == true }
-    val available = input != null || displays != null
-    if (switch == null && !available) return
+    val clipboard = session.clipboard.exchange.collectAsStateWithLifecycle().value
+    val hasClipboard = owner != null && clipboard != null
+    val hasDisplays = target.catalog?.showChoices == true
+    val privacy = target.privacy
+    val tools =
+        DesktopTool.entries.filter { tool ->
+            when (tool) {
+                DesktopTool.Displays -> hasDisplays
+                DesktopTool.Resolution,
+                DesktopTool.Statistics -> input != null
+                DesktopTool.Privacy -> privacy != null
+                DesktopTool.Clipboard -> hasClipboard
+            }
+        }
+    if (tools.isEmpty()) return
     var panel by remember(session) { mutableStateOf<DesktopTool?>(null) }
     Box {
         SettingsMenuTrigger(
             menu = { expanded, close ->
-                val items = buildList {
-                    if (available) {
-                        for (tool in DesktopTool.entries) {
-                            if (tool == DesktopTool.Displays && displays == null) continue
-                            if (tool != DesktopTool.Displays && input == null) continue
-                            if (
-                                tool == DesktopTool.Clipboard &&
-                                    (clipboard == null || owner == null)
-                            )
-                                continue
-                            add(
-                                WorkspaceMenuItem(stringResource(tool.label)) {
-                                    close()
-                                    panel = tool
-                                },
-                            )
-                        }
+                val items = tools.map { tool ->
+                    val changesCapture =
+                        tool == DesktopTool.Displays || tool == DesktopTool.Resolution
+                    WorkspaceMenuItem(
+                        stringResource(tool.label),
+                        enabled = !changesCapture || privacy?.pending == null,
+                    ) {
+                        close()
+                        panel = tool
                     }
-                    if (switch != null)
-                        add(
-                            switch.copy(
-                                onClick = {
-                                    close()
-                                    switch.onClick()
-                                },
-                            ),
-                        )
                 }
                 WorkspaceMenu(expanded, items, close)
             },
@@ -101,23 +101,21 @@ internal fun ViewerMenu(
             )
         }
     }
-    if (session == null) return
     val tool = panel ?: return
     val dismiss: () -> Unit = { panel = null }
+    // Statistics and reconnect-based resolution can stay open while video is paused.
     when (tool) {
-        DesktopTool.Displays ->
-            if (displays != null) {
-                DisplaySheet(displays, session.targets, dismiss)
-            } else {
-                SideEffect(dismiss)
-            }
-        DesktopTool.Resolution -> {
+        DesktopTool.Displays if hasDisplays -> DisplaySheet(target, session.targets, dismiss)
+        DesktopTool.Resolution if privacy == null || input != null -> {
             val supported by session.supported.collectAsStateWithLifecycle()
-            ResolutionSheet(session.limit, supported, dismiss) { limit ->
+            ResolutionSheet(session.limit, supported, dismiss, live = privacy != null) { limit ->
                 dismiss()
-                if (session.limit != limit) onResolution(limit)
+                if (privacy != null) session.targets.changeQuality(limit)
+                else if (session.limit != limit) onResolution(limit)
             }
         }
+        DesktopTool.Privacy if privacy != null ->
+            PrivacySheet(privacy, target.pending == null, dismiss, session.targets::setPrivacy)
         DesktopTool.Statistics -> {
             val display by session.display.collectAsStateWithLifecycle()
             val stats by session.statistics.collectAsStateWithLifecycle()
@@ -130,14 +128,13 @@ internal fun ViewerMenu(
                 SettingsGroup { StatisticsRows(display, stats) }
             }
         }
-        DesktopTool.Clipboard ->
-            if (clipboard != null && owner != null) {
-                ClipboardSheet(clipboard, session.clipboard::reset, dismiss) {
-                    panel == tool &&
-                        owner === input.control.value &&
-                        session.clipboard.exchange.value === clipboard
-                }
+        DesktopTool.Clipboard if hasClipboard ->
+            ClipboardSheet(clipboard, session.clipboard::reset, dismiss) {
+                panel == tool &&
+                    owner === input.control.value &&
+                    session.clipboard.exchange.value === clipboard
             }
+        else -> SideEffect(dismiss)
     }
 }
 
@@ -148,6 +145,7 @@ internal fun FullscreenDisplays(target: DesktopTarget, targets: DesktopTargets) 
         R.drawable.okou_ic_desktop_windows,
         R.string.computer_viewer_displays,
         { open = true },
+        enabled = target.privacy?.pending == null,
     )
     if (open) DisplaySheet(target, targets) { open = false }
 }
@@ -170,6 +168,7 @@ private fun DisplaySheet(target: DesktopTarget, targets: DesktopTargets, dismiss
                     display.height,
                 ),
                 selected = display.id == target.selected,
+                enabled = target.privacy?.pending == null,
                 onClick = {
                     dismiss()
                     targets.select(display.id)
@@ -184,6 +183,7 @@ internal fun ResolutionSheet(
     selected: CaptureLimit,
     supported: List<CaptureLimit>,
     dismiss: () -> Unit,
+    live: Boolean = false,
     choose: (CaptureLimit) -> Unit,
 ) {
     SettingsSheet(
@@ -203,9 +203,112 @@ internal fun ResolutionSheet(
             OkouCheckRow(label, selected = limit == selected, onClick = { choose(limit) })
         }
         OkouSectionNote(
-            stringResource(R.string.computer_resolution_hint),
+            stringResource(
+                if (live) R.string.computer_resolution_live else R.string.computer_resolution_hint,
+            ),
             Modifier.padding(top = OkouListDefaults.NoteSpacing),
         )
+    }
+}
+
+@get:StringRes
+internal val PrivacyEvent.notice: Int?
+    get() =
+        when (this) {
+            PrivacyEvent.Applied -> null
+            PrivacyEvent.Unavailable -> R.string.computer_privacy_unavailable
+            PrivacyEvent.Locked -> R.string.computer_privacy_locked
+            PrivacyEvent.LockFailed -> R.string.computer_privacy_lock_failed
+        }
+
+private class PrivacyPoster(
+    val style: PrivacyStyle,
+    @StringRes val name: Int,
+    @DrawableRes val image: Int,
+)
+
+private val privacyPosters =
+    listOf(
+        PrivacyPoster(
+            PrivacyStyle.Work,
+            R.string.computer_privacy_work,
+            R.drawable.okou_privacy_work,
+        ),
+        PrivacyPoster(
+            PrivacyStyle.Cloud,
+            R.string.computer_privacy_cloud,
+            R.drawable.okou_privacy_cloud,
+        ),
+        PrivacyPoster(
+            PrivacyStyle.Peek,
+            R.string.computer_privacy_peek,
+            R.drawable.okou_privacy_peek,
+        ),
+        PrivacyPoster(
+            PrivacyStyle.Black,
+            R.string.computer_privacy_black,
+            R.drawable.okou_privacy_black,
+        ),
+    )
+
+@Composable
+private fun PrivacySheet(
+    privacy: DesktopPrivacy,
+    ready: Boolean,
+    dismiss: () -> Unit,
+    choose: (PrivacyStyle) -> Unit,
+) {
+    val enabled = ready && privacy.pending == null
+    SettingsSheet(
+        title = stringResource(R.string.computer_privacy),
+        onDismiss = dismiss,
+        secure = true,
+        actions = { MetricActions(dismiss) },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
+            SettingsGroup {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.computer_privacy_cover),
+                    leading = null,
+                    checked = privacy.covered,
+                    onCheckedChange =
+                        if (enabled) { on -> choose(if (on) privacy.last else PrivacyStyle.Off) }
+                        else null,
+                    supportingText = stringResource(R.string.computer_privacy_hint),
+                )
+            }
+            val status =
+                if (privacy.pending != null) R.string.computer_privacy_waiting
+                else
+                    privacy.event?.notice
+                        ?: if (privacy.covered) R.string.computer_privacy_on
+                        else R.string.computer_privacy_choose
+            Text(
+                stringResource(status),
+                Modifier.padding(horizontal = OkouSpace.md).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                minLines = 2,
+            )
+            SelectableRows(privacyPosters) { poster ->
+                OkouCheckRow(
+                    stringResource(poster.name),
+                    selected = poster.style == privacy.current,
+                    onClick = { choose(poster.style) },
+                    enabled = enabled,
+                    leading = {
+                        Image(
+                            painterResource(poster.image),
+                            contentDescription = null,
+                            modifier =
+                                Modifier.width(56.dp).clip(RoundedCornerShape(OkouRadius.small)),
+                        )
+                    },
+                )
+            }
+        }
     }
 }
 
