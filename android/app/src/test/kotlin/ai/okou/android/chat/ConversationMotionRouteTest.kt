@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -373,6 +374,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                         ResolvedTurnActions(
                             copyReply = listOf(reply),
                             shareReplyId = reply.id,
+                            forkMessage = reply,
                             usageRunId = reply.runId,
                             usageResult = result.value,
                         )
@@ -381,9 +383,13 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             }
         }
         fun bounds() =
-            listOf(tag("conversation_reply_actions"), desc("Copy reply"), desc("Share reply")).map {
-                it.bounds()
-            }
+            listOf(
+                    tag("conversation_reply_actions"),
+                    desc("Copy reply"),
+                    desc("Share reply"),
+                    desc("More reply actions"),
+                )
+                .map { it.displayedBounds() }
 
         val pending = bounds()
         compose.runOnIdle { result.value = RunUsageResult(0, null) }
@@ -394,6 +400,33 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         compose.runOnIdle { result.value = RunUsageResult(1, usage) }
         desc("Credit usage").assertIsDisplayed()
         assertEquals(pending, bounds())
+    }
+
+    @Test
+    fun wrappedReplyMenuStaysAtTheTrailingEdgeInRtl() {
+        val reply = testReply("Ready.", runId = "run")
+        val usage = SettledRunUsage(CanonicalInteger1, 14, "settled", emptyList())
+        val actions =
+            ResolvedTurnActions(
+                copyReply = listOf(reply),
+                shareReplyId = reply.id,
+                forkMessage = reply,
+                usageRunId = reply.runId,
+                usageResult = RunUsageResult(1, usage),
+            )
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Box(Modifier.width(144.dp)) { ConversationReplyActions(actions) }
+            }
+        }
+        val row = tag("conversation_reply_actions").displayedBounds()
+        val credits = desc("Credit usage").displayedBounds()
+        val more = desc("More reply actions")
+        val menu = more.displayedBounds()
+        assertTrue(menu.top >= credits.bottom)
+        assertApproxDp(row.left, menu.left)
+        more.performClick()
+        text("Fork from here").assertIsDisplayed()
     }
 
     @Test

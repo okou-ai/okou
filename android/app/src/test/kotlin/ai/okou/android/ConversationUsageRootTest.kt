@@ -117,25 +117,19 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         waitDesc("More reply actions")
         val reply = text(USAGE_REPLY).bounds()
         val actions = tag("conversation_reply_actions").bounds()
-        val iconButtons =
-            listOf(
-                    "Copy reply",
-                    "Share reply",
-                    "Good response",
-                    "Bad response",
-                    "More reply actions",
-                )
-                .map(::actionButton)
+        val primaryIcons =
+            listOf("Copy reply", "Share reply", "Good response", "Bad response").map(::actionButton)
+        val more = actionButton("More reply actions")
         val copyGlyph = unmergedNode(hasContentDescription("Copy reply") and !hasClickAction())
         val usageButton = desc("Credit usage")
         val usageText = unmergedText("148")
         val finishMark = tag("conversation_finish_mark").bounds()
         assertEquals(8f, (actions.top - reply.bottom).value, 1f)
         assertEquals(32.dp, actions.bottom - actions.top)
-        // Copy, Share and More; the rating pair may differ in width.
-        (iconButtons.take(2) + iconButtons.last()).forEach { it.assertTouchWidthIsEqualTo(48.dp) }
-        (iconButtons + usageButton).forEach { it.assertTouchHeightIsEqualTo(48.dp) }
-        val iconBounds = iconButtons.map { it.bounds() }
+        (primaryIcons.take(2) + more).forEach { it.assertTouchWidthIsEqualTo(48.dp) }
+        (primaryIcons + usageButton + more).forEach { it.assertTouchHeightIsEqualTo(48.dp) }
+        val iconBounds = primaryIcons.map { it.bounds() }
+        val moreBounds = more.displayedBounds()
         val copyButtonBounds = iconBounds[0]
         val copyGlyphBounds = copyGlyph.bounds()
         val usageButtonBounds = usageButton.bounds()
@@ -154,6 +148,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             assertEquals(32f, (right.left - left.left).value, 1f)
         }
         assertEquals(0f, (usageButtonBounds.left - iconBounds.last().right).value, 1f)
+        assertTrue(usageButtonBounds.right <= moreBounds.left)
+        assertEquals(actions.right.value, moreBounds.right.value, 1f)
+        assertEquals(actions.top.value, moreBounds.top.value, 1f)
         assertEquals(32f, (usageButtonBounds.bottom - usageButtonBounds.top).value, 1f)
         assertEquals(
             (actions.top + actions.bottom).value / 2f,
