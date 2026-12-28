@@ -366,18 +366,6 @@ function reviewedAttachment(
       signal,
     );
     switch (result.kind) {
-      case "connect": {
-        const response = conflict(
-          "Connect Gmail for this mailbox to view attachments",
-        );
-        return {
-          status: response.status,
-          body: {
-            ...response.body,
-            connection: { email: result.email, account: result.account },
-          },
-        };
-      }
       case "unavailable": {
         return notFound("Gmail attachment unavailable");
       }

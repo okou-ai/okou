@@ -1993,7 +1993,6 @@
     "gmailAttachment": {
       "approve": "Permitir uma vez e continuar",
       "closed": "Esta solicitação foi encerrada.",
-      "connect": "Conecte o Gmail de {{email}}. A conta continuará conectada. Só a próxima execução poderá acessar estes arquivos, por até 24 horas.",
       "failed": "Não foi possível confirmar o envio. Confira o chat antes de tentar novamente.",
       "review": "O Okou vai baixar estes arquivos do Gmail e continuar nesta conversa. Apenas a próxima execução terá acesso às cópias privadas, por até 24 horas.",
       "submitted": "Arquivos enviados para uma única execução.",
@@ -2183,7 +2182,6 @@
       }
     },
     "mail": {
-      "attachmentAccessAction": "Permitir e continuar",
       "attachmentsFailed": "Não foi possível carregar os anexos. Tente novamente ou abra a mensagem no Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} devolvido",
@@ -2232,13 +2230,6 @@
         "unknownDescription": "Confira o status no provedor antes de tentar novamente. Este e-mail não será reenviado automaticamente."
       },
       "bcc": "cco",
-      "bounceAccess": {
-        "account": "Após a autorização, {{email}} continuará conectado ao Okou.",
-        "description": "Posso verificar no Gmail se o e-mail voltou?",
-        "enable": "Detectar devoluções",
-        "enabled": "Vou verificar as devoluções a partir da próxima checagem agendada.",
-        "unconfirmed": "Não consegui confirmar o acesso a {{email}}. Seu e-mail já foi enviado."
-      },
       "bounceAll_one": "Devolvido por {{count}} destinatário",
       "bounceAll_many": "Devolvido por todos os {{count}} destinatários",
       "bounceAll_other": "Devolvido por todos os {{count}} destinatários",
@@ -2257,9 +2248,6 @@
       "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Fechar detalhes do e-mail",
-      "connectedAccountNotice": "Ao permitir o acesso, a conta {{email}} continuará conectada ao Okou.",
-      "connectForAttachment": "Ainda não consigo abrir “{{filename}}”. Posso acessar o Gmail para carregar esse arquivo?",
-      "connectForAttachments": "Ainda não consigo ver os anexos deste e-mail. Posso conferir no Gmail?",
       "deleted": "Este rascunho foi excluído.",
       "deletedEmail": "E-mail excluído: {{subject}}",
       "details": "Detalhes do e-mail",

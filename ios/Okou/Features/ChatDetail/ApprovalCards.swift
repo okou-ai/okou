@@ -229,16 +229,14 @@ final class ApprovalCardRegistry {
     for card in gmailAttachments.liveCards() { card.interrupt() }
   }
 
-  func gmailAttachment(_ request: ChatGmailAttachmentRequest, connectors: ConnectorActionStore)
-    -> GmailAttachmentStore?
-  {
+  func gmailAttachment(_ request: ChatGmailAttachmentRequest) -> GmailAttachmentStore? {
     guard request.threadID == thread.id else { return nil }
     return gmailAttachments.resolve(
       request, state: lifecycleState,
       make: {
         GmailAttachmentStore(
           card: request, client: client, graph: graph, enabled: gmailReviewEnabled,
-          connectors: connectors, didFail: didFail, didContinue: didContinue,
+          didFail: didFail, didContinue: didContinue,
           retain: { [weak self] card in self?.gmailAttachments.retain(card, for: request) },
           release: { [weak self] in self?.gmailAttachments.release(request) })
       },

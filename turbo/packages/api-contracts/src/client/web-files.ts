@@ -22,7 +22,6 @@ export const webFilesContract: ClientDescriptor<
     method: "POST",
     path: "/api/web/chats/:threadId/gmail-attachments/:sourceEventId",
     statuses: {
-      200: true,
       201: true,
       400: true,
       401: true,

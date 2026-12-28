@@ -1971,7 +1971,6 @@
     "gmailAttachment": {
       "approve": "允许一次并继续",
       "closed": "该请求已关闭。",
-      "connect": "请连接 {{email}} 的 Gmail。账号将保持连接，仅下一轮运行可读取这些附件，最长 24 小时。",
       "failed": "暂时无法确认是否已提交。请先查看对话，再决定是否重试。",
       "review": "Okou 将从 Gmail 下载这些附件，在当前对话中继续处理。私有副本仅供下一轮任务读取，最长 24 小时。",
       "submitted": "已提交文件，仅本轮可用。",
@@ -2161,7 +2160,6 @@
       }
     },
     "mail": {
-      "attachmentAccessAction": "授权并继续",
       "attachmentsFailed": "无法加载附件。请重试或在 Gmail 中打开邮件。",
       "batch": {
         "bouncedCount_other": "已退信 {{count}} 封",
@@ -2192,13 +2190,6 @@
         "unknownDescription": "请先在邮件服务中确认状态，再决定是否重试。此邮件不会自动重新发送。"
       },
       "bcc": "密送",
-      "bounceAccess": {
-        "account": "授权后，{{email}} 会与 Okou 保持连接。",
-        "description": "允许我查看 Gmail，我就能帮你留意退信。",
-        "enable": "开启退信检测",
-        "enabled": "已开启退信检测，我会从下一次检查开始留意。",
-        "unconfirmed": "我还没拿到 {{email}} 的授权。邮件已经发出，无需重发。"
-      },
       "bounceAll_other": "全部 {{count}} 个收件人退信",
       "bounceMore_other": "另外 {{count}} 个地址退信",
       "bounceReason": {
@@ -2213,9 +2204,6 @@
       "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "关闭邮件详情",
-      "connectedAccountNotice": "授权后，{{email}} 会与 Okou 保持连接。",
-      "connectForAttachment": "我还看不到「{{filename}}」的内容。可以授权我从 Gmail 读取它吗？",
-      "connectForAttachments": "我还看不到这封邮件有哪些附件。可以授权我去 Gmail 看看吗？",
       "deleted": "这封草稿已删除。",
       "deletedEmail": "已删除的邮件：{{subject}}",
       "details": "邮件详情",

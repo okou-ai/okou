@@ -1,7 +1,14 @@
+import { connectorAuthMethodHasRequiredScopes } from "@okouai/connectors/connector-auth-method";
+import { connectors } from "@okouai/db/runtime/connector";
 import { command, type Command } from "ccstate";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { nowDate } from "../../lib/time";
+import { db$ } from "../external/db";
 import {
+  type BuiltinConnectorCredentialConnectionResult,
+  builtinConnectorCredentialConnectionColumns,
+  builtinConnectorCredentialConnectionFromRow,
   builtinConnectorCredentialRuntimeValueRef,
   loadBuiltinConnectorCredentialConnection$,
   loadBuiltinConnectorCredentialValues$,
@@ -11,6 +18,7 @@ import {
   createConnectorRuntimeAuthSelection,
   readConnectorRuntimeAuthSelection$,
 } from "./connector-catalog-slug-source.service";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 
 const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
@@ -72,6 +80,56 @@ type AccessResult<T> =
 
 type Resolve<T, Args> = Command<Promise<AccessResult<T>>, [Args, AbortSignal]>;
 
+// Resolve the slug from the bound, owner-scoped row. A watch must never
+// fall through to another connection on refresh, renewal, or delivery.
+const loadGmailWatchConnection$ = command(
+  async ({ get, set }, args: Owner, signal: AbortSignal) => {
+    const [row] = await get(db$)
+      .select({
+        ...builtinConnectorCredentialConnectionColumns(),
+        connectorSlug: connectors.connectorSlug,
+      })
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.id, args.connectorId),
+          eq(connectors.orgId, args.orgId),
+          eq(connectors.userId, args.userId),
+          inArray(connectors.connectorSlug, ["gmail", "google-gmail-mcp"]),
+          memberConnectorAccountAllowedSql(),
+        ),
+      );
+    signal.throwIfAborted();
+    if (!row?.connectorSlug) {
+      return { kind: "missing" } as const;
+    }
+    const snapshot = await set(
+      readConnectorRuntimeAuthSelection$,
+      { connectorSlugs: [row.connectorSlug] },
+      signal,
+    );
+    signal.throwIfAborted();
+    const loaded = builtinConnectorCredentialConnectionFromRow(
+      { ...args, connectorSlug: row.connectorSlug, snapshot },
+      row,
+    );
+    if (loaded.kind === "ok") {
+      const { runtimeMethod, oauthScopes } = loaded.connection;
+      if (
+        runtimeMethod.authMethodId !== "oauth" ||
+        (oauthScopes &&
+          !connectorAuthMethodHasRequiredScopes(
+            runtimeMethod.method,
+            oauthScopes,
+          ))
+      ) {
+        return { kind: "unavailable" } as const;
+      }
+    }
+    return loaded;
+  },
+);
+
 // Only providers that stop subscriptions without refreshing accept that option.
 // Each returns just the identity fields its watch needs.
 function createAutomationConnectorAccess(
@@ -86,7 +144,7 @@ function createAutomationConnectorAccess(
 function createAutomationConnectorAccess(
   connectorSlug: keyof typeof sources,
 ): Resolve<Access, WatchOwner> {
-  const { runtimeEnvironmentName, missing, reconnect } = sources[connectorSlug];
+  const { missing, reconnect } = sources[connectorSlug];
   const alwaysRefreshExpired =
     connectorSlug === "google-forms" || connectorSlug === "notion";
   // Meet shares its catalog snapshot within the graph. The other watches
@@ -102,21 +160,26 @@ function createAutomationConnectorAccess(
       signal: AbortSignal,
     ): Promise<AccessResult<Access>> => {
       const currentTime = nowDate();
-      const snapshot = meetCatalog$
-        ? await get(meetCatalog$)
-        : await set(
-            readConnectorRuntimeAuthSelection$,
-            { connectorSlugs: [connectorSlug] },
-            signal,
-          );
-      signal.throwIfAborted();
-      const loaded = await set(loadBuiltinConnectorCredentialConnection$, {
-        snapshot,
-        orgId: args.orgId,
-        userId: args.userId,
-        connectorSlug,
-        connectorId: args.connectorId,
-      });
+      let loaded: BuiltinConnectorCredentialConnectionResult;
+      if (connectorSlug === "gmail") {
+        loaded = await set(loadGmailWatchConnection$, args, signal);
+      } else {
+        const snapshot = meetCatalog$
+          ? await get(meetCatalog$)
+          : await set(
+              readConnectorRuntimeAuthSelection$,
+              { connectorSlugs: [connectorSlug] },
+              signal,
+            );
+        signal.throwIfAborted();
+        loaded = await set(loadBuiltinConnectorCredentialConnection$, {
+          snapshot,
+          orgId: args.orgId,
+          userId: args.userId,
+          connectorSlug,
+          connectorId: args.connectorId,
+        });
+      }
       signal.throwIfAborted();
       if (loaded.kind === "missing") {
         return { kind: "bad_request", message: missing };
@@ -125,6 +188,10 @@ function createAutomationConnectorAccess(
         return { kind: "bad_request", message: reconnect };
       }
       const connection = loaded.connection;
+      const runtimeEnvironmentName =
+        connection.connectorSlug === "google-gmail-mcp"
+          ? "GOOGLE_GMAIL_MCP_TOKEN"
+          : sources[connectorSlug].runtimeEnvironmentName;
       const ref = builtinConnectorCredentialRuntimeValueRef(
         connection,
         runtimeEnvironmentName,

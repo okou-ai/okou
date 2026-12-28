@@ -2011,10 +2011,17 @@ enum class GmailTriggerReviewMailboxesItemAction {
 }
 
 @Serializable
+enum class GmailTriggerReviewMailboxesItemConnectorSlug {
+    @SerialName("gmail") GMAIL,
+    @SerialName("google-gmail-mcp") GOOGLE_GMAIL_MCP,
+}
+
+@Serializable
 data class GmailTriggerReviewMailboxesItem(
     val `id`: String,
     val `email`: String,
     val `action`: GmailTriggerReviewMailboxesItemAction,
+    val `connectorSlug`: GmailTriggerReviewMailboxesItemConnectorSlug? = null,
 )
 
 @Serializable

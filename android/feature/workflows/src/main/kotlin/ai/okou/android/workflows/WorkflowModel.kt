@@ -340,6 +340,7 @@ class WorkflowModel(
     private val onFailure: (Exception) -> Unit,
     private val onRunAccepted: (String) -> Unit = {},
     commandCache: File? = null,
+    private val gmailMcpEnabled: () -> Boolean = { false },
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) : ViewModel() {
     private val operations = service.operations
@@ -574,8 +575,9 @@ class WorkflowModel(
         accountAccessChanged: Boolean = false,
         resync: Boolean = false,
     ) {
+        val sources = workflowSources(connectorSlugs)
         val connectionsChanged =
-            resync || accountAccessChanged || connectorSlugs.any { it in workflowConnectors }
+            resync || accountAccessChanged || sources.any { it in workflowConnectors }
         // Rules carry account-specific fields, including Calendar reconnection warnings.
         val rulesChanged = connectionsChanged || automationThreads.isNotEmpty()
         // A desktop import can shadow a shared command in any chat, even after dismissal.
@@ -586,7 +588,7 @@ class WorkflowModel(
 
         val affectedChats =
             if (connectionsChanged && !resync) {
-                val connectors = if (accountAccessChanged) workflowConnectors else connectorSlugs
+                val connectors = if (accountAccessChanged) workflowConnectors else sources
                 automationThreads + ruleStore.chatsUsing(connectors)
             } else automationThreads
         ruleStore.invalidateChats(affectedChats, resync)
@@ -983,10 +985,26 @@ class WorkflowModel(
         )
     }
 
+    // The workflow source is still called Gmail. The server resolves the exact
+    // approved mailbox and rejects ambiguous or unavailable connections.
+    private fun workflowSources(slugs: Set<String>): Set<String> =
+        if ("google-gmail-mcp" in slugs && gmailMcpEnabled()) slugs + "gmail" else slugs
+
+    fun connectionTarget(slug: String): String {
+        val connected = state.value.connections.orEmpty()
+        return if (
+            slug == "gmail" &&
+                gmailMcpEnabled() &&
+                ("google-gmail-mcp" in connected || "gmail" !in connected)
+        )
+            "google-gmail-mcp"
+        else slug
+    }
+
     private fun loadConnections() {
         refreshRange(
             connectionsRead,
-            fetch = operations::workflowConnections,
+            fetch = { workflowSources(operations.workflowConnections()) },
             receive = { connections, _ ->
                 mutable.value =
                     mutable.value.copy(connections = connections, connectionsFailure = null)

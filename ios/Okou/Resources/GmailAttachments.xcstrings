@@ -81,46 +81,6 @@
         }
       }
     },
-    "Connect Gmail for %@. The account stays connected. Only the next run can access these files, for up to 24 hours.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Verbinde Gmail für %@. Das Konto bleibt verbunden. Nur der nächste Lauf kann auf diese Dateien zugreifen, für bis zu 24 Stunden." }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Connect Gmail for %@. The account stays connected. Only the next run can access these files, for up to 24 hours." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Conecta Gmail para %@. La cuenta seguirá conectada. Solo la próxima ejecución podrá acceder a estos archivos durante un máximo de 24 horas." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Connectez Gmail pour %@. Le compte restera connecté. Seule la prochaine exécution pourra accéder à ces fichiers, pendant 24 h maximum." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "%@ का Gmail कनेक्ट करें। खाता कनेक्ट रहेगा। सिर्फ़ अगला रन इन फ़ाइलों को अधिकतम 24 घंटे तक ऐक्सेस कर सकता है।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Hubungkan Gmail untuk %@. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Collega Gmail per %@. L’account resterà collegato. Solo la prossima esecuzione potrà accedere a questi file, per un massimo di 24 ore." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "%@ の Gmail に接続してください。アカウントの接続は維持されます。添付ファイルは次の実行時のみ、最長 24 時間利用できます。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "%@의 Gmail을 연결하세요. 계정 연결은 유지됩니다. 이 파일은 다음 실행에서만 최대 24시간 동안 사용할 수 있습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Conecte o Gmail de %@. A conta continuará conectada. Só a próxima execução poderá acessar estes arquivos, por até 24 horas." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "请连接 %@ 的 Gmail。账号将保持连接，仅下一轮运行可读取这些附件，最长 24 小时。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "請連接 %@ 的 Gmail。帳號會保持連接，僅下一次執行可讀取這些附件，最長 24 小時。" }
-        }
-      }
-    },
     "Couldn’t confirm submission. Check this chat before trying again.": {
       "localizations": {
         "de": {

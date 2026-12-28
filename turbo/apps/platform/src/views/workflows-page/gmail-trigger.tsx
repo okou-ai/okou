@@ -19,19 +19,27 @@ export function mailboxChoice(
   id: string | null,
   failed: boolean,
 ) {
-  const options = data?.mailboxes;
+  if (!data) {
+    return { blocked: failed };
+  }
+  const options = data.mailboxes;
   const mailbox =
-    options?.length === 1
+    options.length === 1
       ? options[0]
-      : options?.find((item) => {
+      : options.find((item) => {
           return item.id === id;
         });
-  const connect = mailbox?.action === "add" || options?.length === 0;
+  const connect = options.length === 0;
   const reconnect = mailbox?.action === "reconnect";
-  const blocked = failed || ((connect || reconnect) && !data?.oauth);
+  const oauth =
+    connect || mailbox?.connectorSlug === "google-gmail-mcp"
+      ? data.mcp
+      : data.classic;
+  const blocked =
+    failed || mailbox?.action === "add" || ((connect || reconnect) && !oauth);
   const selection: GmailSelection | undefined =
-    data && (mailbox || !options?.length) && !blocked
-      ? { mailbox: mailbox ?? null, oauth: data.oauth }
+    (mailbox || connect) && !blocked
+      ? { mailbox: mailbox ?? null, oauth }
       : undefined;
   return { options, mailbox, connect, reconnect, blocked, selection };
 }

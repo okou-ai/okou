@@ -1,3 +1,4 @@
+import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -24,6 +25,14 @@ export const pinGmailAutomations$ = command(
     return isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, features);
   },
 );
+
+// Legacy Gmail default-account projections must not move a previously
+// confirmed MCP watch, including during a rollout reversal.
+export function boundGmailMcpAccountSql() {
+  return sql`EXISTS (SELECT 1 FROM ${connectors}
+    WHERE ${connectors.id} = ${workflowAutomations.eventConnectorId}
+      AND ${connectors.connectorSlug} = 'google-gmail-mcp')`;
+}
 
 export function gmailAutomationResolvedLabelInvalidationWrite(
   connectorId: string,

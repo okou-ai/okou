@@ -75,7 +75,7 @@ internal class GmailTriggerModel(
     private val history: StateFlow<ConversationUiState>,
     private val scope: CoroutineScope,
     val switches: StateFlow<FeatureSwitchSnapshot>,
-    private val authorize: suspend (String?) -> GmailSignIn,
+    private val authorize: suspend (GmailTriggerMailbox?) -> GmailSignIn,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
 ) {
@@ -114,7 +114,10 @@ internal class GmailTriggerModel(
 
     fun onChatChanges(changes: ChatChanges) {
         val all =
-            changes.resync || changes.connectorAccountAccess || "gmail" in changes.connectorSlugs
+            changes.resync ||
+                changes.connectorAccountAccess ||
+                "gmail" in changes.connectorSlugs ||
+                "google-gmail-mcp" in changes.connectorSlugs
         if (!all && changes.automationThreads.isEmpty()) return
         for (card in jobs.visibleKeys) {
             if (all || card.threadId in changes.automationThreads) refresh(card)
@@ -285,7 +288,7 @@ internal class GmailTriggerModel(
             val source = review.selected
             val connectionId =
                 if (source == null || source.needsConnection) {
-                    when (val result = authorize(source?.reconnectId)) {
+                    when (val result = authorize(source)) {
                         GmailSignIn.Cancelled -> return@run review.copy(phase = Review.Phase.Ready)
                         GmailSignIn.Failed ->
                             return@run review.copy(phase = Review.Phase.SignInFailed)

@@ -75,17 +75,9 @@ private struct GmailAttachmentReview: View {
         Text("Files submitted for one run.", tableName: "GmailAttachments")
       } else {
         VStack(alignment: .leading, spacing: OkouSpace.sm) {
-          Group {
-            if case .connect(let email, _) = value {
-              Text(
-                "Connect Gmail for \(email). The account stays connected. Only the next run can access these files, for up to 24 hours.",
-                tableName: "GmailAttachments")
-            } else {
-              Text(
-                "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.",
-                tableName: "GmailAttachments")
-            }
-          }
+          Text(
+            "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.",
+            tableName: "GmailAttachments")
           .font(.okou(.subheadline))
           .foregroundStyle(OkouColor.mutedForeground)
           Button {

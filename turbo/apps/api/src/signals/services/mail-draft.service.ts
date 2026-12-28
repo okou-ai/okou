@@ -247,7 +247,6 @@ interface MailConnection extends BuiltinConnectorCredentialConnection {
   readonly connectorSlug: MailConnectorSlug;
   readonly externalEmail: string;
   readonly externalUsername: string | null;
-  readonly externalIssuer: string;
   readonly chatAllowed: boolean;
   readonly scopesReady: boolean;
 }
@@ -415,7 +414,7 @@ interface MailAccess {
   readonly kind: "ok";
   readonly accessToken: string;
   readonly connection: MailConnection;
-  readonly legacyGmailReadConnectionId?: string;
+  readonly gmailReadConnectionId?: string;
 }
 
 interface MailAccessFailure {
@@ -517,10 +516,6 @@ const loadMailConnections$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly sourceId?: string;
-      readonly googleIdentity?: {
-        readonly subject: string;
-        readonly issuer: string;
-      };
     },
   ): Promise<readonly MailConnection[]> => {
     const db = set(writeDb$);
@@ -532,7 +527,6 @@ const loadMailConnections$ = command(
         externalEmail: connectors.externalEmail,
         externalUsername: connectors.externalUsername,
         externalId: connectors.externalId,
-        externalIssuer: connectors.externalIssuer,
         chatAllowed: memberConnectorAccountAllowedSql(),
         needsReconnect: connectors.needsReconnect,
         oauthGrantedScopes: connectors.oauthGrantedScopes,
@@ -548,14 +542,9 @@ const loadMailConnections$ = command(
           eq(connectors.orgId, args.orgId),
           eq(connectors.userId, args.userId),
           eq(connectors.connectorSlug, args.connectorSlug),
-          args.googleIdentity
-            ? and(
-                eq(connectors.externalId, args.googleIdentity.subject),
-                eq(connectors.externalIssuer, args.googleIdentity.issuer),
-              )
-            : args.sourceId
-              ? eq(connectors.id, args.sourceId)
-              : eq(connectors.isDefault, true),
+          args.sourceId
+            ? eq(connectors.id, args.sourceId)
+            : eq(connectors.isDefault, true),
         ),
       );
 
@@ -592,7 +581,6 @@ const loadMailConnections$ = command(
           externalEmail: row.externalEmail,
           externalUsername: row.externalUsername,
           externalId: row.externalId,
-          externalIssuer: row.externalIssuer,
           chatAllowed: row.chatAllowed,
           needsReconnect: row.needsReconnect,
           oauthScopes,
@@ -1398,13 +1386,13 @@ async function gmailFetchResponse(
   },
   signal?: AbortSignal,
 ): Promise<Response> {
-  // Only pre-existing attachment and bounce reads can keep the pinned
-  // credential when remediation is off. Writes always require Gmail OAuth.
-  const { connection, legacyGmailReadConnectionId } = args.access;
+  // Only explicit attachment and bounce reads may use the pinned MCP
+  // credential. Never route a write through it, even after a flag change.
+  const { connection, gmailReadConnectionId } = args.access;
   const boundRead =
     (args.method ?? "GET") === "GET" &&
     connection.connectorSlug === "google-gmail-mcp" &&
-    connection.connectorId === legacyGmailReadConnectionId;
+    connection.connectorId === gmailReadConnectionId;
   if (
     (connection.connectorSlug !== "gmail" && !boundRead) ||
     connection.runtimeMethod.authMethodId !== "oauth"
@@ -1882,24 +1870,14 @@ const connectionForRow$ = command(
   },
 );
 
-function gmailReconnect(connection: MailConnection) {
-  return {
-    kind: "connect",
-    email: connection.externalEmail,
-    account: { intent: "reconnect", connectionId: connection.connectorId },
-  } as const;
-}
-
 type GmailReadPurpose = "message" | "draft" | "bounce";
 
-// Under remediation the MCP connection identifies the mailbox only.
-// Match Google's OIDC subject within this membership, never the sender,
-// a mutable email address, or a different default Gmail account.
-const gmailRestAccount$ = command(
+// The request or linked draft already pins the credential. A second
+// connection, even for the same Google account, cannot replace it.
+const gmailReadAllowed$ = command(
   async (
     { set },
     args: {
-      readonly snapshot: ConnectorRuntimeSelection;
       readonly orgId: string;
       readonly userId: string;
       readonly source: MailConnection;
@@ -1907,10 +1885,15 @@ const gmailRestAccount$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const { orgId, userId, source, snapshot, purpose } = args;
-    const unavailable = { kind: "unavailable" } as const;
-    if (!source.chatAllowed || source.connectorSlug === "outlook-mail") {
-      return unavailable;
+    const { orgId, userId, source, purpose } = args;
+    if (
+      !source.chatAllowed ||
+      source.connectorSlug === "outlook-mail" ||
+      source.runtimeMethod.authMethodId !== "oauth" ||
+      source.needsReconnect ||
+      !source.scopesReady
+    ) {
+      return false;
     }
     const permissions = [
       "get_message",
@@ -1937,45 +1920,7 @@ const gmailRestAccount$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (denied) {
-      return unavailable;
-    }
-    let connection = source;
-    if (source.connectorSlug === "google-gmail-mcp") {
-      if (!source.externalId) {
-        return unavailable;
-      }
-      const [matched] = await set(loadMailConnections$, {
-        connectorSlug: "gmail",
-        snapshot,
-        orgId,
-        userId,
-        googleIdentity: {
-          subject: source.externalId,
-          issuer: source.externalIssuer,
-        },
-      });
-      signal.throwIfAborted();
-      if (!matched) {
-        return {
-          kind: "connect",
-          email: source.externalEmail,
-          account: { intent: "add" },
-        } as const;
-      }
-      connection = matched;
-    }
-    if (
-      !connection.chatAllowed ||
-      connection.connectorSlug !== "gmail" ||
-      connection.runtimeMethod.authMethodId !== "oauth"
-    ) {
-      return unavailable;
-    }
-    if (connection.needsReconnect || !connection.scopesReady) {
-      return gmailReconnect(connection);
-    }
-    return { kind: "ok", connection } as const;
+    return !denied;
   },
 );
 
@@ -1991,7 +1936,7 @@ const accessForRow$ = command(
     },
     signal: AbortSignal,
   ): Promise<MailAccess | MailAccessFailure> => {
-    let connection = await set(connectionForRow$, args);
+    const connection = await set(connectionForRow$, args);
     signal.throwIfAborted();
     if (!connection) {
       return reconnectMailError(args.row.provider);
@@ -2001,27 +1946,20 @@ const accessForRow$ = command(
       ? await set(gmailReviewPolicy$, args, signal)
       : undefined;
     signal.throwIfAborted();
-    if (purpose && policy?.reviewed) {
-      const rest = await set(
-        gmailRestAccount$,
-        {
-          ...args,
-          source: connection,
-          purpose,
-        },
+    if (
+      purpose &&
+      policy?.reviewed &&
+      !(await set(
+        gmailReadAllowed$,
+        { ...args, source: connection, purpose },
         signal,
-      );
-      if (rest.kind !== "ok") {
-        return {
-          kind: "conflict",
-          message:
-            rest.kind === "connect"
-              ? "Connect Gmail for this mailbox before continuing"
-              : "Gmail access is unavailable",
-          gmailReadUnavailable: true,
-        };
-      }
-      connection = rest.connection;
+      ))
+    ) {
+      return {
+        kind: "conflict",
+        message: "Gmail access is unavailable",
+        gmailReadUnavailable: true,
+      };
     }
     const access = await set(
       resolveMailAccessToken$,
@@ -2039,11 +1977,11 @@ const accessForRow$ = command(
         reconnectConnectionId: connection.connectorId,
       };
     }
-    if (policy?.reviewed === false && args.row.connectorId) {
+    if (purpose && args.row.connectorId) {
       return {
         ...access,
         connection,
-        legacyGmailReadConnectionId: args.row.connectorId,
+        gmailReadConnectionId: args.row.connectorId,
       };
     }
     return { ...access, connection };
@@ -3241,7 +3179,6 @@ const resolveMailLinkConnection$ = command(
     { set },
     args: MailLinkSource & {
       readonly linkMcpAccount: boolean;
-      readonly attachment?: boolean;
       readonly snapshot: ConnectorRuntimeSelection;
     },
     signal: AbortSignal,
@@ -3312,11 +3249,7 @@ const resolveMailLinkConnection$ = command(
         : [];
     signal.throwIfAborted();
 
-    if (
-      !connection ||
-      (!(args.attachment && connection.connectorSlug === "gmail") &&
-        (connection.needsReconnect || !connection.scopesReady))
-    ) {
+    if (!connection || connection.needsReconnect || !connection.scopesReady) {
       return {
         kind: "conflict",
         message: args.connectionId
@@ -3399,7 +3332,7 @@ async function readRequestedParts(
 }
 
 // The check only reads Okou metadata. The approval re-runs the same checks
-// after any OAuth handoff, before loading secrets or touching Gmail.
+// before loading credentials or touching Gmail.
 export const gmailAttachmentAccount$ = command(
   async (
     { set },
@@ -3423,7 +3356,6 @@ export const gmailAttachmentAccount$ = command(
         threadId,
         snapshot,
         linkMcpAccount,
-        attachment: true,
         connectionId: card.connectionId,
         provider: "gmail",
       },
@@ -3431,19 +3363,14 @@ export const gmailAttachmentAccount$ = command(
     );
     signal.throwIfAborted();
     if (selected.kind !== "ok") {
-      return { kind: "unavailable" } as const;
+      return null;
     }
-    return set(
-      gmailRestAccount$,
-      {
-        orgId,
-        userId,
-        snapshot,
-        source: selected.connection,
-        purpose: "message",
-      },
+    const allowed = await set(
+      gmailReadAllowed$,
+      { orgId, userId, source: selected.connection, purpose: "message" },
       signal,
     );
+    return allowed ? selected.connection : null;
   },
 );
 
@@ -3475,18 +3402,26 @@ function gmailAttachmentReader<Input, Output>(
       signal.throwIfAborted();
       if (access.kind !== "ok") {
         return access.needsReconnect
-          ? gmailReconnect(connection)
+          ? ({ kind: "unavailable" } as const)
           : ({ kind: "failed" } as const);
       }
       const result = await settle(
-        read({ ...access, connection }, args, signal),
+        read(
+          {
+            ...access,
+            connection,
+            gmailReadConnectionId: connection.connectorId,
+          },
+          args,
+          signal,
+        ),
         signal,
       );
       signal.throwIfAborted();
       if (!result.ok) {
         if (result.error instanceof GmailAuthorizationError) {
           await set(markMailNeedsReconnect$, { connection }, signal);
-          return gmailReconnect(connection);
+          return { kind: "unavailable" } as const;
         }
         return { kind: "failed" } as const;
       }
@@ -3608,31 +3543,26 @@ export const previewGmailAttachments$ = command(
     if (!source) {
       return unavailable;
     }
-    const account = await set(
-      gmailRestAccount$,
-      {
-        orgId,
-        userId,
-        snapshot,
-        source,
-        purpose: row.status === "sent" ? "message" : "draft",
-      },
-      signal,
-    );
-    signal.throwIfAborted();
     if (
-      authorizedConnectionId &&
-      (account.kind !== "ok" ||
-        account.connection.connectorId !== authorizedConnectionId)
+      (authorizedConnectionId &&
+        source.connectorId !== authorizedConnectionId) ||
+      !(await set(
+        gmailReadAllowed$,
+        {
+          orgId,
+          userId,
+          source,
+          purpose: row.status === "sent" ? "message" : "draft",
+        },
+        signal,
+      ))
     ) {
       return unavailable;
     }
-    if (account.kind !== "ok") {
-      return account;
-    }
+    signal.throwIfAborted();
     return set(
       readPreviewAttachments$,
-      { orgId, userId, row, file, connection: account.connection },
+      { orgId, userId, row, file, connection: source },
       signal,
     );
   },
@@ -5397,22 +5327,18 @@ export const gmailBounceAccess$ = command(
     if (!source) {
       return null;
     }
-    const result = await set(
-      gmailRestAccount$,
-      { orgId, userId, snapshot, source, purpose: "bounce" },
+    if (
+      authorizedConnectionId &&
+      source.connectorId !== authorizedConnectionId
+    ) {
+      return null;
+    }
+    const allowed = await set(
+      gmailReadAllowed$,
+      { orgId, userId, source, purpose: "bounce" },
       signal,
     );
-    signal.throwIfAborted();
-    if (result.kind === "ok") {
-      if (
-        authorizedConnectionId &&
-        result.connection.connectorId !== authorizedConnectionId
-      ) {
-        return null;
-      }
-      return { kind: "ready" } as const;
-    }
-    return result.kind === "connect" && !authorizedConnectionId ? result : null;
+    return allowed ? { kind: "ready" } : null;
   },
 );
 

@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.workflows.GmailTriggerConfirmation
 import ai.okou.android.api.generated.workflows.GmailTriggerReview
 import ai.okou.android.api.generated.workflows.GmailTriggerReviewMailboxesItemAction as Action
+import ai.okou.android.api.generated.workflows.GmailTriggerReviewMailboxesItemConnectorSlug as Slug
 import ai.okou.android.api.generated.workflows.WorkflowsApi
 
 class GmailTriggerProposal internal constructor(internal val review: GmailTriggerReview) {
@@ -24,6 +25,7 @@ class GmailTriggerProposal internal constructor(internal val review: GmailTrigge
                 item.email,
                 item.action != Action.USE,
                 if (item.action == Action.RECONNECT) item.id else null,
+                if (item.connectorSlug == Slug.GOOGLE_GMAIL_MCP) "google-gmail-mcp" else "gmail",
             )
         }
 }
@@ -34,6 +36,7 @@ internal constructor(
     val email: String,
     val needsConnection: Boolean,
     val reconnectId: String?,
+    val connectorSlug: String,
 )
 
 class GmailTriggerService(private val transport: ApiTransport) {
@@ -46,7 +49,8 @@ class GmailTriggerService(private val transport: ApiTransport) {
             review.sourceUrl != card.sourceUrl ||
                 review.mailbox?.isBlank() == true ||
                 review.mailboxes.any {
-                    !isStrictUuid(it.id) ||
+                    it.action == Action.ADD ||
+                        !isStrictUuid(it.id) ||
                         it.email.isBlank() ||
                         (requiredMailbox != null &&
                             !it.email.equals(requiredMailbox, ignoreCase = true))

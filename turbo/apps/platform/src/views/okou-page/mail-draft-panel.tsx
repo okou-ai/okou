@@ -1,4 +1,3 @@
-import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
@@ -36,7 +35,6 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { gmailAttachmentMessageId } from "../../signals/chat-page/gmail-preview-attachments.ts";
-import { everyRecipientBounced } from "../../signals/chat-page/gmail-bounce-access.ts";
 import {
   deleteStandaloneMailDraft$,
   isGmailDraftTimeout,
@@ -347,6 +345,20 @@ function MailBounceLines({
       })}
     </ul>
   );
+}
+
+function everyRecipientBounced(draft: MailDraft): boolean {
+  if (!draft.bounces?.length) {
+    return false;
+  }
+  const bounced = new Set(
+    draft.bounces.map((bounce) => {
+      return bounce.recipient.toLowerCase();
+    }),
+  );
+  return [...draft.to, ...draft.cc, ...draft.bcc].every((recipient) => {
+    return bounced.has(recipient.toLowerCase());
+  });
 }
 
 /** One line for an email every recipient of which bounced. */
@@ -1246,54 +1258,6 @@ function sameAttachment(
   return file.filename === other?.filename && file.partId === other.partId;
 }
 
-function GmailAttachmentPermission({
-  filename,
-  email,
-  busy,
-  onContinue,
-}: {
-  readonly filename: string | undefined;
-  readonly email: string;
-  readonly busy: boolean;
-  readonly onContinue: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/30 p-3">
-      <div
-        role="status"
-        className="min-w-0 flex-1 basis-64 space-y-1 break-words"
-      >
-        <p>
-          {filename
-            ? t(
-                ($) => {
-                  return $.chat.mail.connectForAttachment;
-                },
-                { filename },
-              )
-            : t(($) => {
-                return $.chat.mail.connectForAttachments;
-              })}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {t(
-            ($) => {
-              return $.chat.mail.connectedAccountNotice;
-            },
-            { email },
-          )}
-        </p>
-      </div>
-      <Button type="button" size="sm" pending={busy} onClick={onContinue}>
-        {t(($) => {
-          return $.chat.mail.attachmentAccessAction;
-        })}
-      </Button>
-    </div>
-  );
-}
-
 function GmailPreviewAttachments({
   initialFiles,
   messageId,
@@ -1309,7 +1273,6 @@ function GmailPreviewAttachments({
   // The retained draft can still be visible while a new revision loads.
   const current = selection?.messageId === messageId ? selection : null;
   const listed = current?.files;
-  const prompt = current?.prompt;
   const [operation, load] = useLoadableSet(signals.load$);
   const busy = operation.state === "loading";
   const failed =
@@ -1344,13 +1307,9 @@ function GmailPreviewAttachments({
               type="button"
               size="sm"
               variant="outline"
-              className={cn(
-                "min-w-0 max-w-full",
-                sameAttachment(file, prompt?.request.file) &&
-                  "border-primary bg-primary/5",
-              )}
+              className="min-w-0 max-w-full"
               disabled={busy}
-              pending={busy && !prompt && sameAttachment(file, current?.file)}
+              pending={busy && sameAttachment(file, current?.file)}
               onClick={() => {
                 detach(
                   load({ messageId, file: { filename, partId } }, page),
@@ -1363,7 +1322,7 @@ function GmailPreviewAttachments({
             </Button>
           );
         })}
-        {!listed && (!files || failed) && !prompt && (
+        {!listed && (!files || failed) && (
           <Button
             type="button"
             variant="outline"
@@ -1381,16 +1340,6 @@ function GmailPreviewAttachments({
           </Button>
         )}
       </div>
-      {prompt && (
-        <GmailAttachmentPermission
-          filename={prompt.request.file?.filename}
-          email={prompt.email}
-          busy={busy}
-          onContinue={() => {
-            detach(load(prompt, page), Reason.DomCallback);
-          }}
-        />
-      )}
       {failed && (
         <p role="alert" className="text-destructive">
           {t(($) => {
@@ -1438,7 +1387,6 @@ export function MailDraftDetails({
           compactHeader ? undefined : "min-h-0 flex-1 overflow-y-auto px-5 pb-5"
         }
       >
-        <GmailBounceAccessCard signals={signals} />
         <div className={compactHeader ? "py-2" : "py-5"}>
           <MailDraftMessage
             htmlBody={htmlBody}
@@ -1779,12 +1727,7 @@ export function MailDraftPanel({
               })
         }
         action={
-          needsApproval ? (
-            <>
-              <GmailReadApproval signals={signals} />
-              <GmailBounceAccessCard signals={signals} />
-            </>
-          ) : undefined
+          needsApproval ? <GmailReadApproval signals={signals} /> : undefined
         }
       />
     );

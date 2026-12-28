@@ -36,6 +36,7 @@ internal abstract class WorkflowModelTestFixture {
         onSessionFailure: (Exception) -> Unit = { throw it },
         immediate: Boolean = false,
         afterClear: (Service) -> Unit = {},
+        gmailMcpEnabled: Boolean = false,
         action: suspend WorkflowTestScope.() -> Unit,
     ) = runTest {
         Dispatchers.setMain(
@@ -46,7 +47,12 @@ internal abstract class WorkflowModelTestFixture {
         val store = ViewModelStore()
         val factory = viewModelFactory {
             initializer {
-                WorkflowModel(WorkflowService(service), authorized, onSessionFailure) {
+                WorkflowModel(
+                    WorkflowService(service),
+                    authorized,
+                    onSessionFailure,
+                    gmailMcpEnabled = { gmailMcpEnabled },
+                ) {
                     testScheduler.currentTime
                 }
             }
@@ -2150,6 +2156,29 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
         assertEquals(1, service.connectionReads)
         saveAndRun(editor)
         assertEquals(1, service.createAttempts)
+    }
+
+    @Test
+    fun gmailMcpSatisfiesTheEditorAndRefreshesOnDisconnect() =
+        workflowTest(gmailMcpEnabled = true) {
+            val rule = service.gmailRule(null)
+            service.setSingleRule(rule, connections = setOf("google-gmail-mcp"))
+            openWorkflow(tab = Tab.Automations)
+            assertTrue(rule.canEnable(ui.connections))
+            assertEquals("google-gmail-mcp", model.connectionTarget("gmail"))
+            service.connectionsRead = { emptySet() }
+            act { model.realtimeChanged(connectorSlugs = setOf("google-gmail-mcp")) }
+            assertFalse(rule.canEnable(ui.connections))
+            assertEquals("google-gmail-mcp", model.connectionTarget("gmail"))
+        }
+
+    @Test
+    fun gmailMcpDoesNotReplaceTheClassicEditorWhenRemediationIsOff() = workflowTest {
+        val rule = service.gmailRule(null)
+        service.setSingleRule(rule, connections = setOf("google-gmail-mcp"))
+        openWorkflow(tab = Tab.Automations)
+        assertFalse(rule.canEnable(ui.connections))
+        assertEquals("gmail", model.connectionTarget("gmail"))
     }
 
     @Test

@@ -568,7 +568,7 @@ test("a late inbox response from a closed Gmail rule leaves the next choice inta
 function mockGmailAuthorization(scenario: "add" | "reconnect") {
   const connectionId = crypto.randomUUID();
   const reconnect = scenario === "reconnect";
-  const sourceId = reconnect ? connectionId : crypto.randomUUID();
+  const sourceId = reconnect ? connectionId : undefined;
   const popup = Object.assign(context.mocks.browser.authWindow(), {
     location: { href: "about:blank" },
   });
@@ -584,7 +584,7 @@ function mockGmailAuthorization(scenario: "add" | "reconnect") {
       return respond(
         200,
         connectorAccountFixture(
-          { kind: "builtin", connectorSlug: "gmail" },
+          { kind: "builtin", connectorSlug: "google-gmail-mcp" },
           { id: connectionId },
         ),
       );
@@ -605,20 +605,23 @@ function mockGmailAuthorization(scenario: "add" | "reconnect") {
     workflowAutomationsContract.gmailMailboxes,
     ({ respond }) => {
       return respond(200, {
-        mailboxes: [
-          {
-            id: sourceId,
-            email: "work@example.com",
-            action: reconnect ? "reconnect" : "add",
-          },
-        ],
+        mailboxes: reconnect
+          ? [
+              {
+                id: connectionId,
+                email: "work@example.com",
+                action: "reconnect",
+                connectorSlug: "google-gmail-mcp",
+              },
+            ]
+          : [],
       });
     },
   );
   context.mocks.api(
     builtinConnectorOauthStartContract.start,
     ({ params, body, respond }) => {
-      expect(params.connectorSlug).toBe("gmail");
+      expect(params.connectorSlug).toBe("google-gmail-mcp");
       expect(body.account).toStrictEqual(
         reconnect ? { intent: "reconnect", connectionId } : { intent: "add" },
       );
@@ -634,7 +637,7 @@ function mockGmailAuthorization(scenario: "add" | "reconnect") {
     async complete() {
       completions.set(attempt, connectionId);
       context.mocks.ably.trigger("connector:changed", {
-        connectorSlug: "gmail",
+        connectorSlug: "google-gmail-mcp",
       });
       await connected.promise;
     },
@@ -667,7 +670,9 @@ async function startGmailAuthorization(scenario: "add" | "reconnect") {
   await openReviewedAutomations(base);
   await chooseAutomation("Email", "Gmail new message");
   await fill(await screen.findByLabelText("From contains"), "@acme.com");
-  await screen.findByText("work@example.com");
+  if (scenario === "reconnect") {
+    await screen.findByText("work@example.com");
+  }
   const authorize = await findAction("button", "Allow and continue");
   expect(oauth.opened.calls).toHaveLength(0);
   click(authorize);
@@ -755,7 +760,10 @@ test.each(["add", "reconnect"] as const)(
     await screen.findByRole("group", { name: "Gmail new message" });
     expect(calls).toStrictEqual([
       {
-        query: { gmailSourceId: sourceId, gmailConnectionId: connectionId },
+        query: {
+          ...(sourceId ? { gmailSourceId: sourceId } : {}),
+          gmailConnectionId: connectionId,
+        },
         match: { from: { contains: "@acme.com" } },
       },
     ]);

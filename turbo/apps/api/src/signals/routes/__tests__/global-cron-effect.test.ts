@@ -4111,7 +4111,6 @@ describe("mail bounce checks", () => {
     bdd,
     chats,
     mail,
-    accounts,
     connectors,
     as,
     GMAIL,
@@ -4279,7 +4278,7 @@ describe("mail bounce checks", () => {
         body: { sentMessageId: sent.id, authorizedConnectionId },
       });
     };
-    const oauth = await connectGmail(actor);
+    await connectGmail(actor);
     const tokens: (string | null)[] = [];
     const { threadMessage, bounceReport } = gmailBounceThread(sent.threadId);
     const laterReports: ReturnType<typeof threadMessage>[] = [];
@@ -4387,32 +4386,18 @@ describe("mail bounce checks", () => {
     await expect(checkBounces()).resolves.toStrictEqual(
       checked({ due: 1, failed: 1 }),
     );
-    expect((await accept(grant(), [200])).body).toStrictEqual({
-      kind: "connect",
-      email: "sender@example.com",
-      account: { intent: "reconnect", connectionId: oauth.connectionId },
-    });
-    await accept(
-      accounts.delete({
-        headers: as(actor),
-        params: { connectionId: oauth.connectionId },
-        body: { target: gmail },
-      }),
-      [200],
-    );
-    expect((await accept(grant(), [200])).body).toStrictEqual({
-      kind: "connect",
-      email: "sender@example.com",
-      account: { intent: "add" },
-    });
+    await accept(grant(), [404]);
     // Restore access just before the six-hour check. Neither missed check is replayed.
     mockNow(start + (6 * 60 - 1) * MINUTE);
-    const restored = await connectGmail(actor);
+    const restored = await connectGmail(actor, {
+      connectorSlug: "google-gmail-mcp",
+    });
+    expect(restored.connectionId).toBe(mcp.connectionId);
     expect((await accept(grant(restored.connectionId), [200])).body.kind).toBe(
       "ready",
     );
     await expect(checkBounces()).resolves.toStrictEqual(checked({}));
-    expect(tokens).toStrictEqual(["Bearer " + oauth.token]);
+    expect(tokens).toStrictEqual(["Bearer " + mcp.token]);
 
     laterReports.push(
       threadMessage("dsn-ada", ["INBOX"], start + 2 * 60 * MINUTE, {
@@ -4428,7 +4413,7 @@ describe("mail bounce checks", () => {
     mockNow(start + 24 * 60 * MINUTE);
     await expect(checkBounces()).resolves.toStrictEqual(checked({}));
     expect(tokens).toStrictEqual([
-      "Bearer " + oauth.token,
+      "Bearer " + mcp.token,
       "Bearer " + restored.token,
     ]);
     expect(sends).toStrictEqual([{ draftId: draft.id }]);

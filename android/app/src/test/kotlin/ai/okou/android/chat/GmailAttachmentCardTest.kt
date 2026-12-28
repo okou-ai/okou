@@ -38,7 +38,6 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                                     GmailAttachmentService(transport),
                                     history,
                                     switches,
-                                    authorization = null,
                                     scope = scope,
                                     onAccepted = { error("Unexpected local submission") },
                                     onSessionFailure = { throw it },
@@ -65,15 +64,13 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
             val path = "/api/web/chats/$thread/gmail-attachments/$event"
             server.requireRequest("GET", path)
 
-            server.enqueueJson(
-                """{"kind":"connect","email":"billing@example.com","account":{"intent":"add"}}""",
-            )
+            server.enqueue("{}".toJsonResponse(409))
             onIdle {
                 ViewModelProvider(compose.activity)[ConversationActionCards::class.java]
                     .onChatChanges(ChatChanges(resync = true))
             }
             compose.waitUntilAtLeastOneExists(
-                hasText("Connect Gmail for billing@example.com.", substring = true),
+                hasText("Couldn’t retrieve these files.", substring = true),
                 5_000,
             )
             server.requireRequest("GET", path)

@@ -56,7 +56,7 @@ function gmailQueueAdmissionSql(source: GmailQueueSource) {
         eq(connectors.id, source.connectorId),
         eq(connectors.orgId, source.orgId),
         eq(connectors.userId, source.userId),
-        eq(connectors.connectorSlug, "gmail"),
+        inArray(connectors.connectorSlug, ["gmail", "google-gmail-mcp"]),
         eq(connectors.needsReconnect, false),
       )}
     )

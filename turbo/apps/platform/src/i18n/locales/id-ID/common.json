@@ -1971,7 +1971,6 @@
     "gmailAttachment": {
       "approve": "Izinkan sekali dan lanjutkan",
       "closed": "Permintaan ini sudah ditutup.",
-      "connect": "Hubungkan Gmail untuk {{email}}. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam.",
       "failed": "Pengiriman belum terkonfirmasi. Periksa chat ini sebelum mencoba lagi.",
       "review": "Okou akan mengunduh file ini dari Gmail dan melanjutkan di obrolan ini. Salinan pribadi hanya tersedia untuk proses berikutnya, maksimal 24 jam.",
       "submitted": "File telah dikirim untuk satu proses.",
@@ -2161,7 +2160,6 @@
       }
     },
     "mail": {
-      "attachmentAccessAction": "Izinkan dan lanjutkan",
       "attachmentsFailed": "Lampiran gagal dimuat. Coba lagi atau buka email di Gmail.",
       "batch": {
         "bouncedCount_other": "{{count}} dikembalikan",
@@ -2192,13 +2190,6 @@
         "unknownDescription": "Periksa status di penyedia sebelum mencoba lagi. Email ini tidak akan dikirim ulang secara otomatis."
       },
       "bcc": "bcc",
-      "bounceAccess": {
-        "account": "Setelah diizinkan, {{email}} akan tetap terhubung ke Okou.",
-        "description": "Boleh saya cek email yang gagal terkirim di Gmail?",
-        "enable": "Aktifkan pemeriksaan",
-        "enabled": "Saya akan memantau kegagalan pengiriman mulai pemeriksaan berikutnya.",
-        "unconfirmed": "Saya tidak dapat memastikan akses ke {{email}}. Email Anda sudah dikirim."
-      },
       "bounceAll_other": "Semua {{count}} penerima dikembalikan",
       "bounceMore_other": "{{count}} alamat lain dikembalikan",
       "bounceReason": {
@@ -2213,9 +2204,6 @@
       "bounceShowLess": "Tampilkan lebih sedikit",
       "cc": "cc",
       "closeDetails": "Tutup detail email",
-      "connectedAccountNotice": "Setelah Anda memberi izin, {{email}} akan tetap terhubung ke Okou.",
-      "connectForAttachment": "Saya belum bisa membuka “{{filename}}”. Boleh saya memuatnya dari Gmail?",
-      "connectForAttachments": "Saya belum bisa melihat lampiran email ini. Boleh saya cek di Gmail?",
       "deleted": "Draf ini telah dihapus.",
       "deletedEmail": "Email dihapus: {{subject}}",
       "details": "Detail email",

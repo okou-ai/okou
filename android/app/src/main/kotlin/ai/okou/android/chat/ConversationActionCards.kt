@@ -506,7 +506,6 @@ private constructor(
                                 service,
                                 history,
                                 featureSwitches.snapshot,
-                                overlayAuthorization,
                                 scope,
                                 refreshAfterSend,
                                 { error ->

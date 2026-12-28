@@ -27,17 +27,20 @@ internal sealed interface GmailSignIn {
 private val gmailOwner = ConversationAuthorizationOwner.Gmail
 
 internal suspend fun ConversationConnectorAuthorization?.authorizeGmailWithTimeout(
-    reconnectId: String?,
+    mailbox: GmailTriggerMailbox?,
 ): GmailSignIn {
     if (this == null) return GmailSignIn.Failed
-    return withTimeoutOrNull(15.minutes) { authorizeGmail(reconnectId) } ?: GmailSignIn.Failed
+    return withTimeoutOrNull(15.minutes) {
+        authorizeGmail(mailbox?.reconnectId, mailbox?.connectorSlug ?: "google-gmail-mcp")
+    } ?: GmailSignIn.Failed
 }
 
 /** Only this attempt can consume the verified account result. No default-account lookup. */
 internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
     reconnectId: String?,
+    slug: String,
 ): GmailSignIn {
-    if (owner.value != null || !tryAcquire(gmailOwner, "gmail")) return GmailSignIn.Failed
+    if (owner.value != null || !tryAcquire(gmailOwner, slug)) return GmailSignIn.Failed
     try {
         val state =
             connector.uiState.first {
@@ -48,7 +51,7 @@ internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
         val detail = state.detail.data ?: return GmailSignIn.Failed
         val method = detail.methods.singleOrNull() ?: return GmailSignIn.Failed
         if (
-            detail.entry.target != ConnectorTarget.Builtin("gmail") ||
+            detail.entry.target != ConnectorTarget.Builtin(slug) ||
                 method.manualFields.isNotEmpty() ||
                 method.startOptions.isNotEmpty() ||
                 method.id != "oauth" ||
@@ -56,7 +59,7 @@ internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
                 !state.canChangeAccounts ||
                 state.action != null ||
                 (reconnectId != null &&
-                    state.accountsFor("gmail").none {
+                    state.accountsFor(slug).none {
                         it.id == reconnectId && it.authMethod == method.id
                     })
         )
@@ -83,7 +86,7 @@ internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
         val id = result.target.connectionId
         return if (
             isOwnedBy(gmailOwner) &&
-                result.target.slug == "gmail" &&
+                result.target.slug == slug &&
                 result.result == ConnectorResult.Authorized &&
                 id != null
         )

@@ -4,13 +4,6 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
-import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import { mockOAuthCompletions } from "./connector-page-test-helpers.ts";
-import {
-  browserAuthMethod,
-  catalogConnector,
-} from "./chat-capability-connector-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
@@ -180,38 +173,18 @@ test("the Gmail sidebar keeps files on the original when a reply is sent and reo
   expect(within(reopened).queryByText("plan.pdf")).not.toBeInTheDocument();
 });
 
-test("closing the mail sidebar cancels a pending Gmail attachment connection", async () => {
+test("the mail sidebar does not start another Gmail authorization when attachment access is lost", async () => {
   const id = crypto.randomUUID();
   const draft = gmailDraft({ gmailReview: "ready", subject: "Budget" });
   mockMailDrafts(new Map([[id, draft]]));
   installCapabilityChat({ events: completedConversation(mailUrl(id)) });
-  const popup = Object.assign(context.mocks.browser.authWindow(), {
-    location: { href: "about:blank" },
-  });
-  context.mocks.browser.open(popup);
-  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
-    return respond(200, {
-      connector: catalogConnector({
-        slug: "gmail",
-        label: "Gmail",
-        method: browserAuthMethod(),
-      }),
-    });
-  });
-  const authorizationUrl = "https://provider.example.org/oauth/gmail";
-  const oauthAttemptId = crypto.randomUUID();
-  const completions = mockOAuthCompletions(context);
-  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
-    return respond(200, { authorizationUrl, oauthAttemptId });
-  });
   const requests: unknown[] = [];
   context.mocks.api(
     mailContract.listReviewedGmailAttachments,
     ({ respond, body }) => {
       requests.push(body);
       return respond(409, {
-        error: { code: "CONFLICT", message: "Connect Gmail" },
-        connection: { account: { intent: "add" }, email: "sender@example.com" },
+        error: { code: "CONFLICT", message: "Gmail access is unavailable" },
       });
     },
   );
@@ -224,32 +197,14 @@ test("closing the mail sidebar cancels a pending Gmail attachment connection", a
   await readyChat();
   const details = await openMail("Open draft email: Budget");
   click(await findButton("Load attachments"));
-  const authorize = await findButton("Allow and continue");
+  await within(details).findByText(/Couldn’t load the attachments/u);
   expect(
-    within(details).getByText(
-      "I can’t see which files are attached to this email yet. Can I check Gmail for you?",
-    ),
-  ).toBeInTheDocument();
-  expect(
-    within(details).getByText(
-      "sender@example.com will stay connected to Okou after you allow access.",
-    ),
-  ).toBeInTheDocument();
-  click(authorize);
-  await waitFor(() => {
-    expect(popup.location.href).toBe(authorizationUrl);
-  });
-  expect(action("Allow and continue", details)).toHaveAttribute(
-    "aria-busy",
-    "true",
-  );
-  expect(
-    within(details).getByText(/sender@example\.com will stay connected/u),
-  ).toBeInTheDocument();
+    within(details).queryByText("Allow and continue"),
+  ).not.toBeInTheDocument();
   await closeMail(details);
-  expect(popup.closed).toBeTruthy();
-  completions.set(oauthAttemptId, crypto.randomUUID());
-  context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+  context.mocks.ably.trigger("connector:changed", {
+    connectorSlug: "google-gmail-mcp",
+  });
   const panel = await openMail("Open draft email: Budget");
   await within(panel).findByText("Load attachments");
   expect(requests).toStrictEqual([{ messageId: "message-1" }]);

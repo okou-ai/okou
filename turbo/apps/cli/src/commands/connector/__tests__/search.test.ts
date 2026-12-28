@@ -938,7 +938,7 @@ describe("okou connector search command", () => {
           },
           {
             slug: "gmail",
-            guidance: expect.stringContaining("workflow triggers"),
+            guidance: expect.stringContaining("google-gmail-mcp"),
           },
         ],
         actions: [],

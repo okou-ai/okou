@@ -1,10 +1,13 @@
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, not, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { notionWorkflowPendingEvents } from "@okouai/db/schema/notion-event";
 
-import { gmailAutomationProjectionConfig } from "./gmail-automation-account.service";
+import {
+  gmailAutomationProjectionConfig,
+  boundGmailMcpAccountSql,
+} from "./gmail-automation-account.service";
 import { notionAutomationProjectionValues } from "./notion-automation-account.service";
 import {
   automationAccountEventTypes,
@@ -62,6 +65,7 @@ export function ownerProjectionCondition(
     eq(workflowAutomations.ownerUserId, owner.userId),
     eq(workflowAutomations.kind, "event"),
     inArray(workflowAutomations.eventType, automationAccountEventTypes(slug)),
+    slug === "gmail" ? not(boundGmailMcpAccountSql()) : undefined,
   );
 }
 export function ownerProjectionSelection(

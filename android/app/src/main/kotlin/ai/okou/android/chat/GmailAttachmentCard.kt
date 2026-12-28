@@ -102,11 +102,8 @@ internal fun GmailRunAttachmentCard(card: GmailAttachmentRequest, modifier: Modi
                 )
             }
             else -> {
-                val connection =
-                    (state as? GmailAttachmentState.Review)?.access as? GmailAccess.Connect
                 Text(
-                    if (connection == null) stringResource(R.string.gmail_run_attachment_review)
-                    else stringResource(R.string.gmail_run_attachment_connect, connection.email),
+                    stringResource(R.string.gmail_run_attachment_review),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 ConversationActionButtons {

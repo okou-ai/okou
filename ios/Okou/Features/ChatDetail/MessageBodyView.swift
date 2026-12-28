@@ -240,9 +240,7 @@ private struct MessageRenderUnitView: View {
       .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
       .modifier(ChatCardSurface())
     case .gmailAttachment(let request):
-      if let approvals = message.approvals, let connectors = message.connectorActions,
-        let store = approvals.gmailAttachment(request, connectors: connectors)
-      {
+      if let store = message.approvals?.gmailAttachment(request) {
         GmailAttachmentCard(store: store, loadsState: message.loadsActions)
           .id(ObjectIdentifier(store))
       }

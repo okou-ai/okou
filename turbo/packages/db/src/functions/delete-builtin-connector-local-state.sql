@@ -1,4 +1,5 @@
--- One finite local deletion; provider revocation remains after commit.
+-- MCP watches are always bound to their original connection. A classic
+-- account deletion must leave them alone, even after a feature rollback.
 CREATE OR REPLACE FUNCTION public.delete_builtin_connector_local_state(
   p_input jsonb,
   p_clock timestamp without time zone
@@ -88,7 +89,7 @@ BEGIN
       WHERE connector_id = resolved_id AND status IN ('pending', 'running');
   END IF;
 
-  IF slug = 'gmail' AND p_input->>'pinGmail' = 'true' THEN
+  IF slug = 'google-gmail-mcp' OR (slug = 'gmail' AND p_input->>'pinGmail' = 'true') THEN
     -- The owner must explicitly choose another mailbox before re-enabling.
     UPDATE public.workflow_automations
       SET event_connector_id = NULL, enabled = false,
@@ -102,7 +103,12 @@ BEGIN
     FOR automation IN SELECT id, workflow_id, event_type, event_config, event_connector_id
       FROM public.workflow_automations
       WHERE org_id = organization AND owner_user_id = member AND kind = 'event'
-        AND ((slug = 'gmail' AND event_type IN ('gmail-new-message', 'gmail-label-applied'))
+        AND ((slug = 'gmail' AND event_type IN ('gmail-new-message', 'gmail-label-applied')
+            AND NOT EXISTS (
+              SELECT 1 FROM public.connectors AS pinned
+              WHERE pinned.id = workflow_automations.event_connector_id
+                AND pinned.connector_slug = 'google-gmail-mcp'
+            ))
           OR (slug = 'google-calendar' AND event_type IN ('google-calendar-event-created',
             'google-calendar-event-updated', 'google-calendar-event-cancelled'))
           OR (slug = 'google-meet' AND event_type = 'google-meet-transcript-generated')

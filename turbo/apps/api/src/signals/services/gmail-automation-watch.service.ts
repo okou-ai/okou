@@ -1,4 +1,8 @@
-import { pinGmailAutomations$ } from "./gmail-automation-account.service";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
+import {
+  pinGmailAutomations$,
+  boundGmailMcpAccountSql,
+} from "./gmail-automation-account.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { gmailWatchStates } from "@okouai/db/schema/gmail-event";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
@@ -165,8 +169,9 @@ function gmailWatchPublicationSql(
     eq(connectors.id, args.connectorId),
     eq(connectors.orgId, args.orgId),
     eq(connectors.userId, args.userId),
-    eq(connectors.connectorSlug, "gmail"),
+    inArray(connectors.connectorSlug, ["gmail", "google-gmail-mcp"]),
     eq(connectors.needsReconnect, false),
+    memberConnectorAccountAllowedSql(),
     sql`(${connectors.externalEmail} IS NULL OR lower(${connectors.externalEmail}) = ${normalizeGmailAddress(args.emailAddress)})`,
   );
   const consumerCondition = and(
@@ -472,22 +477,24 @@ export const repairGmailAutomationProjections$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    if (await set(pinGmailAutomations$, args, signal)) {
-      // Pause a detached or denied mailbox. Signing into another account must
-      // never reactivate the listener or move its filters to that account.
-      await db
-        .update(workflowAutomations)
-        .set({ enabled: false, updatedAt: nowDate() })
-        .where(
-          and(
-            eq(workflowAutomations.orgId, args.orgId),
-            eq(workflowAutomations.ownerUserId, args.userId),
-            eq(workflowAutomations.enabled, true),
-            inArray(workflowAutomations.eventType, [...GMAIL_EVENT_TYPES]),
-            not(workflowAutomationBoundConnectorEligibleSql("gmail")),
-          ),
-        );
-      signal.throwIfAborted();
+    const pinned = await set(pinGmailAutomations$, args, signal);
+    // Pause a detached or denied mailbox. Signing into another account must
+    // never reactivate the listener or move its filters to that account.
+    await db
+      .update(workflowAutomations)
+      .set({ enabled: false, updatedAt: nowDate() })
+      .where(
+        and(
+          eq(workflowAutomations.orgId, args.orgId),
+          eq(workflowAutomations.ownerUserId, args.userId),
+          eq(workflowAutomations.enabled, true),
+          inArray(workflowAutomations.eventType, [...GMAIL_EVENT_TYPES]),
+          pinned ? undefined : boundGmailMcpAccountSql(),
+          not(workflowAutomationBoundConnectorEligibleSql("gmail")),
+        ),
+      );
+    signal.throwIfAborted();
+    if (pinned) {
       return;
     }
     // One conditional UPDATE computes each target from the current
@@ -501,6 +508,7 @@ export const repairGmailAutomationProjections$ = command(
         FROM ${workflowAutomations}
         WHERE ${workflowAutomations.orgId} = ${args.orgId} AND ${workflowAutomations.ownerUserId} = ${args.userId}
           AND ${workflowAutomations.kind} = 'event' AND ${workflowAutomations.eventType} IN ('gmail-new-message', 'gmail-label-applied')
+          AND NOT ${boundGmailMcpAccountSql()}
       )
       UPDATE ${workflowAutomations} SET event_connector_id = candidates.desired_connector_id,
         event_config = CASE WHEN ${workflowAutomations.eventType} = 'gmail-label-applied'

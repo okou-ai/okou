@@ -5,7 +5,16 @@ import { workflowUserAutomationThreads } from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 
 import { command } from "ccstate";
-import { and, asc, desc, eq, exists, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { object, uuid } from "zod";
 
@@ -68,7 +77,9 @@ function eligibleWorkflowAutomationAccounts(
       and(
         eq(connectors.orgId, args.orgId),
         eq(connectors.userId, args.userId),
-        eq(connectors.connectorSlug, args.connectorSlug),
+        args.connectorSlug === "gmail" && boundConnectorId
+          ? inArray(connectors.connectorSlug, ["gmail", "google-gmail-mcp"])
+          : eq(connectors.connectorSlug, args.connectorSlug),
         memberConnectorAccountAllowedSql(),
         boundConnectorId === undefined
           ? undefined

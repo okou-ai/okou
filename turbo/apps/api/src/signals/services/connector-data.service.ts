@@ -1969,8 +1969,9 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
         ? resolution.mutation.existing
         : null;
     const pinGmail =
-      args.runtimeMethod.connectorSlug === "gmail" &&
-      workspaceMcpOnly(args.featureSwitchContext);
+      args.runtimeMethod.connectorSlug === "google-gmail-mcp" ||
+      (args.runtimeMethod.connectorSlug === "gmail" &&
+        workspaceMcpOnly(args.featureSwitchContext));
     if (
       changesBoundIdentity(
         pinGmail || args.account.intent === "reconnect",

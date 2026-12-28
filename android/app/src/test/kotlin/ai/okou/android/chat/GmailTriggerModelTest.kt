@@ -35,7 +35,7 @@ internal class GmailTriggerModelTest {
 
     private fun TestScope.model(
         transport: ApiTransport,
-        authorize: suspend (String?) -> GmailSignIn = { error("Unexpected OAuth") },
+        authorize: suspend (GmailTriggerMailbox?) -> GmailSignIn = { error("Unexpected OAuth") },
     ) =
         GmailTriggerModel(
             GmailTriggerService(transport),
@@ -121,7 +121,7 @@ internal class GmailTriggerModelTest {
                 assertSame(reopened.proposal.mailboxes.last(), reopened.selected)
 
                 server.enqueue(review("$home,${work.replace(inbox, event)}"))
-                model.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
+                model.onChatChanges(ChatChanges(connectorSlugs = setOf("google-gmail-mcp")))
                 assertNull(reviews.first { it.proposal !== reopened.proposal }.selected)
                 server.enqueue(review())
                 model.deactivate(card)
@@ -308,7 +308,7 @@ internal class GmailTriggerModelTest {
         }
 
     @Test
-    fun addKeepsSourceAndVerifiedAccountSeparateAndRetryOnlySendsTheInput() =
+    fun firstConnectionUsesTheVerifiedAccountAndRetryOnlySendsTheInput() =
         withMockApiTransport { server, transport ->
             runTest {
                 val model =
@@ -316,9 +316,7 @@ internal class GmailTriggerModelTest {
                         assertNull(it)
                         GmailSignIn.Connected(connection)
                     }
-                server.enqueue(
-                    review("""{"id":"$inbox","email":"work@example.org","action":"add"}"""),
-                )
+                server.enqueue(review(accounts = ""))
                 server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
                 composer.send = { throw ApiFailure.IncompatibleResponse() }
                 model.approve(card, model.load(), prompt)
@@ -326,7 +324,7 @@ internal class GmailTriggerModelTest {
                 assertTrue(accepted.isEmpty())
                 server.requireRequest()
                 assertEquals(
-                    confirmation(connection, inbox),
+                    confirmation(connection, null),
                     Json.parseToJsonElement(server.requireRequest().body.readUtf8()),
                 )
                 composer.send = {}
@@ -345,14 +343,17 @@ internal class GmailTriggerModelTest {
             runTest {
                 val model =
                     model(transport) {
-                        assertEquals(inbox, it)
+                        assertEquals(inbox, it?.reconnectId)
+                        assertEquals("google-gmail-mcp", it?.connectorSlug)
                         GmailSignIn.Connected(connection)
                     }
                 server.enqueue(review(source = "$url&other=1"))
                 model.check(card)
                 assertEquals(Unavailable.CheckFailed, model.awaitFailure())
                 server.enqueue(
-                    review("""{"id":"$inbox","email":"work@example.org","action":"reconnect"}"""),
+                    review(
+                        """{"id":"$inbox","email":"work@example.org","action":"reconnect","connectorSlug":"google-gmail-mcp"}""",
+                    ),
                 )
                 model.approve(card, model.load(), prompt)
                 assertEquals(Unavailable.WrongMailbox, model.awaitFailure())
@@ -382,9 +383,9 @@ internal class GmailTriggerModelTest {
     fun receiptDuringOAuthRetiresTheCardAndReopeningNeedsNoReview() =
         withMockApiTransport { server, transport ->
             runTest {
-                ConnectorApiFixture().use { fixture ->
+                ConnectorApiFixture(gmailSlug = "google-gmail-mcp").use { fixture ->
                     withConnectorModelEnv(fixture.service) { env ->
-                        val model = model(transport) { env.overlay.authorizeGmail(it) }
+                        val model = model(transport) { env.overlay.authorizeGmailWithTimeout(it) }
                         server.enqueue(review(accounts = ""))
                         model.approve(card, model.load(), prompt)
                         val connector = env.overlay.connector
@@ -590,10 +591,10 @@ internal class GmailTriggerModelTest {
     private suspend fun GmailTriggerModel.awaitFailure() =
         observe(card).filterIsInstance<Unavailable>().first()
 
-    private fun confirmation(connectionId: String, sourceId: String) = buildJsonObject {
+    private fun confirmation(connectionId: String, sourceId: String?) = buildJsonObject {
         put("sourceUrl", url)
         put("gmailConnectionId", connectionId)
-        put("gmailSourceId", sourceId)
+        if (sourceId != null) put("gmailSourceId", sourceId)
     }
 
     private suspend fun GmailTriggerModel.load(): GmailTriggerState.Review {

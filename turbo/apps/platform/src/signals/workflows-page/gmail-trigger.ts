@@ -15,10 +15,40 @@ import {
   getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail,
 } from "../okou-page/settings/connectors.ts";
 
-const gmail$ = connectorCatalogItemBySlug("gmail");
-export const gmailOAuth$ = computed(async (get) => {
-  return oauthDetails(await get(gmail$));
-});
+type GmailSlug = NonNullable<GmailTriggerMailbox["connectorSlug"]>;
+
+function connectorOAuth(slug: GmailSlug) {
+  const connector$ = connectorCatalogItemBySlug(slug);
+  return computed(async (get) => {
+    const details = oauthDetails(await get(connector$));
+    return details && { ...details, slug };
+  });
+}
+
+const mcpOAuth$ = connectorOAuth("google-gmail-mcp");
+const classicOAuth$ = connectorOAuth("gmail");
+
+export function gmailAuthorization(mailboxes: readonly GmailTriggerMailbox[]) {
+  // An empty picker starts a first connection. Reauthorize only the
+  // connection the server identified, including legacy Gmail watches.
+  const reconnect = mailboxes.filter((box) => {
+    return box.action === "reconnect";
+  });
+  return {
+    mcp:
+      !mailboxes.length ||
+      reconnect.some((box) => {
+        return box.connectorSlug === "google-gmail-mcp";
+      })
+        ? mcpOAuth$
+        : null,
+    classic: reconnect.some((box) => {
+      return box.connectorSlug !== "google-gmail-mcp";
+    })
+      ? classicOAuth$
+      : null,
+  };
+}
 
 function oauthDetails(connector: PlatformConnectorCatalogStatusItem | null) {
   if (!connector) {
@@ -38,7 +68,8 @@ function oauthDetails(connector: PlatformConnectorCatalogStatusItem | null) {
 
 export interface GmailSelection {
   readonly mailbox: GmailTriggerMailbox | null;
-  readonly oauth: ReturnType<typeof oauthDetails>;
+  readonly oauth:
+    (NonNullable<ReturnType<typeof oauthDetails>> & { slug: GmailSlug }) | null;
 }
 
 const target$ = state<{ readonly automationId: string } | null>(null);
@@ -54,7 +85,8 @@ export const selectGmailEnable$ = command(({ set }, id: string | null) => {
 
 export interface GmailOptions {
   readonly mailboxes: readonly GmailTriggerMailbox[];
-  readonly oauth: GmailSelection["oauth"];
+  readonly mcp: GmailSelection["oauth"];
+  readonly classic: GmailSelection["oauth"];
 }
 
 function mailboxForm() {
@@ -73,14 +105,12 @@ function mailboxForm() {
     );
 
     const { mailboxes } = result.body;
-    const needsAuth =
-      !mailboxes.length ||
-      mailboxes.some((item) => {
-        return item.action !== "use";
-      });
-    const oauth = needsAuth ? await get(gmailOAuth$) : null;
-
-    return { mailboxes, oauth };
+    const { mcp, classic } = gmailAuthorization(mailboxes);
+    return {
+      mailboxes,
+      mcp: mcp && (await get(mcp)),
+      classic: classic && (await get(classic)),
+    };
   });
   const selectedId$ = state<string | null>(null);
   return {
@@ -113,13 +143,13 @@ export const authorizeGmail$ = command(
     if (mailbox?.action === "use") {
       return { gmailSourceId: mailbox.id, gmailConnectionId: mailbox.id };
     }
-    if (!oauth) {
+    if (!oauth || mailbox?.action === "add") {
       return null;
     }
     const connected = await set(
       connectBuiltinConnectorOAuthAuthCode$,
       {
-        connectorSlug: "gmail",
+        connectorSlug: oauth.slug,
         method: oauth.method,
         options: {
           connectorIcon: oauth.connectorIcon,
@@ -133,7 +163,7 @@ export const authorizeGmail$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (!connected) {
+    if (!connected || (mailbox && mailbox.id !== connected.connectionId)) {
       return null;
     }
     connected.attemptSignal.throwIfAborted();

@@ -143,6 +143,7 @@ class RealtimeTokenBridgeTest {
         }
         check("""{"connectorSlug":"github"}""", "github")
         check("""{"connectorSlug":"gmail"}""", "gmail", mail = true)
+        check("""{"connectorSlug":"google-gmail-mcp"}""", "google-gmail-mcp", mail = true)
         val outlook = GsonJsonObject().apply { addProperty("connectorSlug", "outlook-mail") }
         check(outlook, "outlook-mail", mail = true)
         check("""{"customConnectorId":"${threadId.uppercase()}"}""", "custom:$threadId")

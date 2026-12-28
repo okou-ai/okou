@@ -36,8 +36,8 @@ function sameMailbox(a: GoogleAccount, b: GoogleAccount) {
   );
 }
 
-// Only the label and the connection intent leave the server. A Gmail MCP
-// connection can identify a mailbox but cannot register its REST watch.
+// A trigger selects an existing credential directly. Only use Google's
+// stable identity to collapse duplicate choices, never to swap a grant.
 export const gmailTriggerAccounts$ = command(
   async ({ set }, owner: Owner, signal: AbortSignal) => {
     if (!(await set(pinGmailAutomations$, owner, signal))) {
@@ -67,27 +67,14 @@ export const gmailTriggerAccounts$ = command(
     signal.throwIfAborted();
     const snapshot = await set(
       readConnectorRuntimeAuthSelection$,
-      { connectorSlugs: ["gmail"] },
+      { connectorSlugs: ["gmail", "google-gmail-mcp"] },
       signal,
     );
     signal.throwIfAborted();
+    const available: GmailTriggerMailbox[] = [];
     const mailboxes: GmailTriggerMailbox[] = [];
     for (const row of rows) {
-      if (!row.allowed || !row.email) {
-        continue;
-      }
-      if (row.slug === "google-gmail-mcp") {
-        if (
-          row.externalId &&
-          !rows.some((other) => {
-            return other.slug === "gmail" && sameMailbox(row, other);
-          })
-        ) {
-          mailboxes.push({ id: row.id, email: row.email, action: "add" });
-        }
-        continue;
-      }
-      if (row.method !== "oauth") {
+      if (!row.allowed || !row.email || !row.slug || row.method !== "oauth") {
         continue;
       }
       const runtime = resolveStoredBuiltinConnectorRuntimeMethod({
@@ -95,7 +82,7 @@ export const gmailTriggerAccounts$ = command(
         stored: {
           authMethodId: row.method,
           connectorId: row.id,
-          connectorSlug: "gmail",
+          connectorSlug: row.slug,
         },
       });
       if (!runtime) {
@@ -107,15 +94,63 @@ export const gmailTriggerAccounts$ = command(
           runtime.method,
           scopes.parse(JSON.parse(row.scopes)),
         );
-      mailboxes.push({
+      const reconnect = row.reconnect || missingScope;
+      const mailbox: GmailTriggerMailbox = {
         id: row.id,
         email: row.email,
-        action: row.reconnect || missingScope ? "reconnect" : "use",
-      });
+        action: reconnect ? "reconnect" : "use",
+        ...(reconnect && row.slug === "google-gmail-mcp"
+          ? { connectorSlug: row.slug }
+          : {}),
+      };
+      available.push(mailbox);
+      if (
+        row.slug === "google-gmail-mcp" ||
+        !rows.some((other) => {
+          return other.slug === "google-gmail-mcp" && sameMailbox(row, other);
+        })
+      ) {
+        mailboxes.push(mailbox);
+      }
     }
-    return { mailboxes, rows };
+    return { mailboxes, rows, available };
   },
 );
+
+// A previously confirmed MCP watch is still bound after rollout reversal.
+// Let only ordinary Gmail accounts use the legacy default-selection path.
+const existingMcpBinding$ = command(
+  async ({ set }, args: Owner, id: string, signal: AbortSignal) => {
+    const [bound] = await set(writeDb$)
+      .select({ allowed: memberConnectorAccountAllowedSql() })
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.orgId, args.orgId),
+          eq(connectors.userId, args.userId),
+          eq(connectors.id, id),
+          eq(connectors.connectorSlug, "google-gmail-mcp"),
+        ),
+      );
+    signal.throwIfAborted();
+    if (!bound) {
+      return undefined;
+    }
+    return bound.allowed ? id : null;
+  },
+);
+
+function hasSingleIdentity(rows: readonly GoogleAccount[], id: string) {
+  const source = rows.find((row) => {
+    return row.id === id;
+  });
+  return (
+    source &&
+    rows.every((row) => {
+      return sameMailbox(row, source);
+    })
+  );
+}
 
 export const confirmedGmailAccount$ = command(
   async (
@@ -133,14 +168,21 @@ export const confirmedGmailAccount$ = command(
     // The switch can change while Google is open. Never reinterpret a
     // submitted mailbox as the default of a different, legacy session.
     if (!accounts) {
-      return [gmailSourceId, gmailConnectionId, args.requestedEmail].some(
-        Boolean,
-      )
-        ? null
+      if (gmailSourceId || gmailConnectionId || args.requestedEmail) {
+        return null;
+      }
+      return args.boundId
+        ? set(existingMcpBinding$, args, args.boundId, signal)
         : undefined;
     }
-    const { mailboxes, rows } = accounts;
-    const id = gmailConnectionId ?? args.boundId ?? mailboxes[0]?.id;
+    if (gmailSourceId && gmailSourceId !== gmailConnectionId) {
+      return null;
+    }
+    // Existing listeners, including classic Gmail, stay on their original grant.
+    const { rows } = accounts;
+    const id = gmailConnectionId ?? args.boundId ?? accounts.mailboxes[0]?.id;
+    const mailboxes =
+      id === args.boundId ? accounts.available : accounts.mailboxes;
     const ready = mailboxes.find((m) => {
       return (
         m.id === id &&
@@ -155,29 +197,10 @@ export const confirmedGmailAccount$ = command(
     if (args.editing) {
       return args.boundId === ready.id ? ready.id : null;
     }
-    const oauth = rows.find((r) => {
-      return r.id === ready.id;
-    });
-    if (!oauth) {
-      return null;
-    }
-    if (!gmailConnectionId) {
-      // Older clients and agent calls may proceed only for one unambiguous
-      // identity. A detached listener needs a fresh human choice.
-      if (
-        gmailSourceId ||
-        args.boundId === null ||
-        rows.some((r) => {
-          return !sameMailbox(r, oauth);
-        })
-      ) {
-        return null;
-      }
-    } else if (gmailSourceId) {
-      const source = rows.find((r) => {
-        return r.id === gmailSourceId;
-      });
-      if (!source?.allowed || !sameMailbox(source, oauth)) {
+    if (!gmailConnectionId && !args.boundId) {
+      // Older clients may proceed only for one unambiguous identity.
+      // A detached listener needs a fresh human choice.
+      if (args.boundId === null || !hasSingleIdentity(rows, ready.id)) {
         return null;
       }
     }

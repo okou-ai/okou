@@ -185,6 +185,7 @@ class ConnectorApiFixture(
     private val requireDeviceEnvironment: Boolean = false,
     includeStravaExample: Boolean = false,
     transportDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val gmailSlug: String = "gmail",
 ) : Closeable {
     private val https = FixtureHttpsServer()
     private val transport: ApiTransport
@@ -373,7 +374,7 @@ class ConnectorApiFixture(
                 "external-code",
             )
         }
-        add(CatalogEntry("gmail", "Gmail", "查找邮件、整理往来记录和起草回复。", "email", 1))
+        add(CatalogEntry(gmailSlug, "Gmail", "查找邮件、整理往来记录和起草回复。", "email", 1))
         add(CatalogEntry("slack", "Slack", "查找团队消息、读取频道并起草更新。", "communication-collaboration", 2))
         if (includeStravaExample)
             add(
@@ -623,7 +624,7 @@ class ConnectorApiFixture(
     fun authorizeGmail(displayName: String? = null): Unit =
         synchronized(accounts) {
             accounts[CONNECTOR_GMAIL_ACCOUNT] =
-                FixtureAccount("gmail", displayName, "gmail@example.com")
+                FixtureAccount(gmailSlug, displayName, "gmail@example.com")
             oauthCompletion = CONNECTOR_GMAIL_ACCOUNT
         }
 
@@ -1090,7 +1091,8 @@ class ConnectorApiFixture(
                             }
                         } else {
                             val (read, write) =
-                                if (slug == "gmail") "读取邮件" to "起草与发送邮件" else "读取日历与日程" to "创建和更新日程"
+                                if (slug == gmailSlug) "读取邮件" to "起草与发送邮件"
+                                else "读取日历与日程" to "创建和更新日程"
                             """{"name":"$read","description":"Read saved items"},{"name":"$write","description":"Manage saved items"}"""
                         }
                     val count = customNames?.size ?: 2
@@ -1227,7 +1229,7 @@ class ConnectorApiFixture(
                 """{"connectionId":"$id"}""".toJsonResponse()
             }
             request.method == "POST" &&
-                (path == "/api/connectors/gmail/oauth/start" ||
+                (path == "/api/connectors/$gmailSlug/oauth/start" ||
                     path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start" ||
                     path == "/api/connectors/slack/oauth/start" ||
                     path == "/api/connectors/strava/oauth/start") -> {

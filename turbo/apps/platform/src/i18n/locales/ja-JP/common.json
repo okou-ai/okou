@@ -1971,7 +1971,6 @@
     "gmailAttachment": {
       "approve": "今回のみ許可して続行",
       "closed": "このリクエストは終了しました。",
-      "connect": "{{email}} の Gmail に接続してください。アカウントの接続は維持されます。添付ファイルは次の実行時のみ、最長 24 時間利用できます。",
       "failed": "送信を確認できませんでした。再試行する前にチャットを確認してください。",
       "review": "Okou が Gmail からファイルをダウンロードし、このチャットで処理を続けます。非公開のコピーにアクセスできるのは次の実行のみで、最長 24 時間です。",
       "submitted": "今回の実行用にファイルを送信しました。",
@@ -2161,7 +2160,6 @@
       }
     },
     "mail": {
-      "attachmentAccessAction": "許可して続ける",
       "attachmentsFailed": "添付ファイルを読み込めませんでした。もう一度試すか、Gmail でメールを開いてください。",
       "batch": {
         "bouncedCount_other": "配信失敗 {{count}} 通",
@@ -2192,13 +2190,6 @@
         "unknownDescription": "再試行する前にメールサービスで状態を確認してください。このメールが自動的に再送信されることはありません。"
       },
       "bcc": "BCC",
-      "bounceAccess": {
-        "account": "許可すると、{{email}} は Okou に接続されたままになります。",
-        "description": "Gmail で配信エラーを確認してもいいですか？",
-        "enable": "返送の確認を有効にする",
-        "enabled": "次回の確認からメールの返送をチェックします。",
-        "unconfirmed": "{{email}} へのアクセスを確認できませんでした。メールは送信済みです。"
-      },
       "bounceAll_other": "宛先 {{count}} 件すべてが配信失敗",
       "bounceMore_other": "ほか {{count}} 件のアドレスが配信失敗",
       "bounceReason": {
@@ -2213,9 +2204,6 @@
       "bounceShowLess": "折りたたむ",
       "cc": "cc",
       "closeDetails": "メールの詳細を閉じる",
-      "connectedAccountNotice": "許可すると、{{email}} は Okou に接続されたままになります。",
-      "connectForAttachment": "まだ「{{filename}}」の中身を確認できません。Gmail からこのファイルを読み込んでもいいですか？",
-      "connectForAttachments": "このメールの添付ファイルがまだ見えません。Gmail で確認してもいいですか？",
       "deleted": "この下書きは削除されました。",
       "deletedEmail": "削除されたメール: {{subject}}",
       "details": "メールの詳細",

@@ -7,7 +7,7 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   authorizeGmail$,
-  gmailOAuth$,
+  gmailAuthorization,
   type GmailSelection,
 } from "../workflows-page/gmail-trigger.ts";
 import {
@@ -77,13 +77,12 @@ function createTriggerReview(
       return null;
     }
     const { mailboxes, created } = result.body;
-    const connect =
-      !created &&
-      (!mailboxes.length ||
-        mailboxes.some((item) => {
-          return item.action !== "use";
-        }));
-    return { ...result.body, oauth: connect ? await get(gmailOAuth$) : null };
+    const { mcp, classic } = gmailAuthorization(mailboxes);
+    return {
+      ...result.body,
+      mcp: !created && mcp ? await get(mcp) : null,
+      classic: !created && classic ? await get(classic) : null,
+    };
   });
 }
 

@@ -13,7 +13,6 @@
     <string name="gmail_attachment_hint">Escolha um arquivo salvo e confira no chat antes de enviar.</string>
     <string name="gmail_run_attachment_approve">Permitir uma vez e continuar</string>
     <string name="gmail_run_attachment_closed">Esta solicitação foi encerrada.</string>
-    <string name="gmail_run_attachment_connect">Conecte o Gmail de %1$s. A conta continuará conectada. Só a próxima execução poderá acessar estes arquivos, por até 24 horas.</string>
     <string name="gmail_run_attachment_failed">Não foi possível confirmar o envio. Confira o chat antes de tentar novamente.</string>
     <string name="gmail_run_attachment_review">O Okou vai baixar estes arquivos do Gmail e continuar nesta conversa. Apenas a próxima execução terá acesso às cópias privadas, por até 24 horas.</string>
     <string name="gmail_run_attachment_submitted">Arquivos enviados para uma única execução.</string>

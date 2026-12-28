@@ -33,7 +33,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
     private fun render(
         transport: ApiTransport,
         source: String = link,
-        authorize: suspend (String?) -> GmailSignIn = { error("Unexpected OAuth") },
+        authorize: suspend (GmailTriggerMailbox?) -> GmailSignIn = { error("Unexpected OAuth") },
     ) {
         compose.setOkouContent {
             val cards = viewModel {
@@ -73,7 +73,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
     fun selectingAMailboxThenCancellingNeverWrites() = withMockApiTransport { server, transport ->
         server.enqueue(
             review(
-                """{"id":"$inbox","email":"work@example.org","action":"use"},{"id":"$event","email":"personal@example.org","action":"add"}""",
+                """{"id":"$inbox","email":"work@example.org","action":"use"},{"id":"$event","email":"personal@example.org","action":"reconnect"}""",
             ),
         )
         render(transport)
@@ -125,7 +125,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             )
             val attempts = ArrayDeque(listOf(GmailSignIn.Failed, GmailSignIn.Cancelled))
             render(transport) { selected ->
-                assertEquals(event, selected)
+                assertEquals(event, selected?.reconnectId)
                 attempts.removeFirst()
             }
             compose.waitForCardText("personal@example.org")

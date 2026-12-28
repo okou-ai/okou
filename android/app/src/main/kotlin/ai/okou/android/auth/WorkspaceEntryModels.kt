@@ -7,6 +7,7 @@ import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatHistoryWarming
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConversationActionCards
+import ai.okou.android.chat.GmailReviewSwitch
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.connectors.ConnectorModel
@@ -197,6 +198,9 @@ internal fun ViewModelStore.workspaceEntries(
                         onFailure = onFailure,
                         onRunAccepted = history::invalidate,
                         commandCache = composerJournal.workflowCacheFile(identity),
+                        gmailMcpEnabled = {
+                            featureSwitches.snapshot.value[GmailReviewSwitch] == true
+                        },
                     )
                     .also { workflows ->
                         workflows.viewModelScope.launch {

@@ -29,7 +29,7 @@ interface MailApi {
         @Path("threadId") `pathThreadId`: String,
         @Path("sourceEventId") `pathSourceEventId`: String,
         @Body body: GmailAttachmentApproval,
-    ): Response<JsonObject>
+    ): Response<GmailAttachmentReceipt>
 
     @GET("/api/mail/drafts/{mailDraftId}")
     suspend fun `mailDraft`(

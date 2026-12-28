@@ -8,25 +8,25 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
-class GmailAttachmentAuthorizationTest {
+class GmailTriggerAuthorizationTest {
     @Test
     fun inlineApprovalReservesItsOwnSlotUntilReleased() {
         val slot = ConversationCardOverlaySlot()
-        val attachment = ConversationAuthorizationOwner.Gmail
+        val trigger = ConversationAuthorizationOwner.Gmail
         val draft = ConversationAuthorizationOwner.MailDraft
         val connector = ConversationAuthorizationOwner.ConnectorCard
 
-        assertTrue(slot.showAuthorization(attachment))
+        assertTrue(slot.showAuthorization(trigger))
         assertEquals(ConversationCardOverlay.GmailAuthorization, slot.active)
         slot.closeAuthorization(draft)
         assertFalse(slot.showAuthorization(connector))
         slot.closeAuthorization(connector)
         assertFalse(slot.showAuthorization(draft))
 
-        slot.closeAuthorization(attachment)
+        slot.closeAuthorization(trigger)
         assertNull(slot.active)
         assertTrue(slot.showAuthorization(draft))
-        assertFalse(slot.showAuthorization(attachment))
+        assertFalse(slot.showAuthorization(trigger))
         slot.closeAuthorization(draft)
         assertTrue(slot.showAuthorization(connector))
     }
@@ -47,10 +47,10 @@ class GmailAttachmentAuthorizationTest {
 
     @Test
     fun browserReturnsCannotLaunchAnotherGrantOrConsumeAnUnrelatedAttempt() = runTest {
-        ConnectorApiFixture().use { fixture ->
+        ConnectorApiFixture(gmailSlug = "google-gmail-mcp").use { fixture ->
             withConnectorModelEnv(fixture.service) { env ->
                 val model = env.overlay.connector
-                val attempt = async { env.overlay.authorizeGmail(null) }
+                val attempt = async { env.overlay.authorizeGmailWithTimeout(null) }
                 val pending =
                     model.uiState.first {
                         val action = it.action
@@ -83,7 +83,7 @@ class GmailAttachmentAuthorizationTest {
             if (refuse) fixture.googleNativeCallbackErrorMessage = "Access denied"
             withConnectorModelEnv(fixture.service) { env ->
                 val model = env.overlay.connector
-                val attempt = async { env.overlay.authorizeGmail(null) }
+                val attempt = async { env.overlay.authorizeGmail(null, "gmail") }
                 val pending =
                     model.uiState.first {
                         val action = it.action
@@ -94,7 +94,7 @@ class GmailAttachmentAuthorizationTest {
                 val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
                 assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
                 assertFalse(model.beginGoogleNativeAuthorization(step.attemptId))
-                assertEquals(GmailSignIn.Failed, env.overlay.authorizeGmail(null))
+                assertEquals(GmailSignIn.Failed, env.overlay.authorizeGmail(null, "gmail"))
                 assertNull(env.auth.authorizing.value)
                 if (cancel) model.cancelGoogleNativeAuthorization(step.attemptId)
                 else

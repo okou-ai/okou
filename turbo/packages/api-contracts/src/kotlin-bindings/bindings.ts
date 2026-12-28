@@ -607,8 +607,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     domain: "mail",
     name: "continueWithGmailAttachments",
     request: "GmailAttachmentApproval",
-    response: "GmailAttachmentConnect",
-    alternateResponse: { status: 201, type: "GmailAttachmentReceipt" },
+    response: "GmailAttachmentReceipt",
     route: webFilesContract.continueWithGmailAttachments,
   },
   {
@@ -2301,13 +2300,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "GmailAttachmentApproval",
     schema: webFilesContract.continueWithGmailAttachments.body,
     direction: "input",
-  },
-  {
-    domain: "mail",
-    name: "GmailAttachmentConnect",
-    schema: webFilesContract.continueWithGmailAttachments.responses[200],
-    direction: "output",
-    reusableOutput: true,
   },
   {
     domain: "mail",

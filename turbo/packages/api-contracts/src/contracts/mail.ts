@@ -26,7 +26,6 @@ import type {
 } from "../validators/mail";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { connectorAccountMutationIntentSchema } from "./connector-accounts";
 
 export {
   mailProviderSchema,
@@ -192,17 +191,8 @@ export const threadMailSummarySchema = object({
   bounced: boolean().optional(),
 });
 
-const gmailBounceAccessSchema = discriminatedUnion("kind", [
-  object({ kind: literal("ready") }),
-  object({
-    kind: literal("connect"),
-    email: string(),
-    account: discriminatedUnion("intent", [
-      object({ intent: literal("add") }),
-      object({ intent: literal("reconnect"), connectionId: uuid() }),
-    ]),
-  }),
-]);
+// Older Web clients check readiness after sending.
+const gmailBounceAccessSchema = object({ kind: literal("ready") });
 export type GmailBounceAccess = zInfer<typeof gmailBounceAccessSchema>;
 
 const sendMailDraftsInputSchema = object({
@@ -243,22 +233,12 @@ const reviewedAttachmentFile = object({
 
 export type ReviewedAttachmentFile = zInfer<typeof reviewedAttachmentFile>;
 
-const gmailAttachmentConnection = object({
-  email: string(),
-  account: connectorAccountMutationIntentSchema,
-});
-export type GmailAttachmentConnection = zInfer<
-  typeof gmailAttachmentConnection
->;
-
 const reviewedAttachmentErrors = {
   400: apiErrorSchema,
   401: apiErrorSchema,
   403: apiErrorSchema,
   404: apiErrorSchema,
-  409: apiErrorSchema.extend({
-    connection: gmailAttachmentConnection.optional(),
-  }),
+  409: apiErrorSchema,
   503: apiErrorSchema,
 };
 

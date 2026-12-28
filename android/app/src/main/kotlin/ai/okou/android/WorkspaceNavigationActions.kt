@@ -1557,7 +1557,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         state.workflowConnectionReturn = null
-        state.workflowConnectorVisit = WorkflowConnectorVisit(slug, ruleId)
+        val target = models.workflows?.connectionTarget(slug) ?: slug
+        state.workflowConnectorVisit = WorkflowConnectorVisit(target, ruleId)
     }
 
     fun openListChat(chat: ConfirmedChat) {

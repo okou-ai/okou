@@ -103,6 +103,7 @@ const OWNER_WATCH_RECONCILERS = {
 } as const;
 
 const CONNECTOR_SLUG_WATCH_RECONCILERS = {
+  "google-gmail-mcp": reconcileGmailWatchesForUser$,
   gmail: reconcileGmailWatchesForUser$,
   "google-calendar": reconcileGoogleCalendarWatchesForUser$,
   "google-forms": reconcileGoogleFormsWatchesForUser$,

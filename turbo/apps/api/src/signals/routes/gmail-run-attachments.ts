@@ -101,12 +101,12 @@ const attachmentAccess$ = command(async ({ set }, signal: AbortSignal) => {
     return { status: 200 as const, body: { kind: "submitted" as const } };
   }
   const account = await set(gmailAttachmentAccount$, request, signal);
-  if (account.kind === "unavailable") {
+  if (!account) {
     return conflict("Check the original Gmail account and Chat permissions");
   }
   return {
     status: 200 as const,
-    body: account.kind === "connect" ? account : { kind: "ready" as const },
+    body: { kind: "ready" as const },
   };
 });
 
@@ -133,28 +133,17 @@ const continueWithAttachments$ = command(
     }
     const account = await set(gmailAttachmentAccount$, request, signal);
     signal.throwIfAborted();
-    // An OAuth callback can confirm a grant, never select the mailbox.
+    // Older clients may supply a receipt. It must never select a different grant.
     const authorized = approval.data.authorizedConnectionId;
-    if (
-      account.kind === "unavailable" ||
-      (authorized &&
-        (account.kind !== "ok" ||
-          account.connection.connectorId !== authorized))
-    ) {
-      return conflict("Connect and allow Gmail for the requested account");
-    }
-    if (account.kind === "connect") {
-      return { status: 200 as const, body: account };
+    if (!account || (authorized && account.connectorId !== authorized)) {
+      return conflict("Check the original Gmail account and Chat permissions");
     }
     const result = await set(
       readApprovedGmailAttachments$,
-      { orgId, userId, card, connection: account.connection },
+      { orgId, userId, card, connection: account },
       signal,
     );
     signal.throwIfAborted();
-    if (result.kind === "connect") {
-      return { status: 200 as const, body: result };
-    }
     if (result.kind === "unavailable") {
       return conflict(
         "Check the Gmail account, sender, file names and attachment sizes before trying again",

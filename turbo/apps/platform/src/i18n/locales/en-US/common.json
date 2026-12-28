@@ -1976,7 +1976,6 @@
     "gmailAttachment": {
       "approve": "Allow once and continue",
       "closed": "This request is closed.",
-      "connect": "Connect Gmail for {{email}}. The account stays connected. Only the next run can access these files, for up to 24 hours.",
       "failed": "Couldn’t confirm submission. Check this chat before trying again.",
       "review": "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.",
       "submitted": "Files submitted for one run.",
@@ -2166,7 +2165,6 @@
       }
     },
     "mail": {
-      "attachmentAccessAction": "Allow and continue",
       "attachmentsFailed": "Couldn’t load the attachments. Try again or open the message in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} bounced",
@@ -2206,13 +2204,6 @@
         "unknownDescription": "Check the provider before trying again. This email will not be sent again automatically."
       },
       "bcc": "bcc",
-      "bounceAccess": {
-        "account": "{{email}} will stay connected to Okou.",
-        "description": "Can I check Gmail for delivery failures?",
-        "enable": "Enable bounce checks",
-        "enabled": "I’ll check for delivery failures at the next scheduled check.",
-        "unconfirmed": "I couldn’t confirm access to {{email}}. Your email has already been sent."
-      },
       "bounceAll_one": "{{count}} recipient bounced",
       "bounceAll_other": "All {{count}} recipients bounced",
       "bounceMore_one": "{{count}} more bounced address",
@@ -2229,9 +2220,6 @@
       "bounceShowLess": "Show less",
       "cc": "cc",
       "closeDetails": "Close email details",
-      "connectedAccountNotice": "{{email}} will stay connected to Okou after you allow access.",
-      "connectForAttachment": "I can’t open “{{filename}}” yet. Can I access Gmail to load it for you?",
-      "connectForAttachments": "I can’t see which files are attached to this email yet. Can I check Gmail for you?",
       "deleted": "This draft was deleted.",
       "deletedEmail": "Deleted email: {{subject}}",
       "details": "Email details",

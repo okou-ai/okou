@@ -9,7 +9,6 @@ import {
   url,
   uuid,
 } from "zod";
-import { connectorAccountMutationIntentSchema } from "./connector-accounts";
 import { authHeadersSchema } from "./base";
 import { apiErrorSchema } from "./errors";
 import { initContract } from "./trpc-contract";
@@ -22,12 +21,6 @@ const gmailAttachmentRequest = {
   headers: authHeadersSchema,
 } as const;
 
-const gmailConnectionRequired = object({
-  kind: literal("connect"),
-  email: string(),
-  account: connectorAccountMutationIntentSchema,
-});
-
 export const webFilesContract = c.router({
   gmailAttachmentAccess: {
     ...gmailAttachmentRequest,
@@ -36,7 +29,6 @@ export const webFilesContract = c.router({
       200: discriminatedUnion("kind", [
         object({ kind: literal("ready") }),
         object({ kind: literal("submitted") }),
-        gmailConnectionRequired,
       ]),
       401: apiErrorSchema,
       403: apiErrorSchema,
@@ -44,7 +36,7 @@ export const webFilesContract = c.router({
       409: apiErrorSchema,
     },
     summary:
-      "Check whether a Gmail attachment request needs OAuth without contacting Gmail",
+      "Check the original Gmail connection and submission status without contacting Gmail",
   },
   continueWithGmailAttachments: {
     ...gmailAttachmentRequest,
@@ -55,7 +47,6 @@ export const webFilesContract = c.router({
       authorizedConnectionId: uuid().optional(),
     }),
     responses: {
-      200: gmailConnectionRequired,
       201: object({ threadId: uuid(), createdAt: string().optional() }),
       400: apiErrorSchema,
       401: apiErrorSchema,

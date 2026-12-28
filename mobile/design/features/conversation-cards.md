@@ -669,8 +669,9 @@ Currently implemented on Android.
   the controls disabled until that operation settles. After leaving the chat,
   ignore any late sign-in result.
 - Only **Create trigger** or **Connect and create trigger** can authorize
-  creation. Use the existing Gmail sign-in flow for a new or expired
-  connection. Opening the card, selecting an address, **Cancel**, and leaving
+  creation. Use the selected Gmail connection for the watch. A new mailbox
+  uses Gmail MCP. Reconnect an expired grant on its original connector.
+  Opening the card, selecting an address, **Cancel**, and leaving
   sign-in unfinished create nothing. If a receipt arrives from another device
   during sign-in, release the authorization slot and ignore a late return from
   that attempt.
@@ -702,10 +703,9 @@ Shipped on both Android and iOS.
   `Checking request…` / `Submitting…` loading rows; on Android, by showing an
   inline spinner inside the disabled `Allow once and continue` button alongside
   disabled `Cancel`). Only
-  an explicit `Allow once and continue` (alongside `Cancel`) can start the
-  normal Gmail connector for the indicated account without an intermediate
-  sheet. Closing the card, refusing OAuth, an expired attempt, or a mismatched
-  account cannot resume.
+  an explicit `Allow once and continue` (alongside `Cancel`) can request the
+  files. The server uses the original Gmail connection. A missing, expired,
+  or disallowed connection makes the request unavailable.
 - When a decision arrives from another device or completes, replace controls on
   the original chat and reply with `Files submitted for one run.` for a
   submission or `This request is closed.` for a rejection or revocation,
@@ -721,7 +721,7 @@ Shipped on both Android and iOS.
   Leaving the last card cancels the read. Reopening the same chat keeps
   any scheduled retry on its original timeline. Closing an overlay or
   reopening the chat keeps an approval in progress and its controls disabled.
-  Leaving the chat ends any pending sign-in. An unconfirmed submission
+  An unconfirmed submission
   still requires an explicit status check or a recorded outcome, even if a
   notification reopens the chat while the card is visible.
 

@@ -40,7 +40,6 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
     unavailable,
     failed,
     cancel,
-    connecting: account?.kind === "connect" ? account.email : null,
     checking: access.state === "loading",
     onApprove: () => {
       detach(approve(retryCheck, viewSignal), Reason.DomCallback);
@@ -54,32 +53,14 @@ function GmailAttachmentNotice({
   approval: ReturnType<typeof useAttachmentApproval>;
 }) {
   const { t } = useTranslation();
-  const { done, failed, connecting, unavailable } = approval;
-  const showConnection = !done && !failed && connecting;
+  const { failed, unavailable } = approval;
   return (
     <div className="relative grid min-w-0 wrap-anywhere text-sm leading-5">
-      {/* Reserve one extra line for the account before the lookup enables
-          approval. Long addresses can scroll without moving the buttons. */}
-      <p
-        className={cn(
-          "pb-5 text-muted-foreground",
-          (failed || showConnection) && "invisible",
-        )}
-      >
+      <p className={cn("text-muted-foreground", failed && "invisible")}>
         {t(($) => {
           return $.chat.gmailAttachment.review;
         })}
       </p>
-      {showConnection && (
-        <p className="absolute inset-0 overflow-y-auto text-muted-foreground">
-          {t(
-            ($) => {
-              return $.chat.gmailAttachment.connect;
-            },
-            { email: connecting },
-          )}
-        </p>
-      )}
       {failed && (
         <p
           className="absolute inset-0 overflow-y-auto text-destructive"

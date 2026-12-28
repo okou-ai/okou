@@ -1807,6 +1807,7 @@ const gmailTriggerMailbox = object({
   id: uuid(),
   email: string(),
   action: zEnum(["use", "add", "reconnect"]),
+  connectorSlug: zEnum(["gmail", "google-gmail-mcp"]).optional(),
 });
 export type GmailTriggerMailbox = zInfer<typeof gmailTriggerMailbox>;
 

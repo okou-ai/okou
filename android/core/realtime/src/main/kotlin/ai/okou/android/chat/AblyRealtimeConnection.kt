@@ -433,7 +433,8 @@ internal fun connectorChange(data: Any?): ChatChanges? {
         return ChatChanges(
             connectorSlugs = slugs,
             mailConnectorSlugs =
-                if (slug == "gmail" || slug == "outlook-mail") slugs else emptySet(),
+                if (slug == "gmail" || slug == "google-gmail-mcp" || slug == "outlook-mail") slugs
+                else emptySet(),
         )
     }
     val customId =

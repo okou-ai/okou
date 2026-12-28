@@ -20,6 +20,7 @@ export const synchronizeChatConnectorAutomationAccounts$ = command(
     }
     const scope = { orgId: owner.orgId, userId: owner.userId };
     switch (owner.target.connectorSlug) {
+      case "google-gmail-mcp":
       case "gmail": {
         await set(repairGmailAutomationProjections$, scope, signal);
         break;

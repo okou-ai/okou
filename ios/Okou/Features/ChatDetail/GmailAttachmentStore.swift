@@ -17,7 +17,6 @@ final class GmailAttachmentStore {
   private let active = CCState.State(false)
   private let revision = CCState.State(0)
   private let client: APIClient
-  private let connectors: ConnectorActionStore
   private let didFail: @MainActor (Error) -> Void
   private let didContinue: @MainActor () async -> Void
   private let retain: @MainActor (GmailAttachmentStore) -> Void
@@ -27,7 +26,7 @@ final class GmailAttachmentStore {
 
   init(
     card: ChatGmailAttachmentRequest, client: APIClient, graph: CCState.Store,
-    enabled: Computed<Bool>, connectors: ConnectorActionStore,
+    enabled: Computed<Bool>,
     didFail: @escaping @MainActor (Error) -> Void,
     didContinue: @escaping @MainActor () async -> Void,
     retain: @escaping @MainActor (GmailAttachmentStore) -> Void,
@@ -36,7 +35,6 @@ final class GmailAttachmentStore {
     self.card = card
     self.graph = graph
     self.client = client
-    self.connectors = connectors
     self.didFail = didFail
     self.didContinue = didContinue
     self.retain = retain
@@ -125,10 +123,17 @@ final class GmailAttachmentStore {
           try graph.set(local, .review)
           return
         }
-        let result = try await submit(reviewed)
+        // A different device may have submitted this card while it was open.
+        let access = try await client.gmailAttachmentAccess(card)
         try checkOwner()
-        try graph.set(local, result)
-        if result == .submitted { await didContinue() }
+        if access == .ready {
+          awaitingReceipt = true
+          try await client.approveGmailAttachments(card)
+          try checkOwner()
+          awaitingReceipt = false
+        }
+        try graph.set(local, .submitted)
+        await didContinue()
       } catch {
         guard !Task.isCancelled else { return }
         let rejected = (error as? APIClientError)?.statusCode.map { (400..<500).contains($0) }
@@ -145,32 +150,6 @@ final class GmailAttachmentStore {
   private func checkOwner() throws {
     try Task.checkCancellation()
     guard try graph.get(phase) == .working else { throw CancellationError() }
-  }
-
-  private func submit(_ reviewed: ChatGmailAttachmentAccess) async throws -> Phase {
-    try checkOwner()
-    // Revalidate a cached card before starting OAuth, including after a different device acted.
-    var current = try await client.gmailAttachmentAccess(card)
-    try checkOwner()
-    if current == .submitted { return .submitted }
-    guard current == reviewed else { return .review }
-    if current == .ready {
-      awaitingReceipt = true
-      current = try await client.approveGmailAttachments(card)
-      try checkOwner()
-      awaitingReceipt = false
-      if current == .submitted { return .submitted }
-    }
-    guard case .connect(_, let expected) = current else { return .unavailable }
-    guard
-      let confirmed = try await connectors.authorizeGmail(
-        threadID: card.threadID, reconnectID: expected)
-    else { return .review }
-    try checkOwner()
-    // Only the attachment endpoint can compare Google's issuer and subject to the MCP account.
-    awaitingReceipt = true
-    let result = try await client.approveGmailAttachments(card, authorizedConnectionID: confirmed)
-    return result == .submitted ? .submitted : .unavailable
   }
 
   isolated deinit { operation?.cancel() }

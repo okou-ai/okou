@@ -1971,7 +1971,6 @@
     "gmailAttachment": {
       "approve": "이번만 허용하고 계속",
       "closed": "요청이 종료되었습니다.",
-      "connect": "{{email}}의 Gmail을 연결하세요. 계정 연결은 유지됩니다. 이 파일은 다음 실행에서만 최대 24시간 동안 사용할 수 있습니다.",
       "failed": "제출 여부를 확인할 수 없습니다. 다시 시도하기 전에 채팅을 확인하세요.",
       "review": "Okou가 Gmail에서 파일을 다운로드하고 이 채팅에서 작업을 계속합니다. 비공개 사본은 다음 실행에서만 최대 24시간 동안 사용할 수 있습니다.",
       "submitted": "이번 실행에만 사용할 파일을 제출했습니다.",
@@ -2161,7 +2160,6 @@
       }
     },
     "mail": {
-      "attachmentAccessAction": "허용하고 계속하기",
       "attachmentsFailed": "첨부파일을 불러올 수 없습니다. 다시 시도하거나 Gmail에서 메일을 열어 보세요.",
       "batch": {
         "bouncedCount_other": "{{count}}통 반송됨",
@@ -2192,13 +2190,6 @@
         "unknownDescription": "재시도하기 전에 메일 서비스에서 상태를 확인하세요. 이 이메일은 자동으로 다시 발송되지 않습니다."
       },
       "bcc": "숨은 참조",
-      "bounceAccess": {
-        "account": "허용하면 {{email}} 계정은 Okou에 계속 연결돼요.",
-        "description": "Gmail에서 반송 여부를 확인해도 될까요?",
-        "enable": "반송 확인 켜기",
-        "enabled": "다음 예정된 확인부터 반송 여부를 살펴볼게요.",
-        "unconfirmed": "{{email}} 접근 권한을 확인할 수 없어요. 메일은 이미 전송됐어요."
-      },
       "bounceAll_other": "수신자 {{count}}명 모두 반송됨",
       "bounceMore_other": "외 {{count}}개 주소 반송됨",
       "bounceReason": {
@@ -2213,9 +2204,6 @@
       "bounceShowLess": "접기",
       "cc": "참조",
       "closeDetails": "이메일 세부정보 닫기",
-      "connectedAccountNotice": "허용하면 {{email}} 계정이 Okou에 계속 연결됩니다.",
-      "connectForAttachment": "아직 ‘{{filename}}’의 내용을 볼 수 없어요. Gmail에서 이 파일을 불러와도 될까요?",
-      "connectForAttachments": "아직 이 이메일에 어떤 파일이 첨부되어 있는지 볼 수 없어요. Gmail에서 확인해도 될까요?",
       "deleted": "이 초안은 삭제되었습니다.",
       "deletedEmail": "삭제된 이메일: {{subject}}",
       "details": "이메일 세부정보",

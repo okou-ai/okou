@@ -27,14 +27,11 @@ sealed interface GmailAttachmentState {
     data object Unconfirmed : GmailAttachmentState
 }
 
-/**
- * Workspace-owned, main-thread operations. A row remount or provider return never replays a POST.
- */
+/** Workspace-owned, main-thread operations. A row remount never replays a POST. */
 class GmailAttachmentModel(
     private val service: GmailAttachmentService,
     private val scope: CoroutineScope,
     private val enabled: () -> Boolean,
-    private val authorize: suspend (GmailAccess.Connect) -> String?,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val recorded: (GmailAttachmentRequest) -> FollowupDelivery? = { null },
@@ -74,7 +71,8 @@ class GmailAttachmentModel(
         if (
             changes.resync ||
                 changes.connectorAccountAccess ||
-                "gmail" in changes.mailConnectorSlugs
+                "gmail" in changes.mailConnectorSlugs ||
+                "google-gmail-mcp" in changes.mailConnectorSlugs
         ) {
             for (card in cards.visibleKeys) refresh(card)
         }
@@ -157,31 +155,15 @@ class GmailAttachmentModel(
                 access = submit(card) ?: return@run GmailAttachmentState.Unconfirmed
                 checkOwner(card)
             }
-            if (access is GmailAccess.Connect) {
-                val confirmed = authorize(access) ?: return@run reviewed
-                checkOwner(card)
-                if (
-                    !isStrictUuid(confirmed) ||
-                        (access.reconnectId != null && !confirmed.equals(access.reconnectId, true))
-                )
-                    return@run GmailAttachmentState.Unavailable
-                // The server compares the receipt to the Google subject of the original MCP
-                // account.
-                access = submit(card, confirmed) ?: return@run GmailAttachmentState.Unconfirmed
-                checkOwner(card)
-            }
             if (access == GmailAccess.Submitted) onAccepted(card.threadId)
             review(access)
         }
     }
 
     // Only a failure while writing can mean that the server accepted an input without a receipt.
-    private suspend fun submit(
-        card: GmailAttachmentRequest,
-        connectionId: String? = null,
-    ): GmailAccess? =
+    private suspend fun submit(card: GmailAttachmentRequest): GmailAccess? =
         try {
-            service.approve(card, connectionId)
+            service.approve(card)
         } catch (error: ApiFailure) {
             checkOwner(card)
             if (error is ApiFailure.Http && error.status in 400..499) throw error
@@ -201,7 +183,7 @@ class GmailAttachmentModel(
 
     private suspend fun checkOwner(card: GmailAttachmentRequest) {
         currentCoroutineContext().ensureActive()
-        // A receipt may already be in history before its collector or an OAuth return runs.
+        // A receipt may already be in history before its collector runs.
         if (!enabled() || reconcile(card))
             throw CancellationException("Attachment approval is no longer active")
     }

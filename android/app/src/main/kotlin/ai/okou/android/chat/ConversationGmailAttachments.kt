@@ -10,7 +10,6 @@ internal class ConversationGmailAttachments(
     service: GmailAttachmentService,
     history: StateFlow<ConversationUiState>,
     val switches: StateFlow<FeatureSwitchSnapshot>,
-    authorization: ConversationConnectorAuthorization?,
     scope: CoroutineScope,
     onAccepted: (String) -> Unit,
     onSessionFailure: (ApiFailure) -> Unit,
@@ -20,10 +19,6 @@ internal class ConversationGmailAttachments(
             service,
             scope,
             enabled = { switches.value[GmailReviewSwitch] == true },
-            authorize = { access ->
-                val signIn = authorization.authorizeGmailWithTimeout(access.reconnectId)
-                (signIn as? GmailSignIn.Connected)?.connectionId
-            },
             onAccepted = onAccepted,
             onSessionFailure = onSessionFailure,
             recorded = { card -> history.value.recordedInput(card.threadId, card.inputId) },
