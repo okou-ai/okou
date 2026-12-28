@@ -658,7 +658,7 @@ impl From<Native<'_>> for HostUpload {
     }
 }
 
-fn pin_destination(path: &Path) -> Result<fs::File> {
+pub(super) fn pin_destination(path: &Path) -> Result<fs::File> {
     // A relative rename must not create a path that stat and read cannot use.
     if path.as_os_str().len() >= libc::PATH_MAX as usize {
         return Err(Error::BadRequest("File path is too long"));
@@ -673,7 +673,7 @@ fn pin_destination(path: &Path) -> Result<fs::File> {
 pub(super) struct Destination {
     pub path: PathBuf,
     pub existing: Option<fs::Metadata>,
-    directory: fs::File,
+    pub directory: fs::File,
 }
 
 impl Destination {

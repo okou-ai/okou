@@ -317,7 +317,8 @@ opening target streams. On failure the node sends `error` and closes the link.
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite",
-    "transfer"
+    "transfer",
+    "tree"
   ],
   "limits": {
     "maxStreams": 128
@@ -734,7 +735,7 @@ each path and enforces the current folder grant.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
 `mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `fileVersion`,
-`mkdirParents`, `removeRecursive`, `renameOverwrite` and `transfer` independently for sessions
+`mkdirParents`, `removeRecursive`, `renameOverwrite`, `transfer` and `tree` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
 read and ordinary PUT available. The flags describe protocol support. Every
@@ -969,8 +970,8 @@ Reads time out after 10 seconds and reject output above 512 KiB or 1,000
 status entries. A 422 includes a reason such as `not_repository` or `too_large`.
 Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
-Directory archives are intentionally not part of `svc:fs`; directory transfer
-uses rsync over `svc:exec`.
+The public CLI uses rsync over `svc:exec`. Native directory transfers use
+individual file offers on one upgraded stream.
 
 #### Single-file transfer
 
@@ -1052,6 +1053,59 @@ After attempting commit, a sender without a valid receipt must report an
 unknown outcome and must not replay the write. The receiver already knows
 its local result if the receipt cannot be delivered. A single-file transfer
 never changes transport on failure.
+
+#### Native tree transfer
+
+Desktop and standalone advertise `tree` independently of `transfer`.
+Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
+with `Connection: Upgrade`, `Upgrade: okou-tree/1` and a JSON body such as
+`{"direction":"upload","path":"~/project"}`. Use `download` for the reverse
+direction. Require the feature and a matching 101 response. The same size,
+label, condition and path rules as single-file transfer apply. Each endpoint
+uses an exact path without a trailing slash. The parent must already exist.
+A directory merges its contents into that path and keeps unrelated children.
+
+After upgrade the source sends depth-first arrays of up to 64 entries in
+the same 64 KiB length-prefixed JSON format. The total offered file size
+per batch is at most 8 MiB except for a single larger file. Each entry has
+a `type` and the following fields.
+
+| Type | Fields |
+| --- | --- |
+| `directory` | `name`, `directory` with the single-file stamp and mode |
+| `file` | `name`, `file` with the single-file stamp and mode |
+| `link` | `name`, literal UTF-8 `target` |
+| `leave` | Ends the current directory |
+
+Use the empty name for the root only. Other names are single UTF-8
+components. Reject dot segments, reserved staging names, duplicates,
+special files and incomplete scans. Limit nesting to 64 directories and
+account at most 32 MiB for names in open directories. Include dotfiles and
+empty directories. Never descend through child links. Recreate symbolic
+links without replacing conflicting names. Hard-linked files are independent
+copies. A source enumeration failure can send `{"scanError":"…"}` in place of
+the next batch. EOF before the root is complete indicates interruption.
+
+The receiver replies with `{"decisions":["copy","skip","compare"]}`, one
+decision per regular file in order. Use the single-file metadata rule.
+For matching whole-second stamps, compare even small files. The sender
+provides one raw 32-byte SHA-256 digest per comparison. The receiver sends
+the full decision array again, replacing only comparisons with `copy` or
+`skip`. Unreadable existing contents require copying. Each `copy` consumes
+exactly the offered number of bytes in order.
+
+Recheck source versions including skips, then send one `"commit"` authorizing
+the batch. The sender may send the next metadata array while awaiting
+`"committed"`. It must read failures during writes. Check skipped versions
+and publish up to four staged files concurrently with the single-file
+sync and replacement guarantees. Finish links and directory times after
+children. Keep existing directory modes and apply ordinary creation
+permissions to new directories. Invalidate host caches before acknowledging.
+The final receipt covers the root file, link or closing directory entry.
+The receiver can report `{"failed":{"code":"transfer_failed","message":"…","partial":true}}`.
+Created directories and committed children can remain after interruption.
+A missing commit receipt leaves the sender uncertain. Never replay writes.
+Record one host activity result for the operation.
 
 ### `svc:terminal`
 

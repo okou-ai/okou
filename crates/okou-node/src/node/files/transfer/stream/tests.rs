@@ -309,6 +309,63 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
 }
 
 #[tokio::test]
+async fn every_commit_boundary_including_flush_handles_early_replies() {
+    use std::{
+        pin::Pin,
+        task::{Context, Poll},
+    };
+
+    // Accept a prefix of the frame, then apply backpressure indefinitely.
+    struct Blocked(usize);
+    impl AsyncWrite for Blocked {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            data: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            if self.0 == 0 {
+                return Poll::Pending;
+            }
+            let n = self.0.min(data.len());
+            self.0 -= n;
+            Poll::Ready(Ok(n))
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    for prefix in 0..=4 + serde_json::to_vec(COMMIT).unwrap().len() {
+        for success in [true, false] {
+            let (reader, mut peer) = duplex(512);
+            let mut writer = Blocked(prefix);
+            let mut send = Box::pin(commit(reader, async { Ok(&mut writer) }, None::<()>));
+            assert!(futures_util::poll!(&mut send).is_pending());
+            let reply = if success {
+                json!(COMMITTED)
+            } else {
+                json!({"failed": Error::InsufficientSpace.details().1})
+            };
+            frame::write_json(&mut peer, &reply).await.unwrap();
+            let result = send
+                .now_or_never()
+                .expect("must process receipt during backpressure");
+            assert_eq!(writer.0, 0);
+            if success {
+                assert!(matches!(result, Err(TransferError::UnknownOutcome)));
+            } else {
+                assert!(
+                    matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("insufficient_space"))
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_partial_commit_cannot_be_acknowledged_as_successful() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source");

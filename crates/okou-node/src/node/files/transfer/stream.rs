@@ -16,25 +16,25 @@ use crate::node::files::{Error, native::HostUpload};
 #[cfg(test)]
 mod tests;
 
-const BUFFER: usize = 256 * 1024;
+pub(super) const BUFFER: usize = 256 * 1024;
 
 // Serde also accepts {"commit": null} for a unit enum variant. Only the
 // literal JSON string authorizes publication in okou-transfer/1.
-const COMMIT: &str = "commit";
+pub(super) const COMMIT: &str = "commit";
 const UNCHANGED: &str = "unchanged";
 const SOURCE_CHANGED: &str = "sourceChanged";
-const COMMITTED: &str = "committed";
+pub(super) const COMMITTED: &str = "committed";
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-enum Receipt {
+pub(super) enum Receipt {
     Status(String),
     Failure { failed: Value },
 }
 
 // Once the expected input has arrived, the peer must wait for our digest
 // or verdict. Stop scanning if it cancels the comparison in the meantime.
-async fn scan_while_connected<T>(
+pub(super) async fn scan_while_connected<T>(
     io: &mut (impl AsyncRead + Unpin),
     scan: impl Future<Output = Result<T, TransferError>>,
 ) -> Result<T, TransferError> {
@@ -48,7 +48,10 @@ async fn scan_while_connected<T>(
     }
 }
 
-async fn digest(file: &mut tokio::fs::File, mut left: u64) -> Result<[u8; 32], TransferError> {
+pub(super) async fn digest(
+    file: &mut tokio::fs::File,
+    mut left: u64,
+) -> Result<[u8; 32], TransferError> {
     let mut hash = Sha256::new();
     let mut buf = vec![0; left.min(BUFFER as u64) as usize];
     while left != 0 {
@@ -62,7 +65,7 @@ async fn digest(file: &mut tokio::fs::File, mut left: u64) -> Result<[u8; 32], T
 
 // Only the sender reveals a digest. Both endpoints can scan while the other
 // is reading, and the receiver needs no stage until it finds a difference.
-async fn destination_digest(
+pub(super) async fn destination_digest(
     path: &Path,
     old: &std::fs::Metadata,
 ) -> Result<Option<[u8; 32]>, TransferError> {
@@ -177,40 +180,85 @@ pub(super) async fn send(
         }
         source.file.rewind().await?;
     }
-    let (mut reader, mut writer) = tokio::io::split(io);
+    let (reader, mut writer) = tokio::io::split(io);
+    commit(
+        reader,
+        async {
+            copy(&mut source, &mut writer).await?;
+            confirm_source(&mut writer, path, &source).await?;
+            Ok(writer)
+        },
+        None::<()>,
+    )
+    .await?;
+    Ok(Outcome::Transferred(size))
+}
+
+pub(super) async fn copy(
+    source: &mut LocalFile,
+    writer: &mut (impl AsyncWrite + Unpin),
+) -> Result<(), TransferError> {
+    let size = source.meta.len();
+    if size != 0 {
+        let capacity = size.min(BUFFER as u64) as usize;
+        let mut data = BufReader::with_capacity(capacity, (&mut source.file).take(size));
+        if tokio::io::copy_buf(&mut data, writer).await? != size {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Source truncated").into());
+        }
+    }
+    Ok(())
+}
+
+enum Phase {
+    SendingData,
+    WritingCommit,
+    AwaitingReceipt,
+}
+
+// The payload future returns the writer only once the source has been rechecked.
+// Keep reading failures even when the last payload or commit byte is blocked.
+pub(super) async fn commit<W: AsyncWrite + Unpin>(
+    mut reader: impl AsyncRead + Unpin,
+    payload: impl Future<Output = Result<W, TransferError>>,
+    next_offer: Option<impl Serialize>,
+) -> Result<(), TransferError> {
     let receipt = frame::read_json::<Receipt>(&mut reader);
     tokio::pin!(receipt);
-    let mut commit_started = false;
+    let mut phase = Phase::SendingData;
     let transmit = async {
-        if size != 0 {
-            let capacity = size.min(BUFFER as u64) as usize;
-            let mut data = BufReader::with_capacity(capacity, (&mut source.file).take(size));
-            if tokio::io::copy_buf(&mut data, &mut writer).await? != size {
-                return Err(
-                    io::Error::new(io::ErrorKind::UnexpectedEof, "Source truncated").into(),
-                );
-            }
-        }
-        confirm_source(&mut writer, path, &source).await?;
+        let mut writer = payload.await?;
+        phase = Phase::WritingCommit;
         // Even a failed flush may have delivered the commit.
-        commit_started = true;
         frame::write_json(&mut writer, &COMMIT)
             .await
-            .map_err(|_| TransferError::UnknownOutcome)
+            .map_err(|_| TransferError::UnknownOutcome)?;
+        phase = Phase::AwaitingReceipt;
+        Ok::<_, TransferError>(writer)
     };
-    // A full disk can stop the receiver at any write, including the last one.
-    // Keep reading its reply even if the commit itself is flow controlled.
-    let (reply, commit_sent) = tokio::select! {
+    let mut writer = tokio::select! {
         biased;
-        early = &mut receipt => (early, false),
-        sent = transmit => {
-            sent?;
-            (receipt.await, true)
-        }
+        early = &mut receipt => return check_receipt(phase, early),
+        sent = transmit => sent?,
     };
+    // Only metadata may run ahead of the receipt. A failure cancels even
+    // a flow-controlled write of the next offer.
+    tokio::try_join!(async { check_receipt(phase, receipt.await) }, async {
+        if let Some(offer) = next_offer {
+            frame::write_json(&mut writer, &offer)
+                .await
+                .map_err(|_| TransferError::UnknownOutcome)?;
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+fn check_receipt(phase: Phase, reply: io::Result<Receipt>) -> Result<(), TransferError> {
     match reply {
-        Ok(Receipt::Status(status)) if commit_sent && status == COMMITTED => {
-            Ok(Outcome::Transferred(size))
+        Ok(Receipt::Status(status))
+            if matches!(phase, Phase::AwaitingReceipt) && status == COMMITTED =>
+        {
+            Ok(())
         }
         Ok(Receipt::Failure { failed })
             if failed.get("code").is_some_and(Value::is_string)
@@ -218,12 +266,27 @@ pub(super) async fn send(
         {
             Err(TransferError::Rejected(failed.to_string()))
         }
-        _ if commit_started => Err(TransferError::UnknownOutcome),
+        _ if !matches!(phase, Phase::SendingData) => Err(TransferError::UnknownOutcome),
         Ok(_) => Err(TransferError::Rejected(
             "Invalid or premature receipt".into(),
         )),
         Err(error) => Err(error.into()),
     }
+}
+
+pub(super) async fn read_data(
+    io: &mut (impl AsyncRead + Unpin),
+    stage: &mut Upload,
+    mut left: u64,
+) -> crate::node::files::Result<()> {
+    let mut buf = vec![0; left.min(BUFFER as u64) as usize];
+    while left != 0 {
+        let (chunk, _) = buf.split_at_mut(left.min(BUFFER as u64) as usize);
+        io.read_exact(chunk).await?;
+        stage.write(chunk).await?;
+        left -= chunk.len() as u64;
+    }
+    Ok(())
 }
 
 pub(super) async fn receive(
@@ -233,14 +296,7 @@ pub(super) async fn receive(
     attributes: FileAttributes,
 ) -> Result<(), TransferError> {
     let result = async {
-        let mut left = size;
-        let mut buf = vec![0; left.min(BUFFER as u64) as usize];
-        while left != 0 {
-            let (chunk, _) = buf.split_at_mut(left.min(BUFFER as u64) as usize);
-            io.read_exact(chunk).await?;
-            stage.write(chunk).await?;
-            left -= chunk.len() as u64;
-        }
+        read_data(&mut io, &mut stage, size).await?;
         match frame::read_json::<String>(&mut io).await?.as_str() {
             COMMIT => stage.finish(Some(attributes)).await.map(|_| ()),
             SOURCE_CHANGED => Err(Error::BadRequest("Source changed during transfer")),

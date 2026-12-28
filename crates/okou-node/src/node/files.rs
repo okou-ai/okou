@@ -38,6 +38,8 @@ pub(super) const FEATURES: &[&str] = &[
     "renameOverwrite",
     #[cfg(not(target_os = "android"))]
     "transfer",
+    #[cfg(not(target_os = "android"))]
+    "tree",
 ];
 
 pub(super) fn supports_transfer(kind: super::context::NodeKind) -> bool {
@@ -442,7 +444,7 @@ pub(super) fn check_support(
         "mkdir" if enabled("parents", false)? => "mkdirParents",
         "remove" if enabled("recursive", false)? => "removeRecursive",
         "rename" if enabled("overwrite", false)? => "renameOverwrite",
-        "stat" | "entries" | "mkdir" | "remove" | "rename" | "transfer" => route,
+        "stat" | "entries" | "mkdir" | "remove" | "rename" | "transfer" | "tree" => route,
         "write" if method == Method::PUT && headers.contains_key(header::IF_NONE_MATCH) => {
             "writeConditional"
         }
