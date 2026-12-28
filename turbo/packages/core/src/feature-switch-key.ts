@@ -50,7 +50,6 @@ export enum FeatureSwitchKey {
   GeminiAntigravity = "_geminiAntigravity",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
-  ChatReplyModelAvatar = "chatReplyModelAvatar",
   HideChatReplyAvatar = "hideChatReplyAvatar",
   ChatExternalLinkCopy = "chatExternalLinkCopy",
   CollapseLongUserMessages = "collapseLongUserMessages",
