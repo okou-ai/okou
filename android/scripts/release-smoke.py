@@ -602,10 +602,19 @@ def check_clean_device(device):
     packages = device("shell", "cmd", "package", "list", "packages", "-u").stdout.splitlines()
     if "package:android" not in packages or f"package:{PACKAGE}" in packages:
         raise RuntimeError("Expected a ready device without Okou")
-    boot_id = device("shell", "cat", "/proc/sys/kernel/random/boot_id").stdout.strip()
-    if not re.fullmatch("[0-9a-f-]{36}", boot_id):
-        raise RuntimeError("Missing Android boot ID")
-    return boot_id
+
+
+def collect_logcat(device, artifacts, mode):
+    try:
+        dump = device(
+            "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
+            check=False, timeout=LOGCAT_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired as error:
+        print(f"Could not collect emulator logcat: {error}", file=sys.stderr)
+        dump = error
+    with (artifacts / "release-smoke-logcat.log").open("a") as logcat:
+        logcat.write(f"--- {mode} ---\n{_coerce_output(dump.stdout)}{_coerce_output(dump.stderr)}\n")
 
 
 def run(
@@ -646,9 +655,10 @@ def run(
         )
 
     transport = None
+    boot_id = None
 
     def booted():
-        nonlocal transport
+        nonlocal transport, boot_id
         devices = adb_command("devices", "-l").stdout
         candidate = re.search(
             rf"^{SERIAL}[ \t]+device\b[^\n]*\btransport_id:(\d+)\b", devices, re.MULTILINE,
@@ -656,7 +666,8 @@ def run(
         if candidate is None:
             return False
         result = adb_command(
-            "-t", candidate[1], "shell", "getprop ro.boot.qemu.avd_name && getprop sys.boot_completed",
+            "-t", candidate[1], "shell",
+            "getprop ro.boot.qemu.avd_name && getprop sys.boot_completed && cat /proc/sys/kernel/random/boot_id",
             check=False,
         )
         properties = result.stdout.splitlines()
@@ -664,11 +675,44 @@ def run(
             return False
         if properties[0] != avd_name:
             raise RuntimeError(f"{SERIAL} belongs to a different AVD")
+        if len(properties) != 3 or properties[1] != "1":
+            return False
+        if not re.fullmatch("[0-9a-f-]{36}", properties[2]):
+            raise RuntimeError("Missing Android boot ID")
+        if boot_id is not None and properties[2] != boot_id:
+            raise RuntimeError("Android boot ID changed")
+        if emulator.poll() is not None:
+            raise RuntimeError("Emulator exited during ADB probe")
+        boot_id = properties[2]
         transport = candidate[1]
-        return properties[1:] == ["1"]
+        return True
 
-    def device(*args, **options):
-        return adb_command("-t", transport, *args, **options)
+    def device(*args, check=True, **options):
+        nonlocal transport
+        if args[:2] != ("logcat", "-d"):
+            return adb_command("-t", transport, *args, check=check, **options)
+
+        # ADB returns 255 when the shell stream ends without an exit status.
+        # A reconnected emulator can have a new transport even on the same boot.
+        result = adb_command("-t", transport, *args, check=False, **options)
+        if result.returncode == 255:
+            print(
+                f"logcat exit 255 on transport {transport} after {len(result.stdout.splitlines())} lines",
+                file=log, flush=True,
+            )
+            transport = None
+            try:
+                wait_until(emulator, booted, "ADB reconnect", 5)
+            except (OSError, RuntimeError) as error:
+                result.stderr += f"Could not reconnect to {SERIAL}: {error}\n"
+            else:
+                print(f"Retrying logcat on transport {transport}", file=log, flush=True)
+                result = adb_command("-t", transport, *args, check=False, **options)
+                if result.returncode == 255:
+                    transport = None
+        if check and result.returncode:
+            raise RuntimeError(f"adb logcat failed (exit {result.returncode}): {result.stderr}")
+        return result
 
     snapshot = "-no-snapshot-load" if seed else "-no-snapshot-save" if resume else "-no-snapshot"
     mode = "Quick Boot" if resume else "cold boot"
@@ -684,7 +728,8 @@ def run(
                 try:
                     wait_until(emulator, booted, "Quick Boot", 45)
                     # A snapshot load can silently fall back to a full Android boot.
-                    if check_clean_device(device) != (avd_home / "boot-id").read_text():
+                    check_clean_device(device)
+                    if boot_id != (avd_home / "boot-id").read_text():
                         raise RuntimeError("Android boot ID changed")
                 except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
                     raise SnapshotUnavailable(str(error)) from error
@@ -692,7 +737,8 @@ def run(
                 wait_until(emulator, booted, "Android boot", 180)
             print(f"Release emulator {mode} ready in {time.monotonic() - started:.1f}s", flush=True)
             if seed:
-                (avd_home / "boot-id").write_text(check_clean_device(device))
+                check_clean_device(device)
+                (avd_home / "boot-id").write_text(boot_id)
                 # Saving is asynchronous. Do not pack a partially written snapshot.
                 device("emu", "kill")
                 if emulator.wait(timeout=120):
@@ -739,13 +785,8 @@ def run(
         finally:
             try:
                 if transport is not None and not seed:
-                    diagnostics = device(
-                        "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
-                        check=False, timeout=LOGCAT_TIMEOUT,
-                    )
-                    with (artifacts / "release-smoke-logcat.log").open("a") as logcat:
-                        logcat.write(f"--- {mode} ---\n{diagnostics.stdout}{diagnostics.stderr}\n")
-            except (OSError, subprocess.TimeoutExpired) as error:
+                    collect_logcat(device, artifacts, mode)
+            except OSError as error:
                 print(f"Could not collect emulator logcat: {error}", file=sys.stderr)
             finally:
                 if emulator.poll() is None:

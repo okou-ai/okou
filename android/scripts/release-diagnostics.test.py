@@ -641,7 +641,7 @@ if args == ['devices']:
     print('List of devices attached')
 elif args == ['devices', '-l']:
     print('List of devices attached\\nemulator-5580\\tdevice transport_id:41')
-elif args == ['-t', '41', 'shell', 'getprop ro.boot.qemu.avd_name && getprop sys.boot_completed']:
+elif args[:3] == ['-t', '41', 'shell'] and args[3].startswith('getprop ro.boot.qemu.avd_name'):
     print('other-avd\\n1')
 elif args == ['-s', 'emulator-5580', 'shell', 'getprop', 'sys.boot_completed']:
     print('1')
@@ -681,11 +681,12 @@ else:
                 responses = {
                     ("devices",): "",
                     ("devices", "-l"): "emulator-5580\tdevice transport_id:41",
-                    ("-t", "41", "shell", "getprop ro.boot.qemu.avd_name && getprop sys.boot_completed"): "owned-avd\n1",
                 }
                 if args in responses:
                     return subprocess.CompletedProcess(argv, 0, responses[args], "")
                 self.assertEqual(args[:2], ("-t", "41"))
+                if args[2] == "shell" and args[3].startswith("getprop "):
+                    return subprocess.CompletedProcess(argv, 0, "owned-avd\n1\nf2758ed9-e92a-428a-b842-3e88006fc801\n", "")
                 if args[2:5] == ("shell", "su", "0"):
                     tool = args[5]
                     self.assertEqual(args[6:], ("-w", "5", "-I", "OUTPUT", "!", "-o", "lo", "-j", "REJECT"))
@@ -706,6 +707,98 @@ else:
                 emulator.return_value.terminate.assert_called_once()
             self.assertEqual(firewalls, ["iptables", "ip6tables"])
             self.assertFalse((root / "cold-start").exists())
+
+    def test_interrupted_art_dump_stays_on_the_original_boot(self):
+        run = runpy.run_path(str(SCRIPTS / "release-smoke.py"))["run"]
+        boot_id = "f2758ed9-e92a-428a-b842-3e88006fc801"
+        for fault, failure in (
+            ("empty", None),
+            ("partial", None),
+            ("same transport", None),
+            ("reboot", "boot ID changed"),
+            ("disconnect again", "logcat failed"),
+            ("stale retry and cleanup timeout", "missing from logcat"),
+        ):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / "boot-id").write_text(boot_id)
+                dumps = []
+                writes = []
+                flags = marker = ""
+
+                def command(argv, **_options):
+                    nonlocal flags, marker
+                    args = argv[1:]
+                    transport = "42" if dumps and fault != "same transport" else "41"
+                    if args == ["devices"]:
+                        return subprocess.CompletedProcess(argv, 0, "", "")
+                    if args == ["devices", "-l"]:
+                        return subprocess.CompletedProcess(argv, 0, f"emulator-5580 device transport_id:{transport}\n", "")
+                    self.assertEqual(args[:2], ["-t", transport])
+                    args = args[2:]
+                    output = ""
+                    if args[0] == "shell" and args[1].startswith("getprop "):
+                        current = "a2758ed9-e92a-428a-b842-3e88006fc801" if dumps and fault == "reboot" else boot_id
+                        output = f"{root.name}\n1\n{current}\n"
+                    elif args[:4] == ["shell", "cmd", "package", "list"]:
+                        output = "package:android\n"
+                    elif args[0] == "install":
+                        writes.append("install")
+                    elif args[:4] == ["shell", "su", "0", "setprop"]:
+                        flags = shlex.split(args[-1])[0]
+                    elif args[:2] == ["shell", "getprop"]:
+                        output = flags
+                    elif args[:2] == ["shell", "log"]:
+                        marker = args[-1]
+                    elif args[:4] == ["shell", "cmd", "package", "compile"]:
+                        writes.append("compile")
+                        output = "Success"
+                    elif args[:2] == ["logcat", "-d"] and "artd:V" in args:
+                        dumps.append(transport)
+                        self.assertLessEqual(len(dumps), 2)
+                        output = (
+                            f"OkouReleaseSmoke: {marker}\n"
+                            "artd: Running dex2oat: --compiler-filter=verify --abort-on-hard-verifier-error "
+                            "--comments=app-name:ai.okou.android,app-version-name:0.36.0\n"
+                        )
+                        if len(dumps) == 1 or fault == "disconnect again":
+                            if fault == "empty":
+                                output = ""
+                            elif fault != "stale retry and cleanup timeout":
+                                output = "old artd entry\n" * 223
+                            return subprocess.CompletedProcess(argv, 255, output, "")
+                        if fault == "stale retry and cleanup timeout":
+                            output = output.replace(marker, "old")
+                    elif args[:2] == ["logcat", "-d"] and fault == "stale retry and cleanup timeout":
+                        raise subprocess.TimeoutExpired(argv, 30, output=b"partial dump\n", stderr=b"waiting for device\n")
+                    elif args[:4] == ["shell", "cmd", "package", "resolve-activity"]:
+                        output = "ai.okou.android/.MainActivity"
+                    elif args[:3] == ["shell", "am", "start"]:
+                        output = "Status: ok"
+                    elif args[:2] == ["exec-out", "cat"]:
+                        update = (root / "required-update-fixture.json").exists()
+                        labels = ["Update Okou to continue", "Installed", "0.36.0"] if update else ["Continue to Okou"]
+                        nodes = "".join(f'<node package="ai.okou.android" text="{label}"/>' for label in labels)
+                        output = f"<hierarchy>{nodes}</hierarchy>"
+                    elif args[:4] == ["shell", "su", "0", "cat"]:
+                        output = (root / "required-update-fixture.json").read_text()
+                    return subprocess.CompletedProcess(argv, 0, output, "")
+
+                with mock.patch.dict(os.environ, ANDROID_HOME=temp), \
+                     mock.patch.object(subprocess, "run", side_effect=command), \
+                     mock.patch.object(subprocess, "Popen") as emulator:
+                    emulator.return_value.poll.return_value = None
+                    if failure:
+                        with self.assertRaisesRegex(RuntimeError, failure):
+                            run(root / "test.apk", root, root, "0.36.0", resume=True)
+                    else:
+                        run(root / "test.apk", root, root, "0.36.0", resume=True)
+                        self.assertTrue((root / "required-update/launch-outcome.json").exists())
+                self.assertEqual(writes, ["install", "compile"])
+                self.assertEqual(len(dumps), 1 if fault == "reboot" else 2)
+                self.assertTrue((root / "art-verify.txt").exists())
+                if fault == "stale retry and cleanup timeout":
+                    self.assertIn("partial dump\nwaiting for device", (root / "release-smoke-logcat.log").read_text())
 
     def test_quick_boot_discards_stale_devices_but_never_retries_an_install_failure(self):
         module = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
@@ -758,15 +851,13 @@ else:
                             argv, 1, "", "Failure calling service input: Broken pipe (32)",
                         )
                     if args[0] == "shell" and args[1].startswith("getprop "):
-                        result = f"{boots[-1].name}\n1\n"
+                        result = f"{boots[-1].name}\n1\n{boot_id}\n"
                     elif args[0] == "logcat":
                         result = f"diagnostics from boot {len(boots)}\n"
                     elif args[:4] == ["shell", "cmd", "package", "list"]:
                         result = "package:android\n"
                         if fault == "installed":
                             result += "package:ai.okou.android\n"
-                    elif args[:2] == ["shell", "cat"]:
-                        result = boot_id
                     else:
                         result = ""
                     return subprocess.CompletedProcess(argv, 0, result, "")

@@ -1034,6 +1034,12 @@ bytecode verification across 100% of `.dex` classes (`cmd package compile -m ver
 with `dalvik.vm.dex2oat-flags=--abort-on-hard-verifier-error`), checking `artd`
 logcat proof that `dex2oat` verified `ai.okou.android` without `--input-vdex`
 fast-verify so R8 bytecode verification bugs fail even on unexecuted screens.
+If a read-only logcat dump exits with ADB status 255, the harness waits briefly
+for the same emulator and Android boot, then repeats that dump once. It pins
+subsequent commands to the verified transport. The repeated dump must contain
+all required evidence on its own. Installation, compilation and launch commands
+are never replayed during recovery.
+
 Both launches must reach the signed-out surface with the production Application.
 A third launch restores a controlled, persisted minimum-version decision on the
 same installed package (self-update preference for APK, `play-updates` DataStore
