@@ -1701,6 +1701,12 @@ timestamps. Screen tracking, interaction breadcrumbs, automatic sessions and
 performance tracing are disabled. Reports also strip screen names restored
 from a previous launch, warning descriptions, IDs and arbitrary breadcrumb data.
 
+Sentry retries cached reports without running the send hook again. Both builds
+use a separate, stable cache directory so upgrades skip reports queued before
+these filters were in place. New offline reports still retry on later launches.
+The new cache starts without the old ANR marker, so the SDK may report the
+most recent ANR from Android's exit history once more after the upgrade.
+
 Provision the Android project `android` in the `okou` Sentry organization and
 set the repository variable `SENTRY_DSN_ANDROID` to its public DSN. The production
 `SENTRY_AUTH_TOKEN` must have mapping upload access to that project. The signed

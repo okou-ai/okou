@@ -15,14 +15,26 @@ import io.sentry.protocol.Request
 import io.sentry.protocol.SentryException
 import io.sentry.protocol.SentryThread
 import io.sentry.protocol.User
+import java.io.File
 import java.io.StringWriter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CrashReportingTest {
+    private val cacheDir = File("cache")
+
+    @Test
+    fun offlineReportsUseAStableDirectorySeparateFromTheLegacyQueue() {
+        val directory = checkNotNull(diagnostics().cacheDirPath)
+        assertEquals(cacheDir.absoluteFile, File(directory).parentFile)
+        assertNotEquals(cacheDir.resolve("sentry").absolutePath, directory)
+        assertEquals(directory, diagnostics().cacheDirPath)
+    }
+
     @Test
     fun automaticCollectionIsLimitedToLifecycleAndWarningBreadcrumbs() {
         val options = diagnostics()
@@ -208,7 +220,10 @@ class CrashReportingTest {
     }
 
     private fun diagnostics(onMainThread: Boolean = true) =
-        SentryAndroidOptions().apply { CrashReporting.configureDiagnostics(this) { onMainThread } }
+        SentryAndroidOptions().apply {
+            setCacheDirPath(cacheDir.resolve("sentry").absolutePath)
+            CrashReporting.configureDiagnostics(this, cacheDir) { onMainThread }
+        }
 
     private fun report(event: SentryEvent, onMainThread: Boolean = true): String {
         val options = diagnostics(onMainThread)

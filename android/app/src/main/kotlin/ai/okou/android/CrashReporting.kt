@@ -7,6 +7,7 @@ import io.sentry.SentryEvent
 import io.sentry.SentryLevel
 import io.sentry.android.core.SentryAndroid
 import io.sentry.android.core.SentryAndroidOptions
+import java.io.File
 
 internal object CrashReporting {
     private const val MAX_BREADCRUMBS = 12
@@ -34,11 +35,19 @@ internal object CrashReporting {
             options.release = "okou-android@${version.name}"
             options.dist = version.code.toString()
             options.environment = "production"
-            configureDiagnostics(options) { application.mainLooper.isCurrentThread }
+            configureDiagnostics(options, application.cacheDir) {
+                application.mainLooper.isCurrentThread
+            }
         }
     }
 
-    fun configureDiagnostics(options: SentryAndroidOptions, isMainThread: () -> Boolean) {
+    fun configureDiagnostics(
+        options: SentryAndroidOptions,
+        cacheDir: File,
+        isMainThread: () -> Boolean,
+    ) {
+        // Sentry resends cached envelopes without running beforeSend again.
+        options.setCacheDirPath(cacheDir.resolve("sentry-redacted").absolutePath)
         options.dataCollection.setUserInfo(false)
         options.isEnableAutoSessionTracking = false
         options.isEnableScreenTracking = false
