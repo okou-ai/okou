@@ -19,8 +19,8 @@ the last balance remains visible after failure, show
 
 Start each [read-only card](../shared/components.md#read-only-detail-cards)
 with a Medium tabular total and `credits`. For positive balances, add a
-proportional `8`-high bar with `3` gaps and round ends. Match `10` circular
-swatches to the
+proportional `8`-high bar with `3` gaps and round ends. Match `10`-unit
+circular swatches to the
 [categorical palette](../shared/foundations.md#color-exceptions). Align stacked
 amounts and placeholders under their labels, after the swatch and `8` gap.
 
@@ -62,7 +62,7 @@ Administrators can switch between `My usage` and `Team usage`. Use
 personal usage. On refresh failure with results show
 `Couldn’t refresh credit usage. Showing the last loaded usage.`
 
-Lead with total credits, thread or member count and a wrapping legend. Use `8`
+Lead with total credits, thread or member count and a wrapping legend. Use `8`-unit
 swatches for `Models`, `Images`, `Videos`, `Connectors` and `Other`. Each row
 shows tabular credits and a `6`-high relative bar segmented by category on
 `nested-fill`.

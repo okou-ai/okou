@@ -106,8 +106,8 @@ Explain `Each running chat uses one cloud computer from your workspace.` This
 capacity is separate from linked device limits.
 
 - Show `Working for you` and `Other members` as tabular counts. For finite
-  plans add `Available now` and a `6`-high segmented bar. Match the `8` legend
-  dots to `Running`, `QuietMark` and the neutral selected track with an
+  plans add `Available now` and a `6`-high segmented bar. Match the `8`-unit
+  legend dots to `Running`, `QuietMark` and the neutral selected track with an
   outlined dot. Stack when narrow. Include
   `Each cloud computer runs in an isolated environment.`
 - At zero available capacity show a muted `clock` banner,

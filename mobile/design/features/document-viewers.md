@@ -139,8 +139,9 @@ in the document. Omit navigation counts from search, selection, Quote and copy.
 
 ## Archives
 
-Inspect ZIP files up to 32 MiB and 2,000 entries. Hide macOS metadata, exclude
-unsafe and absolute paths and support local search.
+Inspect archives up to 32 MiB and 2,000 entries. Both platforms support ZIP.
+Hide macOS metadata, exclude unsafe and absolute paths and support local
+search.
 
 ### Android archives
 
@@ -148,11 +149,11 @@ Use `Archive` (`file-archive`) for ZIP, supported ZIP packages, TAR, compressed
 TAR and GZip. Show standalone GZip as one entry unless it contains TAR. Keep
 Android app packages, office documents and ebooks in their own file flows.
 
-- Limit expanded content to 128 MiB. Reject unsafe paths, links and devices.
-  Keep encrypted entries locked without hiding safe siblings. Use the archive
-  empty state for oversized, empty, corrupt or unsafe input. Add a banner if
-  every entry is encrypted. Preserve permitted original export and withhold
-  `Open with` during inspection or when unsafe.
+- Limit expanded TAR and GZip content to 128 MiB. Reject unsafe paths, links
+  and devices. Keep encrypted entries locked without hiding safe siblings.
+  Use the archive empty state for oversized, empty, corrupt or unsafe input.
+  Add a banner if every entry is encrypted. Preserve permitted original export
+  and withhold `Open with` during inspection or when unsafe.
 - Summarize count, expanded size and any encrypted count. Show root files
   first, then alphabetical relative paths with `folder` headings and
   [segmented rows](../shared/components.md#list-rows-and-segmented-lists). Pair
@@ -165,8 +166,8 @@ Android app packages, office documents and ebooks in their own file flows.
   [nested sequence](artifacts.md#continuous-browsing). Use standard viewers,
   [Image details](artifacts.md#details), Find and copy where applicable. Offer
   share, save and external opening only for eligible unlocked entries. Omit
-  parent link and source actions. Partial text uses the regular ceiling and
-  authorized export retains the full file.
+  parent link and source actions. Partial text uses the regular ceiling.
+  Authorized export saves the complete entry up to 64 MiB.
 - Allow nested archives. Only the top viewer responds to paging. Back restores
   each parent’s entry, scroll, focus and filter. Close inaccessible content at
   every depth.
@@ -203,9 +204,10 @@ up to 200 objects and a notice for a partial list.
   confirmation. Keep the grid stable through loading and announce only
   confirmed truncation.
 - Use muted italic `NULL` and `[BLOB, <size>]` even during selection. Return to
-  the top on sort or filter changes. `Schema` shows all columns, types and
-  primary keys. Limit the grid, Find and copy to stored values. Back dismisses
-  the schema first and eventually restores the overview row and focus.
+  the top on sort or filter changes. `Schema` shows up to 64 columns with
+  types and primary keys. Indicate when more columns exist. Limit the grid,
+  Find and copy to stored values. Back dismisses Schema, closes Find, exits
+  wide fullscreen and returns to the focused overview row.
 
 ## Verification
 

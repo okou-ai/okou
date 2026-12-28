@@ -51,10 +51,10 @@ saving. On failure restore the last confirmed choice with
 `Couldn’t update favorites.` in the originating pane.
 
 In `Filter artifacts`, `Favorites` replaces the type filter. Keep the keyword
-and group newest first
-by local time added. Show `No favorites yet` for an empty collection. Skip
-inaccessible items during paging. Where a saved relation remains, show
-`Unavailable` without a name or image and offer only removal.
+and group newest first by local time added. Show `No favorites yet` for an
+empty collection. Skip inaccessible items during paging. Where a saved
+relation remains, show `Unavailable` without a name or image and offer only
+removal.
 
 ### Delete
 
