@@ -246,8 +246,10 @@ connector's accounts.
 
 ### Sharing edits
 
-Keep `Save` disabled while the current role or audience is unknown. If the
-user loses permission to manage sharing, prevent further edits and saves.
+If the user loses permission to manage sharing, prevent further edits and
+saves. While the current role or audience is unknown, disable `Save` unless
+it [rechecks link access](../features/sharing.md#confirmed-links) after an
+uncertain save on Android.
 
 When access changes before submission, compare the selection with the latest
 confirmed access and update any warning about who will lose access. A
