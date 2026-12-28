@@ -5,11 +5,15 @@ import {
   searchConnectors,
   listConnectedConnectors,
 } from "../../lib/api/domains/connectors";
-import { workspaceMcpOnly } from "../../lib/okou-env";
+import { googleAgentRequirements } from "../../lib/okou-env";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import { padEndAnsi, stripAnsi } from "./connected-as";
-import { gmailMcpGuidance } from "./gmail-guidance";
+import {
+  isWorkspaceService,
+  requiresWorkspaceService,
+  workspaceMcpGuidance,
+} from "./workspace-guidance";
 import {
   connectorHasSavedAccounts,
   connectorDiscoveryJson,
@@ -77,12 +81,40 @@ function renderRunAvailabilityCell(lookup: RunConnectorAccountLookup): string {
 
 interface SearchMatches {
   readonly total: number;
-  readonly gmailMcpOnly: boolean;
+  readonly access: ReturnType<typeof googleAgentRequirements>;
   readonly results: readonly {
     readonly connector: ConnectorDiscoveryDefinition;
     readonly score: number;
     readonly skillAvailable: boolean;
   }[];
+}
+
+function legacyWorkspaceGuidance(
+  slug: string,
+  matches: SearchMatches,
+  gmailMcp: boolean,
+) {
+  const { driveMcpOnly, slidesMcpOnly, gmailMcpOnly } = matches.access;
+  if (slug === "google-drive" && driveMcpOnly && slidesMcpOnly) {
+    return "Keep google-drive for existing workflow triggers and user-initiated file actions. Use google-workspace-drive-mcp for Drive agent tasks and google-workspace-slides-mcp for Slides. Check the selected account separately for each service. Stop if access is unavailable.";
+  }
+  if (slug === "gmail" && gmailMcpOnly) {
+    return (
+      "Existing Gmail workflow triggers keep their original connection. " +
+      (gmailMcp
+        ? "Use google-gmail-mcp for agent tasks."
+        : "The Gmail connection for agent tasks is unavailable in these results. Stop if access is missing.")
+    );
+  }
+  return undefined;
+}
+
+function sharedDriveGuidance(slug: string, access: SearchMatches["access"]) {
+  if (slug !== "google-drive" || access.driveMcpOnly === access.slidesMcpOnly)
+    return undefined;
+  return access.driveMcpOnly
+    ? "Use google-workspace-drive-mcp for Drive agent tasks. The google-drive skill is available for Slides only."
+    : "Use google-workspace-slides-mcp for Slides agent tasks. The google-drive skill is available for Drive only.";
 }
 
 async function searchDefinitions(
@@ -92,10 +124,9 @@ async function searchDefinitions(
   if (limit !== undefined && limit > CONNECTOR_SEARCH_LIMIT) {
     throw new Error(`--limit cannot exceed ${CONNECTOR_SEARCH_LIMIT}.`);
   }
-  const { connectors, total, gmailMcpOnly } = await searchConnectors(
-    keyword,
-    limit,
-  );
+  const { connectors, total, gmailMcpOnly, driveMcpOnly, slidesMcpOnly } =
+    await searchConnectors(keyword, limit);
+  const run = googleAgentRequirements();
   const results = connectors.map(
     ({ slug, label, custom, score, skillAvailable }) => {
       const connector: ConnectorDiscoveryDefinition = custom
@@ -110,7 +141,41 @@ async function searchDefinitions(
       return { connector, score, skillAvailable };
     },
   );
-  return { results, total, gmailMcpOnly: gmailMcpOnly || workspaceMcpOnly() };
+  return {
+    results,
+    total,
+    access: {
+      gmailMcpOnly: gmailMcpOnly || run.gmailMcpOnly,
+      driveMcpOnly: driveMcpOnly || run.driveMcpOnly,
+      slidesMcpOnly: slidesMcpOnly || run.slidesMcpOnly,
+    },
+  };
+}
+
+async function workspaceGuides(
+  matches: SearchMatches,
+  runAccount?: (
+    connector: ConnectorDiscoveryDefinition,
+  ) => RunConnectorAccountLookup,
+) {
+  const guides = new Map<
+    string,
+    Awaited<ReturnType<typeof workspaceMcpGuidance>>
+  >();
+  for (const { connector } of matches.results) {
+    if (connector.kind !== "catalog") continue;
+    const slug = connector.slug;
+    if (
+      isWorkspaceService(slug) &&
+      requiresWorkspaceService(slug, matches.access)
+    ) {
+      guides.set(
+        slug,
+        await workspaceMcpGuidance(slug, runAccount?.(connector)),
+      );
+    }
+  }
+  return guides;
 }
 
 async function printSearchResults(args: {
@@ -134,7 +199,7 @@ async function printSearchResults(args: {
   readonly origin: string;
   readonly callbackPrompt: string | undefined;
 }): Promise<void> {
-  const { total, gmailMcpOnly } = args.matches;
+  const { total } = args.matches;
   const runBound = args.runAccount !== undefined;
 
   if (args.callbackPrompt !== undefined && args.matches.results.length !== 1) {
@@ -143,40 +208,35 @@ async function printSearchResults(args: {
     );
   }
 
-  const gmailMcp =
-    gmailMcpOnly &&
-    args.matches.results.find(({ connector }) => {
-      return (
-        connector.kind === "catalog" && connector.slug === "google-gmail-mcp"
-      );
-    });
-  const mcpGuidance = gmailMcp
-    ? await gmailMcpGuidance(args.runAccount?.(gmailMcp.connector))
-    : undefined;
+  const guides = await workspaceGuides(args.matches, args.runAccount);
   const results = args.matches.results.map(
     ({ connector, score, skillAvailable }) => {
-      const ordinaryGmail =
-        gmailMcpOnly &&
-        connector.kind === "catalog" &&
-        connector.slug === "gmail";
+      const legacy =
+        connector.kind === "catalog"
+          ? legacyWorkspaceGuidance(
+              connector.slug,
+              args.matches,
+              guides.has("google-gmail-mcp"),
+            )
+          : undefined;
       const mcp =
-        gmailMcp && connector === gmailMcp.connector ? mcpGuidance : undefined;
+        connector.kind === "catalog" ? guides.get(connector.slug) : undefined;
       const hasSkill =
-        !ordinaryGmail && (mcp ? mcp.status === "ready" : skillAvailable);
+        !legacy && (mcp ? mcp.status === "ready" : skillAvailable);
       return {
         connector,
         score,
         skillCommand: hasSkill
           ? `okou connector skill ${connector.slug}`
           : undefined,
-        guidance: ordinaryGmail
-          ? "Existing Gmail workflow triggers keep their original connection. " +
-            (gmailMcp
-              ? "Use google-gmail-mcp for agent tasks."
-              : "The Gmail connection for agent tasks is unavailable in these results. Stop if access is missing.")
-          : mcp?.guidance,
+        guidance:
+          legacy ??
+          mcp?.guidance ??
+          (connector.kind === "catalog"
+            ? sharedDriveGuidance(connector.slug, args.matches.access)
+            : undefined),
         unavailable: mcp?.status === "unavailable",
-        action: ordinaryGmail ? null : args.connectionAction(connector),
+        action: legacy ? null : args.connectionAction(connector),
       };
     },
   );

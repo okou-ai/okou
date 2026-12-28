@@ -101,6 +101,27 @@ describe("GET /api/connectors/search", () => {
           authMethods: ["oauth"],
         }),
       );
+      const keyword = name === "Drive" ? "google-drive" : "Slides";
+      const matches = await search(member, keyword);
+      const client = setupApp({ context, routes: builtinConnectorsRoutes })(
+        builtinConnectorsSearchContract,
+      );
+      const first = await accept(
+        client.search({
+          headers: { authorization: "Bearer clerk-session" },
+          query: { keyword, limit: 1, includeCustom: "true" },
+        }),
+        [200],
+      );
+      expect(first.body).toMatchObject({
+        [name === "Drive" ? "driveMcpOnly" : "slidesMcpOnly"]: true,
+        total: matches.length,
+        connectors: [{ slug }],
+      });
+      expect(first.body).not.toHaveProperty("gmailMcpOnly");
+      expect(first.body).not.toHaveProperty(
+        name === "Drive" ? "slidesMcpOnly" : "driveMcpOnly",
+      );
       const sibling =
         name === "Drive"
           ? "google-workspace-slides-mcp"

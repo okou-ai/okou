@@ -74,7 +74,13 @@ export function createPublicFirewallConnections(context: TestContext) {
 
   async function completeOAuth(
     actor: ApiTestUser,
-    slug: "test-oauth" | "gmail" | "google-ads" | "google-sheets" | "mercury",
+    slug:
+      | "test-oauth"
+      | "gmail"
+      | "google-ads"
+      | "google-sheets"
+      | "google-drive"
+      | "mercury",
     method: "oauth" | "api" = "oauth",
   ) {
     const started = await connectors.startOauth(actor, slug, method);
@@ -113,7 +119,7 @@ export function createPublicFirewallConnections(context: TestContext) {
 
   async function googleOAuth(
     actor: ApiTestUser,
-    slug: "gmail" | "google-ads" | "google-sheets",
+    slug: "gmail" | "google-ads" | "google-sheets" | "google-drive",
     token: ProviderToken,
   ) {
     mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");

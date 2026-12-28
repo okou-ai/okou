@@ -865,6 +865,112 @@ describe("okou connector search command", () => {
     });
   });
 
+  it.each([
+    ["drive", "google-workspace-drive-mcp", "Google Drive"],
+    ["slides", "google-workspace-slides-mcp", "Google Slides"],
+  ])(
+    "directs an opted-in member to the %s account without suggesting a legacy skill",
+    async (keyword, slug, label) => {
+      vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "");
+      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
+      vi.stubEnv("OKOU_TOKEN", "member");
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
+      server.use(
+        stubConnectedConnectors(["google-drive"]),
+        http.get(searchUrl, () => {
+          return HttpResponse.json({
+            connectors: [
+              builtin(slug, label),
+              {
+                ...builtin("google-drive", "Google Drive"),
+                skillAvailable: true,
+              },
+            ],
+            total: 2,
+            driveMcpOnly: true,
+            slidesMcpOnly: true,
+          });
+        }),
+      );
+      await searchCommand.parseAsync(["node", "okou", keyword, "--json"]);
+      const result: unknown = JSON.parse(
+        mockConsoleLog.mock.calls.flat().join("\n"),
+      );
+      expect(result).toMatchObject({
+        context: "current",
+        connectors: [
+          { slug, guidance: expect.stringContaining("account list " + slug) },
+          {
+            slug: "google-drive",
+            guidance: expect.stringContaining("workflow triggers"),
+          },
+        ],
+        actions: [
+          {
+            url: `http://localhost:3000/connectors/${slug}/connect`,
+          },
+        ],
+      });
+      expect(result).not.toHaveProperty("connectors.1.skillCommand");
+    },
+  );
+
+  it.each([
+    ["gmailMcpOnly", undefined],
+    ["driveMcpOnly", "google-workspace-drive-mcp"],
+    ["slidesMcpOnly", "google-workspace-slides-mcp"],
+  ] as const)(
+    "keeps legacy discovery with only %s enabled",
+    async (key, target) => {
+      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
+      vi.stubEnv("OKOU_TOKEN", "member");
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
+      server.use(
+        stubConnectedConnectors([]),
+        http.get(searchUrl, () => {
+          return HttpResponse.json({
+            connectors: [
+              {
+                ...builtin("google-drive", "Google Drive"),
+                skillAvailable: true,
+              },
+            ],
+            total: 1,
+            [key]: true,
+          });
+        }),
+      );
+      await searchCommand.parseAsync([
+        "node",
+        "okou",
+        "google-drive",
+        "--json",
+      ]);
+      const result: unknown = JSON.parse(
+        mockConsoleLog.mock.calls.flat().join("\n"),
+      );
+      expect(result).toMatchObject({
+        connectors: [
+          {
+            slug: "google-drive",
+            skillCommand: "okou connector skill google-drive",
+          },
+        ],
+        actions: [
+          { url: "http://localhost:3000/connectors/google-drive/connect" },
+        ],
+      });
+      if (target) {
+        expect(result).toHaveProperty(
+          "connectors.0.guidance",
+          expect.stringContaining(target),
+        );
+      } else {
+        expect(result).not.toHaveProperty("connectors.0.guidance");
+      }
+    },
+  );
+
   describe("Gmail agent guidance", () => {
     const gmail = { ...builtin("gmail", "Gmail"), skillAvailable: true };
     const mcp = builtin("google-gmail-mcp", "Gmail");
@@ -1004,6 +1110,12 @@ describe("okou connector search command", () => {
       {
         reason: "ambiguous account",
         routes: [route, { ...route, connectionId: THREAD_UUID }],
+      },
+      {
+        reason: "different Google service",
+        routes: [
+          { ...route, endpoint: "https://slidesmcp.googleapis.com/mcp/v1" },
+        ],
       },
       { reason: "missing", routes: [] },
     ])(
