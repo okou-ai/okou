@@ -27,10 +27,8 @@ import { db$, writeDb$ } from "../external/db";
 import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import {
-  usesWorkspaceOnboardingData,
-  workspaceMcpOnly,
-} from "./google-workspace-access";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import { blocksWorkspaceOnboarding } from "./google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import { onboardingDraft } from "./onboarding-draft.service";
 import { completedOnboardingCard } from "./onboarding-recommendation.service";
@@ -122,13 +120,13 @@ function choosePreset(
 function stillAuthorized(
   sources: readonly OnboardingSuggestionSource[],
   available: readonly AvailableSource[],
-  restrictWorkspace: boolean,
+  features: FeatureSwitchContext,
 ) {
   return (
     sources.length > 0 &&
     sources.every((source) => {
       return (
-        !(usesWorkspaceOnboardingData(source.slug) && restrictWorkspace) &&
+        !blocksWorkspaceOnboarding(source.slug, features) &&
         available.some((current) => {
           return (
             current.id === source.id &&
@@ -189,11 +187,7 @@ function firstSuggestion(
     if (
       generated &&
       !repeatsTask(generated, tasks) &&
-      stillAuthorized(
-        generated.sources,
-        available,
-        workspaceMcpOnly(await get(switches$)),
-      )
+      stillAuthorized(generated.sources, available, await get(switches$))
     ) {
       return { card: generated, sources: generated.sources, threadId: null };
     }

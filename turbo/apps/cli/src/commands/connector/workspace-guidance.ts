@@ -8,7 +8,7 @@ import {
   listRunMcpConnectors,
 } from "../../lib/api/domains/connectors";
 import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
-import { workspaceMcpOnly } from "../../lib/okou-env";
+import { googleAgentRequirements } from "../../lib/okou-env";
 import { connectorActionCallbackAvailable } from "./action-url";
 import type { RunConnectorAccountLookup } from "./run-account-context";
 
@@ -30,14 +30,34 @@ export function isWorkspaceService(slug: string): slug is WorkspaceMcpSlug {
   return Object.hasOwn(workspaceServices, slug);
 }
 
+export function requiresWorkspaceService(
+  slug: WorkspaceMcpSlug,
+  access: ReturnType<typeof googleAgentRequirements>,
+) {
+  switch (slug) {
+    case "google-gmail-mcp":
+      return access.gmailMcpOnly;
+    case "google-workspace-drive-mcp":
+      return access.driveMcpOnly;
+    case "google-workspace-slides-mcp":
+      return access.slidesMcpOnly;
+  }
+}
+
 export function workspaceRequirement(slug: string) {
-  if (!workspaceMcpOnly()) return undefined;
+  const access = googleAgentRequirements();
+  // Without a URL, the old skill and account are shared by both file services.
+  if (slug === "google-drive" && !access.slidesMcpOnly) return undefined;
   const official = isGmailConnector(slug)
     ? "google-gmail-mcp"
     : slug === "google-drive"
       ? "google-workspace-drive-mcp"
       : slug;
-  if (!isWorkspaceService(official)) return undefined;
+  if (
+    !isWorkspaceService(official) ||
+    !requiresWorkspaceService(official, access)
+  )
+    return undefined;
   const { name } = workspaceServices[official];
   const command = `okou connector search ${official} --json`;
   return {
@@ -59,12 +79,12 @@ export function diagnosticRequirement(
   if (target?.kind !== "builtin") return undefined;
   // Legacy Drive also carries Slides routes. An unavailable diagnostic
   // includes only the target, so keep the original request for routing.
-  if (
-    target.connectorSlug === "google-drive" &&
-    request.mode === "url" &&
-    URL.parse(request.url)?.origin === "https://slides.googleapis.com"
-  ) {
-    return workspaceRequirement("google-workspace-slides-mcp");
+  if (target.connectorSlug === "google-drive" && request.mode === "url") {
+    return workspaceRequirement(
+      URL.parse(request.url)?.origin === "https://slides.googleapis.com"
+        ? "google-workspace-slides-mcp"
+        : "google-workspace-drive-mcp",
+    );
   }
   return workspaceRequirement(target.connectorSlug);
 }

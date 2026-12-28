@@ -130,8 +130,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Browse posters, illustrations and custom image templates by category in the composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.HolidayTemplates]: {
     maintainer: "bingjie@okou.ai",
@@ -153,8 +152,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description: "Let agents create inline forms and option cards in chat.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ProjectGitStatus]: {
     maintainer: "ethan@okou.ai",
@@ -261,12 +259,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.MarkdownHtmlPreview]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Render static HTML, CSS, and SVG blocks in chat replies and Markdown reports, including PDF exports.",
-    enabled: true,
-  },
   [FeatureSwitchKey.FullBleedPresentationPreview]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -331,17 +323,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
     enabled: true,
   },
-  [FeatureSwitchKey.PresentationColorSwatches]: {
+  [FeatureSwitchKey.PresentationColorThemes]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Preview a presentation template by clicking its color swatches.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PresentationColorThemeSync]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Remember confirmed presentation color themes in local storage and sync template card covers, swatches, and direct selection.",
+      "Preview presentation templates from card color swatches, remember confirmed themes in local storage, and sync template card covers, swatches, and direct selection.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -419,9 +404,21 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Request filter access when connecting or reconnecting Gmail.",
     enabled: false,
   },
+  [FeatureSwitchKey.GoogleDriveOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Drive connection and Drive agent policy.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Slides connection and Slides agent policy.",
+    enabled: false,
+  },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
-    description: "Use the new Google connections for Gmail, Drive and Slides.",
+    description: "Use the new Google connection and agent policy for Gmail.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

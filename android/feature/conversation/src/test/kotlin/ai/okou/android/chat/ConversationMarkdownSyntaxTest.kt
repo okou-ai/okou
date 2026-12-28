@@ -183,11 +183,10 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     }
 
     @Test
-    fun htmlPreviewWaitsForItsClosingFenceAndRespectsTheWorkspaceSwitch() {
+    fun htmlPreviewWaitsForItsClosingFence() {
         val opening = "```html-preview\n<p>Sales</p>"
         val complete = "$opening\n```\n\nMore details"
         val markdown = mutableStateOf(opening)
-        val enabled = mutableStateOf(true)
         val streaming = mutableStateOf(true)
         val viewport = HtmlViewport(LazyListState()) { CompletableDeferred(true) }
         compose.setOkouContent {
@@ -200,8 +199,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                         messageId = "reply",
                         artifactTurnKey = "reply",
                         requireUrlTerminator = streaming.value,
-                        actionContext =
-                            ConversationActionContext("thread", htmlPreviewEnabled = enabled.value),
+                        actionContext = ConversationActionContext("thread"),
                         code = dummyCodeBody("reply"),
                     )
                 }
@@ -214,13 +212,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         compose.runOnIdle { markdown.value = complete }
         waitTag(preview, 5_000)
         assertDisplayed("More details")
-        compose.runOnIdle { enabled.value = false }
-        waitTag(code, 5_000)
-        tag(preview).assertDoesNotExist()
-        compose.runOnIdle {
-            enabled.value = true
-            markdown.value = opening
-        }
+        compose.runOnIdle { markdown.value = opening }
         waitTag(placeholder, 5_000)
         compose.runOnIdle { streaming.value = false }
         waitTag(code, 5_000)
@@ -328,8 +320,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                         artifacts = null,
                         messageId = "reply",
                         artifactTurnKey = "reply",
-                        actionContext =
-                            ConversationActionContext("thread", htmlPreviewEnabled = true),
+                        actionContext = ConversationActionContext("thread"),
                     )
                 }
             }

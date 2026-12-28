@@ -2,7 +2,10 @@ import {
   serviceResource,
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  FeatureSwitchKey,
+  googleRemediationSwitch,
+} from "@okouai/core/feature-switch-key";
 import {
   connectorScorer,
   connectorSearchTerms,
@@ -45,7 +48,7 @@ import {
   type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import {
-  hasLegacyWorkspaceSkill,
+  hidesLegacyWorkspaceSkill,
   DRIVE_MCP,
   SLIDES_MCP,
 } from "./google-workspace-access";
@@ -486,9 +489,7 @@ function effectiveConnectors<
     }
     return [{ connector, authMethods }];
   });
-  if (!args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation]) {
-    return visible;
-  }
+  // The visible list already filters each replacement by its own OAuth switch.
   // Keep existing accounts manageable without showing two identical choices.
   return visible.map((entry) => {
     const { connector } = entry;
@@ -870,8 +871,14 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
-  const restrictWorkspace =
-    args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true;
+  const access = {
+    workspaceMcpOnly:
+      args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
+    driveMcpOnly:
+      args.featureStates?.[googleRemediationSwitch(DRIVE_MCP)] === true,
+    slidesMcpOnly:
+      args.featureStates?.[googleRemediationSwitch(SLIDES_MCP)] === true,
+  };
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
@@ -891,9 +898,7 @@ export function connectorCatalogSearchFromSnapshot(
       ...(connector.custom ? { custom: connector.custom } : {}),
       skillAvailable:
         !(
-          restrictWorkspace &&
-          !connector.custom &&
-          hasLegacyWorkspaceSkill(connector.slug)
+          !connector.custom && hidesLegacyWorkspaceSkill(connector.slug, access)
         ) && skillSlugs.has(connector.slug),
       score,
     });
@@ -921,20 +926,19 @@ export function connectorCatalogSearchFromSnapshot(
         a.slug.localeCompare(b.slug)
       );
     });
-    if (restrictWorkspace) {
-      preferWorkspaceAgentRoutes(hits, keyword);
-    }
+    preferWorkspaceAgentRoutes(hits, keyword);
   }
   const connectors = hits.slice(0, limit);
   const showGmailGuidance =
-    restrictWorkspace &&
+    access.workspaceMcpOnly &&
     connectors.some((hit) => {
       return !hit.custom && isGmailConnector(hit.slug);
     });
   return {
     connectors,
     ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
-    ...(restrictWorkspace ? { googleOAuthRemediation: true } : {}),
+    ...(access.driveMcpOnly ? { driveMcpOnly: true } : {}),
+    ...(access.slidesMcpOnly ? { slidesMcpOnly: true } : {}),
     total: keyword ? hits.length : effective.length + args.custom.length,
   };
 }

@@ -23,11 +23,32 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+  ])("keeps %s off for staff until explicitly enabled", (key) => {
+    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
+    expect(
+      isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, staff),
+    ).toBe(true);
+    expect(isFeatureEnabled(key, staff)).toBe(false);
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    const states = getAllFeatureStates({
+      ...staff,
+      overrides: { [key]: true },
+    });
+    expect(states[FeatureSwitchKey.GoogleDriveOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+    );
+  });
+
+  it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.ChatExternalLinkCopy,
-    FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
@@ -43,8 +64,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.ImageGenerationNativeCopy,
-    FeatureSwitchKey.PresentationColorSwatches,
-    FeatureSwitchKey.PresentationColorThemeSync,
+    FeatureSwitchKey.PresentationColorThemes,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
@@ -68,6 +88,7 @@ describe("isFeatureEnabled", () => {
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.TemplateUsage, "internal"],
+    [FeatureSwitchKey.ComposerImageCategories, "released"],
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.NewYear, "released"],
     [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
@@ -76,6 +97,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ProjectGitStatus, "released"],
     [FeatureSwitchKey.PresentationTemplatePage, "released"],
     [FeatureSwitchKey.ImagePanelThumbnails, "released"],
+    [FeatureSwitchKey.ChatForms, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -342,9 +364,6 @@ describe("getFeatureSwitchMetadata", () => {
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
-      "released",
-    );
   });
 });
 

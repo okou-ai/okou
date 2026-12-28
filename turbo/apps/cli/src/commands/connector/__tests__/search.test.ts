@@ -887,7 +887,8 @@ describe("okou connector search command", () => {
               },
             ],
             total: 2,
-            googleOAuthRemediation: true,
+            driveMcpOnly: true,
+            slidesMcpOnly: true,
           });
         }),
       );
@@ -911,6 +912,62 @@ describe("okou connector search command", () => {
         ],
       });
       expect(result).not.toHaveProperty("connectors.1.skillCommand");
+    },
+  );
+
+  it.each([
+    ["gmailMcpOnly", undefined],
+    ["driveMcpOnly", "google-workspace-drive-mcp"],
+    ["slidesMcpOnly", "google-workspace-slides-mcp"],
+  ] as const)(
+    "keeps legacy discovery with only %s enabled",
+    async (key, target) => {
+      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
+      vi.stubEnv("OKOU_TOKEN", "member");
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
+      server.use(
+        stubConnectedConnectors([]),
+        http.get(searchUrl, () => {
+          return HttpResponse.json({
+            connectors: [
+              {
+                ...builtin("google-drive", "Google Drive"),
+                skillAvailable: true,
+              },
+            ],
+            total: 1,
+            [key]: true,
+          });
+        }),
+      );
+      await searchCommand.parseAsync([
+        "node",
+        "okou",
+        "google-drive",
+        "--json",
+      ]);
+      const result: unknown = JSON.parse(
+        mockConsoleLog.mock.calls.flat().join("\n"),
+      );
+      expect(result).toMatchObject({
+        connectors: [
+          {
+            slug: "google-drive",
+            skillCommand: "okou connector skill google-drive",
+          },
+        ],
+        actions: [
+          { url: "http://localhost:3000/connectors/google-drive/connect" },
+        ],
+      });
+      if (target) {
+        expect(result).toHaveProperty(
+          "connectors.0.guidance",
+          expect.stringContaining(target),
+        );
+      } else {
+        expect(result).not.toHaveProperty("connectors.0.guidance");
+      }
     },
   );
 

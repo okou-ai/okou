@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -9,7 +8,6 @@ import { server } from "../../../mocks/server";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { addPersonalSubscription } from "./helpers/personal-subscription";
 import {
   createFeishuPublicInbox,
@@ -47,9 +45,6 @@ test(
 
 async function chatAndReply(platform: FeishuPlatform) {
   const inbox = await createFeishuPublicInbox(context, platform);
-  await updateFeatureSwitchesForUser(context, inbox.admin, {
-    [FeatureSwitchKey.MarkdownHtmlPreview]: true,
-  });
   const prompt = "Review the pending release tasks";
   const incoming = inbox.message(prompt);
   inbox.history.chat.push(

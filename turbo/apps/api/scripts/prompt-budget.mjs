@@ -48,7 +48,6 @@ function measure(surface, framework, limited) {
         larkEnabled: true,
         wechatEnabled: true,
         artifactThreePointTimingEnabled: true,
-        markdownHtmlPreviewEnabled: true,
       },
       limited,
       channel,

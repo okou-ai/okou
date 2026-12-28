@@ -75,6 +75,7 @@ it.each([
     "GMAIL_TOKEN",
     "messages.read",
     "google-gmail-mcp",
+    "OKOU_WORKSPACE_MCP_ONLY",
   ],
   [
     "google-drive",
@@ -84,6 +85,7 @@ it.each([
     "GOOGLE_DRIVE_TOKEN",
     "files.list",
     "google-workspace-drive-mcp",
+    "OKOU_GOOGLE_DRIVE_MCP_ONLY",
   ],
   [
     "google-drive",
@@ -93,11 +95,12 @@ it.each([
     "GOOGLE_DRIVE_TOKEN",
     "presentations.read",
     "google-workspace-slides-mcp",
+    "OKOU_GOOGLE_SLIDES_MCP_ONLY",
   ],
 ] as const)(
   "directs %s (%s) diagnostics and grant requests for %s to the matching service",
-  async (slug, label, base, path, token, permission, official) => {
-    vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+  async (slug, label, base, path, token, permission, official, flag) => {
+    vi.stubEnv(flag, "1");
     await admitted(cli, { slug });
     const url = base + path;
     diagnose(cli, {
@@ -141,7 +144,7 @@ it.each([
 );
 
 it("routes an unavailable Slides URL on a legacy Drive account to Slides", async () => {
-  vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+  vi.stubEnv("OKOU_GOOGLE_SLIDES_MCP_ONLY", "1");
   diagnose(cli, {
     outcome: "target-unavailable",
     target: { kind: "builtin", connectorSlug: "google-drive" },

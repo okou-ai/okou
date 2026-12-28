@@ -402,6 +402,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   it.each([
     [
       "google-workspace-drive-mcp",
+      "_googleDriveOAuthRemediation",
       "Google Drive",
       [
         "https://www.googleapis.com/auth/drive",
@@ -410,6 +411,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-workspace-slides-mcp",
+      "_googleSlidesOAuthRemediation",
       "Google Slides",
       [
         "https://www.googleapis.com/auth/presentations",
@@ -418,6 +420,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-gmail-mcp",
+      "_googleOAuthRemediation",
       "Gmail",
       [
         "https://www.googleapis.com/auth/gmail.modify",
@@ -428,15 +431,21 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
   ] as const)(
     "starts %s on its own callback only during remediation",
-    async (slug, label, scopes) => {
+    async (slug, key, label, scopes) => {
       configureClient("GOOGLE", "google-client-id");
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: false,
+        _googleOAuthRemediation: true,
+        _googleDriveOAuthRemediation: true,
+        _googleSlidesOAuthRemediation: true,
+        [key]: false,
       });
       await requestStart(slug, { callbackTarget: "app" }, [400]);
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: true,
+        _googleOAuthRemediation: false,
+        _googleDriveOAuthRemediation: false,
+        _googleSlidesOAuthRemediation: false,
+        [key]: true,
       });
       const { url, state } = await start(slug);
       expect(url.origin).toBe("https://accounts.google.com");
@@ -444,7 +453,10 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual(scopes);
       expect(url.searchParams.get("access_type")).toBe("offline");
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: false,
+        _googleOAuthRemediation: true,
+        _googleDriveOAuthRemediation: true,
+        _googleSlidesOAuthRemediation: true,
+        [key]: false,
       });
       await expect(
         callback(slug, { code: "stale-grant", state }),

@@ -6,6 +6,7 @@ import android.content.UriPermission
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.EOFException
 import java.io.File
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -262,6 +264,87 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
             assertEquals(403, reading.open("nextEntries").status)
             assertEquals(403, session.transfer().open("stat", "$path/note.txt").status)
             assertEquals(403, session.transfer().open("entries", path).status)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun unstampedLocalSnapshotDetectsDirectoryReplacementAtTheSameUri() = runTest {
+        val root = context.cacheDir.resolve("coarse").apply { mkdir() }
+        root.resolve("a").writeText("a")
+        root.resolve("b").writeText("b")
+        installProvider(localRoot = root)
+        var identity = 1L to 2L
+        val phone =
+            PhoneFolders(
+                { context },
+                "entry-identity",
+                pinDirectory = { _, _, _ ->
+                    PhoneDirectory(root, identity, AutoCloseable {}, { root.path }) { _, _, _ ->
+                        error("Unexpected move")
+                    }
+                },
+            )
+        val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
+        val path = "/${phone.addReadOnly(uri)}"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val session = checkNotNull(phone.session)
+            fun key(snapshot: Boolean) =
+                session
+                    .transfer()
+                    .open("entries", path) { put("snapshot", snapshot) }
+                    .body
+                    .getValue("directory")
+
+            val original = key(false)
+            assertEquals(original, key(true))
+            identity = 1L to 3L
+            assertNotEquals(original, key(true))
+            assertEquals(key(false), key(true))
+            identity = 2L to 2L
+            assertNotEquals(original, key(false))
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun cachedDirectoryChecksTheLivePathAndGrantWithoutListingItsChildren() = runTest {
+        installProvider()
+        val phone = PhoneFolders({ context }, "entry-snapshot")
+        val root = "/${phone.addReadOnly(tree)}"
+        val path = "$root/Reports"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val session = checkNotNull(phone.session)
+            val first = session.transfer().open("entries", path).body
+            fun cached(target: String) =
+                session.transfer().open("entries", target) { put("snapshot", true) }
+
+            loadingDirectory = "sub"
+            val hit = cached(path).body
+            assertEquals(first.getValue("directory"), hit.getValue("directory"))
+            assertTrue(hit.names.isEmpty())
+            assertFalse(hit.getValue("incomplete").jsonPrimitive.boolean)
+            loadingDirectory = null
+            assertEquals(400, cached("$path/note.txt").status)
+            assertNotEquals(first.getValue("directory"), cached(root).body.getValue("directory"))
+
+            extraRows = 1
+            assertEquals(
+                listOf("other-0", "note.txt"),
+                session.transfer().open("entries", path).body.names,
+            )
+            onRootQuery = {
+                onRootQuery = null
+                phone.resolver.releasePersistableUriPermission(
+                    tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            assertEquals(403, cached(path).status)
         } finally {
             phone.deactivate()
         }

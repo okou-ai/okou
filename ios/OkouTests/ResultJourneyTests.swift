@@ -198,16 +198,14 @@ final class ResultJourneyTests: XCTestCase {
     XCTAssertEqual(try XCTUnwrap(String(bytes: bytes, encoding: .utf8)), "Sales 17")
   }
 
-  private func render(_ source: String, streaming: Bool, allowed: Bool = true) async throws
-    -> [MessageRenderPlan.Unit]
-  {
+  private func render(_ source: String, streaming: Bool) async throws -> [MessageRenderPlan.Unit] {
     let url = try XCTUnwrap(URL(string: "https://app.example.org"))
     let cache = MessageMarkdownCache(baseURL: url)
     let plan = await cache.renderPlan(
       for: source,
       context: .init(
         webURL: url,
-        action: .init(threadID: storeThreadID, isStreaming: streaming, htmlPreviewEnabled: allowed),
+        action: .init(threadID: storeThreadID, isStreaming: streaming),
         permissionMember: nil, artifacts: nil))
     func leaves(_ unit: MessageRenderPlan.Unit) -> [MessageRenderPlan.Unit] {
       if case .group(let parts, _) = unit { return parts.flatMap { leaves($0) } }
@@ -234,13 +232,6 @@ final class ResultJourneyTests: XCTestCase {
   func testInterruptedHTMLIsReadableAsSource() async throws {
     let parts = try await render(unfinished, streaming: false)
     guard case .markdown(let text, _) = parts.first else { return XCTFail("Missing source") }
-    XCTAssertTrue(String(text.characters).contains("<h1>Report</h1>"))
-  }
-
-  func testDisablingPreviewRetainsTheFullCodeExample() async throws {
-    let parts = try await render(unfinished + "~~~", streaming: false, allowed: false)
-    XCTAssertEqual(parts.count, 1)
-    guard case .markdown(let text, _) = parts.first else { return XCTFail("Unexpected HTML") }
     XCTAssertTrue(String(text.characters).contains("<h1>Report</h1>"))
   }
 }

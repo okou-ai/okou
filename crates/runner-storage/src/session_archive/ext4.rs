@@ -14,7 +14,7 @@ use guest_contracts::session_files::{
 };
 use guest_contracts::session_source::SessionSource;
 
-use super::SessionArchiveError;
+use super::{SessionArchiveError, SessionExtractionError};
 
 const SUPERBLOCK_OFFSET: u64 = 1024;
 const SUPERBLOCK_SIZE: usize = 1024;
@@ -115,20 +115,49 @@ pub fn extract_ext4_session_files(
     selected: &SessionSource,
     dest_root: &Path,
     staging_bytes: u64,
-) -> Result<u64, SessionArchiveError> {
-    let image_len = validate_ext4_superblock_clean(&image_file)?;
+) -> Result<u64, SessionExtractionError> {
+    let at = |step| move |source| SessionExtractionError { step, source };
+    let image_len = validate_ext4_superblock_clean(&image_file).map_err(at("superblock"))?;
     let max_extract_bytes = image_len.min(MAX_EXTRACTED_SESSION_BYTES);
-    let fs = Ext4::load(Box::new(image_file)).map_err(map_ext4_read_error)?;
+    let fs = Ext4::load(Box::new(image_file))
+        .map_err(map_ext4_read_error)
+        .map_err(at("load_ext4"))?;
+    let (rel, sidecar) = session_paths(&fs, selected).map_err(at("locate_session"))?;
 
+    // Check the combined footprint before copying a potentially large
+    // database. A transient lack of slots does not invalidate the Session.
+    let mut files = Vec::with_capacity(2);
+    let mut bytes = 0;
+    for (index, path) in std::iter::once(rel).chain(sidecar).enumerate() {
+        if let Some(file) = open_verified_ext4_file(&fs, &path, index == 0, max_extract_bytes)
+            .map_err(at("open_session"))?
+        {
+            bytes += file.metadata().len();
+            files.push((path, file));
+        }
+    }
+    if bytes > staging_bytes {
+        return Err(at("capacity")(SessionArchiveError::StagingFull));
+    }
+    for (path, file) in files {
+        copy_verified_ext4_regular_file(file, &path, dest_root).map_err(at("copy_session"))?;
+    }
+    Ok(bytes)
+}
+
+fn session_paths(
+    fs: &Ext4,
+    selected: &SessionSource,
+) -> Result<(PathBuf, Option<PathBuf>), SessionArchiveError> {
     let rel = match selected {
-        SessionSource::Codex(id) => find_ext4_codex_rollout(&fs, id)?,
+        SessionSource::Codex(id) => find_ext4_codex_rollout(fs, id)?,
         _ => {
             let rel = canonical_session_relative_path(selected)
                 .map_err(|e| SessionArchiveError::Invalid(e.to_string()))?
                 .ok_or_else(|| {
                     SessionArchiveError::Invalid("missing canonical session path".into())
                 })?;
-            verify_ext4_ancestors_are_dirs(&fs, &rel)?;
+            verify_ext4_ancestors_are_dirs(fs, &rel)?;
             rel
         }
     };
@@ -154,23 +183,7 @@ pub fn extract_ext4_session_files(
         sidecar = Some(PathBuf::from(wal));
     }
 
-    // Check the combined footprint before copying a potentially large
-    // database. A transient lack of slots does not invalidate the Session.
-    let mut files = Vec::with_capacity(2);
-    let mut bytes = 0;
-    for (index, path) in std::iter::once(rel).chain(sidecar).enumerate() {
-        if let Some(file) = open_verified_ext4_file(&fs, &path, index == 0, max_extract_bytes)? {
-            bytes += file.metadata().len();
-            files.push((path, file));
-        }
-    }
-    if bytes > staging_bytes {
-        return Err(SessionArchiveError::StagingFull);
-    }
-    for (path, file) in files {
-        copy_verified_ext4_regular_file(file, &path, dest_root)?;
-    }
-    Ok(bytes)
+    Ok((rel, sidecar))
 }
 
 fn find_ext4_codex_rollout(fs: &Ext4, id: &str) -> Result<PathBuf, SessionArchiveError> {

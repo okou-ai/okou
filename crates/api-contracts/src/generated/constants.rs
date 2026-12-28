@@ -218,6 +218,9 @@ pub mod runners {
     /// Host scheduling, observation, and terminal proof delivery allowance.
     pub const RUNNER_JOB_TERMINAL_HOST_SLACK_MS: u64 = 3250;
 
+    /// Upload-only 404 for a deleted Thread or a superseded source Run.
+    pub const SESSION_BACKUP_OBSOLETE: &str = "SESSION_BACKUP_OBSOLETE";
+
     /// Wire and blob metadata value for gzip-compressed resume session history.
     /// Rust and TypeScript components use this shared contract value when negotiating session history uploads and execution publications.
     pub const SESSION_HISTORY_ENCODING_GZIP: &str = "gzip";

@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.287.1"
+version = "0.287.2"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -5691,7 +5691,7 @@ dependencies = [
 [[package]]
 name = "simple-dns"
 version = "0.13.1"
-source = "git+https://github.com/balliegojr/simple-dns?rev=ac57c6b6d4fec37ac0a79f0eacb9c81d91414330#ac57c6b6d4fec37ac0a79f0eacb9c81d91414330"
+source = "git+https://github.com/okou-ai/simple-dns?rev=da825d2258e6151b4f7a7e8f0d1297eefdb66d0f#da825d2258e6151b4f7a7e8f0d1297eefdb66d0f"
 dependencies = [
  "bitflags",
 ]

@@ -1,7 +1,4 @@
-import {
-  usesWorkspaceOnboardingData,
-  workspaceMcpOnly,
-} from "./google-workspace-access";
+import { blocksWorkspaceOnboarding } from "./google-workspace-access";
 import { openRouterKey$ } from "./openrouter-key";
 import type { onboardingDraft } from "./onboarding-draft.service";
 import { randomUUID } from "node:crypto";
@@ -372,8 +369,7 @@ const collectOneSource$ = command(
   ) => {
     // Account connection alone does not authorize a background mailbox or Drive scan.
     if (
-      usesWorkspaceOnboardingData(args.source.slug) &&
-      workspaceMcpOnly(args.featureSwitchContext)
+      blocksWorkspaceOnboarding(args.source.slug, args.featureSwitchContext)
     ) {
       return {
         context: onboardingConnectorCapabilityContext(args.source.slug),

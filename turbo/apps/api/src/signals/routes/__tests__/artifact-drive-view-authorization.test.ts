@@ -448,7 +448,7 @@ test(
     expect(uploadMock.authorizationHeaders).toStrictEqual([]);
 
     await connections.updateFeatureSwitches(scene.actor, {
-      _googleOAuthRemediation: true,
+      _googleDriveOAuthRemediation: true,
     });
     await runSelections.withThreadRun(
       scene.actor,

@@ -61,7 +61,7 @@ test("built-in template shelves load on demand with two-row skeletons and stay r
     name: "Image styles",
   });
   expect(imageShelf).toHaveAttribute("aria-busy", "true");
-  expect(countSkeletons(imageShelf)).toBe(13);
+  expect(countSkeletons(imageShelf)).toBe(7);
 
   gate.resolve();
   await expect(

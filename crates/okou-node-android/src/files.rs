@@ -19,7 +19,7 @@ use okou_node::node::{
     embedded::{Files, Handlers},
     files::{
         self, Backend, ByteRange, Conflict, DirectoryPages, DirectoryResult, Entry, Error,
-        Mutation, Page, Reader, WriteMode, Writer, local::FileVersion,
+        ListingKey, Mutation, Page, Reader, WriteMode, Writer, local::FileVersion,
     },
     fs_search::provider::ProviderIndex,
     http::{self, Request, Response, ResponseBody},
@@ -321,8 +321,11 @@ impl<T: Operation> Backend for Saf<T> {
                     #[serde(default)]
                     discard: bool,
                     stamp: Option<String>,
+                    directory: Option<String>,
                 }
-                let mut request = json!({"op":"entries","path":path,"cached":cached});
+                let mut request = json!({
+                    "op":"entries", "path":path, "cached":cached, "snapshot":page.is_snapshot()
+                });
                 loop {
                     let reply = open(file, request)?;
                     let batch: Batch = serde_json::from_value(reply.body.ok_or_else(unavailable)?)
@@ -337,7 +340,10 @@ impl<T: Operation> Backend for Saf<T> {
                         window.push(&page, row);
                     }
                     if !batch.more {
-                        return Ok(batch.stamp);
+                        return Ok(batch
+                            .stamp
+                            .map(ListingKey::Stamp)
+                            .or_else(|| batch.directory.map(ListingKey::Directory)));
                     }
                     request = json!({"op":"nextEntries"});
                 }

@@ -163,20 +163,25 @@ function builtinMcpConnectors(
         ? [slug]
         : [];
     });
+    const googleFeatures = admitted.some(({ slug }) => {
+      return slug === "gmail" || workspaceMcpService(slug) !== undefined;
+    })
+      ? await get(features$)
+      : undefined;
     const remediation =
-      restricted.some((slug) => {
-        return slug === "gmail" || workspaceMcpService(slug) !== undefined;
-      }) && workspaceMcpOnly(await get(features$));
+      googleFeatures !== undefined && workspaceMcpOnly(googleFeatures);
     const overrides = await readToolOverrides(
       get(db$),
       await get(scope$),
       restricted,
     );
-    const forwardFeatures = remediation ? await get(features$) : undefined;
     // An admitted account whose connector left the catalog is omitted below,
     // as if it had never been authorized.
     return admitted.flatMap((row): McpRuntimeConnector[] => {
-      if (workspaceMcpService(row.slug) && !remediation) {
+      if (
+        workspaceMcpService(row.slug) &&
+        (!googleFeatures || !workspaceMcpOnly(googleFeatures, row.slug))
+      ) {
         return [];
       }
       const connector = getConnectorRuntimeConnector(snapshot, row.slug);
@@ -214,7 +219,7 @@ function builtinMcpConnectors(
         }) === "available";
       return connector.services.map((mcp): McpRuntimeConnector => {
         const rules = overrides?.[row.slug]?.policies;
-        const forward = canForwardGmail(row.slug, mcp, forwardFeatures, rules);
+        const forward = canForwardGmail(row.slug, mcp, googleFeatures, rules);
         return {
           target: { kind: "builtin", connectorSlug: row.slug },
           server: mcp.id,

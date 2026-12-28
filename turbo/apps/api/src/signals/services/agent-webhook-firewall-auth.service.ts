@@ -1,5 +1,6 @@
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
+  blocksLegacyFileRoute,
   workspaceMcpService,
   permitsGmailEndpoint,
   workspaceMcpOnly,
@@ -3965,26 +3966,29 @@ async function rejectsFirewallSources(
           args.orgId,
           args.auth.userId,
         ),
+        standalone,
       )
     );
   }
-  const blocked = sources.some((slug) => {
-    // The legacy account also grants Slides access. It stays available to
-    // first-party user actions and triggers outside the Run firewall.
-    if (slug === "google-drive") {
-      return true;
-    }
+  const legacyGmail = sources.some((slug) => {
     return (
       isGmailConnector(slug) &&
       (slug !== args.body.matchedFirewall?.connectorSlug ||
         !permitsGmailEndpoint(args.body.mcpRequest?.endpoint))
     );
   });
+  const legacyFiles = sources.includes("google-drive");
+  if (!legacyGmail && !legacyFiles) {
+    return false;
+  }
+  const context = await readFirewallFeatureSwitchContext(
+    db,
+    args.orgId,
+    args.auth.userId,
+  );
   return (
-    blocked &&
-    workspaceMcpOnly(
-      await readFirewallFeatureSwitchContext(db, args.orgId, args.auth.userId),
-    )
+    (legacyGmail && workspaceMcpOnly(context)) ||
+    (legacyFiles && blocksLegacyFileRoute(context, args.body.matchedFirewall))
   );
 }
 

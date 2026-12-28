@@ -568,7 +568,10 @@ function startBuiltinConnectorAuthorization(
       return bodyResult.response;
     }
     const workspace = workspaceMcpService(connectorSlug);
-    if (workspace && !workspaceMcpOnly(await get(connectorFeatures$))) {
+    if (
+      workspace &&
+      !workspaceMcpOnly(await get(connectorFeatures$), connectorSlug)
+    ) {
       return badRequestMessage(
         `${workspace.label} is unavailable for this account`,
       );

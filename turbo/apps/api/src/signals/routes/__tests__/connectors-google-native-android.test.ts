@@ -382,16 +382,24 @@ describe("Android Google AuthorizationClient native OAuth", () => {
   });
 
   it.each([
-    ["google-gmail-mcp", undefined],
-    ["google-workspace-drive-mcp", "drive"],
-    ["google-workspace-slides-mcp", "presentations"],
+    ["google-gmail-mcp", undefined, FeatureSwitchKey.GoogleOAuthRemediation],
+    [
+      "google-workspace-drive-mcp",
+      "drive",
+      FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    ],
+    [
+      "google-workspace-slides-mcp",
+      "presentations",
+      FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+    ],
   ] as const)(
     "negotiates the correct OAuth route and scopes for eligible %s members",
-    async (slug, scope) => {
+    async (slug, scope, key) => {
       mockGoogleEnv();
       const member = newMember();
       await updateFeatureSwitchesForUser(context, member, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [key]: true,
       });
       const started = await startAndroidGoogleOAuth(member, slug);
       if (scope) {

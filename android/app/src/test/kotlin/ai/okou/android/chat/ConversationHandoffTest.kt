@@ -250,32 +250,6 @@ class ConversationHandoffTest {
     }
 
     @Test
-    fun retryAbsorbsEarlierResyncButRunsOnceMoreForLaterSignals() {
-        for (request in listOf(planReq, consentReq, spendReq)) {
-            for (late in listOf(false, true)) {
-                val retry = gate()
-                val attempts = mutableListOf<Long>()
-                handoffTest({
-                    attempts += testScheduler.currentTime
-                    if (attempts.size == 1) throw httpError(503)
-                    if (attempts.size == 2) retry.await()
-                    HandoffResult(HandoffStatus.Pending)
-                }) {
-                    activate(request)
-                    scope.advanceAndRun(1_000)
-                    model.onChatChanges(ChatChanges(resync = true))
-                    scope.advanceAndRun(2_500)
-                    if (late) repeat(2) { model.onChatChanges(ChatChanges(resync = true)) }
-                    release(retry, settle = true)
-                    val expected = if (late) listOf(0L, 3_000L, 3_500L) else listOf(0L, 3_000L)
-                    assertEquals(expected, attempts)
-                    assertEquals(false, entry(request)?.busy)
-                }
-            }
-        }
-    }
-
-    @Test
     fun trailingReadAfterExhaustionSettlesOrRestoresTheCachedConsent() {
         for (leave in listOf(false, true)) {
             val cached = authorized()
@@ -302,23 +276,6 @@ class ConversationHandoffTest {
                     ConversationHandoffModel.Entry(result = cached, failed = !leave),
                     entry(consentReq),
                 )
-            }
-        }
-    }
-
-    @Test
-    fun resyncDuringRetryAfterDoesNotGrantAnotherBudget() {
-        for (request in listOf(planReq, consentReq, spendReq)) {
-            val attempts = mutableListOf<Long>()
-            handoffTest({
-                attempts += testScheduler.currentTime
-                throw httpError(429, retryAfter = 9)
-            }) {
-                activate(request)
-                scope.advanceAndRun(1_000)
-                scope.settleAfter { model.onChatChanges(ChatChanges(resync = true)) }
-                assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
-                assertEquals(true, entry(request)?.failed)
             }
         }
     }

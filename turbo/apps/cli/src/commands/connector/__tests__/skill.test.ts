@@ -96,12 +96,40 @@ it.each([
   "redirects an ordinary %s skill request to official discovery in an MCP-only Run",
   async (slug, official) => {
     vi.stubEnv("OKOU_TOKEN", capturedRunToken());
-    vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+    if (slug === "gmail") {
+      vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+    } else {
+      vi.stubEnv("OKOU_GOOGLE_DRIVE_MCP_ONLY", "1");
+      vi.stubEnv("OKOU_GOOGLE_SLIDES_MCP_ONLY", "1");
+    }
     const result = await cli.runCli(["connector", "skill", slug]);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain(`okou connector search ${official} --json`);
   },
 );
+
+it.each([
+  "OKOU_WORKSPACE_MCP_ONLY",
+  "OKOU_GOOGLE_DRIVE_MCP_ONLY",
+  "OKOU_GOOGLE_SLIDES_MCP_ONLY",
+])("retains the shared legacy skill with only %s enabled", async (flag) => {
+  vi.stubEnv(flag, "1");
+  vi.stubEnv("TMPDIR", await cli.directory());
+  const { archive, descriptor } = await prepareContentBundle([
+    { path: "SKILL.md", content: Buffer.from("Legacy files") },
+  ]);
+  cli.use(
+    http.get(endpoint, () => {
+      return HttpResponse.json({ ...descriptor, downloadUrl });
+    }),
+    http.get(downloadUrl, () => {
+      return new HttpResponse(Buffer.from(archive));
+    }),
+  );
+  const result = await cli.runCli(["connector", "skill", "google-drive"]);
+  expect(result.code).toBe(0);
+  expect(await readFile(result.stdout.trim(), "utf8")).toBe("Legacy files");
+});
 
 it("writes a private MCP guide with CLI usage and permitted tool summaries without calling a tool", async () => {
   vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");

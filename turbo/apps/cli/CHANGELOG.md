@@ -1,5 +1,20 @@
 # Changelog
 
+## [11.66.1](https://github.com/okou-ai/okou/compare/cli-v11.66.0...cli-v11.66.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **mail:** expose batch-send in cli help and web prompts ([#60533](https://github.com/okou-ai/okou/issues/60533)) ([16e7cf8](https://github.com/okou-ai/okou/commit/16e7cf8378287719d557c449c59a31f7c7352694))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1047.1
+    * @okouai/pi-agent-runtime bumped to 1.59.79
+
 ## [11.66.0](https://github.com/okou-ai/okou/compare/cli-v11.65.2...cli-v11.66.0) (2026-12-28)
 
 

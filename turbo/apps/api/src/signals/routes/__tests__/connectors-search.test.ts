@@ -71,18 +71,27 @@ describe("GET /api/connectors/search", () => {
   });
 
   it.each([
-    ["Drive", "google-workspace-drive-mcp"],
-    ["Slides", "google-workspace-slides-mcp"],
+    [
+      "Drive",
+      "google-workspace-drive-mcp",
+      FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    ],
+    [
+      "Slides",
+      "google-workspace-slides-mcp",
+      FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+    ],
   ])(
     "exposes the independent Google %s connection only to the opted-in member",
-    async (name, slug) => {
+    async (name, slug, key) => {
       const member = newMember();
       const other = { ...newMember(), orgId: member.orgId };
       await updateFeatureSwitchesForUser(context, member, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+        [key]: true,
       });
       await updateFeatureSwitchesForUser(context, other, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
       });
       const results = await search(member, name);
       expect(results).toContainEqual(
@@ -105,11 +114,27 @@ describe("GET /api/connectors/search", () => {
         [200],
       );
       expect(first.body).toMatchObject({
-        googleOAuthRemediation: true,
+        [name === "Drive" ? "driveMcpOnly" : "slidesMcpOnly"]: true,
         total: matches.length,
         connectors: [{ slug }],
       });
       expect(first.body).not.toHaveProperty("gmailMcpOnly");
+      expect(first.body).not.toHaveProperty(
+        name === "Drive" ? "slidesMcpOnly" : "driveMcpOnly",
+      );
+      const sibling =
+        name === "Drive"
+          ? "google-workspace-slides-mcp"
+          : "google-workspace-drive-mcp";
+      expect(
+        authMethodsOf(await search(member, "google"), sibling),
+      ).toBeUndefined();
+      expect(
+        authMethodsOf(await search(member, "gmail"), "google-gmail-mcp"),
+      ).toBeUndefined();
+      expect(
+        authMethodsOf(await search(other, "gmail"), "google-gmail-mcp"),
+      ).toStrictEqual(["oauth"]);
       if (name === "Drive") {
         expect(results).toContainEqual(
           expect.objectContaining({

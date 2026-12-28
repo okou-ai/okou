@@ -5,11 +5,15 @@ import {
   searchConnectors,
   listConnectedConnectors,
 } from "../../lib/api/domains/connectors";
-import { workspaceMcpOnly } from "../../lib/okou-env";
+import { googleAgentRequirements } from "../../lib/okou-env";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import { padEndAnsi, stripAnsi } from "./connected-as";
-import { isWorkspaceService, workspaceMcpGuidance } from "./workspace-guidance";
+import {
+  isWorkspaceService,
+  requiresWorkspaceService,
+  workspaceMcpGuidance,
+} from "./workspace-guidance";
 import {
   connectorHasSavedAccounts,
   connectorDiscoveryJson,
@@ -77,7 +81,7 @@ function renderRunAvailabilityCell(lookup: RunConnectorAccountLookup): string {
 
 interface SearchMatches {
   readonly total: number;
-  readonly googleOAuthRemediation: boolean;
+  readonly access: ReturnType<typeof googleAgentRequirements>;
   readonly results: readonly {
     readonly connector: ConnectorDiscoveryDefinition;
     readonly score: number;
@@ -90,11 +94,11 @@ function legacyWorkspaceGuidance(
   matches: SearchMatches,
   gmailMcp: boolean,
 ) {
-  if (!matches.googleOAuthRemediation) return undefined;
-  if (slug === "google-drive") {
+  const { driveMcpOnly, slidesMcpOnly, gmailMcpOnly } = matches.access;
+  if (slug === "google-drive" && driveMcpOnly && slidesMcpOnly) {
     return "Keep google-drive for existing workflow triggers and user-initiated file actions. Use google-workspace-drive-mcp for Drive agent tasks and google-workspace-slides-mcp for Slides. Check the selected account separately for each service. Stop if access is unavailable.";
   }
-  if (slug === "gmail") {
+  if (slug === "gmail" && gmailMcpOnly) {
     return (
       "Existing Gmail workflow triggers keep their original connection. " +
       (gmailMcp
@@ -105,6 +109,14 @@ function legacyWorkspaceGuidance(
   return undefined;
 }
 
+function sharedDriveGuidance(slug: string, access: SearchMatches["access"]) {
+  if (slug !== "google-drive" || access.driveMcpOnly === access.slidesMcpOnly)
+    return undefined;
+  return access.driveMcpOnly
+    ? "Use google-workspace-drive-mcp for Drive agent tasks. The google-drive skill is available for Slides only."
+    : "Use google-workspace-slides-mcp for Slides agent tasks. The google-drive skill is available for Drive only.";
+}
+
 async function searchDefinitions(
   keyword: string,
   limit: number | undefined,
@@ -112,8 +124,9 @@ async function searchDefinitions(
   if (limit !== undefined && limit > CONNECTOR_SEARCH_LIMIT) {
     throw new Error(`--limit cannot exceed ${CONNECTOR_SEARCH_LIMIT}.`);
   }
-  const { connectors, total, gmailMcpOnly, googleOAuthRemediation } =
+  const { connectors, total, gmailMcpOnly, driveMcpOnly, slidesMcpOnly } =
     await searchConnectors(keyword, limit);
+  const run = googleAgentRequirements();
   const results = connectors.map(
     ({ slug, label, custom, score, skillAvailable }) => {
       const connector: ConnectorDiscoveryDefinition = custom
@@ -131,8 +144,11 @@ async function searchDefinitions(
   return {
     results,
     total,
-    googleOAuthRemediation:
-      googleOAuthRemediation || gmailMcpOnly || workspaceMcpOnly(),
+    access: {
+      gmailMcpOnly: gmailMcpOnly || run.gmailMcpOnly,
+      driveMcpOnly: driveMcpOnly || run.driveMcpOnly,
+      slidesMcpOnly: slidesMcpOnly || run.slidesMcpOnly,
+    },
   };
 }
 
@@ -149,7 +165,10 @@ async function workspaceGuides(
   for (const { connector } of matches.results) {
     if (connector.kind !== "catalog") continue;
     const slug = connector.slug;
-    if (matches.googleOAuthRemediation && isWorkspaceService(slug)) {
+    if (
+      isWorkspaceService(slug) &&
+      requiresWorkspaceService(slug, matches.access)
+    ) {
       guides.set(
         slug,
         await workspaceMcpGuidance(slug, runAccount?.(connector)),
@@ -210,7 +229,12 @@ async function printSearchResults(args: {
         skillCommand: hasSkill
           ? `okou connector skill ${connector.slug}`
           : undefined,
-        guidance: legacy ?? mcp?.guidance,
+        guidance:
+          legacy ??
+          mcp?.guidance ??
+          (connector.kind === "catalog"
+            ? sharedDriveGuidance(connector.slug, args.matches.access)
+            : undefined),
         unavailable: mcp?.status === "unavailable",
         action: legacy ? null : args.connectionAction(connector),
       };

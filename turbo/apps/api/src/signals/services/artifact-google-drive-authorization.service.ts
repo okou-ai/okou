@@ -2,7 +2,7 @@ import { command, computed } from "ccstate";
 import { httpError } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
-import { workspaceMcpOnly } from "./google-workspace-access";
+import { DRIVE_MCP, workspaceMcpOnly } from "./google-workspace-access";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { artifacts } from "@okouai/db/schema/artifact";
@@ -32,7 +32,7 @@ const driveFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
 export const driveArtifactRestriction$ = computed(async (get) => {
   if (
     get(organizationAuthContext$).tokenType !== "agent" ||
-    !workspaceMcpOnly(await get(driveFeatures$))
+    !workspaceMcpOnly(await get(driveFeatures$), DRIVE_MCP)
   ) {
     return null;
   }

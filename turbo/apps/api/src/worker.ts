@@ -16,7 +16,7 @@ import cronSchedules from "../cron-schedules.json";
 import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
-import { writeWorkerTelemetry } from "./lib/log";
+import { logger, writeWorkerTelemetry } from "./lib/log";
 import { PgDiagnostics } from "./lib/pg-diagnostics";
 import {
   currentRequestRuntime,
@@ -30,6 +30,8 @@ import { createProductionApp } from "./production-bootstrap";
 import { requestIO, runInvocation } from "./signals/context/request-io";
 import { setRootSignal$ } from "./signals/context/root";
 import { CHAT_LAUNCH_CHANNEL } from "./signals/external/chat-launch";
+import { VIDEO_POSTER_CHANNEL } from "./signals/external/video-poster";
+import { consumeVideoUpload$ } from "./signals/services/video-poster.service";
 import { consumeChatLaunch$ } from "./signals/services/chat-launch-tail.service";
 import { getDatasetName } from "./signals/external/axiom";
 import { settleIncludingAbort } from "./signals/utils";
@@ -210,6 +212,17 @@ async function scheduled(
   }
 }
 
+// Unsupported codecs and failed transforms are local to a single upload.
+async function consumePoster(work: Promise<void>, fileId: string) {
+  const result = await settleIncludingAbort(work);
+  if (!result.ok) {
+    logger("video-poster").warn("Video poster unavailable", {
+      fileId,
+      reason: result.error instanceof Error ? result.error.name : "unknown",
+    });
+  }
+}
+
 // Only the private consumer has a producer binding. Ignore ordinary API
 // invocations without constructing a store or opening a database connection.
 async function tail(
@@ -217,6 +230,7 @@ async function tail(
   bindings: WorkerBindings,
 ): Promise<void> {
   const runIds = new Set<string>();
+  const videoIds = new Set<string>();
   for (const item of traces) {
     if (
       !bindings.CHAT_LAUNCH_PRODUCER ||
@@ -225,21 +239,27 @@ async function tail(
       continue;
     }
     for (const event of item.diagnosticsChannelEvents) {
-      if (event.channel === CHAT_LAUNCH_CHANNEL) {
-        const runId = uuid().safeParse(event.message);
-        if (runId.success) {
-          runIds.add(runId.data);
-        }
+      if (
+        event.channel !== CHAT_LAUNCH_CHANNEL &&
+        event.channel !== VIDEO_POSTER_CHANNEL
+      ) {
+        continue;
+      }
+      const id = uuid().safeParse(event.message);
+      if (id.success) {
+        const ids = event.channel === CHAT_LAUNCH_CHANNEL ? runIds : videoIds;
+        ids.add(id.data);
       }
     }
   }
-  if (!runIds.size) {
+  if (!runIds.size && !videoIds.size) {
     return;
   }
   await tracing.enterSpan("api.chat_launch_tail", async (span) => {
     span.setAttributes({
       "okou.api.commit_sha": env("GIT_COMMIT_SHA"),
       "okou.chat.launch_count": runIds.size,
+      "okou.video.poster_count": videoIds.size,
     });
     const signal = new AbortController().signal;
     const runtime = workerRuntime(bindings, span, signal);
@@ -248,12 +268,24 @@ async function tail(
       return withRequestRuntime(runtime, () => {
         return runInvocation(async () => {
           // One tail batch can mix actors. Keep memoized reads local to each
-          // launch and drain all work before the invocation releases its pool.
+          // event and drain all work before the invocation releases its pool.
           const io = requestIO();
-          for (const runId of runIds) {
-            const store = createStore();
-            store.set(setRootSignal$, signal);
-            io.join(store.set(consumeChatLaunch$, runId, signal));
+          for (const { channel, ids } of [
+            { channel: CHAT_LAUNCH_CHANNEL, ids: runIds },
+            { channel: VIDEO_POSTER_CHANNEL, ids: videoIds },
+          ]) {
+            for (const id of ids) {
+              const store = createStore();
+              store.set(setRootSignal$, signal);
+              io.join(
+                channel === CHAT_LAUNCH_CHANNEL
+                  ? store.set(consumeChatLaunch$, id, signal)
+                  : consumePoster(
+                      store.set(consumeVideoUpload$, id, signal),
+                      id,
+                    ),
+              );
+            }
           }
           await io.finishRequired();
         });
@@ -263,6 +295,7 @@ async function tail(
       _time: nowDate().toISOString(),
       type: "chat_launch_tail",
       launch_count: runIds.size,
+      poster_count: videoIds.size,
       api_commit_sha: env("GIT_COMMIT_SHA"),
       duration_ms: performance.now() - started,
       outcome: result.ok ? "completed" : "failed",

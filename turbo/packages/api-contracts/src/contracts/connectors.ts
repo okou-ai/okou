@@ -333,7 +333,8 @@ const builtinConnectorSearchResponseSchema = object({
   total: number().int().nonnegative(),
   // Retain the Gmail hint for older clients during the Workspace rollout.
   gmailMcpOnly: literal(true).optional(),
-  googleOAuthRemediation: literal(true).optional(),
+  driveMcpOnly: literal(true).optional(),
+  slidesMcpOnly: literal(true).optional(),
 });
 
 export type BuiltinConnectorSearchItem = zInfer<

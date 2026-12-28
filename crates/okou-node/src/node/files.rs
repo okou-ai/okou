@@ -8,7 +8,7 @@ pub(super) use native::{Native, staging};
 
 mod entries;
 pub mod local;
-pub use entries::{DirectoryPages, Entry, Kind, Page, Window};
+pub use entries::{DirectoryPages, Entry, Kind, ListingKey, Page, Window};
 
 use bytes::Bytes;
 use hyper::{

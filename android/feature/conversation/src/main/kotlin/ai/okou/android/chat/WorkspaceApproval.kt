@@ -115,7 +115,13 @@ fun McpElicitationPayload.workspaceApproval(
 ): WorkspaceApproval? {
     if (!requiresMemberConfirmation || grant != null || toolContext.isNullOrBlank()) return null
     if (source == null || !workspaceElicitationSource.matches(source)) return null
-    if (switches["_googleOAuthRemediation"] != true) return null
+    val rollout =
+        when (source) {
+            "google-drive", "google-workspace-drive-mcp" -> "_googleDriveOAuthRemediation"
+            "google-slides", "google-workspace-slides-mcp" -> "_googleSlidesOAuthRemediation"
+            else -> "_googleOAuthRemediation"
+        }
+    if (switches[rollout] != true) return null
     if (schema.fields.size != 1) return null
     val field = schema.fields["approval_choice"] ?: return null
     val options = (field.kind as? ElicitationFieldKind.SingleChoice)?.options ?: return null
