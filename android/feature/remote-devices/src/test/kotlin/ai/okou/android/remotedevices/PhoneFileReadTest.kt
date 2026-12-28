@@ -6,6 +6,7 @@ import android.content.UriPermission
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.EOFException
 import java.io.File
@@ -263,6 +264,47 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
             assertEquals(403, reading.open("nextEntries").status)
             assertEquals(403, session.transfer().open("stat", "$path/note.txt").status)
             assertEquals(403, session.transfer().open("entries", path).status)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun unstampedLocalSnapshotDetectsDirectoryReplacementAtTheSameUri() = runTest {
+        val root = context.cacheDir.resolve("coarse").apply { mkdir() }
+        root.resolve("a").writeText("a")
+        root.resolve("b").writeText("b")
+        installProvider(localRoot = root)
+        var identity = 1L to 2L
+        val phone =
+            PhoneFolders(
+                { context },
+                "entry-identity",
+                pinDirectory = { _, _, _ ->
+                    PhoneDirectory(root, identity, AutoCloseable {}, { root.path }) { _, _, _ ->
+                        error("Unexpected move")
+                    }
+                },
+            )
+        val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
+        val path = "/${phone.addReadOnly(uri)}"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val session = checkNotNull(phone.session)
+            fun key(snapshot: Boolean) =
+                session
+                    .transfer()
+                    .open("entries", path) { put("snapshot", snapshot) }
+                    .body
+                    .getValue("directory")
+
+            val original = key(false)
+            assertEquals(original, key(true))
+            identity = 1L to 3L
+            assertNotEquals(original, key(true))
+            assertEquals(key(false), key(true))
+            identity = 2L to 2L
+            assertNotEquals(original, key(false))
         } finally {
             phone.deactivate()
         }

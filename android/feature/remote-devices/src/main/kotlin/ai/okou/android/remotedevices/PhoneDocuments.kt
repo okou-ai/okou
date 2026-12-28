@@ -214,13 +214,20 @@ internal class DocumentTree(
     ): PhoneEntryBatches {
         val parent = resolve(relative)
         val children = childrenUri(parent)
-        val stamp =
-            localDirectory(parent)?.use { dir ->
-                dir.changeStamp?.let { "$it:$readOnly" }
+        val (stamp, directory) =
+            localDirectory(parent).use { dir ->
+                val stamp = dir?.changeStamp
+                if (stamp != null) "$stamp:$readOnly" to null
+                else {
+                    // A local provider can reuse a URI after replacing a directory.
+                    // Even with coarse timestamps the descriptor identifies the inode.
+                    val localId = dir?.identity?.let { (device, inode) -> "$device:$inode" }
+                    null to
+                        scopeHash(
+                            listOfNotNull(parent.uri.toString(), readOnly.toString(), localId),
+                        )
+                }
             }
-        val directory =
-            if (stamp == null) scopeHash(listOf(parent.uri.toString(), readOnly.toString()))
-            else null
         if (snapshot || stamp != null && stamp == cached) {
             return PhoneEntryBatches(null) {
                 fileListing(emptyList(), false, stamp = stamp, directory = directory)
