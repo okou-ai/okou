@@ -7,8 +7,10 @@ import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx"
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
-import { ArrowLeft, ExternalLink, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, RotateCw, X } from "lucide-react";
 import { useGet, useLoadable, useSet } from "ccstate-react";
+import { artifactSidebarReload$ } from "../../signals/external/feature-switch.ts";
+import { isOfficeFilePreview } from "./office-file-preview.ts";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
@@ -21,7 +23,11 @@ import {
   useMediaQuery,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import type { ArtifactRef } from "../../signals/chat-page/thread-panel.ts";
+import {
+  noopArtifactReloadPreview$,
+  staticArtifactReloadVersion$,
+  type ArtifactRef,
+} from "../../signals/chat-page/thread-panel.ts";
 import {
   emptyPreviewItem$,
   type ChatArtifactPreviewItem,
@@ -165,6 +171,23 @@ function useSidebarDeletion(
   };
 }
 
+function useSidebarReload(artifactRef: ArtifactRef, filename: string) {
+  const enabled = useGet(artifactSidebarReload$);
+  const reloadVersion = useGet(
+    artifactRef.reloadVersion$ ?? staticArtifactReloadVersion$,
+  );
+  const reloadPreview = useSet(
+    artifactRef.reloadPreview$ ?? noopArtifactReloadPreview$,
+  );
+  const previewable =
+    artifactRef.kind !== "file" || isOfficeFilePreview(filename);
+  const onReload =
+    enabled && artifactRef.url && artifactRef.reloadPreview$ && previewable
+      ? reloadPreview
+      : undefined;
+  return { onReload, reloadVersion };
+}
+
 export function ArtifactSidebarContent({
   catalogDetail,
   actionsPending = false,
@@ -214,6 +237,7 @@ export function ArtifactSidebarContent({
   const syncTarget = target && readOwner$ ? { ...target, readOwner$ } : target;
   const id = catalogDetail?.id ?? syncTarget?.artifactId;
   const deletion = useSidebarDeletion(catalogDetail, id);
+  const { onReload, reloadVersion } = useSidebarReload(artifactRef, filename);
   return (
     <FullscreenPanel
       fullscreen={fullscreen}
@@ -254,6 +278,8 @@ export function ArtifactSidebarContent({
         url={url}
         fullscreen={fullscreen}
         onBack={onBack}
+        onReload={onReload}
+        reloading={resource.state === "loading"}
         onToggleFullscreen={toggleFullscreen}
         onClose={onClose}
       />
@@ -271,6 +297,7 @@ export function ArtifactSidebarContent({
           fullscreen={fullscreen}
           markdownTree$={markdownTree$}
           markdownSelection={selection}
+          reloadKey={reloadVersion}
           text$={text$}
           unsupported={<ArtifactGenericBody filename={filename} />}
         />
@@ -298,6 +325,8 @@ function ArtifactSidebarHeader({
   url,
   fullscreen,
   onBack,
+  onReload,
+  reloading,
   onToggleFullscreen,
   onClose,
 }: {
@@ -318,6 +347,8 @@ function ArtifactSidebarHeader({
   url: string;
   fullscreen: boolean;
   onBack?: () => void;
+  onReload?: () => void;
+  reloading: boolean;
   onToggleFullscreen: () => void;
   onClose: () => void;
 }) {
@@ -371,6 +402,8 @@ function ArtifactSidebarHeader({
         fullscreen={fullscreen}
         kind={kind}
         onClose={onClose}
+        onReload={onReload}
+        reloading={reloading}
         onToggleFullscreen={onToggleFullscreen}
         shareAvailable={shareAvailable}
         syncTarget={syncTarget}
@@ -391,6 +424,8 @@ function ArtifactSidebarActions({
   fullscreen,
   kind,
   onClose,
+  onReload,
+  reloading,
   onToggleFullscreen,
   shareAvailable,
   syncTarget,
@@ -406,6 +441,8 @@ function ArtifactSidebarActions({
   fullscreen: boolean;
   kind?: ArtifactRef["kind"];
   onClose: () => void;
+  onReload?: () => void;
+  reloading: boolean;
   onToggleFullscreen: () => void;
   shareAvailable: boolean;
   syncTarget?: ArtifactDownloadSyncTarget;
@@ -437,12 +474,24 @@ function ArtifactSidebarActions({
           />
         )}
         <ArtifactActionSeparator />
-        <SidebarFullscreenAction
-          testId="artifact-sidebar-fullscreen-toggle"
-          fullscreen={fullscreen}
-          onToggleFullscreen={onToggleFullscreen}
-        />
+        {!onReload && (
+          <SidebarFullscreenAction
+            testId="artifact-sidebar-fullscreen-toggle"
+            fullscreen={fullscreen}
+            onToggleFullscreen={onToggleFullscreen}
+          />
+        )}
       </ArtifactPreviewActionGroup>
+      {onReload && (
+        <>
+          <ArtifactReloadAction onReload={onReload} reloading={reloading} />
+          <SidebarFullscreenAction
+            testId="artifact-sidebar-fullscreen-toggle"
+            fullscreen={fullscreen}
+            onToggleFullscreen={onToggleFullscreen}
+          />
+        </>
+      )}
       <ArtifactCloseAction onClose={onClose} />
     </div>
   );
@@ -523,6 +572,33 @@ function ArtifactOpenExternalAction({ url }: { url: string }) {
         <ExternalLink size={16} />
       </a>
     </ArtifactActionTooltip>
+  );
+}
+
+function ArtifactReloadAction({
+  onReload,
+  reloading,
+}: {
+  onReload: () => void;
+  reloading: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      showTooltip
+      tooltipSide="bottom"
+      type="button"
+      onClick={onReload}
+      aria-label={t(($) => {
+        return $.artifacts.actions.reloadPreview;
+      })}
+      aria-busy={reloading || undefined}
+      data-testid="artifact-sidebar-reload"
+      variant="quiet"
+      size="icon-sm"
+    >
+      <RotateCw size={16} className={reloading ? "animate-spin" : undefined} />
+    </Button>
   );
 }
 

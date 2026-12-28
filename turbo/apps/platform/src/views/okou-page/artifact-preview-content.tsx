@@ -51,6 +51,7 @@ interface PreviewProps {
   fullscreen: boolean;
   url: string;
   artifactKind?: "hosted-site" | "presentation-html";
+  reloadKey?: number;
 }
 
 function Stage({
@@ -500,6 +501,7 @@ function ImageBody({
   imageNavigation,
   fullscreen,
   url,
+  reloadKey = 0,
   src,
   recovery,
 }: PreviewProps & ImageProps & { src: string | null; recovery: ReactNode }) {
@@ -519,7 +521,9 @@ function ImageBody({
           ) : (
             <ZoomableArtifactImageCanvas
               key={
-                dialog ? src : `${fullscreen ? "fullscreen" : "sidebar"}:${url}`
+                dialog
+                  ? src
+                  : `${fullscreen ? "fullscreen" : "sidebar"}:${url}:${String(reloadKey)}`
               }
               src={src}
               alt={filename}
@@ -559,10 +563,12 @@ function VideoBody({
   surface,
   filename,
   src,
+  reloadKey = 0,
 }: {
   surface: Surface;
   filename: string;
   src: string | null;
+  reloadKey?: number;
 }) {
   const { t } = useTranslation();
   const frameRef = useSet(artifactVideoFrameRef$);
@@ -580,6 +586,7 @@ function VideoBody({
       >
         {src !== null && (
           <video
+            key={reloadKey}
             ref={dialog ? undefined : frameRef}
             src={src}
             controls
@@ -609,10 +616,12 @@ function AudioBody({
   surface,
   filename,
   src,
+  reloadKey = 0,
 }: {
   surface: Surface;
   filename: string;
   src: string | null;
+  reloadKey?: number;
 }) {
   const { t } = useTranslation();
   const dialog = surface === "dialog";
@@ -640,6 +649,7 @@ function AudioBody({
         </p>
         {src !== null && (
           <audio
+            key={reloadKey}
             src={src}
             controls
             autoPlay={dialog || undefined}
@@ -667,6 +677,7 @@ function HtmlBody({
   fullscreen,
   url,
   artifactKind,
+  reloadKey = 0,
   src,
   focusOnMount,
 }: PreviewProps & { src: string | null; focusOnMount: boolean }) {
@@ -688,6 +699,7 @@ function HtmlBody({
   const presentation = artifactKind === "presentation-html";
   const frame = (
     <AutoFocusedArtifactIframe
+      key={reloadKey}
       focusKey={`${dialog ? url : src}:${fullscreen ? "fullscreen" : surface}`}
       focusOnMount={focusOnMount && !presentation}
       src={src}
@@ -755,11 +767,13 @@ function PdfBody({
   fullscreen,
   filename,
   src,
+  reloadKey = 0,
 }: {
   surface: Surface;
   fullscreen: boolean;
   filename: string;
   src: string | null;
+  reloadKey?: number;
 }) {
   const { t } = useTranslation();
   const dialog = surface === "dialog";
@@ -774,7 +788,7 @@ function PdfBody({
         <Spinner surface={surface} />
       ) : (
         <iframe
-          key={src}
+          key={`${src}:${String(reloadKey)}`}
           src={dialog && src.includes("#") ? src : `${src}#navpanes=0`}
           title={t(
             ($) => {
@@ -799,6 +813,7 @@ function OfficeBody({
   filename,
   url,
   fullscreen,
+  reloadKey = 0,
   src,
   shareUrl,
 }: PreviewProps & { src: string | null; shareUrl: string | null | undefined }) {
@@ -812,6 +827,7 @@ function OfficeBody({
       flush={fullscreen || fullBleedPresentation}
     >
       <OfficeDocumentPreview
+        key={reloadKey}
         resourceUrl={shareUrl === undefined ? null : (shareUrl ?? src)}
         filename={filename}
         focusKey={`${url}:${surface === "sidebar" && fullscreen ? "fullscreen" : surface}`}
@@ -934,10 +950,24 @@ export function ArtifactPreviewContent(props: ContentProps) {
   }
   function renderMedia(mediaUrl: string | null) {
     if (kind === "audio") {
-      return <AudioBody surface={surface} filename={filename} src={mediaUrl} />;
+      return (
+        <AudioBody
+          surface={surface}
+          filename={filename}
+          src={mediaUrl}
+          reloadKey={props.reloadKey}
+        />
+      );
     }
     if (kind === "video") {
-      return <VideoBody surface={surface} filename={filename} src={mediaUrl} />;
+      return (
+        <VideoBody
+          surface={surface}
+          filename={filename}
+          src={mediaUrl}
+          reloadKey={props.reloadKey}
+        />
+      );
     }
     if (kind === "html") {
       return (
@@ -957,6 +987,7 @@ export function ArtifactPreviewContent(props: ContentProps) {
           fullscreen={fullscreen}
           filename={filename}
           src={mediaUrl}
+          reloadKey={props.reloadKey}
         />
       );
     }

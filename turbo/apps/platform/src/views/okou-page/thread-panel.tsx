@@ -304,6 +304,8 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
           resourceUrl$: sidebar.selectedArtifactResourceUrl$,
           imageUrl$: sidebar.selectedArtifactImageUrl$,
           shareUrl$: sidebar.selectedArtifactShareUrl$,
+          reloadPreview$: sidebar.selectedArtifactReloadPreview$,
+          reloadVersion$: sidebar.selectedArtifactReloadVersion$,
           kind: preview.kind,
           filename: preview.filename,
           contentType: preview.contentType,

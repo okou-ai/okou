@@ -94,6 +94,8 @@ export function ArtifactCatalogSidebar() {
           resourceUrl$: artifactCatalogSidebar.preview.resourceUrl$,
           imageUrl$: artifactCatalogSidebar.preview.imageUrl$,
           shareUrl$: artifactCatalogSidebar.preview.shareUrl$,
+          reloadPreview$: artifactCatalogSidebar.preview.reloadPreview$,
+          reloadVersion$: artifactCatalogSidebar.preview.reloadVersion$,
         }}
         artifactKind={
           detail.data.kind === "presentation"

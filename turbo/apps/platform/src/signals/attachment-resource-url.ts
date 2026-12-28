@@ -443,6 +443,9 @@ export function createAttachmentPreviewSignals(
   });
   return {
     refresh$,
+    refreshVersion$: computed((get) => {
+      return get(refreshVersion$);
+    }),
     linkUrl$: resourceUrl$,
     presignedToken$,
     resourceUrl$,

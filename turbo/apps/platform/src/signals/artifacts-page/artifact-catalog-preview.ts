@@ -1,6 +1,6 @@
 import type { ArtifactDetail } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { command, computed, type Computed } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import type { ArtifactCatalogSelection } from "./create-artifact-catalog-signals.ts";
 import type { MermaidDiagramPreviewCommand } from "../mermaid-diagram.ts";
 import { createMarkdownPreviewTree } from "../markdown-preview-tree.ts";
@@ -90,11 +90,21 @@ export function createCatalogArtifactPreviewSignals(
   openDiagram$: MermaidDiagramPreviewCommand,
   threadId?: string,
 ) {
+  const internalReloadVersion$ = state(0);
+  const reloadVersion$ = computed((get) => {
+    return get(internalReloadVersion$);
+  });
+  const reloadPreview$ = command(({ set }) => {
+    set(internalReloadVersion$, (version) => {
+      return version + 1;
+    });
+  });
   const markdownBaseUrl$ = computed(async (get) => {
     const detail = await get(artifactCatalog.selectedArtifactDetail$);
     return detail ? artifactDetailPreview(detail).url : location.href;
   });
   const preview$ = computed(async (get) => {
+    get(internalReloadVersion$);
     const detail = await get(artifactCatalog.selectedArtifactDetail$);
     if (!detail || detail.kind === "shared-thread") {
       return null;
@@ -116,6 +126,7 @@ export function createCatalogArtifactPreviewSignals(
     markdownBaseUrl$,
     openDiagram$,
     threadId,
+    { reloadPreview$, reloadVersion$ },
   );
 }
 
@@ -126,6 +137,10 @@ export function createSidebarPreview(
   markdownBaseUrl$: Computed<Promise<string>>,
   openDiagram$: MermaidDiagramPreviewCommand,
   threadId?: string,
+  reload?: {
+    readonly reloadPreview$: Command<void, []>;
+    readonly reloadVersion$: Computed<number>;
+  },
 ) {
   const artifactShareIdentity$ = computed(async (get) => {
     return (await get(preview$))?.artifactShareIdentity ?? null;
@@ -141,11 +156,15 @@ export function createSidebarPreview(
     return url ? currentHostedSiteUrl(url, get(hostedSiteUrlChanges$)) : null;
   });
   const text$ = computed(async (get) => {
+    const reloadVersion = reload ? get(reload.reloadVersion$) : 0;
     const url = await get(resourceUrl$);
     if (!url) {
       throw new Error("Selected artifact preview is unavailable");
     }
-    return fetchPreviewText(url);
+    return fetchPreviewText(
+      url,
+      reloadVersion > 0 ? { cache: "no-store" } : undefined,
+    );
   });
   return {
     resourceUrl$,
@@ -156,6 +175,12 @@ export function createSidebarPreview(
     markdownTree$: createMarkdownPreviewTree(text$, openDiagram$, threadId, {
       baseUrl: markdownBaseUrl$,
     }),
+    ...(reload
+      ? {
+          reloadPreview$: reload.reloadPreview$,
+          reloadVersion$: reload.reloadVersion$,
+        }
+      : {}),
   };
 }
 

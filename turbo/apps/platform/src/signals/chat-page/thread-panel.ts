@@ -47,11 +47,20 @@ export type ArtifactPreviewKind =
   | "audio"
   | "file";
 
+export const staticArtifactReloadVersion$ = computed(() => {
+  return 0;
+});
+export const noopArtifactReloadPreview$ = command(() => {
+  // Default no-op when a sidebar caller does not supply a reload command.
+});
+
 export type ArtifactRef = {
   readonly artifactReads?: MessageArtifactReads;
   readonly resourceUrl$: Computed<Promise<string | null>>;
   readonly imageUrl$: Computed<Promise<string | null>>;
   readonly shareUrl$: Computed<Promise<string | null>>;
+  readonly reloadPreview$?: Command<void, []>;
+  readonly reloadVersion$?: Computed<number>;
   readonly url: string;
   readonly kind: ArtifactPreviewKind;
   readonly filename: string;
@@ -81,6 +90,8 @@ export interface ThreadPanelSignals {
   readonly selectedArtifactResourceUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactShareUrl$: Computed<Promise<string | null>>;
+  readonly selectedArtifactReloadPreview$?: Command<void, []>;
+  readonly selectedArtifactReloadVersion$?: Computed<number>;
   readonly close$: Command<void, [AbortSignal]>;
   readonly editingAutomation$: Computed<ThreadAutomationEditor | null>;
   readonly closeEditingAutomation$: Command<
@@ -184,6 +195,8 @@ function createThreadPanelPreviewSignals(
     selectedArtifactResourceUrl$: preview.resourceUrl$,
     selectedArtifactImageUrl$: preview.imageUrl$,
     selectedArtifactShareUrl$: preview.shareUrl$,
+    selectedArtifactReloadPreview$: preview.reloadPreview$,
+    selectedArtifactReloadVersion$: preview.reloadVersion$,
   };
 }
 

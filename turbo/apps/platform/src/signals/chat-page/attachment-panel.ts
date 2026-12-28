@@ -1,7 +1,7 @@
 import { createDiagramPanel } from "./diagram-attachment.ts";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
-import { command, computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createSidebarPreview } from "../artifacts-page/artifact-catalog-preview.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -90,8 +90,18 @@ export function createAttachmentPanel(
         }
       : (preview ?? null);
   });
+  const internalReloadVersion$ = state(0);
+  const reloadVersion$ = computed((get) => {
+    return get(internalReloadVersion$);
+  });
+  const reloadPreview$ = command(({ set }) => {
+    set(internalReloadVersion$, (version) => {
+      return version + 1;
+    });
+  });
   const preview$ = computed(async (get) => {
     get(reads.revision$);
+    get(internalReloadVersion$);
     const source = await get(source$);
     return source
       ? resolveSidebarPreview(
@@ -109,6 +119,7 @@ export function createAttachmentPanel(
     baseUrl$,
     openDiagram$,
     threadId,
+    { reloadPreview$, reloadVersion$ },
   );
   const ref$ = computed(async (get): Promise<ArtifactRef | null> => {
     const source = await get(source$);
@@ -123,6 +134,8 @@ export function createAttachmentPanel(
       resourceUrl$: preview.resourceUrl$,
       imageUrl$: preview.imageUrl$,
       shareUrl$: preview.shareUrl$,
+      reloadPreview$,
+      reloadVersion$,
       text$: isTextPreviewKind(kind) ? preview.text$ : undefined,
       markdownTree$: kind === "markdown" ? preview.markdownTree$ : undefined,
     };

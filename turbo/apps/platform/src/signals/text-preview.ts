@@ -123,9 +123,11 @@ function readLimitedText(response: Response): Promise<TextPreviewContent> {
 
 export async function fetchPreviewText(
   url: string,
+  options?: { readonly cache?: RequestCache },
 ): Promise<TextPreviewContent> {
   const response = await fetchResource(url, {
     headers: { Range: `bytes=0-${String(TEXT_PREVIEW_MAX_BYTES - 1)}` },
+    ...(options?.cache ? { cache: options.cache } : {}),
   });
   if (!response.ok) {
     throw new Error(`HTTP ${String(response.status)}`);

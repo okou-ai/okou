@@ -70,4 +70,5 @@ export enum FeatureSwitchKey {
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
+  ArtifactSidebarReload = "artifactSidebarReload",
 }

@@ -73,6 +73,9 @@ export const keepPanelOnNavigation$ = computed((get) => {
 export const imagePanelThumbnails$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePanelThumbnails];
 });
+export const artifactSidebarReload$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ArtifactSidebarReload];
+});
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });

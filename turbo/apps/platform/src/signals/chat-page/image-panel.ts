@@ -81,12 +81,15 @@ const readGallery$ = command(
           }
           ({ filename, contentType } = detail);
         }
+        const preview = createAttachmentPreviewSignals(item.url, {
+          contentType,
+          showErrorToast: false,
+          thumbnailSize: { width: 128, height: 2048 },
+        });
         const ref = {
-          ...createAttachmentPreviewSignals(item.url, {
-            contentType,
-            showErrorToast: false,
-            thumbnailSize: { width: 128, height: 2048 },
-          }),
+          ...preview,
+          reloadPreview$: preview.refresh$,
+          reloadVersion$: preview.refreshVersion$,
           kind: "image",
           url: item.url,
           filename,

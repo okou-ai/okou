@@ -74,6 +74,15 @@ export function createDiagramPanel(
     return row ? renderDiagram(row, index, get(mermaidRuntime$)) : undefined;
   });
 
+  const internalReloadVersion$ = state(0);
+  const reloadVersion$ = computed((get) => {
+    return get(internalReloadVersion$);
+  });
+  const reloadPreview$ = command(({ set }) => {
+    set(internalReloadVersion$, (version) => {
+      return version + 1;
+    });
+  });
   const objectUrl$ = state<string | null | undefined>(undefined);
   const imageUrl$ = computed((get) => {
     return Promise.resolve(get(objectUrl$) ?? null);
@@ -93,6 +102,8 @@ export function createDiagramPanel(
             imageUrl$,
             resourceUrl$: imageUrl$,
             shareUrl$,
+            reloadPreview$,
+            reloadVersion$,
           }
         : url,
     );
