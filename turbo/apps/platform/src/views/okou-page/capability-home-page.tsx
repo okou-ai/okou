@@ -434,7 +434,8 @@ function CapabilityHomeOverview({
       )}
     >
       {heading === undefined ? (
-        holidayEntry && <div className="flex">{holidayEntry}</div>
+        // The entry grows to the left, so it needs the row's right end here too.
+        holidayEntry && <div className="flex justify-end">{holidayEntry}</div>
       ) : (
         // The holiday entry shares the greeting's line, so it takes no height
         // of its own.
