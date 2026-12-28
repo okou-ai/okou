@@ -8,7 +8,6 @@ description = "Runner API and local job-provider coordination"
 test-support = []
 
 [dependencies]
-ably-subscriber.workspace = true
 api-contracts.workspace = true
 guest-contracts.workspace = true
 guest-control-proto.workspace = true

@@ -77,14 +77,6 @@ impl runner_provider::BrowserControl for Runtime {
     }
 }
 
-impl runner_provider::AblySideMessageHandler for Runtime {
-    fn handle(&self, message: &ably_subscriber::Message) -> bool {
-        self.browser
-            .as_ref()
-            .is_some_and(|runtime| runtime.handle(message))
-    }
-}
-
 /// The stream and permit move together into a consumer. Host work may retain
 /// the permit independently after releasing guest I/O and its park reservation.
 pub(crate) struct Request {

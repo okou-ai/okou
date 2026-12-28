@@ -16,7 +16,6 @@ use std::{
 use async_trait::async_trait;
 use futures_util::{SinkExt, StreamExt};
 use httpmock::MockServer;
-use runner_provider::AblySideMessageHandler;
 use runner_rpc_proto::{ResponseReader, write_request};
 use sandbox::{AcceptedGuestRpc, GuestRpcAcceptor, GuestRpcStream, LazyGuestRpcEndpoint, Sandbox};
 use sandbox_mock::MockSandbox;
@@ -273,16 +272,6 @@ impl Harness {
 
     async fn connection(&self) -> ProviderConnection {
         within(self.connections.lock().await.recv()).await.unwrap()
-    }
-
-    fn event(&self, data: Value) {
-        assert!(self.runtime.handle(&ably_subscriber::Message {
-            name: Some("browser-authority-invalidated".into()),
-            data,
-            id: None,
-            client_id: None,
-            timestamp: None,
-        }));
     }
 
     async fn finish(mut self) {
@@ -831,21 +820,19 @@ async fn invalidation_is_bound_to_run_and_instance_and_fences_inflight_startup()
         h.call("browser.diagnose", json!({})).await["data"]["lastProxyExit"],
         Value::Null
     );
-    for event in [
-        json!({"runId": Uuid::new_v4(), "instanceId": INSTANCE}),
-        json!({"runId": h.run_id, "instanceId": Uuid::new_v4()}),
-        json!({"runId": h.run_id, "connectionId": null}),
-        json!({"runId": h.run_id}),
-        json!({"runId": h.run_id, "instanceId": "invalid"}),
-        json!({"runId": h.run_id, "instanceId": null, "extra": true}),
-    ] {
-        h.event(event);
-    }
+    assert!(h.runtime.invalidate(
+        RunId::new_v4(),
+        BrowserInvalidation::Instance(INSTANCE.parse().unwrap()),
+    ));
+    assert!(
+        h.runtime
+            .invalidate(h.run_id, BrowserInvalidation::Instance(Uuid::new_v4()),)
+    );
     provider.release();
     assert_eq!(response(pending).await, sanitized());
     let mut peer = h.dial().await;
     send_version(&mut peer, 32).await;
-    h.event(json!({"runId": h.run_id, "instanceId": null}));
+    assert!(h.runtime.invalidate(h.run_id, BrowserInvalidation::Run));
     within(provider.closed).await.unwrap();
     within(async {
         loop {
@@ -862,7 +849,10 @@ async fn invalidation_is_bound_to_run_and_instance_and_fences_inflight_startup()
 
     let pending = h.request("browser.use", json!({}), 6_000).await;
     let provider = h.connection().await;
-    h.event(json!({"runId": h.run_id, "instanceId": INSTANCE}));
+    assert!(h.runtime.invalidate(
+        h.run_id,
+        BrowserInvalidation::Instance(INSTANCE.parse().unwrap()),
+    ));
     assert_eq!(
         response(pending).await["data"]["error"]["code"],
         "BROWSER_AUTHORITY_INVALIDATED"
@@ -915,7 +905,10 @@ async fn invalidation_before_the_api_returns_is_checked_against_the_resolved_ins
     let h = Harness::with_authority_url(Some(server.url())).await;
     let old = h.request("browser.use", json!({}), 6_000).await;
     server.next_request("old Browser authority lookup").await;
-    h.event(json!({"runId": h.run_id, "instanceId": INSTANCE}));
+    assert!(h.runtime.invalidate(
+        h.run_id,
+        BrowserInvalidation::Instance(INSTANCE.parse().unwrap()),
+    ));
     release_old.send(()).unwrap();
     assert_eq!(
         response(old).await["data"]["error"]["code"],
@@ -925,7 +918,10 @@ async fn invalidation_before_the_api_returns_is_checked_against_the_resolved_ins
 
     let new = h.request("browser.use", json!({}), 6_000).await;
     server.next_request("new Browser authority lookup").await;
-    h.event(json!({"runId": h.run_id, "instanceId": Uuid::new_v4()}));
+    assert!(
+        h.runtime
+            .invalidate(h.run_id, BrowserInvalidation::Instance(Uuid::new_v4()),)
+    );
     release_new.send(()).unwrap();
     assert_eq!(response(new).await, sanitized());
     let provider = h.connection().await;

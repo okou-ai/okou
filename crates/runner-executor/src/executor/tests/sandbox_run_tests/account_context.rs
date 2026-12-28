@@ -14,7 +14,7 @@ async fn runtime_account_binding_updates_the_private_guest_context() {
         config.http.clone(),
         "runner-token".into(),
         ApiProviderConfig {
-            ably_side_message_handler: None,
+            browser_control: None,
             runner_identity: runner_host::runner_process_identity::RunnerProcessIdentity::new(
                 uuid::Uuid::new_v4(),
                 1,

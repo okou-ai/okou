@@ -27,27 +27,6 @@ async fn run_notification_wakes_only_that_run() {
 }
 
 #[tokio::test]
-async fn notify_all_wakes_every_run_once() {
-    let notifications = ActiveInputNotifications::new();
-    let mut subscriptions =
-        [RunId::new_v4(), RunId::new_v4()].map(|run_id| notifications.subscribe(run_id));
-
-    notifications.notify_all();
-
-    for subscription in &mut subscriptions {
-        tokio::time::timeout(WAKE_TIMEOUT, subscription.wait())
-            .await
-            .expect("every run wakes");
-        assert!(
-            tokio::time::timeout(NO_WAKE, subscription.wait())
-                .await
-                .is_err(),
-            "one broadcast wakes each run exactly once"
-        );
-    }
-}
-
-#[tokio::test]
 async fn closed_notifications_never_wake() {
     let notifications = ActiveInputNotifications::new();
     let mut subscription = notifications.subscribe(RunId::new_v4());

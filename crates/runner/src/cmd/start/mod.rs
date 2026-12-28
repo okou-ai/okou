@@ -750,9 +750,9 @@ async fn run_start_observed(
             http.clone(),
             server.token,
             ApiProviderConfig {
-                ably_side_message_handler: guest_rpc.clone().map(|runtime| {
-                    Arc::new(runtime) as Arc<dyn runner_provider::AblySideMessageHandler>
-                }),
+                browser_control: guest_rpc
+                    .clone()
+                    .map(|runtime| Arc::new(runtime) as Arc<dyn runner_provider::BrowserControl>),
                 runner_identity,
                 group,
             },
