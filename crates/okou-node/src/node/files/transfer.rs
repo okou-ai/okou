@@ -122,12 +122,24 @@ impl Stamp {
 
     fn on_match(self) -> Plan {
         // Whole seconds cannot distinguish successive edits in one tick.
-        // Copy small files directly to save a round trip when they changed.
-        match (self.mtime_ns, self.size) {
-            (0, ..=4096) => Plan::Copy,
-            (0, _) => Plan::Compare,
-            _ => Plan::Skip,
+        if self.mtime_ns == 0 {
+            Plan::Compare
+        } else {
+            Plan::Skip
         }
+    }
+}
+
+impl Destination {
+    fn comparison_stamp(&self) -> Option<Stamp> {
+        let meta = self.existing.as_ref()?;
+        let stamp = Stamp::from(meta);
+        // A direct copy saves a round trip for small files, but replacing
+        // a read-only file would fail even when its contents match.
+        if stamp.mtime_ns == 0 && stamp.size <= 4096 && !meta.permissions().readonly() {
+            return None;
+        }
+        Some(stamp)
     }
 }
 
@@ -209,7 +221,7 @@ async fn accept(
         Open::Upload { path, file } => {
             let attributes = file.attributes()?;
             let dest = Destination::inspect(resolve(path)?).await?;
-            let plan = file.stamp.plan(dest.existing.as_ref().map(Stamp::from));
+            let plan = file.stamp.plan(dest.comparison_stamp());
             match plan {
                 Plan::Skip => {}
                 Plan::Copy => {
@@ -336,9 +348,10 @@ impl IrohSession {
             return Err(Error::BadRequest("Expected a file name").into());
         }
         let dest = Destination::inspect(std::path::absolute(local)?).await?;
+        let existing = dest.comparison_stamp();
         let open = Open::Download {
             path: remote.to_owned(),
-            existing: dest.existing.as_ref().map(Stamp::from),
+            existing,
         };
         let Some((mut io, compare)) = self.open_transfer(open).await? else {
             let old = dest
@@ -350,7 +363,7 @@ impl IrohSession {
         let file: Offer = frame::read_json(&mut io).await?;
         let attributes = file.attributes()?;
         if compare {
-            if file.stamp.plan(dest.existing.as_ref().map(Stamp::from)) != Plan::Compare {
+            if file.stamp.plan(existing) != Plan::Compare {
                 return Err(Error::BadRequest("Mismatched comparison metadata").into());
             }
             return stream::receive_checked(io, dest, None, file.stamp.size, attributes).await;

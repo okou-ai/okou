@@ -996,9 +996,10 @@ file address under the existing file grant. The local address stays local.
 { "direction": "download", "path": "~/note", "existing": null }
 ```
 
-For a download with an existing destination, supply just its `stamp` object
-as `existing`. Size is the unsigned byte count. The modification time consists
-of signed whole Unix seconds and a nanosecond fraction from 0 to 999999999.
+For a download, set `existing` to the destination's `stamp` to offer it for
+comparison, or `null` to request a copy. The receiver retains its local
+version check either way. Size is the unsigned byte count. Modification time
+uses signed whole Unix seconds and a nanosecond fraction from 0 to 999999999.
 The source must supply `mode` as an integer from 0 to 511 containing only the
 nine ordinary Unix permission bits (493 represents octal `0755`). Never send
 special bits, ownership or access control lists.
@@ -1016,9 +1017,13 @@ it as unsupported before offering or skipping the file.
   uses the tunnel's four-byte big-endian length and up to 64 KiB of UTF-8
   JSON. On download the host first sends one metadata record with the same
   fields as `file`. On upload the open request already supplied that record.
-- If the size and whole-second time match and both fractions are zero,
-  the native host requests a content check for files larger than 4 KiB by
-  including `Okou-Compare: sha256` in the `101` response. Both sides hash
+- For a writable file of at most 4 KiB with a whole-second timestamp, the
+  native receiver requests a direct copy to save a round trip. A read-only
+  target still participates in comparison so an unchanged repeat can skip
+  without attempting a replacement.
+- If the offered size and whole-second time match and both fractions are
+  zero, the host requests a content check by including
+  `Okou-Compare: sha256` in the `101` response. Both sides hash
   their own file. After any download metadata, the sender supplies exactly
   32 raw SHA-256 bytes and waits for a framed JSON boolean. Closing the
   stream during comparison cancels the scan, even after all 32 bytes arrive.

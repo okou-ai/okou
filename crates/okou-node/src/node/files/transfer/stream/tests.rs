@@ -347,7 +347,7 @@ fn quick_check_avoids_ambiguous_times_and_rejects_invalid_metadata() {
         mtime: -1,
         mtime_ns: 0,
     };
-    assert_eq!(coarse.plan(Some(coarse)), Plan::Copy);
+    assert_eq!(coarse.plan(Some(coarse)), Plan::Compare);
     let large = Stamp {
         size: 4097,
         ..coarse

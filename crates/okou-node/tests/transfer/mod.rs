@@ -108,7 +108,46 @@ async fn round_trip(session: &IrohSession, dir: &Path) -> TestResult {
     assert_eq!(fs::read(&download)?, fs::read(&source)?);
     assert_eq!(fs::read_dir(dir)?.count(), 3);
     whole_second_edits(session, dir).await?;
+    read_only_repeats(session, dir).await?;
     transfer_permissions(session, dir).await
+}
+
+async fn read_only_repeats(session: &IrohSession, dir: &Path) -> TestResult {
+    let source = dir.join("source");
+    let uploaded = dir.join("immutable");
+    let downloaded = dir.join("local");
+    let time = UNIX_EPOCH + Duration::from_secs(1_728_000_000);
+    fs::write(&source, b"original")?;
+    fs::File::open(&source)?.set_modified(time)?;
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o444))?;
+    session.upload_file(&source, "~/immutable").await?;
+    session.download_file("~/source", &downloaded).await?;
+    for target in [&uploaded, &downloaded] {
+        assert!(target.metadata()?.permissions().readonly());
+    }
+
+    // The receiver's access rules determine whether a repeat can be copied.
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o644))?;
+    for result in [
+        session.upload_file(&source, "~/immutable").await,
+        session.download_file("~/source", &downloaded).await,
+    ] {
+        assert_eq!(result?, Outcome::Skipped);
+    }
+
+    fs::write(&source, b"modified")?;
+    fs::File::open(&source)?.set_modified(time)?;
+    for result in [
+        session.upload_file(&source, "~/immutable").await,
+        session.download_file("~/source", &downloaded).await,
+    ] {
+        assert!(result.is_err_and(|err| err.to_string().contains("permission_denied")));
+    }
+    for target in [&uploaded, &downloaded] {
+        assert_eq!(fs::read(target)?, b"original");
+        assert!(target.metadata()?.permissions().readonly());
+    }
+    Ok(())
 }
 
 async fn whole_second_edits(session: &IrohSession, dir: &Path) -> TestResult {
