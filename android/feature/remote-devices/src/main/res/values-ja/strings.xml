@@ -93,6 +93,7 @@
     <string name="computers_sharing_choose_members">メンバーを選択</string>
     <string name="computers_sharing_no_members">他のワークスペースメンバーはまだいません。</string>
     <string name="computers_sharing_members_failed">メンバーを読み込めませんでした</string>
+    <string name="computers_sharing_members_refresh_failed">更新できませんでした。前回読み込んだメンバーを表示しています。</string>
     <string name="computers_sharing_loading_members">メンバーを読み込んでいます</string>
     <string name="computers_rename">コンピュータ名を変更</string>
     <string name="computers_rename_label">コンピュータ名</string>

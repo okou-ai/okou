@@ -301,15 +301,16 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     fun supersededAndCancelledReadsCannotPublishStaleState() = runHarness { h ->
         openWith(h, device)
 
-        // First orgMembers call stays in flight; a forced refresh supersedes it. Even if the
+        // The replacement panel supersedes the first member read. Even if the
         // cancelled call surfaces a non-cancellation error, it must not clobber the newer read.
         val secondMembers = CompletableDeferred<List<MemberSummary>>()
         var memberAttempts = 0
         h.service.orgMembersHandler = {
             if (++memberAttempts == 1) holdUntilCancelledThrowStale() else secondMembers.await()
         }
-        runStep { h.model.loadOrgMembers(force = true) }
-        runStep { h.model.loadOrgMembers(force = true) }
+        val previous = openSharingPanel(h, device)
+        openSharingPanel(h, device)
+        h.model.closeEditor(previous)
 
         assertTrue(h.ui.orgMembersLoading)
         assertNotNull(h.ui.orgMembersStartedAt)
@@ -469,7 +470,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = "1.5.0") }
         h.service.orgMembersHandler = { listOf(member) }
         openWith(h, device)
-        h.model.loadOrgMembers()
+        openSharingPanel(h, device)
         openComputerSetup(h)
 
         // Populate transient cloud failure and detail feedback before 401 arrives.
@@ -501,15 +502,14 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
-    fun orgMembersUsesIndependentTenMinuteTtlAndJoinDeduplicatesConcurrentReads() =
+    fun memberSnapshotUsesIndependentTenMinuteLifetimeOnDirectoryAndSharingReentry() =
         runHarness { h ->
             val firstMember = MemberSummary("u-1", "alice@example.com", "Alice", null, "", false)
             val refreshedMember = MemberSummary("u-2", "bob@example.com", "Bob", null, "", false)
-            h.service.listDevicesHandler = { listOf(device) }
             h.service.orgMembersHandler = { listOf(firstMember) }
 
-            h.model.setOpen(open = true, catalogOpen = true)
-            loadMembers(h)
+            openWith(h, device)
+            openSharingPanel(h, device)
             assertEquals(1, h.service.orgMemberCalls)
             assertEquals(listOf(firstMember), h.ui.orgMembers)
             assertNotNull(h.ui.orgMembersConfirmedAt)
@@ -530,7 +530,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
             // Reload orgMembers at +11m while directory stays at +5m, then reopen at +16m:
             // directory is 11m old (stale), orgMembers is 5m old (fresh).
-            loadMembers(h)
+            openSharingPanel(h, device)
             assertEquals(2, h.service.orgMemberCalls)
             assertEquals(listOf(firstMember), h.ui.orgMembers)
             h.model.setOpen(open = false)
@@ -543,13 +543,12 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             assertNotNull(h.ui.orgMembersConfirmedAt)
             runStep { staleDirectoryGate.complete(listOf(device)) }
 
-            // After orgMembers ages past 10m while open, non-forced loadOrgMembers refreshes and
-            // overlapping calls join without queueing a duplicate read.
+            // Reopening Sharing alone also expires a stale snapshot.
             h.clock += 11.minutes
             val membersGate = CompletableDeferred<List<MemberSummary>>()
             h.service.orgMembersHandler = { membersGate.await() }
-            h.model.loadOrgMembers()
-            loadMembers(h)
+            openSharingPanel(h, device)
+            assertNull(h.ui.orgMembers)
             assertEquals(3, h.service.orgMemberCalls)
             assertTrue(h.ui.orgMembersLoading)
 

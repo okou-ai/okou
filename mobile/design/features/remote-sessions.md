@@ -62,8 +62,8 @@ in Picture sessions when the device locks on iOS).
     shows a 3-second `Checking connection…` row with `Cancel`.
   - **Chrome & theme:** Forces dark chrome regardless of app appearance. The
     top header holds Back (`chevron-left`, labeled `Close`), computer name over
-    status, pointer-mode toggle, Picture in Picture start button, `Control
-    Center` (`sliders-horizontal`), or the terminal shell picker (`chevron-down`)
+    status, pointer-mode toggle, Picture in Picture start button,
+    `Control Center` (`sliders-horizontal`), or the terminal shell picker (`chevron-down`)
     in terminal mode, above a native segmented `Desktop` / `Terminal` picker
     when both modes are available.
 
@@ -188,6 +188,18 @@ discarding offers on change, lock, view-only, interruption, or reconnect).
   active display disappears). Fit each new capture, discard stale gestures,
   preserve control/view-only mode, and resume input only after the first new
   picture.
+- **Privacy screen (supported Macs):** Cover all physical displays while the
+  remote desktop stays visible. Offer a switch and four previews, `On the clock`,
+  `In the cloud`, `No peeking` and `Black screen`. Explain that macOS dialogs
+  can appear over the cover and local input still works. During
+  `Waiting for the remote Mac…`, keep the last confirmed selection and block
+  competing display or quality changes. Show the shield only for confirmed
+  coverage. Remember confirmed choices per computer while the workspace viewer
+  lives. Report an unavailable cover. A successful local lock turns off the
+  cover and returns the viewer to view only. A failed lock keeps the cover on.
+- **Quality on these Macs:** Changing the capture limit keeps the connection
+  open, preserves the active cover and returns to view only. Fit the new
+  picture before allowing control again. The physical display stays unchanged.
 
 #### Platform differences (Desktop tools)
 
@@ -202,8 +214,14 @@ discarding offers on change, lock, view-only, interruption, or reconnect).
     display without auto-reopening on reconnect.
   - **Resolution:** Single-choice rows for `Auto`, `1080p` (default), `1440p`,
     and `4K` where decoding is supported (with `Reconnect at 1080p` recovery
-    when needed). Changing the capture ceiling starts a new stream while
-    retaining view-only mode and leaving the host display unchanged.
+    when needed). On Macs that support live changes, close the picker if the
+    active display disconnects. It stays closed when video resumes. On other
+    hosts changing the capture ceiling starts a new stream while retaining
+    view-only mode and leaving the host display unchanged.
+  - **Privacy screen:** Open `Privacy screen` below `Resolution` to reach the
+    `Cover Mac displays` switch and labeled previews. Keep the panel open
+    across capture changes. Show the shield in the header and the fullscreen
+    capsule when the cover is on.
   - **Connection statistics:** Shows actual image size and codec, rendered
     frames per second, desktop upload and download rates, selected connection
     path (`Direct` or `Relay`), and round-trip time, sampling once per second
@@ -220,7 +238,8 @@ discarding offers on change, lock, view-only, interruption, or reconnect).
     transfer actions in place when an offer changes. Dismissing a pending
     transfer cancels only the clipboard helper; offers `Try again` if the helper
     stops responding, and discards earlier offers on change, lock, view-only,
-    interruption, or reconnect.
+    interruption, or reconnect. Losing control closes the panel. Taking control
+    again leaves it closed until the user opens it.
 - **iOS:**
   - The header/landscape `sliders-horizontal` button opens an inline translucent
     **`Control Center`** drawer (below the picture in portrait, trailing side in
@@ -234,9 +253,11 @@ discarding offers on change, lock, view-only, interruption, or reconnect).
   - **Displays:** Horizontal card strip of available displays (`Primary` or
     `Display N` with `W × H` logical dimensions).
   - **Quality:** Segmented picker for `1080p` (default), `1440p`, and `2160p`
-    (no `Auto` option), stepping to an inline confirmation screen
-    (`"Changing quality reconnects in view-only mode. You can take control again
-    afterward."` + `Change quality and reconnect`).
+    (no `Auto` option). Show `Privacy screen` below it on supported Macs and
+    confirm quality changes there with `Change quality`. On other hosts use
+    `Change quality and reconnect` with the confirmation
+    “Changing quality reconnects in view-only mode. You can take control again
+    afterward.”
   - **Zoom controls:** Subpage with `-` / `+` 25% steps, `1×–4×` slider, `Fit` /
     `200%` / `300%` presets, mini-map guidance, and `Pan desktop`.
   - **Shortcuts:** Opens the standalone dark key/modifier capsule bar.
@@ -269,8 +290,9 @@ rapid keyboard show/hide cycles.
     multiple shells exist on entry: `New terminal` is a tonal button,
     `End terminal` is a red text action, and `This terminal is unavailable.` is
     a muted status line. `End terminal` confirms with title `End <name>?` (using
-    the shell name or `Terminal N`) and body `Running commands will stop for
-    everyone who uses this terminal.`. Back only closes the viewer.
+    the shell name or `Terminal N`) and body
+    `Running commands will stop for everyone who uses this terminal.`.
+    Back only closes the viewer.
   - Until the host confirms control, a row above the terminal (`16dp` side
     padding) shows `View only` in `bodyMedium` with a tonal `Take control`
     button at its trailing edge.
@@ -290,8 +312,8 @@ rapid keyboard show/hide cycles.
     the `Terminal sessions` sheet (with a checkmark on the active shell,
     `New terminal`, destructive `End terminal`, and footer
     `"Closing the viewer keeps terminals running."`). `End terminal` confirms
-    with fixed title `End this terminal for everyone?` and body `Running
-    commands will stop. Closing the viewer keeps the terminal running.`.
+    with fixed title `End this terminal for everyone?` and body
+    `Running commands will stop. Closing the viewer keeps the terminal running.`.
   - View-only banner above the terminal reads `Viewing this terminal` with a
     bordered `Take control` button.
   - A bottom toolbar tracks the keyboard and offers `New terminal`, `Ctrl+C`,
@@ -333,25 +355,29 @@ loss of workspace access, device removal, or leaving detail.
   multi-display switching (including rapid switch and display removal/reconnect),
   1s live Direct/Relay + RTT + FPS stats, explicit opt-in clipboard privacy
   (text `<= 1 MiB`, PNG `<= 16 MiB`, sensitive item skip, invalidation on
-  lock/view-only/interruption), and multi-shell terminal lifecycle (`New
-  terminal`, `End terminal` confirmation, controller-only input/resize) on both
+  lock/view-only/interruption), and multi-shell terminal lifecycle
+  (`New terminal`, `End terminal` confirmation, controller-only input/resize) on both
   platforms.
+- On a supported Mac, verify all four covers, confirmed Off, failed activation,
+  both local lock outcomes, reconnect and a quality change with and without a
+  cover. Check that the shield follows the Mac and input stays off after a
+  quality change. Verify older hosts hide the tool and still reconnect.
 - On Android: verify dark viewer chrome and recovery actions after changing
   the workspace palette, ink `Desktop` and borderless tonal `Terminal`
   buttons (stacked above `1.3×`), portrait `Trackpad` card
   (Mac 3/4-finger gestures, drag release during control changes, Linux long-press
   right-click), `Fullscreen` / `Exit fullscreen` floating flat capsule +
   fullscreen display button, `⋮` separate tool panels (`Displays`, `Resolution`
-  with `Auto`/`1080p`/`1440p`/`4K`, `Connection statistics` with codec/size/
+  with `Auto`/`1080p`/`1440p`/`4K`, `Privacy screen`, `Connection statistics` with codec/size/
   throughput, `Clipboard` including `64 MiB` files), Desktop shortcut strip
   (`Esc`, `Tab`, arrows) and Terminal shortcut strip with latched `Ctrl`, Back
   precedence, and IME/landscape/split-screen/`200%` font behavior.
 - On iOS: verify forced dark chrome, whole-surface `Trackpad` vs. `Direct touch`
-  + `Pan desktop` + local click ring, `Landscape` rotation with collapsible
+  with `Pan desktop` and local click ring, `Landscape` rotation with collapsible
   floating capsule, inline `Control Center` drawer (Mac-only `All windows` /
   `Show desktop`, `Connection quality` 30s
-  sparklines, `Displays`, `Quality` `1080p`/`1440p`/`2160p` reconnect
-  confirmation, `Zoom controls`, `Shortcuts`, `Clipboard` `Send`/`Receive` text
+  sparklines, `Displays`, `Quality` `1080p`/`1440p`/`2160p` confirmation,
+  `Privacy screen`, `Zoom controls`, `Shortcuts`, `Clipboard` `Send`/`Receive` text
   and PNG), Mac `⌘`/`⇧`/`⌥`/`⌃` one-shot/locked/hold-while-clicking capsule and
   `Arrow keys` pad (`Home`/`End`/`PgUp`/`PgDn`), terminal header shell picker +
   bottom bar (`New terminal`/`Ctrl+C`/`Keyboard`) + `Viewing this terminal`,

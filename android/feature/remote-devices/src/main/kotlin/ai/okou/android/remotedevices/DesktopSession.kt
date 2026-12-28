@@ -24,9 +24,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferences()) :
+internal class DesktopSession(private val preferences: DesktopPreferences = DesktopPreferences()) :
     ComputerSession {
-    val limit = preferences.resolution
+    val limit
+        get() = preferences.resolution
+
     private val stats = MutableStateFlow<DesktopStatistics?>(null)
     val statistics = stats.asStateFlow()
     private val limits = MutableStateFlow<List<CaptureLimit>>(emptyList())
@@ -92,9 +94,13 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
                             }
                     }
                 }
-                suspend fun nextCatalog() =
-                    meter.readDesktopPacket(true, sender::acknowledge) as DisplayCatalog
+                val privacy = if (welcome.privacyScreen) targets::receivePrivacy else null
+                val acknowledge = sender::acknowledge
+                suspend fun nextPacket() =
+                    meter.readDesktopPacket(welcome.displaySwitch, privacy, acknowledge)
+                suspend fun nextCatalog() = nextPacket() as DisplayCatalog
                 if (welcome.displaySwitch) targets.configure(handshake { nextCatalog() }, sender)
+                if (welcome.privacyScreen) targets.enablePrivacy()
                 while (isActive) {
                     val target = targets.state.value
                     if (target.waitingForHost) {
@@ -106,9 +112,8 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
                     val display =
                         if (current == null) initial
                         else DisplaySpec(current.width, current.height, initial.codec)
-                    require(display.width <= limit.width && display.height <= limit.height)
                     spec.value = display
-                    decode(meter, welcome, sender, output, decoders, display, current)
+                    decode(meter, welcome, sender, output, decoders, display, current, ::nextPacket)
                 }
             }
         } finally {
@@ -125,6 +130,7 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
         decoders: MediaCodecList,
         display: DisplaySpec,
         catalog: DisplayCatalog?,
+        nextPacket: suspend () -> DesktopPacket,
     ) {
         val mime =
             if (display.codec == Hevc) MediaFormat.MIMETYPE_VIDEO_HEVC
@@ -191,9 +197,7 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
                 }
                 var first = true
                 while (isActive) {
-                    when (
-                        val packet = meter.readDesktopPacket(catalog != null, sender::acknowledge)
-                    ) {
+                    when (val packet = nextPacket()) {
                         is VideoFrame -> {
                             require(!first || packet.key)
                             first = false

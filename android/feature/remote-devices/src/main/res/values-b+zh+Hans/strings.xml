@@ -93,6 +93,7 @@
     <string name="computers_sharing_choose_members">选择成员</string>
     <string name="computers_sharing_no_members">工作区中还没有其他成员。</string>
     <string name="computers_sharing_members_failed">无法加载成员列表</string>
+    <string name="computers_sharing_members_refresh_failed">无法刷新，当前显示上次加载的成员列表。</string>
     <string name="computers_sharing_loading_members">正在加载成员</string>
     <string name="computers_rename">重命名电脑</string>
     <string name="computers_rename_label">电脑名称</string>

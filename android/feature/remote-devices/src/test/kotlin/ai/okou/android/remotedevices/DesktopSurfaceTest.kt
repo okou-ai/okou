@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.*
 import org.junit.Assert.*
@@ -131,7 +132,7 @@ internal class DesktopSurfaceTest {
         val second = RemoteDisplay(2, 180, 320, false)
         val single = DisplayCatalog(1, 0, 1, 320, 180, listOf(first))
         targets.configure(single, output)
-        compose.setOkouContent { ViewerMenu(null, session) {} }
+        compose.setOkouContent { ViewerMenu(session) {} }
         val more = compose.onNodeWithContentDescription("More actions")
         more.assertDoesNotExist()
         val both = single.copy(displays = listOf(first, second))
@@ -140,6 +141,7 @@ internal class DesktopSurfaceTest {
             targets.configure(both, output)
         }
         more.performClick()
+        compose.onNodeWithText("Privacy screen").assertDoesNotExist()
         compose.onNodeWithText("Displays").performClick()
         compose.onNodeWithText("Display 2\n180 × 320").assertExists()
 
@@ -167,12 +169,150 @@ internal class DesktopSurfaceTest {
     }
 
     @Test
+    fun liveResolutionPickerClosesWhenTheActiveDisplayDisconnects() {
+        checkPanelAcrossDisplayLoss(
+            "Resolution",
+            "Changing quality keeps the connection open and returns to view only.",
+            live = true,
+            staysOpen = false,
+        )
+    }
+
+    @Test
+    fun reconnectResolutionPickerStaysOpenWhenTheActiveDisplayDisconnects() {
+        checkPanelAcrossDisplayLoss(
+            "Resolution",
+            "Changing the capture limit reconnects the desktop. The computer’s display stays the same.",
+            live = false,
+            staysOpen = true,
+        )
+    }
+
+    @Test
+    fun connectionStatisticsStayOpenWhileVideoIsPaused() {
+        checkPanelAcrossDisplayLoss(
+            "Connection statistics",
+            "Frames per second",
+            live = true,
+            staysOpen = true,
+        )
+    }
+
+    private fun checkPanelAcrossDisplayLoss(
+        tool: String,
+        content: String,
+        live: Boolean,
+        staysOpen: Boolean,
+    ) {
+        val session = DesktopSession()
+        val targets = session.targets
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, false)
+        val other = RemoteDisplay(2, 320, 180, false)
+        val first =
+            DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true), other))
+        targets.configure(first, sender)
+        if (live) targets.enablePrivacy()
+        targets.present(sender, spec, first)
+        compose.setOkouContent { ViewerMenu(session) { error("Unexpected reconnect") } }
+        fun openPanel() {
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText(tool).performClick()
+        }
+        val panel = compose.onNodeWithText(content)
+        openPanel()
+        panel.assertExists()
+
+        compose.runOnIdle {
+            targets.configure(DisplayCatalog(2, 0, 0, 0, 0, listOf(other)), sender)
+        }
+        if (staysOpen) panel.assertExists() else panel.assertDoesNotExist()
+        compose.runOnIdle {
+            targets.select(other.id)
+            val next = DisplayCatalog(3, 1, other.id, 320, 180, listOf(other))
+            targets.configure(next, sender)
+            targets.present(sender, spec, next)
+        }
+        if (!staysOpen) {
+            panel.assertDoesNotExist()
+            openPanel()
+        }
+        panel.assertExists()
+    }
+
+    @Test
+    fun privacyPanelKeepsConfirmedStateWhileTheMacRestartsCapture() {
+        val session = DesktopSession()
+        val targets = session.targets
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, false)
+        val first = DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true)))
+        targets.configure(first, sender)
+        targets.enablePrivacy()
+        targets.present(sender, spec, first)
+        compose.setOkouContent { ViewerMenu(session) { error("Unexpected reconnect") } }
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Privacy screen").performClick()
+        val toggle = compose.onNodeWithText("Cover Mac displays")
+        val black = compose.onNodeWithText("Black screen")
+        toggle.assertIsOff()
+        black.performScrollTo().performClick()
+        compose.runOnIdle { targets.configure(first.copy(epoch = 2), sender) }
+        compose.onNodeWithText("Waiting for the remote Mac…").assertExists()
+        toggle.assertIsOff().assertIsNotEnabled()
+        black.assertIsNotSelected()
+        compose.runOnIdle { targets.receivePrivacy(PrivacyStyle.Black, PrivacyEvent.Applied) }
+        black.assertIsSelected()
+        toggle.assertIsOn().performScrollTo().performClick()
+        compose.runOnIdle { targets.receivePrivacy(PrivacyStyle.Black, PrivacyEvent.Unavailable) }
+        toggle.assertIsOn().assertIsEnabled()
+        compose.onNodeWithText("Couldn’t change Privacy screen on the remote Mac.").assertExists()
+    }
+
+    @Test
+    fun localMacLockClosesTheClipboardUntilExplicitlyReopened() = runTest {
+        val session = DesktopSession()
+        val targets = session.targets
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, true)
+        val first = DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true)))
+        targets.configure(first, sender)
+        targets.enablePrivacy()
+        targets.present(sender, spec, first)
+        targets.setPrivacy(PrivacyStyle.Black)
+        targets.receivePrivacy(PrivacyStyle.Black, PrivacyEvent.Applied)
+        val input = checkNotNull(targets.state.value.input)
+        val stream = DesktopClipboardTest.Stream()
+        backgroundScope.launch { session.clipboard.run(stream, input.control) }
+        runStep { stream.frame(11) }
+        compose.setOkouContent { ViewerMenu(session) {} }
+        fun openClipboard() {
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText("Clipboard").performClick()
+        }
+        val send = compose.onNodeWithText("Send to computer")
+        openClipboard()
+        send.assertIsEnabled()
+        runStep { targets.receivePrivacy(PrivacyStyle.Black, PrivacyEvent.LockFailed) }
+        send.assertIsEnabled()
+        runStep { targets.receivePrivacy(PrivacyStyle.Off, PrivacyEvent.Locked) }
+        send.assertDoesNotExist()
+        runStep {
+            targets.setControl(true)
+            stream.frame(11)
+        }
+        send.assertDoesNotExist()
+        openClipboard()
+        send.assertIsEnabled()
+    }
+
+    @Test
     fun pickerKeepsTheLastRequestCheckedAcrossAnIntermediateReply() {
         val session = DesktopSession()
         val sender = DesktopInput(DisplaySpec(320, 180, Avc), false)
         val displays = listOf(RemoteDisplay(1, 320, 180, true), RemoteDisplay(2, 180, 320, false))
         session.targets.configure(DisplayCatalog(1, 0, 1, 320, 180, displays), sender)
-        compose.setOkouContent { ViewerMenu(null, session) {} }
+        compose.setOkouContent { ViewerMenu(session) {} }
         fun openPicker() {
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.onNodeWithText("Displays").performClick()

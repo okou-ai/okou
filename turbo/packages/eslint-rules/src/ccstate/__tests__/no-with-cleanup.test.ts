@@ -21,7 +21,7 @@ ruleTester.run("no-with-cleanup", rule, {
     {
       filename: utilsFilename,
       code: `export async function withCleanup(operation) { return await operation; }
-// eslint-disable-next-line @rule-tester/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+// eslint-disable-next-line @rule-tester/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
 const result = withCleanup(operation);`,
     },
     {
@@ -87,7 +87,7 @@ const result = withCleanup(operation);`,
     {
       filename,
       code: `import { withCleanup } from "../utils.ts";
-// eslint-disable-next-line @rule-tester/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+// eslint-disable-next-line @rule-tester/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
 const result = withCleanup(operation, callback);`,
     },
   ],
