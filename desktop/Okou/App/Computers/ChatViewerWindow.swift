@@ -104,7 +104,7 @@ private struct ChatViewer: View {
       && !inventory.loading && !inventory.failed && model.chatIdentity != nil && model.canShow(.computers)
     Group {
       if let session = directory.viewer {
-        ViewerView(session: session, directory: directory) {
+        ViewerView(session: session, directory: directory, isStandalone: true) {
           Text(session.computer.name).fontWeight(.medium).lineLimit(1)
         }
       } else if inventory.loading || available {
