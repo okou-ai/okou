@@ -3532,6 +3532,28 @@ async fn outbound_dialer_uses_only_the_linked_device_and_closes_on_disconnect() 
         .unwrap(),
     );
     assert_eq!(std::fs::read(to).unwrap(), data);
+
+    std::fs::create_dir(host.path().join("notes")).unwrap();
+    let listing = parse(cli(&["fs", "mac", "list", "~"]).output().await.unwrap());
+    assert_eq!(listing["directories"][0]["name"], "notes");
+    let note = "~/notes/report #1.txt";
+    let text = "Test results ✓\n";
+    parse(
+        cli(&["fs", "mac", "write", note, text])
+            .output()
+            .await
+            .unwrap(),
+    );
+    let matches = parse(
+        cli(&["fs", "mac", "search", "~/notes", "report"])
+            .output()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(matches["items"][0]["path"], "report #1.txt");
+    let contents = parse(cli(&["fs", "mac", "read", note]).output().await.unwrap());
+    assert_eq!(contents["text"], text);
+
     let terminal = parse(cli(&["terminal", "mac", "create"]).output().await.unwrap());
     let id = terminal["id"].as_str().unwrap();
     let mut viewer = cli(&["terminal", "mac", "attach", id])

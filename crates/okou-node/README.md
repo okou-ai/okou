@@ -52,7 +52,9 @@ okou-node jobs mac
 okou-node logs mac "$JOB_ID"
 okou-node upload mac ./patch.diff /tmp/
 okou-node download mac /tmp/report.txt ./report.txt
-okou-node fs list mac /tmp
+okou-node fs mac list /tmp
+okou-node fs mac search /tmp report
+okou-node fs mac read /tmp/report.txt
 okou-node terminal mac create
 okou-node terminal mac send "$PTY_ID" 'pwd' --enter
 okou-node terminal mac read "$PTY_ID"
