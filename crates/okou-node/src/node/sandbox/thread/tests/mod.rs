@@ -192,7 +192,8 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
         address: Some(format!("127.0.0.1:{port}")),
         ..open("svc:network")
     };
-    let presence = v3_presence::Host::Run(&services.attached);
+    let requested = Notify::new();
+    let presence = v3_presence::Host::Run(&services.attached, &requested);
     let event = async |event| {
         v3_presence::listen_events(&presence, futures_util::stream::iter([event])).await;
     };
