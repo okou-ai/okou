@@ -26,7 +26,7 @@ test("Open an individual invoice from invoice history", async () => {
           number: "OKOU-0426",
           date: Date.parse("2026-04-15T12:00:00.000Z") / 1000,
           amount: 4900,
-          status: "open",
+          status: "past_due",
           hostedInvoiceUrl: null,
         },
       ],
@@ -35,13 +35,15 @@ test("Open an individual invoice from invoice history", async () => {
 
   await setupPage({ context, path: "/?settings=invoices" });
 
-  const invoice = await screen.findByLabelText("Download March 2026 invoice");
+  const invoice = await screen.findByLabelText(
+    "Open March 2026 invoice, OKOU-0326, Paid, $49.00",
+  );
   expect(invoice).toHaveAttribute("href", hostedInvoice);
   expect(invoice).toHaveAttribute("target", "_blank");
   expect(invoice).toHaveAttribute("rel", "noopener noreferrer");
   expect(invoice).toContainElement(screen.getByText("OKOU-0326"));
 
   expect(screen.getByText("Paid")).not.toHaveAttribute("data-slot", "badge");
-  expect(screen.getByText("Open")).toHaveAttribute("data-slot", "badge");
+  expect(screen.getByText("Past due")).toHaveAttribute("data-slot", "badge");
   expect(screen.getByText("OKOU-0426").closest("a")).toBeNull();
 });

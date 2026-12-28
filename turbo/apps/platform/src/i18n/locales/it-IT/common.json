@@ -944,10 +944,10 @@
     "invoices": {
       "amount": "Importo",
       "date": "Data",
-      "downloadInvoice": "Scarica la fattura {{month}}",
       "empty": "Ancora nessuna fattura.",
       "invoice": "Fattura",
-      "loading": "Caricamento fatture"
+      "loading": "Caricamento fatture",
+      "openInvoice": "Apri la fattura {{month}}"
     },
     "paymentMethods": {
       "description": "Gestisci i metodi di pagamento utilizzati per la fatturazione in Stripe.",

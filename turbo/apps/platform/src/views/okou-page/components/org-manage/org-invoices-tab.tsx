@@ -1,6 +1,6 @@
 import { useGet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Download } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { Badge, cn } from "@okouai/ui";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { invoicesAsync$ } from "../../../../signals/okou-page/billing.ts";
@@ -111,24 +111,37 @@ export function OrgInvoicesTab() {
           {invoices.map((inv, i) => {
             const invoiceDate = new Date(inv.date * 1000);
             const invoiceMonth = monthFormat.format(invoiceDate);
-            const statusLabel = inv.status
-              ? inv.status.charAt(0).toUpperCase() + inv.status.slice(1)
+            const invoiceNumber = inv.number ?? inv.id;
+            const formattedAmount = usdFormat.format(inv.amount / 100);
+            const normalizedStatus = inv.status?.trim().toLowerCase() ?? null;
+            const statusLabel = normalizedStatus
+              ? `${normalizedStatus.charAt(0).toUpperCase()}${normalizedStatus.slice(1).replaceAll("_", " ")}`
               : null;
-            const isPaid = inv.status?.toLowerCase() === "paid";
+            const isPaid = normalizedStatus === "paid";
             const isOverdueOrFailed =
-              inv.status?.toLowerCase() === "past_due" ||
-              inv.status?.toLowerCase() === "uncollectible";
-            const downloadLabel = t(
+              normalizedStatus === "past_due" ||
+              normalizedStatus === "uncollectible";
+            const openLabel = t(
               ($) => {
-                return $.billing.invoices.downloadInvoice;
+                return $.billing.invoices.openInvoice;
               },
               { month: invoiceMonth },
             );
+            const rowAriaLabel = [
+              openLabel,
+              invoiceNumber,
+              statusLabel,
+              formattedAmount,
+            ]
+              .filter((part): part is string => {
+                return Boolean(part);
+              })
+              .join(", ");
             const rowContent = (
               <>
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="text-sm font-medium text-foreground truncate">
-                    {inv.number ?? inv.id}
+                    {invoiceNumber}
                   </span>
                   {statusLabel &&
                     (isPaid ? (
@@ -150,7 +163,7 @@ export function OrgInvoicesTab() {
                   {dateFormat.format(invoiceDate)}
                 </div>
                 <div className="text-left text-sm text-foreground tabular-nums">
-                  {usdFormat.format(inv.amount / 100)}
+                  {formattedAmount}
                 </div>
                 <div className="flex justify-end">
                   <span
@@ -162,7 +175,7 @@ export function OrgInvoicesTab() {
                         : "text-muted-foreground/30",
                     )}
                   >
-                    <Download size={14} />
+                    <ExternalLink size={14} />
                   </span>
                 </div>
               </>
@@ -177,7 +190,7 @@ export function OrgInvoicesTab() {
                     href={inv.hostedInvoiceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={downloadLabel}
+                    aria-label={rowAriaLabel}
                     className={cn(
                       ROW_GRID,
                       "group/invoice px-4 py-3 text-left transition-colors hover:bg-state-hover active:bg-state-pressed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",

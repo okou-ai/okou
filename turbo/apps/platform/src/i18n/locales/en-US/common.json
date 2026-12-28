@@ -936,10 +936,10 @@
     "invoices": {
       "amount": "Amount",
       "date": "Date",
-      "downloadInvoice": "Download {{month}} invoice",
       "empty": "No invoices yet.",
       "invoice": "Invoice",
-      "loading": "Loading invoices"
+      "loading": "Loading invoices",
+      "openInvoice": "Open {{month}} invoice"
     },
     "paymentMethods": {
       "description": "Manage the payment methods used for billing in Stripe.",

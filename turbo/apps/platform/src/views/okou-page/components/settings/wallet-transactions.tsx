@@ -13,6 +13,11 @@ import {
 } from "../../../../signals/locale-formatters.ts";
 import { walletTransactions$ } from "../../../../signals/okou-page/settings/wallet.ts";
 
+// Match <Badge>'s vertical box (border + py-0.5 + leading-snug) so plain-text
+// status rows keep the same row height as badged exception rows.
+const PLAIN_STATUS_CLASS =
+  "inline-flex items-center border border-transparent py-0.5 align-middle text-xs leading-snug text-muted-foreground";
+
 function TransactionStatus({
   status,
 }: {
@@ -55,9 +60,7 @@ function TransactionStatus({
     }),
   };
   if (status === "succeeded") {
-    return (
-      <span className="text-xs text-muted-foreground">{labels[status]}</span>
-    );
+    return <span className={PLAIN_STATUS_CLASS}>{labels[status]}</span>;
   }
   return (
     <Badge
@@ -109,7 +112,7 @@ function LinkTransactionStatus({ status }: { readonly status: string }) {
                 return $.settings.wallet.transactions.unknownStatus;
               });
   if (succeeded) {
-    return <span className="text-xs text-muted-foreground">{label}</span>;
+    return <span className={PLAIN_STATUS_CLASS}>{label}</span>;
   }
   return (
     <Badge

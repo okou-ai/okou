@@ -933,10 +933,10 @@
     "invoices": {
       "amount": "金額",
       "date": "日期",
-      "downloadInvoice": "下載{{month}}的帳單",
       "empty": "還沒有帳單。",
       "invoice": "帳單",
-      "loading": "正在載入帳單"
+      "loading": "正在載入帳單",
+      "openInvoice": "開啟{{month}}的帳單"
     },
     "paymentMethods": {
       "description": "在 Stripe 中管理用於扣款的支付方式。",

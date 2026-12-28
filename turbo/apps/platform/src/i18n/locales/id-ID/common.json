@@ -933,10 +933,10 @@
     "invoices": {
       "amount": "Jumlah",
       "date": "Tanggal",
-      "downloadInvoice": "Unduh faktur {{month}}",
       "empty": "Belum ada faktur.",
       "invoice": "Faktur",
-      "loading": "Memuat faktur"
+      "loading": "Memuat faktur",
+      "openInvoice": "Buka faktur {{month}}"
     },
     "paymentMethods": {
       "description": "Kelola metode pembayaran yang digunakan untuk penagihan di Stripe.",
