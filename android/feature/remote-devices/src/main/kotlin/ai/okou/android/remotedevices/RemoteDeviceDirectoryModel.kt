@@ -796,37 +796,35 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    fun saveSharing(
-        deviceId: String,
-        audience: RemoteDeviceSharingAudience,
-        onResult: (RemoteDeviceMutationResult) -> Unit = {},
-    ) {
-        val state = mutableState.value
-        val device = state.deviceById(deviceId)
-        val currentSharing = device?.sharing
-        val invalidMembers =
-            audience is RemoteDeviceSharingAudience.Members &&
-                (audience.userIds.isEmpty() ||
-                    audience.userIds.size > RemoteDeviceSharingMaxMembers)
+    internal fun saveSharing(source: ComputerEditor.Sharing, form: SharingForm) {
+        val deviceId = source.deviceId
+        fun isCurrent(): Boolean {
+            if (!authorized() || editor !== source) return false
+            val state = mutableState.value
+            val confirmed =
+                state.deviceById(deviceId)?.takeIf { it.canShare }?.sharing ?: return false
+            val visible = visibleSharingMemberIds(state.orgMembers, source.currentUserId)
+            return source.form(confirmed, visible, enabled = true) == form
+        }
+
         if (
-            !authorized() ||
-                deviceId in state.pendingSharingDeviceIds ||
-                device == null ||
-                !device.canShare ||
-                currentSharing == null ||
-                invalidMembers
+            !form.canSave || deviceId in mutableState.value.pendingSharingDeviceIds || !isCurrent()
         ) {
-            onResult(RemoteDeviceMutationResult.Cancelled)
             return
         }
-        val requireReverification = isSharingAudienceExpanded(currentSharing, audience)
+
+        fun requireCurrentChoice() {
+            if (!isCurrent()) throw CancellationException("Sharing choice changed")
+        }
+
+        source.result = null
         launchDeviceMutation(
             updatePending = {
                 copy(pendingSharingDeviceIds = pendingSharingDeviceIds.withPending(deviceId, it))
             },
             onResult = { result ->
                 reconcileSharingEditor(deviceId)
-                onResult(result)
+                source.result = result
             },
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
@@ -841,13 +839,16 @@ class RemoteDeviceDirectoryModel(
                 }
             },
         ) {
-            if (requireReverification) {
+            if (isSharingAudienceExpanded(form.confirmed, form.audience)) {
+                requireCurrentChoice()
                 service.reverify()
             }
+            // Check only before dispatch. Closing the panel must not mask a write's failure.
             retryUnexecutedWrite(canWrite = authorized) {
-                service.setSharing(deviceId, audience)
+                requireCurrentChoice()
+                service.setSharing(deviceId, form.audience)
             }
-            updateConfirmedDevice(deviceId) { it.copy(sharing = audience) }
+            updateConfirmedDevice(deviceId) { it.copy(sharing = form.audience) }
             onDirectoryMutated()
             refreshDirectoryAfterMutation(invalidate = false)
         }

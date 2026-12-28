@@ -549,12 +549,12 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             // Without invalidation, a closed sharing confirmation keeps the fresh fast path.
             val fastGate = CompletableDeferred<Unit>()
             h.service.setSharingHandler = { _, _ -> fastGate.await() }
-            var fastResult: RemoteDeviceMutationResult? = null
-            runStep { h.model.saveSharing(owned.id, Organization) { fastResult = it } }
+            val fastEditor = h.startSharing(owned.id, SharingAudienceMode.Organization)
+            runCurrent()
             h.model.setOpen(open = false)
             runStep { fastGate.complete(Unit) }
 
-            assertEquals(Succeeded, fastResult)
+            assertEquals(Succeeded, fastEditor.result)
             assertEquals(Organization, h.ui.deviceById(owned.id)?.sharing)
             assertNotNull(h.ui.directoryConfirmedAt)
             assertEquals(callsBeforeFastPath, h.service.listCalls)
@@ -572,12 +572,12 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             val callsBeforeInvalidated = h.service.listCalls
             val invalidatedGate = CompletableDeferred<Unit>()
             h.service.setSharingHandler = { _, _ -> invalidatedGate.await() }
-            var invalidatedResult: RemoteDeviceMutationResult? = null
-            runStep { h.model.saveSharing(owned.id, Private) { invalidatedResult = it } }
+            val invalidatedEditor = h.startSharing(owned.id, SharingAudienceMode.Private)
+            runCurrent()
             invalidateWhileClosed(h, callsBeforeInvalidated)
 
             runStep { invalidatedGate.complete(Unit) }
-            assertEquals(Succeeded, invalidatedResult)
+            assertEquals(Succeeded, invalidatedEditor.result)
             assertEquals(Private, h.ui.deviceById(owned.id)?.sharing)
             assertNull(h.ui.directoryConfirmedAt)
             assertEquals(callsBeforeInvalidated, h.service.listCalls)

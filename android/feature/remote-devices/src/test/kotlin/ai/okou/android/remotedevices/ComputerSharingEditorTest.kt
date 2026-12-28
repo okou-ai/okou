@@ -11,6 +11,8 @@ import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Private
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,6 +57,8 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         fun toggle(userId: String, checked: Boolean) =
             editor.toggleMember(userId, checked, confirmed, visible)
 
+        fun save(rendered: SharingForm = form) = h.model.saveSharing(editor, rendered)
+
         fun assertMode(mode: SharingAudienceMode, canSave: Boolean) {
             val current = form
             assertEquals(mode, current.mode)
@@ -82,6 +86,169 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
     ) {
         h.service.listDevicesHandler = { listOf(device.copy(sharing = audience)) }
         invalidateDevices(h)
+    }
+
+    @Test
+    fun previousSaveCannotSubmitAfterRevertingOrChoosingAnotherValidAudience() = runHarness { h ->
+        val session = openSharing(h, ownedDevice())
+        session.select(SharingAudienceMode.Organization)
+        val workspace = session.form
+        assertTrue(workspace.canSave)
+
+        session.select(SharingAudienceMode.Private)
+        assertFalse(session.form.canSave)
+        runStep { session.save(workspace) }
+
+        session.toggle(alice.userId, true)
+        assertTrue(session.form.canSave)
+        runStep { session.save(workspace) }
+        assertEquals(0, h.service.reverifyCalls)
+        assertTrue(h.service.sharingCalls.isEmpty())
+        assertEquals(Members(listOf(alice.userId)), session.form.audience)
+        assertNull(session.editor.result)
+    }
+
+    @Test
+    fun closingTheEditorBeforeTheSaveCoroutineStartsSkipsThePrompt() = runHarness { h ->
+        val session = openSharing(h, ownedDevice())
+        session.select(SharingAudienceMode.Organization)
+        runStep {
+            session.save()
+            h.model.closeEditor(session.editor)
+        }
+        assertEquals(0, h.service.reverifyCalls)
+        assertTrue(h.service.sharingCalls.isEmpty())
+        assertTrue(h.ui.pendingSharingDeviceIds.isEmpty())
+    }
+
+    @Test
+    fun reopeningTheSameComputerWithTheSameChoiceRetiresTheOldSave() = runHarness { h ->
+        val device = ownedDevice()
+        val first = openSharing(h, device)
+        first.select(SharingAudienceMode.Organization)
+        val rendered = first.form
+        val second = SharingSession(h, device)
+        runStep { h.model.openEditor(second.editor) }
+        second.select(SharingAudienceMode.Organization)
+        assertEquals(rendered, second.form)
+
+        runStep { first.save(rendered) }
+        assertEquals(0, h.service.reverifyCalls)
+        assertTrue(h.service.sharingCalls.isEmpty())
+        assertTrue(second.form.canSave)
+    }
+
+    @Test
+    fun confirmedAudienceChangingDuringReverificationRequiresAnotherSave() = runHarness { h ->
+        val device = ownedDevice()
+        val session = openSharing(h, device)
+        session.select(SharingAudienceMode.Organization)
+        val prompt = CompletableDeferred<Unit>()
+        h.service.reverifyHandler = { prompt.await() }
+        runStep { session.save() }
+        assertEquals(1, h.service.reverifyCalls)
+
+        remoteUpdate(h, device, Members(listOf(alice.userId)))
+        runStep { prompt.complete(Unit) }
+        assertTrue(h.service.sharingCalls.isEmpty())
+        assertEquals(Cancelled, session.editor.result)
+        session.assertMode(SharingAudienceMode.Organization, canSave = true)
+
+        h.service.listDevicesHandler = { listOf(device.copy(sharing = Organization)) }
+        runStep { session.save() }
+        assertEquals(listOf(device.id to Organization), h.service.sharingCalls)
+        assertEquals(Succeeded, session.editor.result)
+    }
+
+    @Test
+    fun losingSharingAccessDuringReverificationCancelsTheWrite() = runHarness { h ->
+        val device = ownedDevice()
+        val session = openSharing(h, device)
+        session.select(SharingAudienceMode.Organization)
+        val prompt = CompletableDeferred<Unit>()
+        h.service.reverifyHandler = { prompt.await() }
+        runStep { session.save() }
+        assertEquals(1, h.service.reverifyCalls)
+
+        h.service.listDevicesHandler = { listOf(device.copy(sharedWithMe = true)) }
+        invalidateDevices(h)
+        runStep { prompt.complete(Unit) }
+        assertNull(h.model.editor)
+        assertTrue(h.service.sharingCalls.isEmpty())
+        assertTrue(h.ui.pendingSharingDeviceIds.isEmpty())
+    }
+
+    @Test
+    fun losingOneSelectedMemberDuringReverificationDoesNotSubmitEitherSet() = runHarness { h ->
+        val session = openSharing(h, ownedDevice())
+        session.toggle(alice.userId, true)
+        session.toggle(bob.userId, true)
+        val prompt = CompletableDeferred<Unit>()
+        h.service.reverifyHandler = { prompt.await() }
+        runStep { session.save() }
+        assertEquals(1, h.service.reverifyCalls)
+
+        h.service.orgMembersHandler = { listOf(me, bob) }
+        runStep { h.model.loadOrgMembers(force = true) }
+        runStep { prompt.complete(Unit) }
+        assertTrue(h.service.sharingCalls.isEmpty())
+        assertEquals(setOf(bob.userId), session.form.selectedIds)
+        assertTrue(session.form.canSave)
+    }
+
+    @Test
+    fun unrelatedChangesAndReorderingDuringReverificationKeepTheSameSave() = runHarness { h ->
+        val device = ownedDevice(sharing = Members(listOf(bob.userId, alice.userId)))
+        val session = openSharing(h, device) { listOf(me, alice, bob, carol) }
+        session.toggle(carol.userId, true)
+        val prompt = CompletableDeferred<Unit>()
+        h.service.reverifyHandler = { prompt.await() }
+        runStep { session.save() }
+
+        remoteUpdate(
+            h,
+            device.copy(displayName = "New name"),
+            Members(listOf(alice.userId, bob.userId)),
+        )
+        val expected = Members(listOf(alice.userId, bob.userId, carol.userId))
+        h.service.listDevicesHandler = { listOf(device.copy(sharing = expected)) }
+        runStep { prompt.complete(Unit) }
+        assertEquals(1, h.service.reverifyCalls)
+        assertEquals(listOf(device.id to expected), h.service.sharingCalls)
+        assertEquals(Succeeded, session.editor.result)
+    }
+
+    @Test
+    fun leavingTheComputerDuringRetryDelayStopsTheUnexecutedWrite() = runHarness { h ->
+        val session = openSharing(h, ownedDevice())
+        session.select(SharingAudienceMode.Organization)
+        h.service.setSharingHandler = { _, _ ->
+            throw httpError(429, message = "Rate limited", retryAfter = 1L)
+        }
+        runStep { session.save() }
+        assertEquals(1, h.service.sharingCalls.size)
+        h.model.select(null)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(1, h.service.sharingCalls.size)
+        assertEquals(Cancelled, session.editor.result)
+        assertTrue(h.ui.pendingSharingDeviceIds.isEmpty())
+    }
+
+    @Test
+    fun dispatchedFailureBelongsToTheOriginalEditorAfterReplacement() = runHarness { h ->
+        val device = ownedDevice()
+        val session = openSharing(h, device)
+        session.select(SharingAudienceMode.Organization)
+        val write = CompletableDeferred<Unit>()
+        h.service.setSharingHandler = { _, _ -> write.await() }
+        runStep { session.save() }
+        assertEquals(1, h.service.sharingCalls.size)
+        val replacement = SharingSession(h, device)
+        runStep { h.model.openEditor(replacement.editor) }
+        runStep { write.completeExceptionally(httpError(500, message = "Failed")) }
+        assertEquals(Failed(SharingSaveFailed), session.editor.result)
+        assertNull(replacement.editor.result)
     }
 
     @Test
@@ -149,15 +316,13 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
             // discard the user's draft before the failure settles.
             val saveGate = CompletableDeferred<Unit>()
             h.service.setSharingHandler = { _, _ -> saveGate.await() }
-            runStep {
-                h.model.saveSharing(device.id, session.form.audience) {
-                    session.editor.result = it
-                }
-            }
+            val rendered = session.form
+            runStep { session.save(rendered) }
             assertFalse(session.form.canSave)
 
-            // Duplicate save while in flight is cancelled without a second request or reverify.
-            assertEquals(Cancelled, saveSharingAndRun(h, device.id, Organization))
+            // A second tap can use the same enabled callback before the next render.
+            runStep { session.save(rendered) }
+            assertNull(session.editor.result)
             assertEquals(1, h.service.reverifyCalls)
             assertEquals(1, h.service.sharingCalls.size)
 
@@ -183,7 +348,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         session.select(SharingAudienceMode.Organization)
         val saveGate = CompletableDeferred<Unit>()
         h.service.setSharingHandler = { _, _ -> saveGate.await() }
-        runStep { h.model.saveSharing(device.id, Organization) { session.editor.result = it } }
+        runStep { session.save() }
 
         remoteUpdate(h, device, Organization)
         runStep { saveGate.completeExceptionally(httpError(500, message = "Failed")) }
@@ -317,35 +482,48 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
-    fun sharingFormBoundsAndSubmittedAudiencePreserveReverificationRules() = runHarness { h ->
-        val device = ownedDevice(sharing = Private)
-        val session = openSharing(h, device)
-
-        val overLimit = (1..(RemoteDeviceSharingMaxMembers + 1)).map { "u-$it" }.toSet()
-        val draft = SharingDraft(SharingAudienceMode.Members, overLimit)
-        val invalidOverLimit =
-            sharingForm(draft, confirmed = Private, visibleMemberIds = null, enabled = true)
-        assertTrue(invalidOverLimit.changed)
-        assertFalse(invalidOverLimit.valid)
-        assertFalse(invalidOverLimit.canSave)
-
-        // Private -> Members(Alice, Bob) expands audience (reverify = 1).
+    fun cleanEmptyAndOverLimitFormsCannotStartSaving() = runHarness { h ->
+        val members = (1..(RemoteDeviceSharingMaxMembers + 1)).map { member("u-$it", "User $it") }
+        val session = openSharing(h, ownedDevice()) { members }
+        runStep { session.save() }
         session.select(SharingAudienceMode.Members)
         assertFalse(session.form.valid)
         assertFalse(session.form.canSave)
-        session.toggle(bob.userId, true)
-        session.toggle(alice.userId, true)
-        fun saveMembers(vararg selected: String) {
+        runStep { session.save() }
+        members.forEach { session.toggle(it.userId, true) }
+        assertTrue(session.form.changed)
+        assertFalse(session.form.valid)
+        assertFalse(session.form.canSave)
+        runStep { session.save() }
+        assertEquals(0, h.service.reverifyCalls)
+        assertTrue(h.service.sharingCalls.isEmpty())
+    }
+
+    @Test
+    fun sharingExpansionRequiresReverificationWhileNarrowingDoesNot() = runHarness { h ->
+        val device = ownedDevice()
+        val session = openSharing(h, device)
+        fun save(expected: RemoteDeviceSharingAudience, reverifications: Int) {
             val next = session.form
-            assertEquals(Members(selected.toList()), next.audience)
+            assertEquals(expected, next.audience)
             assertTrue(next.canSave)
-            h.service.listDevicesHandler = { listOf(device.copy(sharing = next.audience)) }
-            assertEquals(Succeeded, saveSharingAndRun(h, device.id, next.audience))
-            assertEquals(1, h.service.reverifyCalls)
+            h.service.listDevicesHandler = { listOf(device.copy(sharing = expected)) }
+            runStep { session.save(next) }
+            assertEquals(Succeeded, session.editor.result)
+            assertEquals(device.id to expected, h.service.sharingCalls.last())
+            assertEquals(reverifications, h.service.reverifyCalls)
         }
-        saveMembers(alice.userId, bob.userId)
-        // Narrowing the audience skips reverification.
+
+        session.toggle(bob.userId, true)
+        save(Members(listOf(bob.userId)), 1)
+        session.toggle(alice.userId, true)
+        save(Members(listOf(alice.userId, bob.userId)), 2)
         session.toggle(bob.userId, false)
-        saveMembers(alice.userId)
+        save(Members(listOf(alice.userId)), 2)
+        session.select(SharingAudienceMode.Organization)
+        save(Organization, 3)
+        session.select(SharingAudienceMode.Private)
+        save(Private, 3)
+        assertEquals(5, h.service.sharingCalls.size)
     }
 }
