@@ -7,7 +7,8 @@ import {
   type State,
 } from "ccstate";
 import type { Protocol } from "devtools-protocol";
-import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
+import { captureSentryLogError } from "../../../lib/sentry.ts";
+import { ownsBrowserFailure } from "../reporting.ts";
 import type { CdpClient } from "../cdp/client.ts";
 import { CdpFault, requestDetails } from "../cdp/errors.ts";
 import {
@@ -39,8 +40,8 @@ export interface DisplayEffects {
   readonly windowId: number;
   readonly capturePending$: Computed<boolean>;
   readonly refresh$: Command<
-    Promise<void>,
-    [Command<Promise<void>, []>, AbortSignal]
+    Promise<void | CdpFault>,
+    [Command<Promise<void>, [AbortSignal]>, AbortSignal]
   >;
 }
 
@@ -97,12 +98,6 @@ function projection(
   return { size, projected: projectDisplay(windowId, size, layout) };
 }
 
-/** Native stop/prepare/start rendezvous; never a cached UI operation. */
-interface CaptureHandoff {
-  readonly begun: DeferredPromise<void>;
-  readonly prepared: DeferredPromise<void>;
-}
-
 interface AppliedReceipt {
   readonly windowId: number;
   readonly prepared: ReturnType<typeof projection>;
@@ -119,13 +114,12 @@ interface TransactionContext {
   readonly completion$: State<DisplayCompletion | null>;
   readonly mutation$: State<Mutation>;
   readonly executing$: State<boolean>;
-  readonly captureHandoff$: State<CaptureHandoff | null>;
-  readonly nativeCapture$: State<NativeCapture | null>;
+  readonly captureFence$: State<NativeCapture | CdpFault | null>;
   readonly current$: Command<boolean, [AbortSignal]>;
 }
 
 function createCapturePreparation(context: TransactionContext) {
-  const { current$, client, target, nativeCapture$, captureHandoff$ } = context;
+  const { current$, client, target, captureFence$ } = context;
   const prepareFence$ = command(
     async (
       { set },
@@ -142,65 +136,38 @@ function createCapturePreparation(context: TransactionContext) {
         signal,
       );
       signal.throwIfAborted();
+      if (boundary instanceof CdpFault) {
+        if (set(current$, signal)) {
+          // Keep the old stream usable, but never certify an unobserved fence.
+          set(captureFence$, boundary);
+          if (!ownsBrowserFailure(boundary)) {
+            captureSentryLogError("Browser", [
+              "Capture boundary failed",
+              boundary,
+            ]);
+          }
+        }
+        return;
+      }
       if (boundary === null || !set(current$, signal)) {
         return;
       }
       if (kind === "native") {
-        set(nativeCapture$, set(target.geometry.fenceNative$, boundary));
+        set(captureFence$, set(target.geometry.fenceNative$, boundary));
       } else {
         set(target.geometry.fence$, boundary);
       }
     },
   );
-  // The host's fixed zero-argument callback announces its native preparation
-  // boundary. The awaited command chain, not this callback, owns the signal.
-  const prepareCapture$ = command(({ get }): Promise<void> => {
-    const handoff = get(captureHandoff$);
-    if (!handoff) {
-      return Promise.reject(
-        new CdpFault("display", "The capture preparation is no longer active."),
-      );
-    }
-    if (!handoff.begun.settled()) {
-      handoff.begun.resolve();
-    }
-    return handoff.prepared.promise;
+  // The original capture lane invokes exactly one preparation between stop
+  // and start. Its signal covers the clock read as well as both native calls.
+  const prepareNative$ = command(({ set }, signal: AbortSignal) => {
+    return set(prepareFence$, "native", signal);
   });
-  const prepareBoundary$ = command(
-    async (
-      { set },
-      handoff: CaptureHandoff,
-      kind: "native" | "presentation",
-      signal: AbortSignal,
-    ): Promise<void> => {
-      const [admission] = await Promise.allSettled([handoff.begun.promise]);
-      if (signal.aborted) {
-        signal.throwIfAborted();
-      }
-      if (admission.status === "rejected") {
-        if (!handoff.prepared.settled()) {
-          handoff.prepared.reject(admission.reason);
-        }
-        throw admission.reason;
-      }
-      const [result] = await Promise.allSettled([
-        set(prepareFence$, kind, signal),
-      ]);
-      if (signal.aborted) {
-        signal.throwIfAborted();
-      }
-      if (result.status === "rejected") {
-        if (!handoff.prepared.settled()) {
-          handoff.prepared.reject(result.reason);
-        }
-        throw result.reason;
-      }
-      if (!handoff.prepared.settled()) {
-        handoff.prepared.resolve();
-      }
-    },
-  );
-  return { prepareCapture$, prepareBoundary$ };
+  const preparePresentation$ = command(({ set }, signal: AbortSignal) => {
+    return set(prepareFence$, "presentation", signal);
+  });
+  return { prepareNative$, preparePresentation$ };
 }
 
 function createCaptureRefresh(
@@ -208,85 +175,39 @@ function createCaptureRefresh(
 ) {
   const {
     host,
-    prepareCapture$,
+    prepareNative$,
+    preparePresentation$,
     current$,
-    nativeCapture$,
+    captureFence$,
     target,
-    captureHandoff$,
-    prepareBoundary$,
   } = context;
-  const invokeRefresh$ = command(
-    async ({ set }, signal: AbortSignal): Promise<void> => {
-      await set(host.refresh$, prepareCapture$, signal);
-    },
-  );
-  const refreshCapture$ = command(
-    async (
-      { set },
-      handoff: CaptureHandoff,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      const [result] = await Promise.allSettled([set(invokeRefresh$, signal)]);
-      if (signal.aborted) {
-        signal.throwIfAborted();
-      }
-      if (!handoff.begun.settled()) {
-        const error =
-          result.status === "rejected"
-            ? result.reason
-            : new CdpFault(
-                "display",
-                "The capture stream did not prepare its display boundary.",
-              );
-        handoff.begun.reject(error);
-        throw error;
-      }
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-    },
-  );
   const fenceCapture$ = command(
     async (
       { get, set },
       kind: "native" | "presentation",
       signal: AbortSignal,
-    ): Promise<NativeCapture | null> => {
+    ): Promise<NativeCapture | CdpFault | null> => {
       if (!set(current$, signal)) {
         return null;
       }
+      set(captureFence$, null);
       if (kind === "native") {
-        set(nativeCapture$, null);
         set(target.geometry.fenceNative$, Infinity);
       }
-      const handoff: CaptureHandoff = {
-        begun: createDeferredPromise<void>(signal),
-        prepared: createDeferredPromise<void>(signal),
-      };
-      set(captureHandoff$, handoff);
-      const results = await Promise.allSettled([
-        set(refreshCapture$, handoff, signal),
-        set(prepareBoundary$, handoff, kind, signal),
-      ]);
-      if (signal.aborted) {
-        if (get(captureHandoff$) === handoff) {
-          set(captureHandoff$, null);
-        }
-        signal.throwIfAborted();
-      }
-      if (get(captureHandoff$) === handoff) {
-        set(captureHandoff$, null);
-      }
-      for (const result of results) {
-        if (result.status === "rejected") {
-          throw result.reason;
-        }
-      }
-      return set(current$, signal) ? get(nativeCapture$) : null;
+      const refusal = await set(
+        host.refresh$,
+        kind === "native" ? prepareNative$ : preparePresentation$,
+        signal,
+      );
+      signal.throwIfAborted();
+      return set(current$, signal) ? (refusal ?? get(captureFence$)) : null;
     },
   );
   const refreshNative$ = command(
-    ({ set }, signal: AbortSignal): Promise<NativeCapture | null> => {
+    (
+      { set },
+      signal: AbortSignal,
+    ): Promise<NativeCapture | CdpFault | null> => {
       return set(fenceCapture$, "native", signal);
     },
   );
@@ -317,10 +238,13 @@ function createTransactionCompletion(context: CaptureContext) {
           receipt.prepared.projected.input,
         )
       ) {
-        throw new CdpFault(
-          "display",
-          "The synchronized image is no longer current.",
-        );
+        return {
+          kind: "failed",
+          error: new CdpFault(
+            "display",
+            "The synchronized image is no longer current.",
+          ),
+        };
       }
       const outcome = {
         kind: "completed",
@@ -348,7 +272,11 @@ function createTransactionCompletion(context: CaptureContext) {
       signal: AbortSignal,
     ): Promise<DisplayResult> => {
       if (freshCapture) {
-        await set(fenceCapture$, "presentation", signal);
+        const fence = await set(fenceCapture$, "presentation", signal);
+        signal.throwIfAborted();
+        if (fence instanceof CdpFault) {
+          return { kind: "failed", error: fence };
+        }
       }
       if (!set(current$, signal)) {
         return { kind: "retired" };
@@ -372,7 +300,11 @@ function createTransactionCompletion(context: CaptureContext) {
         // A clipped static image can be the last stream frame. Refresh once on
         // evidence, retiring queued decodes before the stream is restarted.
         set(target.geometry.apply$, receipt.presentation, true);
-        await set(fenceCapture$, "presentation", signal);
+        const fence = await set(fenceCapture$, "presentation", signal);
+        signal.throwIfAborted();
+        if (fence instanceof CdpFault) {
+          return { kind: "failed", error: fence };
+        }
         if (!set(current$, signal)) {
           return { kind: "retired" };
         }
@@ -396,10 +328,9 @@ interface ProjectionRequest {
   readonly decision: DisplayDecision;
 }
 
-function createProjectionWrite(context: ProjectionContext) {
-  const { current$, target, preparation, mutation$, client, host, present$ } =
-    context;
-  const write$ = command(
+function createProjectionReceipt(context: ProjectionContext) {
+  const { current$, target, preparation, mutation$, client } = context;
+  return command(
     async (
       { set },
       snapshot: DisplaySnapshot,
@@ -408,7 +339,7 @@ function createProjectionWrite(context: ProjectionContext) {
       signal: AbortSignal,
     ) => {
       const { window } = snapshot;
-      await client.request(
+      const metrics = await client.exchange(
         "Emulation.setDeviceMetricsOverride",
         projected.metrics,
         target.sessionId,
@@ -416,6 +347,9 @@ function createProjectionWrite(context: ProjectionContext) {
       signal.throwIfAborted();
       if (!set(current$, signal)) {
         return null;
+      }
+      if (metrics instanceof CdpFault) {
+        return metrics;
       }
       set(mutation$, { kind: "applied" });
       let acknowledged = await set(
@@ -426,13 +360,25 @@ function createProjectionWrite(context: ProjectionContext) {
       if (!set(current$, signal)) {
         return null;
       }
+      if (acknowledged instanceof CdpFault) {
+        return acknowledged;
+      }
       if (resize) {
-        await client.request("Browser.setContentsSize", projected.contents);
+        const resized = await client.exchange(
+          "Browser.setContentsSize",
+          projected.contents,
+        );
         signal.throwIfAborted();
         if (!set(current$, signal)) {
           return null;
         }
+        if (resized instanceof CdpFault) {
+          return resized;
+        }
         acknowledged = await set(preparation.confirm$, window.windowId, signal);
+        if (acknowledged instanceof CdpFault) {
+          return acknowledged;
+        }
         if (!set(current$, signal)) {
           return null;
         }
@@ -444,7 +390,16 @@ function createProjectionWrite(context: ProjectionContext) {
       );
     },
   );
+}
 
+function createProjectionWrite(context: ProjectionContext) {
+  const { current$, target, preparation, mutation$, host, present$ } = context;
+  const write$ = createProjectionReceipt(context);
+  const interrupted$ = command(
+    ({ set }, signal: AbortSignal): DisplayResult => {
+      return { kind: set(current$, signal) ? "deferred" : "retired" };
+    },
+  );
   const applyProjection$ = command(
     async (
       { get, set },
@@ -456,7 +411,7 @@ function createProjectionWrite(context: ProjectionContext) {
       const { window, layout } = snapshot;
       const { projected, size } = prepared;
       if (!set(current$, signal) || !set(policy.prepared$)) {
-        return { kind: set(current$, signal) ? "deferred" : "retired" };
+        return set(interrupted$, signal);
       }
       const needsCaptureFence = set(
         target.geometry.captureFence$,
@@ -465,12 +420,12 @@ function createProjectionWrite(context: ProjectionContext) {
         projected.contents,
       );
       if (!set(preparation.currentSnapshot$, snapshot)) {
-        return { kind: set(current$, signal) ? "deferred" : "retired" };
+        return set(interrupted$, signal);
       }
       const rollback = set(target.geometry.beginWrite$, projected.presentation);
       if (!set(policy.stage$, "writing")) {
         set(target.geometry.rejectWrite$, rollback);
-        return { kind: set(current$, signal) ? "deferred" : "retired" };
+        return set(interrupted$, signal);
       }
       if (!set(current$, signal)) {
         return { kind: "retired" };
@@ -478,6 +433,9 @@ function createProjectionWrite(context: ProjectionContext) {
       set(mutation$, { kind: "pending", rollback });
       const resize = decision.kind === "fit" || size.constrained;
       let presentation = await set(write$, snapshot, projected, resize, signal);
+      if (presentation instanceof CdpFault) {
+        return { kind: "failed", error: presentation };
+      }
       if (!presentation || !set(current$, signal)) {
         return { kind: "retired" };
       }
@@ -489,14 +447,20 @@ function createProjectionWrite(context: ProjectionContext) {
         const fitted = { ...size, dpr };
         const adjusted = projectDisplay(window.windowId, fitted, layout);
         presentation = await set(write$, snapshot, adjusted, true, signal);
+        if (presentation instanceof CdpFault) {
+          return { kind: "failed", error: presentation };
+        }
         if (!presentation || !set(current$, signal)) {
           return { kind: "retired" };
         }
         if (fittedDensity(fitted, adjusted.contents, presentation) < dpr) {
-          throw new CdpFault(
-            "display",
-            "The browser window cannot fit the page.",
-          );
+          return {
+            kind: "failed",
+            error: new CdpFault(
+              "display",
+              "The browser window cannot fit the page.",
+            ),
+          };
         }
         prepared = { size: fitted, projected: adjusted };
       }
@@ -515,7 +479,13 @@ function createProjectionWrite(context: ProjectionContext) {
       };
       set(target.geometry.apply$, receipt.presentation, freshCapture);
       if (!set(policy.stage$, "presenting")) {
-        throw new CdpFault("display", "The display projection was superseded.");
+        return {
+          kind: "failed",
+          error: new CdpFault(
+            "display",
+            "The display projection was superseded.",
+          ),
+        };
       }
       return set(present$, receipt, freshCapture, signal);
     },
@@ -541,6 +511,9 @@ function createTransactionPerform(
       signal: AbortSignal,
     ): Promise<DisplayResult> => {
       const snapshot = await set(preparation.acquire$, signal);
+      if (snapshot instanceof CdpFault) {
+        return { kind: "failed", error: snapshot };
+      }
       if (!snapshot || !set(current$, signal)) {
         return { kind: set(current$, signal) ? "deferred" : "retired" };
       }
@@ -607,18 +580,19 @@ function createTransactionRestore(context: CaptureContext) {
       if (!set(current$, signal)) {
         return false;
       }
-      const [cleared] = await Promise.allSettled([
-        client.request(
-          "Emulation.clearDeviceMetricsOverride",
-          undefined,
-          target.sessionId,
-        ),
-      ]);
+      const cleared = await client.exchange(
+        "Emulation.clearDeviceMetricsOverride",
+        undefined,
+        target.sessionId,
+      );
       signal.throwIfAborted();
-      if (cleared.status === "rejected" || !set(current$, signal)) {
+      if (!set(current$, signal)) {
         return false;
       }
-      const layout = await client.request(
+      if (cleared instanceof CdpFault) {
+        return false;
+      }
+      const layout = await client.exchange(
         "Page.getLayoutMetrics",
         undefined,
         target.sessionId,
@@ -627,12 +601,18 @@ function createTransactionRestore(context: CaptureContext) {
       if (!set(current$, signal)) {
         return false;
       }
+      if (layout instanceof CdpFault) {
+        return false;
+      }
       set(
         target.geometry.apply$,
         { transform: null, expected: nativePresentation(layout) },
         true,
       );
-      await set(fenceCapture$, "presentation", signal);
+      const fence = await set(fenceCapture$, "presentation", signal);
+      if (fence instanceof CdpFault) {
+        return false;
+      }
       if (!set(current$, signal)) {
         return false;
       }
@@ -671,12 +651,11 @@ function createTransactionRecovery(
         set(applied$, null);
         set(completion$, null);
         set(policy.stage$, "recovering");
-        const [recovery] = await Promise.allSettled([set(restore$, signal)]);
+        restored = await set(restore$, signal);
         signal.throwIfAborted();
         if (!set(current$, signal)) {
           return { kind: "retired" };
         }
-        restored = recovery.status === "fulfilled" && recovery.value;
         if (!restored) {
           set(target.geometry.uncertain$);
         }
@@ -737,39 +716,30 @@ function createTransactionExecution(
       }
       set(executing$, true);
       set(mutation$, { kind: "none" });
-      const [operation] = await Promise.allSettled([
-        set(perform$, policy, signal),
-      ]);
-      if (signal.aborted) {
-        // Cancellation never starts unowned recovery. Invalidate uncertain
-        // native writes only while this exact selection still owns geometry.
-        if (
-          get(ownsTarget$) &&
-          target.current() &&
-          get(mutation$).kind !== "none"
-        ) {
-          set(target.geometry.uncertain$);
-          set(applied$, null);
-          set(completion$, null);
-        }
-        set(executing$, false);
-        signal.throwIfAborted();
+      using _transaction = {
+        [Symbol.dispose]: () => {
+          // Never issue unowned recovery on cancellation. Invalidate only
+          // outstanding native writes that still belong to this selection.
+          if (
+            signal.aborted &&
+            get(ownsTarget$) &&
+            target.current() &&
+            get(mutation$).kind !== "none"
+          ) {
+            set(target.geometry.uncertain$);
+            set(applied$, null);
+            set(completion$, null);
+          }
+          set(executing$, false);
+        },
+      };
+      const outcome = await set(perform$, policy, signal);
+      signal.throwIfAborted();
+      if (outcome.kind === "failed") {
+        // Recovery still owns this transaction until its geometry is proven.
+        return await set(recover$, policy, outcome.error, signal);
       }
-      const [result] = await Promise.allSettled([
-        operation.status === "fulfilled"
-          ? Promise.resolve(operation.value)
-          : set(recover$, policy, operation.reason, signal),
-      ]);
-      if (signal.aborted) {
-        set(executing$, false);
-        signal.throwIfAborted();
-      }
-      // This executor is serialized; no old execution can clear a successor.
-      set(executing$, false);
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-      return result.value;
+      return outcome;
     },
   );
   return { execute$ };
@@ -801,8 +771,7 @@ export function createDisplayTransaction(
     completion$,
     mutation$: state({ kind: "none" }),
     executing$,
-    captureHandoff$: state(null),
-    nativeCapture$: state(null),
+    captureFence$: state(null),
     current$,
   };
   const capture = createCaptureRefresh({

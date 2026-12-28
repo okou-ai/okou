@@ -127,11 +127,9 @@ internal constructor(
     }
 
     suspend fun customConnectorBranding(id: String): CustomConnectorBranding? =
-        transport
-            .read(service) { customConnectors(it) }
-            .connectors
-            .firstOrNull { it.id.equals(id, ignoreCase = true) }
-            ?.let { CustomConnectorBranding(it.id, it.displayName, it.iconDataUrl) }
+        readCustomConnectorByIdOrNull(transport, service, id)?.let {
+            CustomConnectorBranding(it.id, it.displayName, it.iconDataUrl)
+        }
 
     suspend fun approve(
         action: ConnectorMemberApprovalTarget,

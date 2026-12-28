@@ -6,6 +6,7 @@ import {
   feedItemTypeSchema,
   suggestionCreateSchema,
   suggestionUpdateSchema,
+  type PlatformEvent,
   type Suggestion,
 } from "@okouai/api-contracts/contracts/feed";
 import {
@@ -24,6 +25,11 @@ async function readInput(path: string): Promise<unknown> {
       "Suggestion input must be a JSON file of at most 65536 bytes.",
     );
   return JSON.parse(await readFile(path, "utf8"));
+}
+function eventTitle(content: PlatformEvent["content"]) {
+  return content.eventType === "automation-disabled"
+    ? content.automationName
+    : content.eventType;
 }
 function printSuggestion(item: Suggestion, json?: boolean) {
   console.log(
@@ -147,7 +153,7 @@ export function createFeedCommand() {
           else
             for (const item of data.items)
               console.log(
-                `${item.id}  priority=${item.priority}  ${item.type === "event" ? item.content.automationName : item.content.title}`,
+                `${item.id}  priority=${item.priority}  ${item.type === "event" ? eventTitle(item.content) : item.content.title}`,
               );
           if (!options.json && "nextAfter" in data && data.nextAfter) {
             console.log(

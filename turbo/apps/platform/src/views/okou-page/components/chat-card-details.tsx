@@ -12,24 +12,29 @@ import { useTranslation } from "react-i18next";
 /** Keep variable-length details and forms outside the transcript's fixed frame. */
 export function ChatCardDetails({
   title,
+  label: action,
   children,
 }: {
   readonly title: string;
+  /** Names the answer an action card asks for, at that card's button size. */
+  readonly label?: string;
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const label = t(($) => {
-    return $.chat.cards.viewDetails;
-  });
+  const label =
+    action ??
+    t(($) => {
+      return $.chat.cards.viewDetails;
+    });
   return (
     <Dialog>
       <DialogTrigger
         render={
           <Button
             type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0"
+            variant={action ? "neutral" : "outline"}
+            size={action ? "default" : "sm"}
+            className="shrink-0 px-3"
             aria-label={label}
           >
             {label}

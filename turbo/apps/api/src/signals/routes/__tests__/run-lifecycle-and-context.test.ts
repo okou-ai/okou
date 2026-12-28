@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { connectorCheckContract } from "@okouai/api-contracts/contracts/connector-check";
 import { builtinConnectorAutomaticContract } from "@okouai/api-contracts/contracts/connectors";
@@ -642,13 +643,17 @@ describe("run lifecycle and context", () => {
         const actor = await prepareFastRunActor({ keyTag: "automatic-none" });
 
         const started = await accept(
-          automaticConnectorApi.start({
-            headers: authenticateSession(actor),
-            params: { connectorSlug: fixture.slug },
-            body: {
-              authMethod: fixture.methodId,
-              account: { intent: "add" },
-            },
+          startOAuth(context, ({ extraHeaders, completion }) => {
+            return automaticConnectorApi.start({
+              extraHeaders,
+              headers: authenticateSession(actor),
+              params: { connectorSlug: fixture.slug },
+              body: {
+                completion,
+                authMethod: fixture.methodId,
+                account: { intent: "add" },
+              },
+            });
           }),
           [200],
         );
@@ -804,13 +809,17 @@ describe("run lifecycle and context", () => {
         const actor = await prepareFastRunActor({ keyTag: "automatic-oauth" });
 
         const started = await accept(
-          automaticConnectorApi.start({
-            headers: authenticateSession(actor),
-            params: { connectorSlug: fixture.slug },
-            body: {
-              authMethod: fixture.methodId,
-              account: { intent: "add" },
-            },
+          startOAuth(context, ({ extraHeaders, completion }) => {
+            return automaticConnectorApi.start({
+              extraHeaders,
+              headers: authenticateSession(actor),
+              params: { connectorSlug: fixture.slug },
+              body: {
+                completion,
+                authMethod: fixture.methodId,
+                account: { intent: "add" },
+              },
+            });
           }),
           [200],
         );
@@ -827,14 +836,15 @@ describe("run lifecycle and context", () => {
         }
 
         const callback = await accept(
-          automaticConnectorApi.callback({
-            query: {
+          completeOAuth(
+            context,
+            { kind: "automatic" },
+            {
               state,
               code: "automatic-oauth-code",
               iss: provider.issuer,
-              responseMode: "json",
             },
-          }),
+          ),
           [200],
         );
         expect(callback.body.status).toBe("success");
@@ -973,13 +983,17 @@ describe("run lifecycle and context", () => {
             endpoint: fixture.endpoint,
           });
           const reconnected = await accept(
-            automaticConnectorApi.start({
-              headers: authenticateSession(actor),
-              params: { connectorSlug: fixture.slug },
-              body: {
-                authMethod: fixture.methodId,
-                account: { intent: "reconnect", connectionId },
-              },
+            startOAuth(context, ({ extraHeaders, completion }) => {
+              return automaticConnectorApi.start({
+                extraHeaders,
+                headers: authenticateSession(actor),
+                params: { connectorSlug: fixture.slug },
+                body: {
+                  completion,
+                  authMethod: fixture.methodId,
+                  account: { intent: "reconnect", connectionId },
+                },
+              });
             }),
             [200],
           );

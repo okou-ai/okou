@@ -65,8 +65,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             save.assertIsNotEnabled()
             assertMissing("Enter an account name.")
             presetChip("personal").performClick()
-            save.assertEnabledAndClick()
-            assertSavedName(fixture, "Personal")
+            save.assertIsEnabled().clickAndExpect { assertSavedName(fixture, "Personal") }
         }
 
     @Test
@@ -80,56 +79,53 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             assertMissing(sheetText("gmail@example.com"))
             val save = sheetButton("Save").assertIsNotEnabled()
             namingInput().performTextReplacement("  Production  ")
-            save.assertEnabledAndClick()
-            assertSavedName(fixture, "Production")
+            save.assertIsEnabled().clickAndExpect { assertSavedName(fixture, "Production") }
         }
 
     @Test
-    fun skipAndEscapeDismissNamingWithoutRequestsAndReturnFocusToNewAccount() =
-        compose.withKeyboardInput {
-            compose.withConnectorHub(configure = ::seedUnnamedCustomConnector) { fixture, model ->
-                connectGmail(fixture)
-                sheetButton("Skip").performClick()
-                compose.waitGoneTag(NAMING_UI_SHEET_TAG)
-                assertEquals(0, fixture.renameRequests.get())
-                tag("connector-account-$CONNECTOR_GMAIL_ACCOUNT").assertDisplayedAndFocused()
-                val customAccountId = openSecondCustomNaming(model)
-                namingInput().assertIsFocused().press(Key.Escape)
-                compose.waitGoneTag(NAMING_UI_SHEET_TAG)
-                assertEquals(0, fixture.renameRequests.get())
-                tag("connector-account-$customAccountId").assertDisplayedAndFocused()
-            }
+    @KeyboardInput
+    fun skipAndEscapeDismissNamingWithoutRequestsAndReturnFocusToNewAccount() {
+        compose.withConnectorHub(configure = ::seedUnnamedCustomConnector) { fixture, model ->
+            connectGmail(fixture)
+            sheetButton("Skip").clickAndExpect { compose.waitGoneTag(NAMING_UI_SHEET_TAG) }
+            assertEquals(0, fixture.renameRequests.get())
+            tag("connector-account-$CONNECTOR_GMAIL_ACCOUNT").assertDisplayedAndFocused()
+            val customAccountId = openSecondCustomNaming(model)
+            namingInput().assertIsFocused().press(Key.Escape)
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            assertEquals(0, fixture.renameRequests.get())
+            tag("connector-account-$customAccountId").assertDisplayedAndFocused()
         }
+    }
 
     @Test
-    fun reauthorizationDeduplicatedAddAndManualRenameDoNotShowNamingPromptOrPresets() =
-        compose.withKeyboardInput {
-            compose.withConnectorHub { fixture, _ ->
-                // Manual Account -> Rename stays free of preset chips and optional Skip framing.
-                openConnectorRow("connector-$CONNECTOR_CALENDAR")
-                waitAndClick("工作日历")
-                waitAndClick("Rename")
-                compose.waitText("Rename account")
-                assertNoNamingPrompt()
-                text("Cancel").performClick()
-                // Reauthorizing an existing account returns to the Account sheet, never naming.
-                dismissAccountSheet()
-                tag("connector-account-$CONNECTOR_CALENDAR_SECONDARY").performClick()
-                waitAndClick("Update permissions")
-                waitAndClick("Continue to provider")
-                compose.waitText("Check authorization")
-                fixture.reauthorizeCalendar()
-                text("Check authorization").performClick()
-                compose.waitText("Rename")
-                assertNoNamingPrompt()
-                // Deduplicated OAuth hitting an already-named account skips naming cleanly.
-                dismissAccountSheet()
-                clickBack()
-                connectGmail(fixture, displayName = "Saved Inbox")
-                assertSavedName(fixture, "Saved Inbox", expectedRequests = 0)
-                assertMissing("Name your Gmail account")
-            }
+    @KeyboardInput
+    fun reauthorizationDeduplicatedAddAndManualRenameDoNotShowNamingPromptOrPresets() {
+        compose.withConnectorHub { fixture, _ ->
+            // Manual Account -> Rename stays free of preset chips and optional Skip framing.
+            openConnectorRow("connector-$CONNECTOR_CALENDAR")
+            waitAndClick("工作日历")
+            waitAndClick("Rename")
+            compose.waitText("Rename account")
+            assertNoNamingPrompt()
+            text("Cancel").performClick()
+            // Reauthorizing an existing account returns to the Account sheet, never naming.
+            dismissAccountSheet()
+            tag("connector-account-$CONNECTOR_CALENDAR_SECONDARY").performClick()
+            waitAndClick("Update permissions")
+            waitAndClick("Continue to provider")
+            compose.waitText("Check authorization")
+            fixture.reauthorizeCalendar()
+            text("Check authorization").clickAndExpect { compose.waitText("Rename") }
+            assertNoNamingPrompt()
+            // Deduplicated OAuth hitting an already-named account skips naming cleanly.
+            dismissAccountSheet()
+            clickBack()
+            connectGmail(fixture, displayName = "Saved Inbox")
+            assertSavedName(fixture, "Saved Inbox", expectedRequests = 0)
+            assertMissing("Name your Gmail account")
         }
+    }
 
     @Test
     fun lengthValidationAndSaveFailureRetainDraftAndSupportRetry() =
@@ -137,11 +133,9 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             connectGmail(fixture)
             val input = namingInput()
             val save = sheetButton("Save")
-            input.performTextReplacement("x".repeat(256))
-            save.assertIsNotEnabled()
+            input.replaceTextAndExpect("x".repeat(256)) { save.assertIsNotEnabled() }
             sheetText("The account name exceeds the character limit of 255.").assertIsDisplayed()
-            input.performTextReplacement("")
-            save.assertIsNotEnabled()
+            input.replaceTextAndExpect("") { save.assertIsNotEnabled() }
             assertMissing(
                 "The account name exceeds the character limit of 255.",
                 "Enter an account name.",
@@ -150,15 +144,13 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             workChip.performClick().assertIsSelected()
             save.assertIsEnabled()
             fixture.rejectConnection = true
-            save.performClick()
-            compose.waitText(NAMING_UI_NET_FAIL)
+            save.clickAndExpect { compose.waitText(NAMING_UI_NET_FAIL) }
             compose.onAllNodes(hasText(NAMING_UI_NET_FAIL)).assertCountEquals(1)
             workChip.assertIsSelected()
             input.assertTextContains("Work")
             save.assertIsEnabled()
             fixture.rejectConnection = false
-            save.performClick()
-            assertSavedName(fixture, "Work")
+            save.clickAndExpect { assertSavedName(fixture, "Work") }
         }
 
     @Test
@@ -173,8 +165,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             val customAccountId = openSecondCustomNaming(model)
             val input = namingInput()
             val save = sheetButton("Save")
-            presetChip("work").performClick()
-            save.assertIsEnabled()
+            presetChip("work").clickAndExpect { save.assertIsEnabled() }
             fixture.setAccountName(customAccountId, "Remote Billing")
             compose.pauseAndResume(model)
             waitAccountDisplayName(model, "Remote Billing")
@@ -182,12 +173,62 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             input.assertTextContains("Work")
             save.assertIsEnabled()
             // Matching the confirmed remote name disables Save; changing it re-enables Save.
-            input.performTextReplacement("Remote Billing")
-            save.assertIsNotEnabled()
+            input.replaceTextAndExpect("Remote Billing") { save.assertIsNotEnabled() }
             input.performTextReplacement("Team Billing")
-            save.assertEnabledAndClick()
-            assertSavedName(fixture, "Team Billing")
+            save.assertIsEnabled().clickAndExpect { assertSavedName(fixture, "Team Billing") }
         }
+
+    @Test
+    fun remoteNameDuringSaveKeepsEditedNamingSheetOpenUntilReturnedToConfirmed() {
+        val releaseRename = CountDownLatch(1)
+        releaseLatches(releaseRename) {
+            compose.withConnectorHub(
+                configure = {
+                    it.rejectRename = true
+                    it.renameReplyGate = releaseRename
+                },
+            ) { fixture, model ->
+                connectGmail(fixture)
+                val input = namingInput()
+                val save = sheetButton("Save")
+                presetChip("work").performClick()
+                save.assertEnabledAndClick()
+                compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
+                sheetButton("Saving…").assertIsNotEnabled()
+
+                fun assertRemoteRename(name: String, expectedDraft: String) {
+                    fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, name)
+                    compose.pauseAndResume(model)
+                    waitAccountDisplayName(model, name)
+                    sheetText("Name your Gmail account").assertIsDisplayed()
+                    input.assertTextContains(expectedDraft)
+                }
+
+                // A remote rename arriving while Save is in flight must not overwrite or dismiss.
+                assertRemoteRename("Remote Inbox", "Work")
+
+                // After Save fails, the edited draft remains open and survives unrelated updates.
+                releaseRename.countDown()
+                compose.waitText("Couldn’t save. Your changes are kept.")
+                input.assertTextContains("Work")
+                save.assertIsEnabled()
+
+                assertRemoteRename("Remote Inbox 2", "Work")
+                save.assertIsEnabled()
+
+                // Whitespace around the confirmed name disables Save but does not restore adoption.
+                input.replaceTextAndExpect("  Remote Inbox 2  ") { save.assertIsNotEnabled() }
+                assertRemoteRename("Remote Inbox 3", "  Remote Inbox 2  ")
+                save.assertIsEnabled()
+
+                // Returning to the exact confirmed name restores pristine remote dismissal.
+                input.replaceTextAndExpect("Remote Inbox 3") { save.assertIsNotEnabled() }
+                fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox 4")
+                compose.pauseAndResume(model)
+                assertSavedName(fixture, "Remote Inbox 4")
+            }
+        }
+    }
 
     @Test
     fun concurrentRemoteDeletionOnRefreshAndNotFoundClosesPromptCleanly() =
@@ -204,8 +245,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             val customAccountId = openSecondCustomNaming(model)
             presetChip("work").performClick()
             fixture.removeAccount(customAccountId)
-            sheetButton("Save").performClick()
-            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            sheetButton("Save").clickAndExpect { compose.waitGoneTag(NAMING_UI_SHEET_TAG) }
             compose.waitText("Connect")
             assertMissing(
                 "This account is no longer available.",
@@ -229,8 +269,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             }
             val save = hasText("Save") and hasClickAction() and onSheet
             waitAny(save and isEnabled())
-            node(save).performClick()
-            assertSavedName(fixture, "Customer")
+            node(save).clickAndExpect { assertSavedName(fixture, "Customer") }
         }
     }
 
@@ -239,13 +278,11 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         val restoration = StateRestorationTester(compose)
         compose.withConnectorHub(restoration = restoration) { fixture, model ->
             connectGmail(fixture)
-            presetChip("customer").performClick()
-            sheetButton("Save").assertIsEnabled()
+            presetChip("customer").clickAndExpect { sheetButton("Save").assertIsEnabled() }
             fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox")
             compose.pauseAndResume(model)
             waitAccountDisplayName(model, "Remote Inbox")
-            namingInput().performTextReplacement("")
-            sheetButton("Save").assertIsNotEnabled()
+            namingInput().replaceTextAndExpect("") { sheetButton("Save").assertIsNotEnabled() }
             restoreWithAccountsGate(restoration, fixture) {
                 compose.waitText("Name your Gmail account")
                 sheetText("gmail@example.com").assertIsDisplayed()
@@ -328,8 +365,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             }
 
             compose.awaitNode(hasText(POLICY_UNCONFIRMED)).assertIsDisplayed()
-            text("工作日历").performClick()
-            waitAny(policyRow("Deny"))
+            text("工作日历").clickAndExpect { waitAny(policyRow("Deny")) }
             policyNode("Deny").assertIsDisplayed()
             // Opening the account panel after the detail Snackbar appeared must not replay it.
             assertMissing(policyNode("Allow always"), text(POLICY_UNCONFIRMED))
@@ -361,39 +397,37 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
-    fun compactConnectorsDirectoryRevealsOffscreenRowAfterViewportShrink() =
-        compose.withKeyboardInput {
-            val targetTag = "connector-communication-collaboration-2"
-            var viewportHeight by mutableStateOf(800.dp)
-            withDirectory(height = { viewportHeight }) { _, _ ->
-                compose.waitText("Google Calendar")
-                tag("chat_search_query").performTextInput("Service")
-                compose.waitText("Service 0–0")
-                tag("connector-directory").performScrollToKey(targetTag)
-                val row = focusAndOpenRow(targetTag)
-                compose.runOnIdle { viewportHeight = 280.dp }
-                clickBack()
-                row.assertDisplayedAndFocused()
-            }
+    fun compactConnectorsDirectoryRevealsOffscreenRowAfterViewportShrink() {
+        val targetTag = "connector-communication-collaboration-2"
+        var viewportHeight by mutableStateOf(800.dp)
+        withDirectory(height = { viewportHeight }) { _, _ ->
+            compose.waitText("Google Calendar")
+            tag("chat_search_query").performTextInput("Service")
+            compose.waitText("Service 0–0")
+            tag("connector-directory").performScrollToKey(targetTag)
+            val row = focusAndOpenRow(targetTag)
+            compose.runOnIdle { viewportHeight = 280.dp }
+            clickBackAndExpect { row.assertDisplayedAndFocused() }
         }
+    }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
-    fun connectedDirectoryFallsBackToNearestVisibleConnectorWhenOpeningRowDisappears() =
-        compose.withKeyboardInput {
-            withDirectory { fixture, model ->
-                compose.waitText("Google Calendar")
-                compose.selectPopupOption("connector_filter", "Connected only")
-                focusAndOpenRow("connector-slack")
-                waitIdle { model.uiState.value.connected.startedAt == null }
-                fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
-                compose.runOnIdle { model.resume() }
-                clickBack()
-                compose.waitGoneTag("connector-slack")
-                tag("connector-$CONNECTOR_CALENDAR").assertDisplayedAndFocused()
-            }
+    fun connectedDirectoryFallsBackToNearestVisibleConnectorWhenOpeningRowDisappears() {
+        withDirectory { fixture, model ->
+            compose.waitText("Google Calendar")
+            compose.selectPopupOption("connector_filter", "Connected only")
+            focusAndOpenRow("connector-slack")
+            waitIdle { model.uiState.value.connected.startedAt == null }
+            fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
+            compose.runOnIdle { model.resume() }
+            clickBackAndExpect { compose.waitGoneTag("connector-slack") }
+            tag("connector-$CONNECTOR_CALENDAR").assertDisplayedAndFocused()
         }
+    }
 
     private fun presetChip(key: String) = tag("connector-name-preset-$key")
 
@@ -468,17 +502,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
 
     private fun seedUnnamedCustomConnector(fixture: ConnectorApiFixture) {
         fixture.defaultCustomAccountDisplayName = false
-        fixture.addCustomConnector(
-            FixtureCustomConnector(
-                id = NAMING_UI_CUSTOM_ID,
-                slug = "_billing_api",
-                displayName = "Billing API",
-                kind = "http",
-                prefixTemplates = listOf("https://billing.internal/v1"),
-                authMode = "manual",
-                fields = listOf(FixtureCustomField("api_key", "API Key")),
-            ),
-        )
+        fixture.addCustomConnector(billingConnector(NAMING_UI_CUSTOM_ID))
     }
 
     private fun openConnectorRow(rowKey: String) {
@@ -507,12 +531,11 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         waitAndClick("Connect", scroll = true)
         val input = hasTestTag(NAMING_UI_INPUT_TAG) and hasSetTextAction()
         awaitAnyMatch(input).performTextReplacement("secret-key")
-        node(
-                hasText("Connect account") and
-                    hasClickAction() and
-                    inTag("connector-authorization-actions"),
-            )
-            .assertEnabledAndClick()
+        val matcher =
+            hasText("Connect account") and
+                hasClickAction() and
+                inTag("connector-authorization-actions")
+        node(matcher).assertEnabledAndClick()
         compose.waitText("Name your Billing API account")
     }
 

@@ -10,6 +10,7 @@ public struct ChatArtifactResolution: Sendable {
   public let expiresAt: Date?
   /// Canonical identity supplied by the authority, including files reached through a reference.
   public var fileID: String?
+  public internal(set) var voiceDurationSeconds: TimeInterval?
   public internal(set) var downloadAllowed = true
 }
 
@@ -29,21 +30,15 @@ public struct ChatArtifacts: Sendable {
     public let sourceChatThread: Source
   }
 
-  /// The thread authorizes the project on the server. A move during a read must not leak
-  /// the destination project's candidates into the still-visible source menu.
-  public func mentions(threadID: String, projectID: String, keyword: String) async throws
-    -> [Mention]
-  {
+  public func mentions(keyword: String) async throws -> [Mention] {
     struct Response: Decodable, Sendable {
-      let projectId: String?
       let artifacts: [Mention]
     }
     guard keyword.utf16.count <= 500 else { return [] }
     let query = keyword.isEmpty ? [] : [URLQueryItem(name: "keyword", value: keyword)]
     let result: Response = try await client.request(
-      "/api/chat-threads/\(threadID)/artifact-mention-candidates", query: query)
+      "/api/artifact-mention-candidates", query: query)
     try Task.checkCancellation()
-    guard result.projectId == projectID else { return [] }
     return result.artifacts
   }
 
@@ -102,7 +97,8 @@ public struct ChatArtifacts: Sendable {
         "/api/web/file-url", query: [URLQueryItem(name: "file_id", value: id)])
       return ChatArtifactResolution(
         artifact: artifact, contentURL: response.url, downloadURL: response.downloadUrl,
-        previewImageURL: response.previewImageUrl, expiresAt: response.expiresAt, fileID: id)
+        previewImageURL: response.previewImageUrl, expiresAt: response.expiresAt, fileID: id,
+        voiceDurationSeconds: response.voiceDurationSeconds)
     case .hostedSite(let url):
       guard let hostname = url.host, let slug = hostname.split(separator: ".").first,
         let source = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -349,6 +345,7 @@ public struct ChatArtifacts: Sendable {
   private struct FileResponse: Decodable, Sendable {
     let url: URL
     let downloadUrl: URL
+    let voiceDurationSeconds: TimeInterval?
     let previewImageUrl: URL?
     let expiresAt: Date?
   }

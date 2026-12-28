@@ -5,30 +5,24 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
-import android.app.Instrumentation
-import android.app.LocaleManager
-import android.app.UiModeManager
-import android.content.Context
-import android.content.Intent
+import android.app.*
+import android.content.*
 import android.content.res.Configuration
-import android.graphics.Point
-import android.graphics.Rect
+import android.graphics.*
 import android.os.Build
 import android.util.Log
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.*
 import androidx.lifecycle.*
 import androidx.test.core.app.*
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
+import androidx.test.runner.lifecycle.*
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.*
 import java.io.File
@@ -56,25 +50,23 @@ class NativeShellTest {
     @Test
     fun manualAppearanceRestoresWithANewActivityOwnerAndNativeBars() =
         onIsolatedDevice("appearance") {
+            val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
+            mode.nightMode = UiModeManager.MODE_NIGHT_YES
             launch()
-            var systemDark = false
-            requireNotNull(scenario).onActivity { systemDark = isNight(it) }
-            val manual =
-                if (systemDark) SettingsR.string.appearance_light
-                else SettingsR.string.appearance_dark
+            awaitWindowAppearance(light = false)
             device.openChatListSettings(app)
             openAppearance()
             awaitSelectable(SettingsR.string.appearance_system)
-            selectAppearance(manual)
-            awaitBars(light = systemDark)
+            selectAppearance(SettingsR.string.appearance_light)
+            awaitWindowAppearance(light = true)
             closeActivity()
             launch()
-            awaitBars(light = systemDark)
+            awaitWindowAppearance(light = true)
             device.openChatListSettings(app)
             openAppearance()
-            awaitSelected(manual)
+            awaitSelected(SettingsR.string.appearance_light)
             selectAppearance(SettingsR.string.appearance_system)
-            awaitBars(light = !systemDark)
+            awaitWindowAppearance(light = false)
         }
 
     @Test
@@ -83,8 +75,13 @@ class NativeShellTest {
             val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
             launch()
-            awaitActivity("Android initial light configuration applies") { !isNight(it) }
-            awaitBars(light = true)
+            var initialActivity: MainActivity? = null
+            awaitActivity("Android initial light configuration applies") {
+                initialActivity = it
+                !isNight(it)
+            }
+            val expectedActivity = checkNotNull(initialActivity)
+            awaitWindowAppearance(light = true)
             device.openChatListSettings(app)
             openAppearance()
             awaitSelected(SettingsR.string.appearance_system)
@@ -94,13 +91,26 @@ class NativeShellTest {
                 reveal(label(id), app.getString(id))
             }
             mode.nightMode = UiModeManager.MODE_NIGHT_YES
-            awaitActivity("Android night configuration applies") { isNight(it) }
+            awaitActivity("Android night configuration applies in place") {
+                it === expectedActivity && isNight(it)
+            }
             revealSystemAppearance()
-            awaitBars(light = false)
+            awaitWindowAppearance(light = false)
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
-            awaitActivity("Android light configuration applies") { !isNight(it) }
+            awaitActivity("Android light configuration applies in place") {
+                it === expectedActivity && !isNight(it)
+            }
             revealSystemAppearance()
-            awaitBars(light = true)
+            awaitWindowAppearance(light = true)
+
+            // System and Light look identical until the device changes again.
+            openAppearance()
+            selectAppearance(SettingsR.string.appearance_light)
+            mode.nightMode = UiModeManager.MODE_NIGHT_YES
+            awaitActivity("Only the device switches to dark after choosing Light") {
+                it === expectedActivity && isNight(app) && !isNight(it)
+            }
+            awaitWindowAppearance(light = true)
             device.pressBackKey()
             device.awaitChatList(app)
         }
@@ -129,46 +139,39 @@ class NativeShellTest {
                     choice?.isChecked == true && choice.visibleBounds.height() >= minChoiceHeight
                 }
             }
-            fun dismissPicker(selected: Int) {
-                device.pressBackKey()
-                await("Preference picker is dismissed") {
-                    device.findCurrent(appearanceOption(selected)) == null
-                }
-            }
             launch()
-            device.openChatListSettings(app)
-            button(UiR.string.updates_title).click()
-            text(UiR.string.updates_check)
-            device.pressBackKey()
-            await("Update details are dismissed") {
-                device.findCurrent(label(UiR.string.updates_check)) == null
+            var initialActivity: MainActivity? = null
+            awaitActivity("Initial MainActivity resumed before language change") {
+                initialActivity = it
+                true
             }
+            val expectedInitialActivity = checkNotNull(initialActivity)
+            device.openChatListSettings(app)
             openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
             option(SettingsR.string.palette_blue_horizon).click()
-            openPicker(
-                SettingsR.string.preference_color_theme,
-                SettingsR.string.palette_blue_horizon,
-            )
-            dismissPicker(SettingsR.string.palette_blue_horizon)
+            await("Selected palette is shown in Settings") {
+                device.findCurrent(label(SettingsR.string.palette_blue_horizon)) != null &&
+                    device.findCurrent(appearanceOption(SettingsR.string.palette_blue_horizon)) ==
+                        null
+            }
             openPicker(SettingsR.string.language_en_us, SettingsR.string.language_en_us)
             option(SettingsR.string.language_zh_hant).click()
-            awaitActivity("Traditional Chinese is applied by Android") {
-                it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
+            awaitActivity("Traditional Chinese is applied by Android after recreation") {
+                it !== expectedInitialActivity &&
+                    it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
             }
-            openPicker(SettingsR.string.language_zh_hant, SettingsR.string.language_zh_hant)
-            dismissPicker(SettingsR.string.language_zh_hant)
-            device.pressBackKey()
-            device.awaitChatList(app)
+            reveal(app.pkgText("藍色地平線"), "藍色地平線")
             closeActivity()
             launch()
-            device.openChatListSettings(app)
-            openPicker(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_blue_horizon)
-            dismissPicker(SettingsR.string.palette_blue_horizon)
-            await("Restored palette label is Traditional Chinese") {
-                device.findCurrent(app.pkgText("藍色地平線")) != null
+            awaitActivity("Traditional Chinese survives restart") {
+                it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
             }
-            openPicker(SettingsR.string.language_zh_hant, SettingsR.string.language_zh_hant)
-            dismissPicker(SettingsR.string.language_zh_hant)
+            device.openChatListSettings(app)
+            reveal(app.pkgText("藍色地平線"), "藍色地平線")
+            reveal(
+                label(SettingsR.string.language_zh_hant),
+                app.getString(SettingsR.string.language_zh_hant),
+            )
         }
 
     @Test
@@ -348,11 +351,14 @@ class NativeShellTest {
             device.hasObject(appearanceOption(id).checked(true).enabled(true))
         }
 
-    private fun awaitBars(light: Boolean) =
-        awaitActivity("Native system bars follow the resolved app appearance") { activity ->
-            val controller =
-                WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            controller.isAppearanceLightStatusBars == light &&
+    private fun awaitWindowAppearance(light: Boolean) =
+        awaitActivity("Selection toolbar theme and system bars follow app appearance") { activity ->
+            val window = activity.window
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            val isLight = TypedValue()
+            window.context.theme.resolveAttribute(android.R.attr.isLightTheme, isLight, true) &&
+                (isLight.data != 0) == light &&
+                controller.isAppearanceLightStatusBars == light &&
                 controller.isAppearanceLightNavigationBars == light
         }
 
@@ -399,8 +405,8 @@ class NativeShellTest {
     private fun await(description: String, check: () -> Boolean) =
         device.assertEventually(description) { check() }
 
-    private fun isNight(activity: MainActivity): Boolean =
-        activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+    private fun isNight(context: Context): Boolean =
+        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
 
     /** Capture before cleanup; preserve every primary/diagnostic/restoration failure. */
@@ -428,13 +434,9 @@ internal class NativeCaseScope(
     private val failures: MutableList<Throwable>,
 ) {
     private val cleanups = mutableListOf<() -> Unit>()
-    private var failureDiagnostic: ((Throwable) -> Unit)? = null
 
     val app: TestOkouApplication
         get() = instrumentation.targetContext.applicationContext as TestOkouApplication
-
-    val failed: Boolean
-        get() = failures.isNotEmpty()
 
     fun onCleanup(action: () -> Unit) {
         cleanups += action
@@ -452,14 +454,9 @@ internal class NativeCaseScope(
     }
 
     fun createJournal(prefix: String): ComposerJournalStore {
-        val directory = tempCacheDir(prefix)
-        val journal = ComposerJournalStore(app, directory)
+        val journal = ComposerJournalStore(app, tempCacheDir(prefix))
         onCleanup { runBlocking { journal.close() } }
         return journal
-    }
-
-    fun onFailure(action: (Throwable) -> Unit) {
-        failureDiagnostic = action
     }
 
     fun preserveAppState(clearPreferences: Boolean = false) {
@@ -510,18 +507,7 @@ internal class NativeCaseScope(
     fun launchMainAndTrackReadyJobs(
         readyJobs: (ReadyWorkspace) -> List<Job?> = ::chatJobs,
         releaseBeforeClose: () -> Unit = {},
-    ): ActivityScenario<MainActivity> = startTrackedMain(readyJobs, releaseBeforeClose).first
-
-    fun withTrackedMain(block: (ActivityScenario<MainActivity>) -> Unit) {
-        val (scenario, closeAndDrain) = startTrackedMain()
-        block(scenario)
-        closeAndDrain()
-    }
-
-    private fun startTrackedMain(
-        readyJobs: (ReadyWorkspace) -> List<Job?> = ::chatJobs,
-        releaseBeforeClose: () -> Unit = {},
-    ): Pair<ActivityScenario<MainActivity>, () -> Unit> {
+    ): ActivityScenario<MainActivity> {
         val tracked = LinkedHashSet<Job>()
         fun captureJobs(scenario: ActivityScenario<MainActivity>) {
             scenario.onActivity { activity ->
@@ -582,7 +568,7 @@ internal class NativeCaseScope(
         scenario = launched
         device.awaitChatList(app)
         captureJobs(launched)
-        return launched to ::closeAndDrain
+        return launched
     }
 
     fun editText(enabled: Boolean = false): BySelector =
@@ -608,18 +594,20 @@ internal class NativeCaseScope(
     fun chooseSearchType(id: Int) {
         val type = app.pkgText(id)
         val first = app.pkgText(UiR.string.chat_search_all)
+        val scroll = ComposeScroll(device)
         val choice =
             checkNotNull(
                 device.waitFor {
                     try {
-                        val current = findObject(type)
-                        if (current != null && current.visibleBounds.right < displayWidth) {
+                        val current = findCurrent(type)
+                        val bounds = current?.visibleBounds
+                        if (bounds != null && !bounds.isEmpty && bounds.right < displayWidth) {
                             return@waitFor current
                         }
                         val row =
-                            generateSequence(findObject(first)) { it.parent }
+                            generateSequence(current ?: findObject(first)) { it.parent }
                                 .firstOrNull { it.isScrollable }
-                        val _ = row?.scroll(Direction.RIGHT, 0.5f)
+                        if (row != null) scroll.swipe(row, Direction.RIGHT)
                     } catch (_: StaleObjectException) {
                         // Read the row again in its new position.
                     }
@@ -634,10 +622,6 @@ internal class NativeCaseScope(
     fun openArtifactFile(title: String) {
         desc(R.string.chat_search_short).click()
         chooseSearchType(R.string.chat_search_artifacts)
-        desc(ArtifactsR.string.artifact_type_filter).click()
-        val filesFilter = app.pkgText(ArtifactsR.string.artifact_filter_files)
-        text(ArtifactsR.string.artifact_filter_files).click()
-        check(device.waitGone(filesFilter)) { "Artifact filter menu did not close" }
         clickArtifactRow(title)
     }
 
@@ -657,7 +641,7 @@ internal class NativeCaseScope(
                     row.click()
                     true
                 } catch (_: StaleObjectException) {
-                    // Re-query the row if a filter update or return scroll replaces its node.
+                    // Re-query the row if a catalog update or return scroll replaces its node.
                     false
                 }
             },
@@ -689,9 +673,8 @@ internal class NativeCaseScope(
         try {
             if (size != null) device.executeShellCommand("wm size $size")
             if (density != null) device.executeShellCommand("wm density $density")
-            if (fontScale != null) {
+            if (fontScale != null)
                 device.executeShellCommand("settings put system font_scale $fontScale")
-            }
             block()
         } catch (error: Throwable) {
             primaryError = error
@@ -705,22 +688,16 @@ internal class NativeCaseScope(
                     restoreFailures += error
                 }
             }
-            if (originalFontScale != null) {
+            if (originalFontScale != null)
                 restore(
-                    if (originalFontScale.toFloatOrNull() == null) {
+                    if (originalFontScale.toFloatOrNull() == null)
                         "settings delete system font_scale"
-                    } else {
-                        "settings put system font_scale $originalFontScale"
-                    },
+                    else "settings put system font_scale $originalFontScale",
                 )
-            }
             if (size != null) restore("wm size ${originalSize ?: "reset"}")
             if (density != null) restore("wm density ${originalDensity ?: "reset"}")
-            if (primaryError != null) {
-                restoreFailures.forEach(primaryError::addSuppressed)
-            } else {
-                MultipleFailureException.assertEmpty(restoreFailures)
-            }
+            if (primaryError != null) restoreFailures.forEach(primaryError::addSuppressed)
+            else MultipleFailureException.assertEmpty(restoreFailures)
         }
     }
 
@@ -739,9 +716,8 @@ internal class NativeCaseScope(
         visible: Boolean,
         failureMessage: () -> String = { "Expected IME visible=$visible" },
     ) {
-        if (!device.waitCondition { scenario.isImeVisible() == visible }) {
+        if (!device.waitCondition { scenario.isImeVisible() == visible })
             throw AssertionError(failureMessage())
-        }
     }
 
     internal fun captureFailure(error: Throwable, screenshotName: String, hierarchyName: String?) {
@@ -752,15 +728,11 @@ internal class NativeCaseScope(
                 error.addSuppressed(diagnostic)
             }
         }
-        failureDiagnostic?.let { action -> runDiagnostic { action(error) } }
         runDiagnostic { takeScreenshot().writeToTestStorage(screenshotName) }
-        if (hierarchyName != null) {
+        if (hierarchyName != null)
             runDiagnostic {
-                TestStorage().openOutputFile(hierarchyName).use {
-                    device.dumpWindowHierarchy(it)
-                }
+                TestStorage().openOutputFile(hierarchyName).use { device.dumpWindowHierarchy(it) }
             }
-        }
     }
 
     internal fun runCleanups() {
@@ -785,9 +757,8 @@ internal fun runNativeCase(
     val failures = mutableListOf<Throwable>()
     val scope = NativeCaseScope(instrumentation, resolvedDevice, failures)
     try {
-        if (InstrumentationRegistry.getArguments().containsKey("okouCaptureRunId")) {
+        if (InstrumentationRegistry.getArguments().containsKey("okouCaptureRunId"))
             resolvedDevice.dismissSystemUiAnrForCapture()
-        }
         scope.block()
     } catch (error: Throwable) {
         failures += error
@@ -826,11 +797,10 @@ internal fun Context.pkgDesc(id: Int): BySelector = pkgDesc(getString(id))
 
 private fun UiDevice.findCurrent(target: BySelector): UiObject2? {
     // API 35 can retain offscreen Compose descendants after a scroll without events.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
         check(InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()) {
             "Native accessibility cache could not be cleared"
         }
-    }
     return findObject(target)
 }
 
@@ -844,7 +814,7 @@ internal fun UiDevice.revealSetting(
     val selector = app.pkgSelector().scrollable(true)
     // The first choice can leave the lazy list after a swipe.
     if (inPicker) selector.hasDescendant(app.pkgSelector().checkable(true))
-    val scroll = SettingsScroll(this)
+    val scroll = ComposeScroll(this)
     val barTop = navigationBarTop(scenario)
     var direction = if (inPicker) Direction.DOWN else Direction.UP
     return requireNotNull(
@@ -860,10 +830,9 @@ internal fun UiDevice.revealSetting(
                 }
                 if (container == null) return@waitFor null
                 // The overview can retain a scroll. Search back to the top first.
-                if (direction == Direction.UP && !container.canScroll(Direction.UP)) {
+                if (direction == Direction.UP && !container.canScroll(Direction.UP))
                     direction = Direction.DOWN
-                }
-                if (container.canScroll(direction)) scroll.swipe(container, direction, 0.8f)
+                if (container.canScroll(direction)) scroll.swipe(container, direction)
             } catch (_: StaleObjectException) {
                 // Re-read the current window within the same deadline.
             }
@@ -890,30 +859,37 @@ internal fun UiObject2.canScroll(direction: Direction): Boolean {
     return accessibilityNodeInfo.actionList.any { it.id == actionId }
 }
 
-/** One search in the Settings overview or a choice sheet. Callers refresh the tree each pass. */
-internal class SettingsScroll(private val device: UiDevice) {
+/** One search in a scrollable Compose container. Callers refresh the tree each pass. */
+private class ComposeScroll(private val device: UiDevice) {
     private val label = By.text(Pattern.compile(".+"))
     private var previousPosition: Pair<String?, Rect>? = null
 
-    fun swipe(container: UiObject2, direction: Direction, fraction: Float): Boolean {
+    fun swipe(container: UiObject2, direction: Direction) {
         // Compose can move without the event UiObject2.scroll waits for. Only send another
         // gesture once the first visible label or its bounds have changed.
-        val first = container.findObject(label) ?: return false
+        val first = container.findObject(label) ?: return
         val position = first.text to first.visibleBounds
-        if (position == previousPosition) return false
+        if (position == previousPosition) return
         val bounds = container.visibleBounds
-        if (bounds.isEmpty) return false
-        // Center the drag within the same 10% top and bottom margins as UiObject2.scroll.
-        val offset = (bounds.height() * 0.4f * fraction).roundToInt()
-        val top = Point(bounds.centerX(), bounds.centerY() - offset)
-        val bottom = Point(bounds.centerX(), bounds.centerY() + offset)
-        val (start, end) = if (direction == Direction.DOWN) bottom to top else top to bottom
+        if (bounds.isEmpty) return
+        val x = bounds.centerX()
+        val y = bounds.centerY()
+        val (start, end) =
+            if (direction == Direction.RIGHT) {
+                val offset = bounds.width() / 4
+                Point(x + offset, y) to Point(x - offset, y)
+            } else {
+                // Cover 80% of the span between the settings list's 10% gesture margins.
+                val offset = (bounds.height() * 0.4f * 0.8f).roundToInt()
+                val top = Point(x, y - offset)
+                val bottom = Point(x, y + offset)
+                if (direction == Direction.DOWN) bottom to top else top to bottom
+            }
         // Finish the same touch in place to avoid flinging past the row.
         check(device.swipe(arrayOf(start, end, end), 10)) {
-            "Settings swipe failed: $start to $end in $bounds"
+            "Swipe failed: $start to $end in $bounds"
         }
         previousPosition = position
-        return true
     }
 }
 

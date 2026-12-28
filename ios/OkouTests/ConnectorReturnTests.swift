@@ -1,0 +1,177 @@
+import ChatData
+import ChatDataTestSupport
+import Foundation
+import Synchronization
+import XCTest
+
+@testable import Okou
+
+@MainActor
+final class ConnectorReturnTests: XCTestCase {
+  private typealias API = ConnectorHTTPFixtures
+  private let poll = HTTPResponseGate()
+  private let action = ChatConnectorAction.configuration(target: .builtin("slack"), threadID: nil)
+  private let ticket = String(repeating: "t", count: 43)
+
+  private func start() async throws -> ConnectorActionStore {
+    let expected = ticket
+    let submitted = Mutex(false)
+    let http = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "POST", path: "/api/connectors/slack/oauth/start") {
+        return .init(
+          body: """
+            {"authorizationUrl":"https://provider.invalid/oauth","oauthAttemptId":"\(API.attemptID)"}
+            """)
+      }
+      if matchesChatRequest(request, method: "POST", path: "/api/connector-oauth/complete") {
+        struct Return: Decodable {
+          let attemptId: String
+          let ticket: String
+        }
+        let body = try JSONDecoder().decode(Return.self, from: chatRequestBody(request))
+        XCTAssertEqual(body.attemptId, API.attemptID)
+        XCTAssertEqual(body.ticket, expected)
+        submitted.withLock {
+          XCTAssertFalse($0, "A repeated link cannot submit the grant twice")
+          $0 = true
+        }
+        return .init(body: #"{"status":"success","username":null}"#)
+      }
+      if API.matchesBuiltinRead(
+        request, path: "/api/connector-accounts/oauth-completions/\(API.attemptID)", slug: "slack")
+      {
+        guard submitted.withLock({ $0 }) else {
+          return .init(status: 404, errorCode: "NOT_FOUND", message: "No receipt")
+        }
+        return .init(body: #"{"connectionId":"\#(API.accountID)"}"#)
+      }
+      guard
+        let response = try API.response(
+          request, connected: submitted.withLock { $0 }, grantKind: "auth-code")
+      else { throw URLError(.unsupportedURL) }
+      return response
+    }
+    let gate = poll
+    let store = ConnectorActionStore(
+      service: ChatConnectorService(client: http.client), graph: makeTestWorkspaceGraph(),
+      didContinue: {}, didFail: { XCTFail("\($0)") }, pollSleep: { _ in await gate.wait() })
+    addTeardownBlock { @MainActor in
+      store.close()
+      gate.open()
+    }
+    store.activate(action)
+    // The workspace graph publishes the attempt before its observable URL exists.
+    try await waitForBusinessResult(watching: store) { store.active != nil }
+    let flow = try XCTUnwrap(store.active)
+    try await waitForBusinessResult { flow.browserURL != nil }
+    return store
+  }
+
+  private func link(_ attempt: String) throws -> URL {
+    let host = try XCTUnwrap(
+      Bundle.main.object(forInfoDictionaryKey: "ConnectorCallbackHost") as? String)
+    return try XCTUnwrap(
+      URL(
+        string:
+          "https://\(host)/native/connector-authorization?attemptId=\(attempt)#ticket=\(ticket)"))
+  }
+
+  func testOnlyTheActiveAttemptCanConnectAndDuplicateLinksSubmitOnce() async throws {
+    let store = try await start()
+    store.receiveProviderReturn(try link(API.siblingID))
+    XCTAssertNotNil(store.active?.browserURL)
+    let url = try link(API.attemptID)
+    store.receiveProviderReturn(url)
+    store.receiveProviderReturn(url)
+    poll.open()
+    try await waitForBusinessResult(watching: store) { store.active == nil }
+    XCTAssertEqual(store.notices[action.id], String(localized: "Account connected."))
+  }
+
+  func testAttemptOnlyReturnWithoutAReceiptEndsAsCanceled() async throws {
+    let store = try await start()
+    let recovery = try XCTUnwrap(
+      URL(string: "ai.okou.ios://connector-authorization/\(API.attemptID)"))
+    store.receiveProviderReturn(recovery)
+    poll.open()
+    try await waitForBusinessResult(watching: store) { store.active == nil }
+    XCTAssertEqual(store.notices[action.id], String(localized: "Authorization canceled."))
+  }
+
+  func testLeavingTheWorkspaceDiscardsThePendingReturn() async throws {
+    let store = try await start()
+    let url = try link(API.attemptID)
+    store.receiveProviderReturn(url)
+    store.close()
+    poll.open()
+    store.receiveProviderReturn(url)
+    XCTAssertNil(store.active)
+    XCTAssertEqual(store.notices[action.id], String(localized: "Authorization canceled."))
+  }
+
+  func testStravaReturnDuringReceiptCancellationAllowsRetryAfterDenial() async throws {
+    let reading = HTTPResponseGate()
+    let release = HTTPResponseGate()
+    let ticks = AsyncStream<Void>.makeStream()
+    let denied = "Connector authorization cancelled"
+    let http = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/connector-catalog/strava") {
+        return .init(body: API.catalog(grantKind: "auth-code", slug: "strava"))
+      }
+      if matchesChatRequest(request, method: "POST", path: "/api/connectors/strava/oauth/start") {
+        return .init(
+          body: """
+            {"authorizationUrl":"https://www.strava.com/oauth/mobile/authorize?state=opaque&response_type=code",
+             "nativeAppAuthorization":{"provider":"strava"},"oauthAttemptId":"\(API.attemptID)"}
+            """)
+      }
+      if API.matchesBuiltinRead(
+        request, path: "/api/connector-accounts/oauth-completions/\(API.attemptID)", slug: "strava")
+      {
+        reading.open()
+        await release.wait()
+        return .init(status: 404, errorCode: "NOT_FOUND", message: "No receipt")
+      }
+      if matchesChatRequest(request, method: "POST", path: "/api/connector-oauth/complete") {
+        return .init(body: #"{"status":"error","message":"\#(denied)"}"#)
+      }
+      throw URLError(.unsupportedURL)
+    }
+    let store = ConnectorActionStore(
+      service: ChatConnectorService(client: http.client), graph: makeTestWorkspaceGraph(),
+      didContinue: { XCTFail("A denial must not continue the chat") },
+      didFail: { XCTAssertEqual($0.localizedDescription, denied) },
+      providerApplication: StravaApplication(),
+      pollSleep: { _ in
+        for await _ in ticks.stream { return }
+      })
+    defer {
+      store.close()
+      release.open()
+      ticks.continuation.finish()
+    }
+    store.activate(.configuration(target: .builtin("strava"), threadID: nil))
+    try await waitForBusinessResult(watching: store) { store.active != nil }
+    let flow = try XCTUnwrap(store.active)
+    store.submit()
+    ticks.continuation.yield(())
+    await reading.wait()
+    store.authorizationSceneChanged(isActive: false, isBackground: true)
+    store.receiveProviderReturn(try link(API.attemptID))
+    store.authorizationSceneChanged(isActive: true, isBackground: false)
+    release.open()
+    try await waitForBusinessResult { !flow.checking }
+    ticks.continuation.yield(())
+    try await waitForBusinessResult { flow.error != nil }
+    XCTAssertEqual(flow.error, denied)
+    XCTAssertTrue(flow.canSubmit)
+  }
+}
+
+private struct StravaApplication: ConnectorProviderApplication {
+  var dropboxAppKey: String? { nil }
+  func supports(_ target: ChatConnectorTarget) -> Bool { target == .builtin("strava") }
+  func authorize(_ request: ConnectorProviderRequest) async throws -> ConnectorProviderLaunch {
+    .opened
+  }
+}

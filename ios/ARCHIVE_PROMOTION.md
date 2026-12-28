@@ -80,7 +80,7 @@ local Cargo.lock package versions, and the exact release-please version line in
 iOS, run tests normally. Unrecognized metadata changes also run tests.
 
 The fingerprint covers Git blob contents **and modes** for all tracked iOS files
-(except `ios/CHANGELOG.md`), the iOS/proof/release workflows, the CI base resolver,
+(except `ios/**/*.md` documentation), the iOS/proof/release workflows, the CI base resolver,
 and release-please configuration. It also includes actual Xcode build version,
 device and simulator SDK build versions, architecture, and simulator destination.
 The values in `ios/version.txt` and the marked `MARKETING_VERSION` line are

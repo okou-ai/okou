@@ -110,20 +110,38 @@ internal fun ReplayedChats.withLocalChanges(
     recentThreads: List<String>,
     pinOrder: ProjectedPinOrder? = null,
 ): ReplayedChats {
-    if (edits.isEmpty() && recentThreads.isEmpty()) return this
-    val byThread = edits.groupBy { it.threadId }
-    var recency = byRecency.map { row ->
-        byThread[row.id].orEmpty().fold(row) { current, edit -> edit.apply(current) }
-    }
-    if (recentThreads.isNotEmpty()) {
-        val touched = recentThreads.toCollection(linkedSetOf())
-        val rows = findChatsByIds(recency, touched)
-        recency = touched.mapNotNull(rows::get) + recency.filterNot { it.id in touched }
-    }
+    val byThread = if (edits.isEmpty()) emptyMap() else edits.groupBy { it.threadId }
+    val edited =
+        if (byThread.isEmpty()) byRecency
+        else
+            byRecency.map { row ->
+                byThread[row.id].orEmpty().fold(row) { current, edit -> edit.apply(current) }
+            }
+    val recency = edited.withRecentFirst(recentThreads)
+    if (recency === byRecency) return this
     if (recentThreads.isNotEmpty() || edits.any { it.field == ChatRowField.Pin })
         return ReplayedChats(pinOrder?.applyTo(recency) ?: orderChatPins(recency), recency)
     val editedRows = recency.filter { it.id in byThread }.associateBy { it.id }
     return ReplayedChats(threads.map { editedRows[it.id] ?: it }, recency)
+}
+
+private fun List<ConfirmedChat>.withRecentFirst(recentThreads: List<String>): List<ConfirmedChat> {
+    if (recentThreads.isEmpty()) return this
+    if (recentThreads.size == 1) {
+        val id = recentThreads.first()
+        if (firstOrNull()?.id == id) return this
+        val target = firstOrNull { it.id == id } ?: return this
+        val moved = ArrayList<ConfirmedChat>(size)
+        moved.add(target)
+        return filterNotTo(moved) { it === target }
+    }
+    val touched = recentThreads.toSet()
+    val rows = findChatsByIds(this, touched)
+    val recent = touched.mapNotNull(rows::get)
+    if (recent.indices.all { recent[it] === this[it] }) return this
+    val moved = ArrayList<ConfirmedChat>(size)
+    moved.addAll(recent)
+    return filterNotTo(moved) { it.id in touched }
 }
 
 /** Reused only while the confirmed baseline and visible Pin edits are unchanged. */

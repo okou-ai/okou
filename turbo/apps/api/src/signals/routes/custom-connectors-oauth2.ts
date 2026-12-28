@@ -1,13 +1,36 @@
+import { confirmConnectorAuthorization$ } from "../services/connector-oauth-confirmation.service";
+import { finishBoundFeishuConnector$ } from "./feishu-oauth";
+import { connectorHttpsReturn } from "../services/connector-native-return";
+import {
+  boundConnectorRedirect$,
+  type ConnectorProviderQuery,
+} from "../services/connector-oauth-return.service";
+import {
+  prepareConnectorBinding$,
+  setConnectorProofCookie$,
+} from "../services/connector-oauth-binding.service";
+import { and, eq, exists, isNull, or } from "drizzle-orm";
+import { uuid } from "zod";
+import {
+  FEISHU_PLATFORMS,
+  feishuPlatformFromTokenUrl,
+  type FeishuPlatform,
+} from "@okouai/core/feishu-platform";
+import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
+import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
+import { badRequestMessage, notFound } from "../../lib/error";
+import { writeDb$ } from "../external/db";
+import {
+  feishuAppCallbackUrl,
+  isFeishuInstallationEnabled$,
+} from "../services/feishu-config";
+import {
+  ensureManagedFeishuConnector$,
+  feishuConnectorAccountMutationFromRows,
+  feishuConnectorAccountMutationReadPlan,
+} from "../services/feishu-custom-connector.service";
 import { requestIO } from "../context/request-io";
 import { publishCustomConnectorChanged$ } from "../services/connector-client-invalidation.service";
-import {
-  nativeConnectorCallbackResponse,
-  nativeConnectorReturn,
-} from "./connector-native-app-authorization";
-import {
-  connectorCallbackResultUrl,
-  connectorNativeDirectCallbackUrl,
-} from "../services/connector-native-return";
 import { connectorNativeCallbackSchema } from "@okouai/api-contracts/validators/connectors";
 import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { prepareCustomConnectorNetworkFetch$ } from "../services/custom-connector-network-authority.service";
@@ -24,13 +47,9 @@ import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contrac
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { request$, setResHeader$ } from "../context/hono";
+import { request$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
-import {
-  claimCustomConnectorOAuthState$,
-  getConnectorOAuthStateStatus$,
-  type StoredCustomConnectorOAuthState,
-} from "../services/connector-oauth-state.service";
+import type { StoredCustomConnectorOAuthState } from "../services/connector-oauth-state.service";
 import { CustomConnectorNetworkError } from "../services/custom-connector-network-error";
 import {
   McpOAuthUnattributedResponseError,
@@ -42,10 +61,10 @@ import {
   customConnectorOAuth2EffectiveInitialToken as effectiveInitialToken,
   customConnectorOAuthStateMatchesDefinition,
   isCustomConnectorAutomaticOAuthStateContext,
-  isCustomConnectorCustomOAuthStateContext,
   decryptCustomConnectorOAuth2Credentials,
   exchangeStandardCustomConnectorOAuth2Code,
   parseValidCustomConnectorOAuthState,
+  loadCustomOAuthStartDefinition$,
   startCustomConnectorOAuth2$,
   storeCustomConnectorOAuth2Connection$,
   type CustomConnectorOAuthTokenResult,
@@ -54,20 +73,19 @@ import { exchangeCustomConnectorAutomaticOAuthCode$ } from "../services/custom-c
 import {
   McpAutomaticOAuthError,
   mcpAutomaticOAuthResourceMatchesEndpoint,
-  validateMcpAutomaticOAuthCallbackIssuer,
+  mcpAutomaticOAuthIssuerMatches,
 } from "../services/mcp-automatic-oauth.service";
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import { publishBestEffortConnectorRuntimeWakeups$ } from "../services/connector-runtime-wakeup.service";
 import {
   getCustomConnectorById,
-  type CustomConnectorOAuthConfigRow,
   type CustomConnectorRow,
 } from "../services/custom-connector.service";
-import { safeSync, settle, tapError } from "../utils";
+import { settle, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import {
-  connectorOAuthRedirectResponse,
-  clearConnectorOAuthCookies,
+  connectorOAuthAccountIds,
+  recordConnectorOAuthEvent,
 } from "../../lib/connector-oauth-state";
 import { env } from "../../lib/env";
 import { recordConnectorOAuthCompletion$ } from "../services/connector-oauth-completion.service";
@@ -79,81 +97,201 @@ import {
 
 const CUSTOM_CONNECTOR_OAUTH_CALLBACK_PATH = "/connectors/custom/callback";
 
-function callbackRedirect(args: {
-  readonly origin: string;
-  readonly status: "success" | "error";
-  readonly message?: string;
-}): Response {
-  const url = new URL(
-    `/connectors/custom/callback/${args.status}`,
-    args.origin,
-  );
-  if (args.message) {
-    url.searchParams.set("message", args.message);
-  }
-  const response = connectorOAuthRedirectResponse(url.toString());
-  clearConnectorOAuthCookies(response);
-  return response;
-}
-
-function callbackError(origin: string, message: string): Response {
-  return callbackRedirect({ origin, status: "error", message });
-}
-
-function identifyConnectorCallback(
-  response: Response,
-  connectorId: string,
-): Response {
-  const location = response.headers.get("Location");
-  if (!location) {
-    throw new Error("Custom connector callback response is missing a redirect");
-  }
-  const url = new URL(location);
-  url.searchParams.set("customConnectorId", connectorId);
-  response.headers.set("Location", url.toString());
-  return response;
-}
-
 function appOrigin(): string {
   return new URL(env("APP_URL")).origin;
 }
 
-function okouOAuthRedirectUri(request: Request): string {
-  const [redirectUri] = okouMcpOAuthClientMetadata(request).redirect_uris;
+function okouOAuthRedirectUri(
+  metadata: ReturnType<typeof okouMcpOAuthClientMetadata>,
+): string {
+  const [redirectUri] = metadata.redirect_uris;
   if (!redirectUri) {
     throw new Error("Okou MCP OAuth callback is unavailable");
   }
   return redirectUri;
 }
 
-function callbackResultFromRedirect(
-  response: Response,
-): ConnectorOauthCallbackResult {
-  const location = response.headers.get("location");
-  if (!location) {
-    throw new Error("Custom connector callback response is missing a redirect");
+function feishuInstallationIdFromSlug(
+  slug: string,
+  platform: FeishuPlatform,
+): string | null {
+  const prefix = `_${platform}-`;
+  if (!slug.startsWith(prefix)) {
+    return null;
   }
-  const url = new URL(location);
-  if (url.pathname === "/connectors/custom/callback/success") {
-    return {
-      status: "success",
-      username: null,
-      nativeAppReturn: nativeConnectorReturn(response),
-      customConnectorId: url.searchParams.get("customConnectorId") ?? undefined,
-    };
-  }
-  if (url.pathname === "/connectors/custom/callback/error") {
-    return {
-      status: "error",
-      nativeAppReturn: nativeConnectorReturn(response),
-      customConnectorId: url.searchParams.get("customConnectorId") ?? undefined,
-      message:
-        url.searchParams.get("message") ||
-        "OAuth authorization failed. Please try again.",
-    };
-  }
-  throw new Error(`Unexpected custom connector callback redirect: ${location}`);
+  const parsed = uuid().safeParse(slug.slice(prefix.length));
+  return parsed.success ? parsed.data : null;
 }
+
+const loadManagedFeishuInstallation$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly platform: FeishuPlatform;
+      readonly installationId: string;
+      readonly clientId: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { installationId, platform } = args;
+    const db = set(writeDb$);
+    const [installation] = await db
+      .select({
+        id: feishuOrgInstallations.id,
+        orgId: feishuOrgInstallations.orgId,
+        platform: feishuOrgInstallations.platform,
+        installationType: feishuOrgInstallations.installationType,
+        setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
+        ownerUserId: feishuOrgInstallations.ownerUserId,
+      })
+      .from(feishuOrgInstallations)
+      .where(
+        and(
+          eq(feishuOrgInstallations.id, installationId),
+          eq(feishuOrgInstallations.platform, platform),
+          eq(feishuOrgInstallations.appId, args.clientId),
+          eq(feishuOrgInstallations.installationType, "custom"),
+          isNull(feishuOrgInstallations.removedAt),
+          or(
+            eq(feishuOrgInstallations.orgId, args.orgId),
+            exists(
+              db
+                .select({ id: feishuOrgConnections.id })
+                .from(feishuOrgConnections)
+                .where(
+                  and(
+                    eq(
+                      feishuOrgConnections.installationId,
+                      feishuOrgInstallations.id,
+                    ),
+                    eq(feishuOrgConnections.userId, args.userId),
+                    eq(feishuOrgConnections.orgId, args.orgId),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return installation;
+  },
+);
+
+const resolveManagedFeishuOAuthStart$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly connector: CustomConnectorRow;
+      readonly account: ConnectorAccountMutationIntent;
+    },
+    signal: AbortSignal,
+  ) => {
+    if (
+      args.connector.kind !== "http" ||
+      args.connector.authMode !== "oauth" ||
+      args.connector.oauthConfig?.providerAdapter !== "feishu"
+    ) {
+      return null;
+    }
+    const platform = feishuPlatformFromTokenUrl(
+      args.connector.oauthConfig.tokenUrl,
+    );
+    const installationId = feishuInstallationIdFromSlug(
+      args.connector.slug,
+      platform,
+    );
+    if (!installationId) {
+      return { response: notFound("Custom connector not found") } as const;
+    }
+    const installation = await set(
+      loadManagedFeishuInstallation$,
+      {
+        platform,
+        installationId,
+        orgId: args.orgId,
+        userId: args.userId,
+        clientId: args.connector.oauthConfig.clientId,
+      },
+      signal,
+    );
+    const providerName = FEISHU_PLATFORMS[platform].name;
+    if (!installation) {
+      return { response: notFound(`${providerName} bot not found`) } as const;
+    }
+    if (
+      !(await set(isFeishuInstallationEnabled$, installation, signal, {
+        useWriteDb: true,
+      }))
+    ) {
+      return {
+        response: badRequestMessage(
+          `${providerName} integration is not enabled`,
+        ),
+      } as const;
+    }
+    if (!installation.setupCompletedAt) {
+      return {
+        response: badRequestMessage(
+          `Finish setting up this ${providerName} bot before connecting.`,
+        ),
+      } as const;
+    }
+    const connectorId = await set(
+      ensureManagedFeishuConnector$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        installationId: installation.id,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!connectorId || connectorId !== args.connector.id) {
+      return {
+        response: notFound(`${providerName} connector not found`),
+      } as const;
+    }
+    const accountPlan = feishuConnectorAccountMutationReadPlan({
+      orgId: args.orgId,
+      installationId: installation.id,
+      userId: args.userId,
+    });
+    const rows = await set(writeDb$)
+      .select({
+        ...accountPlan.columns,
+        externalId: accountPlan.from.externalId,
+      })
+      .from(accountPlan.from)
+      .where(accountPlan.condition)
+      .limit(2);
+    signal.throwIfAborted();
+    const account = feishuConnectorAccountMutationFromRows(rows);
+    const expectedOpenId = rows[0]?.externalId;
+    if (
+      (args.account.intent === "reconnect" &&
+        (account.intent !== "reconnect" ||
+          args.account.connectionId !== account.connectionId)) ||
+      (account.intent === "reconnect" && !expectedOpenId)
+    ) {
+      return { response: notFound("Connector account not found") } as const;
+    }
+    return {
+      redirectUri: feishuAppCallbackUrl(platform),
+      account,
+      feishuContext: {
+        installationId: installation.id,
+        completionTarget: "custom" as const,
+        ...(expectedOpenId ? { expectedOpenId } : {}),
+      },
+    } as const;
+  },
+);
 
 const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -163,27 +301,70 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const redirectUri = new URL(
-    CUSTOM_CONNECTOR_OAUTH_CALLBACK_PATH,
-    appOrigin(),
-  ).toString();
+  const scope = {
+    userId: auth.userId,
+    orgId: auth.orgId,
+    connectorId: params.id,
+  };
+  const existing = await set(loadCustomOAuthStartDefinition$, scope, signal);
+  if (!existing) {
+    return notFound("Custom connector not found");
+  }
+  const managedFeishu = await set(
+    resolveManagedFeishuOAuthStart$,
+    { ...scope, connector: existing, account: body.data.account },
+    signal,
+  );
+  if (managedFeishu && "response" in managedFeishu) {
+    return managedFeishu.response;
+  }
+  const { completion } = body.data;
+  if (completion?.mode === "web" && completion.confirmationId) {
+    return set(
+      confirmConnectorAuthorization$,
+      {
+        id: completion.confirmationId,
+        family: "custom",
+        authMethod: "oauth",
+        target: {
+          customId: existing.id,
+          storageVersion: existing.storageVersion,
+        },
+        account: managedFeishu?.account ?? body.data.account,
+      },
+      signal,
+    );
+  }
   const okouClientMetadata = okouMcpOAuthClientMetadata(get(request$).raw);
   const nativeCallbackHeader = connectorNativeCallbackSchema.safeParse(
     get(request$).raw.headers.get("x-okou-native-connector-callback"),
   );
+  const binding = set(prepareConnectorBinding$, {
+    completion: body.data.completion,
+    family: "custom",
+    nativeCallback: nativeCallbackHeader.data,
+  });
+  if (!binding.ok) {
+    return binding.response;
+  }
   const result = await set(
     startCustomConnectorOAuth2$,
     {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      connectorId: params.id,
-      redirectUri,
+      completionBinding: binding.binding,
+      ...scope,
+      ...(managedFeishu ?? {
+        connector: existing,
+        redirectUri: new URL(
+          CUSTOM_CONNECTOR_OAUTH_CALLBACK_PATH,
+          appOrigin(),
+        ).toString(),
+        account: body.data.account,
+      }),
       automaticOAuthClient: {
-        redirectUri: okouOAuthRedirectUri(get(request$).raw),
+        redirectUri: okouOAuthRedirectUri(okouClientMetadata),
         cimdClientId: okouClientMetadata.client_id,
         dcrClientMetadata: okouMcpOAuthDynamicClientMetadata(get(request$).raw),
       },
-      account: body.data.account,
       nativeCallback: nativeCallbackHeader.success
         ? nativeCallbackHeader.data
         : undefined,
@@ -194,46 +375,11 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if ("status" in result) {
     return result;
   }
+  if (result.result === "authorization") {
+    set(setConnectorProofCookie$, result.oauthAttemptId, binding.cookie);
+  }
   return { status: 200 as const, body: result };
 });
-
-function isCurrentOAuthCustomConnector(
-  connector: CustomConnectorRow | null,
-  context: NonNullable<ReturnType<typeof parseValidCustomConnectorOAuthState>>,
-): connector is CustomConnectorRow & {
-  readonly authMode: "oauth";
-  readonly oauthConfig: CustomConnectorOAuthConfigRow;
-} {
-  return Boolean(
-    connector &&
-    isCustomConnectorCustomOAuthStateContext(context) &&
-    connector.authMode === "oauth" &&
-    connector.oauthConfig &&
-    customConnectorOAuthStateMatchesDefinition(context, connector),
-  );
-}
-
-function isCurrentAutomaticOAuthCustomConnector(
-  connector: CustomConnectorRow | null,
-  context: NonNullable<ReturnType<typeof parseValidCustomConnectorOAuthState>>,
-): connector is CustomConnectorRow & {
-  readonly kind: "mcp";
-  readonly authMode: "automatic";
-  readonly oauthConfig: null;
-} {
-  return Boolean(
-    connector &&
-    isCustomConnectorAutomaticOAuthStateContext(context) &&
-    connector.kind === "mcp" &&
-    connector.authMode === "automatic" &&
-    connector.oauthConfig === null &&
-    mcpAutomaticOAuthResourceMatchesEndpoint(
-      context.resource,
-      connector.endpoint,
-    ) &&
-    customConnectorOAuthStateMatchesDefinition(context, connector),
-  );
-}
 
 type CustomOAuthPersistenceResult =
   | {
@@ -415,175 +561,194 @@ function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
   return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
 }
 
-const codeLessCustomOAuthCallbackResponse$ = command(
-  async (
-    { set },
-    args: { readonly origin: string; readonly state: string },
-    signal: AbortSignal,
-  ): Promise<Response> => {
-    const status = await set(
-      getConnectorOAuthStateStatus$,
-      { state: args.state, target: { kind: "custom" } },
-      signal,
+function parseCustomGrant(
+  stored: StoredCustomConnectorOAuthState,
+  issuer: string | undefined,
+  request: Request,
+) {
+  const context = parseValidCustomConnectorOAuthState(stored);
+  if (!context) {
+    return null;
+  }
+  if (!isCustomConnectorAutomaticOAuthStateContext(context)) {
+    return { kind: "standard", context } as const;
+  }
+  if (!mcpAutomaticOAuthIssuerMatches(context, issuer)) {
+    return null;
+  }
+  const metadata = okouMcpOAuthClientMetadata(request);
+  if (
+    !stored.codeVerifier ||
+    stored.redirectUri !== okouOAuthRedirectUri(metadata)
+  ) {
+    return null;
+  }
+  return {
+    kind: "automatic",
+    context,
+    codeVerifier: stored.codeVerifier,
+    cimdClientId: metadata.client_id,
+    iss: issuer,
+  } as const;
+}
+
+type CustomGrant = NonNullable<ReturnType<typeof parseCustomGrant>>;
+
+interface CustomCallback {
+  readonly stored: StoredCustomConnectorOAuthState;
+  readonly grant: CustomGrant;
+  readonly code: string;
+}
+
+function currentCustomGrant(
+  grant: CustomGrant,
+  connector: CustomConnectorRow | null,
+) {
+  if (
+    !connector ||
+    !customConnectorOAuthStateMatchesDefinition(grant.context, connector)
+  ) {
+    return null;
+  }
+  if (grant.kind === "automatic") {
+    return connector.kind === "mcp" &&
+      connector.authMode === "automatic" &&
+      connector.oauthConfig === null &&
+      mcpAutomaticOAuthResourceMatchesEndpoint(
+        grant.context.resource,
+        connector.endpoint,
+      )
+      ? { ...grant, connector }
+      : null;
+  }
+  return connector.authMode === "oauth" && connector.oauthConfig
+    ? { ...grant, connector, config: connector.oauthConfig }
+    : null;
+}
+
+// Resolve the live definition and credentials after the claim. The stored
+// context alone cannot establish that the connector is still configured.
+const prepareCustomExchange$ = command(
+  async ({ get }, { stored, grant }: CustomCallback, signal: AbortSignal) => {
+    const connector = await get(
+      getCustomConnectorById({
+        userId: stored.userId,
+        orgId: stored.orgId,
+        connectorId: grant.context.connectorId,
+      }),
     );
     signal.throwIfAborted();
-    return status.kind === "usable"
-      ? callbackError(appOrigin(), "Missing authorization code")
-      : callbackError(args.origin, "Invalid OAuth state - please try again");
-  },
-);
-
-const exchangeCustomCallbackToken$ = command(
-  async (
-    { set },
-    args: {
-      readonly request: Request;
-      readonly state: StoredCustomConnectorOAuthState;
-      readonly connector: CustomConnectorRow;
-      readonly context: NonNullable<
-        ReturnType<typeof parseValidCustomConnectorOAuthState>
-      >;
-      readonly authorizationCode: string;
-      readonly iss: string | undefined;
-      readonly featureContext: FeatureSwitchContext;
-      readonly clientSecret: string | null | undefined;
-    },
-    signal: AbortSignal,
-  ): Promise<CustomConnectorOAuthTokenResult> => {
-    const network = set(
-      prepareCustomConnectorNetworkFetch$,
-      { connector: args.connector },
-      signal,
-    );
-    if (isCustomConnectorAutomaticOAuthStateContext(args.context)) {
-      if (!args.state.codeVerifier) {
-        throw new McpAutomaticOAuthError(
-          { kind: "binding-drift", reason: "binding-drift" },
-          "Automatic OAuth state is missing its PKCE verifier",
-        );
-      }
-      const clientMetadata = okouMcpOAuthClientMetadata(args.request);
-      if (args.state.redirectUri !== okouOAuthRedirectUri(args.request)) {
-        throw new McpAutomaticOAuthError(
-          { kind: "binding-drift", reason: "binding-drift" },
-          "Automatic OAuth callback changed",
-        );
-      }
-      return await set(
-        exchangeCustomConnectorAutomaticOAuthCode$,
-        {
-          context: args.context,
-          fetchFn: network.fetch,
-          redirectUri: args.state.redirectUri,
-          cimdClientId: clientMetadata.client_id,
-          code: args.authorizationCode,
-          iss: args.iss,
-          codeVerifier: args.state.codeVerifier,
-          featureContext: args.featureContext,
-        },
-        signal,
-      );
+    const current = currentCustomGrant(grant, connector);
+    if (!current) {
+      return {
+        kind: "error",
+        message:
+          "Custom connector OAuth configuration changed - please try again",
+      } as const;
     }
-    if (
-      !isCurrentOAuthCustomConnector(args.connector, args.context) ||
-      args.clientSecret === undefined ||
-      (args.connector.oauthConfig.tokenEndpointAuthMethod !== "none" &&
-        args.clientSecret === null)
-    ) {
-      throw new Error(
-        "Custom connector OAuth configuration changed during callback",
-      );
-    }
-    return await exchangeStandardCustomConnectorOAuth2Code(
-      {
-        config: args.connector.oauthConfig,
-        fetchFn: network.fetch,
-        clientSecret: args.clientSecret,
-        code: args.authorizationCode,
-        codeVerifier: args.state.codeVerifier,
-        redirectUri: args.state.redirectUri,
-      },
-      signal,
+    const featureContext = await get(
+      userFeatureSwitchContext(stored.orgId, stored.userId),
     );
+    signal.throwIfAborted();
+    if (current.kind === "automatic") {
+      return { ...current, featureContext };
+    }
+    if (current.config.providerAdapter !== "standard") {
+      return {
+        kind: "error",
+        message: "OAuth callback was sent to the wrong connector endpoint",
+      } as const;
+    }
+    const credentials = await tapError(
+      decryptCustomConnectorOAuth2Credentials(
+        current.connector,
+        featureContext,
+      ),
+    );
+    signal.throwIfAborted();
+    if (!credentials) {
+      return {
+        kind: "error",
+        message: "Could not read OAuth client credentials",
+      } as const;
+    }
+    return {
+      ...current,
+      featureContext,
+      clientSecret: credentials.clientSecret,
+    };
   },
 );
 
 const completeCurrentOAuthCallback$ = command(
   async (
     { set },
-    args: {
-      readonly request: Request;
-      readonly state: StoredCustomConnectorOAuthState;
-      readonly connector: CustomConnectorRow;
-      readonly context: NonNullable<
-        ReturnType<typeof parseValidCustomConnectorOAuthState>
-      >;
-      readonly authorizationCode: string;
-      readonly iss: string | undefined;
-      readonly featureContext: FeatureSwitchContext;
-    },
+    callback: CustomCallback,
     signal: AbortSignal,
   ): Promise<CustomOAuthPersistenceResult> => {
-    const automatic = isCustomConnectorAutomaticOAuthStateContext(args.context)
-      ? args.context
-      : null;
-    let clientSecret: string | null | undefined;
-    if (automatic) {
-      if (!isCurrentAutomaticOAuthCustomConnector(args.connector, automatic)) {
-        throw new Error(
-          "Custom connector OAuth configuration changed during callback",
-        );
-      }
-    } else {
-      if (!isCurrentOAuthCustomConnector(args.connector, args.context)) {
-        throw new Error(
-          "Custom connector OAuth configuration changed during callback",
-        );
-      }
-      if (args.connector.oauthConfig.providerAdapter !== "standard") {
-        return {
-          ok: false,
-          message: "OAuth callback was sent to the wrong connector endpoint",
-        };
-      }
-      const credentials = await tapError(
-        decryptCustomConnectorOAuth2Credentials(
-          args.connector,
-          args.featureContext,
-        ),
-      );
-      signal.throwIfAborted();
-      if (!credentials) {
-        return {
-          ok: false,
-          message: "Could not read OAuth client credentials",
-        };
-      }
-      clientSecret = credentials.clientSecret;
+    const grant = await set(prepareCustomExchange$, callback, signal);
+    if (grant.kind === "error") {
+      return { ok: false, message: grant.message };
     }
+    const { connector, featureContext } = grant;
+    const { stored, code } = callback;
+    const automatic = grant.kind === "automatic" ? grant.context : null;
     const completed = await settle(
       (async () => {
-        const token = await set(
-          exchangeCustomCallbackToken$,
-          { ...args, clientSecret },
+        const network = set(
+          prepareCustomConnectorNetworkFetch$,
+          { connector },
           signal,
         );
+        const exchange = {
+          fetchFn: network.fetch,
+          code,
+          redirectUri: stored.redirectUri,
+        };
+        recordConnectorOAuthEvent({
+          phase: "exchange",
+          family: automatic ? "custom-automatic" : "custom",
+        });
+        const token =
+          grant.kind === "automatic"
+            ? await set(
+                exchangeCustomConnectorAutomaticOAuthCode$,
+                {
+                  ...exchange,
+                  context: grant.context,
+                  cimdClientId: grant.cimdClientId,
+                  iss: grant.iss,
+                  codeVerifier: grant.codeVerifier,
+                  featureContext,
+                },
+                signal,
+              )
+            : await exchangeStandardCustomConnectorOAuth2Code(
+                {
+                  ...exchange,
+                  config: grant.config,
+                  clientSecret: grant.clientSecret,
+                  codeVerifier: stored.codeVerifier,
+                },
+                signal,
+              );
         signal.throwIfAborted();
         return await set(
           persistCustomConnectorOAuth2Connection$,
           {
-            orgId: args.state.orgId,
-            userId: args.state.userId,
-            connectorId: args.connector.id,
-            storageVersion: args.connector.storageVersion,
-            definitionUpdatedAt: args.connector.updatedAt,
-            token: effectiveInitialToken(token, args.state.authorizationUrl),
-            featureContext: args.featureContext,
-            account: args.state.accountMutation,
-            insertConnectionId:
-              args.state.accountMutation.intent === "add"
-                ? args.state.id
-                : undefined,
+            orgId: stored.orgId,
+            userId: stored.userId,
+            connectorId: connector.id,
+            storageVersion: connector.storageVersion,
+            definitionUpdatedAt: connector.updatedAt,
+            token: effectiveInitialToken(token, stored.authorizationUrl),
+            featureContext,
+            account: stored.accountMutation,
+            insertConnectionId: connectorOAuthAccountIds(
+              "custom",
+              stored.accountMutation,
+              stored.id,
+            ).reservedId,
             ...(automatic
               ? {
                   automaticOAuthBinding: {
@@ -618,125 +783,70 @@ const completeCurrentOAuthCallback$ = command(
   },
 );
 
-function customOAuthCallbackIssuerMatches(
-  context: NonNullable<ReturnType<typeof parseValidCustomConnectorOAuthState>>,
-  issuer: string | undefined,
-): boolean {
-  if (!isCustomConnectorAutomaticOAuthStateContext(context)) {
-    return true;
+export function parseBoundCustomReturn(
+  stored: StoredCustomConnectorOAuthState,
+  query: ConnectorProviderQuery,
+  request: Request,
+) {
+  const grant = parseCustomGrant(stored, query.iss, request);
+  if (!grant) {
+    return null;
   }
-  const validation = safeSync(() => {
-    validateMcpAutomaticOAuthCallbackIssuer(context, issuer);
-    return true;
-  });
-  return "ok" in validation;
+  if (grant.kind === "standard") {
+    const managed = grant.context.providerContext;
+    if (managed) {
+      if (
+        managed.completionTarget !== "custom" ||
+        (stored.redirectUri !== feishuAppCallbackUrl("feishu") &&
+          stored.redirectUri !== feishuAppCallbackUrl("lark"))
+      ) {
+        return null;
+      }
+    } else if (
+      stored.redirectUri !==
+      new URL(CUSTOM_CONNECTOR_OAUTH_CALLBACK_PATH, appOrigin()).toString()
+    ) {
+      return null;
+    }
+  }
+  if (query.error) {
+    return { kind: "cancelled", grant } as const;
+  }
+  return query.code
+    ? ({ kind: "custom", stored, grant, code: query.code } as const)
+    : null;
 }
 
-const completeOAuth2Callback$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<Response> => {
-    const query = get(queryOf(customConnectorOAuth2Contract.callback));
-    const defaultOrigin = new URL(env("APP_URL")).origin;
-    const oauthState = query.state;
-    const authorizationCode = query.code ?? "";
-    const providerError = query.error;
-    if (!oauthState) {
-      return callbackError(defaultOrigin, "Missing OAuth state");
-    }
-    if (!providerError && !authorizationCode) {
-      return await set(
-        codeLessCustomOAuthCallbackResponse$,
-        { origin: defaultOrigin, state: oauthState },
+export const finishBoundCustom$ = command(
+  async (
+    { set },
+    callback: CustomCallback,
+    signal: AbortSignal,
+  ): Promise<ConnectorOauthCallbackResult> => {
+    const { stored, grant, code } = callback;
+    const { context } = grant;
+    const identity = {
+      customConnectorId: stored.customConnectorId,
+      nativeAppReturn: connectorHttpsReturn(stored),
+    };
+    if (context.providerContext) {
+      const result = await set(
+        finishBoundFeishuConnector$,
+        stored,
+        { ...context, providerContext: context.providerContext },
+        code,
         signal,
       );
+      return { ...identity, ...result };
     }
-    const claimed = await set(
-      claimCustomConnectorOAuthState$,
-      oauthState,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (claimed.kind !== "usable") {
-      return callbackError(
-        defaultOrigin,
-        "Invalid OAuth state - please try again",
-      );
-    }
-    const origin = appOrigin();
-    const nativeResponse = (response: Response) => {
-      return nativeConnectorCallbackResponse(response, claimed.state);
-    };
-    const context = parseValidCustomConnectorOAuthState(claimed.state);
-    if (!context) {
-      return nativeResponse(
-        callbackError(origin, "Invalid OAuth state - please try again"),
-      );
-    }
-    const connectorResponse = (response: Response) => {
-      return nativeResponse(
-        identifyConnectorCallback(response, context.connectorId),
-      );
-    };
-    const automaticContext = isCustomConnectorAutomaticOAuthStateContext(
-      context,
-    )
-      ? context
-      : null;
-    if (!customOAuthCallbackIssuerMatches(context, query.iss)) {
-      return connectorResponse(
-        callbackError(
-          origin,
-          "OAuth authorization issuer did not match - please try again",
-        ),
-      );
-    }
-    if (providerError) {
-      return connectorResponse(
-        callbackError(origin, query.error_description ?? providerError),
-      );
-    }
-    const connector = await get(
-      getCustomConnectorById({
-        userId: claimed.state.userId,
-        orgId: claimed.state.orgId,
-        connectorId: context.connectorId,
-      }),
-    );
-    signal.throwIfAborted();
-    const currentCustom = isCurrentOAuthCustomConnector(connector, context);
-    const currentAutomatic = automaticContext
-      ? isCurrentAutomaticOAuthCustomConnector(connector, automaticContext)
-      : false;
-    if (!currentCustom && !currentAutomatic) {
-      return connectorResponse(
-        callbackError(
-          origin,
-          "Custom connector OAuth configuration changed - please try again",
-        ),
-      );
-    }
-    if (!connector) {
-      throw new Error("Validated custom connector is unavailable");
-    }
-    const featureContext = await get(
-      userFeatureSwitchContext(claimed.state.orgId, claimed.state.userId),
-    );
-    signal.throwIfAborted();
     const persistence = await set(
       completeCurrentOAuthCallback$,
-      {
-        request: get(request$).raw,
-        state: claimed.state,
-        connector,
-        context,
-        authorizationCode,
-        iss: query.iss,
-        featureContext,
-      },
+      callback,
       signal,
     );
     signal.throwIfAborted();
     if (!persistence.ok) {
-      return connectorResponse(callbackError(origin, persistence.message));
+      return { ...identity, status: "error", message: persistence.message };
     }
     if (persistence.getStartedTaskEventId) {
       requestIO().join(
@@ -750,42 +860,25 @@ const completeOAuth2Callback$ = command(
     await set(
       recordConnectorOAuthCompletion$,
       {
-        attemptId: claimed.state.id,
+        attemptId: stored.id,
         connectionId: persistence.connectionId,
-        orgId: claimed.state.orgId,
-        userId: claimed.state.userId,
+        orgId: stored.orgId,
+        userId: stored.userId,
       },
       signal,
     );
     signal.throwIfAborted();
-    return connectorResponse(callbackRedirect({ origin, status: "success" }));
+    return { ...identity, status: "success", username: null };
   },
 );
 
-const callbackOAuth2$ = command(async ({ get, set }, signal: AbortSignal) => {
+const callbackOAuth2$ = command(({ get, set }, signal: AbortSignal) => {
   const query = get(queryOf(customConnectorOAuth2Contract.callback));
-  const response = await set(completeOAuth2Callback$, signal);
-  signal.throwIfAborted();
-  if (query.responseMode !== "json") {
-    const nativeReturn = nativeConnectorReturn(response);
-    if (nativeReturn) {
-      const callbackResult = callbackResultFromRedirect(response);
-      const resultUrl =
-        connectorNativeDirectCallbackUrl(callbackResult) ??
-        connectorCallbackResultUrl("custom", callbackResult);
-      const nativeResponse = connectorOAuthRedirectResponse(resultUrl);
-      nativeResponse.headers.set("Cache-Control", "no-store");
-      nativeResponse.headers.set("Referrer-Policy", "no-referrer");
-      clearConnectorOAuthCookies(nativeResponse);
-      return nativeResponse;
-    }
-    return response;
-  }
-  set(setResHeader$, "Cache-Control", "no-store");
-  for (const cookie of response.headers.getSetCookie()) {
-    set(setResHeader$, "Set-Cookie", cookie, { append: true });
-  }
-  return { status: 200 as const, body: callbackResultFromRedirect(response) };
+  return set(
+    boundConnectorRedirect$,
+    { target: { kind: "custom" }, query },
+    signal,
+  );
 });
 
 export const customConnectorOAuth2Routes: readonly RouteEntry[] = [

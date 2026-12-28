@@ -1,11 +1,13 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.okouColors
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.*
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -17,6 +19,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
@@ -42,6 +45,35 @@ class OkouOutlinedTextFieldTest {
     private val wrappedError =
         "This validation error is long enough to wrap across multiple supporting lines inside " +
             "the shared outlined text field."
+
+    @Test
+    fun bodyAndFieldSelectionFollowAppearanceAndPaletteChanges() {
+        val dark = mutableStateOf(false)
+        val palette = mutableStateOf(OkouColorPalette.CITRUS_SPARK)
+        lateinit var body: TextSelectionColors
+        lateinit var field: TextSelectionColors
+        compose.setContent {
+            OkouTheme(dark = dark.value, palette = palette.value) {
+                body = LocalTextSelectionColors.current
+                field = OkouTextFieldDefaults.colors().textSelectionColors
+            }
+        }
+
+        fun assertSelection() = compose.runOnIdle {
+            val colors = okouColors(dark.value, palette.value)
+            assertEquals(colors.scheme.primary, body.handleColor)
+            assertEquals(colors.textSelection, body)
+            assertEquals(body, field)
+            body.backgroundColor
+        }
+
+        val lightHighlight = assertSelection()
+        compose.runOnIdle { dark.value = true }
+        val darkHighlight = assertSelection()
+        assertNotEquals(lightHighlight, darkHighlight)
+        compose.runOnIdle { palette.value = OkouColorPalette.DEFAULT }
+        assertNotEquals(darkHighlight, assertSelection())
+    }
 
     @Test
     fun okouOutlinedTextFieldsCompensateLabelAndSupportingHeightAcrossFontScales() {
@@ -265,13 +297,11 @@ class OkouOutlinedTextFieldTest {
                     compose.drawFrame()
                     field.height()
                 }
-            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
-            compose.waitForIdle()
+            compose.advanceAndSettle(DisclosureSettleMillis)
             val settledHeight = field.height()
-            assertTrue(
-                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
-                heights.any { it > initialHeight && it < settledHeight },
-            )
+            val reason =
+                "Expected animated height between $initialHeight and $settledHeight, saw $heights"
+            assertTrue(reason, heights.any { it > initialHeight && it < settledHeight })
             assertEquals(afterExpandStart, frameCompositions)
         }
     }
@@ -326,7 +356,7 @@ class OkouOutlinedTextFieldTest {
                     Surface {
                         Column {
                             OkouCircularProgressIndicator(Modifier.testTag("activity_progress"))
-                            if (open.value) {
+                            if (open.value)
                                 Dialog(onDismissRequest = {}) {
                                     Surface(Modifier.size(80.dp)) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -340,7 +370,6 @@ class OkouOutlinedTextFieldTest {
                                         }
                                     }
                                 }
-                            }
                         }
                     }
                 }
@@ -348,11 +377,11 @@ class OkouOutlinedTextFieldTest {
             val still = inActivity.captureToImage()
             val pixels = still.toPixelMap()
             val mid = pixels.width / 2
-            // The spinner is iOS's muted system spinner, `onSurfaceVariant`, not ink `primary`.
+            // The spinner keeps its muted status color.
             assertEquals(colors.onSurfaceVariant, pixels[pixels.width - 2, mid])
             assertEquals(colors.surface, pixels[5, 5])
             inActivity.assert(
-                SemanticsMatcher.expectValue(
+                Matcher.expectValue(
                     SemanticsProperties.ProgressBarRangeInfo,
                     ProgressBarRangeInfo.Indeterminate,
                 ),
@@ -360,9 +389,7 @@ class OkouOutlinedTextFieldTest {
             compose.runOnIdle { open.value = true }
             inDialog
                 .assertIsDisplayed()
-                .assert(
-                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Static"),
-                )
+                .assert(Matcher.expectValue(SemanticsProperties.StateDescription, "Static"))
             compose.runOnIdle {
                 open.value = false
                 composeScale.floatValue = 0f
@@ -451,11 +478,8 @@ class OkouOutlinedTextFieldTest {
         assertTrue("Expected $label height $actual >= $min", actual >= min - 1.dp)
 
     private fun SemanticsNodeInteraction.assertError(expected: String?) {
-        if (expected == null) {
-            assertFalse(SemanticsProperties.Error in fetchSemanticsNode().config)
-        } else {
-            assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, expected))
-        }
+        if (expected == null) assertFalse(SemanticsProperties.Error in fetchSemanticsNode().config)
+        else assert(Matcher.expectValue(SemanticsProperties.Error, expected))
     }
 
     private fun assertAnimatesThenSnaps(
@@ -474,8 +498,7 @@ class OkouOutlinedTextFieldTest {
                     compose.drawFrame()
                     node.height()
                 }
-            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
-            compose.waitForIdle()
+            compose.advanceAndSettle(DisclosureSettleMillis)
             val settledHeight = node.height()
             if (expectedExpanded != null) assertEquals(expectedExpanded, settledHeight)
             else
@@ -483,10 +506,9 @@ class OkouOutlinedTextFieldTest {
                     "Expected $settledHeight > $initialHeight",
                     settledHeight > initialHeight,
                 )
-            assertTrue(
-                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
-                heights.any { it > initialHeight && it < settledHeight },
-            )
+            val message =
+                "Expected animated height between $initialHeight and $settledHeight, saw $heights"
+            assertTrue(message, heights.any { it > initialHeight && it < settledHeight })
             // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() snaps.
             trigger {
                 platformScale.floatValue = 0f

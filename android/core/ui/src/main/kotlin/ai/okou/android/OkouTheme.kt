@@ -2,7 +2,10 @@ package ai.okou.android
 
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouColors
 import ai.okou.android.designsystem.foundations.OkouShapes
+import ai.okou.android.designsystem.foundations.darkColorTokens
+import ai.okou.android.designsystem.foundations.lightColorTokens
 import ai.okou.android.designsystem.foundations.okouCallout
 import ai.okou.android.designsystem.foundations.okouCode
 import ai.okou.android.designsystem.foundations.okouColors
@@ -19,6 +22,8 @@ import android.os.Build
 import androidx.annotation.FontRes
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
@@ -37,6 +42,7 @@ import androidx.core.content.res.ResourcesCompat
 import java.util.concurrent.ConcurrentHashMap
 
 val LocalOkouDarkMode = staticCompositionLocalOf { false }
+private val LocalOkouPalette = staticCompositionLocalOf { OkouColorPalette.DEFAULT }
 
 private val GeistRegisteredWeights =
     listOf(
@@ -201,17 +207,24 @@ enum class OkouColorPalette {
     COTTON_SKY,
     BLUE_HORIZON,
     DAYDREAM,
-    DEEP_LAGOON,
+    DEEP_LAGOON;
+
+    internal val lightColors by lazy { OkouColors(lightColorTokens(this), dark = false) }
+    internal val darkColors by lazy { OkouColors(darkColorTokens(this), dark = true) }
 }
 
-/** Uses the Android Tonal Spot palette selected by the synced workspace preference. */
+fun resolvePalette(palette: OkouColorPalette, dark: Boolean): ColorScheme =
+    okouColors(dark, palette).scheme
+
+/** Material and custom controls share the workspace's Web palette and appearance. */
 @Composable
 fun OkouTheme(
     dark: Boolean = isSystemInDarkTheme(),
-    palette: OkouColorPalette = OkouColorPalette.DEFAULT,
+    palette: OkouColorPalette = LocalOkouPalette.current,
     content: @Composable () -> Unit,
 ) {
-    val colors = remember(dark, palette) { resolvePalette(palette, dark) }
+    val okou = okouColors(dark, palette)
+    val colors = okou.scheme
     val parentAnimationClock = LocalOkouAnimationClock.current
     val ownAnimationClock =
         if (parentAnimationClock == null) remember { OkouAnimationClock() } else null
@@ -224,8 +237,10 @@ fun OkouTheme(
         content = {
             CompositionLocalProvider(
                 LocalOkouDarkMode provides dark,
-                LocalOkouColors provides okouColors(dark),
+                LocalOkouPalette provides palette,
+                LocalOkouColors provides okou,
                 LocalContentColor provides colors.onSurface,
+                LocalTextSelectionColors provides okou.textSelection,
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
                 LocalOkouAnimationClock provides animationClock,
             ) {

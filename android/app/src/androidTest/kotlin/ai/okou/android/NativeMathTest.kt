@@ -25,8 +25,7 @@ class NativeMathTest {
                 false to """\ce{2 H2 + O2 -> 2 H2O}""",
             )
         for (dark in listOf(false, true)) {
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
-            val ink = colors.onSurface.toArgb()
+            val ink = resolvePalette(OkouColorPalette.DEFAULT, dark).onSurface.toArgb()
             for ((display, source) in formulas) {
                 val request = MathRenderRequest(source, display, ink)
                 val output = renderer.render(request)

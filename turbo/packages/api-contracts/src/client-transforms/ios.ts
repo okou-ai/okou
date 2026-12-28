@@ -3,11 +3,11 @@ import {
   threadComposerDraftArtifactTransforms,
   composerDraftArtifactTransforms,
 } from "./artifact-mention-drafts";
+import { feedConsumeArtifactTransforms } from "./artifact-mentions";
 import {
-  feedListArtifactTransforms,
-  feedSummaryArtifactTransforms,
-  feedConsumeArtifactTransforms,
-} from "./artifact-mentions";
+  feedListIosTransforms,
+  feedSummaryIosTransforms,
+} from "./feed-credit-expiry";
 import { chatThreadDetailTransforms } from "./chat-thread-detail";
 import {
   connectorOauthStartIosTransforms,
@@ -49,8 +49,8 @@ export const iosResponseTransforms: readonly ClientResponseTransform[] = [
   ...chatThreadDraftArtifactTransforms,
   ...threadComposerDraftArtifactTransforms,
   ...composerDraftArtifactTransforms,
-  ...feedListArtifactTransforms,
-  ...feedSummaryArtifactTransforms,
+  ...feedListIosTransforms,
+  ...feedSummaryIosTransforms,
   ...feedConsumeArtifactTransforms,
   ...mailDraftGetIosTransforms,
   ...mailDraftSendIosTransforms,

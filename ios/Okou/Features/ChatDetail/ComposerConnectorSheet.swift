@@ -171,7 +171,7 @@ private struct ComposerConnectorSheetContent: View {
       }
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .disabled(connectorStatus.isSaving)
   }
 }

@@ -64,9 +64,9 @@ previews free of active links. Long press selects text.
   [collapsed-work deliverables](conversation.md#run-activity-and-turn-summaries)
   presentation unless the latest reply already shows the same artifact.
 - **Android focus & selection color:** A focused URL uses a `2dp` outline and
-  the surrounding text color inside the outline; while text is selected, URLs
-  take the selection foreground color so they stay readable on the selection
-  fill.
+  the surrounding text color inside the outline. URLs and quoted text retain
+  their colors when a selection starts, expands or clears. A long press or
+  a selection dragged across a link must leave the link unopened.
 
 ## Conversation resource cards
 
@@ -254,10 +254,14 @@ foreground return and realtime updates.
   session without a screenshot shows the heading alone). Supporting line names
   the state: `Live · Open viewer`, `Stopped`, `Authorization required`,
   `Loading browser details…`, or `Couldn’t load browser details.` (no manual
-  retry button). Fades newly loaded
-  screenshots in over `150ms` (`press` ease-out; immediate at reduced motion)
-  without animating frame size; a missing or failed screenshot does not change
-  session status. Refreshes mounted cards on foreground return (including from
+  retry button). Keeps the current screenshot visible while its replacement
+  loads. Each newly loaded screenshot fades in over `150ms` (`press` ease-out)
+  within the fixed frame. Cached screenshots appear immediately, as do all
+  screenshots when motion is reduced. Refreshing the same image does not
+  replay the fade. If a screenshot link expires while the card refreshes,
+  the picture loads from the renewed link without reopening the chat.
+  A missing or failed screenshot does not change session status.
+  Refreshes mounted cards on foreground return (including from
   the authenticated in-app WebView), session updates, and realtime resync
   without acquiring a viewer, extending leases, or resuming runs. Tapping opens
   the trusted first-party Okou web link in the
@@ -354,20 +358,38 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     another change arrives, continuing only with the same healthy account or
     managed integration, disabling the action on check failure, and keeping
     confirmed first sends with their original chat across navigation). Closing
-    without verification rechecks any default seen during auth; losing access
-    ends auto-continuation; observing a different default shows the new account
+    without verification rechecks any default seen during auth. On confirmed
+    access loss, remove account details and form fields immediately, even during
+    submission. Keep only the controls needed to finish or cancel a pending
+    verification. Consume an existing provider result without starting another
+    authorization. Restoring access requires a fresh user action to continue.
+    Observing a different default shows the new account
     and waits for user action; tapping `Connect` only opens the panel; explicit
     reconnects stay bound to the requested account. Manual secret fields clear
     in memory on dismissal.
-  - Firewall batch entries must all be valid (any malformed entry renders the
-    batch `Action unavailable`), use the `244dp` anchored duration menu (stacking
-    selected value below label in narrow/large-text layouts), keep duration
-    editable until the first group saves, show local expiry for active grants,
-    disable confirm during policy refreshes, close to `Action unavailable` if a
-    target connector disappears, show `Request saved` for follow-up-free
-    requests while all decisions match, apply only outstanding decisions, and
-    preserve recorded message outcomes across chat switches even when a card is
-    temporarily unavailable.
+  - **Single and batch firewall permissions**
+    - When a change is needed, the button matches the request (`Allow` or
+      `Deny` for a single permission, `Allow` for a batch). Confirmation saves
+      only outstanding changes. If the request includes a follow-up, that
+      same tap sends it once all requested decisions are in effect.
+    - If all decisions already match and a follow-up is requested, tapping
+      `Continue` sends the message without changing permissions.
+    - Without a follow-up, no message is sent. A successful save shows
+      `Request saved` while all decisions match. An already satisfied request
+      shows `Already allowed` or `Already denied` with `Done`.
+    - If policy changes during a save, recheck permissions before sending.
+      After a failed send, `Continue` rechecks permissions and retries only
+      the message if all decisions still match. In either case, a failed
+      check blocks sending. If a previously satisfied decision no longer
+      matches after revocation or expiry, require fresh review.
+    - Disable confirmation during policy refreshes. If a target connector
+      disappears, close the sheet and show `Action unavailable`. Preserve
+      recorded message outcomes across chat switches even when a card is
+      temporarily unavailable.
+    - Any malformed entry makes the whole batch `Action unavailable`. Use the
+      `244dp` anchored duration menu, stacking the selected value below the
+      label in narrow or large-text layouts. Keep duration editable until the
+      first group saves and show local expiry for active grants.
 - **iOS specifics:**
   - Uses the shared summary card (`Permissions requested`, `shield-check`,
     `N services · M permissions` for batches with card status lines such as
@@ -411,6 +433,14 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     Failed writes
     keep drafts editable with no secondary re-read lock. After verified access,
     `Continue` explicitly sends the follow-up (never auto-sent on approval).
+    When banking access changes or the chat resyncs, keep the summary visible.
+    Disable `Continue` until the latest status confirms matching access.
+    Disable `Revoke access` in the sheet and any open confirmation until the
+    latest status verifies the grant, including after a failed check. The user
+    can still cancel. If the grant changes, close the old confirmation and
+    require a new one. An unchanged grant still needs an explicit click.
+    A change during a send refreshes access when the send finishes, even if
+    it failed. Revocation returns the open review to account selection.
     Expired grants return to account selection on refresh or before actions.
 - **iOS:**
   - Ships without App Store suppression as a `Banking access` (`building-2`)
@@ -445,9 +475,11 @@ cancelled, stale/page-changed, uncertain, expired, and unavailable states.
   options, range, color presets (`24dp` `Outline` circles inside `48dp` targets
   with high-contrast `18dp` checkmarks synced with hex input), and **file
   pickers** supporting Keep / Choose files / Clear with accepted types and size
-  limits. Protects password/OTP entry with secure window policy, temporary
-  reveal toggle, and in-memory clearing on close. Surfaces validation errors
-  beside fields (or offers rechecking after site rejection), offers `Check
+  limits. If any selected file is not from an external provider, show the
+  file error and keep the previous selection. Protects password/OTP entry
+  with secure window policy, temporary reveal toggle, and in-memory clearing
+  on close. Surfaces validation errors beside fields (or offers rechecking
+  after site rejection), offers `Check
   status` while `Applying` runs, and offers `Continue` for any missing
   follow-up.
 - **iOS:** Opens the approval sheet titled with the request (`Browser input`
@@ -508,6 +540,11 @@ skips it; expired or mismatched requests show `Action unavailable`).
 ### Platform differences (MCP form elicitation requests)
 
 - **Android:**
+  - On Gmail and other Google Workspace approvals, keep the summary visible
+    and show progress on the selected button through the first chat send.
+    If delivery fails or another device saved the decision without a chat
+    receipt, replace the choices with the saved-decision action. Show
+    `Sending…` on that button while sending and remove it on receipt.
   - Shows the `250ms` delayed skeleton during loading on inline and
     member-confirmation cards (multi-field form summary cards keep their fixed
     summary height immediately while disabled with `Checking request…`), and
@@ -617,6 +654,20 @@ Currently implemented on Android.
   being applied, plus the required email address when specified. Select a sole
   eligible mailbox automatically; for several choices, use wrapping radio rows
   with no initial selection.
+- Visible cards recheck on foreground return, realtime resync, Gmail connection
+  or account access changes, and workflow changes in this chat. Duplicate cards
+  share one [bounded read](../shared/state-and-feedback.md#automatic-retries).
+  Keep the current review visible while checking and retain a selection that
+  still matches an eligible mailbox, including when a notification reopens
+  the current chat. After a temporary refresh failure, keep approval disabled
+  until a successful check. Restore the choice only if the same mailbox is
+  still eligible. Discard the choice on access loss. A failed check can
+  recover automatically.
+- Closing an overlay leaves the card alone. Reopening the same chat refreshes
+  visible reviews, keeping the timing and attempt limit of any scheduled retry.
+  If sign-in, creation or the follow-up is in progress, keep
+  the controls disabled until that operation settles. After leaving the chat,
+  ignore any late sign-in result.
 - Only **Create trigger** or **Connect and create trigger** can authorize
   creation. Use the existing Gmail sign-in flow for a new or expired
   connection. Opening the card, selecting an address, **Cancel**, and leaving
@@ -664,6 +715,15 @@ Shipped on both Android and iOS.
 - The server creates one input in that chat. Never synthesize a composer
   message or repeat a write on an ambiguous response. Keep any attachment
   picker below independent.
+- **Android:** Recheck visible reviews and failed reads on foreground return,
+  realtime resync, and Gmail connection or account access changes. Duplicate
+  cards share one [bounded read](../shared/state-and-feedback.md#automatic-retries).
+  Leaving the last card cancels the read. Reopening the same chat keeps
+  any scheduled retry on its original timeline. Closing an overlay or
+  reopening the chat keeps an approval in progress and its controls disabled.
+  Leaving the chat ends any pending sign-in. An unconfirmed submission
+  still requires an explicit status check or a recorded outcome, even if a
+  notification reopens the chat while the card is visible.
 
 ## Gmail attachment picker
 
@@ -768,6 +828,13 @@ and a primary filled `Choose file` button:
   without answering. Verify each response matches the displayed scope and
   submits once, including after a failed attempt.
 - On Android:
+  - Verify that a single or batch firewall confirmation sends a requested
+    follow-up once. Check that revocation during a save blocks the message
+    and that retrying a failed send leaves valid permissions untouched.
+  - Fail chat delivery after a Gmail approval and restore a Google Workspace
+    refusal from another device. Verify each card sends the saved decision
+    only on tap, never asks for another answer and shows `Response submitted`
+    after successful delivery.
   - Verify streaming bare URL boundary holding, `message-circle` inline chat
     chips (chat, run, and message anchors), and universal `Action unavailable`
     fallback cards with wrapper/quote-border stripping; check that workflow
@@ -780,12 +847,33 @@ and a primary filled `Choose file` button:
     action cards, immediate `Loading browser details…` summary card for Cloud
     Browser sessions, and fixed-height `Loading request…`/`Checking request…`
     loading states on approval summary cards), Cloud Browser live `16:10`
-    screenshot card statuses and aspect ratio, owned offline computer `Offline`
-    disabling and reconnect recovery, exclusive overlay locking across
+    screenshot card statuses and aspect ratio through a replacement fade,
+    owned offline computer `Offline` disabling and reconnect recovery,
+    exclusive overlay locking across
     connector/form/banking/batch sheets, and Google Play suppression of banking
     and billing/Link Wallet cards vs. website APK/debug card behavior (banking
     starting unchecked + explicit `Continue`, Workspace plan / presentation
     paywall cards, Link Wallet consent continuation).
+  - Verify that returning to the foreground recovers a Cloud Browser preview
+    after its old link expires and that an already loaded picture stays visible.
+  - On the website APK, revoke banking access elsewhere with the review open.
+    Hold the status response and verify `Continue` is disabled. Release it
+    and verify the card and sheet return to account selection without sending.
+    Repeat during a failing follow-up and verify no retry is offered after
+    revocation.
+  - Open `Revoke banking access?` and replace the grant elsewhere. Hold the
+    status response and verify both `Revoke access` buttons are disabled.
+    Release it and verify the dialog closes without revoking the replacement.
+    Repeat with a failed check and unchanged access. Verify the buttons stay
+    disabled until a successful check and only explicit confirmation revokes.
+  - In a Cloud Browser form, check that an ineligible file blocks the whole
+    selection and that a subsequent valid selection can be applied.
+  - Hold a connector submission open and revoke access. Verify that the
+    account and fields disappear before the submission completes. Restore
+    access, finish verification, and check that the old form stays closed,
+    the submission runs once, and no message is sent automatically. For a
+    pending Google handoff, check that a successful result is verified and
+    that a fallback result cannot start a new browser authorization.
   - Verify MCP write-in answers, optional `Clear` and `Skip all` receipts,
     native date/time pickers, `OnSurfaceVariant` load failure without a manual
     retry button, Options preview/switcher/prefill/receipt reconciliation,

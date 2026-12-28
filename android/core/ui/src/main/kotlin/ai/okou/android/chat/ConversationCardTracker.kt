@@ -12,6 +12,14 @@ class VisibleConversationCards<K> {
     val keys: Set<K>
         get() = occurrences.keys.toSet()
 
+    operator fun contains(key: K): Boolean = key in occurrences
+
+    fun isEmpty(): Boolean = occurrences.isEmpty()
+
+    fun isNotEmpty(): Boolean = occurrences.isNotEmpty()
+
+    fun any(predicate: (K) -> Boolean): Boolean = occurrences.keys.any(predicate)
+
     fun enter(key: K): Boolean {
         val previous = occurrences[key] ?: 0
         occurrences[key] = previous + 1
@@ -24,7 +32,7 @@ class VisibleConversationCards<K> {
     }
 }
 
-/** Tracks ref-counted card visibility, bounded off-screen retention, and coalesced per-key work. */
+/** Tracks ref-counted card visibility, bounded retention, pending flags, and exclusive jobs. */
 class ConversationCardTracker<K>(
     private val scope: CoroutineScope,
     private val maxRetained: Int = DEFAULT_MAX_RETAINED,
@@ -37,9 +45,7 @@ class ConversationCardTracker<K>(
     private val jobs = mutableMapOf<K, Job>()
     private val pending = mutableSetOf<K>()
 
-    fun isVisible(key: K): Boolean = key in visible.keys
-
-    private fun isRunning(key: K): Boolean = jobs[key]?.isActive == true
+    fun isVisible(key: K): Boolean = key in visible
 
     fun hasJob(key: K): Boolean = key in jobs
 
@@ -55,7 +61,7 @@ class ConversationCardTracker<K>(
     /** Returns true when [key] transitions from visible to hidden (last mounted card left). */
     fun deactivate(key: K): Boolean {
         visible.leave(key)
-        return key !in visible.keys
+        return key !in visible
     }
 
     fun markActive(key: K) {
@@ -78,43 +84,6 @@ class ConversationCardTracker<K>(
 
     fun clearPending(key: K) {
         pending.remove(key)
-    }
-
-    /**
-     * Runs at most one coalesced job per [key] on [scope]. If work is already running (or [busy] is
-     * true), marks [key] pending so one trailing run executes when the active operation finishes.
-     */
-    fun launchCoalesced(
-        key: K,
-        busy: Boolean = false,
-        shouldContinue: () -> Boolean = { isVisible(key) },
-        onFinally: () -> Unit = {},
-        work: suspend CoroutineScope.() -> Unit,
-    ): Boolean {
-        if (!scope.isActive) return false
-        if (isRunning(key) || busy) {
-            pending.add(key)
-            return false
-        }
-        pending.remove(key)
-        lateinit var job: Job
-        job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    if (!shouldContinue()) return@launch
-                    do {
-                        work()
-                    } while (isActive && shouldContinue() && pending.remove(key))
-                } finally {
-                    if (jobs[key] === job) {
-                        jobs.remove(key)
-                        onFinally()
-                    }
-                }
-            }
-        jobs[key] = job
-        job.start()
-        return true
     }
 
     /** Runs one exclusive operation per [key] on [scope] with identity-guarded cleanup. */

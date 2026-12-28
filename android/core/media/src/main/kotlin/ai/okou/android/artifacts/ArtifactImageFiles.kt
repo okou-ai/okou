@@ -66,9 +66,12 @@ class ArtifactImageFiles(
 
     fun uploadedPreviewKey(cacheKey: String): MemoryCache.Key = MemoryCache.Key(cacheKey)
 
-    fun removeMemoryPreview(cacheKey: String) {
-        context().imageLoader.memoryCache?.let { cache ->
-            cache.keys.filter { it.key == cacheKey }.forEach(cache::remove)
+    fun removeMemoryPreview(cacheKey: String) = removeMemoryPreviews(setOf(cacheKey))
+
+    fun removeMemoryPreviews(cacheKeys: Set<String>) {
+        val cache = context().imageLoader.memoryCache ?: return
+        for (key in cache.keys) {
+            if (key.key in cacheKeys) cache.remove(key)
         }
     }
 

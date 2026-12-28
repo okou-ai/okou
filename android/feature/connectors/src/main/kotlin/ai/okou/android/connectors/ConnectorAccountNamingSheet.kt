@@ -75,7 +75,7 @@ internal fun rememberConnectorAccountNamingSheetSpec(
     val latestOnRemoteNamed by rememberUpdatedState(onRemoteNamed)
     LaunchedEffect(editor, confirmedDisplayName, saving, acknowledged) {
         if (confirmedDisplayName != null && !acknowledged) {
-            if (!saving && confirmedDisplayName.isNotBlank() && editor.isPristine) {
+            if (confirmedDisplayName.isNotBlank() && draft.canAdopt(readOnly = saving)) {
                 latestOnRemoteNamed()
             } else {
                 editor.receive(confirmedDisplayName, readOnly = saving)

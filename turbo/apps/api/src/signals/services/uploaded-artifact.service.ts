@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { uuid } from "zod";
+import { MAX_TOTAL_AUDIO_BYTES } from "@okouai/api-contracts/contracts/voice-clips";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 
 import { env } from "../../lib/env";
@@ -30,6 +31,21 @@ import {
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 
 const log = logger("uploaded-artifact");
+
+// The voice worker validates the final 16 kHz sample count against the Opus
+// packets before publishing. Read it from the existing object HEAD.
+function voiceDurationSeconds(metadata: Readonly<Record<string, string>>) {
+  const samples = Number(metadata["voice-samples"]);
+  if (
+    metadata["voice-sha256"] &&
+    Number.isSafeInteger(samples) &&
+    samples > 0 &&
+    samples <= (MAX_TOTAL_AUDIO_BYTES - 44) / 2
+  ) {
+    return samples / 16_000;
+  }
+  return undefined;
+}
 
 export const allocateUploadedArtifact$ = command(
   async (
@@ -289,6 +305,11 @@ export const resolveStoredUpload$ = command(
           filename: record.filename,
           contentType: record.contentType,
           size: head.contentLength,
+          voiceDurationSeconds:
+            record.contentType === "audio/ogg"
+              ? voiceDurationSeconds(head.metadata)
+              : undefined,
+          etag: head.etag,
           lastModified: head.lastModified,
           isPrivate: true,
         },

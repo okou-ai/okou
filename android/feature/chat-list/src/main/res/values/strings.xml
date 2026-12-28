@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="chat_action_connection_failed">Couldn’t connect. Check your connection and try again.</string>
-    <string name="chat_actions">Chat actions</string>
     <string name="chat_active">Active</string>
     <string name="chat_archive">Archive chat</string>
     <string name="chat_archived">Archived</string>
@@ -19,7 +18,6 @@
     <string name="chat_inbox">Chats</string>
     <string name="chat_list_title">Chats</string>
     <string name="chat_loading">Loading chats…</string>
-    <string name="chat_manage">Manage chat</string>
     <string name="chat_mark_all_read_failed">Couldn’t mark chats as read.</string>
     <string name="chat_mark_read">Mark as read</string>
     <string name="chat_mark_unread">Mark as unread</string>
@@ -82,7 +80,6 @@
     <string name="chat_swipe_read">Read</string>
     <string name="chat_swipe_restore">Restore</string>
     <string name="chat_swipe_unread">Unread</string>
-    <string name="chat_sync_failed">Unable to update chats</string>
     <string name="chat_title_field">Chat title</string>
     <string name="chat_unarchive">Unarchive chat</string>
     <string name="chat_undo">Undo</string>

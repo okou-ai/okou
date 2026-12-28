@@ -148,6 +148,11 @@ export const modelProviderResponseSchema = object({
   subscriptionResetPeriod: string().nullable().optional(),
   subscriptionNextResetAt: string().nullable().optional(),
   subscriptionUsage: modelProviderSubscriptionUsageSchema.nullable().optional(),
+  // The original observation when a measured window has elapsed. Display
+  // estimates must stay separate from live usage and reset eligibility.
+  subscriptionUsageBeforeReset: modelProviderSubscriptionUsageSchema
+    .extend({ observedAt: string() })
+    .optional(),
   // ISO-8601 time of the last observed usage. Null when no windows are available.
   subscriptionUsageCachedAt: string().nullable().optional(),
   // Last observed provider credits, separate from Okou credits and reset entitlements.

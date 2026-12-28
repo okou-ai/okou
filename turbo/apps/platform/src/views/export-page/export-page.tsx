@@ -1,4 +1,4 @@
-import { useGet, useLastResolved, useLoadable } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   AlertCircle,
@@ -20,7 +20,6 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   startUserExport$,
-  userExportStartError$,
   userExportStatus$,
 } from "../../signals/export-page/export-page-signals.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -407,12 +406,8 @@ function iconTone(viewState: ExportViewState): string {
 export function ExportPage() {
   const { t } = useTranslation();
   const statusLoadable = useLoadable(userExportStatus$);
-  const lastResolvedStatus = useLastResolved(userExportStatus$);
-  const data =
-    statusLoadable.state === "hasData"
-      ? statusLoadable.data
-      : (lastResolvedStatus ?? null);
-  const loading = statusLoadable.state === "loading" && data === null;
+  const data = statusLoadable.state === "hasData" ? statusLoadable.data : null;
+  const loading = statusLoadable.state === "loading";
   const loadError =
     statusLoadable.state === "hasError"
       ? errorMessage(
@@ -422,7 +417,6 @@ export function ExportPage() {
           }),
         )
       : null;
-  const startError = useGet(userExportStartError$);
   const [startLoadable, startExport] = useLoadableSet(startUserExport$);
   const pageSignal = useGet(pageSignal$);
   const triggering = startLoadable.state === "loading";
@@ -435,7 +429,12 @@ export function ExportPage() {
           }),
         )
       : null;
-  const error = startError ?? startActionError ?? loadError;
+  const error =
+    startLoadable.state === "hasData" && startLoadable.data === 429
+      ? t(($) => {
+          return $.settings.export.errors.rateLimited;
+        })
+      : (startActionError ?? loadError);
   const viewState = deriveViewState(data, loading);
   const handleTrigger = () => {
     detach(startExport(pageSignal), Reason.DomCallback);

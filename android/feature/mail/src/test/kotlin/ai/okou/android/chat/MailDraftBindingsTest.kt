@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.*
 import java.io.File
+import java.net.SocketException
 import java.nio.file.Files
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import kotlin.time.Duration.Companion.seconds
@@ -10,11 +11,18 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
+import mockwebserver3.SocketHandler
 import okhttp3.mockwebserver.*
+import okio.Buffer
+import okio.ByteString.Companion.encodeUtf8
+import okio.Socket
+import okio.buffer
 import org.junit.Assert.*
 import org.junit.Test
 
 class MailDraftBindingsTest {
+    private val timestamp = "2026-12-10T12:00:00.000Z"
+
     @Test
     fun gmailPreviewAndTrashUseSeparateReviewedActionsForTheSameRevision() =
         withMailService { server, service ->
@@ -69,29 +77,18 @@ class MailDraftBindingsTest {
             val request = server.requireRequest("POST", "/api/mail/drafts/$id/send-reviewed")
             assertEquals("""{"messageId":"revision"}""", request.body.readUtf8())
             server.enqueue(MockResponse().setResponseCode(204))
-            assertEquals(
-                GmailSendResult.Declined,
-                service.reviewGmail(
-                    id,
-                    "revision",
-                    GmailAnswer(approval.requestId, approval.deny.value),
-                    GmailAction.Send,
-                ),
-            )
+            val gmailAnswer = GmailAnswer(approval.requestId, approval.deny.value)
+            val actual = service.reviewGmail(id, "revision", gmailAnswer, GmailAction.Send)
+            assertEquals(GmailSendResult.Declined, actual)
             assertEquals(
                 Json.parseToJsonElement(
                     """{"messageId":"revision","answer":{"requestId":"$requestId","choice":"DENY_ONCE"}}""",
                 ),
                 Json.parseToJsonElement(server.requireRequest().body.readUtf8()),
             )
+            val extra = """"provider":"gmail","gmailMessageId":"revision""""
             val draft =
-                mailDraftJson(
-                    "a@example.com",
-                    "Subject",
-                    "Body",
-                    status = "sent",
-                    extra = """"provider":"gmail","gmailMessageId":"revision"""",
-                )
+                mailDraftJson("a@example.com", "Subject", "Body", status = "sent", extra = extra)
             server.enqueueBody("""{"mailDraftId":"$id","mailDraft":$draft}""")
             assertEquals(
                 MailDraftStatus.SENT,
@@ -100,11 +97,11 @@ class MailDraftBindingsTest {
                     .draft
                     .status,
             )
-            server.enqueue(
+            val response =
                 MockResponse()
                     .setResponseCode(202)
-                    .setBody(prompt.replace("ALLOW_OWNER_ALWAYS", "ALLOW_ALL")),
-            )
+                    .setBody(prompt.replace("ALLOW_OWNER_ALWAYS", "ALLOW_ALL"))
+            server.enqueue(response)
             expectFailure<ApiFailure.IncompatibleResponse> {
                 service.reviewGmail(id, "revision", null, GmailAction.Send)
             }
@@ -114,14 +111,10 @@ class MailDraftBindingsTest {
     fun sentGmailAndOutlookDraftsReadOptionalDeliveryBounces() =
         withMailService { server, service ->
             val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
-            val timestamp = "2026-12-10T12:00:00.000Z"
             val recipient = "recipient@example.com"
+            val mailboxFull = MailDraftBounceReason.MAILBOX_FULL
             val bounce =
-                MailDraftBounce(
-                    bouncedAt = timestamp,
-                    reason = MailDraftBounceReason.MAILBOX_FULL,
-                    recipient = recipient,
-                )
+                MailDraftBounce(bouncedAt = timestamp, reason = mailboxFull, recipient = recipient)
             val providerFields =
                 mapOf(
                     MailDraftProvider.GMAIL to
@@ -164,7 +157,6 @@ class MailDraftBindingsTest {
     fun batchSendSerializesMailDraftIdsAndDecodesAllOutcomes() =
         withMailService { server, service ->
             val ids = (1..8).map { "aa9b63e4-1b2c-41c3-8b45-3fc523c2310$it" }
-            val timestamp = "2026-12-10T12:00:00.000Z"
             val meta =
                 """"references":[],"createdAt":"$timestamp","updatedAt":"$timestamp","version":2"""
             val gmailSent =
@@ -220,7 +212,7 @@ class MailDraftBindingsTest {
                     .map { it.jsonPrimitive.content }
             assertEquals(ids, sentIds)
 
-            assertEquals(
+            val expected =
                 listOf(
                     MailDraftBatchSendOutcome.SENT,
                     MailDraftBatchSendOutcome.QUEUED,
@@ -230,9 +222,8 @@ class MailDraftBindingsTest {
                     MailDraftBatchSendOutcome.RATE_LIMITED,
                     MailDraftBatchSendOutcome.NOT_STARTED,
                     MailDraftBatchSendOutcome.SKIPPED,
-                ),
-                response.results.map { it.outcome },
-            )
+                )
+            assertEquals(expected, response.results.map { it.outcome })
             assertEquals(MailDraftProvider.GMAIL, response.results[0].mailDraft?.provider)
             assertEquals(MailDraftStatus.SENT, response.results[0].mailDraft?.status)
             assertNull(response.results[1].mailDraft)
@@ -249,7 +240,6 @@ class MailDraftBindingsTest {
             val firstId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23101"
             val secondId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23102"
             val thirdId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23103"
-            val timestamp = "2026-12-10T12:00:00.000Z"
             val validBody =
                 listOf(
                         """{"mailDraftId":"$firstId","draft":{"provider":"gmail","to":["a@example.com"],"cc":["c@example.com"],"bcc":[],"subject":"Launch note","accessStatus":"ready","status":"sent","detailAvailable":true,"bounces":[{"recipient":"a@example.com","reason":"address_not_found","bouncedAt":"$timestamp"}]}}""",
@@ -268,11 +258,11 @@ class MailDraftBindingsTest {
             server.enqueue(
                 MockResponse().setHeader("Content-Type", "application/x-ndjson").setBody(validBody),
             )
-            server.enqueue(
+            val response =
                 MockResponse()
                     .setHeader("Content-Type", "application/x-ndjson")
-                    .setBody(partialMalformedBody),
-            )
+                    .setBody(partialMalformedBody)
+            server.enqueue(response)
             val items = service.reviewBatch(batchId).toList()
             val request = server.requireRequest("GET", "/api/mail/batches/$batchId/review")
             assertEquals("application/x-ndjson", request.getHeader("Accept"))
@@ -369,14 +359,15 @@ class MailDraftBindingsTest {
             val replacement = service.get(id)
             assertEquals(original.attachments, replacement.attachments)
             assertNotEquals(original, replacement)
-            assertArrayEquals("part".encodeToByteArray(), service.part(id, part, 4))
+            assertEquals("part", service.part(id, part, 4).readUtf8())
             expectFailure<ApiFailure.IncompatibleResponse> { service.part(id, part, 4) }
             assertEquals(401, expectFailure<ApiFailure.Http> { service.send(id) }.status)
             assertEquals(0, tokens.renewals)
             service.delete(id)
             val file = File.createTempFile("okou-mail-test", ".part")
             try {
-                service.downloadPart(id, part, file, 8)
+                val digest = service.downloadPart(id, part, file, 8)
+                assertEquals("download".encodeUtf8().sha256().hex(), digest)
                 assertEquals("download", file.readText())
             } finally {
                 file.delete()
@@ -397,6 +388,75 @@ class MailDraftBindingsTest {
                 },
             )
             assertEquals("Bearer replacement", requests.last().getHeader("Authorization"))
+        }
+    }
+
+    @Test
+    fun inlinePartsPreserveBinaryDataAndRejectOversizedOrTruncatedBodies() =
+        withMailService { server, service ->
+            val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
+            val bytes = ByteArray(16_385) { it.toByte() }
+            val limit = bytes.size.toLong()
+            server.enqueue(MockResponse().setBody(Buffer().write(bytes)))
+            server.enqueue(MockResponse().setBody(Buffer().write(bytes)))
+            server.enqueue(
+                MockResponse()
+                    .setBody(Buffer().write(bytes))
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+            )
+
+            assertArrayEquals(bytes, service.part(id, "image", limit).readByteArray())
+            expectFailure<ApiFailure.IncompatibleResponse> { service.part(id, "image", limit - 1) }
+            expectFailure<ApiFailure.Network> { service.part(id, "image", limit) }
+        }
+
+    @Test
+    fun cancellingAnIncompleteInlinePartClosesTheConnection() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val closed = CompletableDeferred<Boolean>()
+        val partialBody =
+            object : SocketHandler {
+                override fun handle(socket: Socket) {
+                    socket.sink.buffer().writeUtf8("partial").flush()
+                    started.complete(Unit)
+                    val disconnected =
+                        try {
+                            socket.source.buffer().exhausted()
+                        } catch (_: SocketException) {
+                            // A client closing with unread bytes can reset the connection.
+                            true
+                        }
+                    closed.complete(disconnected)
+                }
+            }
+        mockwebserver3.MockWebServer().use { server ->
+            server.enqueue(
+                mockwebserver3.MockResponse.Builder()
+                    .setHeader("Content-Length", 1024)
+                    .socketHandler(partialBody)
+                    .build(),
+            )
+            server.start()
+            ApiTransport(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { api ->
+                    val service = CanonicalMailDraftService(api)
+                    val read = async {
+                        service.part("aa9b63e4-1b2c-41c3-8b45-3fc523c23111", "image", 1024)
+                    }
+                    withContext(Dispatchers.IO) {
+                        withTimeout(4.seconds) {
+                            started.await()
+                            read.cancelAndJoin()
+                            assertTrue(closed.await())
+                        }
+                    }
+                    assertTrue(read.isCancelled)
+                }
         }
     }
 

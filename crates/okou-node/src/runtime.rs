@@ -14,7 +14,9 @@ use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::host_runtime::{self, Endpoint, Host, Registration, Relays};
 use crate::node::iroh::NODE_TUNNEL_V3_CAPABILITY;
 use crate::node::iroh::host::IrohHost;
-use crate::node::iroh::identity::IrohTransportRegistration as Transport;
+use crate::node::iroh::identity::{
+    IrohTransportRegistration as Transport, LEGACY_IDENTITY_FILE_NAME, remove_legacy_file,
+};
 use crate::node::ticket::TicketKeys;
 use crate::node::v3_presence;
 
@@ -67,15 +69,31 @@ pub async fn run_node_service(
         node_id: None,
     });
 
-    let identity_path = options
+    let legacy_identity_path = options
         .config_path
         .parent()
         .unwrap_or_else(|| Path::new("."))
-        .join("iroh-identity.key");
-    let iroh_runtime =
-        IrohHost::start(&identity_path, node.clone(), shutdown.child_token()).await?;
+        .join(LEGACY_IDENTITY_FILE_NAME);
+    remove_legacy_file(&legacy_identity_path);
+    let iroh_runtime = IrohHost::start(node.clone(), shutdown.child_token()).await?;
 
     let mut capabilities = supported_capabilities();
+    #[cfg(bundled_agent_tools)]
+    let installed = match tokio::task::spawn_blocking(crate::node::agent_tools::install).await {
+        Ok(Ok(())) => true,
+        failure => {
+            tracing::warn!(
+                ?failure,
+                "Could not install agent tools, disabling local agents"
+            );
+            false
+        }
+    };
+    #[cfg(not(bundled_agent_tools))]
+    let installed = true;
+    if installed && crate::node::agent_tools::tools().is_some() {
+        capabilities.push("node.agent.v1".into());
+    }
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.config_path, exe)
     {
@@ -127,20 +145,6 @@ pub async fn run_node_service(
             None
         }
     };
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let _local_agent = {
-        crate::local_agent::hooks::refresh_health(
-            node.local_agent.clone(),
-            options.home_dir.clone(),
-        );
-        match crate::local_agent::server::listen(&options.config_path, node.local_agent.clone()) {
-            Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
-            Err(err) => {
-                tracing::warn!(%err, "Local coding agent hook listener unavailable");
-                None
-            }
-        }
-    };
 
     let device = Device {
         api,
@@ -158,7 +162,6 @@ pub async fn run_node_service(
         &shutdown,
     )
     .await;
-    node.local_agent.drain_all_approvals();
     node.shutdown();
     result
 }
@@ -468,7 +471,6 @@ pub fn supported_capabilities() -> Vec<String> {
         "node.v3.presence.v1".into(),
         "node.terminal.v1".to_string(),
         "node.resources.v1".to_string(),
-        "node.local-agent.v1".to_string(),
         "node.service.v1".to_string(),
         "node.team.v1".to_string(),
     ]

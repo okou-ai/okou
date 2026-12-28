@@ -18,11 +18,8 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         assertForm("   ", expectedName = "", expectedCanSave = false)
         assertForm("  Work  ", expectedName = "Work", expectedCanSave = true)
         assertForm("a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT), expectedCanSave = true)
-        assertForm(
-            "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1),
-            expectedError = RenameFieldError.TooLong,
-            expectedCanSave = false,
-        )
+        val input = "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1)
+        assertForm(input, expectedError = RenameFieldError.TooLong, expectedCanSave = false)
         assertForm("  Work  ", confirmedDisplayName = "Work", expectedCanSave = false)
         assertForm("   ", confirmedDisplayName = "Work", expectedCanSave = false)
         assertForm("Work", enabled = false, expectedCanSave = false)
@@ -38,9 +35,9 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
     ) {
         val form =
             connectorAccountNamingForm(
-                input = input,
-                confirmedDisplayName = confirmedDisplayName,
-                enabled = enabled,
+                input,
+                confirmedDisplayName,
+                enabled,
                 maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
             )
         if (expectedName != null) assertEquals(expectedName, form.name)
@@ -50,19 +47,13 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun applyPresetFillsAndTogglesOffWhileKeepingCursorAtEnd() {
-        val editor =
-            ConnectorRenameEditor(
-                target = ConnectorTarget.Builtin("gmail"),
-                accountId = CONNECTOR_GMAIL_ACCOUNT,
-                initialName = "",
-                postConnect = true,
-            )
-        assertTrue(editor.isPristine)
+        val editor = newGmailEditor()
+        assertTrue(editor.draft.canAdopt())
 
         editor.applyPreset("Work")
         assertEquals("Work", editor.draft.input.text.toString())
         assertEquals(TextRange(4), editor.focusedSelection)
-        assertFalse(editor.isPristine)
+        assertFalse(editor.draft.canAdopt())
 
         editor.applyPreset("Personal")
         assertEquals("Personal", editor.draft.input.text.toString())
@@ -71,12 +62,64 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         editor.applyPreset("Personal")
         assertEquals("", editor.draft.input.text.toString())
         assertEquals(TextRange(0), editor.focusedSelection)
-        assertTrue(editor.isPristine)
+        assertTrue(editor.draft.canAdopt())
 
         editor.draft.input.setTextAndPlaceCursorAtEnd("  Work  ")
         editor.applyPreset("Work")
         assertEquals("", editor.draft.input.text.toString())
         assertEquals(TextRange(0), editor.focusedSelection)
+    }
+
+    @Test
+    fun receiveUsesSharedDraftForReadbacksSelectionRestorationAndReadOnlyUpdates() {
+        val editor =
+            ConnectorRenameEditor(
+                target = ConnectorTarget.Builtin("gmail"),
+                accountId = CONNECTOR_GMAIL_ACCOUNT,
+                initialName = "Original",
+            )
+        editor.draft.input.edit { selection = TextRange(2, 5) }
+        editor.focusedSelection = TextRange(0)
+
+        // Pristine readback adopts the remote name and syncs focusedSelection.
+        editor.receive("Remote", readOnly = false)
+        assertEquals("Remote", editor.draft.input.text.toString())
+        assertEquals(TextRange(2, 5), editor.draft.input.selection)
+        assertEquals(TextRange(2, 5), editor.focusedSelection)
+        assertTrue(editor.draft.canAdopt())
+
+        // Read-only readback during save updates the confirmed baseline without replacing input.
+        editor.focusedSelection = TextRange(1)
+        editor.receive("During save", readOnly = true)
+        assertEquals("Remote", editor.draft.input.text.toString())
+        assertEquals(TextRange(2, 5), editor.draft.input.selection)
+        assertEquals(TextRange(1), editor.focusedSelection)
+        assertFalse(editor.draft.canAdopt())
+
+        // Whitespace edits stay dirty for readback while submitted matching stays normalized.
+        editor.draft.input.edit {
+            replace(0, length, "  During save  ")
+            selection = TextRange(2, 6)
+        }
+        editor.focusedSelection = TextRange(2, 6)
+        editor.submitted = "During save"
+        assertTrue(editor.matchesSubmitted)
+        assertFalse(editor.draft.canAdopt())
+        editor.receive("Other remote", readOnly = false)
+        assertEquals("  During save  ", editor.draft.input.text.toString())
+        assertEquals(TextRange(2, 6), editor.draft.input.selection)
+        assertEquals(TextRange(2, 6), editor.focusedSelection)
+        assertTrue(editor.matchesSubmitted)
+
+        // Returning to the latest confirmed name restores adoption and selection sync.
+        editor.draft.input.setTextAndPlaceCursorAtEnd("Other remote")
+        editor.focusedSelection = TextRange(1, 3)
+        assertTrue(editor.draft.canAdopt())
+        assertFalse(editor.matchesSubmitted)
+        editor.receive("Adopted", readOnly = false)
+        assertEquals("Adopted", editor.draft.input.text.toString())
+        assertEquals(TextRange(7), editor.draft.input.selection)
+        assertEquals(TextRange(7), editor.focusedSelection)
     }
 
     @Test
@@ -129,27 +172,12 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         withCustomModel(
             configure = { fixture ->
                 fixture.defaultCustomAccountDisplayName = false
+                fixture.addCustomConnector(billingConnector(NAMING_CUSTOM_HTTP_ID))
                 fixture.addCustomConnector(
-                    FixtureCustomConnector(
-                        id = NAMING_CUSTOM_HTTP_ID,
-                        slug = "_billing_api",
-                        displayName = "Billing API",
-                        kind = "http",
-                        prefixTemplates = listOf("https://billing.internal/v1"),
-                        authMode = "manual",
-                        fields = listOf(FixtureCustomField("api_key", "API Key")),
-                    ),
-                )
-                fixture.addCustomConnector(
-                    FixtureCustomConnector(
-                        id = NAMING_CUSTOM_MCP_ID,
-                        slug = "_auto_mcp",
-                        displayName = "Auto MCP",
-                        kind = "mcp",
-                        endpoint = "https://mcp.internal/mcp",
-                        prefixTemplates = emptyList(),
-                        authMode = "automatic",
-                        fields = emptyList(),
+                    automaticMcpConnector(
+                        NAMING_CUSTOM_MCP_ID,
+                        "_auto_mcp",
+                        "https://mcp.internal/mcp",
                     ),
                 )
             },
@@ -217,8 +245,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
                     it.action == null &&
                     it.accounts.data?.none { saved -> saved.id == CONNECTOR_GMAIL_ACCOUNT } == true
             }
-            assertNull(afterNotFound.action)
-            assertNull(model.renameEditor)
+            assertAllNull(afterNotFound.action, model.renameEditor)
             assertEquals(1, fixture.renameRequests.get())
         }
 
@@ -254,3 +281,11 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         }
     }
 }
+
+internal fun newGmailEditor() =
+    ConnectorRenameEditor(
+        target = ConnectorTarget.Builtin("gmail"),
+        accountId = CONNECTOR_GMAIL_ACCOUNT,
+        initialName = "",
+        postConnect = true,
+    )

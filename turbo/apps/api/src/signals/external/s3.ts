@@ -40,7 +40,12 @@ import {
   createContentBundleUrlSigner,
   matchContentBundleUrlSigner,
 } from "../../lib/content-bundle-url-signing";
-import { env, envSingleton, optionalEnv } from "../../lib/env";
+import {
+  env,
+  envSingleton,
+  optionalEnv,
+  sitePreviewScope,
+} from "../../lib/env";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { createLazyS3Client } from "../../lib/s3-client";
 import { detach, joinAll, Mechanism, onRejection, settle } from "../utils";
@@ -56,6 +61,12 @@ interface LegacyArtifactWrite {
   readonly key: string;
   readonly contentType: string;
   readonly metadata?: Readonly<Record<string, string>>;
+}
+
+// Scope only the hosted-sites bucket. Stored pointers, manifests and grants
+// keep their logical keys. Both native R2 calls and S3 signatures use this path.
+function hostedKey(key: string): string {
+  return sitePreviewScope().prefix + key;
 }
 
 /** Reserve public delivery before bytes or upload credentials can escape. */
@@ -88,10 +99,8 @@ async function registerLegacyArtifactWrite(
     ),
     contentType: write.contentType,
   });
-  const key = artifactDeliveryKey(
-    null,
-    "file",
-    write.key.slice("artifacts/".length),
+  const key = hostedKey(
+    artifactDeliveryKey(null, "file", write.key.slice("artifacts/".length)),
   );
   const body = JSON.stringify(record);
   const written = await settle(
@@ -500,15 +509,19 @@ export const listHostedDeploymentSizes$ = command(
     deploymentPrefix: string,
     signal: AbortSignal,
   ) => {
+    const { prefix } = sitePreviewScope();
     const objects = await listS3ObjectsWithClient(
       get(hostedSitesS3Client$),
       bucket,
-      `${deploymentPrefix}/`,
+      hostedKey(`${deploymentPrefix}/`),
       signal,
     );
     return new Map(
       objects.map(({ key, size }) => {
-        return [key, size] as const;
+        if (!key.startsWith(prefix)) {
+          throw new Error("Hosted object listing escaped its environment");
+        }
+        return [key.slice(prefix.length), size] as const;
       }),
     );
   },
@@ -651,7 +664,12 @@ export function deleteHostedSitesS3Objects(
   keys: readonly string[],
   signal: AbortSignal,
 ): Computed<Promise<void>> {
-  return deleteS3ObjectsWithClient(hostedSitesS3Client$, bucket, keys, signal);
+  return deleteS3ObjectsWithClient(
+    hostedSitesS3Client$,
+    bucket,
+    keys.map(hostedKey),
+    signal,
+  );
 }
 
 export function deleteArtifactSnapshotObjects(
@@ -663,7 +681,7 @@ export function deleteArtifactSnapshotObjects(
   return deleteS3ObjectsWithClient(
     hosted ? hostedSitesS3Client$ : s3ClientForBucket(bucket),
     bucket,
-    keys,
+    hosted ? keys.map(hostedKey) : keys,
     signal,
   );
 }
@@ -796,6 +814,53 @@ async function getObject(
     $metadata: undefined,
   };
 }
+
+export interface S3ObjectStreamSource {
+  readonly bucket: string;
+  readonly key: string;
+  readonly byteLength: number;
+  readonly etag: string;
+}
+
+/** Open a fresh, single-use body for the revision authorized by the caller. */
+export const openS3ObjectStream$ = command(
+  async (
+    { get },
+    source: S3ObjectStreamSource,
+    signal: AbortSignal,
+  ): Promise<ReadableStream<Uint8Array> | null> => {
+    const { bucket, key } = source;
+    const client$ = s3ClientForBucket(bucket);
+    const object = await getObject(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      key,
+      signal,
+    );
+    if (
+      signal.aborted ||
+      object.ContentLength !== source.byteLength ||
+      object.ETag !== source.etag
+    ) {
+      closeS3Body(object.Body);
+      signal.throwIfAborted();
+      return null;
+    }
+    if (!isAsyncIterableByteStream(object.Body)) {
+      closeS3Body(object.Body);
+      throw new Error("S3 object body is not an async byte stream");
+    }
+    const body: ReadableStream<Uint8Array> =
+      object.Body instanceof ReadableStream
+        ? object.Body
+        : ReadableStream.from(object.Body);
+    // Native R2 streams carry their length. Workers using the SDK need a
+    // fixed-length stream because fetch ignores an explicit Content-Length.
+    return "nativeR2" in object || typeof FixedLengthStream === "undefined"
+      ? body
+      : body.pipeThrough(new FixedLengthStream(source.byteLength), { signal });
+  },
+);
 
 async function readBoundedS3Object(
   client: S3Client | R2Bucket,
@@ -1105,7 +1170,12 @@ export function downloadHostedSitesS3Buffer(
   bucket: string,
   key: string,
 ): Computed<Promise<Buffer>> {
-  return downloadS3BufferWithClient(hostedSitesS3Client$, bucket, key, {});
+  return downloadS3BufferWithClient(
+    hostedSitesS3Client$,
+    bucket,
+    hostedKey(key),
+    {},
+  );
 }
 
 export const readArtifactPreviewBytes$ = command(
@@ -1122,7 +1192,11 @@ export const readArtifactPreviewBytes$ = command(
     const result = await settle(
       readBoundedS3Object(
         boundBucket(client$, source.bucket) ?? get(client$),
-        { ...source, maxBytes: (hostedHtml ? 4 : 10) * 1024 * 1024 },
+        {
+          ...source,
+          key: hostedHtml ? hostedKey(source.key) : source.key,
+          maxBytes: (hostedHtml ? 4 : 10) * 1024 * 1024,
+        },
         signal,
       ),
       signal,
@@ -1488,7 +1562,7 @@ export function generateHostedSitesPresignedPutUrl(
 ): Computed<Promise<string>> {
   return generatePresignedPutUrlWithClient(hostedSitesPublicS3Client$, {
     bucket,
-    key,
+    key: hostedKey(key),
     contentType,
     ...immutable,
   });
@@ -1501,7 +1575,7 @@ export function generateHostedSitesPresignedGetUrl(
   return generatePresignedGetUrlWithClient(
     hostedSitesPublicS3Client$,
     bucket,
-    key,
+    hostedKey(key),
   );
 }
 
@@ -2249,8 +2323,8 @@ export function copyArtifactShareObject(
     await client.send(
       new CopyObjectCommand({
         Bucket: bucket,
-        Key: targetKey,
-        CopySource: `${bucket}/${sourceKey.split("/").map(encodeURIComponent).join("/")}`,
+        Key: hosted ? hostedKey(targetKey) : targetKey,
+        CopySource: `${bucket}/${(hosted ? hostedKey(sourceKey) : sourceKey).split("/").map(encodeURIComponent).join("/")}`,
       }),
       { abortSignal: signal },
     );
@@ -2267,7 +2341,7 @@ export function readHostedSiteSnapshotSource(
     const response = await getObject(
       boundBucket(hostedSitesS3Client$, bucket) ?? get(hostedSitesS3Client$),
       bucket,
-      key,
+      hostedKey(key),
       signal,
     );
     const buffer = await readS3ObjectBody(
@@ -2352,7 +2426,7 @@ export function readArtifactSharePolicyObject(
     const response = await getObject(
       boundBucket(hostedSitesS3Client$, bucket) ?? get(hostedSitesS3Client$),
       bucket,
-      key,
+      hostedKey(key),
       signal,
     );
     const buffer = await readS3ObjectBody(response, key, {}, signal);
@@ -2374,7 +2448,7 @@ export const readArtifactSharePolicyObject$ = command(
       boundBucket(hostedSitesS3Client$, args.bucket) ??
         get(hostedSitesS3Client$),
       args.bucket,
-      args.key,
+      hostedKey(args.key),
       signal,
     );
     const buffer = await readS3ObjectBody(response, args.key, {}, signal);
@@ -2397,7 +2471,7 @@ export function writeArtifactSharePolicyObject(
     await get(hostedSitesS3Client$).send(
       new PutObjectCommand({
         Bucket: bucket,
-        Key: key,
+        Key: hostedKey(key),
         Body: body,
         ContentType: "application/json",
         ...(etag === null ? { IfNoneMatch: "*" } : { IfMatch: etag }),
@@ -2418,7 +2492,7 @@ export function putHostedSitesS3Object(
     hostedSitesS3Client$,
     {
       bucket,
-      key,
+      key: hostedKey(key),
       body,
       contentType,
     },
@@ -2627,7 +2701,7 @@ export const headHostedSiteFileSize$ = command(
     const head = await objectHead(
       boundBucket(hostedSitesS3Client$, bucket) ?? get(hostedSitesS3Client$),
       bucket,
-      key,
+      hostedKey(key),
       signal,
     );
     if (head.kind === "missing") {

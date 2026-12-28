@@ -3,14 +3,12 @@ package ai.okou.checks
 import java.io.File
 import org.jetbrains.kotlin.CoreEnvironmentDeprecation
 import org.jetbrains.kotlin.cli.create
-import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
-import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
+import org.jetbrains.kotlin.cli.jvm.compiler.*
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.psi.KtPsiFactory
 import org.junit.AfterClass
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class TestWaitsTest {
@@ -24,9 +22,7 @@ class TestWaitsTest {
                 }
                 .sorted()
         check(files.isNotEmpty()) { "No Kotlin tests found" }
-        val errors = files.flatMap { file ->
-            violations(file.invariantSeparatorsPath, file.readText())
-        }
+        val errors = files.flatMap { violations(it.invariantSeparatorsPath, it.readText()) }
         assertTrue(errors.joinToString("\n"), errors.isEmpty())
     }
 
@@ -354,12 +350,11 @@ class TestWaitsTest {
             return emptyList()
         val file = psi.createFile(source)
         val findings = mutableListOf<String>()
-        file.accept(
-            TestWaitVisitor { expression, advice ->
-                val line = file.viewProvider.document.getLineNumber(expression.textOffset) + 1
-                findings += "$path:$line: $advice"
-            },
-        )
+        val waitVisitor = TestWaitVisitor { expression, advice ->
+            val line = file.viewProvider.document.getLineNumber(expression.textOffset) + 1
+            findings += "$path:$line: $advice"
+        }
+        file.accept(waitVisitor)
         return findings
     }
 

@@ -53,7 +53,7 @@ internal fun browserInputResponse(succeeded: Boolean = false, password: Boolean 
 internal class BrowserUserActionFixture : Closeable {
     val composer = ComposerApiFixture()
     val service
-        get() = checkNotNull(composer.service.browserUserActions)
+        get() = checkNotNull(composer.workspace.browserUserActions)
 
     val requests = CopyOnWriteArrayList<RecordedRequest>()
     @Volatile var response = browserInputResponse()
@@ -63,11 +63,11 @@ internal class BrowserUserActionFixture : Closeable {
         val path = "/api/browser/user-actions/${browserInputRequest.token}"
         composer.chats.interceptCommandPath(path, "GET") {
             requests += it
-            readFailure ?: jsonResponse(response)
+            readFailure ?: response.toJsonResponse()
         }
         composer.chats.interceptCommandPath("$path/preflight", "POST") {
             requests += it
-            jsonResponse(response)
+            response.toJsonResponse()
         }
     }
 

@@ -1,12 +1,16 @@
 import { Button } from "@okouai/ui/components/ui/button";
 import { useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Check, Globe, Loader2 } from "lucide-react";
+import { Globe } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { BrowserAuthorizationSignals } from "../../signals/chat-page/browser-authorization-block.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ChatCard } from "./components/chat-card.tsx";
+import {
+  ChatActionCard,
+  ChatActionCardBody,
+} from "./components/chat-action-card.tsx";
+import { PermissionResult } from "./components/permission-card.tsx";
 
 export function BrowserAuthorizationCard({
   signals,
@@ -25,68 +29,60 @@ export function BrowserAuthorizationCard({
     data !== null && (data.cloudBrowserEnabled || data.completedAt !== null);
   const unavailable = !loading && !data;
 
+  const description = t(($) => {
+    return $.authorization.browser.cardDescription;
+  });
   return (
-    <ChatCard
-      data-testid="browser-authorization-card"
-      className="flex h-[224px] w-full flex-col justify-between gap-3 p-3 text-left @[320px]:h-[200px] @[640px]:h-[112px] @[640px]:flex-row @[640px]:items-center"
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40">
-          <Globe size={22} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-[0.9375rem] font-medium text-foreground">
-            {t(($) => {
-              return $.authorization.browser.title;
-            })}
-          </div>
-          <p
-            className="mt-0.5 text-sm leading-5 text-muted-foreground"
-            aria-live="polite"
-          >
-            {failed
-              ? t(($) => {
-                  return enabled
-                    ? $.authorization.callbackFailed
-                    : $.authorization.browser.actionFailed;
-                })
-              : unavailable
-                ? t(($) => {
-                    return $.authorization.browser.unavailableDescription;
-                  })
-                : enabled
-                  ? t(($) => {
-                      return $.authorization.browser.enabled;
-                    })
-                  : t(($) => {
-                      return $.authorization.browser.cardDescription;
-                    })}
-          </p>
-        </div>
-      </div>
-      {!unavailable && (
-        <Button
-          className="w-full shrink-0 @[640px]:w-auto"
-          disabled={loading || busy || (enabled && !failed)}
-          pending={busy}
-          onClick={() => {
-            detach(allow(viewSignal), Reason.DomCallback);
-          }}
-        >
-          {loading ? (
-            <Loader2 className="animate-spin" />
-          ) : enabled && !failed ? (
-            <Check />
-          ) : null}
-          {enabled && !failed
+    <ChatActionCard data-testid="browser-authorization-card">
+      <ChatActionCardBody
+        icon={<Globe size={22} aria-hidden />}
+        title={t(($) => {
+          return $.authorization.browser.cardTitle;
+        })}
+        description={
+          unavailable
             ? t(($) => {
-                return $.authorization.browser.allowed;
+                return $.authorization.browser.unavailableDescription;
               })
-            : t(($) => {
+            : enabled
+              ? t(($) => {
+                  return $.authorization.browser.enabled;
+                })
+              : description
+        }
+        details={!unavailable && !enabled && <p>{description}</p>}
+        error={
+          failed &&
+          t(($) => {
+            return enabled
+              ? $.authorization.callbackFailed
+              : $.authorization.browser.actionFailed;
+          })
+        }
+      >
+        {enabled && !failed ? (
+          <PermissionResult allowed>
+            {t(($) => {
+              return $.chat.permissions.allowed;
+            })}
+          </PermissionResult>
+        ) : (
+          !unavailable && (
+            <Button
+              className="shrink-0 px-3"
+              disabled={loading || busy}
+              pending={loading || busy}
+              onClick={() => {
+                detach(allow(viewSignal), Reason.DomCallback);
+              }}
+            >
+              {t(($) => {
                 return $.authorization.browser.allow;
               })}
-        </Button>
-      )}
-    </ChatCard>
+            </Button>
+          )
+        )}
+      </ChatActionCardBody>
+    </ChatActionCard>
   );
 }

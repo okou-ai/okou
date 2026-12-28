@@ -21,6 +21,7 @@ pub mod env;
 pub mod epoch_milliseconds;
 pub mod exec_limits;
 pub mod exec_terminal;
+pub mod failure_report;
 pub mod file_write;
 pub mod guest_binary;
 pub mod guest_timezone;

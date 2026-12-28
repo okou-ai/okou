@@ -2,22 +2,25 @@ package ai.okou.android.state
 
 import ai.okou.android.DirectoryReturnFocus
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import kotlin.enums.EnumEntries
 import kotlin.enums.enumEntries
 
@@ -164,19 +167,17 @@ fun rememberDirectoryOpeningRow(vararg inputs: Any?): MutableState<DirectoryOpen
 
 @Composable
 fun rememberDirectoryReturnFocus(vararg inputs: Any?): DirectoryReturnFocus {
-    val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         *inputs,
         saver =
             listSaver<DirectoryReturnFocus, Any?>(
                 save = { focus ->
-                    val request = focus.pending
+                    val request = focus.pending?.takeUnless { it.revealOnly }
                     if (request == null || request.rowKey.length > MAX_SAVED_SEARCH_QUERY_CHARS)
                         emptyList()
                     else
                         listOf(
                             request.rowKey,
-                            request.inputMode == InputMode.Keyboard,
                             request.previousIndex,
                             request.rowOffset,
                         )
@@ -185,18 +186,10 @@ fun rememberDirectoryReturnFocus(vararg inputs: Any?): DirectoryReturnFocus {
                     DirectoryReturnFocus().also { focus ->
                         val rowKey = (fields.getOrNull(0) as? String)?.ifEmpty { null }
                         if (rowKey != null) {
-                            val mode =
-                                when (fields.getOrNull(1) as? Boolean) {
-                                    true -> InputMode.Keyboard
-                                    false -> InputMode.Touch
-                                    null -> inputMode.inputMode
-                                }
                             focus.returningFrom(
                                 rowKey,
-                                mode,
-                                keyboardOnly = false,
-                                previousIndex = fields.getOrNull(2) as? Int,
-                                rowOffset = fields.getOrNull(3) as? Int,
+                                previousIndex = fields.getOrNull(1) as? Int,
+                                rowOffset = fields.getOrNull(2) as? Int,
                             )
                         }
                     }
@@ -226,4 +219,78 @@ private class PageStateHolder(private val holder: SaveableStateHolder) : Saveabl
 fun rememberPageStateHolder(): SaveableStateHolder {
     val holder = rememberSaveableStateHolder()
     return remember(holder) { PageStateHolder(holder) }
+}
+
+/**
+ * Retains saved state for up to [limit] recently opened string-keyed pages, evicting older entries
+ * as newer ones open. When [saveOnlyOpened] is true, pages composed before [open] omit their saved
+ * providers so precomposed content cannot fill the Bundle or displace opened pages.
+ */
+@Stable
+class RecentPageState
+internal constructor(
+    private val holder: SaveableStateHolder,
+    private val recentIds: MutableState<List<String>>,
+    private val limit: Int,
+    private val saveOnlyOpened: Boolean,
+) {
+    init {
+        require(limit > 0) { "limit must be positive: $limit" }
+    }
+
+    val lastId: String?
+        get() = recentIds.value.lastOrNull()
+
+    fun open(id: String): List<String> {
+        val next = (recentIds.value - id) + id
+        val evicted = next.dropLast(limit)
+        recentIds.value = next.takeLast(limit)
+        evicted.forEach(::remove)
+        return evicted
+    }
+
+    fun remove(id: String) {
+        holder.removeState(id)
+    }
+
+    @Composable
+    fun Content(id: String, content: @Composable () -> Unit) {
+        // Key by id so switching pages in place replaces the group rather than reusing
+        // SaveableStateProvider's ReusableContent group, whose deferred aux update in Compose's
+        // GapComposer otherwise leaks a stale compositeKeyHashCode into following siblings.
+        key(id) {
+            if (saveOnlyOpened) {
+                holder.SaveableStateProvider(id) {
+                    val registry = checkNotNull(LocalSaveableStateRegistry.current)
+                    val openedRegistry =
+                        remember(registry, recentIds, id) {
+                            object : SaveableStateRegistry by registry {
+                                // A page can be composed before the user selects it.
+                                override fun registerProvider(
+                                    key: String,
+                                    valueProvider: () -> Any?,
+                                ) =
+                                    registry.registerProvider(key) {
+                                        if (id in recentIds.value) valueProvider() else null
+                                    }
+                            }
+                        }
+                    CompositionLocalProvider(
+                        LocalSaveableStateRegistry provides openedRegistry,
+                        content = content,
+                    )
+                }
+            } else holder.SaveableStateProvider(id, content)
+        }
+    }
+}
+
+@Composable
+fun rememberRecentPageState(limit: Int, saveOnlyOpened: Boolean = false): RecentPageState {
+    require(limit > 0) { "limit must be positive: $limit" }
+    val holder = rememberSaveableStateHolder()
+    val recentIds = rememberSaveable { mutableStateOf(emptyList<String>()) }
+    return remember(holder, recentIds, limit, saveOnlyOpened) {
+        RecentPageState(holder, recentIds, limit, saveOnlyOpened)
+    }
 }

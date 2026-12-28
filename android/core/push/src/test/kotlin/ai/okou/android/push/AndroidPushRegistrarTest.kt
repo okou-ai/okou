@@ -6,6 +6,8 @@ import java.io.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.*
@@ -20,6 +22,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AndroidPushRegistrarTest {
+    private val service = RecordingPushService()
+
     @get:Rule val temporary = TemporaryFolder()
 
     private class RecordingPushService : FakeAndroidPushService() {
@@ -105,7 +109,6 @@ class AndroidPushRegistrarTest {
     @Test
     fun registersDeduplicatesReRegistersOnNewTokenAndAccountSwitch() = runTest {
         val auth = defaultAuth()
-        val service = RecordingPushService()
         var channelCalls = 0
         val (_, registrar) = createRegistrar(auth, service, ensureChannel = { channelCalls++ })
 
@@ -138,7 +141,6 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun unregistersWhenOsNotificationsDisabledAndSkipsDeleteWhenNeverRegistered() = runTest {
-        val service = RecordingPushService()
         var enabled = false
         var available = true
         val (store, registrar) =
@@ -202,7 +204,6 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun nonGmsDevicesDegradeGracefullyWithoutCrashesOrNetworkCalls() = runTest {
-        val service = RecordingPushService()
         val (_, registrar) =
             createRegistrar(
                 service = service,
@@ -219,7 +220,6 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun handles409ConflictAnd400TokenRejectionCleanly() = runTest {
-        val service = RecordingPushService()
         var enabled = true
         var providerCalls = 0
         val (store, registrar) =
@@ -264,7 +264,6 @@ class AndroidPushRegistrarTest {
     fun authorizationErrorsReportFailureOnlyForTheActiveRegistrationSession() = runTest {
         val active = testPushAuthState("user-a", "sess-a")
         val auth = FakePushAuthentication(active)
-        val service = RecordingPushService()
         val diagnostics = PushDiagnostics(auth, backgroundScope)
         val (store, registrar) =
             createRegistrar(
@@ -298,7 +297,6 @@ class AndroidPushRegistrarTest {
     @Test
     fun queuedSyncDoesNotConfirmBindingAfterSessionSignsOut() = runTest {
         val auth = defaultAuth()
-        val service = RecordingPushService()
         val (registerStarted, releaseRegister) = service.holdRegister()
         val (store, registrar) =
             createRegistrar(
@@ -320,8 +318,130 @@ class AndroidPushRegistrarTest {
     }
 
     @Test
+    fun tokenCallbackWaitsForPlayDecisionRestoredSessionAndRegistration() = runTest {
+        val required = MutableStateFlow<Boolean?>(null)
+        val auth = FakePushAuthentication(AuthenticationState())
+        val (store, registrar) = createRegistrar(auth, service, updatesRequired = required)
+        val (entered, release) = service.holdRegister()
+        registrar.start()
+        val callback = backgroundScope.launch { registrar.onNewToken("rotated") }
+        runCurrent()
+        assertTrue(callback.isActive)
+        assertEquals(0L, store.read().revision)
+
+        required.value = false
+        runCurrent()
+        assertTrue(callback.isActive)
+        assertTrue(service.registered.isEmpty())
+
+        auth.state.value = testPushAuthState()
+        runCurrent()
+        assertTrue(entered.isCompleted)
+        assertTrue(callback.isActive)
+        assertEquals("rotated", service.registered.single().second.fcmToken)
+        release.complete(Unit)
+        runCurrent()
+        assertTrue(callback.isCompleted)
+        assertEquals("rotated", store.read().confirmed?.fcmToken)
+    }
+
+    @Test
+    fun tokenCallbackWaitsForTheReplacementRegistrationOnAccountSwitch() = runTest {
+        val auth = defaultAuth()
+        val (store, registrar) = createRegistrar(auth, service)
+        registrar.start()
+        runCurrent()
+        val (entered, release) = service.holdRegister()
+        val callback = backgroundScope.launch { registrar.onNewToken("rotated") }
+        runCurrent()
+        assertTrue(entered.isCompleted)
+
+        auth.state.value = testPushAuthState("user-b", "sess-b")
+        runCurrent()
+        assertEquals("user-b", service.registered.last().first.userId)
+        assertTrue(callback.isActive)
+        release.complete(Unit)
+        runCurrent()
+        assertTrue(callback.isCompleted)
+        val confirmed = checkNotNull(store.read().confirmed)
+        assertEquals("user-b", confirmed.userId)
+        assertEquals("rotated", confirmed.fcmToken)
+    }
+
+    @Test
+    fun requiredUpdateEndsTokenCallbackWhileAuthenticationIsPending() = runTest {
+        val required = MutableStateFlow(false)
+        val auth = FakePushAuthentication(AuthenticationState())
+        val (store, registrar) = createRegistrar(auth, service, updatesRequired = required)
+        registrar.start()
+        runCurrent()
+        val callback = backgroundScope.launch { registrar.onNewToken("rotated") }
+        runCurrent()
+        assertTrue(callback.isActive)
+
+        required.value = true
+        runCurrent()
+        assertTrue(callback.isCompleted)
+        auth.state.value = testPushAuthState()
+        runCurrent()
+        assertTrue(service.registered.isEmpty())
+        assertEquals(0L, store.read().revision)
+    }
+
+    @Test
+    fun requiredUpdateCancelsRegistrationAndDiscardsPendingAndNewSyncs() = runTest {
+        val required = MutableStateFlow<Boolean?>(null)
+        val auth = defaultAuth()
+        val (store, registrar) = createRegistrar(auth, service, updatesRequired = required)
+        val cancelled = CompletableDeferred<Unit>()
+        service.registerAction = { _, _ ->
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
+
+        registrar.start()
+        registrar.onForeground()
+        runCurrent()
+        assertEquals(0L, store.read().revision)
+
+        required.value = false
+        runCurrent()
+        assertEquals(1L, service.registered.single().second.revision)
+        registrar.onForeground()
+        required.value = true
+        runCurrent()
+        assertTrue(cancelled.isCompleted)
+
+        auth.state.value = testPushAuthState("user-b", "sess-b")
+        registrar.onPermissionResult()
+        registrar.onForeground()
+        registrar.onNewToken("rotated")
+        registrar.syncNow()
+        runCurrent()
+        val record = store.read()
+        assertEquals(1L, record.revision)
+        assertNull(record.confirmed)
+        assertEquals(1, service.registered.size)
+    }
+
+    @Test
+    fun updateRequiredBeforeRegistrationReturnsPreventsConfirmation() = runTest {
+        val required = MutableStateFlow(false)
+        val (store, registrar) = createRegistrar(service = service, updatesRequired = required)
+        service.registerAction = { _, _ -> required.value = true }
+
+        registrar.syncNow()
+
+        assertEquals(1L, store.read().revision)
+        assertNull(store.read().confirmed)
+        assertEquals(PushRegistrationState.Idle, registrar.state.value)
+    }
+
+    @Test
     fun onForegroundCoalescesInFlightRegistrationWithoutCancellingOrDoublePosting() = runTest {
-        val service = RecordingPushService()
         var enabled = true
         val (postEntered, releasePost) = service.holdRegister()
         val (_, registrar) =
@@ -362,7 +482,6 @@ class AndroidPushRegistrarTest {
     @Test
     fun nonGmsAndroid13ReportsUnavailableBeforePermissionCheckAndPreservesPermissionPrompted() =
         runTest {
-            val service = RecordingPushService()
             val storeFile = temporary.newFolder().resolve("push-nongms-13.preferences_pb")
             withChildScope { scope ->
                 val nonGmsProvider =
@@ -507,6 +626,7 @@ class AndroidPushRegistrarTest {
         notificationsEnabled: () -> Boolean = { true },
         ensureChannel: () -> Unit = {},
         diagnostics: PushDiagnostics? = null,
+        updatesRequired: StateFlow<Boolean?> = MutableStateFlow(false),
     ): Pair<AndroidPushStore, AndroidPushRegistrar> {
         val store = AndroidPushStore.create(scope, { installId }) { storeFile }
         val registrar =
@@ -520,6 +640,7 @@ class AndroidPushRegistrarTest {
                 notificationsEnabled = notificationsEnabled,
                 ensureChannel = ensureChannel,
                 diagnostics = diagnostics,
+                updatesRequired = updatesRequired,
             )
         return store to registrar
     }

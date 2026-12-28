@@ -272,7 +272,7 @@ private struct BrowserSessionCardContent: View {
         subtitle: session?.name, status: summaryStatus
       )
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("browser-session-card")
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(

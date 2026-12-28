@@ -4,7 +4,6 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.retainLivePageContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,28 +19,15 @@ class ReadOnlyPreviewMarkdown(
 
 private data object RootDocumentPage
 
-/**
- * A diagram or a linked file rises over the document as its own preview. Archive entries, tables
- * and a code block's reader are levels inside the open one.
- */
 internal fun previewOverlayTransition(
     from: Any,
     to: Any,
     stackDirection: WorkspacePageDirection?,
-): WorkspacePageTransition? {
-    val direction =
-        stackDirection
-            ?: WorkspacePageDirection.Push.takeIf {
-                from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay
-            }
-            ?: return null
-    val moving = if (direction == WorkspacePageDirection.Push) to else from
-    return artifactPreviewTransition(
-        direction,
-        inside =
-            moving !is ArtifactDocumentOverlay.Visit && moving !is ArtifactDocumentOverlay.Diagram,
-    )
-}
+): WorkspacePageDirection? =
+    stackDirection
+        ?: WorkspacePageDirection.Push.takeIf {
+            from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay
+        }
 
 @Composable
 fun PreviewOverlayHost(

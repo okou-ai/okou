@@ -1,4 +1,4 @@
-import { createDeferredPromise } from "../../signals/utils.ts";
+import { createDeferredPromise, isAbortError } from "../../signals/utils.ts";
 import type {
   DocumentExportFailurePhase,
   DocumentExportFormat,
@@ -114,9 +114,16 @@ export async function runDocumentExportWorker(
     return blob;
   })();
   const [completion] = await Promise.allSettled([operation]);
-  if (completion?.status === "rejected" && !result.settled()) {
+  if (completion.status === "rejected" && !result.settled()) {
+    // Constructor and postMessage exceptions can contain private source.
+    // Preserve native cancellation, but expose only the phase for failures.
     signal.throwIfAborted();
-    fail(phase);
+    if (isAbortError(completion.reason)) {
+      result.reject(completion.reason);
+      stopWorker();
+    } else {
+      fail(phase);
+    }
   }
   return await result.promise;
 }

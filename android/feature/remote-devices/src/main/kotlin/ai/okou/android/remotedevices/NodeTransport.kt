@@ -34,7 +34,7 @@ internal class NodeCall(private val continuation: CancellableContinuation<NodeRe
 
     external fun createHostIdentity(installationId: ByteArray): Long
 
-    external fun startHost(identity: Long, config: ByteArray): Long
+    external fun startHost(identity: Long, config: ByteArray, files: Any?): Long
 
     external fun hostRegistration(host: Long, installationId: ByteArray): Long
 
@@ -75,6 +75,14 @@ internal object NodeTransport {
     }
 
     private external fun initialize(context: Any)
+
+    external fun moveFile(
+        source: ByteArray,
+        destination: ByteArray,
+        overwrite: Boolean,
+        upload: Boolean,
+        expectedVersion: ByteArray?,
+    ): ByteArray
 
     external fun cancel(job: Long)
 

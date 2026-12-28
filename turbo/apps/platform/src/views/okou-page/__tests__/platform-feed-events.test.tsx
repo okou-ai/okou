@@ -2,7 +2,6 @@ import {
   feedContract,
   type AutomationDisabledEvent,
   type PlatformEvent,
-  isPurchasedCreditExpiryEvent,
 } from "@okouai/api-contracts/contracts/feed";
 import {
   workflowAutomationsContract,
@@ -63,18 +62,11 @@ function showEvent(item: PlatformEvent) {
     return respond(200, {
       unreadCount: 0,
       hasUnread: false,
-      ...(isPurchasedCreditExpiryEvent(item)
-        ? { firstItem: null, firstCreditExpiryReminder: item }
-        : { firstItem: item }),
+      firstItem: item,
     });
   });
   context.mocks.api(feedContract.list, ({ respond }) => {
-    return respond(
-      200,
-      isPurchasedCreditExpiryEvent(item)
-        ? { items: [], creditExpiryReminders: [{ position: 0, item }] }
-        : { items: [item] },
-    );
+    return respond(200, { items: [item] });
   });
   return setupPage({
     context,

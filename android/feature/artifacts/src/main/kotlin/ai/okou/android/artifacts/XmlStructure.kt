@@ -25,6 +25,8 @@ private fun String.xmlTextStart(from: Int): Int {
 }
 
 internal fun StructureBuilder.xml() {
+    // Subtree copy callbacks only need the text, not the builder's position indexes.
+    val source = this.source
     // Reject declarations before feeding untrusted input to the platform XML parser.
     require("<!DOCTYPE" !in source)
     val parser = XmlPullParserFactory.newInstance().newPullParser()

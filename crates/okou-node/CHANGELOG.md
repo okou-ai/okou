@@ -1,5 +1,74 @@
 # Changelog
 
+## [1.51.0](https://github.com/okou-ai/okou/compare/okou-node-v1.50.0...okou-node-v1.51.0) (2026-12-28)
+
+
+### Features
+
+* **node:** add portable file management to the v3 file service ([#60242](https://github.com/okou-ai/okou/issues/60242)) ([9f5f2b5](https://github.com/okou-ai/okou/commit/9f5f2b5954348e60e5d5e21087928d9ecd1d6095))
+
+## [1.50.0](https://github.com/okou-ai/okou/compare/okou-node-v1.49.4...okou-node-v1.50.0) (2026-12-28)
+
+
+### Features
+
+* open local coding agents from the device panel ([#60333](https://github.com/okou-ai/okou/issues/60333)) ([8e37dba](https://github.com/okou-ai/okou/commit/8e37dba992b3cd4fcf68e9ee0478399b7d7dc1f5))
+
+## [1.49.4](https://github.com/okou-ai/okou/compare/okou-node-v1.49.3...okou-node-v1.49.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **node:** keep the activity log writable under a restrictive umask ([#60324](https://github.com/okou-ai/okou/issues/60324)) ([4c2fc6d](https://github.com/okou-ai/okou/commit/4c2fc6d9d32e41f54e0008a1627e5a1a5cfef0bb))
+
+## [1.49.3](https://github.com/okou-ai/okou/compare/okou-node-v1.49.2...okou-node-v1.49.3) (2026-12-27)
+
+
+### Refactoring
+
+* **node:** unify file service behavior across desktop and android ([#60116](https://github.com/okou-ai/okou/issues/60116)) ([6091b5a](https://github.com/okou-ai/okou/commit/6091b5a4fdf642ad7de0e56d12814f716f882a03))
+
+## [1.49.2](https://github.com/okou-ai/okou/compare/okou-node-v1.49.1...okou-node-v1.49.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **node:** share file search and ranking across desktop and android ([#60022](https://github.com/okou-ai/okou/issues/60022)) ([1dda8fd](https://github.com/okou-ai/okou/commit/1dda8fdefc4a6680f6c428692f0dc97addec6cd7))
+* **okou-node:** use ephemeral iroh identity and remove legacy key files ([#60059](https://github.com/okou-ai/okou/issues/60059)) ([e4101f7](https://github.com/okou-ai/okou/commit/e4101f7d67f4e266c33565de71d25b88dacd5d82))
+
+
+### Refactoring
+
+* **okou-node:** share svc:fs request handling across desktop and android ([#59975](https://github.com/okou-ai/okou/issues/59975)) ([69eea00](https://github.com/okou-ai/okou/commit/69eea00fc45745647b0f92751e24e449291344c9))
+
+## [1.49.1](https://github.com/okou-ai/okou/compare/okou-node-v1.49.0...okou-node-v1.49.1) (2026-12-26)
+
+
+### Refactoring
+
+* **local-agent:** remove legacy hook-based local-agent stack ([#59744](https://github.com/okou-ai/okou/issues/59744)) ([585b8cd](https://github.com/okou-ai/okou/commit/585b8cd4b28e52eb8fa80f13b2d99f548057ac44))
+
+## [1.49.0](https://github.com/okou-ai/okou/compare/okou-node-v1.48.1...okou-node-v1.49.0) (2026-12-26)
+
+
+### Features
+
+* **android:** share selected phone folders through the node file service ([#59825](https://github.com/okou-ai/okou/issues/59825)) ([73164d1](https://github.com/okou-ai/okou/commit/73164d12517587d65879433fcc4dc0a140a8432f))
+
+## [1.48.1](https://github.com/okou-ai/okou/compare/okou-node-v1.48.0...okou-node-v1.48.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **okou-node:** acquire exec job directory lease before http upgrade ([#59733](https://github.com/okou-ai/okou/issues/59733)) ([b822afa](https://github.com/okou-ai/okou/commit/b822afae81b6e98fa6fe601d8427b4561f6f209e))
+
+## [1.48.0](https://github.com/okou-ai/okou/compare/okou-node-v1.47.0...okou-node-v1.48.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** add privacy screens to remote mac sessions ([#59630](https://github.com/okou-ai/okou/issues/59630)) ([9741e50](https://github.com/okou-ai/okou/commit/9741e50feb0be3040e0348cd41d36cb0e2be0632))
+
 ## [1.47.0](https://github.com/okou-ai/okou/compare/okou-node-v1.46.3...okou-node-v1.47.0) (2026-12-25)
 
 

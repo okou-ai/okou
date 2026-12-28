@@ -1078,3 +1078,60 @@ fn provider_network_auth_classification_eligibility_matches_antigravity_and_code
         );
     }
 }
+
+#[test]
+fn failure_reason_filesystem_full_and_request_round_trip() {
+    use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
+
+    assert!(FailureReason::GuestRootFilesystemFull.is_filesystem_full());
+    assert!(FailureReason::GuestHomeFilesystemFull.is_filesystem_full());
+    assert!(!FailureReason::GuestMemoryOomKilled.is_filesystem_full());
+    assert!(!FailureReason::ProviderRateLimited.is_filesystem_full());
+
+    for reason in [
+        FailureReason::SessionHistoryLimit,
+        FailureReason::GuestRootFilesystemFull,
+        FailureReason::GuestHomeFilesystemFull,
+        FailureReason::GuestMemoryOomKilled,
+        FailureReason::HeartbeatFailed,
+        FailureReason::ExecutionTimeout,
+        FailureReason::InsufficientCredits,
+        FailureReason::ProviderInsufficientCredits,
+        FailureReason::InvalidApiKey,
+        FailureReason::InvalidCredentials,
+        FailureReason::TermsAcceptanceRequired,
+        FailureReason::AccountVerificationRequired,
+        FailureReason::GoogleAccountVerificationRequired,
+        FailureReason::ContextWindowExceeded,
+        FailureReason::InputTooLarge,
+        FailureReason::ProviderImageTooLarge,
+        FailureReason::OutputTokenLimit,
+        FailureReason::ProviderRateLimited,
+        FailureReason::ProviderOverloaded,
+        FailureReason::ProviderStreamError,
+        FailureReason::ProviderStreamTimeout,
+        FailureReason::ProviderRequestTimeout,
+        FailureReason::ProviderQueueTimeout,
+        FailureReason::ProviderServerError,
+        FailureReason::FirewallAuthFailed,
+        FailureReason::ProviderBadRequest,
+        FailureReason::ResponseConnectionLost,
+        FailureReason::SafetyPolicyRefusal,
+        FailureReason::ReconnectRequired,
+        FailureReason::CodexAccessProgramUnavailable,
+        FailureReason::UnsupportedModel,
+        FailureReason::ProviderModelRestricted,
+        FailureReason::UsageLimit,
+    ] {
+        let request: RequestFailureReason = reason.into();
+        assert_eq!(FailureReason::try_from(request), Ok(reason));
+    }
+
+    for unmapped in [
+        RequestFailureReason::Unknown,
+        RequestFailureReason::FinalizationFailed,
+        RequestFailureReason::SandboxDnsReadinessFailed,
+    ] {
+        assert_eq!(FailureReason::try_from(unmapped), Err(()));
+    }
+}

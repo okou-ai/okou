@@ -35,6 +35,12 @@ public struct ModelPreference: Decodable, Sendable {
 public struct UserModelsResponse: Decodable, Sendable {
   public let preference: ModelPreference
   public let models: [Model]
+  let providerClis: [String: ProviderCLI]?
+
+  struct ProviderCLI: Decodable, Sendable {
+    let name: String
+    let version: String
+  }
 
   public struct Model: Decodable, Identifiable, Sendable {
     public let id: String
@@ -72,11 +78,13 @@ public struct UserModelsResponse: Decodable, Sendable {
 public struct ChatModelConfiguration: Sendable {
   public private(set) var preference: ModelPreference
   public let models: [UserModelsResponse.Model]
+  public let providerLabels: [String: String]
   public private(set) var switches: [String: Bool]
 
   public init(userModels: UserModelsResponse, switches: [String: Bool]) {
     self.preference = userModels.preference
     self.models = userModels.models
+    self.providerLabels = userModels.providerClis?.mapValues { "\($0.name) \($0.version)" } ?? [:]
     self.switches = switches
   }
 

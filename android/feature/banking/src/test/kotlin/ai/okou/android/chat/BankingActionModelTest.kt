@@ -2,12 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.chat.BankingGrantStatus as GrantStatus
 import ai.okou.android.chat.BankingWrite.*
 import ai.okou.android.chat.FollowupState.*
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.time.Clock
+import kotlin.time.*
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -79,7 +79,10 @@ class BankingActionModelTest {
         }
 
         suspend fun revoke() {
-            model.revokeGrant(checkNotNull(st().activeGrant))
+            val grant = checkNotNull(st().activeGrant)
+            if (st().editor == null) assertTrue(model.openEditor(key, bankingRequest))
+            model.beginRevoke(key, grant)
+            model.confirmRevoke(key, grant)
             awaitIdle()
         }
 
@@ -103,8 +106,7 @@ class BankingActionModelTest {
         configure: (BankingTestServer) -> Unit = {},
         block: suspend Env.() -> Unit,
     ) = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             BankingTestServer().use { api ->
                 val ownerJobs = mutableListOf<Job>()
@@ -170,8 +172,7 @@ class BankingActionModelTest {
                     it.followup == Sent && !it.workspace.reading
                 }
             next.model.continueRequest(key, bankingRequest)
-            assertEquals(1, api.continuation.inputs.size)
-            assertEquals(1, accepted.get())
+            assertEachCount(1, api.continuation.inputs.size, accepted.get())
             next.revoke()
             assertNull(next.st().activeGrant)
             assertFalse(next.st().writeFailed)
@@ -356,9 +357,7 @@ class BankingActionModelTest {
             cont()
             assertEquals(Failed, followup())
             api.status =
-                api.status.copy(
-                    grant = api.status.grant!!.copy(status = BankingGrantStatus.EXPIRED),
-                )
+                api.status.copy(grant = api.status.grant!!.copy(status = GrantStatus.EXPIRED))
             refresh { it.grantExpired }
             assertFollowups(Idle)
         }
@@ -370,9 +369,7 @@ class BankingActionModelTest {
             val requestGate = SuspendGate()
             completeOnExit(requestGate.release) {
                 api.continuation.failWithUnavailable()
-                api.continuation.onSend = {
-                    requestGate.hold()
-                }
+                api.continuation.onSend = { requestGate.hold() }
                 model.continueRequest(key, bankingRequest)
                 requestGate.started.await()
                 api.continuation.record(
@@ -380,8 +377,7 @@ class BankingActionModelTest {
                     key.clientEventId,
                     FollowupDelivery.Revoked,
                 )
-                requestGate.release.complete(Unit)
-                awaitIdle()
+                requestGate.release.signalAndAwait { awaitIdle() }
 
                 api.continuation.clearRecorded()
                 model.deactivate(key)
@@ -467,6 +463,63 @@ class BankingActionModelTest {
         }
 
     @Test
+    fun staleRevokeCannotCancelVerificationOrDismissAReplacementConfirmation() =
+        bankingTest(granted()) {
+            val original = checkNotNull(st().activeGrant)
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginRevoke(key, original)
+            api.addSecondAccount("Savings")
+            val replacement =
+                original.copy(accountIds = listOf(BANK_REPAIR_ACCOUNT), purpose = "Review savings")
+            api.status = api.status.copy(grant = replacement)
+            withBankingGate { gate ->
+                api.beforeRead = gate::hold
+                model.onChatChanges(ChatChanges(bankingAccess = true))
+                gate.awaitEntered()
+                model.confirmRevoke(key, original)
+                assertTrue(st().reading)
+                assertFalse(st().busy)
+                model.dismissRevoke(key)
+                model.beginRevoke(key, original)
+                assertNull(st().editor?.confirmingRevoke)
+            }
+            awaitState { !it.reading }
+            assertEquals(replacement, st().activeGrant)
+            model.beginRevoke(key, replacement)
+            model.confirmRevoke(key, original)
+            assertEquals(replacement, st().editor?.confirmingRevoke)
+            assertEquals(0, count("POST"))
+
+            model.confirmRevoke(key, replacement)
+            awaitIdle()
+            assertNull(st().activeGrant)
+            assertEquals(1, count("POST"))
+        }
+
+    @Test
+    fun failedResyncKeepsRevokeBlockedUntilTheSameGrantIsVerified() =
+        bankingTest(granted()) {
+            val grant = checkNotNull(st().activeGrant)
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginRevoke(key, grant)
+            api.readStatus = 400
+            model.onChatChanges(ChatChanges(resync = true))
+            awaitState { it.failed }
+            model.confirmRevoke(key, grant)
+            awaitIdle()
+            assertEquals(grant, st().editor?.confirmingRevoke)
+            assertEquals(0, count("POST"))
+
+            api.readStatus = 200
+            refresh { !it.failed }
+            assertEquals(grant, st().activeGrant)
+            model.confirmRevoke(key, grant)
+            awaitIdle()
+            assertNull(st().activeGrant)
+            assertEquals(1, count("POST"))
+        }
+
+    @Test
     fun revokeConfirmationHoistsInEditorAndClearsOnDismissChangeReplacementOrExpiry() {
         var now = Clock.System.now()
         bankingTest(granted(), clock = testClock { now }) {
@@ -483,6 +536,9 @@ class BankingActionModelTest {
             assertEquals(grant, confirming())
             model.dismissRevoke(key)
             assertNull(confirming())
+            model.confirmRevoke(key, grant)
+            awaitIdle()
+            assertEquals(grant, st().activeGrant)
             model.beginRevoke(key, grant)
             model.beginChange(key, grant)
             assertNull(confirming())
@@ -550,6 +606,8 @@ class BankingActionModelTest {
             model.activate(key)
             val original =
                 checkNotNull(model.state.first { it.matches(bankingRequest) }.activeGrant)
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginRevoke(key, original)
             renew(15)
             model.refresh()
             val renewed = checkNotNull(model.state.first { it.status == api.status }.activeGrant)
@@ -557,7 +615,7 @@ class BankingActionModelTest {
             assertTrue(model.recheckGrant(renewed))
             assertTrue(st().matches(bankingRequest))
             // An old confirmation must not revoke the renewed grant.
-            model.revokeGrant(original)
+            model.confirmRevoke(key, original)
             awaitIdle()
             assertTrue(api.requests.none { it.method == "POST" })
             now += 9.seconds
@@ -624,9 +682,11 @@ class BankingActionModelTest {
                 model.activate(key)
                 model.activate(other)
                 val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
+                assertTrue(model.openEditor(key, bankingRequest))
+                model.beginRevoke(key, grant)
                 model.saveGrant(bankingRequest, setOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D)
                 gate.awaitEntered()
-                model.revokeGrant(grant)
+                model.confirmRevoke(key, grant)
                 model.startConnect(other)
                 model.continueRequest(other, bankingRequest)
                 assertEquals(1, count("POST"))
@@ -666,26 +726,25 @@ class BankingActionModelTest {
                 clearOwner()
             }
         }
+}
 
+class BankingActionServiceTest {
     @Test
     fun serviceStatusAndConnectDecodePayloadsAndVerifyHeaders() = runTest {
         val snapshot = bankingStatusFixture(granted = true, repair = true, pending = true)
         withBankingService(
-            jsonResponse(snapshot.toWireJson()),
-            jsonResponse(
-                """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/one"}""",
-            ),
-            jsonResponse(
-                """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/two"}""",
-            ),
+            snapshot.toWireJson().toJsonResponse(),
+            """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/one"}"""
+                .toJsonResponse(),
+            """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/two"}"""
+                .toJsonResponse(),
         ) { server, service ->
             assertEquals(snapshot, service.status())
             server.assertAuthorizedRequest("GET", "/api/banking/access-requests/current")
 
-            assertEquals(
-                BankingConnectSessionResult(BANK_SESSION, "https://connect.finicity.com/one"),
-                service.connect(BankingConnectMode.CONNECT),
-            )
+            val expected =
+                BankingConnectSessionResult(BANK_SESSION, "https://connect.finicity.com/one")
+            assertEquals(expected, service.connect(BankingConnectMode.CONNECT))
             val connectReq =
                 server.assertAuthorizedRequest("POST", "/api/banking/workspace/connect-sessions")
             val connectBody = Json.parseToJsonElement(connectReq.body.readUtf8()).jsonObject
@@ -729,12 +788,11 @@ class BankingActionModelTest {
                 BankingGrantDuration.VALUE_30D to "30d",
             )
         val granted = bankingStatusFixture(granted = true)
-        val revoked =
-            granted.copy(grant = granted.grant!!.copy(status = BankingGrantStatus.REVOKED))
+        val revoked = granted.copy(grant = granted.grant!!.copy(status = GrantStatus.REVOKED))
         var reverifyCalls = 0
         withBankingService(
-            *(Array(cases.size) { jsonResponse(granted.toWireJson()) } +
-                jsonResponse(revoked.toWireJson())),
+            *(Array(cases.size) { granted.toWireJson().toJsonResponse() } +
+                revoked.toWireJson().toJsonResponse()),
             reverify = { reverifyCalls++ },
         ) { server, service ->
             for ((index, pair) in cases.withIndex()) {
@@ -759,8 +817,8 @@ class BankingActionModelTest {
             val revokeReq =
                 server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant/revoke")
             assertEquals("{}", revokeReq.body.readUtf8())
-            assertFalse(revokeResult.grant?.status == BankingGrantStatus.ACTIVE)
-            assertTrue(revokeResult.grant?.status == BankingGrantStatus.REVOKED)
+            assertFalse(revokeResult.grant?.status == GrantStatus.ACTIVE)
+            assertTrue(revokeResult.grant?.status == GrantStatus.REVOKED)
             assertNull(revokeResult.session)
         }
     }

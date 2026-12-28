@@ -166,7 +166,7 @@ is recorded here or in
 - **Android:**
   - Uses Material 3 `SearchBar` styling on the
     [floating control](#floating-controls) surface (`OnSurface`,
-    `OnSurfaceVariant`, `Primary` cursor, `40%` `Primary` selection, full-pill
+    `OnSurfaceVariant`, `Primary` cursor, shared text selection highlight, full-pill
     radius):
     - _Workspace Search and reference panels:_ minimum height is the larger of
       `48dp` and scaled `bodyLarge` line height + `16dp`, `12dp` inner
@@ -268,7 +268,7 @@ Platform surface treatments:
   - _Primary:_ `PrimaryAction` amber fill with `OnPrimaryAction` ink label
     (never white on amber), reserved for primary commitments.
   - _Secondary:_ Neutral ink label.
-  - _Tertiary:_ Bare ink text action.
+  - _Tertiary:_ Text button in the workspace accent on Android and ink on iOS.
   - Destructive actions use red (`Error` / `destructive`), never amber. Pressed
     fills deepen over `150ms`. Compact buttons (`44`–`48` tall, one line) fit
     two side-by-side actions cleanly on cards and sheets; full-height (`52`)
@@ -349,14 +349,14 @@ or text aligned to the surrounding prose edge.
 
 ## Switches and single choices
 
-- **Switches:** Checked switches use a `PrimaryAction` amber track with a white
-  thumb and one row-owned toggle target.
+- **Switches:** Use one row-owned toggle target and the
+  [checked track and thumb colors](foundations.md#color-exceptions).
 - **Single choices:** Single-choice lists mark the active selection with a
   trailing checkmark alone—no radio buttons and no selected row fill. Open
   scrolled to the current choice (or first eligible option) and show a compact
   inline progress indicator in the trailing slot while switching.
 - **Android:**
-  - Uses Material 3 `Switch` with library defaults.
+  - Uses Material 3 `Switch` with a themed checked track.
   - **Adaptive single-choice panels:** Uses the shared adaptive panel below
     with a fixed `titleMedium` header (`8dp` below header) and the options on
     one scrolling inset grouped card (`24dp` trailing slot for the checkmark or
@@ -454,7 +454,7 @@ or text aligned to the surrounding prose edge.
     outline; a sole-field dialog title may substitute visually while retaining
     accessibility name). Minimum height is `56dp` single-line and `112dp`
     multiline (`14dp` corners, `FieldFill` surface with no line at rest, `2dp`
-    ink frame on focus and `Error` frame on error, `16dp` between field
+    `Primary` frame on focus and `Error` frame on error, `16dp` between field
     groups). Reserve one `bodySmall` supporting-text line (`4dp` below frame,
     `16dp` inset; invisible and skipped by TalkBack when blank) so inline
     validation never jumps nearby controls. Outlined selectors share the same
@@ -499,8 +499,10 @@ scales up so values never clip.
 
 - **Android:** Uses `16dp` inner padding, `8dp` row gaps, `bodyLarge` labels in
   `OnSurface`, and end-aligned tabular `bodyLarge` (or monospaced `bodySmall`
-  for technical approval metadata) values in `TrailingValue`. Whenever the card
-  is narrower than `312dp` or font scale exceeds `1.3×`, stack each value
+  for technical approval metadata) values in `TrailingValue`. Selectable
+  approval values use `ApprovalValue`, a deeper shade in light mode that
+  stays readable on the selection highlight. Whenever the card is narrower
+  than `312dp` or font scale exceeds `1.3×`, stack each value
   start-aligned directly beneath its label. In a panel, use the available width
   inside the panel's side insets.
 - **iOS:** Uses inset-grouped detail rows pairing a single-line `Body` label in

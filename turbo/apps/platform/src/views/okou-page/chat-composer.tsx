@@ -1,6 +1,10 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  composerVoiceOnly$,
+  featureSwitches$,
+} from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
@@ -50,6 +54,7 @@ import {
   TabsContent,
   ElapsedTime,
   getShortcutLabel,
+  IconButton,
   ScrollArea,
   ScrollBar,
 } from "@okouai/ui";
@@ -85,6 +90,7 @@ import {
   ChevronDown,
   ListClock,
   Download,
+  Globe,
   Image as ImageIcon,
   Loader2,
   Mic,
@@ -140,9 +146,11 @@ import {
   SubscriptionLinkingComposerMenu,
   useSubscriptionLinkingAvailable,
 } from "./subscription-linking.tsx";
+import { mediaQuoteThumbnailUrl } from "../../lib/media-quote.ts";
 import {
   ATTACHMENT_REMOVE_BADGE_CLASS,
   AttachmentChips,
+  FILE_CHIP_CLASSES,
 } from "./attachment-chips.tsx";
 import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ComposerModelPanel } from "./components/composer-model-panel.tsx";
@@ -1822,6 +1830,43 @@ export function ComposerPresentationRecommendations({
   );
 }
 
+function PresentationColorSwatches({
+  item,
+  onPreview,
+}: {
+  readonly item: PresentationTemplateItem;
+  readonly onPreview: () => void;
+}) {
+  const { t } = useTranslation();
+  const theme = findPresentationTemplateTheme(
+    defaultPresentationTemplateThemeId(item),
+  );
+  const label = t(($) => {
+    return $.chat.taskChips.colorPlay;
+  });
+  return (
+    <IconButton
+      aria-label={[label, item.title].join(" · ")}
+      aria-haspopup="dialog"
+      className="h-7 w-full -space-x-0.5 border border-border bg-background"
+      onClick={onPreview}
+    >
+      {presentationTemplateThemePreviewSwatches(theme)
+        .slice(1)
+        .map(({ id, color }) => {
+          return (
+            <span
+              key={id}
+              aria-hidden
+              className="size-3 rounded-full border border-background"
+              style={{ backgroundColor: color }}
+            />
+          );
+        })}
+    </IconButton>
+  );
+}
+
 function PresentationRail({
   signals,
   items,
@@ -1842,6 +1887,10 @@ function PresentationRail({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
+  const showSwatches =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.PresentationColorSwatches
+    ];
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
@@ -1896,26 +1945,35 @@ function PresentationRail({
         })
       : items.map((item) => {
           const showcase = ambientShowcase(item);
+          const onPreview = () => {
+            previewRecommendation({
+              type: "presentation",
+              select: (themeIdBySlug) => {
+                return presentationTemplatePreviewSelection(
+                  item,
+                  themeIdBySlug,
+                );
+              },
+            });
+          };
           return (
             <TemplateSuggestionCard
               key={item.slug}
               title={item.title}
               page={page}
+              captionAction={
+                showSwatches && hasPresentationTemplateThemes(item) ? (
+                  <PresentationColorSwatches
+                    item={item}
+                    onPreview={onPreview}
+                  />
+                ) : undefined
+              }
               previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
               }
-              onPreview={() => {
-                previewRecommendation({
-                  type: "presentation",
-                  select: (themeIdBySlug) => {
-                    return presentationTemplatePreviewSelection(
-                      item,
-                      themeIdBySlug,
-                    );
-                  },
-                });
-              }}
+              onPreview={onPreview}
               onSelect={() => {
                 selection.onChange(toPresentationGenerationTemplate(item));
               }}
@@ -2354,37 +2412,42 @@ function VoiceDraftActionButtons({
   onText: () => void;
 }) {
   const { t } = useTranslation();
+  const voiceOnly = useGet(composerVoiceOnly$);
   const voiceLabel = t(($) => {
-    return $.chat.voice.voiceOption;
+    return voiceOnly ? $.chat.voice.sendRecording : $.chat.voice.voiceOption;
   });
   return (
     <TooltipProvider delay={300}>
       <div className="flex shrink-0 items-center gap-1.5">
-        <TooltipHint
-          role="tooltip"
-          side="top"
-          render={
-            // A compact composer cannot hold both labelled actions beside the
-            // clock, so Attach audio keeps its glyph and the label returns
-            // once the composer is wide.
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
-              aria-label={voiceLabel}
-              disabled={voiceDisabled}
-              onClick={onVoice}
-            >
-              <AudioLines size={14} aria-hidden="true" />
-              <span className="hidden composer-wide:inline">{voiceLabel}</span>
-            </Button>
-          }
-        >
-          {t(($) => {
-            return $.chat.voice.insertVoiceRecording;
-          })}
-        </TooltipHint>
+        {!voiceOnly && (
+          <TooltipHint
+            role="tooltip"
+            side="top"
+            render={
+              // A compact composer cannot hold both labelled actions beside the
+              // clock, so Attach audio keeps its glyph and the label returns
+              // once the composer is wide.
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
+                aria-label={voiceLabel}
+                disabled={voiceDisabled}
+                onClick={onVoice}
+              >
+                <AudioLines size={14} aria-hidden="true" />
+                <span className="hidden composer-wide:inline">
+                  {voiceLabel}
+                </span>
+              </Button>
+            }
+          >
+            {t(($) => {
+              return $.chat.voice.insertVoiceRecording;
+            })}
+          </TooltipHint>
+        )}
         <TooltipHint
           role="tooltip"
           side="top"
@@ -2393,23 +2456,31 @@ function VoiceDraftActionButtons({
             <Button
               type="button"
               variant="default"
-              size="sm"
+              size={voiceOnly ? "icon-sm" : "sm"}
+              iconSize={voiceOnly ? "md" : undefined}
               className="shrink-0"
+              aria-label={voiceOnly ? voiceLabel : undefined}
               data-composer-voice-toggle
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-              disabled={textDisabled}
-              onClick={onText}
+              disabled={voiceOnly ? voiceDisabled : textDisabled}
+              onClick={voiceOnly ? onVoice : onText}
             >
-              {t(($) => {
-                return $.chat.voice.textOption;
-              })}
+              {voiceOnly ? (
+                <ArrowUp aria-hidden="true" />
+              ) : (
+                t(($) => {
+                  return $.chat.voice.textOption;
+                })
+              )}
             </Button>
           }
         >
           <span>
-            {t(($) => {
-              return $.chat.voice.transcribeToText;
-            })}
+            {voiceOnly
+              ? voiceLabel
+              : t(($) => {
+                  return $.chat.voice.transcribeToText;
+                })}
           </span>
           <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
             {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
@@ -2483,7 +2554,12 @@ function VoiceDraftRecordedTray({
 }
 
 type VoiceDraftLivePhase =
-  "starting" | "recording" | "transcribing" | "uploading" | "discarding";
+  | "starting"
+  | "recording"
+  | "transcribing"
+  | "uploading"
+  | "sending"
+  | "discarding";
 
 function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
   switch (phase) {
@@ -2495,6 +2571,11 @@ function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
     case "transcribing": {
       return i18n.t(($) => {
         return $.chat.voice.transcribing;
+      });
+    }
+    case "sending": {
+      return i18n.t(($) => {
+        return $.chat.voice.sendingRecording;
       });
     }
     case "uploading": {
@@ -2678,10 +2759,26 @@ function VoiceDraftFooter({
   const capture = useGet(signals.voice.capture$);
   const pendingAction = useGet(signals.voice.pendingAction$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
-  const status = operation.state === "loading" ? "transcribing" : draftStatus;
-
+  const [sendOperation, sendRecording] = useLoadableSet(
+    signals.submission.sendRecording$,
+  );
+  const status =
+    sendOperation.state === "loading"
+      ? "sending"
+      : operation.state === "loading"
+        ? "transcribing"
+        : draftStatus;
+  const voiceOnly = useGet(composerVoiceOnly$);
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
   const signal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
+  const finishVoice = () => {
+    if (voiceOnly) {
+      detach(sendRecording(signal, rootSignal), Reason.DomCallback);
+    } else {
+      detach(runVoice("finish-voice", signal), Reason.DomCallback);
+    }
+  };
 
   if (status === undefined || status === "idle") {
     return children;
@@ -2697,9 +2794,7 @@ function VoiceDraftFooter({
         onDiscard={() => {
           detach(runVoice("discard", signal), Reason.DomCallback);
         }}
-        onFinishVoice={() => {
-          detach(runVoice("finish-voice", signal), Reason.DomCallback);
-        }}
+        onFinishVoice={finishVoice}
         onFinishText={() => {
           detach(runVoice("finish-text", signal), Reason.DomCallback);
         }}
@@ -2709,16 +2804,18 @@ function VoiceDraftFooter({
 
   return (
     <VoiceDraftLiveTray
-      phase={voiceDraftLivePhase(status, capture !== null, pendingAction)}
+      phase={
+        status === "sending"
+          ? "sending"
+          : voiceDraftLivePhase(status, capture !== null, pendingAction)
+      }
       startedAt={capture?.startedAt ?? null}
       recordedDurationMs={recordedDurationMs}
       samples={voiceLevelSamples}
       onDiscard={() => {
         detach(runVoice("discard", signal), Reason.DomCallback);
       }}
-      onFinishVoice={() => {
-        detach(runVoice("finish-voice", signal), Reason.DomCallback);
-      }}
+      onFinishVoice={finishVoice}
       onFinishText={() => {
         detach(runVoice("finish-text", signal), Reason.DomCallback);
       }}
@@ -2731,6 +2828,7 @@ function useComposerAddMenuGroups(signals: ComposerSignals) {
   const { t } = useTranslation();
   const openFilePicker = useSet(signals.draft.openFilePicker$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
+  const pageSignal = useGet(pageSignal$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
 
   const capabilities = useComposerCapabilities(signals);
@@ -2770,7 +2868,7 @@ function useComposerAddMenuGroups(signals: ComposerSignals) {
           return $.workflows.skillImport.action;
         }),
         onSelect: () => {
-          openSkillImportDialog();
+          detach(openSkillImportDialog(pageSignal), Reason.DomCallback);
         },
       },
     ],
@@ -3557,6 +3655,68 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
   );
 }
 
+function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
+  const quotedMedia = useGet(signals.draft.quotedMedia$);
+  const removeQuotedMedia = useSet(signals.draft.removeQuotedMedia$);
+  const { t } = useTranslation();
+
+  if (quotedMedia.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      data-composer-quoted-media=""
+      className="flex flex-wrap gap-2 px-4 pt-4 empty:hidden"
+    >
+      {quotedMedia.map((item) => {
+        const thumb = mediaQuoteThumbnailUrl(item);
+        const Icon = item.kind === "site" ? Globe : ImageIcon;
+        return (
+          <div
+            key={item.url}
+            className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0"
+          >
+            <span className={FILE_CHIP_CLASSES}>
+              <span className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
+                <Icon className="size-3.5" />
+                {thumb ? (
+                  <img
+                    src={thumb}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 h-full w-full object-cover"
+                    onError={(event) => {
+                      event.currentTarget.hidden = true;
+                    }}
+                  />
+                ) : null}
+              </span>
+              <span className="min-w-0 truncate text-xs font-medium text-foreground">
+                {item.label}
+              </span>
+            </span>
+            <IconTooltipButton
+              type="button"
+              onClick={() => {
+                removeQuotedMedia(item.url);
+              }}
+              className={ATTACHMENT_REMOVE_BADGE_CLASS}
+              aria-label={t(
+                ($) => {
+                  return $.artifacts.attachments.remove;
+                },
+                { filename: item.label },
+              )}
+            >
+              <X size={9} />
+            </IconTooltipButton>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
@@ -3824,6 +3984,7 @@ function ComposerCard({
         >
           <ComposerVoiceDraft signals={signals} />
           <ComposerAttachments signals={signals} />
+          <ComposerQuotedMedia signals={signals} />
           <ComposerInputSlot
             signals={signals}
             actions={actions}

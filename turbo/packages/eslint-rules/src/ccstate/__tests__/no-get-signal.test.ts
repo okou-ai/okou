@@ -93,8 +93,49 @@ ruleTester.run("no-get-signal", rule, {
           return forward(callback);
         });`,
     },
+    {
+      filename,
+      code: `function createLayoutRef(rootSignal: AbortSignal) {
+        return onRef(command(({ set }, element: HTMLElement, signal: AbortSignal) => {
+          signal.addEventListener("abort", () => set(refresh$, rootSignal), { once: true });
+          set(measure$, element, signal);
+        }));
+      }`,
+    },
+    {
+      filename,
+      code: `import * as cc from "ccstate";
+        import { pageSignal$ as owner } from "../page-signal.ts";
+        function configure(cc) { return cc.computed(read => read(owner)); }
+        cc.command(({ get: read }, owner) => read(owner));`,
+    },
   ],
   invalid: [
+    {
+      filename,
+      code: `import { command as run } from "ccstate";
+        import * as cc from "ccstate";
+        import * as page from "#signals/page-signal.ts";
+        import { rootSignal$ as root } from "/src/signals/root-signal.js";
+        run(({ get: read }) => read(page.pageSignal$));
+        cc.computed(read => read(root));`,
+      errors: [
+        { messageId: "noGetSignal", line: 5 },
+        { messageId: "noGetSignal", line: 6 },
+      ],
+    },
+    {
+      filename: `${signals}/page-signal.ts`,
+      code: `import { rootSignal$ } from "./root-signal.ts";
+        const innerPageSignal$ = state<AbortSignal | undefined>(undefined);
+        export const pageSignal$ = computed((get) =>
+          get(innerPageSignal$) ?? get(rootSignal$)
+        );`,
+      errors: [
+        { messageId: "noGetSignal", line: 4, column: 11 },
+        { messageId: "noGetSignal", line: 4, column: 36 },
+      ],
+    },
     {
       filename,
       code: `import { pageSignal$ as owner } from "../page-signal.ts";
@@ -142,16 +183,29 @@ ruleTester.run("no-get-signal", rule, {
     {
       filename,
       code: `import { rootSignal$ } from "../root-signal.ts";
-        const refreshSidebarChatThreadLayoutOnRef$ = onRef(
-          command(({ get }) => get(rootSignal$))
+        const layoutRef$ = onRef(
+          command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
+            signal.addEventListener("abort", () => set(refresh$, get(rootSignal$)));
+          })
         );`,
-      errors: [{ messageId: "noGetSignal" }],
+      errors: [{ messageId: "noGetSignal", line: 4 }],
     },
     {
       filename,
       code: `command(({ get }) => get(pageSignal$));
         import { pageSignal$ } from "src/signals/page-signal.ts";`,
       errors: [{ messageId: "noGetSignal" }],
+    },
+    {
+      code: `import { state as createState } from "ccstate";
+        import * as cc from "ccstate";
+        const first$ = createState<AbortSignal>(controller.signal);
+        const second$ = cc.computed<AbortSignal>(() => controller.signal);
+        cc.command(({ get: read }) => read(first$) ?? read(second$));`,
+      errors: [
+        { messageId: "noGetSignal", line: 5 },
+        { messageId: "noGetSignal", line: 5 },
+      ],
     },
     // state<AbortSignal>(...) detected via type argument
     {
@@ -182,63 +236,6 @@ ruleTester.run("no-get-signal", rule, {
     {
       code: "const signal$ = state<AbortSignal | null>(null); command(({ get }) => { get(signal$); })",
       errors: [{ messageId: "noGetSignal" }],
-    },
-  ],
-});
-
-// Only one existing read in the same statement and owner consumes an entry.
-const mail = `${signals}/chat-page/thread-mail.ts`;
-const confirmation = `import { rootSignal$ } from "../root-signal.ts";
-  function createMailBulkConfirmCommand() {
-    const confirm$ = command(({ get }) => {
-      const signal = get(rootSignal$);
-      send(signal);
-    });
-    return confirm$;
-  }`;
-
-ruleTester.run("no-get-signal legacy sites", rule, {
-  valid: [
-    { filename: mail, code: confirmation },
-    {
-      filename: mail,
-      code: confirmation.replace(
-        "get(rootSignal$)",
-        "get(\n /* owner */ rootSignal$,\n)",
-      ),
-    },
-  ],
-  invalid: [
-    {
-      filename,
-      code: confirmation,
-      errors: [{ messageId: "noGetSignal" }],
-    },
-    {
-      filename: mail,
-      code: confirmation.replace(
-        "send(signal)",
-        "{ const signal = get(rootSignal$); } send(signal)",
-      ),
-      errors: [{ messageId: "noGetSignal", line: 5 }],
-    },
-    {
-      filename: mail,
-      code: confirmation.replace(
-        "get(rootSignal$)",
-        "fallback ?? get(rootSignal$)",
-      ),
-      errors: [{ messageId: "stale" }, { messageId: "noGetSignal" }],
-    },
-    {
-      filename: mail,
-      code: confirmation.replace("confirm$", "otherCommand$"),
-      errors: [{ messageId: "stale" }, { messageId: "noGetSignal" }],
-    },
-    {
-      filename: mail,
-      code: "export const migrated$ = command((ctx, signal: AbortSignal) => refresh(signal));",
-      errors: [{ messageId: "stale" }],
     },
   ],
 });

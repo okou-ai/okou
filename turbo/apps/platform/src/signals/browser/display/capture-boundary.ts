@@ -9,7 +9,7 @@ export async function captureBoundary(
   sessionId: string,
   current: () => boolean,
   signal: AbortSignal,
-): Promise<number | null> {
+): Promise<number | CdpFault | null> {
   signal.throwIfAborted();
   if (!current()) {
     return null;
@@ -25,29 +25,16 @@ export async function captureBoundary(
     return tree.frameTree.frame;
   };
   const frame = await readFrame();
-  const [attempt] = await Promise.allSettled([
-    readClock(client, sessionId, frame.id, current, signal),
-  ]);
-  if (attempt.status === "fulfilled") {
-    return attempt.value;
-  }
   signal.throwIfAborted();
-  if (!current()) {
-    return null;
+  const clock = await readClock(client, sessionId, frame.id, current, signal);
+  signal.throwIfAborted();
+  if (!(clock instanceof CdpFault) || clock.code !== -32_000) {
+    return clock;
   }
-  const error: unknown = attempt.reason;
-  if (
-    !(error instanceof CdpFault) ||
-    error.kind !== "protocol" ||
-    error.request?.method !== "Runtime.evaluate" ||
-    error.code !== -32_000
-  ) {
-    throw error;
-  }
-
-  // A reload can replace the isolated world while retaining the main frame ID.
-  // Retry only the clock read, once, with proof of a different document.
+  // Only the clock request can renew its isolated world. Re-read the main
+  // frame and require a new document before a single retry.
   const next = await readFrame();
+  signal.throwIfAborted();
   if (!current()) {
     return null;
   }
@@ -55,7 +42,7 @@ export async function captureBoundary(
     next.id === frame.id &&
     (!frame.loaderId || !next.loaderId || next.loaderId === frame.loaderId)
   ) {
-    throw error;
+    return clock;
   }
   return readClock(client, sessionId, next.id, current, signal);
 }
@@ -66,7 +53,7 @@ async function readClock(
   frameId: string,
   current: () => boolean,
   signal: AbortSignal,
-): Promise<number | null> {
+): Promise<number | CdpFault | null> {
   if (!current()) {
     return null;
   }
@@ -86,7 +73,7 @@ async function readClock(
   const release = (result: unknown) => {
     return releaseRuntimeObjects(client, sessionId, result);
   };
-  const clock = await client.request(
+  const clock = await client.exchange(
     "Runtime.evaluate",
     {
       expression: `new Promise((resolve) => {
@@ -101,6 +88,9 @@ async function readClock(
     { late: release, phase: "capture-clock" },
     signal,
   );
+  if (clock instanceof CdpFault) {
+    return current() ? clock : null;
+  }
   release(clock);
   if (!current()) {
     return null;

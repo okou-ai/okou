@@ -1,0 +1,288 @@
+package ai.okou.android.chat
+
+import ai.okou.android.chat.CodexResetModel.Phase
+import ai.okou.android.httpStatusResponse
+import ai.okou.android.settings.SubscriptionResetOutcome
+import ai.okou.android.toJsonResponse
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
+import androidx.compose.ui.test.waitUntilDoesNotExist
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableSharedFlow
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
+internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
+    @Test
+    fun ordinary403ClosesDialogClearsModelAndCardAndRecoversOnResync() =
+        withResetFixture { fixture ->
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val reads = AtomicInteger()
+            val readResponse = AtomicReference(subscriptionResponse(credits = 1))
+            fixture.stubResetApi(
+                onRead = {
+                    reads.incrementAndGet()
+                    readResponse.get()
+                },
+            )
+            renderResetCard(fixture, invalidations = changes)
+            tapInReset("Reset usage")
+            val confirmCopy = "This uses one reset credit for $resetIdentity."
+            compose.waitForCardText(confirmCopy)
+
+            onIdle {
+                readResponse.set(httpStatusResponse(403))
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitUntilDoesNotExist(hasText(confirmCopy), 10_000)
+            compose.waitForCardText("Action unavailable")
+            assertMissingIdentity(resetIdentity)
+            assertMissing("62% remaining")
+            val denied = requireNotNull(modelEntry())
+            assertEquals(Phase.Unavailable, denied.phase)
+            assertNull(denied.account)
+            assertFalse(denied.removed)
+            assertEquals(2, reads.get())
+
+            val restoredIdentity = "restored@example.test"
+            onIdle {
+                readResponse.set(
+                    subscriptionResponse(
+                        credits = 2,
+                        email = restoredIdentity,
+                        weeklyRemaining = 80,
+                    ),
+                )
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitUntilDoesNotExist(hasText("Action unavailable"), 10_000)
+            compose.waitUntilAtLeastOneExists(hasText(restoredIdentity, substring = true), 10_000)
+            openReset()
+            compose.onApprovalText(restoredIdentity).assertIsDisplayed()
+            compose.onApprovalText("80% remaining").assertIsDisplayed()
+            compose.onApprovalText("2").assertIsDisplayed()
+            node(hasText("Reset usage") and hasClickAction() and inApprovalSheet).assertIsEnabled()
+            val restored = requireNotNull(modelEntry())
+            assertEquals(Phase.Ready, restored.phase)
+            assertEquals(restoredIdentity, restored.account?.accountEmail)
+            assertFalse(restored.removed)
+            assertEquals(3, reads.get())
+        }
+
+    @Test
+    fun ordinary404ClearsModelAndCardAndStopsReadingAcrossResyncAndForeground() =
+        withResetFixture { fixture ->
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val reads = AtomicInteger()
+            val readResponse = AtomicReference(subscriptionResponse(credits = 1))
+            fixture.stubResetApi(
+                onRead = {
+                    reads.incrementAndGet()
+                    readResponse.get()
+                },
+            )
+            renderResetCard(fixture, invalidations = changes)
+            openReset()
+            compose.waitForCardText(resetIdentity)
+            compose.onApprovalText("62% remaining").assertIsDisplayed()
+
+            onIdle {
+                readResponse.set(httpStatusResponse(404))
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitForCardText("Action unavailable")
+            assertMissingIdentity(resetIdentity)
+            assertMissing("62% remaining")
+            val removed = requireNotNull(modelEntry())
+            assertEquals(Phase.Unavailable, removed.phase)
+            assertNull(removed.account)
+            assertTrue(removed.removed)
+            assertEquals(2, reads.get())
+
+            onIdle {
+                readResponse.set(subscriptionResponse(credits = 1, email = "never@example.test"))
+                check(changes.tryEmit(Unit))
+            }
+            compose.reenterForeground()
+            onIdle {
+                val settled = requireNotNull(modelEntry())
+                assertEquals(Phase.Unavailable, settled.phase)
+                assertNull(settled.account)
+                assertTrue(settled.removed)
+                assertEquals(2, reads.get())
+            }
+            text("Action unavailable").assertIsDisplayed()
+            assertMissingIdentity("never@example.test")
+        }
+
+    @Test
+    fun completedResetClearsAccountOn403RestoresOn200AndLocksOutOn404WhilePreservingOutcome() =
+        withResetFixture { fixture ->
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val reads = AtomicInteger()
+            val readResponse = AtomicReference(subscriptionResponse(credits = 1))
+            fixture.stubResetApi(
+                onRead = {
+                    reads.incrementAndGet()
+                    readResponse.get()
+                },
+            ) {
+                readResponse.set(subscriptionResponse(credits = 0, weeklyRemaining = 100))
+                """{"outcome":"reset"}""".toJsonResponse()
+            }
+            renderResetCard(fixture, invalidations = changes)
+            tapInReset("Reset usage")
+            compose.tapCardAction("Reset usage", fromDialog = true)
+            openReset()
+            compose.waitForCardText("Subscription usage window reset.")
+            compose.waitForCardText("100% remaining")
+            compose.onApprovalText(resetIdentity).assertIsDisplayed()
+
+            onIdle {
+                readResponse.set(httpStatusResponse(403))
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitUntilDoesNotExist(hasText(resetIdentity) and inApprovalSheet, 10_000)
+            compose.onApprovalText("Subscription usage window reset.").assertIsDisplayed()
+            assertMissingIdentity(resetIdentity)
+            assertMissing("100% remaining")
+            val denied = requireNotNull(modelEntry())
+            assertEquals(Phase.ResetDone, denied.phase)
+            assertEquals(SubscriptionResetOutcome.RESET, denied.outcome)
+            assertNull(denied.account)
+            assertFalse(denied.removed)
+
+            val restoredIdentity = "restored@example.test"
+            onIdle {
+                readResponse.set(
+                    subscriptionResponse(
+                        credits = 2,
+                        email = restoredIdentity,
+                        weeklyRemaining = 95,
+                    ),
+                )
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitForCardText(restoredIdentity)
+            compose.waitForCardText("95% remaining")
+            compose.onApprovalText("Subscription usage window reset.").assertIsDisplayed()
+            assertEquals(restoredIdentity, modelEntry()?.account?.accountEmail)
+
+            onIdle {
+                readResponse.set(httpStatusResponse(404))
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitUntilDoesNotExist(hasText(restoredIdentity) and inApprovalSheet, 10_000)
+            compose.onApprovalText("Subscription usage window reset.").assertIsDisplayed()
+            assertMissingIdentity(restoredIdentity)
+            assertMissing("95% remaining")
+            val removed = requireNotNull(modelEntry())
+            assertEquals(Phase.ResetDone, removed.phase)
+            assertEquals(SubscriptionResetOutcome.RESET, removed.outcome)
+            assertNull(removed.account)
+            assertTrue(removed.removed)
+            val readsAfter404 = reads.get()
+
+            onIdle {
+                readResponse.set(
+                    subscriptionResponse(
+                        credits = 3,
+                        email = "back@example.test",
+                        weeklyRemaining = 90,
+                    ),
+                )
+                check(changes.tryEmit(Unit))
+            }
+            compose.reenterForeground()
+            onIdle {
+                val settled = requireNotNull(modelEntry())
+                assertEquals(Phase.ResetDone, settled.phase)
+                assertEquals(SubscriptionResetOutcome.RESET, settled.outcome)
+                assertNull(settled.account)
+                assertTrue(settled.removed)
+                assertEquals(readsAfter404, reads.get())
+            }
+            compose.onApprovalText("Subscription usage window reset.").assertIsDisplayed()
+            assertMissingIdentity("back@example.test")
+        }
+
+    @Test
+    fun transientReadFailureAndRejectedWriteKeepAuthorizedCardDetailsVisible() =
+        withResetFixture { fixture ->
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val readResponse = AtomicReference(subscriptionResponse(credits = 1))
+            fixture.stubResetApi(onRead = { readResponse.get() }) { httpStatusResponse(403) }
+            renderResetCard(fixture, invalidations = changes)
+            openReset()
+            compose.waitForCardText(resetIdentity)
+            compose.onApprovalText("62% remaining").assertIsDisplayed()
+
+            onIdle {
+                readResponse.set(httpStatusResponse(503, retryAfter = "0"))
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitForCardText("Couldn’t check this request.")
+            compose.onApprovalText(resetIdentity).assertIsDisplayed()
+            compose.onApprovalText("62% remaining").assertIsDisplayed()
+            text("Action unavailable").assertDoesNotExist()
+            val resetButton = hasText("Reset usage") and hasClickAction() and inApprovalSheet
+            node(resetButton).assertIsNotEnabled()
+            val afterTransient = requireNotNull(modelEntry())
+            assertEquals(Phase.ReadFailed, afterTransient.phase)
+            assertEquals(resetIdentity, afterTransient.account?.accountEmail)
+
+            onIdle {
+                readResponse.set(subscriptionResponse(credits = 1))
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitUntilAtLeastOneExists(resetButton and isEnabled(), 10_000)
+            node(resetButton).performClick()
+            compose.tapCardAction("Reset usage", fromDialog = true)
+            openReset()
+            compose.waitForCardText("Couldn’t check this request.")
+            compose.onApprovalText(resetIdentity).assertIsDisplayed()
+            compose.onApprovalText("62% remaining").assertIsDisplayed()
+            text("Action unavailable").assertDoesNotExist()
+            node(resetButton).assertIsNotEnabled()
+            val afterRejectedWrite = requireNotNull(modelEntry())
+            assertEquals(Phase.ReadFailed, afterRejectedWrite.phase)
+            assertEquals(resetIdentity, afterRejectedWrite.account?.accountEmail)
+        }
+
+    private fun modelEntry(): CodexResetModel.Entry? =
+        activeResetModel.get()?.state?.value?.get(resetRequest)
+
+    private fun assertMissingIdentity(identity: String) {
+        node(hasText(identity, substring = true)).assertDoesNotExist()
+    }
+
+    private fun tapInReset(label: String) {
+        val sheet = hasTestTag(ConversationApprovalSheetTag)
+        if (compose.onAllNodes(sheet).fetchSemanticsNodes().isEmpty()) openReset()
+        val action = hasText(label) and hasClickAction() and isEnabled() and inApprovalSheet
+        compose.waitUntilAtLeastOneExists(action, 10_000)
+        node(action).performClick()
+    }
+
+    private fun subscriptionResponse(
+        credits: Int,
+        email: String = resetIdentity,
+        weeklyRemaining: Int = 62,
+    ): MockResponse =
+        """{"id":"$resetAccountId","type":"codex-oauth-token","framework":"codex","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":$weeklyRemaining,"usedPercent":${100 - weeklyRemaining},"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}"""
+            .toJsonResponse()
+}

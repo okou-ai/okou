@@ -78,7 +78,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         var muteWrite: (suspend (String, Boolean, String) -> Unit)? = null
         var projectSnapshotRead: (suspend () -> ProjectSnapshot)? = null
         var projectEventsRead: (suspend (Long) -> ProjectEvents)? = null
-        var createProjectWrite: (suspend (String, String, String?) -> ConfirmedProject)? = null
+        var createProjectWrite: (suspend (CreateProjectRequest) -> ConfirmedProject)? = null
         var projectDetailRead: (suspend (String) -> ConfirmedProject)? = null
         var deleteProjectWrite: (suspend (String, String) -> Unit)? = null
 
@@ -124,9 +124,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         override suspend fun projectEvents(since: Long) =
             projectEventsRead?.invoke(since) ?: super.projectEvents(since)
 
-        override suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
-            createProjectWrite?.invoke(projectId, name, fromThreadId)
-                ?: super.createProject(projectId, name, fromThreadId)
+        override suspend fun createProject(request: CreateProjectRequest) =
+            createProjectWrite?.invoke(request) ?: super.createProject(request)
 
         override suspend fun projectDetail(projectId: String) =
             projectDetailRead?.invoke(projectId) ?: super.projectDetail(projectId)
@@ -329,19 +328,19 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
             wallMillis = wallMillis,
             onNotificationsMayBeRead = onNotificationsMayBeRead,
             onFailure = onFailure,
-        ) { model ->
-            exercise(service, model)
+        ) {
+            exercise(service, it)
         }
     }
 
     protected fun refreshedModelTest(
+        setup: Service.() -> Unit = {},
         settle: Boolean = false,
         realtime: TestRealtimeService? = null,
         authorized: () -> Boolean = { true },
         wallMillis: () -> Long = System::currentTimeMillis,
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
         onFailure: (Exception) -> Unit = {},
-        setup: Service.() -> Unit = {},
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) =
         refreshedModelTest(
@@ -356,8 +355,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         )
 
     protected fun catchUpModelTest(
-        wallMillis: () -> Long = System::currentTimeMillis,
         setup: Service.() -> Unit = {},
+        wallMillis: () -> Long = System::currentTimeMillis,
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) = runTest {
         val service = Service().apply(setup)
@@ -365,8 +364,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
     }
 
     protected fun foregroundModelTest(
-        settle: Boolean = true,
         setup: Service.() -> Unit = {},
+        settle: Boolean = true,
         exercise: suspend TestScope.(Service, TestRealtimeService, ChatListModel) -> Unit,
     ) = runTest {
         val realtime = TestRealtimeService()
@@ -394,9 +393,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
                 },
                 StandardTestDispatcher(testScheduler),
             )
-            .useCache { cache ->
-                block(cache)
-            }
+            .useCache { block(it) }
 
     protected suspend fun ChatCacheStore.saveProjectCheckpoint(
         project: ConfirmedProject,
@@ -406,9 +403,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
     ) {
         withLease {
             val checkpoint = ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId))
-            assertTrue(
-                it.saveProjects(checkpoint, confirmedAt),
-            )
+            assertTrue(it.saveProjects(checkpoint, confirmedAt))
         }
     }
 

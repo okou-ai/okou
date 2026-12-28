@@ -26,7 +26,7 @@ struct OkouLoadErrorRow: View {
             Text(actionTitle)
           }
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle()
         .font(.okou(.subheadline).weight(.medium))
         .foregroundStyle(OkouColor.foreground)
         .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.inlineActionHeight)

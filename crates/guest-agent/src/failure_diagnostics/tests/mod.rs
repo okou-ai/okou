@@ -2651,9 +2651,20 @@ fn cli_terminal_diagnostics_survive_guest_error_persistence() {
         let decoded: FailureDiagnostic = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded.failure_class, FailureClass::CliNonzero);
         assert_eq!(decoded.failure_reason, None);
-        let error_path = tmp.path().join("guest-error.txt");
-        write_guest_error_file(error_path.to_str().unwrap(), &failure.message);
-        assert_eq!(std::fs::read_to_string(error_path).unwrap(), stderr);
+        let report_path = tmp.path().join(".okou-run-failure");
+        write_guest_failure_report(
+            report_path.to_str().unwrap(),
+            "run-1",
+            Some(&failure.message),
+            Some(diagnostic.clone()),
+        );
+        let report = guest_contracts::failure_report::GuestFailureReport::decode(
+            &std::fs::read(&report_path).unwrap(),
+            "run-1",
+        )
+        .unwrap();
+        assert_eq!(report.error_message.as_deref(), Some(stderr));
+        assert_eq!(report.diagnostic, Some(diagnostic));
         let log = std::fs::read_to_string(&system_log_path).unwrap();
         assert!(log.contains(stderr));
         assert!(!log.contains("PRIVATE_"));

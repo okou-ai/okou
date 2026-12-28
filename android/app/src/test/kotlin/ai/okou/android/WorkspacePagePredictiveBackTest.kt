@@ -24,8 +24,8 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     private var primary by mutableStateOf(Color.Green)
 
     @Test
-    fun aPreviewKeepsPageGestureCompletionTimingAfterAShortDrag() {
-        render(pageMotion = WorkspacePageMotion.Preview)
+    fun shortEdgeDragKeepsPageGestureCompletionTiming() {
+        render()
         navigate(1)
         compose.runWithManualClock {
             drag(progress = 0.05f)
@@ -35,12 +35,10 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
             val diagnostic = "Expected exiting blue page on release frame, saw $releaseCenter"
             assertTrue(diagnostic, releaseCenter.blue > 0.75f)
 
-            advance(272)
-            assertRed(pixel(0.5f))
+            advanceAndExpect(272) { assertRed(pixel(0.5f)) }
             assertEquals(Color.Blue, pixel(0.85f))
 
-            advance(240)
-            assertEquals(Color.Red, pixel(0.5f))
+            advanceAndExpect(240) { assertEquals(Color.Red, pixel(0.5f)) }
             assertEquals(Color.Red, pixel(0.85f))
         }
     }
@@ -61,8 +59,7 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
             assertEquals(Color.Blue, pixel(0.06f))
             compose.runOnIdle { back.backCancelled() }
         }
-        compose.waitForIdle()
-        assertEquals(Color.Blue, pixel(0.02f))
+        compose.expectAfterIdle { assertEquals(Color.Blue, pixel(0.02f)) }
         tag("page-1").assertIsDisplayed()
     }
 
@@ -118,7 +115,6 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     private fun render(
         allowPop: Boolean = true,
         useThemeColor: Boolean = false,
-        pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     ) {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(back) }
         compose.setContent {
@@ -131,11 +127,7 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
                     modifier =
                         Modifier.size(hostWidth, 320.dp).background(Color.White).testTag("host"),
                     transition = { from, to, _ ->
-                        WorkspacePageTransition(
-                            if (to > from) WorkspacePageDirection.Push
-                            else WorkspacePageDirection.Pop,
-                            pageMotion,
-                        )
+                        if (to > from) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
                     },
                     onBack =
                         if (parent != null) {

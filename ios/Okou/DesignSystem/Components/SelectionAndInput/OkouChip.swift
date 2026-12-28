@@ -21,7 +21,7 @@ struct OkouChip: View {
         .overlay { Capsule().strokeBorder(OkouColor.gray400, lineWidth: OkouSpace.hairline) }
         .contentShape(Capsule())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.capsule)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
   }
 }

@@ -4,13 +4,10 @@ import ai.okou.android.artifacts.ArtifactMediaHost
 import android.app.Application
 import android.content.Context
 import androidx.media3.common.Player
-import coil3.ImageLoader
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
 import coil3.disk.DiskCache
-import coil3.imageDecoderEnabled
 import coil3.request.allowHardware
-import coil3.serviceLoaderEnabled
 import java.io.File
 import java.util.UUID
 import okio.Path.Companion.toOkioPath

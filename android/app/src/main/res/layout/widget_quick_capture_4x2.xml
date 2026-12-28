@@ -66,7 +66,7 @@
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_mic"
+                android:src="@drawable/okou_ic_mic"
                 android:tint="@color/okou_widget_on_secondary_container"
                 tools:ignore="UseAppTint" />
 
@@ -101,7 +101,7 @@
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_photo_camera"
+                android:src="@drawable/okou_ic_photo_camera"
                 android:tint="@color/okou_widget_on_secondary_container"
                 tools:ignore="UseAppTint" />
 

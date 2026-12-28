@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_action_connection_failed">Tidak dapat terhubung. Periksa koneksi dan coba lagi.</string>
-    <string name="chat_actions">Tindakan chat</string>
     <string name="chat_active">Aktif</string>
     <string name="chat_archive">Arsipkan chat</string>
     <string name="chat_archived">Diarsipkan</string>
@@ -19,7 +18,6 @@
     <string name="chat_inbox">Chat</string>
     <string name="chat_list_title">Chat</string>
     <string name="chat_loading">Memuat chat…</string>
-    <string name="chat_manage">Kelola chat</string>
     <string name="chat_mark_all_read_failed">Chat tidak dapat ditandai sudah dibaca.</string>
     <string name="chat_mark_read">Tandai sudah dibaca</string>
     <string name="chat_mark_unread">Tandai belum dibaca</string>
@@ -81,7 +79,6 @@
     <string name="chat_swipe_read">Dibaca</string>
     <string name="chat_swipe_restore">Pulihkan</string>
     <string name="chat_swipe_unread">Belum dibaca</string>
-    <string name="chat_sync_failed">Tidak dapat memperbarui chat</string>
     <string name="chat_title_field">Judul chat</string>
     <string name="chat_unarchive">Batalkan pengarsipan</string>
     <string name="chat_undo">Urungkan</string>

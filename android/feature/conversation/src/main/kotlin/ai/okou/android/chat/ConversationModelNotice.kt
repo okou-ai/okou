@@ -1,0 +1,88 @@
+package ai.okou.android.chat
+
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.conversation.R
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+
+/** iOS `ConversationModelChangeLabel`: a caption over the message that starts the changed run. */
+@Composable
+internal fun ConversationModelNotice(label: String, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier.fillMaxWidth().testTag("conversation_model_change").semantics(
+            mergeDescendants = true,
+        ) {},
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.six, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(UiR.drawable.okou_ic_sliders_horizontal),
+            null,
+            Modifier.size(OkouIconSize.inline),
+            tint = color,
+        )
+        Text(
+            label,
+            Modifier.weight(1f, fill = false),
+            color = color,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+internal fun conversationModelNoticeLabel(
+    change: HistoryModelChange,
+    modelLabels: Map<String, String> = emptyMap(),
+): String {
+    val selection = change.selection
+    if (change.kind == HistoryModelChangeKind.FastMode) {
+        return stringResource(
+            if (selection.fast) R.string.conversation_fast_on else R.string.conversation_fast_off,
+        )
+    }
+    if (change.kind == HistoryModelChangeKind.Speed) {
+        val speed =
+            stringResource(
+                when (selection.serviceTier) {
+                    ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
+                        R.string.conversation_speed_ultrafast
+                    ChatArchiveChatThreadsItemServiceTier.PRIORITY ->
+                        R.string.conversation_speed_fast
+                    null -> R.string.conversation_speed_standard
+                },
+            )
+        return stringResource(R.string.conversation_speed_changed, speed)
+    }
+    val model =
+        if (isAutoDefaultModel(selection.selectedModel)) stringResource(UiR.string.app_name)
+        else modelLabels[selection.selectedModel] ?: checkNotNull(selection.selectedModel)
+    val display =
+        when (selection.serviceTier) {
+            ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
+                stringResource(R.string.conversation_model_ultrafast, model)
+            ChatArchiveChatThreadsItemServiceTier.PRIORITY ->
+                stringResource(R.string.conversation_model_fast, model)
+            null -> model
+        }
+    return stringResource(R.string.conversation_model_changed, display)
+}

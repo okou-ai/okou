@@ -6,7 +6,7 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import { createDeferredPromise } from "../../utils.ts";
+import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 import { CdpFault, isRecord, isRecoverableReadFailure } from "../cdp/errors.ts";
 import { pageTarget, type TargetDirectory } from "../cdp/targets.ts";
 import type { CdpEvent } from "../cdp/client.ts";
@@ -47,9 +47,7 @@ interface DiscoveryAtoms {
   readonly validating$: State<boolean>;
   readonly epoch$: State<number | null>;
   readonly unwatchAbort$: State<(() => void) | null>;
-  readonly listeners$: State<
-    ReadonlySet<(result: PromiseSettledResult<void>) => void>
-  >;
+  readonly listeners$: State<ReadonlySet<DeferredPromise<void>>>;
 }
 
 interface DiscoveryState extends DiscoveryAtoms {
@@ -229,49 +227,43 @@ function createMembershipReader(
       id: string,
       round: InventoryRound | null,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<void | CdpFault> => {
       signal.throwIfAborted();
       const observation = set(observe$, id);
       if (!observation) {
         return;
       }
       const selection = get(model.intent$).selection;
-      const [result] = await Promise.allSettled([
-        set(directory.contains$, id, signal),
-      ]);
+      const member = await set(directory.contains$, id, signal);
       signal.throwIfAborted();
-      // N2: stale generations/rounds lose all authority before error classification.
       if (!set(accepts$, observation, round)) {
         return;
       }
-      if (result.status === "rejected") {
-        if (
-          !(result.reason instanceof CdpFault) ||
-          result.reason.kind !== "scope"
-        ) {
-          throw result.reason;
+      if (member instanceof CdpFault) {
+        if (member.kind !== "scope") {
+          return member;
         }
         if (get(model.snapshot$).selectedTargetId === id) {
           if (get(model.intent$).selection !== selection) {
             return;
           }
-          // A scope fault alone cannot distinguish target loss from request failure.
+          // A scope refusal alone cannot distinguish tab loss from a failed read.
           const resolution = await set(directory.resolve$, id, signal);
           signal.throwIfAborted();
           if (!set(accepts$, observation, round)) {
             return;
           }
           if (resolution.kind === "window-error") {
-            throw resolution.error;
+            return resolution.error;
           }
           if (get(model.intent$).selection !== selection) {
             return;
           }
           if (resolution.kind === "inventory-error") {
-            throw resolution.error;
+            return resolution.error;
           }
           if (resolution.kind === "present") {
-            throw result.reason;
+            return member;
           }
         }
       }
@@ -282,7 +274,7 @@ function createMembershipReader(
         {
           type: "membership",
           observation,
-          member: result.status === "fulfilled" ? result.value : null,
+          member: member instanceof CdpFault ? null : member,
         },
         signal,
       );
@@ -290,6 +282,40 @@ function createMembershipReader(
   );
 }
 type MembershipReader = ReturnType<typeof createMembershipReader>;
+
+function createMembershipBatch(
+  readMembership$: MembershipReader,
+  { roundCurrent$ }: DiscoveryLifecycle,
+) {
+  return command(
+    async (
+      { set },
+      batch: string[],
+      round: InventoryRound,
+      signal: AbortSignal,
+    ) => {
+      const proofs = await Promise.allSettled(
+        batch.map((id) => {
+          return set(readMembership$, id, round, signal);
+        }),
+      );
+      signal.throwIfAborted();
+      for (const proof of proofs) {
+        if (proof.status === "rejected") {
+          throw proof.reason;
+        }
+      }
+      if (set(roundCurrent$, round)) {
+        for (const proof of proofs) {
+          if (proof.status === "fulfilled" && proof.value) {
+            return proof.value;
+          }
+        }
+      }
+      return undefined;
+    },
+  );
+}
 
 function createMembershipReads(
   directory: TargetDirectory,
@@ -302,17 +328,21 @@ function createMembershipReads(
   const initialized$ = state(false);
   const { validating$ } = nodes;
   const { roundCurrent$, continueRound$, commit$ } = lifecycle;
+  const readBatch$ = createMembershipBatch(readMembership$, lifecycle);
   const readRound$ = command(
     async (
       { get, set },
       round: InventoryRound,
       scope: RefreshScope,
       signal: AbortSignal,
-    ): Promise<void> => {
-      await set(directory.assertWindow$, signal);
+    ): Promise<void | CdpFault> => {
+      const windowError = await set(directory.probeWindow$, signal);
       signal.throwIfAborted();
       if (!set(continueRound$, round)) {
         return;
+      }
+      if (windowError) {
+        return windowError;
       }
       if (scope === "members") {
         await set(options.settleInput$, signal);
@@ -326,6 +356,9 @@ function createMembershipReads(
         signal.throwIfAborted();
         if (!set(continueRound$, round)) {
           return;
+        }
+        if (pages instanceof CdpFault) {
+          return pages;
         }
         set(commit$, { type: "listed", round, targets: pages }, signal);
         set(initialized$, true);
@@ -353,20 +386,10 @@ function createMembershipReads(
           scope === "members" && offset === 0 && ids[0] === selected ? 1 : 4;
         const batch = ids.slice(offset, offset + size);
         offset += batch.length;
-        const results = await Promise.allSettled(
-          batch.map((id) => {
-            return set(readMembership$, id, round, signal);
-          }),
-        );
+        const refusal = await set(readBatch$, batch, round, signal);
         signal.throwIfAborted();
-        if (!set(roundCurrent$, round)) {
-          return;
-        }
-        const rejected = results.find((result) => {
-          return result.status === "rejected";
-        });
-        if (rejected?.status === "rejected") {
-          throw rejected.reason;
+        if (refusal) {
+          return refusal;
         }
         if (!set(continueRound$, round)) {
           return;
@@ -399,15 +422,18 @@ function createMembershipReads(
     },
   );
   const readFull$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    async ({ get, set }, signal: AbortSignal): Promise<void | CdpFault> => {
       const round = set(model.inventory$, { type: "begin-round" }).round!;
-      const [result] = await Promise.allSettled([
-        set(readRound$, round, get(nodes.refreshScope$), signal),
-      ]);
+      const refusal = await set(
+        readRound$,
+        round,
+        get(nodes.refreshScope$),
+        signal,
+      );
       signal.throwIfAborted();
-      // Completion clears the round; only a still-current failed round may fail discovery.
-      if (result.status === "rejected" && set(roundCurrent$, round)) {
-        throw result.reason;
+      // Only the current round owns a negative membership proof.
+      if (refusal && set(roundCurrent$, round)) {
+        return refusal;
       }
     },
   );
@@ -422,21 +448,11 @@ function createDrainObservation(nodes: DiscoveryState) {
       return;
     }
     const event = createDeferredPromise<void>(signal);
-    const listener = (result: PromiseSettledResult<void>) => {
-      if (event.settled()) {
-        return;
-      }
-      if (result.status === "fulfilled") {
-        event.resolve();
-      } else {
-        event.reject(result.reason);
-      }
-    };
-    set(listeners$, new Set(get(listeners$)).add(listener));
+    set(listeners$, new Set(get(listeners$)).add(event));
     using _listener = {
       [Symbol.dispose]: () => {
         const listeners = new Set(get(listeners$));
-        listeners.delete(listener);
+        listeners.delete(event);
         set(listeners$, listeners);
       },
     };
@@ -448,18 +464,22 @@ function createDrainObservation(nodes: DiscoveryState) {
 function createDiscoveryDrain(
   nodes: DiscoveryState,
   lifecycle: DiscoveryLifecycle,
-  readFull$: Command<Promise<void>, [AbortSignal]>,
+  readFull$: Command<Promise<void | CdpFault>, [AbortSignal]>,
   readMembership$: MembershipReader,
   waitForDrain$: Command<Promise<void>, [AbortSignal]>,
 ) {
   const { readable$, fullWanted$, dirty$, running$, listeners$ } = nodes;
   const readWanted$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    async ({ get, set }, signal: AbortSignal): Promise<void | CdpFault> => {
       while (get(readable$) && (get(fullWanted$) || get(dirty$).size)) {
         signal.throwIfAborted();
         if (get(fullWanted$)) {
           set(fullWanted$, false);
-          await set(readFull$, signal);
+          const refusal = await set(readFull$, signal);
+          signal.throwIfAborted();
+          if (refusal) {
+            return refusal;
+          }
         } else {
           const dirty = new Set(get(dirty$));
           const ids = [...dirty].slice(0, 4);
@@ -467,12 +487,17 @@ function createDiscoveryDrain(
             dirty.delete(id);
           }
           set(dirty$, dirty);
-          await Promise.all(
+          const proofs = await Promise.all(
             ids.map((id) => {
               return set(readMembership$, id, null, signal);
             }),
           );
           signal.throwIfAborted();
+          for (const proof of proofs) {
+            if (proof) {
+              return proof;
+            }
+          }
         }
       }
     },
@@ -489,28 +514,37 @@ function createDiscoveryDrain(
       return;
     }
     set(running$, true);
-    let result: PromiseSettledResult<void> | null = null;
+    const finishDrain = (error?: unknown) => {
+      set(running$, false);
+      const listeners = get(listeners$);
+      set(listeners$, new Set());
+      for (const event of listeners) {
+        if (!event.settled()) {
+          if (error === undefined) {
+            event.resolve();
+          } else {
+            event.reject(error);
+          }
+        }
+      }
+    };
     using _drain = {
       [Symbol.dispose]: () => {
-        // Settle original-wire observers even when cancellation exits this command.
-        set(running$, false);
-        const listeners = get(listeners$);
-        set(listeners$, new Set());
-        const completion: PromiseSettledResult<void> = result ?? {
-          status: "rejected",
-          reason: signal.reason,
-        };
-        for (const listener of listeners) {
-          listener(completion);
+        if (get(running$)) {
+          finishDrain(
+            signal.reason ?? new DOMException("Discovery ended", "AbortError"),
+          );
         }
       },
     };
-    [result] = await Promise.allSettled([set(readWanted$, signal)]);
+    const refusal = await set(readWanted$, signal);
     signal.throwIfAborted();
-    if (result.status === "rejected") {
-      set(lifecycle.fail$, result.reason, signal);
-      throw result.reason;
+    if (refusal) {
+      set(lifecycle.fail$, refusal, signal);
+      finishDrain(refusal);
+      throw refusal;
     }
+    finishDrain();
   });
 }
 

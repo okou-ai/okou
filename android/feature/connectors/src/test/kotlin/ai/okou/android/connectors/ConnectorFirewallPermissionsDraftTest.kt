@@ -61,14 +61,13 @@ class ConnectorFirewallPermissionsDraftTest {
     fun groupsKeepUnmappedPermissionsAndSortReadBeforeWrite() {
         val groups = checkNotNull(catalog.groups)
         assertEquals(listOf("Calendars", "Events", null), groups.map { it.category })
-        assertEquals(
+        val expected =
             listOf(
                 listOf("calendar:delete"),
                 listOf("events_read", "events_write"),
                 listOf("other:get"),
-            ),
-            groups.map { group -> group.permissions.map { it.name } },
-        )
+            )
+        assertEquals(expected, groups.map { group -> group.permissions.map { it.name } })
     }
 
     private fun timedReadGrant() = mapOf("events_read" to Grant(Policy.Allow, now + 1.hours))
@@ -110,13 +109,12 @@ class ConnectorFirewallPermissionsDraftTest {
             reset
                 .stage(listOf("events_read"), AllowHour)
                 .stage(listOf(OTHER_CONNECTOR_ENDPOINTS), AllowAlways)
-        assertEquals(
+        val expected =
             SavePlan(
                 true,
                 mapOf("events_read" to AllowHour, OTHER_CONNECTOR_ENDPOINTS to AllowAlways),
-            ),
-            edit.savePlan(catalog, grants, now),
-        )
+            )
+        assertEquals(expected, edit.savePlan(catalog, grants, now))
     }
 
     @Test
@@ -126,10 +124,8 @@ class ConnectorFirewallPermissionsDraftTest {
         val draft = ConnectorFirewallDraft()
         val expected = ConnectorFirewallRule(Policy.Allow, expiry)
         assertEquals(expected, draft.rule(catalog, grants, "events_write", now))
-        assertEquals(
-            ConnectorFirewallRule(Policy.Ask),
-            draft.rule(catalog, grants, "events_write", expiry),
-        )
+        val expectedValue = ConnectorFirewallRule(Policy.Ask)
+        assertEquals(expectedValue, draft.rule(catalog, grants, "events_write", expiry))
         assertNull(draft.savePlan(catalog, grants, expiry))
         assertTrue(draft.canReset(catalog, grants))
         val reset = ConnectorFirewallDraft(resetPending = true).prune(catalog, grants, expiry)
@@ -185,7 +181,7 @@ class ConnectorFirewallPermissionsDraftTest {
                 unknownPolicy = Policy.Deny,
                 overrides = emptyMap(),
             )
-        assertEquals(
+        val expected =
             listOf(
                 "activity:read",
                 "activity:read_all",
@@ -193,8 +189,7 @@ class ConnectorFirewallPermissionsDraftTest {
                 "issues:read",
                 "issues:delete_comment",
                 "issues:write",
-            ),
-            mixed.permissions.map { it.name },
-        )
+            )
+        assertEquals(expected, mixed.permissions.map { it.name })
     }
 }

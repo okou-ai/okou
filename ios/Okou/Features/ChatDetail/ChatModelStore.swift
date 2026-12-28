@@ -12,6 +12,10 @@ final class ChatModelStore {
   struct Snapshot: Equatable {
     let configuration: ChatModelConfiguration?
     let switches: SidebarFeatureSwitches?
+
+    // Avoid flashing a portrait before the workspace restores its confirmed switches.
+    var showsReplyAvatars: Bool { switches?.isEnabled("hideChatReplyAvatar") == false }
+
     /// Distinguishes workspaces whose inputs reach the same revisions.
     fileprivate let origin: UUID
     fileprivate let revisions: [Int]

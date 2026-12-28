@@ -72,7 +72,7 @@ final class ConversationCollectionPosition<Content: View> {
     let displayedWidth = context.displayedWidth
     let displayedCategory = context.displayedCategory
     let traitCollection = context.traits
-    guard displayedWidth == collection.bounds.width,
+    guard displayedWidth == collection.conversationRowWidth,
       displayedCategory == traitCollection.preferredContentSizeCategory
     else { return nil }
     let top = collection.bounds.minY + collection.adjustedContentInset.top
@@ -93,7 +93,7 @@ final class ConversationCollectionPosition<Content: View> {
     _ position: ConversationReadingPosition, in context: ConversationPositionInput<Content>
   ) -> (y: CGFloat, isSharing: Bool)? {
     let collection = context.collection
-    guard context.displayedWidth == collection.bounds.width,
+    guard context.displayedWidth == collection.conversationRowWidth,
       context.displayedCategory == context.traits.preferredContentSizeCategory,
       let index = context.indexPath(for: position.messageID),
       let id = context.dataSource.itemIdentifier(for: index),
@@ -216,7 +216,7 @@ final class ConversationCollectionPosition<Content: View> {
       // measured snapshot commits. Keep the previous reading position until then.
       guard
         displayedRows.isEmpty
-          || (displayedWidth == collection.bounds.width
+          || (displayedWidth == collection.conversationRowWidth
             && displayedCategory == traitCollection.preferredContentSizeCategory)
       else { return }
       let insets = collection.adjustedContentInset

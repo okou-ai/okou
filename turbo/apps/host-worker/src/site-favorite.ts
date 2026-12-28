@@ -1,3 +1,4 @@
+import { fetchSiteApi } from "./site-api";
 import { boolean, object, uuid } from "zod";
 import { hostedSiteFavoriteStateSchema } from "@okouai/api-contracts/contracts/hosted-site-access";
 import { HOSTED_SITE_FAVORITE_PATH } from "@okouai/api-contracts/contracts/hosted-site-favorite";
@@ -63,7 +64,7 @@ export async function hostedSiteFavorite(
     env.HOSTED_SITE_API_ORIGIN,
   );
   endpoint.searchParams.set("origin", url.origin);
-  const response = await fetch(endpoint, {
+  const response = await fetchSiteApi(env, endpoint, {
     method: "PUT",
     cache: "no-store",
     headers: {

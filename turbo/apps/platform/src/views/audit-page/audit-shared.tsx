@@ -29,12 +29,7 @@ import { assistantName$ } from "../../signals/branding.ts";
 import { auditConnectorMetadata$ } from "../../signals/audit-page/audit-connector-metadata.ts";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "../okou-page/components/settings/custom-connector-icon.tsx";
-import { detach, Reason } from "../../signals/utils.ts";
 import { auditActorText, auditOutcomeText } from "./audit-labels.ts";
-
-async function awaitVoid(promise: Promise<unknown>): Promise<void> {
-  await promise;
-}
 
 // Every audit tab lists the same collapsible row. An open row becomes one tile
 // around its header and panel, hovering its header layers the ordinary hover
@@ -45,23 +40,11 @@ async function awaitVoid(promise: Promise<unknown>): Promise<void> {
 export const AUDIT_ROW_CLASS =
   "rounded-xl transition-colors not-first:before:mx-3 not-first:before:block not-first:before:h-px not-first:before:bg-divider/50 max-sm:not-first:before:mx-2.5 data-open:bg-state-hover/70 data-open:before:invisible [[data-open]+&]:before:invisible [@media(hover:hover)]:data-open:has-[>button:hover]:bg-state-hover-overlay";
 
-// The Current permissions search field, which the tab's no-results state
-// focuses once it clears the query and unmounts its own button.
-export const AUDIT_PERMISSION_SEARCH_ID = "audit-permission-search";
-
 export const AUDIT_ROW_TRIGGER_CLASS =
   "group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left outline-none transition-colors not-data-panel-open:hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:gap-2.5 max-sm:px-2.5";
 
-export function runAuditCommand(promise: Promise<unknown>): void {
-  detach(awaitVoid(promise), Reason.DomCallback);
-}
-
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
 
-/**
- * The artifacts list skeleton: a heading over the inset rows it stands for.
- * Both the activity and the permissions tabs load into it.
- */
 export function AuditRowsSkeleton({ label }: { readonly label: string }) {
   return (
     <div role="status" aria-label={label}>
@@ -105,8 +88,8 @@ export function AuditStateSurface({
   readonly role: "alert" | "status";
   readonly image?: string;
   readonly title: string;
-  readonly description?: string;
-  readonly children?: ReactNode;
+  readonly description: string;
+  readonly children: ReactNode;
 }) {
   return (
     <div
@@ -120,11 +103,9 @@ export function AuditStateSurface({
         <img src={image} alt="" className="mb-3 h-24 w-36 object-contain" />
       )}
       <h3 className="text-sm font-medium text-foreground">{title}</h3>
-      {description && (
-        <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          {description}
-        </p>
-      )}
+      <p className="mt-1 max-w-md text-sm text-muted-foreground">
+        {description}
+      </p>
       {children}
     </div>
   );

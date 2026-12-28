@@ -81,6 +81,13 @@ enum class ConnectorResult {
     CustomDeleted,
 }
 
+/** Remaining work that does not require showing the authorization form again. */
+internal enum class PendingVerification {
+    AwaitProvider,
+    CheckAuthorization,
+    CheckExternalReceipt,
+}
+
 data class ConnectorAction(
     val target: ConnectorAccountTarget,
     val busy: Boolean = false,
@@ -95,6 +102,25 @@ data class ConnectorAction(
     val reconciling: Boolean
         get() = authorization is ConnectorAuthorization.Receipt
 
+    internal val pendingVerification: PendingVerification?
+        get() =
+            when (authorization) {
+                is ConnectorAuthorization.Browser,
+                is ConnectorAuthorization.StravaNative ->
+                    PendingVerification.CheckAuthorization.takeIf { browserOpened }
+                is ConnectorAuthorization.Receipt,
+                is ConnectorAuthorization.DeviceVerification,
+                is ConnectorAuthorization.GoogleNativeVerification ->
+                    PendingVerification.CheckAuthorization
+                is ConnectorAuthorization.External ->
+                    PendingVerification.CheckExternalReceipt.takeIf { awaitingExternalReceipt }
+                is ConnectorAuthorization.Device ->
+                    PendingVerification.AwaitProvider.takeIf { browserOpened }
+                is ConnectorAuthorization.GoogleNative ->
+                    PendingVerification.AwaitProvider.takeIf { googleNativeLaunched }
+                null -> null
+            }
+
     val blocksOtherActions: Boolean
         get() = busy || authorization != null
 
@@ -107,14 +133,37 @@ data class ConnectorAction(
 
 data class ConnectorImpact(val accountId: String, val read: ConnectorRead<Long>)
 
-data class CustomConnectorEditorState(
+internal class PendingOAuthWrite(
+    val baseline: CustomConnectorDefinition,
+    val input: CustomConnectorWriteInput,
+)
+
+@ConsistentCopyVisibility
+data class CustomConnectorEditorState
+internal constructor(
     val session: CustomConnectorEditorSession,
     val saving: Boolean = false,
     val problem: CustomConnectorSaveProblem? = null,
-    val oauthConfirmPending: Boolean = false,
+    internal val pendingOAuthWrite: PendingOAuthWrite? = null,
     val iconLoading: Boolean = false,
     val iconError: CustomConnectorIconError? = null,
 ) {
+    val oauthConfirmPending: Boolean
+        get() = pendingOAuthWrite != null
+
+    internal val editAccessLost: Boolean
+        get() =
+            session.baseline?.canEdit == false || problem == CustomConnectorSaveProblem.Unavailable
+
+    internal val statusIsError: Boolean
+        get() =
+            when (problem) {
+                CustomConnectorSaveProblem.Forbidden -> true
+                CustomConnectorSaveProblem.Network,
+                CustomConnectorSaveProblem.Failed -> !editAccessLost
+                else -> false
+            }
+
     val canExitWithoutConfirmation: Boolean
         get() = !saving && !session.isDirty
 }
@@ -253,6 +302,15 @@ data class ConnectorUiState(
 
     fun accountsFor(slug: String): List<ConnectorSavedAccount> =
         accountsFor(ConnectorTarget.Builtin(slug))
+}
+
+internal fun ConnectorUiState.builtinCatalogEntry(
+    target: ConnectorTarget.Builtin,
+    filter: ConnectorBrowseFilter?,
+): ConnectorEntry? {
+    val filtered = matches?.takeIf { it.filter == filter }?.entries?.data
+    return filtered?.entries?.find { it.target == target }
+        ?: browse.data?.entries?.find { it.target == target }
 }
 
 internal fun ConnectorUiState.currentAccount(id: String): ConnectorAccountTarget? {

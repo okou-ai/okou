@@ -1,3 +1,4 @@
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { feishuOauthContract } from "@okouai/api-contracts/contracts/feishu-oauth";
 import { integrationsTelegramContract } from "@okouai/api-contracts/contracts/integrations-telegram";
 import {
@@ -166,38 +167,70 @@ test("connector-provider-pages-011 the signed Telegram invitation leads to the o
   expect(new URL(window.location.href).searchParams.has("sig")).toBeFalsy();
 });
 
-test("The signed-out Feishu callback renders its catalog mark before opening the connected bot", async () => {
-  const destination = "https://applink.feishu.cn/client/chat/open?id=review";
-  const browser = context.mocks.browser.locationAssign();
-  const allow = context.mocks.deferred<void>();
-  context.mocks.api(
-    feishuOauthContract.callback,
-    async ({ query, respond }) => {
-      await allow.promise;
-      return query.code === "oauth-code" &&
-        query.state === "signed+return" &&
-        query.responseMode === "json"
-        ? respond(200, { redirectUrl: destination })
-        : respond(400, {
-            error: "Wrong callback",
-          });
-    },
-  );
-  const page = await startPage({
-    context,
-    auth: null,
-    host,
-    path: "/connectors/feishu/callback?code=oauth-code&state=signed%2Breturn",
-  });
-  await page.content;
-  await screen.findByText("Connecting Feishu…");
-  expect(screen.getByAltText("")).toHaveAttribute(
-    "src",
-    "https://api.okou.ai/api/connector-catalog/lark/icon",
-  );
-  allow.resolve();
-  await waitFor(() => {
-    return expect(browser.calls).toContain(destination);
-  });
-  await page.ready;
-});
+test.each([
+  {
+    provider: "Feishu",
+    path: "/connectors/feishu/callback",
+    signedIn: false,
+    destination: "https://app.okou.ai/settings/feishu?error=Not+authenticated",
+  },
+  {
+    provider: "Lark",
+    path: "/integrations/lark/callback",
+    signedIn: true,
+    destination:
+      "https://applink.larksuite.com/client/bot/open?appId=cli_review",
+  },
+])(
+  "the $provider installation callback shows its catalog mark and follows the session's redirect",
+  async ({ provider, path, signedIn, destination }) => {
+    const state = "a".repeat(64);
+    const browser = context.mocks.browser.locationAssign();
+    const allow = context.mocks.deferred<void>();
+    context.mocks.api(
+      connectorOAuthCompletionContract.submitReturn,
+      ({ body, respond }) => {
+        expect(body).toStrictEqual({
+          target: { kind: "custom" },
+          query: { code: "oauth-code", state },
+        });
+        return respond(409, {
+          error: {
+            code: "CONFLICT",
+            message: "Use the Feishu installation callback",
+          },
+        });
+      },
+    );
+    context.mocks.api(
+      feishuOauthContract.callback,
+      async ({ request, query, respond }) => {
+        await allow.promise;
+        expect(request.headers.has("authorization")).toBe(signedIn);
+        expect(query).toStrictEqual({
+          code: "oauth-code",
+          state,
+          responseMode: "json",
+        });
+        return respond(200, { redirectUrl: destination });
+      },
+    );
+    const page = await startPage({
+      context,
+      auth: signedIn ? undefined : null,
+      host,
+      path: `${path}?code=oauth-code&state=${state}`,
+    });
+    await page.content;
+    await screen.findByText(`Connecting ${provider}…`);
+    expect(screen.getByAltText("")).toHaveAttribute(
+      "src",
+      "https://api.okou.ai/api/connector-catalog/lark/icon",
+    );
+    allow.resolve();
+    await waitFor(() => {
+      return expect(browser.calls).toContain(destination);
+    });
+    await page.ready;
+  },
+);

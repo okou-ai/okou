@@ -37,9 +37,9 @@ internal class FoldedWorkspaceSearchFixture(chats: ChatListApiFixture) {
                 .joinToString(",")
         chats.searchMessages = { request ->
             if (request.requestUrl?.queryParameter("keyword") == keyword) {
-                jsonResponse("""{"results":[$matches]}""")
+                """{"results":[$matches]}""".toJsonResponse()
             } else {
-                jsonResponse("""{"results":[]}""")
+                """{"results":[]}""".toJsonResponse()
             }
         }
     }

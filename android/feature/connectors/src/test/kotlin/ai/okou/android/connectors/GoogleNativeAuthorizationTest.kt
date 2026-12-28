@@ -1,18 +1,14 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
-import android.app.Activity
-import android.app.PendingIntent
+import android.app.*
 import android.content.*
 import android.content.Context
-import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
-import android.os.Looper
-import android.os.PatternMatcher
+import android.content.pm.*
+import android.os.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.result.ActivityResultRegistry
-import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.*
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
@@ -27,9 +23,8 @@ import androidx.lifecycle.viewmodel.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.*
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -58,7 +53,7 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
             val (slug, query) = fixture.googleNativeCallbackRequests.single()
             assertEquals("gmail", slug)
-            assertEquals("json", query["responseMode"])
+            assertEquals(setOf("code", "state"), query.keys)
             assertEquals(CONNECTOR_GOOGLE_NATIVE_STATE, query["state"])
             assertEquals(CONNECTOR_GOOGLE_NATIVE_CODE, query["code"])
             assertTrue(fixture.oauthCompletionRequests.get() >= 1)
@@ -86,9 +81,7 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
     @Test
     fun cancelledGoogleNativeAuthorizationReturnsIdleRetryableStateWithoutBrowser() =
         withGoogleNativeModel { fixture, model ->
-            val step = model.startGoogleNative()
-
-            model.cancelGoogleNativeAuthorization(step.attemptId)
+            model.cancelGoogleNativeAuthorization(model.startGoogleNative().attemptId)
             assertTrue(model.await { it.action == null }.canChangeAccounts)
             assertEquals(0, fixture.googleNativeCallbackRequests.size)
             assertEquals(0, fixture.oauthCompletionRequests.get())
@@ -125,15 +118,18 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             assertEquals(1, reverifyCalls.get())
             val expected = listOf("gmail" to "android", "gmail" to null)
             assertEquals(expected, fixture.oauthStartNativeAuthorizations.toList())
+            assertEquals(2, fixture.oauthProofHashes.distinct().size)
 
             model.openBrowser { url ->
                 assertEquals(CONNECTOR_AUTHORIZATION_URL, url.toString())
                 true
             }
-            fixture.authorizeGmail()
-            assertTrue(model.onNativeAuthorizationReturn(browserStep.attemptId))
+            val ticket = "t".repeat(43)
+            assertFalse(model.onNativeAuthorizationReturn(step.attemptId, ticket))
+            assertTrue(model.onNativeAuthorizationReturn(browserStep.attemptId, ticket))
             val authorized = model.awaitAuthorized()
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
+            assertEquals(listOf(ticket), fixture.oauthReturnTickets.toList())
             assertEquals(0, fixture.googleNativeCallbackRequests.size)
         }
     }
@@ -318,10 +314,8 @@ internal class NativeAuthorizationSheetTest {
             fixture,
             model ->
             assertBrowserFallback(fixture, model, listOf("slack" to null), CONNECTOR_OAUTH_ATTEMPT)
-            assertEquals(0, google.checkCalls.get())
-            assertEquals(0, google.authorizeCalls.get())
-            assertEquals(0, strava.checkCalls.get())
-            assertEquals(0, strava.launchCalls.get())
+            assertEachCount(0, google.checkCalls.get(), google.authorizeCalls.get())
+            assertEachCount(0, strava.checkCalls.get(), strava.launchCalls.get())
         }
     }
 
@@ -388,16 +382,37 @@ internal class NativeAuthorizationSheetTest {
                 dispatchResult(requestCode, Activity.RESULT_OK, Intent())
             },
             onParseResolution = { resultCode, _ ->
-                if (resultCode == Activity.RESULT_OK) {
+                if (resultCode == Activity.RESULT_OK)
                     GoogleNativeAuthOutcome.Authorized(CONNECTOR_GOOGLE_NATIVE_CODE)
-                } else {
-                    GoogleNativeAuthOutcome.Cancelled
-                }
+                else GoogleNativeAuthOutcome.Cancelled
             },
         ) { fixture, model, authorizer ->
             assertGoogleNativeAuthorized(fixture, model, authorizer)
-            assertEquals(1, launchCalls.get())
-            assertEquals(1, authorizer.parseCalls.get())
+            assertEachCount(1, launchCalls.get(), authorizer.parseCalls.get())
+        }
+    }
+
+    @Test
+    fun revokedResolutionCannotStartBrowserBeforeRecomposition() {
+        val accessLost = mutableStateOf(false)
+        runResolutionScenario(
+            accessLost = accessLost,
+            onLaunch = { requestCode ->
+                // Deliver both events in the same callback, without an intervening frame.
+                accessLost.value = true
+                dispatchResult(requestCode, Activity.RESULT_OK, Intent())
+            },
+            onParseResolution = { _, _ -> GoogleNativeAuthOutcome.FallbackToBrowser },
+        ) { fixture, model, authorizer ->
+            clickContinueToProvider()
+            awaitCondition("revoked native resolution to settle") {
+                authorizer.parseCalls.get() == 1 && model.uiState.value.action?.busy != true
+            }
+            assertNull(model.uiState.value.action)
+            assertEquals(
+                listOf("gmail" to "android"),
+                fixture.oauthStartNativeAuthorizations.toList(),
+            )
         }
     }
 
@@ -429,16 +444,14 @@ internal class NativeAuthorizationSheetTest {
 
             submit.assertIsNotEnabled()
             val toggleBounds = toggle.assertIsDisplayed().getUnclippedBoundsInRoot()
-            assertTrue(toggleBounds.width >= 48.dp)
-            assertTrue(toggleBounds.height >= 48.dp)
+            assertAllTrue(toggleBounds.width >= 48.dp, toggleBounds.height >= 48.dp)
             toggle.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             toggle.assertIsFocused()
             toggle.performClick()
 
-            val usernameField =
-                compose.onNode(
-                    hasTestTag("connector-basic-auth-username-basic_token") and hasSetTextAction(),
-                )
+            val matcher =
+                hasTestTag("connector-basic-auth-username-basic_token") and hasSetTextAction()
+            val usernameField = compose.onNode(matcher)
             val passwordField =
                 compose.onNode(
                     hasTestTag("connector-basic-auth-password-basic_token") and hasSetTextAction(),
@@ -555,6 +568,7 @@ internal class NativeAuthorizationSheetTest {
 
     private fun runResolutionScenario(
         onLaunch: ActivityResultRegistry.(Int) -> Unit,
+        accessLost: State<Boolean>? = null,
         onParseResolution: (Int, Intent?) -> GoogleNativeAuthOutcome = { _, _ ->
             GoogleNativeAuthOutcome.Cancelled
         },
@@ -568,6 +582,7 @@ internal class NativeAuthorizationSheetTest {
         runSheetScenario(
             authorizer = authorizer,
             activityResultRegistry = testActivityResultRegistry(onLaunch),
+            accessLost = accessLost,
         ) { fixture, model ->
             exercise(fixture, model, authorizer)
         }
@@ -598,6 +613,7 @@ internal class NativeAuthorizationSheetTest {
                                 ),
                             integrationManaged = false,
                             managedStatus = null,
+                            updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
                             headerInjections =
                                 listOf(
                                     CustomConnectorHeaderInjection(
@@ -617,9 +633,8 @@ internal class NativeAuthorizationSheetTest {
                     var visible by mutableStateOf(true)
                     compose.setContent {
                         OkouTheme(dark = false) {
-                            if (visible) {
+                            if (visible)
                                 CustomConnectorAuthorizationSheet(authorization, state, cancel = {})
-                            }
                         }
                     }
                     block { visible = it }
@@ -645,12 +660,11 @@ internal class NativeAuthorizationSheetTest {
                 compose.setContent {
                     CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                         ConnectorVisibilityLifecycle(model, open.value)
-                        if (open.value) {
+                        if (open.value)
                             DisposableEffect(model) {
                                 model.setOpen(true, loadBrowse = false)
                                 onDispose { model.setOpen(false) }
                             }
-                        }
                     }
                 }
                 exercise(fixture, model, owner, open)
@@ -727,6 +741,7 @@ internal class NativeAuthorizationSheetTest {
         stravaAuthorizer: StravaNativeAuthorizer? = null,
         slug: String = "gmail",
         activityResultRegistry: ActivityResultRegistry? = null,
+        accessLost: State<Boolean>? = null,
         exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
         ConnectorApiFixture(includeStravaExample = stravaAuthorizer != null).use { fixture ->
@@ -750,12 +765,10 @@ internal class NativeAuthorizationSheetTest {
                 compose.setContent {
                     OkouTheme(dark = false) {
                         val locals = buildList {
-                            if (authorizer != null) {
+                            if (authorizer != null)
                                 add(LocalGoogleNativeAuthorizer provides authorizer)
-                            }
-                            if (stravaAuthorizer != null) {
+                            if (stravaAuthorizer != null)
                                 add(LocalStravaNativeAuthorizer provides stravaAuthorizer)
-                            }
                             if (activityResultRegistry != null) {
                                 val registry = activityResultRegistry
                                 val owner =
@@ -781,6 +794,7 @@ internal class NativeAuthorizationSheetTest {
                                 action = state.action,
                                 cancel = model::dismissAction,
                                 readFeedback = remember { SnackbarHostState() },
+                                accessLost = accessLost,
                             )
                         }
                     }
@@ -850,24 +864,23 @@ internal class StravaNativeAuthorizerTest {
     private fun registerStravaHandler(context: Context) {
         val pm = shadowOf(context.packageManager)
         val component = ComponentName(STRAVA_PACKAGE_NAME, "$STRAVA_PACKAGE_NAME.OAuthActivity")
-        pm.addOrUpdateActivity(
+        val activityInfo =
             ActivityInfo().apply {
                 packageName = component.packageName
                 name = component.className
                 exported = true
                 applicationInfo = ApplicationInfo().apply { packageName = STRAVA_PACKAGE_NAME }
-            },
-        )
-        pm.addIntentFilterForActivity(
-            component,
+            }
+        pm.addOrUpdateActivity(activityInfo)
+        val intentFilter =
             IntentFilter(Intent.ACTION_VIEW).apply {
                 addCategory(Intent.CATEGORY_DEFAULT)
                 addCategory(Intent.CATEGORY_BROWSABLE)
                 addDataScheme("https")
                 addDataAuthority("www.strava.com", null)
                 addDataPath("/oauth/mobile/authorize", PatternMatcher.PATTERN_LITERAL)
-            },
-        )
+            }
+        pm.addIntentFilterForActivity(component, intentFilter)
     }
 }
 
@@ -888,7 +901,7 @@ private class FakeStravaNativeAuthorizer(
     }
 }
 
-private class FakeGoogleNativeAuthorizer(
+internal class FakeGoogleNativeAuthorizer(
     private val available: Boolean = true,
     private val onAuthorize:
         suspend (ConnectorAuthorization.GoogleNative) -> GoogleNativeAuthOutcome =

@@ -5,6 +5,7 @@ import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/con
 import type { V2ModelItem } from "@okouai/api-contracts/contracts/models";
 import {
   isV2ModelConfigurable,
+  subscriptionTypeToV2ModelProvider,
   v2ModelProviderToSubscriptionType,
   v2ModelSupportsTier,
 } from "@okouai/api-contracts/contracts/v2-model-helpers";
@@ -24,7 +25,7 @@ import {
   cn,
 } from "@okouai/ui";
 import { useLastLoadable, useLastResolved, useSet } from "ccstate-react";
-import { ChevronDown, Settings, Zap } from "lucide-react";
+import { ChevronDown, Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -311,7 +312,12 @@ function groupModelsByProvider(
 
 function usePlanGroupTitle() {
   const { t } = useTranslation();
+  const providerClis = useLastResolved(userModels$)?.providerClis;
   return (type: PersonalSubscriptionProviderType) => {
+    const cli = providerClis?.[subscriptionTypeToV2ModelProvider(type)];
+    if (cli) {
+      return `${cli.name} ${cli.version}`;
+    }
     switch (type) {
       case "codex-oauth-token": {
         return t(($) => {
@@ -362,16 +368,7 @@ function ComposerModelPlanGroup({
   );
 }
 
-const PLAN_ACTION_ROW_CLASS = cn(
-  "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover",
-  MENU_ROW_HEIGHT_CLASS,
-);
-
-/**
- * A plan that is not linked keeps a Connect row under its own heading, so
- * linking one subscription never hides the other; Manage plans leads to
- * Settings > Models for accounts and usage.
- */
+/** Keep a Connect row under each unlinked plan's heading. */
 function ComposerModelPlanActions({
   models,
   model,
@@ -384,7 +381,7 @@ function ComposerModelPlanActions({
   const choose = useSet(chooseModelSubscription$);
   const viewSignal = useViewSignal();
   return (
-    <div className="flex flex-col gap-0.5 pb-1">
+    <div className="flex flex-col gap-0.5 pb-1 empty:hidden">
       {SUBSCRIPTION_PROVIDERS.filter((providerType) => {
         return !models.some((runModel) => {
           return (
@@ -401,7 +398,10 @@ function ComposerModelPlanActions({
               type="button"
               aria-label={title(providerType)}
               aria-describedby={detailId}
-              className={PLAN_ACTION_ROW_CLASS}
+              className={cn(
+                "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover",
+                MENU_ROW_HEIGHT_CLASS,
+              )}
               onClick={() => {
                 detach(
                   choose(model.setModelPickerOpen$, providerType, viewSignal),
@@ -424,23 +424,6 @@ function ComposerModelPlanActions({
           </div>
         );
       })}
-      <button
-        type="button"
-        className={cn(PLAN_ACTION_ROW_CLASS, "text-muted-foreground")}
-        onClick={() => {
-          detach(
-            choose(model.setModelPickerOpen$, null, viewSignal),
-            Reason.DomCallback,
-          );
-        }}
-      >
-        <Settings size={16} aria-hidden="true" className="shrink-0" />
-        <span className="min-w-0 flex-1 truncate">
-          {t(($) => {
-            return $.settings.models.personal.managePlans;
-          })}
-        </span>
-      </button>
     </div>
   );
 }

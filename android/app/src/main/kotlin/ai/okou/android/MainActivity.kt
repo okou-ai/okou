@@ -4,8 +4,6 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionRoot
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceSessionFactory
-import ai.okou.android.entry.clearAppEntryExtras
-import ai.okou.android.entry.extractAppEntryRequest
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
 import ai.okou.android.preferences.toUiColorPalette
@@ -20,6 +18,7 @@ import ai.okou.android.state.SavedStatePolicy
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -33,17 +32,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -125,10 +120,8 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             openDesignSystemCatalogIfRequested(intent)
             ingestNotificationTap(intent)
-            ingestAppEntry(intent)
         } else {
             clearNotificationDestinationExtras(intent)
-            clearAppEntryExtras(intent)
         }
         val authentication = session
         (application as OkouApplication).observeUpdateChecks(lifecycle)
@@ -146,7 +139,7 @@ class MainActivity : AppCompatActivity() {
                 authentication.notificationSwitchFailureId.collectAsStateWithLifecycle()
             val account by authentication.account.collectAsStateWithLifecycle(initialValue = null)
             val updateState by updates.state.collectAsStateWithLifecycle()
-            val pendingShare by incomingShares.pending.collectAsStateWithLifecycle()
+            val pendingShares by incomingShares.pending.collectAsStateWithLifecycle()
             val updateRequired =
                 updateState.required || sessionState.stage == SessionStage.UpdateRequired
             // Capture the rendered owner, rather than reading a newer State value on an old click.
@@ -176,21 +169,12 @@ class MainActivity : AppCompatActivity() {
                     clearLocale -> resetApplicationLocale()
                 }
             }
-            val systemDark = isSystemInDarkTheme()
             val theme = preferences?.theme ?: cachedPreferences?.theme
-            val dark = theme?.toUiThemeMode()?.resolveDark(systemDark) ?: systemDark
-            LaunchedEffect(dark) { enableOkouEdgeToEdge(dark) }
-            OkouTheme(
-                dark,
+            OkouActivityTheme(
+                theme?.toUiThemeMode() ?: OkouThemeMode.SYSTEM,
                 (preferences?.colorTheme ?: cachedPreferences?.colorTheme)?.toUiColorPalette()
                     ?: OkouColorPalette.DEFAULT,
             ) {
-                val windowBackground = MaterialTheme.colorScheme.background.toArgb()
-                LaunchedEffect(windowBackground) {
-                    // The native window can expose its backdrop at the system insets after
-                    // recreation.
-                    window.setBackgroundDrawable(windowBackground.toDrawable())
-                }
                 ProvideSystemTimeFormatRevision {
                     updateHost.Content(updateState, updateRequired) { controls ->
                         SessionRoot(
@@ -235,7 +219,7 @@ class MainActivity : AppCompatActivity() {
                             },
                             updateAvailable = controls.updateAvailable,
                             incomingShare =
-                                pendingShare.takeUnless {
+                                pendingShares.firstOrNull().takeUnless {
                                     updateRequired || sessionState.signingOut
                                 },
                             consumeIncomingShare = incomingShares::consume,
@@ -267,7 +251,6 @@ class MainActivity : AppCompatActivity() {
         if (ingestNotificationTap(intent)) {
             (application as OkouApplication).notificationReconciler.requestReconcile(0L)
         }
-        ingestAppEntry(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -309,18 +292,6 @@ class MainActivity : AppCompatActivity() {
             appEntries.clear()
             incomingShares.clear()
             notificationTaps.submit(destination)
-            return true
-        }
-        return false
-    }
-
-    private fun ingestAppEntry(intent: Intent?): Boolean {
-        val request = extractAppEntryRequest(intent)
-        clearAppEntryExtras(intent)
-        if (request != null) {
-            notificationTaps.clear()
-            incomingShares.clear()
-            appEntries.submit(request)
             return true
         }
         return false
@@ -430,6 +401,14 @@ class MainActivity : AppCompatActivity() {
         )
     }
 }
+
+internal fun buildMainActivityIntent(context: Context): Intent =
+    Intent(context, MainActivity::class.java)
+        .addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP,
+        )
 
 private fun Activity.isDuplicateLauncherLaunch(): Boolean {
     val currentIntent = intent ?: return false

@@ -227,7 +227,7 @@ fun PersonalInstructionsSettings(
         acceptNativeInput()
         val current = model?.uiState?.value ?: return true
         if (current.saveInProgress) return false
-        if (current.draft != null) {
+        if (current.draft != null && current.read != InstructionsRead.Unavailable) {
             if (discard == null) {
                 discard =
                     InstructionsDiscard(
@@ -402,6 +402,10 @@ fun PersonalInstructionsSettings(
         }
     }
     discard?.let { pending ->
+        if (editing == null || state.draft == null || state.draftRevision != pending.revision) {
+            SideEffect { discard = null }
+            return@let
+        }
         OkouConfirmationDialog(
             onDismiss = ::cancelDiscard,
             title = stringResource(R.string.instructions_discard),

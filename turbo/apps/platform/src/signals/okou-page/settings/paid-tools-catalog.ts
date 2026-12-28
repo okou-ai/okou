@@ -7,38 +7,31 @@ import { command, computed, state } from "ccstate";
 import { object } from "zod";
 import { resolveDataRouterUrl } from "../../../lib/platform-host.ts";
 import { fetchResource } from "../../../lib/resource-fetch.ts";
-import { detach, NEVER_RESOLVED_PROMISE, Reason } from "../../utils.ts";
 
 /**
  * Router publishes its MCP tool catalog without credentials and owns every
  * family ID and its text. Only families with a listed tool become controls.
  */
-async function readDataRouterFamilies(
-  signal: AbortSignal,
-): Promise<DataRouterFamily[]> {
+async function readDataRouterFamilies(): Promise<DataRouterFamily[]> {
   const families = new Map<string, DataRouterFamily>();
   const listed = new Set<string>();
   const cursors = new Set<string>();
   let cursor: string | undefined;
   do {
-    const response = await fetchResource(
-      resolveDataRouterUrl(),
-      {
-        method: "POST",
-        ...dataRouterRequest(
-          { method: "tools/list", params: cursor ? { cursor } : {} },
-          cursors.size + 1,
-        ),
-      },
-      signal,
-    );
+    const response = await fetchResource(resolveDataRouterUrl(), {
+      method: "POST",
+      ...dataRouterRequest(
+        { method: "tools/list", params: cursor ? { cursor } : {} },
+        cursors.size + 1,
+      ),
+    });
     if (!response.ok) {
       throw new Error(
         `Data Router discovery failed (HTTP ${String(response.status)})`,
       );
     }
     const body: unknown = await response.json();
-    signal.throwIfAborted();
+
     const page = object({ result: dataRouterToolsPageSchema }).parse(
       body,
     ).result;
@@ -66,23 +59,21 @@ async function readDataRouterFamilies(
   });
 }
 
-/** Settings and onboarding own independent discoveries and cancellation. */
+/** Each surface invalidates its own catalog on entry. Read only on demand. */
 export function createPaidToolsCatalogSignals() {
-  // Keep the operation itself so loadables own its status; derived values
-  // never capture the owning page or Settings AbortSignal.
-  const request$ = state<Promise<DataRouterFamily[]>>(NEVER_RESOLVED_PROMISE);
+  const catalogReload$ = state(0);
   const catalog$ = computed((get) => {
-    return get(request$);
+    get(catalogReload$);
+    return readDataRouterFamilies();
   });
-  const startDiscovery$ = command(({ set }, signal: AbortSignal): void => {
-    signal.throwIfAborted();
-    const request = readDataRouterFamilies(signal);
-    set(request$, request);
-    detach(request, Reason.Daemon, "Public tool catalog discovery");
+  const reload$ = command(({ set }) => {
+    set(catalogReload$, (value) => {
+      return value + 1;
+    });
   });
-  return { catalog$, startDiscovery$ };
+  return { catalog$, reload$ };
 }
 
 const settingsCatalog = createPaidToolsCatalogSignals();
 export const dataRouterCatalog$ = settingsCatalog.catalog$;
-export const startPaidToolsCatalogDiscovery$ = settingsCatalog.startDiscovery$;
+export const reloadPaidToolsCatalog$ = settingsCatalog.reload$;

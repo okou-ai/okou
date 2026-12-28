@@ -71,6 +71,10 @@ const fileUrlInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       downloadUrl,
       publicUrl: object.isPrivate ? null : object.url,
       previewImageUrl,
+      ...("voiceDurationSeconds" in object &&
+      object.voiceDurationSeconds !== undefined
+        ? { voiceDurationSeconds: object.voiceDurationSeconds }
+        : {}),
     },
   };
 });

@@ -33,18 +33,15 @@ internal class ChatFilePreviewFixture(private val api: ChatListApiFixture) {
         val originalUrl = api.server.url("/chat-file/download")
         api.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath
-            if (path == "/api/web/file-url" || path?.startsWith("/chat-file/") == true) {
+            if (path == "/api/web/file-url" || path?.startsWith("/chat-file/") == true)
                 requests += checkNotNull(path)
-            }
             when (path) {
                 "/api/web/file-url" ->
-                    if (denied || request.requestUrl?.queryParameter("file_id") != fileId) {
+                    if (denied || request.requestUrl?.queryParameter("file_id") != fileId)
                         MockResponse().setResponseCode(404)
-                    } else {
-                        jsonResponse(
-                            """{"url":"$previewUrl","downloadUrl":"$originalUrl","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                        )
-                    }
+                    else
+                        """{"url":"$previewUrl","downloadUrl":"$originalUrl","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                            .toJsonResponse()
                 "/chat-file/preview" -> MockResponse().setBody(preview)
                 "/chat-file/download" -> MockResponse().setBody(original)
                 else -> null

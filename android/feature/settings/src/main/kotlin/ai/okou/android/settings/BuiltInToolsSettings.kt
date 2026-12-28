@@ -13,9 +13,9 @@ import ai.okou.android.api.generated.settings.defaultImageToolModel
 import ai.okou.android.api.generated.settings.imageToolOptions
 import ai.okou.android.api.httpRejection
 import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import kotlin.time.TimeSource
@@ -56,11 +56,12 @@ data class BuiltInToolsState(
 ) {
     val displayedImage: String?
         get() {
-            val model = pendingImage?.id ?: confirmedImage
-            val option = imageToolOptions.firstOrNull { it.id == model }
+            val pending = pendingImage?.id
+            if (pending != null) return pending
+            val option = imageToolOptions.firstOrNull { it.id == confirmedImage }
             return if (paidImageModelsAvailable == false && option?.requiresPaidPlan == true)
                 defaultImageToolModel
-            else model
+            else confirmedImage
         }
 
     internal fun canChooseImage(option: ImageToolOption): Boolean =
@@ -133,7 +134,7 @@ class BuiltInToolsSettings(
             },
         )
 
-    private val toolPreferencesRead =
+    private val toolPreferencesRead: CoalescedRead<Set<String>> =
         CoalescedRead(
             scope = scope,
             canRead = ::canRead,
@@ -148,6 +149,7 @@ class BuiltInToolsSettings(
                     writing = { it.savingTools.isNotEmpty() },
                     revision = { toolRevision },
                 ) {
+                    toolPreferencesRead.takePending()
                     service.disabledTools()
                 }
             },
@@ -170,10 +172,9 @@ class BuiltInToolsSettings(
                 }
             },
             onSessionFailure = ::reportSessionFailure,
-            retryDelay = { _, _ -> null },
         )
 
-    private val imagePreferenceRead =
+    private val imagePreferenceRead: CoalescedRead<String> =
         CoalescedRead(
             scope = scope,
             canRead = ::canRead,
@@ -193,6 +194,7 @@ class BuiltInToolsSettings(
                     writing = { it.pendingImage != null },
                     revision = { imageRevision },
                 ) {
+                    imagePreferenceRead.takePending()
                     currentImageToolModel(service.imageModel()) ?: defaultImageToolModel
                 }
             },
@@ -211,7 +213,6 @@ class BuiltInToolsSettings(
                 }
             },
             onSessionFailure = ::reportSessionFailure,
-            retryDelay = { _, _ -> null },
         )
 
     private val imagePlanRead =
@@ -280,12 +281,10 @@ class BuiltInToolsSettings(
 
     fun refresh() {
         if (!canRead()) return
-        // Reconnecting starts fresh reads even if a request on the old link is still pending.
-        clearCatalogFeedback()
-        catalogRead.replace()
-        toolPreferencesRead.replace()
-        imagePreferenceRead.replace()
-        imagePlanRead.replace()
+        catalogRead.refresh()
+        toolPreferencesRead.refresh()
+        imagePreferenceRead.refresh()
+        imagePlanRead.refresh()
     }
 
     fun invalidateBilling() {
@@ -341,25 +340,21 @@ class BuiltInToolsSettings(
             state.first { !writing(it) }
             if (!canRead()) return null
             val before = revision()
-            var value: T? = null
-            val failure =
-                retryBoundedRead(canRead = ::canRead) {
-                    try {
-                        value = load()
-                        null
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        error
-                    }
-                }
-            currentCoroutineContext().ensureActive()
-            if (!canRead()) return null
-            if (failure != null && failure.isWorkspaceSessionFailure()) throw failure
-            if (before == revision()) {
-                if (failure != null) throw failure
-                return value
+            try {
+                val value = load()
+                currentCoroutineContext().ensureActive()
+                if (before == revision()) return value
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                // Superseded reads still count toward the retry budget and must honor Retry-After.
+                if (
+                    before == revision() ||
+                        error.isTransientApiFailure() ||
+                        error.isWorkspaceSessionFailure()
+                )
+                    throw error
             }
         }
         return null

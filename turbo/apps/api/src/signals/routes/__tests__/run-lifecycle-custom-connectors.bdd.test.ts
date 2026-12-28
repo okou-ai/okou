@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -8,7 +9,6 @@ import {
   builtinConnectorManualGrantContract,
   builtinConnectorOauthStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import {
   customConnectorByIdContract,
   customConnectorOAuth2Contract,
@@ -59,7 +59,6 @@ import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { customConnectorsDeleteRoutes } from "../custom-connectors-delete";
 import { customConnectorsGetRoutes } from "../custom-connectors-get";
@@ -142,7 +141,6 @@ const app = setupApp({
     ...connectorPermissionsRoutes,
     ...builtinConnectorsRoutes,
     ...builtinConnectorsAutomaticRoutes,
-    ...builtinConnectorsSlugCallbackRoutes,
     ...customConnectorsRoutes,
     ...customConnectorsGetRoutes,
     ...customConnectorsUpdateRoutes,
@@ -169,7 +167,6 @@ const connectorAccountsApi = app(connectorAccountsContract);
 const connectorPermissionsApi = app(connectorPermissionsContract);
 const builtinManualGrantApi = app(builtinConnectorManualGrantContract);
 const builtinOauthStartApi = app(builtinConnectorOauthStartContract);
-const builtinOauthCallbackApi = app(builtinConnectorsSlugCallbackContract);
 const builtinAutomaticApi = app(builtinConnectorAutomaticContract);
 const customConnectorsApi = app(customConnectorsContract);
 const customConnectorByIdApi = app(customConnectorByIdContract);
@@ -637,24 +634,26 @@ function prepareRunEnvironment(
       mockCloudflareConnectorOAuth();
     }
     const started = await accept(
-      builtinOauthStartApi.start({
-        headers: signIn(actor),
-        params: { connectorSlug },
-        body: { authMethod: "oauth", account: { intent: "add" } },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return builtinOauthStartApi.start({
+          extraHeaders,
+          headers: signIn(actor),
+          params: { connectorSlug },
+          body: { completion, authMethod: "oauth", account: { intent: "add" } },
+        });
       }),
       [200],
     );
     const state = stateOf(started.body.authorizationUrl);
     const completed = await accept(
-      builtinOauthCallbackApi.callback({
-        headers: {},
-        params: { connectorSlug },
-        query: {
+      completeOAuth(
+        context,
+        { kind: "builtin", connectorSlug: connectorSlug },
+        {
           code: `code-${randomUUID()}`,
           state,
-          responseMode: "json",
         },
-      }),
+      ),
       [200],
     );
     if (completed.body.status !== "success") {
@@ -686,10 +685,13 @@ function prepareRunEnvironment(
     },
   ): Promise<string> {
     const started = await accept(
-      customConnectorOAuth2Api.start({
-        headers: signIn(actor),
-        params: { id: connectorId },
-        body: { account },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return customConnectorOAuth2Api.start({
+          extraHeaders,
+          headers: signIn(actor),
+          params: { id: connectorId },
+          body: { completion, account },
+        });
       }),
       [200],
     );
@@ -698,13 +700,14 @@ function prepareRunEnvironment(
     }
     const state = stateOf(started.body.authorizationUrl);
     const completed = await accept(
-      customConnectorOAuth2Api.callback({
-        query: {
+      completeOAuth(
+        context,
+        { kind: "custom" },
+        {
           state,
           code: `custom-oauth-code-${randomUUID()}`,
-          responseMode: "json",
         },
-      }),
+      ),
       [200],
     );
     if (completed.body.status !== "success") {
@@ -1278,10 +1281,13 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
           [200],
         ),
         accept(
-          customConnectorOAuth2Api.start({
-            headers: signIn(actor),
-            params: { id: autoCreated.body.id },
-            body: { account: { intent: "add" } },
+          startOAuth(context, ({ extraHeaders, completion }) => {
+            return customConnectorOAuth2Api.start({
+              extraHeaders,
+              headers: signIn(actor),
+              params: { id: autoCreated.body.id },
+              body: { completion, account: { intent: "add" } },
+            });
           }),
           [200],
         ),
@@ -2742,10 +2748,17 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       await envSetup.awaitBootstrap();
 
       const startedAuth = await accept(
-        builtinAutomaticApi.start({
-          headers: signIn(actor),
-          params: { connectorSlug: fixture.slug },
-          body: { authMethod: fixture.methodId, account: { intent: "add" } },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return builtinAutomaticApi.start({
+            extraHeaders,
+            headers: signIn(actor),
+            params: { connectorSlug: fixture.slug },
+            body: {
+              completion,
+              authMethod: fixture.methodId,
+              account: { intent: "add" },
+            },
+          });
         }),
         [200],
       );
@@ -2753,14 +2766,15 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         throw new Error("Expected builtin Automatic OAuth authorization URL");
       }
       const callback = await accept(
-        builtinAutomaticApi.callback({
-          query: {
+        completeOAuth(
+          context,
+          { kind: "automatic" },
+          {
             state: stateOf(startedAuth.body.authorizationUrl),
             code: `auto-code-${randomUUID()}`,
             iss: provider.issuer,
-            responseMode: "json",
           },
-        }),
+        ),
         [200],
       );
       expect(callback.body.status).toBe("success");

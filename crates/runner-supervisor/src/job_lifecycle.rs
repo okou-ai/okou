@@ -82,6 +82,35 @@ pub fn completion_failure_reason(
     }
 }
 
+/// Resolve the terminal `(exit_code, failure_reason)` reported to the provider,
+/// preserving host-confirmed OOM precedence over a Guest `unknown` reason.
+#[must_use]
+pub fn resolve_deferred_completion_outcome(
+    exit_code: i32,
+    host_failure_reason: Option<RequestFailureReason>,
+    deferred_completion: Option<&DeferredCompletion>,
+) -> (i32, Option<RequestFailureReason>) {
+    match deferred_completion {
+        Some(DeferredCompletion::Guest {
+            exit_code: guest_exit,
+            failure_reason: guest_reason,
+            ..
+        }) => {
+            let reason = if *guest_exit != 0
+                && *guest_exit == exit_code
+                && *guest_reason == Some(RequestFailureReason::Unknown)
+                && host_failure_reason == Some(RequestFailureReason::GuestMemoryOomKilled)
+            {
+                host_failure_reason
+            } else {
+                *guest_reason
+            };
+            (*guest_exit, reason)
+        }
+        Some(DeferredCompletion::Runner) | None => (exit_code, host_failure_reason),
+    }
+}
+
 pub(crate) async fn report_pre_executor_failure(
     provider: &dyn JobProvider,
     run_id: RunId,
@@ -400,24 +429,14 @@ impl CompletionPayload {
         } = self;
         // Keep the staged Guest outcome across late cleanup errors. Runner can
         // confirm an agent OOM after the Guest handed off an unknown failure.
-        let (exit_code, failure_reason, guest) = match deferred_completion {
-            Some(DeferredCompletion::Guest {
-                exit_code: guest_exit,
-                failure_reason: guest_reason,
-                outputs,
-            }) => {
-                let reason = if guest_exit != 0
-                    && guest_exit == exit_code
-                    && guest_reason == Some(RequestFailureReason::Unknown)
-                    && failure_reason == Some(RequestFailureReason::GuestMemoryOomKilled)
-                {
-                    failure_reason
-                } else {
-                    guest_reason
-                };
-                (guest_exit, reason, Some(outputs))
-            }
-            Some(DeferredCompletion::Runner) | None => (exit_code, failure_reason, None),
+        let (exit_code, failure_reason) = resolve_deferred_completion_outcome(
+            exit_code,
+            failure_reason,
+            deferred_completion.as_ref(),
+        );
+        let guest = match deferred_completion {
+            Some(DeferredCompletion::Guest { outputs, .. }) => Some(outputs),
+            Some(DeferredCompletion::Runner) | None => None,
         };
         let provider_completion_started = Instant::now();
         provider

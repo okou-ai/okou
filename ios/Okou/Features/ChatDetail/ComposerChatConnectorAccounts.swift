@@ -113,6 +113,7 @@ struct ConnectorAccountPolicyMenu: View {
       }
       .frame(minHeight: OkouControl.minimumTarget)
     }
+    .okouHoverEffect()
     .accessibilityLabel("Access for \(account.label)")
     .accessibilityValue(duration.map { Text("\(Text(status)) \(Text($0))") } ?? Text(status))
   }

@@ -1,9 +1,6 @@
 import { readChromeProfiles } from "@okouai/core/node-tunnel/chrome";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  featureSwitches$,
-  localCodingAgents$,
-} from "./external/feature-switch.ts";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
@@ -32,6 +29,7 @@ import type {
 } from "@okouai/api-contracts/client/types";
 import { apiClient$ } from "./api-client.ts";
 import { rootVersion$ } from "./root-signal.ts";
+import { throwIfAbort } from "./utils.ts";
 
 import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
 
@@ -112,7 +110,6 @@ export class ControlRefused extends NodeTunnelError {
 
 async function acquireControlV3(params: {
   readonly chromeProfiles?: boolean;
-  readonly localCodingAgents?: boolean;
   readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
   readonly connectionId: string;
   readonly started: number;
@@ -130,9 +127,7 @@ async function acquireControlV3(params: {
         ...(loopback ? { bridge: loopback.proof } : {}),
         services: params.chromeProfiles
           ? ["svc:chrome-profiles"]
-          : params.localCodingAgents
-            ? ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"]
-            : ["svc:meta", "svc:fs", "svc:resources"],
+          : ["svc:meta", "svc:fs", "svc:resources"],
       },
       query: {
         service: "control",
@@ -210,7 +205,6 @@ function createControlAcquisition(dedicated: boolean) {
     signal.throwIfAborted();
     const api = get(apiClient$)(nodeTunnelContract);
     const pureBrowserDialer = get(pureBrowserIrohDialer$);
-    const localCodingAgents = get(localCodingAgents$);
 
     const pool = dedicated ? createControlPool(now) : get(controlPool$);
     const lease = await pool.acquire(
@@ -224,7 +218,6 @@ function createControlAcquisition(dedicated: boolean) {
           owner,
           existing,
           pureBrowserDialer,
-          localCodingAgents,
         });
       },
     );
@@ -238,7 +231,6 @@ function createControlAttempt(dedicated: boolean) {
     signal.throwIfAborted();
     const api = get(apiClient$)(nodeTunnelContract);
     const pureBrowserDialer = get(pureBrowserIrohDialer$);
-    const localCodingAgents = get(localCodingAgents$);
 
     const pool = dedicated ? createControlPool(now) : get(controlPool$);
     const result = await pool.tryAcquire(
@@ -252,7 +244,6 @@ function createControlAttempt(dedicated: boolean) {
           owner,
           existing,
           pureBrowserDialer,
-          localCodingAgents,
         });
       },
     );
@@ -272,11 +263,14 @@ export const requestNodeFs$ = command(
     path: string,
     signal: AbortSignal,
   ): Promise<NodeTunnelOutcome<unknown>> => {
+    // The folder picker consumes a typed outcome even for plain dial errors
+    // (not just NodeTunnelError) and truncated or invalid JSON responses.
     const [control] = await Promise.allSettled([
       set(acquireControl$, connectionId, signal),
     ]);
     signal.throwIfAborted();
     if (control.status === "rejected") {
+      throwIfAbort(control.reason);
       if (control.reason instanceof ControlRefused) {
         return {
           kind: "api-error",
@@ -287,47 +281,54 @@ export const requestNodeFs$ = command(
       return { kind: "transport-error" };
     }
     const { session, release } = control.value;
+    return await set(readNodeFs$, { session }, path, signal).finally(release);
+  },
+);
+
+// Panels keep a dedicated connection across requests. Check its ticket
+// before opening a new stream. A one-shot read has just acquired a ticket.
+export interface NodeFsTunnel {
+  readonly session: NodeTunnelSession;
+  readonly ensureFresh?: () => Promise<void>;
+}
+
+const readNodeFs$ = command(
+  async (
+    _context,
+    session: NodeFsTunnel,
+    path: string,
+    signal: AbortSignal,
+  ): Promise<NodeTunnelOutcome<unknown>> => {
     const [fetched] = await Promise.allSettled([
       fetchNodeJson(session, path, signal),
-    ]).finally(release);
+    ]);
     signal.throwIfAborted();
     if (fetched.status === "rejected") {
+      throwIfAbort(fetched.reason);
       return { kind: "transport-error" };
     }
-    const { status, body } = fetched.value;
-    return status === 200
-      ? { kind: "ok", value: body }
-      : { kind: "node-error", status, code: errorCode(body) };
+    return fetched.value;
   },
 );
 
 export async function fetchNodeJson(
-  session: NodeTunnelSession,
+  tunnel: NodeFsTunnel,
   path: string,
-  signal: AbortSignal,
-) {
-  const response = await nodeTunnelFetch(session, "svc:fs", {
+  signal?: AbortSignal,
+): Promise<NodeTunnelOutcome<unknown>> {
+  if (tunnel.ensureFresh) {
+    await tunnel.ensureFresh();
+    signal?.throwIfAborted();
+  }
+  const response = await nodeTunnelFetch(tunnel.session, "svc:fs", {
     method: "GET",
     path,
     signal,
   });
-  return { status: response.status, body: await response.json() };
-}
-
-export async function postNodeLocalAgentJson(
-  session: NodeTunnelSession,
-  path: string,
-  body: unknown,
-  signal: AbortSignal,
-) {
-  const response = await nodeTunnelFetch(session, "svc:local-agent", {
-    method: "POST",
-    path,
-    headers: { "Content-Type": "application/json" },
-    body: new TextEncoder().encode(JSON.stringify(body)),
-    signal,
-  });
-  return { status: response.status, body: await response.json() };
+  const body: unknown = await response.json();
+  return response.status === 200
+    ? { kind: "ok", value: body }
+    : { kind: "node-error", status: response.status, code: errorCode(body) };
 }
 
 export function errorCode(body: unknown): string | undefined {

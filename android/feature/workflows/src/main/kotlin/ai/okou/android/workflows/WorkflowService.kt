@@ -242,8 +242,8 @@ class WorkflowService internal constructor(internal val operations: WorkflowOper
         }
     }
 
-    suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowCatalogItem> =
+    suspend fun visibleWorkflows(): List<WorkflowCatalogItem> =
         operations.workflows().mapNotNull {
-            if (it.id in ids && it.official == null) it.toCatalogItem() else null
+            if (it.official == null) it.toCatalogItem() else null
         }
 }

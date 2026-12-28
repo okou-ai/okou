@@ -30,7 +30,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.rememberReducedMotion
+import ai.okou.android.rememberAnimationActive
 import ai.okou.android.showFeedbackVisuals
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.background
@@ -82,12 +82,11 @@ internal fun CatalogStatusAndFeedback() {
     val open = LocalCatalogOpen.current
     OkouCatalogPage(CatalogPage.StatusAndFeedback) {
         OkouCatalogSection("Running", source = "Okou, over Material 3 · Badge") {
+            val runningFrame = rememberCatalogFrame()
             StatusSampleLine("The transcript's working line") {
-                ConversationThinkingMark(rememberCatalogFrame())
+                ConversationThinkingMark(runningFrame)
             }
-            StatusSampleLine("Working chat preview") {
-                ChatRunningWave(rememberCatalogFrame(), row = 0)
-            }
+            StatusSampleLine("Working chat preview") { ChatRunningWave(runningFrame, row = 0) }
             StatusSampleLine("A working chat in the inbox") { OkouRunningSpinner() }
             StatusSampleLine("Something unread behind a button") {
                 OkouUnreadBadge(visible = true) { BadgedGlyph(UiR.drawable.okou_ic_more_vert) }
@@ -235,13 +234,13 @@ private fun BadgedGlyph(icon: Int) {
     )
 }
 
-/** The running clock the transcript passes its thinking mark; still with reduced motion. */
+/** The running clock the transcript passes its thinking mark; still when animations pause. */
 @Composable
 private fun rememberCatalogFrame(): LongState {
     val frame = remember { mutableLongStateOf(STATIC_RUNNING_FRAME) }
-    val reduced = rememberReducedMotion()
-    LaunchedEffect(reduced) {
-        if (reduced) frame.longValue = STATIC_RUNNING_FRAME
+    val active = rememberAnimationActive()
+    LaunchedEffect(active) {
+        if (!active) frame.longValue = STATIC_RUNNING_FRAME
         else while (true) withInfiniteAnimationFrameNanos { frame.longValue = it }
     }
     return frame

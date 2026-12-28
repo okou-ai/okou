@@ -36,9 +36,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /**
- * Material's Checkbox themed for Okou. Form checkboxes are ink ([MaterialTheme]'s `primary`) with a
- * page-coloured check; the unchecked box is the `outline` gray, the first that keeps 3:1 on the
- * page (iOS draws `control-border`, which does not).
+ * Form checkboxes use the workspace accent with a page-colored check. The unchecked outline keeps
+ * 3:1 contrast against the page.
  */
 object OkouCheckboxDefaults {
     @Composable
@@ -52,10 +51,8 @@ object OkouCheckboxDefaults {
     }
 
     /**
-     * iOS `OkouSelectionIndicator` / `OkouSelectionButton` (picking messages or items): Material's
-     * checkbox in the iOS mark's colours, amber with an ink check, so a picked item reads the same
-     * as on iOS while keeping Android's checkbox shape and motion. Use `TriStateCheckbox` for a
-     * partially selected group (iOS `isIndeterminate`).
+     * Selection marks use the theme's action fill and glyph with Material's checkbox shape and
+     * motion. Use `TriStateCheckbox` for a partially selected group.
      */
     @Composable
     fun selectionColors(): CheckboxColors {
@@ -68,7 +65,7 @@ object OkouCheckboxDefaults {
     }
 }
 
-/** Material's RadioButton themed for Okou: ink when selected, the `outline` gray otherwise. */
+/** Selected radios use the workspace accent. Unselected radios keep the neutral outline. */
 object OkouRadioButtonDefaults {
     @Composable
     fun colors(): RadioButtonColors {
@@ -81,21 +78,20 @@ object OkouRadioButtonDefaults {
 }
 
 /**
- * Material's Switch themed for Okou: the brand amber track with a white thumb when on, as iOS tints
- * its `Toggle`; Material's outlined track when off. A disabled switch that is on keeps a faded
- * amber, so a row that is saving does not read as off.
+ * The active track uses Web's checked switch color and a white thumb. A switch keeps a faded
+ * version of its checked color while saving.
  */
 object OkouSwitchDefaults {
     @Composable
     fun colors(): SwitchColors {
-        val amber = LocalOkouColors.current.primaryAction
+        val track = LocalOkouColors.current.checkedSwitchTrack
         val surface = MaterialTheme.colorScheme.surface
         return SwitchDefaults.colors(
             checkedThumbColor = Color.White,
-            checkedTrackColor = amber,
+            checkedTrackColor = track,
             disabledCheckedThumbColor =
                 Color.White.copy(alpha = DISABLED_THUMB).compositeOver(surface),
-            disabledCheckedTrackColor = amber.copy(alpha = DISABLED_TRACK).compositeOver(surface),
+            disabledCheckedTrackColor = track.copy(alpha = DISABLED_TRACK).compositeOver(surface),
         )
     }
 

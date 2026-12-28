@@ -15,7 +15,7 @@ APPROVED_ACTIONS = {
     "actions/cache/restore": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",  # v6.1.0
     "actions/cache/save": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",  # v6.1.0
     "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",  # v7.0.1
-    "actions/create-github-app-token": "f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",  # v3.4.0
+    "actions/create-github-app-token": "acaece7d8da19e4b5d04e168913c70a76932682e",  # v3.5.0
     "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333",  # v8.0.2
     "actions/github-script": "3a2844b7e9c422d3c10d287c895573f7108da1b3",  # v9.0.0
     "actions/setup-node": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",  # v7.2.0
@@ -37,7 +37,7 @@ APPROVED_ACTIONS = {
     "okou-ai/release-please-action": "9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2",  # v5.0.0-okou
     "pnpm/action-setup": "73e46992e05b19abd31f2f3c20e0e7370d762115",  # v6.1.1
     "slackapi/slack-github-action": "0bc3581177d9a0f8d555e07689384b376528e8fa",  # v4.1.0
-    "taiki-e/install-action": "501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c",  # v2.91.3
+    "taiki-e/install-action": "4fead11d320dd82fe0017341561c0da863a5896b",  # v2.91.7
 }
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
 

@@ -51,6 +51,27 @@ fn jobs_root() -> PathBuf {
     std::env::temp_dir().join(format!("okou-remote-host-{uid}"))
 }
 
+fn open_job_dir(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+}
+
+fn lock_job_dir(path: &Path) -> io::Result<File> {
+    let lease = open_job_dir(path)?;
+    lease.lock_shared()?;
+    Ok(lease)
+}
+
+fn dir_expired(dir: &File, now: SystemTime) -> bool {
+    dir.metadata()
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|modified| now.duration_since(modified).ok())
+        .is_some_and(|age| age >= JOB_TTL)
+}
+
 fn remove_expired_jobs(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
@@ -58,16 +79,13 @@ fn remove_expired_jobs(root: &Path) {
     let now = SystemTime::now();
     for entry in entries.flatten() {
         let path = entry.path();
-        // An earlier script may still be writing to this directory.
-        if let Ok(dir) = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-            .open(&path)
+        // Check TTL before taking an exclusive lock so concurrent jobs' fresh
+        // directories are never locked, then re-check under the lock in case a
+        // long-running job just refreshed its mtime on completion.
+        if let Ok(dir) = open_job_dir(&path)
+            && dir_expired(&dir, now)
             && dir.try_lock().is_ok()
-            && let Ok(meta) = dir.metadata()
-            && let Ok(modified) = meta.modified()
-            && let Ok(age) = now.duration_since(modified)
-            && age >= JOB_TTL
+            && dir_expired(&dir, now)
         {
             let _ = fs::remove_dir_all(&path);
         }
@@ -92,10 +110,8 @@ struct JobFilesState {
 }
 
 impl JobFiles {
-    fn new(dir: PathBuf, activity: super::context::Activity) -> io::Result<Arc<Self>> {
-        let lease = File::open(&dir)?;
-        lease.try_lock_shared()?;
-        Ok(Arc::new(Self {
+    fn from_lease(dir: PathBuf, lease: File, activity: super::context::Activity) -> Arc<Self> {
+        Arc::new(Self {
             _lease: lease,
             _activity: activity,
             dir,
@@ -104,7 +120,13 @@ impl JobFiles {
                 relaying: true,
                 keep: false,
             }),
-        }))
+        })
+    }
+
+    #[cfg(test)]
+    fn new(dir: PathBuf, activity: super::context::Activity) -> io::Result<Arc<Self>> {
+        let lease = lock_job_dir(&dir)?;
+        Ok(Self::from_lease(dir, lease, activity))
     }
 
     fn relay_ended(&self, delivered_all: bool) {
@@ -255,7 +277,10 @@ impl Drop for PendingDir {
 
 pub(crate) struct PreparedJob {
     job_id: String,
+    // Field order is load-bearing: dropping an aborted PreparedJob deletes the
+    // output directory before releasing its shared flock lease.
     dir: PendingDir,
+    lease: File,
     tails: [Tail; 2],
     changes: Option<output_watch::Changes>,
     cwd: PathBuf,
@@ -272,26 +297,39 @@ pub(crate) fn prepare(
     shell: Arc<ShellEnv>,
     directories: &DirectoryBrowser,
 ) -> Result<PreparedJob, String> {
-    let job_id = uuid::Uuid::new_v4().to_string();
-    let root = jobs_root();
-    let dir = root.join(&job_id);
-    let stdout_path = dir.join("stdout");
-    let stderr_path = dir.join("stderr");
-    let prepared = ensure_private_dir(&root)
-        .and_then(|()| {
-            remove_expired_jobs(&root);
-            ensure_private_dir(&dir)
-        })
-        .and_then(|()| Ok((create_output(&stdout_path)?, create_output(&stderr_path)?)));
-    let ((stdout_writer, stdout_reader), (stderr_writer, stderr_reader)) = match prepared {
-        Ok(files) => files,
-        Err(err) => {
-            let _ = fs::remove_dir_all(&dir);
-            return Err(format!("Could not prepare the command output files: {err}"));
-        }
-    };
+    prepare_in(&jobs_root(), request, script, labels, shell, directories)
+}
 
-    let dir = PendingDir(Some(dir));
+fn prepare_in(
+    root: &Path,
+    request: ExecRequest,
+    script: String,
+    labels: ActivityLabels,
+    shell: Arc<ShellEnv>,
+    directories: &DirectoryBrowser,
+) -> Result<PreparedJob, String> {
+    let job_id = uuid::Uuid::new_v4().to_string();
+    let dir_path = root.join(&job_id);
+    let stdout_path = dir_path.join("stdout");
+    let stderr_path = dir_path.join("stderr");
+    let lease = ensure_private_dir(root)
+        .and_then(|()| {
+            remove_expired_jobs(root);
+            ensure_private_dir(&dir_path)
+        })
+        .and_then(|()| lock_job_dir(&dir_path))
+        .map_err(|err| {
+            let _ = fs::remove_dir_all(&dir_path);
+            format!("Could not prepare the command output files: {err}")
+        })?;
+    // Declared after `lease` so an early error below removes `dir_path` before
+    // dropping `lease` (reverse local drop order).
+    let dir = PendingDir(Some(dir_path));
+    let ((stdout_writer, stdout_reader), (stderr_writer, stderr_reader)) =
+        create_output(&stdout_path)
+            .and_then(|stdout| Ok((stdout, create_output(&stderr_path)?)))
+            .map_err(|err| format!("Could not prepare the command output files: {err}"))?;
+
     let tails = [
         Tail {
             message: exec_codec::STDOUT,
@@ -333,6 +371,7 @@ pub(crate) fn prepare(
     Ok(PreparedJob {
         job_id,
         dir,
+        lease,
         tails,
         changes,
         cwd,
@@ -354,6 +393,7 @@ impl PreparedJob {
     {
         let Self {
             job_id,
+            lease,
             mut dir,
             mut tails,
             changes,
@@ -381,12 +421,6 @@ impl PreparedJob {
             started_at: now_iso8601(),
             ..Default::default()
         };
-        let files = JobFiles::new(
-            dir.0
-                .clone()
-                .ok_or_else(|| io::Error::other("Missing output directory"))?,
-            activity,
-        )?;
         // The new session keeps the command out of the node's process group and
         // terminal, and `DropPolicy::Detach` lets it outlive the stream and node.
         let mut group =
@@ -423,7 +457,7 @@ impl PreparedJob {
         };
         append_activity_record(&record);
 
-        dir.disarm();
+        let files = JobFiles::from_lease(dir.disarm(), lease, activity);
         let mut relay_end = RelayEnd {
             files: files.clone(),
             delivered_all: false,
@@ -764,5 +798,98 @@ mod tests {
         };
         assert_eq!(disarmed_path, handed_off);
         assert!(handed_off.exists(), "disarmed PendingDir must not clean up");
+    }
+
+    #[tokio::test]
+    async fn prepare_in_holds_shared_lease_before_run_and_cleans_up_on_drop() {
+        let root = tempfile::tempdir().unwrap();
+        let fresh_dir = root.path().join("job-fresh");
+        let stale_dir = root.path().join("job-stale");
+        fs::create_dir(&fresh_dir).unwrap();
+        fs::create_dir(&stale_dir).unwrap();
+        set_dir_mtime(
+            &stale_dir,
+            SystemTime::now() - Duration::from_secs(2 * 60 * 60),
+        );
+
+        let request = ExecRequest {
+            argv: None,
+            script: None,
+            cwd: None,
+            env: None,
+            timeout_ms: None,
+            max_transfer_bytes: None,
+            preview_bytes: None,
+        };
+        let shell = Arc::new(ShellEnv {
+            program: PathBuf::from("/bin/sh"),
+            vars: None,
+        });
+        let directories = DirectoryBrowser::new(root.path().to_path_buf());
+        let job = prepare_in(
+            root.path(),
+            request,
+            "printf ok".to_string(),
+            ActivityLabels::default(),
+            shell,
+            &directories,
+        )
+        .unwrap();
+
+        assert!(fresh_dir.exists(), "fresh unlocked dir must stay intact");
+        assert!(!stale_dir.exists(), "expired unlocked dir must be removed");
+
+        let job_dir = root.path().join(&job.job_id);
+        assert!(job_dir.exists());
+        let probe = open_job_dir(&job_dir).unwrap();
+        assert!(
+            matches!(probe.try_lock(), Err(fs::TryLockError::WouldBlock)),
+            "PreparedJob must hold its shared directory lease before run()"
+        );
+
+        // Dropping an unrun PreparedJob (aborted upgrade) removes its directory.
+        drop(job);
+        assert!(
+            !job_dir.exists(),
+            "aborted PreparedJob must clean up its dir"
+        );
+    }
+
+    #[test]
+    fn lock_job_dir_waits_for_transient_exclusive_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let job_dir = root.path().join("job-contended");
+        fs::create_dir(&job_dir).unwrap();
+
+        let exclusive = open_job_dir(&job_dir).unwrap();
+        exclusive.try_lock().unwrap();
+
+        let nonblocking = open_job_dir(&job_dir).unwrap();
+        assert!(matches!(
+            nonblocking.try_lock_shared(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let dir_for_thread = job_dir.clone();
+        let waiter = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            let lease = lock_job_dir(&dir_for_thread).unwrap();
+            done_tx.send(()).unwrap();
+            lease
+        });
+
+        started_rx.recv().unwrap();
+        drop(exclusive);
+        done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("lock_job_dir should acquire shared lease once exclusive lock drops");
+        let lease = waiter.join().unwrap();
+        assert!(matches!(
+            open_job_dir(&job_dir).unwrap().try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        drop(lease);
     }
 }

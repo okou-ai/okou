@@ -1,10 +1,10 @@
+import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
   computerRowRadius,
   computerSectionClassName,
 } from "./computer-section.tsx";
-import { encodeResourceKey } from "../../signals/audit-page/audit-page-model.ts";
-import { openAuditHistory$ } from "../../signals/audit-page/audit-page-signals.ts";
+import { openAuditHistory$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { ComputerVersion } from "./computer-version.tsx";
@@ -82,6 +82,7 @@ import {
   LockKeyhole,
   LockKeyholeOpen,
   Pencil,
+  User,
   Users,
   Trash2,
 } from "lucide-react";
@@ -99,12 +100,10 @@ import {
 import { now } from "../../lib/time.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
+  canOpenBrowserPanel,
   computerCatalog$,
-  isComputerDevice,
 } from "../../signals/remote-device-directory.ts";
 import {
-  composerRemoteDeviceClock$,
-  mountComposerRemoteDeviceExpiry$,
   closeDeviceDetails$,
   deviceAccessAllowed,
   inlineDeviceRenameDraft$,
@@ -115,9 +114,8 @@ import {
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
   mountInlineDeviceRename$,
-  mountRemoteHostStatus$,
   openRemoteDeviceRename$,
-  remoteDeviceInventory$,
+  remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
   remoteDeviceRenameRequest$,
   renameRemoteDevice$,
@@ -339,7 +337,11 @@ function RemoteDeviceConnectionRow({
   const content = (
     <>
       <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
-        <Laptop size={16} aria-hidden />
+        {connection.kind === "android" ? (
+          <Smartphone size={16} aria-hidden />
+        ) : (
+          <Laptop size={16} aria-hidden />
+        )}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">
@@ -606,13 +608,7 @@ function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
     <DropdownMenuItem
       onClick={() => {
         detach(
-          openHistory(
-            {
-              type: "remote_device",
-              resourceKey: encodeResourceKey("remote_device", device.id),
-            },
-            viewSignal,
-          ),
+          openHistory(device.id, viewSignal),
           Reason.DomCallback,
           "open device audit logs",
         );
@@ -913,10 +909,10 @@ function DeviceLink({
 function useDeviceLinks(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
   const desktop = device.connections.find((item) => {
-    return item.kind !== "android" && item.supportsRemoteDesktop;
+    return item.supportsRemoteDesktop;
   });
   const terminal = device.connections.find((item) => {
-    return item.kind !== "android" && item.supportsTerminal;
+    return item.supportsTerminal;
   });
   const desktopLink = desktop &&
     (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
@@ -1169,8 +1165,7 @@ function DirectoryIdentity({
           >
             {device.displayName}
           </span>
-          {paired &&
-            paired.kind !== "android" &&
+          {canOpenBrowserPanel(device, paired) &&
             host?.status !== "offline" && (
               <ChevronRight
                 aria-hidden
@@ -1195,23 +1190,19 @@ function DirectoryIdentity({
               {status}
             </span>
           )}
-          {paired?.kind === "android" ? (
-            <span>{connectionLabel(paired.kind)}</span>
-          ) : (
-            <span className="inline-flex min-w-0 items-center gap-1">
-              {row.allowed ? (
-                <LockKeyholeOpen className="size-3 shrink-0" aria-hidden />
-              ) : (
-                <LockKeyhole className="size-3 shrink-0" aria-hidden />
-              )}
-              <span className="sr-only">
-                {t(($) => {
-                  return $.remoteDevices.agentAccess;
-                })}{" "}
-              </span>
-              {row.summary}
+          <span className="inline-flex min-w-0 items-center gap-1">
+            {row.allowed ? (
+              <LockKeyholeOpen className="size-3 shrink-0" aria-hidden />
+            ) : (
+              <LockKeyhole className="size-3 shrink-0" aria-hidden />
+            )}
+            <span className="sr-only">
+              {t(($) => {
+                return $.remoteDevices.agentAccess;
+              })}{" "}
             </span>
-          )}
+            {row.summary}
+          </span>
         </span>
       </span>
     </span>
@@ -1226,9 +1217,7 @@ function DeviceChatButton({
   const { t } = useTranslation();
   const open = useSet(openDeviceChat$);
   const signal = useViewSignal();
-  return device.connections.some((c) => {
-    return c.kind !== "android";
-  }) ? (
+  return device.connections.length > 0 ? (
     <Button
       variant="quiet"
       size="icon-sm"
@@ -1246,31 +1235,81 @@ function DeviceChatButton({
   ) : null;
 }
 
-function ComputerIdentityWithVersion({
+function ComputerIdentityAndScope({
   children,
   device,
   host,
 }: {
   readonly children: ReactNode;
   readonly device: RemoteDirectoryDevice;
-
   readonly host: ReturnType<typeof useDeviceHost>;
 }) {
-  if (!device.software) {
-    return children;
+  const { t } = useTranslation();
+  const separate = useGet(workspaceComputers$);
+  const scope = !device.sharedWithMe && device.sharing?.scope;
+  const version = device.software && (
+    <ComputerVersion device={device} online={host?.status === "online"} />
+  );
+  const sharing = scope && (
+    <span
+      className={cn(
+        "text-xs text-muted-foreground @3xl:col-start-3 @3xl:row-start-1 @3xl:px-3 @3xl:text-sm",
+        separate
+          ? "inline-flex items-center gap-1"
+          : "col-span-full mb-2 pl-13 @3xl:col-span-1 @3xl:mb-0",
+      )}
+    >
+      {separate &&
+        (scope === "private" ? (
+          <User aria-hidden className="size-3 shrink-0 @3xl:hidden" />
+        ) : (
+          <Users aria-hidden className="size-3 shrink-0 @3xl:hidden" />
+        ))}
+      <span className={separate ? "sr-only" : "@3xl:sr-only"}>
+        {t(($) => {
+          return $.remoteDevices.sharingScope;
+        })}{" "}
+      </span>
+      <SharingScope scope={scope} />
+    </span>
+  );
+  if (separate) {
+    // On narrow cards, keep both properties under the name, above the actions.
+    // On wide cards they participate in the same column grid as the header.
+    return (
+      <>
+        {children}
+        {(sharing || version) && (
+          <div className="col-span-full row-start-2 -mt-2 mb-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-13 @3xl:contents">
+            {sharing}
+            {version && (
+              <div className="flex min-w-0 flex-wrap items-center gap-1 @3xl:col-start-2 @3xl:row-start-1">
+                {version}
+              </div>
+            )}
+          </div>
+        )}
+      </>
+    );
   }
   return (
-    <div className="flex min-w-0 flex-1 flex-col items-stretch @lg:flex-row @lg:items-center">
-      {children}
-      <div className="flex max-w-full flex-wrap items-center gap-1 pb-2 pl-13 @lg:pb-0 @lg:pl-2">
-        <ComputerVersion device={device} online={host?.status === "online"} />
-      </div>
-    </div>
+    <>
+      {version ? (
+        <div className="flex min-w-0 flex-1 flex-col items-stretch @lg:flex-row @lg:items-center">
+          {children}
+          <div className="flex max-w-full flex-wrap items-center gap-1 pb-2 pl-13 @lg:pb-0 @lg:pl-2">
+            {version}
+          </div>
+        </div>
+      ) : (
+        children
+      )}
+      {sharing}
+    </>
   );
 }
 
 function DeviceCardContent({ device, row }: DeviceOptionsProps) {
-  const { t } = useTranslation();
   const selected = useGet(remotePanel$);
   const paired = device.connections[0];
   const keywords = useGet(connectorsSearch$);
@@ -1287,10 +1326,12 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
     params.set("pnl_connectionId", paired.id);
   }
 
+  const panelSupported = canOpenBrowserPanel(device, paired);
+
   return (
     <>
-      <ComputerIdentityWithVersion device={device} host={host}>
-        {paired?.kind === "android" ? (
+      <ComputerIdentityAndScope device={device} host={host}>
+        {!(panelSupported && paired) ? (
           identity
         ) : host?.status === "offline" ? (
           <OfflineNode
@@ -1300,7 +1341,7 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
           >
             {identity}
           </OfflineNode>
-        ) : paired ? (
+        ) : (
           <Link
             pathname="/computers"
             options={{ searchParams: params }}
@@ -1311,20 +1352,8 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
           >
             {identity}
           </Link>
-        ) : (
-          identity
         )}
-      </ComputerIdentityWithVersion>
-      {!device.sharedWithMe && device.sharing && (
-        <span className="col-span-full mb-2 pl-13 text-xs text-muted-foreground @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1 @3xl:mb-0 @3xl:px-3 @3xl:text-sm">
-          <span className="@3xl:sr-only">
-            {t(($) => {
-              return $.remoteDevices.sharingScope;
-            })}{" "}
-          </span>
-          <SharingScope scope={device.sharing.scope} />
-        </span>
-      )}
+      </ComputerIdentityAndScope>
       <ComputerRowActions
         device={device}
         row={row}
@@ -1354,16 +1383,21 @@ function ComputerRowActions({
   readonly offline: boolean;
   readonly keywords: string;
 }) {
-  const computer = paired && paired.kind !== "android";
+  const separate = useGet(workspaceComputers$);
   return (
     <>
-      {paired?.kind !== "android" && (paired || device.services) && (
+      {(paired || device.services) && (
         // 44px of inset puts the New chat glyph (8px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
-        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-3">
+        <div
+          className={cn(
+            "col-span-full -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-4",
+            separate ? "row-start-3" : "row-start-2",
+          )}
+        >
           <DeviceChatButton device={device} />
           <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
-            {computer && !offline && (
+            {paired && !offline && (
               <NodeActions device={device} connection={paired} time={row.time}>
                 {(tab, Icon, label) => {
                   return (
@@ -1414,7 +1448,7 @@ function ComputerRowActions({
           )}
         </div>
       )}
-      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8 @3xl:col-start-4">
+      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8 @3xl:col-start-5">
         <DeviceMenuTrigger device={device} />
       </div>
     </>
@@ -1455,39 +1489,6 @@ function DeviceEntry({
   );
 }
 
-export function useDeviceExpiry(
-  allowed: readonly RemoteDirectoryDevice[] | undefined,
-) {
-  const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
-  const clock = useGet(composerRemoteDeviceClock$);
-  const time = now();
-  const nextExpiry = allowed
-    ?.flatMap((device) => {
-      return device.services
-        ? device.services.map((service) => {
-            return service.expiresAt;
-          })
-        : [device.accessExpiresAt];
-    })
-    .reduce<string | null>((earliest, expiresAt) => {
-      return expiresAt &&
-        Date.parse(expiresAt) > time &&
-        (!earliest || Date.parse(expiresAt) < Date.parse(earliest))
-        ? expiresAt
-        : earliest;
-    }, null);
-  return (
-    nextExpiry && (
-      <time
-        hidden
-        dateTime={nextExpiry}
-        key={`${nextExpiry}:${clock}`}
-        ref={mountExpiry}
-      />
-    )
-  );
-}
-
 function DeviceGroupList({
   items,
   received,
@@ -1523,7 +1524,7 @@ function DeviceGroupList({
     );
   }
   return (
-    <div className="min-w-0 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+    <div className="min-w-0 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]">
       {!received &&
         items.some((item) => {
           return !!item.sharing;
@@ -1534,7 +1535,7 @@ function DeviceGroupList({
                 return $.remoteDevices.name;
               })}
             </span>
-            <span className="px-3">
+            <span className="col-start-3 px-3">
               {t(($) => {
                 return $.remoteDevices.sharingScope;
               })}
@@ -1542,6 +1543,23 @@ function DeviceGroupList({
           </div>
         )}
       {items.map(children)}
+    </div>
+  );
+}
+
+export function DeviceDirectoryActions() {
+  const catalog = useLastLoadable(computerCatalog$);
+  if (catalog.state === "hasData" && !catalog.data.length) {
+    return null;
+  }
+  return <DeviceActions />;
+}
+
+function DeviceActions() {
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <RemoteGuideButton variant="neutral" />
+      <AddNodeDialog />
     </div>
   );
 }
@@ -1582,6 +1600,7 @@ export function ComputerGroups({
   readonly searching?: boolean;
 }) {
   const allowance = useLastResolved(computerAllowance$);
+  const separate = useGet(workspaceComputers$) && add;
   const { t } = useTranslation();
   const mine = devices.filter((device) => {
     return !device.sharedWithMe;
@@ -1601,7 +1620,7 @@ export function ComputerGroups({
       value: "shared",
       items: shared,
       title: t(($) => {
-        return $.computers.team;
+        return separate ? $.remoteDevices.sharedWithMe : $.computers.team;
       }),
     },
   ];
@@ -1637,8 +1656,10 @@ export function ComputerGroups({
       defaultValue={initial}
       className={computerSectionClassName}
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <div className="group/tabs flex min-w-0 flex-wrap items-center justify-between gap-2">
         <TabsList
+          variant={separate ? "plain" : "default"}
+          indicator={separate}
           activateOnFocus
           aria-label={t(($) => {
             return $.remoteDevices.title;
@@ -1650,8 +1671,12 @@ export function ComputerGroups({
               <TabsTrigger
                 key={value}
                 value={value}
+                data-ownership={value}
                 disabled={searching && !items.length}
-                className="h-auto min-h-8 min-w-0 shrink whitespace-normal py-1"
+                className={cn(
+                  "h-auto min-h-8 min-w-0 shrink whitespace-normal py-1",
+                  separate && "px-2 text-[13px] sm:px-3 sm:text-sm",
+                )}
               >
                 {title}
                 <span className="text-xs tabular-nums">{items.length}</span>
@@ -1659,16 +1684,23 @@ export function ComputerGroups({
             );
           })}
         </TabsList>
-        <div className="flex shrink-0 items-center gap-2">
-          <RemoteGuideButton variant="neutral" />
-          <AddNodeDialog />
-        </div>
+        {!separate && <DeviceActions />}
+        {separate && allowance && !searching && mine.length > 0 && (
+          <span className="hidden text-xs text-muted-foreground tabular-nums sm:group-has-[[data-ownership=mine][data-active]]/tabs:block">
+            {t(
+              ($) => {
+                return $.computers.registered;
+              },
+              { used: allowance.used, limit: allowance.limit },
+            )}
+          </span>
+        )}
       </div>
       {groups.map(({ value, items }) => {
         const received = value === "shared";
         return (
           <TabsContent key={value} value={value} className="min-w-0">
-            {!searching && <DeviceGroupHint received={received} />}
+            {!separate && !searching && <DeviceGroupHint received={received} />}
             <DeviceGroupList
               items={items}
               received={received}
@@ -1684,9 +1716,36 @@ export function ComputerGroups({
   );
 }
 
-export function RemoteDeviceDirectory() {
+function ConnectFirstDevice() {
   const { t } = useTranslation();
-  const monitor = useSet(mountRemoteHostStatus$);
+  return (
+    <div
+      className={cn(
+        computerSectionClassName,
+        "justify-items-center gap-3 py-12 text-center sm:py-12",
+      )}
+    >
+      <span className="grid size-10 place-items-center rounded-xl bg-gray-50 text-muted-foreground">
+        <Laptop size={20} aria-hidden />
+      </span>
+      <h2 className="text-base font-medium">
+        {t(($) => {
+          return $.computers.firstDevice;
+        })}
+      </h2>
+      <p className="text-sm text-muted-foreground md:hidden">
+        {t(($) => {
+          return $.computers.deviceDescription;
+        })}
+      </p>
+      <DeviceActions />
+    </div>
+  );
+}
+
+export function RemoteDeviceDirectory() {
+  const separate = useGet(workspaceComputers$);
+  const { t } = useTranslation();
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
   const search = useGet(connectorsSearch$);
@@ -1694,15 +1753,7 @@ export function RemoteDeviceDirectory() {
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
   });
-  const hasConnections = visible?.some((device) => {
-    return device.connections.length > 0;
-  });
   const time = now();
-  const expiry = useDeviceExpiry(
-    visible?.filter((device) => {
-      return deviceAccessAllowed(device, time);
-    }),
-  );
   const loading = load.state === "loading" && !devices;
   return (
     <section
@@ -1711,22 +1762,19 @@ export function RemoteDeviceDirectory() {
         return $.remoteDevices.title;
       })}
     >
-      {expiry}
       <RemoteSharingDialog />
       {loading ? (
         <Skeleton className="w-full h-40 rounded-surface" />
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
+      ) : separate && devices?.length === 0 ? (
+        <ConnectFirstDevice />
       ) : visible && (visible.length || !term) ? (
-        <div ref={hasConnections ? monitor : undefined}>
-          <ComputerGroups devices={visible} add searching={!!term}>
-            {(device) => {
-              return (
-                <DeviceEntry key={device.id} device={device} time={time} />
-              );
-            }}
-          </ComputerGroups>
-        </div>
+        <ComputerGroups devices={visible} add searching={!!term}>
+          {(device) => {
+            return <DeviceEntry key={device.id} device={device} time={time} />;
+          }}
+        </ComputerGroups>
       ) : (
         <p
           role="status"
@@ -1815,25 +1863,22 @@ export function SelectedRemoteDevice({
   const id = useGet(selectedRemoteDeviceId$);
   const closeDevice = useSet(closeDeviceDetails$);
   const back = useSet(closeRemoteResource$);
-  const load = useLoadable(remoteDeviceInventory$);
-  const devices = useLastResolved(remoteDeviceInventory$);
+  const load = useLoadable(remoteDeviceDirectory$);
+  const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
     return item.id === id;
   });
   if (device && load.state !== "hasError") {
-    const computer = isComputerDevice(device);
-    if (computer && !connection) {
+    if (!connection) {
       return (
         <RemoteDeviceDetails key={device.id} device={device} time={now()} />
       );
     }
-    // A phone has one paired connection and no computer settings. Device
-    // links from audit history open that connection's read-only details.
     return (
       <PairedConnectionDetails
         device={device}
-        selected={connection ?? device.connections[0]}
-        onClose={computer ? back : closeDevice}
+        selected={connection}
+        onClose={back}
       />
     );
   }

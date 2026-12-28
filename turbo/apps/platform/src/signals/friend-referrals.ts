@@ -74,8 +74,9 @@ export const registerFriendReferral$ = command(
   },
 );
 
-export const loadFriendReferral$ = command(
-  async ({ get }, signal: AbortSignal) => {
+export const openFriendReferral$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(internalOpen$, true);
     const response = await accept(
       get(apiClient$)(friendReferralsContract).link({
         fetchOptions: { signal },

@@ -15,6 +15,8 @@ def fixture(package):
     root = ET.Element("manifest", {"package": package})
     for name in ("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION"):
         ET.SubElement(root, "uses-permission", {A + "name": "android.permission." + name})
+    for name in policy["PHONE_HOST_PERMISSIONS"]:
+        ET.SubElement(root, "uses-permission", {A + "name": name})
     app = ET.SubElement(root, "application", {A + "allowBackup": "false"})
     ET.SubElement(app, "provider", {A + "name": policy["SHARED"], A + "exported": "false",
                                   A + "enabled": "false", A + "grantUriPermissions": "false",
@@ -48,6 +50,8 @@ def fixture(package):
         ET.SubElement(widget, "meta-data", {A + "name": "android.appwidget.provider", A + "resource": widget_xml})
     component("service", policy["WIDGET_REMOTE_VIEWS_SERVICE"],
               exported="false", permission="android.permission.BIND_REMOTEVIEWS")
+    phone = component("service", policy["PHONE_HOST_SERVICE"], exported="false")
+    phone.set(A + "foregroundServiceType", "specialUse")
     callback = component("activity", policy["CONNECTOR_CALLBACK"])
     browsable(callback, "https", "app.okou.ai", path="/native/connector-authorization", verify=True)
     browsable(callback, "ai.okou.android", "connector-authorization")
@@ -83,7 +87,8 @@ class AuthenticationManifestTest(unittest.TestCase):
         package = "ai.okou.android"
         root = fixture(package)
         for node in root.findall("uses-permission"):
-            root.remove(node)
+            if node.get(A + "name") in policy["APK_PERMISSIONS"]:
+                root.remove(node)
         self.audit(root, package, "play")
         for name in ("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION"):
             for tag in ("uses-permission", "uses-permission-sdk-23"):
@@ -93,6 +98,13 @@ class AuthenticationManifestTest(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "APK installation permissions"):
                             self.audit(root, package, variant)
                     root.remove(node)
+
+    def test_background_host_requires_the_special_use_permission(self):
+        package = "ai.okou.android"
+        root = fixture(package)
+        root.remove(root.find(f"uses-permission[@{A}name='android.permission.FOREGROUND_SERVICE_SPECIAL_USE']"))
+        with self.assertRaisesRegex(ValueError, "phone host permissions"):
+            self.audit(root, package)
 
     def test_private_sdk_initializers_are_rejected(self):
         for package in ["ai.okou.android", "ai.okou.android.debug"]:
@@ -152,9 +164,11 @@ class AuthenticationManifestTest(unittest.TestCase):
 
         for name in ("PROFILE", "FCM_RECEIVER", "QS_NEW_CHAT_TILE", "WIDGET_REMOTE_VIEWS_SERVICE"):
             component(name).attrib.pop(A + "permission")
-        for name in ("FCM_SERVICE", "WIDGET_REMOTE_VIEWS_SERVICE"):
+        component("PHONE_HOST_SERVICE").attrib.pop(A + "foregroundServiceType")
+        for name in ("FCM_SERVICE", "WIDGET_REMOTE_VIEWS_SERVICE", "PHONE_HOST_SERVICE"):
             component(name).set(A + "exported", "true")
-        for name in ("CONNECTOR_CALLBACK", "SHARE", "FCM_SERVICE", "QS_VOICE_TILE", "WIDGET_REMOTE_VIEWS_SERVICE"):
+        for name in ("CONNECTOR_CALLBACK", "SHARE", "FCM_SERVICE", "QS_VOICE_TILE",
+                     "WIDGET_REMOTE_VIEWS_SERVICE", "PHONE_HOST_SERVICE"):
             component(name, remove=True)
 
         def launcher():

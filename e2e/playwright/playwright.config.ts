@@ -49,9 +49,13 @@ export default defineConfig({
   testDir: "./tests",
   globalSetup: "./global-setup",
   globalTeardown: "./global-teardown",
-  reporter: process.env.CI
-    ? [["list"], ["blob", { outputDir: "blob-report" }]]
-    : "list",
+  reporter: [
+    ["./lib/hosted-checkout-reporter"],
+    ["list"],
+    ...(process.env.CI
+      ? [["blob", { outputDir: "blob-report" }] as const]
+      : []),
+  ],
   timeout: 120_000,
   use: {
     baseURL: appUrl,
@@ -65,6 +69,14 @@ export default defineConfig({
       name: "chat-smoke",
       testMatch: "smoke.spec.ts",
       retries: 1,
+    },
+    {
+      name: "hosted-checkout",
+      testMatch: "hosted-checkout.spec.ts",
+      timeout: 360_000,
+      // Never replay a payment or retain raw payment forms and session URLs.
+      retries: 0,
+      use: { ignoreHTTPSErrors: false, screenshot: "off", trace: "off" },
     },
   ],
 });

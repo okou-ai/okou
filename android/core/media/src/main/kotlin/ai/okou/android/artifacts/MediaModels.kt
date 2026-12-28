@@ -13,6 +13,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.imageVersion
 import ai.okou.android.core.media.R
 import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -71,13 +73,13 @@ enum class ArtifactPreviewMode {
     Image,
     Video,
     Pdf,
-    Presentation;
+    HostedWeb;
 
     val isFullScreenMedia: Boolean
         get() = this == Image || this == Video || this == Pdf
 
     val isFullViewport: Boolean
-        get() = isFullScreenMedia || this == Presentation
+        get() = isFullScreenMedia || this == HostedWeb
 }
 
 fun ArtifactKind.previewMode(): ArtifactPreviewMode =
@@ -86,11 +88,11 @@ fun ArtifactKind.previewMode(): ArtifactPreviewMode =
         ArtifactKind.Video,
         ArtifactKind.Avatar -> ArtifactPreviewMode.Video
         ArtifactKind.Pdf -> ArtifactPreviewMode.Pdf
-        ArtifactKind.Presentation -> ArtifactPreviewMode.Presentation
+        ArtifactKind.Presentation,
+        ArtifactKind.Website -> ArtifactPreviewMode.HostedWeb
         ArtifactKind.File,
         ArtifactKind.Zip,
         ArtifactKind.Database,
-        ArtifactKind.Website,
         ArtifactKind.PresentationFile,
         ArtifactKind.Audio,
         ArtifactKind.SharedConversation,
@@ -99,6 +101,9 @@ fun ArtifactKind.previewMode(): ArtifactPreviewMode =
 
 val ArtifactKind.isVideoKind: Boolean
     get() = this == ArtifactKind.Video || this == ArtifactKind.Avatar
+
+val ArtifactKind.isHostedWebKind: Boolean
+    get() = this == ArtifactKind.Presentation || this == ArtifactKind.Website
 
 enum class ArtifactProblem {
     Denied,
@@ -157,10 +162,10 @@ class MediaStream(
 )
 
 /**
- * Identity-bearing hosted HTML presentation read; a successful authorization can return the same
- * URL as the previous read.
+ * Identity-bearing hosted HTML document read; a successful authorization can return the same URL as
+ * the previous read.
  */
-class HostedPresentation(val url: HttpUrl, val remainingRetries: Int)
+class HostedWebDocument(val url: HttpUrl, val remainingRetries: Int)
 
 @Stable
 data class ViewerPageChrome(
@@ -234,13 +239,15 @@ class ArtifactPreviewBackFocus {
     @Composable
     fun Modifier.restoreOnMount(): Modifier {
         // Capture the outgoing button's focus before its Compose node detaches.
-        var restore by remember { mutableStateOf(isFocused) }
+        val restore = remember { isFocused }
         val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
         val requester = remember { FocusRequester() }
+        val input = LocalInputModeManager.current
         LaunchedWhenInteractive(requester) {
             if (restore) {
-                restore = false
-                requester.requestFocus()
+                // An inactive toolbar may have missed the outgoing button's focus loss.
+                isFocused = false
+                requester.restoreFocusIfKeyboard(input)
             }
         }
         return focusRequester(requester).onFocusChanged {
@@ -357,11 +364,11 @@ data class MediaAudioSource(
 )
 
 @Stable
-data class MediaPresentationSource(
-    val presentation: HostedPresentation? = null,
+data class MediaHostedWebSource(
+    val document: HostedWebDocument? = null,
     val problem: ArtifactProblem? = null,
     val unsupported: Boolean = false,
-    val hasContent: Boolean = presentation != null || unsupported,
+    val hasContent: Boolean = document != null || unsupported,
     val readStartedAt: TimeMark? = null,
 )
 

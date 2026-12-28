@@ -8,6 +8,7 @@ Gradle or test subprocesses.
 """
 
 import argparse
+from collections import deque
 from collections.abc import Callable, Iterator
 import contextlib
 from datetime import datetime, timedelta
@@ -26,6 +27,7 @@ import ssl
 import sys
 import tempfile
 import threading
+import time
 from typing import BinaryIO
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -55,6 +57,7 @@ _CORE = _load_r2_cache_core()
 TOKEN_PATTERN = _CORE.TOKEN_PATTERN
 GRADLE_KEY_PATTERN = re.compile(r"[a-f0-9]{32,64}")
 MAVEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,255}")
+SHARD_INDEX_PATTERN = re.compile(r"[0-9]{1,3}")
 
 GRADLE_PREFIX = "android-gradle-dependencies/gradle-cache-v1"
 GRADLE_SEED_PREFIX = "android-gradle-dependencies/gradle-cache-seed-v1"
@@ -64,6 +67,7 @@ GRADLE_SEED_WRITER_JOBS = frozenset(
         "app-jvm-tests",
         "instrumentation",
         "module-tests",
+        "feature-tests",
         "lint",
         "release-smoke-apk",
         "release-smoke-aab",
@@ -73,6 +77,11 @@ GRADLE_SEED_SHARDED_JOBS = frozenset(
     {
         "app-jvm-tests",
         "instrumentation",
+    }
+)
+GRADLE_DISJOINT_SHARDED_JOBS = frozenset(
+    {
+        "feature-tests",
     }
 )
 GRADLE_SEED_READER_ALIASES = {
@@ -89,13 +98,17 @@ MAVEN_CHECKSUM_SUFFIXES = (
     (".md5", "md5"),
 )
 
-MAX_GRADLE_ENTRY_BYTES = 128 * 1024 * 1024
+MAX_GRADLE_ENTRY_BYTES = 192 * 1024 * 1024
+MAX_ASYNC_PUT_BYTES = 256 * 1024 * 1024
+ASYNC_PUT_WORKERS = 4
 MAX_SEED_ENTRY_BYTES = 2 * 1024 * 1024
 MAX_SEED_ARCHIVE_BYTES = 128 * 1024 * 1024
 SEED_REFRESH_MIN_COVERAGE = _CORE.SEED_REFRESH_MIN_COVERAGE
 MAX_SEED_AGE = _CORE.MAX_SEED_AGE
 SHUTDOWN_TIMEOUT_SECONDS = _CORE.SHUTDOWN_TIMEOUT_SECONDS
 SHUTDOWN_PUBLISH_TIMEOUT_SECONDS = _CORE.SHUTDOWN_PUBLISH_TIMEOUT_SECONDS
+PUT_DRAIN_SHUTDOWN_TIMEOUT_SECONDS = 2.0
+PUT_DRAIN_PUBLISH_TIMEOUT_SECONDS = 30.0
 MAX_MAVEN_ENTRY_BYTES = 512 * 1024 * 1024
 MAX_DRAIN_BYTES = 512 * 1024 * 1024
 MAX_MAVEN_PATH_LEN = 1024
@@ -130,11 +143,22 @@ def is_dependency_seed_writer() -> bool:
 
 
 def is_gradle_remote_cache_push_enabled() -> bool:
-    return os.getenv("SHARD_INDEX", "").strip() in ("", "0")
+    shard = os.getenv("SHARD_INDEX", "").strip()
+    job = os.getenv("GITHUB_JOB", "").strip()
+    if job in GRADLE_DISJOINT_SHARDED_JOBS:
+        return bool(SHARD_INDEX_PATTERN.fullmatch(shard))
+    if shard in ("", "0"):
+        return True
+    return job == "app-jvm-tests" and bool(SHARD_INDEX_PATTERN.fullmatch(shard))
 
 
 def resolve_gradle_seed_family() -> str | None:
     job = os.getenv("GITHUB_JOB", "").strip()
+    if job in GRADLE_DISJOINT_SHARDED_JOBS:
+        shard = os.getenv("SHARD_INDEX", "").strip()
+        if not SHARD_INDEX_PATTERN.fullmatch(shard):
+            return None
+        return f"{job}-shard-{shard}"
     if job in GRADLE_SEED_WRITER_JOBS:
         return job
     return GRADLE_SEED_READER_ALIASES.get(job)
@@ -150,7 +174,10 @@ def is_gradle_seed_writer() -> bool:
     if job not in GRADLE_SEED_WRITER_JOBS:
         return False
     shard = os.getenv("SHARD_INDEX", "").strip()
-    if job in GRADLE_SEED_SHARDED_JOBS:
+    if job in GRADLE_DISJOINT_SHARDED_JOBS:
+        if not SHARD_INDEX_PATTERN.fullmatch(shard):
+            return False
+    elif job in GRADLE_SEED_SHARDED_JOBS:
         if shard != "0":
             return False
     elif shard not in ("", "0"):
@@ -229,6 +256,12 @@ def _maven_content_type(relpath: str) -> str:
 def _find_unique_local_file(
     version_dir: Path, resolved_root: Path, filename: str
 ) -> tuple[str, Path | None]:
+    if version_dir.is_symlink():
+        return "invalid", None
+    if not version_dir.is_dir():
+        return "missing", None
+    if not version_dir.resolve(strict=True).is_relative_to(resolved_root):
+        return "invalid", None
     matches: list[Path] = []
     for entry in version_dir.iterdir():
         if entry.is_symlink() or not entry.is_dir():
@@ -249,10 +282,10 @@ def _find_unique_local_file(
 
 
 def _resolve_module_local_name(
-    version_dir: Path, resolved_root: Path, artifact: str, version: str, base_name: str
+    version_dir: Path, resolved_root: Path, file_url: str
 ) -> str | None:
-    module_filename = f"{artifact}-{version}.module"
-    if base_name == module_filename:
+    module_filename = f"{version_dir.parent.name}-{version_dir.name}.module"
+    if file_url == module_filename:
         return None
     state, module_path = _find_unique_local_file(version_dir, resolved_root, module_filename)
     if state != "found" or module_path is None:
@@ -281,7 +314,7 @@ def _resolve_module_local_name(
         if not isinstance(files, list):
             continue
         for file_entry in files:
-            if not isinstance(file_entry, dict) or file_entry.get("url") != base_name:
+            if not isinstance(file_entry, dict) or file_entry.get("url") != file_url:
                 continue
             name = file_entry.get("name")
             if (
@@ -294,7 +327,7 @@ def _resolve_module_local_name(
     if len(mapped_names) != 1:
         return None
     local_name = next(iter(mapped_names))
-    return None if local_name == base_name else local_name
+    return None if local_name == file_url else local_name
 
 
 def resolve_local_gradle_artifact(
@@ -323,10 +356,6 @@ def resolve_local_gradle_artifact(
             return None
         resolved_root = files_root.resolve(strict=True)
         version_dir = files_root / group / artifact / version
-        if version_dir.is_symlink() or not version_dir.is_dir():
-            return None
-        if not version_dir.resolve(strict=True).is_relative_to(resolved_root):
-            return None
         state, matched = _find_unique_local_file(version_dir, resolved_root, base_name)
         if state == "found" and matched is not None:
             return matched, hash_alg
@@ -334,11 +363,17 @@ def resolve_local_gradle_artifact(
             return None
         # KMP Android artifacts publish a distinct Gradle Module Metadata `name` (e.g. coil.aar)
         # while requesting the Maven `url` (e.g. coil-android-3.6.3.aar).
-        local_name = _resolve_module_local_name(
-            version_dir, resolved_root, artifact, version, base_name
-        )
+        local_name = _resolve_module_local_name(version_dir, resolved_root, base_name)
         if local_name is None:
-            return None
+            if not version.endswith("-android") or base_name != f"{artifact}-{version}.jar":
+                return None
+            # Gradle stores Guava's Android variant under its JRE component. Match the
+            # published URL literally, without resolving metadata paths on disk.
+            version_dir = version_dir.with_name(version.removesuffix("-android") + "-jre")
+            file_url = f"../{version}/{base_name}"
+            local_name = _resolve_module_local_name(version_dir, resolved_root, file_url)
+            if local_name != base_name:
+                return None
         state, matched = _find_unique_local_file(version_dir, resolved_root, local_name)
     except OSError:
         return None
@@ -614,10 +649,24 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
         seed_max_archive_bytes: int = MAX_SEED_ARCHIVE_BYTES,
         seed_min_coverage: float = SEED_REFRESH_MIN_COVERAGE,
         seed_max_age: timedelta = MAX_SEED_AGE,
+        max_async_put_bytes: int = MAX_ASYNC_PUT_BYTES,
+        max_put_workers: int = ASYNC_PUT_WORKERS,
+        put_drain_timeout: float = PUT_DRAIN_SHUTDOWN_TIMEOUT_SECONDS,
+        put_drain_publish_timeout: float = PUT_DRAIN_PUBLISH_TIMEOUT_SECONDS,
         now_fn: Callable[[], datetime] | None = None,
     ) -> None:
+        if max_async_put_bytes < 0:
+            raise ValueError("max_async_put_bytes must be non-negative")
+        if max_put_workers <= 0:
+            raise ValueError("max_put_workers must be positive")
+        if put_drain_timeout < 0 or put_drain_publish_timeout < 0:
+            raise ValueError("put drain timeouts must be non-negative")
         self.r2_client = client
         self.token = token
+        self.max_async_put_bytes = max_async_put_bytes
+        self.max_put_workers = max_put_workers
+        self.put_drain_timeout = put_drain_timeout
+        self.put_drain_publish_timeout = put_drain_publish_timeout
         self.local_files_root = (
             (gradle_user_home if gradle_user_home is not None else default_gradle_user_home())
             / "caches"
@@ -640,6 +689,14 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
         self._circuit_open = False
         self._maven_locks_guard = threading.Lock()
         self._maven_inflight: dict[str, tuple[threading.Lock, int]] = {}
+        self._put_cond = threading.Condition()
+        self._pending_puts: dict[str, bytes] = {}
+        self._put_queue: deque[str] = deque()
+        self._pending_put_bytes = 0
+        self._put_active = 0
+        self._put_draining = False
+        self._put_closed = False
+        self._put_workers: list[threading.Thread] = []
         self.stats = {
             "hits": 0,
             "seed_hits": 0,
@@ -721,10 +778,132 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
     def finalize_seed(self, *, publish_seed: bool) -> None:
         self.seed_store.finalize(publish_seed=publish_seed, circuit_open=self.is_circuit_open())
 
+    def is_put_draining(self) -> bool:
+        with self._put_cond:
+            return self._put_draining or self._put_closed
+
+    def _is_put_closed(self) -> bool:
+        with self._put_cond:
+            return self._put_closed
+
+    def read_pending_gradle_put(self, key: str) -> bytes | None:
+        with self._put_cond:
+            return self._pending_puts.get(key)
+
+    def enqueue_gradle_put(self, key: str, body: bytes) -> str:
+        size = len(body)
+        with self._put_cond:
+            if self._put_draining or self._put_closed or self.is_circuit_open():
+                return "short_circuited"
+            if key in self._pending_puts:
+                return "already_cached"
+            if self._pending_put_bytes + size > self.max_async_put_bytes:
+                return "short_circuited"
+            self._pending_puts[key] = body
+            self._pending_put_bytes += size
+            self._put_queue.append(key)
+            needed_workers = min(self.max_put_workers, len(self._put_queue) + self._put_active)
+            while len(self._put_workers) < needed_workers:
+                worker = threading.Thread(target=self._run_gradle_put_worker, daemon=True)
+                self._put_workers.append(worker)
+                worker.start()
+            self._put_cond.notify()
+            return "enqueued"
+
+    def _drop_queued_gradle_puts_locked(self) -> int:
+        dropped = 0
+        while self._put_queue:
+            key = self._put_queue.popleft()
+            removed = self._pending_puts.pop(key, None)
+            if removed is not None:
+                self._pending_put_bytes -= len(removed)
+            dropped += 1
+        return dropped
+
+    def _upload_gradle_put(self, key: str, body: bytes) -> None:
+        if self.is_circuit_open():
+            self.bump("short_circuited")
+            return
+        r2_key = f"{GRADLE_PREFIX}/{key}"
+        try:
+            status = self.r2_client.put_object(r2_key, body, if_none_match=True)
+        except (http.client.HTTPException, OSError, ValueError):
+            if not self._is_put_closed():
+                self.record_upstream_error()
+            return
+        if status in (200, 201, 204):
+            self.record_upstream_success()
+            self.record_gradle_seed_candidate(key, body)
+            self.bump("puts")
+            self.bump("bytes_written", len(body))
+        elif status == 412:
+            self.record_upstream_success()
+            self.record_gradle_seed_candidate(key, body)
+            self.bump("already_cached")
+        else:
+            self.record_upstream_error(immediate=status in AUTH_ERROR_STATUSES)
+
+    def _run_gradle_put_worker(self) -> None:
+        while True:
+            with self._put_cond:
+                while not self._put_queue and not self._put_closed:
+                    self._put_cond.wait()
+                if self._put_closed:
+                    return
+                key = self._put_queue.popleft()
+                body = self._pending_puts[key]
+                self._put_active += 1
+            try:
+                self._upload_gradle_put(key, body)
+            finally:
+                with self._put_cond:
+                    self._pending_put_bytes -= len(body)
+                    # Release both references before the worker waits for another upload.
+                    del self._pending_puts[key], body
+                    self._put_active -= 1
+                    if not self._put_queue and self._put_active == 0:
+                        self._put_cond.notify_all()
+
+    def drain_gradle_puts(self, *, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        dropped = 0
+        with self._put_cond:
+            self._put_draining = True
+            while self._put_queue or self._put_active > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    dropped = self._drop_queued_gradle_puts_locked()
+                    break
+                self._put_cond.wait(timeout=remaining)
+            drained = not self._put_queue and self._put_active == 0
+        if dropped:
+            self.bump("short_circuited", dropped)
+        return drained
+
+    def close_gradle_puts(self) -> None:
+        dropped = 0
+        with self._put_cond:
+            self._put_draining = True
+            self._put_closed = True
+            dropped = self._drop_queued_gradle_puts_locked()
+            workers = list(self._put_workers)
+            self._put_cond.notify_all()
+        if dropped:
+            self.bump("short_circuited", dropped)
+        join_deadline = time.monotonic() + 0.5
+        for worker in workers:
+            if not worker.is_alive():
+                continue
+            remaining = join_deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            worker.join(timeout=remaining)
+
     def server_close(self) -> None:
         try:
             super().server_close()
         finally:
+            self.close_gradle_puts()
             self.seed_store.close()
             self.r2_client.close()
 
@@ -834,7 +1013,7 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             if kind != "gradle" or target is None or not GRADLE_KEY_PATTERN.fullmatch(target):
                 self._send(404, close=True)
                 return False
-            if self.server.is_circuit_open():
+            if self.server.is_circuit_open() or self.server.is_put_draining():
                 self.server.bump("short_circuited")
                 self._send(204, close=True)
                 return False
@@ -1202,6 +1381,12 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             self.server.bump("bytes_read", len(seed_data))
             self._send(200, seed_data, content_type="application/vnd.gradle.build-cache-artifact.v2")
             return
+        pending_data = self.server.read_pending_gradle_put(target)
+        if pending_data is not None:
+            self.server.bump("hits")
+            self.server.bump("bytes_read", len(pending_data))
+            self._send(200, pending_data, content_type="application/vnd.gradle.build-cache-artifact.v2")
+            return
         if self.server.is_circuit_open():
             self.server.bump("short_circuited")
             self._send(404)
@@ -1237,9 +1422,9 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
         if kind != "gradle" or target is None or not GRADLE_KEY_PATTERN.fullmatch(target):
             self._send(404, close=True)
             return
-        circuit_open = self.server.is_circuit_open()
-        body, oversized = self._read_body(0 if circuit_open else MAX_GRADLE_ENTRY_BYTES)
-        if circuit_open:
+        skip_body = self.server.is_circuit_open() or self.server.is_put_draining()
+        body, oversized = self._read_body(0 if skip_body else MAX_GRADLE_ENTRY_BYTES)
+        if skip_body:
             if body is None and not oversized:
                 self.server.bump("errors")
                 self._send(204, close=True)
@@ -1255,30 +1440,14 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             self.server.bump("errors")
             self._send(204, close=True)
             return
-        if self.server.is_circuit_open():
-            self.server.bump("short_circuited")
-            self._send(204)
-            return
-        r2_key = f"{GRADLE_PREFIX}/{target}"
-        try:
-            status = self.server.r2_client.put_object(r2_key, body, if_none_match=True)
-        except (http.client.HTTPException, OSError, ValueError):
-            self.server.record_upstream_error()
-            self._send(204)
-            return
-        if status in (200, 201, 204):
-            self.server.record_upstream_success()
-            self.server.record_gradle_seed_candidate(target, body)
-            self.server.bump("puts")
-            self.server.bump("bytes_written", len(body))
+        outcome = self.server.enqueue_gradle_put(target, body)
+        if outcome == "enqueued":
             self._send(200)
-        elif status == 412:
-            self.server.record_upstream_success()
-            self.server.record_gradle_seed_candidate(target, body)
+        elif outcome == "already_cached":
             self.server.bump("already_cached")
             self._send(200)
         else:
-            self.server.record_upstream_error(immediate=status in AUTH_ERROR_STATUSES)
+            self.server.bump("short_circuited")
             self._send(204)
 
     def do_POST(self) -> None:  # noqa: N802
@@ -1287,6 +1456,12 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             self._send(404, close=True)
             return
         publish_seed = urlsplit(self.path).query == "publish_seed=1"
+        drain_timeout = (
+            self.server.put_drain_publish_timeout
+            if publish_seed
+            else self.server.put_drain_timeout
+        )
+        self.server.drain_gradle_puts(timeout=drain_timeout)
         self.server.finalize_seed(publish_seed=publish_seed)
         payload = json.dumps(self.server.snapshot_stats(), sort_keys=True).encode("utf-8")
         self._send(200, payload, content_type="application/json", close=True)

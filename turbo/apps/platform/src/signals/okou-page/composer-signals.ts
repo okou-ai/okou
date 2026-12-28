@@ -1,4 +1,8 @@
-import { createComputerSuggestions } from "./composer-chat-thread-suggestions.ts";
+import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.ts";
+import {
+  createArtifactSuggestions,
+  createComputerSuggestions,
+} from "./composer-chat-thread-suggestions.ts";
 import { createFolderAccess } from "../remote-devices.ts";
 import {
   createGoogleDrivePickerSignals,
@@ -33,6 +37,7 @@ import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { detach, onRef, Reason } from "../utils.ts";
+import { composerVoiceOnly$ } from "../external/feature-switch.ts";
 import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
 import {
   prepareRecentWorkflowUse$,
@@ -41,17 +46,14 @@ import {
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
-import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
 import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-file-suggestions.ts";
 import type { Project } from "@okouai/api-contracts/validators/projects";
+import { composerWorkflows$ } from "./composer-workflows.ts";
+import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
-import {
-  projectSkills$,
-  subscribeProjectSkillsRealtime$,
-} from "../projects/project-skills.ts";
+import { projectSkills$ } from "../projects/project-skills.ts";
 import { projects$, unconfirmedProjectIds$ } from "../projects/projects.ts";
-import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import {
@@ -114,11 +116,10 @@ export interface ComposerWorkspaceSkillsContext {
 
 type ComposerWorkflowEditorSignals = Pick<
   WorkflowComposerSignals,
-  "workflows$" | "reloadWorkflows$" | "insertWorkflow$"
+  "reloadWorkflows$" | "insertWorkflow$"
 > & {
-  readonly workspaceSkills$: Computed<
-    Promise<ComposerWorkspaceSkillsContext | null>
-  >;
+  readonly workflows$: Computed<Promise<readonly ComposerWorkflow[]> | null>;
+  readonly workspaceSkills$: Computed<Promise<ComposerWorkspaceSkillsContext | null> | null>;
 };
 
 type ComposerSuggestionSignals = Pick<
@@ -139,23 +140,14 @@ type ComposerSuggestionSignals = Pick<
   | "closeSuggestionMenu$"
   | "setSlashHintMenuRef$"
   | "setComputerMentionHintMenuRef$"
-  | "setArtifactMentionHintMenuRef$"
   | "clearSlashRange$"
   | "insertSlashText$"
   | "insertChatThread$"
 > & {
   /** A token can own a session before its asynchronous rows are available. */
   readonly sessionActive$: Computed<boolean>;
-  readonly chatThreadSuggestionScopeKey$: Computed<string>;
-  /**
-   * The query's project and chat rows, ranked like the full result, without
-   * waiting for the Project's artifacts. The menu shows them while artifact
-   * candidates or a directory search are still pending.
-   */
+  readonly artifacts$: ReturnType<typeof createArtifactSuggestions>["rows$"];
   readonly computers$: ReturnType<typeof createComputerSuggestions>;
-  readonly localChatThreadSuggestions$: WorkflowComposerSignals["chatThreadSuggestions$"];
-  /** The query's Project artifacts are part of the @ menu's results. */
-  readonly artifactMentionsActive$: Computed<boolean>;
   readonly attachSessionKeyDown$: Command<
     (() => void) | undefined,
     [HTMLElement | null, (event: KeyboardEvent) => boolean]
@@ -195,6 +187,9 @@ interface ComposerDraftSignals extends ReturnType<
   readonly usableAttachments$: DraftSignals["usableAttachments$"];
   readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
+  readonly quotedMedia$: DraftSignals["quotedMedia$"];
+  readonly addQuotedMedia$: DraftSignals["addQuotedMedia$"];
+  readonly removeQuotedMedia$: DraftSignals["removeQuotedMedia$"];
   readonly voiceClipIds$: Computed<readonly string[]>;
   readonly voicePlayer$: Computed<VoicePlayer | null>;
   readonly dragOver$: Computed<boolean>;
@@ -239,6 +234,7 @@ interface ComposerSubmissionSignals extends ReturnType<
     Promise<boolean>,
     [ComposerPrimaryAction, string | undefined, AbortSignal]
   >;
+  readonly sendRecording$: Command<Promise<void>, [AbortSignal, AbortSignal]>;
   readonly activatePrimaryAction$: Command<
     Promise<boolean>,
     [ComposerPrimaryAction, AbortSignal]
@@ -303,6 +299,7 @@ interface CreateComposerSignalsOptions {
   readonly draft: {
     readonly signals: DraftSignals;
     readonly load$: ComposerDraftSignals["load$"];
+    readonly hasUnsavedChanges$: Computed<boolean> | undefined;
     readonly save$: ComposerDraftSignals["save$"];
   };
   readonly eventSignals: Pick<
@@ -381,6 +378,9 @@ function composerWorkflowSignals(
   composer: WorkflowComposerSignals,
   localProject$: Computed<Project | null>,
 ): ComposerWorkflowEditorSignals {
+  const slashActive$ = computed((get) => {
+    return get(composer.activeSlashRange$) !== null;
+  });
   const workspaceSkills$ = computed(
     async (get): Promise<ComposerWorkspaceSkillsContext | null> => {
       const project = get(localProject$);
@@ -395,41 +395,51 @@ function composerWorkflowSignals(
     },
   );
   return {
-    workflows$: composer.workflows$,
-    workspaceSkills$,
+    // The @ menu shares the suggestion session, but neither slash resource.
+    workflows$: computed((get) => {
+      return get(slashActive$) ? get(composerWorkflows$) : null;
+    }),
+    workspaceSkills$: computed((get) => {
+      return get(slashActive$) ? get(workspaceSkills$) : null;
+    }),
     reloadWorkflows$: composer.reloadWorkflows$,
     insertWorkflow$: composer.insertWorkflow$,
   };
 }
 
+function createComposerMentionSources(localProject$: Computed<Project | null>) {
+  const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
+  const artifacts = createArtifactSuggestions();
+  const onMentionQueryChange$ = command(
+    async (
+      { set },
+      range: ChatThreadSuggestionRange | null,
+      signal: AbortSignal,
+    ) => {
+      await Promise.all([
+        set(artifacts.onRangeChange$, range, signal),
+        set(workspaceFiles.onRangeChange$, range, signal),
+      ]);
+    },
+  );
+  return { workspaceFiles, artifacts, onMentionQueryChange$ };
+}
+
 function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
-  artifacts: ReturnType<typeof createComposerArtifactSuggestions>,
-  workspaceFiles: ReturnType<typeof createComposerWorkspaceFileSuggestions>,
+  {
+    workspaceFiles,
+    artifacts,
+  }: ReturnType<typeof createComposerMentionSources>,
 ): ComposerSuggestionSignals {
   const computers$ = createComputerSuggestions(
     composer.activeChatThreadSuggestionRange$,
   );
-  const localChatThreadSuggestions$ = computed(async (get) => {
-    const scopeKey = get(artifacts.scopeKey$);
-    const range = get(composer.activeChatThreadSuggestionRange$);
-    const legacy = await get(composer.chatThreadSuggestions$);
-    if (!range) {
-      return { ...legacy, scopeKey };
-    }
-    return { ...legacy, scopeKey, files: get(workspaceFiles.rows$) };
-  });
-  const chatThreadSuggestions$ = computed(async (get) => {
-    const local = await get(localChatThreadSuggestions$);
-    if (local.query === null) {
-      return local;
-    }
-    const candidates = await get(artifacts.suggestions$);
-    return {
-      ...local,
-      artifacts: candidates.rows,
-      artifactsPending: candidates.pending,
-    };
+  const chatThreadSuggestions$ = computed((get) => {
+    const result = get(composer.chatThreadSuggestions$);
+    return result.query === null
+      ? result
+      : { ...result, files: get(workspaceFiles.rows$) };
   });
   const sessionActive$ = computed((get) => {
     return (
@@ -468,9 +478,7 @@ function composerSuggestionSignals(
     activeChatThreadSuggestionRange$: composer.activeChatThreadSuggestionRange$,
     chatThreadSuggestions$,
     computers$,
-    localChatThreadSuggestions$,
-    artifactMentionsActive$: artifacts.active$,
-    chatThreadSuggestionScopeKey$: artifacts.scopeKey$,
+    artifacts$: artifacts.rows$,
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
     previewSuggestionIndex$: composer.previewSuggestionIndex$,
@@ -484,7 +492,6 @@ function composerSuggestionSignals(
     closeSuggestionMenu$: composer.closeSuggestionMenu$,
     setSlashHintMenuRef$: composer.setSlashHintMenuRef$,
     setComputerMentionHintMenuRef$: composer.setComputerMentionHintMenuRef$,
-    setArtifactMentionHintMenuRef$: composer.setArtifactMentionHintMenuRef$,
     clearSlashRange$: composer.clearSlashRange$,
     insertSlashText$: composer.insertSlashText$,
     insertChatThread$: composer.insertChatThread$,
@@ -543,6 +550,9 @@ function composerDraftSignals(
     usableAttachments$: draft.usableAttachments$,
     uploadAttachment$: draft.uploadAttachment$,
     restoreAttachments$: draft.restoreAttachments$,
+    quotedMedia$: draft.quotedMedia$,
+    addQuotedMedia$: draft.addQuotedMedia$,
+    removeQuotedMedia$: draft.removeQuotedMedia$,
     ...createComposerDraftActions(draft, editor, options.save$),
     voiceClipIds$: draft.voiceClipIds$,
     voicePlayer$,
@@ -607,30 +617,6 @@ function createBlockedPaidTools(
   });
 }
 
-function createComposerMentionSources(
-  options: CreateComposerSignalsOptions,
-  localProject$: Computed<Project | null>,
-) {
-  const artifacts = createComposerArtifactSuggestions(
-    options.threadId,
-    options.project?.projectId,
-  );
-  const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
-  const onMentionQueryChange$ = command(
-    async (
-      { set },
-      range: ChatThreadSuggestionRange | null,
-      signal: AbortSignal,
-    ) => {
-      await Promise.all([
-        set(artifacts.queryChanged$, range, signal),
-        set(workspaceFiles.onRangeChange$, range, signal),
-      ]);
-    },
-  );
-  return { artifacts, workspaceFiles, onMentionQueryChange$ };
-}
-
 export function createComposerSignals(
   options: CreateComposerSignalsOptions,
 ): ComposerSignals {
@@ -642,12 +628,12 @@ export function createComposerSignals(
     const project = get(activeProject$);
     return project?.connectionId && project.path ? project : null;
   });
-  const mentionSources = createComposerMentionSources(options, localProject$);
+  const mentions = createComposerMentionSources(localProject$);
   const workflowComposer = createWorkflowComposerSignals(
     draft,
     {
       autoFocus: true,
-      onMentionQueryChange$: mentionSources.onMentionQueryChange$,
+      onMentionQueryChange$: mentions.onMentionQueryChange$,
       ...(options.forwardComposer
         ? { feedbackPlaceholder: forwardFeedbackPlaceholder }
         : {}),
@@ -665,6 +651,11 @@ export function createComposerSignals(
       saveDraft$: options.draft.save$,
     },
     workflowComposer.editor,
+    options.threadId
+      ? "empty_thread"
+      : options.project?.projectId
+        ? "project"
+        : "home",
   );
   const voice = createComposerVoiceInput(options, workflowComposer);
   const submission = createComposerSubmissionSignals(
@@ -678,7 +669,13 @@ export function createComposerSignals(
     uploadAttachment$: draft.uploadAttachment$,
     saveDraft$: options.draft.save$,
   });
-  const lifecycle = createComposerLifecycleRef(taskChips, googleDrivePicker);
+  const lifecycle = createComposerLifecycleRef({
+    taskChips,
+    googleDrivePicker,
+    options,
+    submission,
+    voice,
+  });
   const draftSignals = composerDraftSignals(
     workflowComposer,
     options.draft,
@@ -694,9 +691,7 @@ export function createComposerSignals(
     setup$: command(({ set }, signal: AbortSignal) => {
       set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
-      if (!options.forwardComposer) {
-        set(subscribeProjectSkillsRealtime$, signal);
-      }
+      set(taskChips.home.setupHolidayCards$, signal);
     }),
     blockedPaidTools$: createBlockedPaidTools(create, workflowComposer),
     create,
@@ -708,11 +703,7 @@ export function createComposerSignals(
     voice,
     feedback: workflowComposer.feedback,
     workflow: composerWorkflowSignals(workflowComposer, localProject$),
-    suggestion: composerSuggestionSignals(
-      workflowComposer,
-      mentionSources.artifacts,
-      mentionSources.workspaceFiles,
-    ),
+    suggestion: composerSuggestionSignals(workflowComposer, mentions),
     draft: draftSignals,
     model: {
       ...ui.model,
@@ -744,18 +735,49 @@ export function createComposerSignals(
   };
 }
 
-function createComposerLifecycleRef(
-  taskChips: ComposerTaskChipsSignals,
-  googleDrivePicker: GoogleDrivePickerSignals,
-) {
+function createComposerLifecycleRef({
+  taskChips,
+  googleDrivePicker,
+  options,
+  submission,
+  voice,
+}: {
+  taskChips: ComposerTaskChipsSignals;
+  googleDrivePicker: GoogleDrivePickerSignals;
+  options: CreateComposerSignalsOptions;
+  submission: Pick<ComposerSubmissionSignals, "currentInvocation$">;
+  voice: ComposerVoiceInputSignals;
+}) {
+  const idle$ = command(async ({ get }, signal: AbortSignal) => {
+    const [sending, recording] = await Promise.all([
+      get(options.eventSignals.sending$),
+      get(voice.state$),
+    ]);
+    signal.throwIfAborted();
+    const { signals, hasUnsavedChanges$ } = options.draft;
+    return (
+      !sending &&
+      !get(submission.currentInvocation$) &&
+      !!hasUnsavedChanges$ &&
+      !get(hasUnsavedChanges$) &&
+      get(signals.attachments$).length === 0 &&
+      get(signals.voiceClipIds$).length === 0 &&
+      !get(voice.pendingAction$) &&
+      recording.status === "idle"
+    );
+  });
   let root: HTMLElement | null = null;
   const setLifecycleRef$ = onRef<HTMLElement>(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
       root = element;
       set(taskChips.home.layout.mount$, element, signal);
+      const unregister = window.okouDesktop?.onRefreshCheck(() => {
+        return set(idle$, signal);
+      });
       signal.addEventListener(
         "abort",
         () => {
+          unregister?.();
           if (root === element) {
             root = null;
           }
@@ -857,7 +879,9 @@ function createComposerPrimaryActionSignals(args: {
     if (needsSuggestionNote) {
       return "missingNote";
     }
-    return get(workflowComposer.hasInput$) ? "withInput" : "withoutInput";
+    return get(workflowComposer.hasInput$) || get(draft.quotedMedia$).length > 0
+      ? "withInput"
+      : "withoutInput";
   });
 
   // Resolve the actions before the next edit so the button and keyboard can
@@ -1000,7 +1024,7 @@ function createSubmitCurrentInput({
       const workflowUse = await set(
         prepareRecentWorkflowUse$,
         visiblePrompt,
-        workflowComposer.workflows$,
+        composerWorkflows$,
         signal,
       );
       const submitted = await set(
@@ -1118,7 +1142,39 @@ function createComposerSubmissionSignals(
     },
   );
 
+  const sendRecording$ = command(
+    async ({ get, set }, viewSignal: AbortSignal, rootSignal: AbortSignal) => {
+      const owner = get(owner$);
+      if (!owner || !get(composerVoiceOnly$)) {
+        return;
+      }
+      // An empty recording must never send the text already in the editor.
+      const clipId = await set(voice.run$, "finish-voice", viewSignal);
+      if (!clipId) {
+        return;
+      }
+      // The recording must leave the tray before the normal composer can send.
+      const [action, modelAvailable] = await Promise.all([
+        get(primaryAction.primaryAction$),
+        get(options.selectedModelOauthAvailable$),
+      ]);
+      viewSignal.throwIfAborted();
+      if (
+        get(owner$) !== owner ||
+        !get(composerVoiceOnly$) ||
+        !modelAvailable ||
+        !get(options.draft.signals.voiceClipIds$).includes(clipId) ||
+        (action !== "send" && action !== "queue")
+      ) {
+        return;
+      }
+      // Sending a new chat navigates away from its composer.
+      await set(activatePrimaryAction$, action, rootSignal);
+    },
+  );
+
   return {
+    sendRecording$,
     currentInvocation$,
     ...primaryAction,
     submitCurrentInput$,

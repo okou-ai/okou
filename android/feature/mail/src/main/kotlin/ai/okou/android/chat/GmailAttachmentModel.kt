@@ -1,16 +1,15 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.isAuthorizationLostOrNotFound
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 sealed interface GmailAttachmentState {
     data object Checking : GmailAttachmentState
@@ -43,11 +42,51 @@ class GmailAttachmentModel(
     private val mutable =
         MutableStateFlow<Map<GmailAttachmentRequest, GmailAttachmentState>>(emptyMap())
     val states = mutable.asStateFlow()
-    private val jobs = mutableMapOf<GmailAttachmentRequest, Job>()
+    private val cards = ConversationCardTracker<GmailAttachmentRequest>(scope)
+    private val reads = mutableMapOf<GmailAttachmentRequest, CoalescedRead<GmailAccess>>()
+
+    fun activate(card: GmailAttachmentRequest) {
+        if (cards.activate(card)) refresh(card)
+    }
+
+    fun deactivate(card: GmailAttachmentRequest) {
+        if (cards.deactivate(card)) reads.remove(card)?.cancel()
+    }
+
+    fun onConversationChanged(threadId: String?) {
+        for (card in states.value.keys) {
+            if (card.threadId.equals(threadId, ignoreCase = true)) continue
+            reads.remove(card)?.cancel()
+            cards.cancel(card)
+            mutable.update { it - card }
+        }
+    }
+
+    fun onConversationReopened(threadId: String) {
+        for (card in cards.visibleKeys) {
+            if (card.threadId.equals(threadId, ignoreCase = true)) {
+                reads[card]?.replace(keepScheduledRetry = true) ?: refresh(card)
+            }
+        }
+    }
+
+    fun onChatChanges(changes: ChatChanges) {
+        if (
+            changes.resync ||
+                changes.connectorAccountAccess ||
+                "gmail" in changes.mailConnectorSlugs
+        ) {
+            for (card in cards.visibleKeys) refresh(card)
+        }
+    }
+
+    private fun refresh(card: GmailAttachmentRequest) {
+        if (states.value[card] != GmailAttachmentState.Unconfirmed) check(card, refresh = true)
+    }
 
     fun onHistoryChanged() {
         for (card in states.value.keys) {
-            if (reconcile(card)) jobs.remove(card)?.cancel()
+            if (reconcile(card)) cards.cancel(card)
         }
     }
 
@@ -59,8 +98,13 @@ class GmailAttachmentModel(
                 FollowupDelivery.Revoked -> GmailAttachmentState.Closed
                 null -> return false
             }
-        if (states.value[card] != state) mutable.update { it + (card to state) }
+        reads.remove(card)?.cancel()
+        if (states.value[card] != state) set(card, state)
         return true
+    }
+
+    private fun set(card: GmailAttachmentRequest, state: GmailAttachmentState) {
+        mutable.update { it + (card to state) }
     }
 
     fun check(card: GmailAttachmentRequest, refresh: Boolean = false) {
@@ -71,20 +115,41 @@ class GmailAttachmentModel(
                 (state != null && !refresh)
         )
             return
-        run(card, GmailAttachmentState.Checking) {
-            review(service.check(card))
-        }
+        if (!enabled() || cards.hasJob(card) || reconcile(card)) return
+        if (state !is GmailAttachmentState.Review) set(card, GmailAttachmentState.Checking)
+        reads
+            .getOrPut(card) {
+                CoalescedRead(
+                    scope = scope,
+                    canRead = {
+                        enabled() &&
+                            states.value[card] != GmailAttachmentState.Submitted &&
+                            !reconcile(card)
+                    },
+                    read = { service.check(card) },
+                    onSuccess = { set(card, review(it)) },
+                    onFailure = { error, _ ->
+                        if (error !is ApiFailure) throw error
+                        set(card, GmailAttachmentState.Unavailable)
+                        onSessionFailure(error)
+                    },
+                    isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
+                    onFinish = { reads.remove(card) },
+                )
+            }
+            .refresh()
     }
 
     fun cancel(card: GmailAttachmentRequest) {
         if (states.value[card] is GmailAttachmentState.Review) {
-            mutable.update { it + (card to GmailAttachmentState.Closed) }
+            reads.remove(card)?.cancel()
+            set(card, GmailAttachmentState.Closed)
         }
     }
 
-    fun approve(card: GmailAttachmentRequest) {
-        val reviewed = states.value[card] as? GmailAttachmentState.Review ?: return
-        run(card, GmailAttachmentState.Working) {
+    fun approve(card: GmailAttachmentRequest, reviewed: GmailAttachmentState?) {
+        if (reviewed !is GmailAttachmentState.Review || states.value[card] != reviewed) return
+        run(card) {
             var access = service.check(card)
             checkOwner(card)
             if (access != reviewed.access) return@run review(access)
@@ -125,9 +190,8 @@ class GmailAttachmentModel(
         }
 
     fun clear() {
-        val pending = jobs.values.toList()
-        jobs.clear()
-        pending.forEach { it.cancel() }
+        reads.values.toList().forEach { it.cancel() }
+        cards.clear()
         mutable.value = emptyMap()
     }
 
@@ -144,30 +208,22 @@ class GmailAttachmentModel(
 
     private fun run(
         card: GmailAttachmentRequest,
-        pending: GmailAttachmentState,
         operation: suspend () -> GmailAttachmentState,
     ) {
-        if (!enabled() || card in jobs || reconcile(card)) return
-        mutable.update { it + (card to pending) }
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
+        if (!enabled() || reconcile(card)) return
+        reads.remove(card)?.cancel()
+        cards.launchExclusive(card, onStarted = { set(card, GmailAttachmentState.Working) }) {
+            checkOwner(card)
+            val next =
                 try {
+                    operation()
+                } catch (error: ApiFailure) {
                     checkOwner(card)
-                    val next =
-                        try {
-                            operation()
-                        } catch (error: ApiFailure) {
-                            checkOwner(card)
-                            onSessionFailure(error)
-                            GmailAttachmentState.Unavailable
-                        }
-                    checkOwner(card)
-                    mutable.update { it + (card to next) }
-                } finally {
-                    jobs.remove(card, currentCoroutineContext()[Job])
+                    onSessionFailure(error)
+                    GmailAttachmentState.Unavailable
                 }
-            }
-        jobs[card] = job
-        job.start()
+            checkOwner(card)
+            set(card, next)
+        }
     }
 }

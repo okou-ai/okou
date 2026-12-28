@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { randomUUID } from "node:crypto";
 
@@ -419,10 +420,13 @@ describe("connector account lifecycle routes", () => {
         | { readonly intent: "reconnect"; readonly connectionId: string },
     ) {
       const start = await accept(
-        oauth.start({
-          headers: as(owner),
-          params: { id: connector.id },
-          body: { account },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return oauth.start({
+            extraHeaders,
+            headers: as(owner),
+            params: { id: connector.id },
+            body: { completion, account },
+          });
         }),
         [200],
       );
@@ -433,13 +437,14 @@ describe("connector account lifecycle routes", () => {
         "state",
       );
       const callback = await accept(
-        oauth.callback({
-          query: {
+        completeOAuth(
+          context,
+          { kind: "custom" },
+          {
             code: `code-${randomUUID()}`,
             state: state ?? "",
-            responseMode: "json",
           },
-        }),
+        ),
         [200],
       );
       expect(callback.body.status).toBe("success");

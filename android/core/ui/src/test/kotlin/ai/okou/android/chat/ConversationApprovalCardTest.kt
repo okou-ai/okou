@@ -1,21 +1,16 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CoreUiActivityFixture
 import ai.okou.android.core.ui.R
 import ai.okou.android.setOkouContent
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import org.junit.*
 import org.junit.Assert.assertEquals
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
-class ConversationApprovalCardTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+class ConversationApprovalCardTest : CoreUiActivityFixture() {
 
     @Test
     fun theCardOnlySummarizesAndItsSheetHoldsTheDecision() {

@@ -105,8 +105,6 @@ fun OkouToggleRow(
 ) {
     val interactions = remember { MutableInteractionSource() }
     val enabled = checked != null && onCheckedChange != null
-    val foreground =
-        if (enabled) LocalContentColor.current else OkouListDefaults.disabledContentColor()
     val action =
         if (checked == null) {
             Modifier.semantics(mergeDescendants = true) { disabled() }
@@ -115,22 +113,40 @@ fun OkouToggleRow(
                 onCheckedChange?.invoke(it)
             }
         }
-    OkouListItem(
+    OkouToggleRowLayout(
         modifier = modifier.fillMaxWidth().then(action),
-        leadingContent = leading,
-        supportingContent = detail?.let { { Text(it) } },
-        contentColor = foreground,
-        supportingColor = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
-        trailingContent = {
-            Box(Modifier.width(SwitchWidth)) {
-                if (checked != null) {
-                    OkouSwitch(checked, enabled, interactions)
-                }
-            }
+        leading = leading,
+        enabled = enabled,
+        detail = detail?.let { { Text(it) } },
+        toggle = {
+            if (checked != null) OkouSwitch(checked, enabled, interactions)
         },
     ) {
         Text(title)
     }
+}
+
+/** The switch slot keeps the same width for a placeholder, an unknown value and a live switch. */
+@Composable
+internal fun OkouToggleRowLayout(
+    modifier: Modifier,
+    leading: (@Composable () -> Unit)?,
+    enabled: Boolean,
+    detail: (@Composable () -> Unit)?,
+    toggle: @Composable () -> Unit,
+    title: @Composable () -> Unit,
+) {
+    val foreground =
+        if (enabled) LocalContentColor.current else OkouListDefaults.disabledContentColor()
+    OkouListItem(
+        modifier = modifier,
+        leadingContent = leading,
+        supportingContent = detail,
+        contentColor = foreground,
+        supportingColor = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
+        trailingContent = { Box(Modifier.width(SwitchWidth)) { toggle() } },
+        content = title,
+    )
 }
 
 /**

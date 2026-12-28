@@ -9,6 +9,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.showFeedbackFailure
+import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
@@ -50,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -74,6 +77,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -98,6 +102,7 @@ import kotlinx.coroutines.isActive
 internal class DesktopZoom {
     var scale by mutableFloatStateOf(1f)
     var translation by mutableStateOf(Offset.Zero)
+    val isZoomed by derivedStateOf(structuralEqualityPolicy()) { scale > 1f }
 
     private var viewport = IntSize.Zero
     private var aspect = 1f
@@ -112,7 +117,7 @@ internal class DesktopZoom {
      * a share of the display's width and height.
      */
     fun toggle(pointer: Pair<Float, Float>) {
-        if (scale > 1f) return fit()
+        if (isZoomed) return fit()
         val width = minOf(viewport.width.toFloat(), viewport.height * aspect)
         val height = width / aspect
         val center =
@@ -244,7 +249,7 @@ internal fun DesktopViewer(
                         Modifier.fillMaxWidth().padding(horizontal = OkouSpace.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val zoomed = zoom.scale > 1f
+                        val zoomed = zoom.isZoomed
                         ViewerTool(
                             if (zoomed) UiR.drawable.okou_ic_zoom_out
                             else UiR.drawable.okou_ic_zoom_in,
@@ -557,10 +562,15 @@ private fun DesktopKeyboard(keys: DesktopKeys, onDismiss: () -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val field = keys.field
-    val visible = WindowInsets.isImeVisible
+    val configuration = LocalConfiguration.current
+    val hardwareKeyboard =
+        (configuration.keyboard == Configuration.KEYBOARD_QWERTY ||
+            configuration.keyboard == Configuration.KEYBOARD_12KEY) &&
+            configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    val activeInput = WindowInsets.isImeVisible || hardwareKeyboard
     var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(visible) {
-        if (visible) shown = true else if (shown) onDismiss()
+    LaunchedEffect(activeInput) {
+        if (activeInput) shown = true else if (shown) onDismiss()
     }
     LaunchedEffect(requester) {
         requester.requestFocus()

@@ -19,6 +19,7 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
@@ -37,12 +38,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-fun BuiltInToolsPage(
+fun ColumnScope.BuiltInToolsPage(
     workspace: String,
     model: BuiltInToolsSettings?,
     snackbar: SnackbarHostState,
@@ -115,15 +117,17 @@ fun BuiltInToolsPage(
         val locale = LocalConfiguration.current.locales[0].toLanguageTag()
         if (families == null) {
             if (startupReadFailed || state.catalog.initialFailure) SettingsReadError()
-            else
-                SettingsPlaceholder(
-                    stringResource(R.string.settings_data_tools),
-                    visible =
-                        rememberContentPresentationSkeleton(
-                            state.catalog.initialReadStartedAt,
-                            preparing = model == null,
-                        ),
+            else if (
+                rememberContentPresentationSkeleton(
+                    state.catalog.initialReadStartedAt,
+                    preparing = model == null,
                 )
+            ) {
+                val label = stringResource(R.string.settings_data_tools)
+                Box(Modifier.semantics { contentDescription = label }) {
+                    SettingsSwitchGroupPlaceholder(leading = true)
+                }
+            }
         } else {
             Box(Modifier.fillMaxWidth()) {
                 if (families.isNotEmpty())

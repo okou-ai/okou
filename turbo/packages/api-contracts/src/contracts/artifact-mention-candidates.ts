@@ -14,14 +14,14 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
-export interface ArtifactMentionCandidate {
+interface ArtifactMentionCandidate {
   id: string;
   title: string;
   kind: ArtifactCatalogKind;
   sourceChatThread: { id: string; title: string | null };
 }
 
-export interface ArtifactMentionCandidatesResponse {
+interface ArtifactMentionCandidatesResponse {
   projectId: string | null;
   artifacts: ArtifactMentionCandidate[];
   nextCursor: string | null;
@@ -44,6 +44,31 @@ const candidatesResponseSchema = object({
 }) satisfies ZodType<ArtifactMentionCandidatesResponse>;
 
 export const artifactMentionCandidatesContract = initContract().router({
+  search: {
+    method: "GET",
+    path: "/api/artifact-mention-candidates",
+    headers: authHeadersSchema,
+    query: object({ keyword: string().max(500).optional() }),
+    responses: {
+      200: object({
+        artifacts: array(
+          object({
+            id: uuid(),
+            title: string(),
+            sourceChatThread: object({
+              id: uuid(),
+              title: string().nullable(),
+            }),
+          }),
+        ),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary:
+      "Suggest the current user's artifacts by title across the workspace",
+  },
   list: {
     method: "GET",
     path: "/api/chat-threads/:id/artifact-mention-candidates",
@@ -61,7 +86,6 @@ export const artifactMentionCandidatesContract = initContract().router({
       403: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary:
-      "List personal artifact mention candidates in the Chat's current Project",
+    summary: "Return an empty candidate list for older chat composers",
   },
 });

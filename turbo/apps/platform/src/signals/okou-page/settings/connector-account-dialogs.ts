@@ -12,7 +12,7 @@ import type {
   PlatformConnectorCatalogConnectItem,
   PlatformConnectorCatalogStatusItem,
 } from "../../connector-domain.ts";
-import { onRef, resetSignal, waitLoopUntil } from "../../utils.ts";
+import { onRef, resetSignal } from "../../utils.ts";
 import {
   connectorAccountDeletionImpact$,
   deleteConnectorAccount$,
@@ -496,31 +496,18 @@ const saveConnectorAccountRenameCommand$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await waitLoopUntil(
-      async (loopSignal) => {
-        const accounts = await set(
-          settingsConnectorAccounts.readCurrentPage$,
-          loopSignal,
-        );
-        loopSignal.throwIfAborted();
-        if (!accounts) {
-          return false;
-        }
-        const pinnedDefault =
-          !get(settingsConnectorAccounts.search$).trim() &&
-          accounts.defaultConnection;
-        const restoreAccount =
-          accounts.available &&
-          ((pinnedDefault && pinnedDefault.id === draft.account.id) ||
-            accounts.connections.some((account) => {
-              return account.id === draft.account.id;
-            }));
-        set(finishConnectorAccountRename$, Boolean(restoreAccount));
-        return true;
-      },
-      0,
-      signal,
-    );
+    const search = get(settingsConnectorAccounts.search$);
+    const accounts = await get(settingsConnectorAccounts.accounts$);
+    signal.throwIfAborted();
+    const pinnedDefault = !search.trim() && accounts.defaultConnection;
+    const restoreAccount =
+      search === get(settingsConnectorAccounts.search$) &&
+      accounts.available &&
+      ((pinnedDefault && pinnedDefault.id === draft.account.id) ||
+        accounts.connections.some((account) => {
+          return account.id === draft.account.id;
+        }));
+    set(finishConnectorAccountRename$, Boolean(restoreAccount));
   },
 );
 

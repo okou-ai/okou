@@ -38,6 +38,7 @@ pub struct WelcomeInfo {
     pub endpoint_id: Option<String>,
     pub transport_path: Option<String>,
     pub services: Vec<String>,
+    pub fs_features: Vec<String>,
     pub session_id: String,
     pub ticket_exp: u64,
     pub connect_ms: u64,
@@ -150,6 +151,7 @@ impl IrohSession {
                 endpoint_id,
                 transport_path,
                 services,
+                fs_features,
                 session_id,
                 ticket_exp,
                 ..
@@ -162,6 +164,10 @@ impl IrohSession {
                         endpoint_id,
                         transport_path,
                         services,
+                        fs_features: fs_features
+                            .into_iter()
+                            .filter(|f| crate::node::files::FEATURES.contains(&f.as_str()))
+                            .collect(),
                         session_id,
                         ticket_exp,
                         connect_ms: started.elapsed().as_millis() as u64,
@@ -240,6 +246,14 @@ impl IrohSession {
         target: &str,
         request: Request<Full<Bytes>>,
     ) -> Result<Response<Incoming>, String> {
+        if target == "svc:fs" {
+            crate::node::files::check_support(
+                request.method(),
+                request.uri(),
+                request.headers(),
+                &self.welcome.fs_features,
+            )?;
+        }
         let pending = self
             .open_target_pipelined(&OpenPayload {
                 target: "svc:control".into(),

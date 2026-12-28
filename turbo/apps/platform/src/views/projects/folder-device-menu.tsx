@@ -1,3 +1,4 @@
+import { now } from "../../lib/time.ts";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type {
@@ -21,9 +22,9 @@ import { formatLocalDateTime } from "../../i18n/format.ts";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { canOpenBrowserPanel } from "../../signals/remote-device-directory.ts";
 import {
   deviceAccessAllowed,
-  mountRemoteHostStatus$,
   remoteDeviceAccessPending$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -31,7 +32,6 @@ import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
 import {
   useDeviceHost,
   OfflineNode,
-  useDeviceExpiry,
 } from "../okou-page/remote-device-directory.tsx";
 import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
@@ -96,13 +96,11 @@ function DeviceMenuContent({
 }: Props) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
-  const monitor = useSet(mountRemoteHostStatus$);
   const open = useSet(openThreadRemote$);
   const target = { connectionId, projectId };
-  const expiry = useDeviceExpiry([device]);
   const pane = useGet(signals.pane$);
 
-  const time = useGet(signals.time$);
+  const time = now();
 
   const paired = device.connections.find((c) => {
     return c.id === connectionId;
@@ -119,15 +117,14 @@ function DeviceMenuContent({
   );
   return (
     <div ref={mount}>
-      {expiry}
-      <div ref={monitor} className="mb-1 border-b border-divider pb-1">
+      <div className="mb-1 border-b border-divider pb-1">
         {offline ? (
           <div className="flex p-2">
             <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>
               {identity}
             </OfflineNode>
           </div>
-        ) : paired ? (
+        ) : canOpenBrowserPanel(device, paired) ? (
           <PopoverClose
             className="flex w-full items-center gap-2 rounded-md p-2 text-left hover:bg-state-hover"
             onClick={() => {

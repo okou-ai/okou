@@ -87,6 +87,21 @@ instead of treating the prompts as passed. Run it again when HEAD changes.
 
 ## Review Gates
 
+### Check the Need for New Behavior
+
+Use these questions to trace a concrete case when a change introduces timers,
+polling, queues, retries, caches, recovery or synchronization.
+
+1. Which user action or domain event starts the work?
+2. What observable outcome or required guarantee would break without it?
+3. Can the value be derived from an existing source of truth?
+4. Who changes it, who needs the change, and how soon?
+5. Which part cannot use the existing framework, component or utility?
+
+If the extra behavior has no requirement, prefer removing it. Name the cost
+or failure in the proposed implementation when reporting a finding. Preserve
+security, isolation, cleanup and compatibility guarantees.
+
 ### Documentation Scope
 
 Apply the [documentation boundary](docs/docs.md#documentation-boundary) to new

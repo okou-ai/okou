@@ -9,7 +9,6 @@ describe("okou host title", () => {
 
   beforeEach(() => {
     chalk.level = 0;
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "test-token");
     hostCommand.setOptionValue("json", undefined);
     hostCommand.commands
@@ -24,12 +23,20 @@ describe("okou host title", () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(["demo-site", "https://demo-site.okou.app/"])(
+  it.each([
+    ["demo-site", "http://localhost:3000"],
+    ["https://demo-site.okou.app/", "http://localhost:3000"],
+    [
+      "https://demo-site--pr-60216.sites.vm7.io/",
+      "https://okou-api-preview-pr-60216.vm0.workers.dev",
+    ],
+  ])(
     "renames %s without publishing or changing its address",
-    async (site) => {
+    async (site, api) => {
+      vi.stubEnv("OKOU_API_BACKEND_URL", api);
       server.use(
         http.patch(
-          "http://localhost:3000/api/host/sites/demo-site/title",
+          `${api}/api/host/sites/demo-site/title`,
           async ({ request }) => {
             expect(request.headers.get("authorization")).toBe(
               "Bearer test-token",

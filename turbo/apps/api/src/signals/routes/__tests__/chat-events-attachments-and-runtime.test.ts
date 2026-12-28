@@ -1438,7 +1438,7 @@ describe("official connector runtime placeholders", () => {
       }
       const oauthCode = `gh-code-${randomUUID().slice(0, 8)}`;
       const realGithubAccessToken = `github-access-${oauthCode}`;
-      await fixture.connectors.completeOauthCallback("github", {
+      await fixture.connectors.completeOauthCallbackResult("github", {
         state,
         code: oauthCode,
       });

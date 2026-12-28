@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.chat.MarkdownBlock as Block
+import ai.okou.android.chat.MarkdownInsert as Insert
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -153,7 +155,7 @@ class MarkdownLayoutTest {
                     AnnotatedString("Photo"),
                     images =
                         listOf(
-                            MarkdownInsert.Image(
+                            Insert.Image(
                                 0,
                                 5,
                                 0,
@@ -223,9 +225,8 @@ class MarkdownLayoutTest {
         val w320 = metrics.widths(mixedRows, 320.dp)
         val w400 = metrics.widths(mixedRows, 400.dp)
         val w760 = metrics.widths(mixedRows, 760.dp)
-        val w320Repeat = metrics.widths(mixedRows, 320.dp)
 
-        assertEquals(w320, w320Repeat)
+        assertEquals(w320, metrics.widths(mixedRows, 320.dp))
         assertTrue(w320.all { it > 0.dp && it.value.isFinite() })
         assertTrue(w400.totalDp() >= w320.totalDp())
         assertTrue(w760.totalDp() >= w400.totalDp())
@@ -266,9 +267,7 @@ class MarkdownLayoutTest {
             assertFalse(exceedsWidthLowerBound(subscript, style, wordMaxPx))
         }
 
-        with(density2x) {
-            assertTrue(exceeds("a".repeat(30), wordMaxPx))
-        }
+        with(density2x) { assertTrue(exceeds("a".repeat(30), wordMaxPx)) }
     }
 
     @Test
@@ -332,10 +331,9 @@ class MarkdownLayoutTest {
 
         val readOnlyChatWidth = widthOf(chatLinkText)
         val interactiveChatWidth = widthOf(chatLinkText, actions)
-        assertTrue(
-            "Expected chat link icon to add width ($interactiveChatWidth vs $readOnlyChatWidth)",
-            interactiveChatWidth > readOnlyChatWidth,
-        )
+        val reason =
+            "Expected chat link icon to add width ($interactiveChatWidth vs $readOnlyChatWidth)"
+        assertTrue(reason, interactiveChatWidth > readOnlyChatWidth)
     }
 
     @Test
@@ -371,27 +369,22 @@ class MarkdownLayoutTest {
                         LocalMarkdownTableWidthCache provides cache,
                         LocalMarkdownTextMeasurer provides measurer,
                     ) {
-                        if (mounted.value) {
+                        if (mounted.value)
                             Box(Modifier.width(width.value)) {
                                 MarkdownBlocks(
                                     blocks.value,
                                     MaterialTheme.typography.bodyLarge,
                                     "cached-table",
                                     embeds =
-                                        if (showCards.value) {
+                                        if (showCards.value)
                                             MarkdownEmbedSlots(renderCard = { _, _ -> })
-                                        } else {
-                                            MarkdownEmbedSlots()
-                                        },
+                                        else MarkdownEmbedSlots(),
                                     links =
-                                        if (interactiveLinks.value) {
+                                        if (interactiveLinks.value)
                                             ConversationLinkActions({ _, _ -> }, null, {})
-                                        } else {
-                                            null
-                                        },
+                                        else null,
                                 )
                             }
-                        }
                     }
                 }
             }
@@ -595,8 +588,7 @@ class MarkdownLayoutTest {
                     append("After card")
                 },
             )
-        val mediaInsert =
-            MarkdownInsert.Image(12, 17, 0, "https://example.com/a.png", "Photo", null)
+        val mediaInsert = Insert.Image(12, 17, 0, "https://example.com/a.png", "Photo", null)
         val splitMediaContent =
             MarkdownContent(AnnotatedString("Before mediaPhotoAfter media"), listOf(mediaInsert))
         val quotedCardContent =
@@ -608,25 +600,19 @@ class MarkdownLayoutTest {
             )
         val text = AnnotatedString("Unavailable mail link")
         val fallbackActionContent =
-            MarkdownContent(text, actions = listOf(MarkdownInsert.Action(0, 21, "fallback")))
-        val continuationInsert =
-            MarkdownInsert.Image(0, 6, 1, "https://example.com/b.png", "Photo2", null)
+            MarkdownContent(text, actions = listOf(Insert.Action(0, 21, "fallback")))
+        val continuationInsert = Insert.Image(0, 6, 1, "https://example.com/b.png", "Photo2", null)
         val annotatedString = AnnotatedString("Photo2Continuation caption")
-        val continuationBlock =
-            MarkdownBlock.Paragraph(
-                MarkdownContent(annotatedString, images = listOf(continuationInsert)),
-                heading = 0,
-            )
+        val markdownContent = MarkdownContent(annotatedString, images = listOf(continuationInsert))
+        val continuationBlock = Block.Paragraph(markdownContent, heading = 0)
         val continuationSpan =
             MarkdownMediaSpan(continuationInsert, continuationInsert.end, emptyList())
         val blocks =
             listOf(
-                MarkdownBlock.Paragraph(splitCardContent, heading = 0),
-                MarkdownBlock.Paragraph(splitMediaContent, heading = 0),
-                MarkdownBlock.Quote(
-                    listOf(MarkdownBlock.Paragraph(quotedCardContent, heading = 0)),
-                ),
-                MarkdownBlock.Paragraph(fallbackActionContent, heading = 0),
+                Block.Paragraph(splitCardContent, heading = 0),
+                Block.Paragraph(splitMediaContent, heading = 0),
+                Block.Quote(listOf(Block.Paragraph(quotedCardContent, heading = 0))),
+                Block.Paragraph(fallbackActionContent, heading = 0),
                 continuationBlock,
             )
         fun embedSlots(media: Map<String, List<MarkdownMediaSpan>> = emptyMap()) =
@@ -673,12 +659,9 @@ class MarkdownLayoutTest {
         val continuationEmbeds = embedSlots(mapOf("0" to listOf(continuationSpan)))
         assertFalse(continuationBlocks.hasTopLevelFramedSurface(continuationEmbeds, false))
 
-        val highlights =
-            MarkdownHighlightSlots(
-                applyModifier = { base, path, _ ->
-                    if (path == "4") base.testTag("continuation_highlight") else base
-                },
-            )
+        val highlights = MarkdownHighlightSlots { base, path, _ ->
+            if (path == "4") base.testTag("continuation_highlight") else base
+        }
         val direction = mutableStateOf(LayoutDirection.Ltr)
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
@@ -768,7 +751,7 @@ class MarkdownLayoutTest {
     }
 
     private fun parseTableRows(markdown: String): List<List<MarkdownCell>> =
-        (markdownBlocks(markdown).single() as MarkdownBlock.Table).rows
+        (markdownBlocks(markdown).single() as Block.Table).rows
 
     private fun List<Dp>.totalDp(): Dp = fold(0.dp, Dp::plus)
 

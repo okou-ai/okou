@@ -226,7 +226,7 @@ test("chat-session-output-stream-009 the approval destination includes its final
   api.chunk(link);
   await screen.findByText(link);
   api.chunk("_ ");
-  const purchase = await findFastControl("link", "Review purchase");
+  const purchase = await findFastControl("link", "Review");
   expect(purchase).toHaveAttribute("href", link + "_");
   api.chunk("Review the order details.");
   await screen.findByText(/Review the order details/);

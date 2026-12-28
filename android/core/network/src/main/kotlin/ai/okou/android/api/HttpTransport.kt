@@ -3,6 +3,7 @@ package ai.okou.android.api
 import ai.okou.android.chat.TrustedPlatformUrls
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.ProtocolException
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -30,12 +31,13 @@ val DEFAULT_CALL_TIMEOUT = 30.seconds
 
 class ResponseLimitExceeded : IOException("Response exceeds the supported size")
 
+/** Extends [ProtocolException] so OkHttp never replays HTTP rejections on connection recovery. */
 class HttpRejection(
     val status: Int,
     val retryAfter: String?,
     val envelope: String?,
     val contentRange: String? = null,
-) : IOException("HTTP $status")
+) : ProtocolException("HTTP $status")
 
 fun retryAfter(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
     val header = value?.trim(' ', '\t') ?: return null
@@ -83,10 +85,14 @@ fun validateTransportUrl(url: HttpUrl, allowLoopbackCleartext: Boolean = false) 
     }
 }
 
-fun httpClient(callTimeout: Duration = DEFAULT_CALL_TIMEOUT): OkHttpClient.Builder {
-    require(callTimeout.isFinite() && callTimeout.inWholeMilliseconds > 0) {
-        "The HTTP call timeout must be finite and at least one millisecond"
+internal fun validatePositiveTimeout(timeout: Duration, name: String) {
+    require(timeout.isFinite() && timeout.inWholeMilliseconds > 0) {
+        "The HTTP $name timeout must be finite and at least one millisecond"
     }
+}
+
+fun httpClient(callTimeout: Duration = DEFAULT_CALL_TIMEOUT): OkHttpClient.Builder {
+    validatePositiveTimeout(callTimeout, "call")
     return OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
         .cache(null)
@@ -123,8 +129,14 @@ fun httpClient(callTimeout: Duration = DEFAULT_CALL_TIMEOUT): OkHttpClient.Build
 }
 
 /** Share the owner's dispatcher/pool and idle protection while allowing progressing reads. */
-fun OkHttpClient.forCanonicalReads(): OkHttpClient =
-    newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).build()
+fun OkHttpClient.forCanonicalReads(readTimeout: Duration? = null): OkHttpClient {
+    val builder = newBuilder().callTimeout(0, TimeUnit.MILLISECONDS)
+    if (readTimeout != null) {
+        validatePositiveTimeout(readTimeout, "read")
+        builder.readTimeout(readTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+    }
+    return builder.build()
+}
 
 private fun Response.errorBody(): ResponseBody {
     val original = checkNotNull(body)

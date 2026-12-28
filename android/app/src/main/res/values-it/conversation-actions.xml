@@ -9,10 +9,6 @@
     <string name="conversation_reset_done">Utilizzo di Codex azzerato</string>
     <string name="conversation_reset_nothing">Non c’era alcun utilizzo da azzerare.</string>
     <string name="conversation_reset_already_redeemed">Questa richiesta di ripristino è già stata utilizzata.</string>
-    <string name="options_action_select_option">Opzione</string>
-    <string name="options_action_confirmed">Selezione inviata</string>
-    <string name="options_action_read_failed">Impossibile verificare questa richiesta. Puoi comunque inviare.</string>
-    <string name="options_action_write_failed">Impossibile inviare la selezione. Riprova.</string>
     <string name="gmail_attachment_title">Aggiungi allegato Gmail</string>
     <string name="gmail_attachment_hint">Scegli un file salvato e controllalo in chat prima di inviarlo.</string>
     <string name="gmail_run_attachment_approve">Consenti una volta e continua</string>
@@ -22,7 +18,6 @@
     <string name="gmail_run_attachment_review">Okou scaricherà questi file da Gmail e continuerà in questa chat. Solo la prossima esecuzione potrà accedere alle copie private, per un massimo di 24 ore.</string>
     <string name="gmail_run_attachment_submitted">File inviati per una sola esecuzione.</string>
     <string name="gmail_run_attachment_title">Leggere gli allegati di Gmail?</string>
-    <string name="gmail_run_attachment_scope">Solo per questa esecuzione</string>
     <string name="gmail_run_attachment_unavailable">Download non riuscito. Verifica l’account Gmail, il mittente, i nomi dei file e le dimensioni (25 MB in totale).</string>
     <string name="gmail_run_attachment_from">Da: %1$s</string>
     <string name="gmail_trigger_title">Attivatore Gmail</string>

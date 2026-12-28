@@ -27,7 +27,7 @@ struct ChatSharingRow<Content: View>: View {
         .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .disabled(sharing.isBusy || sharing.visibility != nil)
     .background {
       RoundedRectangle(cornerRadius: OkouRadius.chat)
@@ -74,6 +74,7 @@ struct ChatSharingFooter: View {
               .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
               .contentShape(Rectangle())
           }
+          .okouHoverEffect()
           .disabled(sharing.isBusy)
         }
       }
@@ -87,6 +88,7 @@ struct ChatSharingFooter: View {
               .frame(minHeight: OkouControl.minimumTarget)
               .contentShape(Rectangle())
           }
+          .okouHoverEffect()
           Spacer()
           if let link = sharing.link {
             Button {
@@ -97,11 +99,13 @@ struct ChatSharingFooter: View {
                 .frame(minHeight: OkouControl.minimumTarget)
                 .contentShape(Rectangle())
             }
+            .okouHoverEffect()
             ShareLink(item: link) {
               Label("Share…", okouSymbol: "share")
                 .frame(minHeight: OkouControl.minimumTarget)
                 .contentShape(Rectangle())
             }
+            .okouHoverEffect()
           }
         } else {
           Menu {
@@ -115,6 +119,7 @@ struct ChatSharingFooter: View {
               .font(.okou(.callout))
               .frame(minHeight: OkouControl.minimumTarget)
           }
+          .okouHoverEffect()
           .disabled(sharing.isBusy)
           .accessibilityIdentifier("chat-sharing-audience")
           Spacer(minLength: OkouSpace.sm)

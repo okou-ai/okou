@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_action_connection_failed">Não foi possível conectar. Verifique sua conexão e tente novamente.</string>
-    <string name="chat_actions">Ações da conversa</string>
     <string name="chat_active">Ativa</string>
     <string name="chat_archive">Arquivar conversa</string>
     <string name="chat_archived">Arquivadas</string>
@@ -19,7 +18,6 @@
     <string name="chat_inbox">Conversas</string>
     <string name="chat_list_title">Conversas</string>
     <string name="chat_loading">Carregando conversas…</string>
-    <string name="chat_manage">Gerenciar conversa</string>
     <string name="chat_mark_all_read_failed">Não foi possível marcar as conversas como lidas.</string>
     <string name="chat_mark_read">Marcar como lida</string>
     <string name="chat_mark_unread">Marcar como não lida</string>
@@ -81,7 +79,6 @@
     <string name="chat_swipe_read">Lida</string>
     <string name="chat_swipe_restore">Restaurar</string>
     <string name="chat_swipe_unread">Não lida</string>
-    <string name="chat_sync_failed">Não foi possível atualizar as conversas</string>
     <string name="chat_title_field">Título da conversa</string>
     <string name="chat_unarchive">Desarquivar conversa</string>
     <string name="chat_undo">Desfazer</string>

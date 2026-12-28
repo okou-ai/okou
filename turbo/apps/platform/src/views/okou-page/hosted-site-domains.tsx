@@ -27,7 +27,6 @@ import { useTranslation } from "react-i18next";
 import type { HostedSiteShareSession } from "../../signals/hosted-site-sharing.ts";
 import { DomainRecords } from "./hosted-site-domain-records.tsx";
 import {
-  domainVerificationDeadline,
   domainVerificationTimedOut,
   hostedDomainProgress,
 } from "../../lib/hosted-site-domains.ts";
@@ -546,8 +545,6 @@ function DomainTimeline({
   const { t } = useTranslation();
   const { dnsConfigured, certificateOnly } = hostedDomainProgress(domain);
   const expiredThrough = useGet(session.domains.expiredThrough$);
-  const deadline = domainVerificationDeadline(domain);
-  const mountDeadline = useSet(session.domains.mountDeadline$);
   const notice = useGet(session.domains.notice$);
   const { connectionState, timedOut, background, problem } = connectionProgress(
     domain,
@@ -619,9 +616,6 @@ function DomainTimeline({
         <ReadyStep session={session} domain={domain} />
       </ol>
       <div
-        key={deadline}
-        ref={mountDeadline}
-        data-verification-expires-at={deadline}
         role="status"
         aria-live="polite"
         className="text-xs text-muted-foreground"

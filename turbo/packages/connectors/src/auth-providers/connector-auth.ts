@@ -30,7 +30,11 @@ import type {
   ConnectorAuthProviderGrantResultForMethod,
 } from "./grant-result";
 import {
+  type AuthCodeCallbackContexts,
+  type ConnectorCallbackParams,
   type AuthUrlResult,
+  type ConnectorOpenIdAssertion,
+  type ConnectorOpenIdVerifyArgs,
   type ExternalCodeAuthorizationStartResult,
   type OAuthDeviceAuthPollResultBase,
   type OAuthDeviceAuthStartResult,
@@ -154,11 +158,14 @@ export type { ProviderEnv };
 export type ConnectorAuthProviderAccessTokenRevokeResult =
   { readonly status: "revoked" } | { readonly status: "unsupported" };
 
+type AuthCodeContext = AuthCodeCallbackContexts[keyof AuthCodeCallbackContexts];
+
 type RuntimeAuthCodeGrantProvider = {
   readonly kind: "auth-code";
   buildAuthUrl(
     args: never,
   ): string | AuthUrlResult | Promise<string | AuthUrlResult>;
+  parseCallback?(query: ConnectorCallbackParams): AuthCodeContext;
   exchangeCode(args: never): Promise<ConnectorAuthProviderGrantResult>;
 };
 
@@ -173,8 +180,9 @@ type RuntimeOpenIdAuthGrantProvider = {
   buildAuthUrl(
     args: never,
   ): string | AuthUrlResult | Promise<string | AuthUrlResult>;
+  parseCallback(args: ConnectorOpenIdVerifyArgs): ConnectorOpenIdAssertion;
   verifyCallback(
-    args: never,
+    args: ConnectorOpenIdAssertion,
     signal: AbortSignal,
   ): Promise<ConnectorAuthProviderGrantResult>;
 };
@@ -1120,19 +1128,13 @@ interface RuntimeAuthCodeExchangeArgs {
   readonly redirectUri: string;
   readonly state: string | undefined;
   readonly codeVerifier: string | undefined;
-  readonly oauthContext: string | undefined;
+  readonly oauthContext: AuthCodeContext | undefined;
 }
 
 interface RuntimeOpenIdAuthorizeArgs {
   readonly returnTo: string;
   readonly realm: string;
   readonly state: string;
-}
-
-interface RuntimeOpenIdVerifyArgs {
-  readonly callbackParams: Readonly<Record<string, string>>;
-  readonly expectedReturnTo: string;
-  readonly expectedRealm: string;
 }
 
 interface RuntimeExternalCodeStartArgs {
@@ -1279,7 +1281,7 @@ export async function exchangeConnectorAuthCodeWithMethod(
     readonly redirectUri: string;
     readonly state: string | undefined;
     readonly codeVerifier: string | undefined;
-    readonly oauthContext: string | undefined;
+    readonly oauthContext: AuthCodeContext | undefined;
   },
 ): Promise<ConnectorAuthProviderGrantResult> {
   const provider = connectorAuthCodeGrantProviderFor(args);
@@ -1316,11 +1318,40 @@ export async function exchangeConnectorAuthCodeWithMethod(
   return result;
 }
 
+// Callback checks must stay local. Only the claim winner contacts the provider.
+export function parseConnectorAuthCodeCallback(
+  connectorSlug: string,
+  authMethodId: string,
+  query: ConnectorCallbackParams,
+) {
+  const { grant } = getRuntimeAuthProviderRegistration(
+    connectorSlug,
+    authMethodId,
+  ).entry;
+  if (grant?.kind !== "auth-code") {
+    throw new Error("Expected an authorization code grant");
+  }
+  return grant.parseCallback?.(query);
+}
+
+export function parseConnectorOpenIdCallback(
+  connectorSlug: string,
+  authMethodId: string,
+  args: ConnectorOpenIdVerifyArgs,
+) {
+  const { grant } = getRuntimeAuthProviderRegistration(
+    connectorSlug,
+    authMethodId,
+  ).entry;
+  if (grant?.kind !== "openid-auth") {
+    throw new Error("Expected an OpenID grant");
+  }
+  return grant.parseCallback(args);
+}
+
 export async function verifyConnectorOpenIdAuthCallbackWithMethod(
   args: ConnectorAuthProviderMethodSelection & {
-    readonly callbackParams: Readonly<Record<string, string>>;
-    readonly expectedReturnTo: string;
-    readonly expectedRealm: string;
+    readonly assertion: ConnectorOpenIdAssertion;
   },
   signal: AbortSignal,
 ): Promise<ConnectorAuthProviderGrantResult> {
@@ -1330,18 +1361,7 @@ export async function verifyConnectorOpenIdAuthCallbackWithMethod(
       `OpenID grant required for ${args.connectorSlug}:${args.authMethodId}`,
     );
   }
-  const result = await invokeRuntimeProviderWithSignal<
-    RuntimeOpenIdVerifyArgs,
-    Promise<ConnectorAuthProviderGrantResult>
-  >(
-    provider.verifyCallback,
-    {
-      callbackParams: args.callbackParams,
-      expectedReturnTo: args.expectedReturnTo,
-      expectedRealm: args.expectedRealm,
-    },
-    signal,
-  );
+  const result = await provider.verifyCallback(args.assertion, signal);
   assertGrantOutputs({ selection: args, result });
   return result;
 }

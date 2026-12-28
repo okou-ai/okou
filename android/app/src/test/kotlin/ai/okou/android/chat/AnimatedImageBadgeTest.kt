@@ -3,8 +3,10 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.state.ArtifactImageViewerState
 import android.graphics.Bitmap
 import android.graphics.drawable.Animatable
+import android.graphics.drawable.AnimatedImageDrawable
 import android.util.Base64
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -13,11 +15,15 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import coil3.BitmapImage
-import coil3.DrawableImage
-import coil3.imageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
+import coil3.*
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.SourceFetchResult
+import coil3.request.*
+import coil3.svg.SvgDecoder
+import coil3.video.VideoFrameDecoder
+import com.github.panpf.zoomimage.compose.ZoomState
+import com.github.panpf.zoomimage.compose.rememberZoomState
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.*
@@ -25,15 +31,11 @@ import java.util.concurrent.atomic.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
-
-internal fun testAnimatedGifBytes(): ByteArray =
-    Base64.decode(
-        "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7",
-        Base64.DEFAULT,
-    )
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -43,7 +45,13 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         file: ChatAttachmentReference,
         images: InlineArtifactImages?,
         local: File? = null,
-    ) = ChatAttachmentImage(file, images, CHAT_PERSONAL, local, Modifier.size(180.dp))
+    ) =
+        ChatAttachmentImage(
+            file,
+            images?.let { WorkspaceAttachmentVisualSource(it, CHAT_PERSONAL) },
+            local,
+            Modifier.size(180.dp),
+        )
 
     private fun b64(value: String): ByteArray = Base64.decode(value, Base64.DEFAULT)
 
@@ -68,19 +76,228 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
     @Test
     fun applicationLoaderDecodesAnimatedOriginalsAfterStaticPreviews() = runBlocking {
         val context = compose.activity
+        val app = context.application as TestOkouApplication
         val loader = context.imageLoader
-        for ((format, bytes) in listOf("gif" to animatedGif, "webp" to animatedWebP)) {
-            val file = temporary.newFile("animation.$format").apply { writeBytes(bytes) }
-            val request = ImageRequest.Builder(context).data(file).build()
-            val preview = loader.execute(request)
-            val diagnostic = "Expected a static $format preview, got $preview"
-            assertTrue(diagnostic, preview is SuccessResult && preview.image is BitmapImage)
-            val original = loader.execute(request.newBuilder().allowAnimatedImage().build())
-            assertTrue(
-                "Expected a playable $format original, got $original",
-                original is SuccessResult &&
-                    (original.image as? DrawableImage)?.drawable is Animatable,
-            )
+        val probes = AtomicInteger()
+        app.onAnimatedImageSourceProbe = { probes.incrementAndGet() }
+        try {
+            for ((format, bytes) in listOf("gif" to animatedGif, "webp" to animatedWebP)) {
+                probes.set(0)
+                val file = temporary.newFile("animation.$format").apply { writeBytes(bytes) }
+                val request = ImageRequest.Builder(context).data(file).build()
+                val preview = loader.execute(request)
+                val diagnostic = "Expected a static $format preview, got $preview"
+                assertTrue(diagnostic, preview is SuccessResult && preview.image is BitmapImage)
+                assertEquals(0, probes.get())
+
+                val unclassified = loader.execute(request.newBuilder().allowAnimatedImage().build())
+                assertTrue(
+                    "Expected an unclassified playable $format original, got $unclassified",
+                    unclassified is SuccessResult &&
+                        (unclassified.image as? DrawableImage)?.drawable is Animatable,
+                )
+                assertEquals(1, probes.get())
+
+                val verified = checkNotNull(verifyAnimatedImage(file))
+                val original =
+                    loader.execute(request.newBuilder().allowAnimatedImage(verified).build())
+                assertTrue(
+                    "Expected a verified playable $format original, got $original",
+                    original is SuccessResult &&
+                        (original.image as? DrawableImage)?.drawable is Animatable,
+                )
+                assertEquals(1, probes.get())
+                val unclassifiedDrawable =
+                    ((unclassified as SuccessResult).image as DrawableImage).drawable
+                val verifiedDrawable = ((original as SuccessResult).image as DrawableImage).drawable
+                assertEquals(
+                    (unclassifiedDrawable as? AnimatedImageDrawable)?.repeatCount,
+                    (verifiedDrawable as? AnimatedImageDrawable)?.repeatCount,
+                )
+            }
+        } finally {
+            app.onAnimatedImageSourceProbe = null
+        }
+    }
+
+    @Test
+    fun applicationLoaderReprobesStaleOrMismatchedSourcesAndPreservesStaticSvgVideoRouting() =
+        runBlocking {
+            val context = compose.activity
+            val app = context.application as TestOkouApplication
+            val loader = context.imageLoader
+            val probes = AtomicInteger()
+            app.onAnimatedImageSourceProbe = { probes.incrementAndGet() }
+            try {
+                val gifFile = temporary.newFile("source.gif").apply { writeBytes(animatedGif) }
+                val pngFile = temporary.newFile("still.png").apply { writeBytes(testPngBytes()) }
+                val svgBytes =
+                    """<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect/></svg>"""
+                        .toByteArray()
+                val svgFile = temporary.newFile("icon.svg").apply { writeBytes(svgBytes) }
+                val videoFile =
+                    temporary.newFile("clip.mp4").apply {
+                        writeBytes(
+                            byteArrayOf(
+                                0,
+                                0,
+                                0,
+                                20,
+                                'f'.code.toByte(),
+                                't'.code.toByte(),
+                                'y'.code.toByte(),
+                                'p'.code.toByte(),
+                            ),
+                        )
+                    }
+                val verifiedGif = checkNotNull(verifyAnimatedImage(gifFile))
+                val verifiedRequest =
+                    ImageRequest.Builder(context)
+                        .data(gifFile)
+                        .allowAnimatedImage(verifiedGif)
+                        .build()
+
+                val pngResult = loader.execute(verifiedRequest.newBuilder().data(pngFile).build())
+                assertTrue(
+                    "Expected static PNG decode, got $pngResult",
+                    pngResult is SuccessResult && pngResult.image is BitmapImage,
+                )
+                assertEquals(1, probes.get())
+
+                val svgResult = loader.execute(verifiedRequest.newBuilder().data(svgFile).build())
+                assertTrue(
+                    "Expected SVG decode without animatable interception, got $svgResult",
+                    svgResult is SuccessResult &&
+                        (svgResult.image as? DrawableImage)?.drawable !is Animatable,
+                )
+                assertEquals(2, probes.get())
+
+                val svgFetch =
+                    SourceFetchResult(
+                        source = ImageSource(svgFile.toOkioPath(), FileSystem.SYSTEM),
+                        mimeType = "image/svg+xml",
+                        dataSource = DataSource.DISK,
+                    )
+                val svgOptions = Options(context = context, extras = verifiedRequest.extras)
+                val svgDecoder =
+                    checkNotNull(loader.components.newDecoder(svgFetch, svgOptions, loader)).first
+                assertTrue(svgDecoder is SvgDecoder)
+                assertEquals(3, probes.get())
+
+                val videoFetch =
+                    SourceFetchResult(
+                        source = ImageSource(videoFile.toOkioPath(), FileSystem.SYSTEM),
+                        mimeType = "video/mp4",
+                        dataSource = DataSource.DISK,
+                    )
+                val unclassifiedVideoOptions =
+                    Options(
+                        context = context,
+                        extras =
+                            ImageRequest.Builder(context)
+                                .data(videoFile)
+                                .allowAnimatedImage()
+                                .build()
+                                .extras,
+                    )
+                val unclassifiedVideoDecoder =
+                    checkNotNull(
+                            loader.components.newDecoder(
+                                videoFetch,
+                                unclassifiedVideoOptions,
+                                loader,
+                            ),
+                        )
+                        .first
+                assertTrue(unclassifiedVideoDecoder is VideoFrameDecoder)
+                assertEquals(4, probes.get())
+
+                val mismatchedVideoDecoder =
+                    checkNotNull(
+                            loader.components.newDecoder(
+                                videoFetch,
+                                Options(context = context, extras = verifiedRequest.extras),
+                                loader,
+                            ),
+                        )
+                        .first
+                assertTrue(mismatchedVideoDecoder is VideoFrameDecoder)
+                assertEquals(5, probes.get())
+
+                gifFile.writeBytes(testPngBytes())
+                val replacedPng = loader.execute(verifiedRequest)
+                assertTrue(
+                    "Expected replaced PNG to decode statically, got $replacedPng",
+                    replacedPng is SuccessResult && replacedPng.image is BitmapImage,
+                )
+                assertEquals(6, probes.get())
+
+                gifFile.writeBytes(svgBytes)
+                val replacedSvg = loader.execute(verifiedRequest)
+                assertTrue(
+                    "Expected replaced SVG to bypass animated decoder, got $replacedSvg",
+                    replacedSvg is SuccessResult &&
+                        (replacedSvg.image as? DrawableImage)?.drawable !is Animatable,
+                )
+                assertEquals(7, probes.get())
+
+                assertTrue(gifFile.delete())
+                val deletedResult = loader.execute(verifiedRequest)
+                assertTrue(
+                    "Expected deleted file decode to fail, got $deletedResult",
+                    deletedResult is ErrorResult,
+                )
+                assertEquals(8, probes.get())
+            } finally {
+                app.onAnimatedImageSourceProbe = null
+            }
+        }
+
+    @Test
+    fun activeViewerOpenedFromThumbnailPlaysAnimatedGifWithoutReprobingInApplicationLoader() {
+        val context = compose.activity
+        val app = context.application as TestOkouApplication
+        val probes = AtomicInteger()
+        val animatedDecoded = AtomicReference<DrawableImage?>()
+        val file = temporary.newFile("viewer-loop.gif").apply { writeBytes(animatedGif) }
+        app.onAnimatedImageSourceProbe = { probes.incrementAndGet() }
+        app.onImageRequestSuccess = { request, result ->
+            if (request.data == file && (result.image as? DrawableImage)?.drawable is Animatable) {
+                animatedDecoded.set(result.image as DrawableImage)
+            }
+        }
+        try {
+            val preview = runBlocking {
+                context.imageLoader.execute(ImageRequest.Builder(context).data(file).build())
+            }
+            val thumbnail = ((preview as? SuccessResult)?.image as? BitmapImage)?.bitmap
+            assertNotNull("Expected static thumbnail bitmap", thumbnail)
+            assertEquals(0, probes.get())
+
+            val sourceFile =
+                PinnedDiskFile(file, "viewer-loop-gif", pin = { null }, discardUnreadable = {})
+            var capturedZoom: ZoomState? = null
+            setInteractiveContent {
+                Box(Modifier.size(320.dp, 240.dp)) {
+                    val zoom = rememberZoomState().also { capturedZoom = it }
+                    ImageViewerPage(
+                        source = MediaImageSource(sourceFile = sourceFile, thumbnail = thumbnail),
+                        description = "Animated GIF",
+                        zoom = zoom,
+                        viewer = remember { ArtifactImageViewerState() },
+                        modifier = Modifier,
+                        animationScale = 1f,
+                    )
+                }
+            }
+            waitIdle("active viewer animated GIF decode", 5_000) { animatedDecoded.get() != null }
+            compose.waitForIdle()
+            assertNotNull(animatedDecoded.get())
+            assertNull(checkNotNull(capturedZoom).subsampling.subsamplingImage)
+            assertEquals(0, probes.get())
+        } finally {
+            app.onAnimatedImageSourceProbe = null
+            app.onImageRequestSuccess = null
         }
     }
 
@@ -110,9 +327,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     path.startsWith("/api/artifact-references/") && specimen != null -> {
                         val original = api.server.url("/inline-orig/${specimen.reference}")
                         val thumb = api.server.url("/inline-thumb/${specimen.reference}")
-                        jsonResponse(
-                            """{"url":"$original","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$original","filename":"${specimen.filename}","contentType":"${specimen.contentType}","downloadAllowed":false,"target":{"kind":"file","id":"${specimen.fileId}"},"previewImageUrl":"$thumb"}""",
-                        )
+                        """{"url":"$original","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$original","filename":"${specimen.filename}","contentType":"${specimen.contentType}","downloadAllowed":false,"target":{"kind":"file","id":"${specimen.fileId}"},"previewImageUrl":"$thumb"}"""
+                            .toJsonResponse()
                     }
                     path.startsWith("/inline-thumb/") && specimen != null ->
                         MockResponse()
@@ -145,11 +361,10 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             specimens.take(3).forEach(::assertAnimated)
             val staticSpecimen = specimens[3]
             compose.runOnIdle { active.value = staticSpecimen }
-            compose.waitUntilExactlyOneExists(
+            val matcher =
                 hasContentDescription(staticSpecimen.alt) and
-                    SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription),
-                5_000,
-            )
+                    SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+            compose.waitUntilExactlyOneExists(matcher, 5_000)
             allUnmergedTags("inline_image_animated_badge").assertCountEquals(0)
         }
     }
@@ -184,7 +399,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                             ChatMessageAttachments(
                                 messageId = "msg-${attachment.id}",
                                 attachments = listOf(attachment),
-                                actions = artifactActions(),
+                                artifacts = artifactActions().toConversationPresentation(),
                                 localFiles = mapOf(attachment.id to file),
                             )
                         }
@@ -208,15 +423,12 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 fileId = attachment.id,
                 uploadPath = "/remote-files/remote.webp",
                 query = "?X-Amz-Signature=s1",
-                onUpload = {
-                    MockResponse()
-                        .setHeader("Content-Type", "image/webp")
-                        .setBody(Buffer().write(animatedWebP))
-                },
-            )
-            setInteractiveContent {
-                Attachment(attachment, images)
+            ) {
+                MockResponse()
+                    .setHeader("Content-Type", "image/webp")
+                    .setBody(Buffer().write(animatedWebP))
             }
+            setInteractiveContent { Attachment(attachment, images) }
             waitExists(animatedImageMatcher("remote.webp"), 5_000)
             assertDisplayed(unmergedTag("chat_attachment_animated_badge"), unmergedText("GIF"))
         }
@@ -227,11 +439,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         val reference = imageRef("uploaded-static", "still.gif", "image/gif", staticGif)
         val staticDraft = draftAttachment("still.gif", staticGif, reference = reference)
         val displayed = mutableStateOf(listOf(animatedDraft, staticDraft))
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            EditableComposerDraft(attachments = displayed.value),
-        ) { model ->
+        withDraftComposer(EditableComposerDraft(attachments = displayed.value)) { model ->
             model.writeStagedBytes(animatedDraft.key, animatedGif)
             model.writeStagedBytes(staticDraft.key, staticGif)
             setInteractiveContent {
@@ -245,10 +453,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             }
             compose.waitForIdle()
             allUnmergedTags("chat_draft_animated_badge").assertCountEquals(0)
-            val uploadedAnimated =
-                animatedDraft.copy(
-                    reference = imageRef("uploaded-anim", "party.gif", "image/gif", animatedGif),
-                )
+            val newReference = imageRef("uploaded-anim", "party.gif", "image/gif", animatedGif)
+            val uploadedAnimated = animatedDraft.copy(reference = newReference)
             compose.runOnIdle { displayed.value = listOf(uploadedAnimated, staticDraft) }
             compose.waitUntil(5_000) {
                 allUnmergedTags("chat_draft_animated_badge").fetchSemanticsNodes().size == 1
@@ -275,11 +481,10 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     check(releaseResolve.await(10, TimeUnit.SECONDS))
                     null
                 },
-                onUpload = {
-                    imageDownloads.incrementAndGet()
-                    MockResponse().setResponseCode(500)
-                },
-            )
+            ) {
+                imageDownloads.incrementAndGet()
+                MockResponse().setResponseCode(500)
+            }
             releaseLatches(releaseResolve) {
                 runBlocking { api.service.artifacts.cacheUploadedVisual(attachment, staged) }
                 val expectedRequest =
@@ -287,9 +492,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 var localFile by mutableStateOf<File?>(staged)
                 var routeEpoch by mutableIntStateOf(0)
                 setInteractiveContent {
-                    key(routeEpoch) {
-                        Attachment(attachment, images, localFile)
-                    }
+                    key(routeEpoch) { Attachment(attachment, images, localFile) }
                 }
                 // Frame 0 while sending: image renders immediately with zero placeholder and
                 // without hitting /api/web/file-url before settle.
@@ -306,11 +509,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 waitIdle("image resolution to start", 5_000) { resolveCalls.get() > 0 }
                 assertNoPlaceholder()
                 releaseResolve.countDown()
-                waitIdle(5_000) {
-                    images.get(expectedRequest)?.status == InlineImageStatus.Ready
-                }
-                compose.waitForIdle()
-                assertNoPlaceholder()
+                waitIdle(5_000) { images.get(expectedRequest)?.status == InlineImageStatus.Ready }
+                compose.expectAfterIdle { assertNoPlaceholder() }
                 assertTrue(resolveCalls.get() >= 1)
                 assertEquals(0, imageDownloads.get())
             }
@@ -328,23 +528,20 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 uploadPath = "/uploaded/demo.mp4",
                 query = "?X-Amz-Signature=sig1",
                 onFileUrl = { if (denied.get()) MockResponse().setResponseCode(403) else null },
-                onUpload = {
-                    videoDownloads.incrementAndGet()
-                    MockResponse().setResponseCode(500)
-                },
-            )
+            ) {
+                videoDownloads.incrementAndGet()
+                MockResponse().setResponseCode(500)
+            }
             // Seed the shared poster cache entry as upload poster extraction does on device.
             runBlocking {
-                assertTrue(
+                val retained =
                     api.service.artifacts.images.retainLocalFile(
                         uploadedAttachmentVideoPosterKey(video.id),
                         posterFile,
-                    ),
-                )
+                    )
+                assertTrue(retained)
             }
-            setInteractiveContent {
-                Attachment(video, images)
-            }
+            setInteractiveContent { Attachment(video, images) }
             val contentMatcher = hasTestTag("chat_attachment_image_content")
             waitAny(contentMatcher, 5_000)
             tag("chat_attachment_image_content").assertIsDisplayed()
@@ -370,12 +567,9 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     resolveCalls.incrementAndGet()
                     null
                 },
-                onUpload = {
-                    MockResponse()
-                        .setHeader("Content-Type", "image/png")
-                        .setBody(Buffer().write(png))
-                },
-            )
+            ) {
+                MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(png))
+            }
             val initial =
                 draftAttachment(
                     reference.filename,
@@ -383,11 +577,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     reference.contentType,
                     "10000000-1000-4000-8000-000000000201",
                 )
-            withDraftComposer(
-                compose.activity,
-                temporary.root,
-                EditableComposerDraft(attachments = listOf(initial)),
-            ) { model ->
+            withDraftComposer(EditableComposerDraft(attachments = listOf(initial))) { model ->
                 model.writeStagedBytes(initial.key, png)
                 var currentAttachment by mutableStateOf(initial)
                 setInteractiveContent {
@@ -415,8 +605,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 // Upload completes (reference arrives while local staged file still exists):
                 // stays on the same local composable without switching to ChatAttachmentImage.
                 compose.runOnUiThread { currentAttachment = initial.copy(reference = reference) }
-                compose.waitForIdle()
-                unmergedTag("chat-draft-local-image").assertExists()
+                compose.expectAfterIdle { unmergedTag("chat-draft-local-image").assertExists() }
                 assertEquals(0, resolveCalls.get())
                 // Restored cross-device draft (staged == false -> local == null):
                 // falls back to remote ChatAttachmentImage and loads from server.
@@ -431,7 +620,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         }
 
     @Test
-    fun keyboardFocusDrawsInsetOutlineOnImageAndFileAttachments() = withNonTouchAttachments {
+    @KeyboardInput
+    fun keyboardFocusDrawsInsetOutlineOnImageAndFileAttachments() = withAttachments {
         assertFocusOutlineOn(
             desc("photo.png"),
             "Expected keyboard focus outline pixels on sent image attachment",
@@ -443,11 +633,12 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun nonInteractiveDestinationSuppressesAttachmentFocusRestorationAndClicks() {
         val opened = mutableListOf<String>()
         var restored = 0
         var interactive by mutableStateOf(false)
-        withNonTouchAttachments(
+        withAttachments(
             interactive = { interactive },
             actions =
                 artifactActions(
@@ -468,8 +659,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             compose.runOnIdle { interactive = true }
             desc("photo.png").assertIsFocused()
             assertEquals(1, restored)
-            text("notes.txt").performClick()
-            assertEquals(1, opened.size)
+            text("notes.txt").clickAndExpect { assertEquals(1, opened.size) }
         }
     }
 
@@ -478,10 +668,9 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
     fun oneSentImageKeepsTheTranscriptTileAtTheTrailingEdgeAcrossWidths() {
         val width = mutableStateOf(400.dp)
         val image = ChatAttachmentReference("image", "Rollout diagram.png", "image/png")
-        val entry =
-            ConversationMessage(
-                HistoryMessage("message", null, HistoryRole.User, listOf(image.historyBlock())),
-            )
+        val historyMessage =
+            HistoryMessage("message", null, HistoryRole.User, listOf(image.historyBlock()))
+        val entry = ConversationMessage(historyMessage)
         compose.setSystemThemedContent {
             Box(Modifier.width(width.value)) { ConversationMessageRow(entry) }
         }
@@ -520,9 +709,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         interactive: () -> Boolean = { true },
         content: @Composable () -> Unit,
     ) = compose.setOkouContent {
-        CompositionLocalProvider(LocalDestinationInteractive provides interactive()) {
-            content()
-        }
+        CompositionLocalProvider(LocalDestinationInteractive provides interactive()) { content() }
     }
 
     private fun imageRef(id: String, filename: String, contentType: String, bytes: ByteArray) =
@@ -546,8 +733,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             compose.withViewModel(
                 "inline images",
                 { ArtifactCatalogModel(api.service.artifacts) { throw it } },
-            ) { catalog ->
-                block(api, catalog.inlineImages)
+            ) {
+                block(api, it.inlineImages)
             }
         }
 
@@ -564,9 +751,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 onFileUrl()
                     ?: run {
                         val signed = server.url("$uploadPath$query")
-                        jsonResponse(
-                            """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                        )
+                        """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                            .toJsonResponse()
                     }
             url.encodedPath == uploadPath -> onUpload()
             else -> null
@@ -578,11 +764,12 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         compose.onAllNodesWithTag("chat_attachment_image_placeholder").assertCountEquals(0)
     }
 
-    private fun withNonTouchAttachments(
+    private fun withAttachments(
         interactive: () -> Boolean = { true },
         actions: ChatArtifactActions = artifactActions(),
         block: () -> Unit,
-    ) = compose.withKeyboardInput {
+    ) {
+
         val png = testPngBytes()
         val imageFile = File(temporary.root, "photo.png").apply { writeBytes(png) }
         val imageAttachment = imageRef("img-1", "photo.png", "image/png", png)
@@ -592,7 +779,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 ChatMessageAttachments(
                     messageId = "msg-1",
                     attachments = listOf(imageAttachment, docAttachment),
-                    actions = actions,
+                    artifacts = actions.toConversationPresentation(),
                     localFiles = mapOf(imageAttachment.id to imageFile),
                 )
             }
@@ -604,12 +791,10 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         assertEquals(before.width, after.width)
         assertEquals(before.height, after.height)
         val band = 6.coerceAtMost(minOf(before.width, before.height) / 2)
-        for (y in 0 until before.height) {
-            for (x in 0 until before.width) {
-                val nearEdge =
-                    x < band || x >= before.width - band || y < band || y >= before.height - band
-                if (nearEdge && before.getPixel(x, y) != after.getPixel(x, y)) return true
-            }
+        for (y in 0 until before.height) for (x in 0 until before.width) {
+            val nearEdge =
+                x < band || x >= before.width - band || y < band || y >= before.height - band
+            if (nearEdge && before.getPixel(x, y) != after.getPixel(x, y)) return true
         }
         return false
     }

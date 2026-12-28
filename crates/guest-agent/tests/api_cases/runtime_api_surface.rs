@@ -25,8 +25,7 @@ const RUN_SCOPED_ENV_READER_NAMES: &[&str] = &[
 
 const RUN_SCOPED_PATH_READER_NAMES: &[&str] = &[
     "runtime_dir",
-    "finalization_error_file",
-    "failure_diagnostic_file",
+    "failure_report_file",
     "system_log_file",
     "metrics_log_file",
     "sandbox_ops_file",

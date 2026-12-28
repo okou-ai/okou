@@ -18,6 +18,13 @@ public final class ComputerInput {
   public private(set) var format: DesktopFormat
   public private(set) var displays: ComputerDisplays?
   public let clipboard: ViewerClipboard?
+  public private(set) var privacyScreen: PrivacyScreen?
+  public private(set) var pendingPrivacy: PrivacyScreen?
+  public private(set) var privacyNotice: String?
+  public private(set) var lastPrivacyScreen: PrivacyScreen = .work
+  private let privacyKey: String?
+  private let defaults: UserDefaults
+  private var quality: DesktopQuality
   public private(set) var controlling = false {
     didSet {
       guard oldValue != controlling else { return }
@@ -45,14 +52,70 @@ public final class ComputerInput {
 
   init(
     format: DesktopFormat, control: Bool, clipboard: ViewerClipboard? = nil,
+    quality: DesktopQuality = .fullHD, privacyHost: String? = nil,
+    defaults: UserDefaults = .standard,
     write: @escaping @Sendable (Data) async throws -> Void,
     disconnected: @escaping @MainActor @Sendable () -> Void
   ) {
     self.format = format
     self.clipboard = clipboard
+    self.quality = quality
+    self.defaults = defaults
+    privacyKey = privacyHost.map { "viewer.privacyScreen.\($0)" }
     wantsControl = control
     self.write = write
     self.disconnected = disconnected
+    if let privacyKey {
+      privacyScreen = .off
+      if let value = UInt8(exactly: defaults.integer(forKey: privacyKey)),
+        let saved = PrivacyScreen(rawValue: value), saved.enabled
+      {
+        setPrivacyScreen(saved)
+      }
+    }
+  }
+
+  public func setPrivacyScreen(_ style: PrivacyScreen) {
+    guard !closed, let privacyScreen, pendingPrivacy == nil, privacyScreen != style else { return }
+    privacyNotice = nil
+    pendingPrivacy = style
+    enqueue(.command(Data([8, style.rawValue])))
+  }
+
+  /// Only the host can confirm coverage. Local overrides never change the next connection.
+  func receivePrivacy(_ data: Data) throws {
+    guard let privacyKey, data.count == 2,
+      let actual = PrivacyScreen(rawValue: data[data.startIndex]),
+      let event = PrivacyScreenEvent(rawValue: data[data.startIndex + 1])
+    else { throw ComputerFailure.invalidVideo }
+    guard !closed else { return }
+    switch event {
+    case .applied:
+      guard pendingPrivacy == actual else { throw ComputerFailure.invalidVideo }
+      defaults.set(Int(actual.rawValue), forKey: privacyKey)
+      if actual.enabled { lastPrivacyScreen = actual }
+      pendingPrivacy = nil
+      privacyNotice = nil
+    case .unavailable:
+      pendingPrivacy = nil
+      privacyNotice = "Couldn’t change Privacy screen on the remote Mac."
+    case .locked:
+      wantsControl = false
+      controlling = false
+      release()
+      privacyNotice = "The remote Mac was locked locally. Privacy screen is off."
+    case .lockFailed:
+      privacyNotice = "Couldn’t lock the remote Mac. Privacy screen is still on."
+    }
+    privacyScreen = actual
+  }
+
+  /// Keep the host helper (and its windows) alive across a video restart.
+  public func changeQuality(_ next: DesktopQuality) {
+    guard !closed, privacyScreen != nil, !selecting, displays != nil else { return }
+    quality = next
+    wantsControl = false
+    beginSelection(Data([9, next.rawValue]))
   }
 
   public func control(_ enabled: Bool) {
@@ -85,17 +148,23 @@ public final class ComputerInput {
     guard !closed, !selecting, let displays, displays.active != id,
       displays.displays.contains(where: { $0.id == id })
     else { return }
+    beginSelection(Data([4]) + networkBytes(UInt32(id)))
+  }
+
+  private func beginSelection(_ command: Data) {
     release()
     controlling = false
     hasVideo = false
     selecting = true
-    enqueue(.command(Data([4]) + networkBytes(UInt32(id))))
+    enqueue(.command(command))
   }
 
   func configure(_ next: ComputerDisplays) throws -> Change {
     let expected = (displays?.selection ?? 0) + (selecting ? 1 : 0)
     if next.selection < expected { return .unchanged }
-    guard next.selection == expected else { throw ComputerFailure.invalidVideo }
+    guard next.selection == expected,
+      next.active == 0 || quality.accepts(width: next.width, height: next.height)
+    else { throw ComputerFailure.invalidVideo }
     if let old = displays {
       if old.epoch == next.epoch {
         guard old.active == next.active, old.selection == next.selection,

@@ -34,11 +34,18 @@ class RealtimeRoutingTest : AppFilesFixture() {
             }
         }
 
+    private fun ChatListApiFixture.publishRename(id: String, seq: Long, title: String) {
+        events = { request ->
+            val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0
+            val event = if (since < seq) renamedChatWire(id, seq, title) else ""
+            ChatReplayFixture.eventsJson(event).toJsonResponse()
+        }
+    }
+
     private fun indicators(api: ChatListApiFixture, stamp: String) {
         api.indicators = {
-            jsonResponse(
-                """{"threads":{"$CHAT_PERSONAL":"unread"},"unreadAt":{"$CHAT_PERSONAL":"$stamp"}}""",
-            )
+            """{"threads":{"$CHAT_PERSONAL":"unread"},"unreadAt":{"$CHAT_PERSONAL":"$stamp"}}"""
+                .toJsonResponse()
         }
     }
 
@@ -154,20 +161,19 @@ class RealtimeRoutingTest : AppFilesFixture() {
         val warmed = warming.state.value
         val selectedDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_PERSONAL"))
         val otherDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_IN_PROJECT"))
-        api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+        api.historyDetail = { """{"lastReadAt":"$CHAT_DATE"}""".toJsonResponse() }
         realtime.invalidate(selectedDetail + otherDetail)
         history.uiState.first {
             it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
         }
-        scope.advanceAndRun(1_000)
-        assertEquals(warmed, warming.state.value)
+        scope.expectAfter(1_000) { assertEquals(warmed, warming.state.value) }
         assertEquals(confirmation, history.uiState.value.confirmation)
         assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
         assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
         assertEquals(listOf(threadPath), paths.toList())
 
         paths.clear()
-        api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
+        api.historyDetail = { """{"lastReadAt":null}""".toJsonResponse() }
         val message = checkNotNull(chatChanges("chatThreadMessageCreated:$CHAT_PERSONAL"))
         realtime.invalidate(message + selectedDetail + otherDetail)
         history.uiState.first {
@@ -213,7 +219,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         val paths = record(api)
         withGate { gate ->
             api.historyRows = { gate.hold { rows(it) } }
-            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+            api.historyDetail = { """{"lastReadAt":"$CHAT_DATE"}""".toJsonResponse() }
             deliver(messageChanges())
             gate.awaitEnteredBlocking()
             realtime.invalidate(detailChanges())
@@ -236,7 +242,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         withGate { gate ->
             api.commandResponse = { request ->
                 if (request.requestUrl?.encodedPath == threadPath) {
-                    gate.hold { jsonResponse("""{"lastReadAt":"$staleReadAt"}""") }
+                    gate.hold { """{"lastReadAt":"$staleReadAt"}""".toJsonResponse() }
                 } else null
             }
             deliver(detailChanges())
@@ -245,7 +251,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
             awaitHistoryReady()
             gate.open()
             gate.awaitAnswered()
-            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+            api.historyDetail = { """{"lastReadAt":"$CHAT_DATE"}""".toJsonResponse() }
             realtime.invalidate(detailChanges(CHAT_IN_PROJECT))
             val current =
                 history.uiState.first {
@@ -280,17 +286,10 @@ class RealtimeRoutingTest : AppFilesFixture() {
         withReadyWorkspace {
             val paths = record(api)
             val confirmation = history.uiState.value.confirmation
-            api.events = { request ->
-                val fresh =
-                    (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) < 41
-                jsonResponse(
-                    """{"events":[${if (fresh) chatEventWire(seq = 41, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "Changed title") else ""}],"hasMore":false}""",
-                )
-            }
+            api.publishRename("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 41, "Changed title")
             api.projectEvents = {
-                jsonResponse(
-                    """{"events":[{"id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","seqId":41,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"Changed project","createdAt":"2026-11-14T00:00:00Z"}],"hasMore":false}""",
-                )
+                """{"events":[{"id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","seqId":41,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"Changed project","createdAt":"2026-11-14T00:00:00Z"}],"hasMore":false}"""
+                    .toJsonResponse()
             }
             deliver(ChatChanges(list = true))
             model.uiState.first {
@@ -450,12 +449,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
             indicators(api, stamp)
             api.rowEventTail() +=
                 41L to
-                    chatEventWire(
-                        seq = 41,
-                        id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                        kind = "renamed",
-                        title = "After reconnect",
-                    )
+                    renamedChatWire("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 41, "After reconnect")
             realtime.snapshot.value =
                 RealtimeSnapshot(RealtimePhase.Connected, 1, changes = ChatChanges(resync = true))
             model.uiState.first { it.threads.any { row -> row.title == "After reconnect" } }
@@ -480,28 +474,14 @@ class RealtimeRoutingTest : AppFilesFixture() {
                     if (request.requestUrl?.pathSegments?.last() == "event-rows") gate.hold()
                 }
                 api.indicators = { httpStatusResponse(503) }
-                api.events = { request ->
-                    val fresh =
-                        (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) < 30
-                    jsonResponse(
-                        """{"events":[${if (fresh) chatEventWire(seq = 30, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "External title") else ""}],"hasMore":false}""",
-                    )
-                }
+                api.publishRename("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 30, "External title")
                 updates.foreground(true)
                 model.uiState.first {
                     it.threads.any { row -> row.title == "External title" } &&
                         it.indicatorsPhase != ChatReadPhase.Ready
                 }
                 assertEquals(HistoryPhase.Loading, history.uiState.value.phase)
-                api.events = { request ->
-                    val fresh =
-                        request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()?.let {
-                            it < 41
-                        } != false
-                    jsonResponse(
-                        """{"events":[${if (fresh) chatEventWire(seq = 41, id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", kind = "renamed", title = "Trailing title") else ""}],"hasMore":false}""",
-                    )
-                }
+                api.publishRename("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 41, "Trailing title")
                 val added = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
                 api.historyRows = { request ->
                     val fresh =

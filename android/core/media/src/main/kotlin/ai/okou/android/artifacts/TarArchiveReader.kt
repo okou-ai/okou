@@ -412,7 +412,7 @@ internal object TarArchiveReader {
                         checkActive = checkActive,
                     )
                 if (result is ZipInspectResult.Ready || result == ZipInspectResult.Empty) {
-                    drainStreamToEof(bounded, checkActive)
+                    source.drainToEof()
                 }
                 result
             }
@@ -732,16 +732,20 @@ internal object TarArchiveReader {
                         maxUncompressedBytes = maxUncompressedStreamBytes,
                         checkActive = checkActive,
                     )
-                if (!skipStreamFully(bounded, start, checkActive)) return ZipStreamResult.Failed
-                val buffer = ByteArray(STREAM_BUFFER_SIZE)
-                var remaining = expected
-                while (remaining > 0L) {
-                    checkActive()
-                    val toRead = minOf(buffer.size.toLong(), remaining).toInt()
-                    val read = bounded.read(buffer, 0, toRead)
-                    if (read <= 0) return ZipStreamResult.Failed
-                    output.write(buffer, 0, read)
-                    remaining -= read
+                if (start > 0L || expected > 0L) {
+                    val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                    if (!skipStreamFully(bounded, start, buffer, checkActive)) {
+                        return ZipStreamResult.Failed
+                    }
+                    var remaining = expected
+                    while (remaining > 0L) {
+                        checkActive()
+                        val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                        val read = bounded.read(buffer, 0, toRead)
+                        if (read <= 0) return ZipStreamResult.Failed
+                        output.write(buffer, 0, read)
+                        remaining -= read
+                    }
                 }
                 if (verifyEof) {
                     checkActive()
@@ -893,7 +897,10 @@ internal object TarArchiveReader {
                     val hi = raw.read()
                     if (lo < 0 || hi < 0) return null
                     val xlen = (lo and 0xFF) or ((hi and 0xFF) shl 8)
-                    if (!skipStreamFully(raw, xlen.toLong()) {}) return null
+                    if (xlen > 0) {
+                        val discard = ByteArray(minOf(xlen, STREAM_BUFFER_SIZE))
+                        if (!skipStreamFully(raw, xlen.toLong(), discard) {}) return null
+                    }
                 }
                 val nameOut = ByteArrayOutputStream()
                 var count = 0
@@ -973,14 +980,16 @@ internal object TarArchiveReader {
                         maxUncompressedBytes = maxUncompressedStreamBytes,
                         checkActive = checkActive,
                     )
-                if (!skipStreamFully(bounded, start, checkActive)) {
+                val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                if (!skipStreamFully(bounded, start, buffer, checkActive)) {
                     return ZipTextExtractResult.Failed
                 }
                 return decodePrefixFromReader(
                     maxBytes = maxBytes,
                     totalBytes = expected,
                     checkActive = checkActive,
-                    readChunk = { buffer, len -> bounded.read(buffer, 0, len) },
+                    buffer = buffer,
+                    readChunk = { readBuffer, len -> bounded.read(readBuffer, 0, len) },
                 )
             }
         }
@@ -990,11 +999,11 @@ internal object TarArchiveReader {
         maxBytes: Long,
         totalBytes: Long,
         checkActive: () -> Unit,
+        buffer: ByteArray = ByteArray(STREAM_BUFFER_SIZE),
         readChunk: (ByteArray, Int) -> Int,
     ): ZipTextExtractResult {
         val probeLimit = maxBytes + 1L
         val output = ByteArrayOutputStream()
-        val buffer = ByteArray(STREAM_BUFFER_SIZE)
         var kept = 0L
         var totalRead = 0L
         while (totalRead < probeLimit) {
@@ -1226,10 +1235,10 @@ internal object TarArchiveReader {
     private fun skipStreamFully(
         stream: InputStream,
         bytesToSkip: Long,
+        discard: ByteArray,
         checkActive: () -> Unit,
     ): Boolean {
         if (bytesToSkip <= 0L) return true
-        val discard = ByteArray(STREAM_BUFFER_SIZE)
         var remaining = bytesToSkip
         while (remaining > 0L) {
             checkActive()
@@ -1239,15 +1248,6 @@ internal object TarArchiveReader {
             remaining -= read
         }
         return true
-    }
-
-    private fun drainStreamToEof(stream: InputStream, checkActive: () -> Unit) {
-        val discard = ByteArray(STREAM_BUFFER_SIZE)
-        while (true) {
-            checkActive()
-            val read = stream.read(discard)
-            if (read < 0) break
-        }
     }
 
     private class RafTarSource(
@@ -1301,6 +1301,11 @@ internal object TarArchiveReader {
         override var currentOffset: Long = 0L
             private set
 
+        private var discardBuffer: ByteArray? = null
+
+        private fun ensureDiscardBuffer(): ByteArray =
+            discardBuffer ?: ByteArray(STREAM_BUFFER_SIZE).also { discardBuffer = it }
+
         override fun readHeaderBlock(buffer: ByteArray): Int {
             var total = 0
             while (total < buffer.size) {
@@ -1328,9 +1333,20 @@ internal object TarArchiveReader {
         }
 
         override fun skipBytesFully(count: Long): Boolean {
-            if (!skipStreamFully(stream, count, checkActive)) return false
+            if (count < 0L) return false
+            if (count == 0L) return true
+            if (!skipStreamFully(stream, count, ensureDiscardBuffer(), checkActive)) return false
             currentOffset += count
             return true
+        }
+
+        fun drainToEof() {
+            val discard = ensureDiscardBuffer()
+            while (true) {
+                checkActive()
+                val read = stream.read(discard)
+                if (read < 0) break
+            }
         }
     }
 

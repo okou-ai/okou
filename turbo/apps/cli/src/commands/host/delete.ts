@@ -2,6 +2,7 @@ import { Command } from "commander";
 import chalk from "chalk";
 
 import { deleteHostedSite } from "../../lib/api/domains/host";
+import { siteLabelForApi } from "../../lib/host/hosted-site-label";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 
 interface DeleteOptions {
@@ -18,10 +19,10 @@ const VERSION_SLUG_PATTERN =
   /^dpl-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /** Accept the printed site slug or its hosted URL; the first label names the site. */
-function siteSlugFromInput(value: string): string {
+async function siteSlugFromInput(value: string): Promise<string> {
   const trimmed = value.trim();
   const host = trimmed.includes("://") ? new URL(trimmed).hostname : trimmed;
-  return (host.split(".")[0] ?? host).toLowerCase();
+  return siteLabelForApi(host.toLowerCase());
 }
 
 export const deleteHostedSiteCommand = new Command()
@@ -48,7 +49,7 @@ Notes:
   .action(
     withErrorHandler(
       async (site: string, options: DeleteOptions, command: Command) => {
-        const slug = siteSlugFromInput(site);
+        const slug = await siteSlugFromInput(site);
         if (VERSION_SLUG_PATTERN.test(slug)) {
           throw new Error(
             "Use the site slug or site URL, not a version URL; deleting a site takes every version offline",

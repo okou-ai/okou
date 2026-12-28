@@ -1,6 +1,7 @@
 import type { OpenIdAuthConnectorAuthProvider } from "../../types";
 import {
   buildSteamOpenIdAuthorizationUrl,
+  parseSteamOpenIdCallback,
   verifySteamOpenIdCallback,
 } from "./openid";
 
@@ -13,15 +14,9 @@ export const steamProvider: OpenIdAuthConnectorAuthProvider<"steam"> = {
         realm: args.realm,
       });
     },
+    parseCallback: parseSteamOpenIdCallback,
     verifyCallback: async (args, signal: AbortSignal) => {
-      const result = await verifySteamOpenIdCallback(
-        {
-          callbackParams: args.callbackParams,
-          expectedReturnTo: args.expectedReturnTo,
-          expectedRealm: args.expectedRealm,
-        },
-        signal,
-      );
+      const result = await verifySteamOpenIdCallback(args, signal);
       return {
         outputs: {
           steamId: result.steamId,

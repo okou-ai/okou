@@ -1,5 +1,6 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.findActivity
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context

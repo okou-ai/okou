@@ -18,6 +18,7 @@ import ai.okou.android.api.generated.settings.StartCodexAccountAuthRequestMode
 import ai.okou.android.api.generated.settings.StartCodexAccountAuthRequestScope
 import ai.okou.android.api.generated.settings.StartGoogleAiAccountAuthRequest
 import ai.okou.android.api.generated.settings.StartGoogleAiAccountAuthRequestMode
+import kotlinx.coroutines.delay
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -26,12 +27,28 @@ internal class ModelAccountSession(
     val provider: ModelAccountProvider,
     val token: String,
     url: String,
-    val expiresIn: Long,
+    expiresIn: Long,
+    private val clock: () -> Long,
     val verificationCode: String? = null,
     val interval: Long? = null,
 ) {
     val browserUrl: HttpUrl =
         url.toHttpUrlOrNull()?.takeIf { it.isHttps } ?: throw ApiFailure.IncompatibleResponse()
+
+    private val expiresAt = clock() + expiresIn * 1_000
+    val remainingMillis: Long
+        get() = expiresAt - clock()
+
+    class Expired : Exception()
+
+    fun checkActive() {
+        if (remainingMillis <= 0) throw Expired()
+    }
+
+    suspend fun awaitExpiry(): Nothing {
+        delay(remainingMillis)
+        throw Expired()
+    }
 }
 
 class ModelAccountService
@@ -42,6 +59,7 @@ internal constructor(
     internal suspend fun start(
         provider: ModelAccountProvider,
         accountId: String?,
+        clock: () -> Long,
     ): ModelAccountSession =
         when (provider) {
             ModelAccountProvider.ChatGPT ->
@@ -64,6 +82,7 @@ internal constructor(
                             sessionToken,
                             browserUrl,
                             expiresIn,
+                            clock,
                             verificationCode,
                             interval,
                         )
@@ -82,7 +101,9 @@ internal constructor(
                             ),
                         )
                     }
-                    .run { ModelAccountSession(provider, sessionToken, browserUrl, expiresIn) }
+                    .run {
+                        ModelAccountSession(provider, sessionToken, browserUrl, expiresIn, clock)
+                    }
             ModelAccountProvider.GoogleAi ->
                 transport
                     .write(api) {
@@ -96,12 +117,16 @@ internal constructor(
                             ),
                         )
                     }
-                    .run { ModelAccountSession(provider, sessionToken, browserUrl, expiresIn) }
+                    .run {
+                        ModelAccountSession(provider, sessionToken, browserUrl, expiresIn, clock)
+                    }
         }
 
-    internal suspend fun poll(session: ModelAccountSession): Boolean {
+    internal suspend fun poll(session: ModelAccountSession, beforeWrite: () -> Unit): Boolean {
         val result =
             transport.write(api) {
+                session.checkActive()
+                beforeWrite()
                 completeCodexAccountAuth(it, CompleteCodexAccountAuthRequest(session.token))
             }
         // Superseded sessions also return "pending", but carry a terminal error.
@@ -111,10 +136,16 @@ internal constructor(
 
     private class CodexAuthorizationEnded : Exception()
 
-    internal suspend fun submit(session: ModelAccountSession, code: String) {
+    internal suspend fun submit(
+        session: ModelAccountSession,
+        code: String,
+        beforeWrite: () -> Unit,
+    ) {
         when (session.provider) {
             ModelAccountProvider.Claude ->
                 transport.write(api) {
+                    session.checkActive()
+                    beforeWrite()
                     completeClaudeAccountAuth(
                         it,
                         CompleteClaudeAccountAuthRequest(session.token, code),
@@ -122,6 +153,8 @@ internal constructor(
                 }
             ModelAccountProvider.GoogleAi ->
                 transport.write(api) {
+                    session.checkActive()
+                    beforeWrite()
                     completeGoogleAiAccountAuth(
                         it,
                         CompleteGoogleAiAccountAuthRequest(session.token, code),
@@ -148,7 +181,10 @@ internal constructor(
         }
     }
 
-    internal suspend fun disconnect(id: String) {
-        transport.writeNoContent(api) { disconnectModelAccount(it, id) }
+    internal suspend fun disconnect(id: String, beforeWrite: () -> Unit) {
+        transport.writeNoContent(api) {
+            beforeWrite()
+            disconnectModelAccount(it, id)
+        }
     }
 }

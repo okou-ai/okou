@@ -49,7 +49,6 @@ type AgentActivitySignals = ReturnType<typeof createAgentActivity>;
 export interface MessageListSignals {
   readonly cardInputReceipts$: CardInputReceipts;
   readonly syncVisibleRows$: Command<void, []>;
-  readonly refreshArtifactPreviews$: Command<void, []>;
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
   readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
   readonly scroll: ReturnType<typeof createChatThreadScrollSignals>;
@@ -105,6 +104,7 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [AbortSignal]
   >;
+  readonly userMessageFolding: MessageListSignals["scroll"]["userMessageFolding"];
   readonly scrollContainerOnRef$: Command<
     (() => void) | undefined,
     [HTMLElement | null]

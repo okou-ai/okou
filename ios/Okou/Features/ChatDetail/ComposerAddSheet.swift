@@ -106,7 +106,7 @@ struct ComposerAddSheet: View {
         } label: {
           OkouActionTile(title: "Camera", icon: "camera")
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
         .disabled(!cameraAvailable)
         .opacity(cameraAvailable ? 1 : 0.4)
         .accessibilityIdentifier("composer-camera")
@@ -202,7 +202,7 @@ private struct RecentMediaTile: View {
           }
         }
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityLabel(duration.map { Text("\(Text("Video")) \($0)") } ?? Text("Photo"))
     .accessibilityValue(
       asset.creationDate.map { Text($0, format: .dateTime.month().day().hour().minute()) }

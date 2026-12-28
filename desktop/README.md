@@ -2,8 +2,44 @@
 
 Native SwiftUI/AppKit application for Apple silicon Macs running macOS 14 or
 later. The app hosts Computer Use and account/permission settings. Authentication
-uses Clerk's native macOS SDK; the app has no browser-login alternative, chat,
-PWA, MCP, filesystem sharing, or plugin runtime.
+uses Clerk's native macOS SDK.
+
+## Open Okou
+
+The Status page opens the configured Web app in the default browser. With
+`desktopWebChat` enabled for the verified workspace, the same button launches
+one sandboxed Electron window on demand. The menu item still opens the native
+window. Closing chat leaves the host running. Switch accounts and workspaces
+in Desktop. The Web window cannot control the native host.
+
+The helper uses an in-memory partition and redeems a single-use Clerk transfer
+over a private pipe. Never log the transfer URL. Command-R refreshes the Web
+app. A hidden, idle window can reload a new Web version after ten minutes.
+Sparkle updates the enclosing app, including the bundled Electron runtime.
+
+Run `node --test desktop/Chat/policy.test.cjs` for the navigation, identity
+and refresh policy. The packaged smoke test starts the sandbox offline.
+
+## First Mac setup
+
+The `desktopOnboarding` Lab switch adds two optional panels between Account
+and Permissions during first setup. It defaults on in staff workspaces and
+off elsewhere. The normal sign-in, workspace picker and permission controls
+remain available without the switch. Macs that have already shown their
+connection guide keep the regular Status view.
+
+- **Connect models** checks the active user's personal subscriptions in the
+  current workspace. Connected accounts need no action. Reconnect an expired
+  account or connect Codex or Claude Code using the provider's browser flow.
+  Google AI also requires `_geminiAntigravity`. Desktop does not read credentials
+  from local tools.
+- **Import local project** remembers one folder for this account and workspace
+  across a macOS permission restart. When online, Desktop reuses a project for
+  the same Mac and path or creates one with that binding. This links a folder
+  rather than uploading its contents. **Open Okou** opens its project composer,
+  or Home without a folder. The button uses the browser by default and the
+  signed-in chat window when `desktopWebChat` is enabled. A pending import
+  stays available until the window is ready. The user sends the first message.
 
 ## Native remote desktop
 
@@ -78,6 +114,21 @@ Pinch to zoom. With local shortcuts, use ⌘0 to fit or ⌘1 for actual pixels.
 Drag to pan in view-only mode, or use **Pan** while controlling. Click the
 connection indicator for resolution, capture limit, route, latency and frame rate.
 
+On supported Macs, **Display** → **Privacy screen** covers every physical
+display with an illustration or solid black. The viewer continues to show the
+desktop. Local input stays active, macOS can show system dialogs above the
+cover, and other authorized viewers may still see the desktop. The indicator
+appears once the panels are visible and filtered capture has started. If
+activation fails, the viewer reports the failure and resumes ordinary video
+without saving the failed choice. Changing displays or video quality keeps the
+cover in place. Disconnecting removes it. The viewer remembers the last
+confirmed setting for each computer.
+
+On the covered Mac, press Control-Option-P to lock the Mac and end privacy
+mode for this session. If macOS cannot confirm the lock, the cover stays up.
+If another app has reserved this shortcut, Privacy screen stays off. Free
+the shortcut on the remote Mac and try again in the same connection.
+
 Open **Clipboard** even while viewing. On supported desktops, take control to
 preview and send a new local copy. To receive text or an image, copy it while
 the remote desktop has input focus. Opening **Clipboard** pauses reception but
@@ -88,6 +139,10 @@ clipboard until you click **Copy to this Mac**.
 For protected PR previews, the development app accepts the test environment's
 `OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the
 configured preview host. Never bundle the value or pass it in arguments.
+For a preview with an active public API route, set
+`OKOU_PREVIEW_API_GATEWAY_FOR` to the exact App hostname at launch. Okou Dev
+then derives the matching public API for both the native client and chat window.
+Other previews keep the direct Worker URL. The setting cannot specify an upstream.
 
 ## Okou Chrome Extension
 
@@ -257,9 +312,13 @@ bundled Chrome extension, the Node helper and its Rust dependencies, and
 shared build or cache tooling select two parallel macOS jobs. Unrelated
 changes only run detection and the gate. Manual builds always validate.
 
-Pure Desktop Swift and Android native changes skip Turbo TypeScript checks.
-Generated API bindings, generated Android preview URLs, mixed changes,
-scripts and unknown inputs keep them.
+Desktop Swift, `ios/`, `crates/`, allowlisted Android native inputs, allowlisted
+Markdown documentation (root `*.md`, `mobile/design/`, `docs/` except
+`docs/billing/stripe-contract.md`, `android/`, `ios/`, and
+`.github/scripts/checks/README.md`), the mobile design-doc audit scripts, and
+their combinations skip Turbo TypeScript checks. Generated API bindings,
+generated Android preview URLs, `docs/billing/stripe-contract.md`, TypeScript
+changes, unlisted Markdown or scripts, and unknown inputs keep them.
 Desktop previews still need the web deployment. API compatibility and security
 checks use their own selection rules.
 

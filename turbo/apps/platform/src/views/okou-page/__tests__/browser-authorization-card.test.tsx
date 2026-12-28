@@ -122,7 +122,8 @@ test(`A user allows a browser request and continues from ${CALLBACK_LINK}`, asyn
   approval.resolve();
 
   await expect(screen.findByText(CALLBACK_PROMPT)).resolves.toBeInTheDocument();
-  await expect(findButtonNamed("Allowed")).resolves.toBeDisabled();
+  await expect(screen.findByText("Allowed")).resolves.toBeInTheDocument();
+  expect(button("Allow")).toBeUndefined();
   expect(screen.getByText(ASSISTANT_TEXT)).toBeInTheDocument();
 });
 
@@ -168,7 +169,8 @@ test("Completed requests stay allowed when the chat is reopened", async () => {
 
   await openChat(CALLBACK_LINK);
 
-  await expect(findButtonNamed("Allowed")).resolves.toBeDisabled();
+  await expect(screen.findByText("Allowed")).resolves.toBeInTheDocument();
+  expect(button("Allow")).toBeUndefined();
   // Reopening a completed request does not resume the task again.
   expect(screen.queryByText(CALLBACK_PROMPT)).not.toBeInTheDocument();
 });

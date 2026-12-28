@@ -50,6 +50,7 @@ export function connectorsScopeSearchParams(
     "category",
     "connection",
     "editCustomConnector",
+    "connectorPermissions",
   ]) {
     params.delete(key);
   }

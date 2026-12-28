@@ -39,15 +39,17 @@ struct ChatSidebarFooter: View {
       Button {
         newChat()
       } label: {
-        Label("New Message", okouSymbol: "square-pen")
+        let prompt = Label("New Message", okouSymbol: "square-pen")
           .font(.okou(.body))
           .foregroundStyle(OkouColor.placeholder)
           .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, OkouSpace.lg)
-          .modifier(OkouGlassControl(shape: .capsule))
+        ViewThatFits(in: .horizontal) {
+          prompt.padding(.horizontal, OkouSpace.lg)
+          prompt.padding(.horizontal, OkouSpace.sm).frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(OkouGlassControl(shape: .capsule))
       }
-      .buttonStyle(.plain)
       .accessibilityLabel("New Message")
       .accessibilityIdentifier("new-chat")
       Button {
@@ -59,9 +61,13 @@ struct ChatSidebarFooter: View {
       .accessibilityLabel("Search chats")
       .accessibilityIdentifier("search-chats")
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.capsule)
     .frame(height: OkouControl.minimumTarget + OkouSpace.md)
     .padding(.horizontal, rowInset)
     .padding(.top, OkouSpace.sm)
+    .background {
+      // A footer that follows the keyboard keeps titles out of the gaps between controls.
+      if store.sidebarInteraction.followsChatKeyboard { OkouColor.sidebar }
+    }
   }
 }

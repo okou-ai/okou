@@ -21,11 +21,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Signed-in person avatar: renders the account photo in a circle with a hairline edge so a white
- * photo still reads on a white surface. Without a photo ([image] null) it shows the account initial
- * at 36 % of the circle in medium `brandText` on `brandSubtle` with no border. Until the account
- * has a name the circle stays empty, so no stand-in letter shows and changes. Decorative: the
- * button around it names the action.
+ * Displays the signed-in user's avatar in a circle. The [image] slot takes precedence over the
+ * supplied [initial]. If both are null, the circle is empty. [okouAccountInitial] uses the account
+ * name for the initial and falls back to the email address when the name is missing or blank.
+ *
+ * A hairline border keeps white photos visible on white surfaces. The initial uses medium
+ * `brandText` at 36% of the circle's diameter on `brandSubtle` with no border. The avatar is
+ * decorative. The surrounding button provides the accessible label.
  */
 @Composable
 fun OkouProfileAvatar(

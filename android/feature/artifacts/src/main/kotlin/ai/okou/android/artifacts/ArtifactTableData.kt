@@ -51,7 +51,7 @@ private val StrictTableNumberPattern =
 private val TableSortIconWidth = 16.dp
 private val TableSortIconGap = 4.dp
 internal val TableHeaderSortIndicatorWidth = TableSortIconWidth + TableSortIconGap
-private val TableHeaderMinHeight = 48.dp
+internal val TableHeaderMinHeight = 48.dp
 
 enum class TableSortDirection {
     Ascending,

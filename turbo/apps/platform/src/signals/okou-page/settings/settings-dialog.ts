@@ -1,3 +1,10 @@
+import { setupMyInstructions$ } from "../../my-okou.ts";
+import {
+  clearAuditParams,
+  refreshAuditHistory$,
+} from "../../audit-page/audit-page-signals.ts";
+import { workspaceComputers$ } from "../../external/feature-switch.ts";
+import { reloadQueueData$ } from "../../queue-page/queue-signals.ts";
 import {
   clearBillingEntry$,
   recordBillingEntry$,
@@ -26,7 +33,7 @@ import { resetSignal } from "../../utils.ts";
 import { usagePackManagementAsync$ } from "../billing.ts";
 import { invalidateEmailSubscription$ } from "./email-subscription.ts";
 import { reloadConnectorCatalogRelease$ } from "./connector-catalog-release.ts";
-import { startPaidToolsCatalogDiscovery$ } from "./paid-tools-catalog.ts";
+import { reloadPaidToolsCatalog$ } from "./paid-tools-catalog.ts";
 import {
   markSettingsDialogSessionReleased$,
   markSettingsDialogSessionStarted$,
@@ -61,6 +68,7 @@ export const SETTINGS_SECTIONS = [
   "debug",
   "general",
   "people",
+  "computers",
   "billing",
   "usage",
   "usage-records",
@@ -76,6 +84,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const ADMIN_ONLY_SETTINGS_SECTIONS_LIST = [
   "general",
   "people",
+  "computers",
   "billing",
   "invoices",
 ] as const satisfies readonly SettingsSection[];
@@ -131,8 +140,20 @@ export const myOkouTab$ = computed((get) => {
     : "proactive";
 });
 
+const resetSection$ = resetSignal();
+const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
+  signal.throwIfAborted();
+  const sectionSignal = set(resetSection$, signal);
+  const section = get(internalActiveSection$);
+  if (section === "access-history") {
+    set(refreshAuditHistory$);
+  } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
+    return set(setupMyInstructions$, sectionSignal);
+  }
+  return Promise.resolve();
+});
 export const setMyOkouTab$ = command(
-  ({ get, set }, tab: "instructions" | "proactive") => {
+  ({ get, set }, tab: "instructions" | "proactive", signal: AbortSignal) => {
     const params = new URLSearchParams(get(searchParams$));
     if (tab === "instructions") {
       params.set("focus", "instructions");
@@ -140,6 +161,7 @@ export const setMyOkouTab$ = command(
       params.delete("focus");
     }
     set(replaceSearchParams$, params, get(historyState$), get(hash$));
+    return set(enterSection$, signal);
   },
 );
 
@@ -149,6 +171,9 @@ function setSettingsSectionParam(
 ) {
   if (section !== "my-okou" && params.get("focus") === "instructions") {
     params.delete("focus");
+  }
+  if (section !== "access-history") {
+    clearAuditParams(params);
   }
   params.set("settings", section);
 }
@@ -161,6 +186,9 @@ export const setSettingsActiveSection$ = command(
       set(reloadConnectorCatalogRelease$);
     }
     const previous = get(internalActiveSection$);
+    if (section === "computers" && previous !== section) {
+      set(reloadQueueData$);
+    }
     if (previous === "billing" && section !== "billing") {
       set(clearBillingEntry$);
     }
@@ -180,12 +208,14 @@ export const setSettingsActiveSection$ = command(
       setSettingsSectionParam(params, section);
       set(updateSearchParams$, params);
     }
+    return set(enterSection$, signal);
   },
 );
 
 export const openSettingsBillingPlans$ = command(
   ({ get, set }, entry: BillingUpgradeEntry) => {
     set(setInviteDialogOpen$, false);
+    set(resetSection$);
     set(internalActiveSection$, "billing");
     set(setBillingSubPage$, true, entry);
     set(clearBillingScrollTarget$);
@@ -201,7 +231,7 @@ export const openSettingsBuyCredits$ = command(
   ({ set }, entry: BillingEntryPoint, signal: AbortSignal) => {
     set(recordBillingEntry$, entry);
     set(requestBuyCreditsScroll$);
-    set(setSettingsActiveSection$, "billing", signal);
+    return set(setSettingsActiveSection$, "billing", signal);
   },
 );
 
@@ -243,6 +273,7 @@ export const openSettingsUsagePackUpgrade$ = command(
 );
 
 const releaseSettingsDialogSession$ = command(({ set }) => {
+  set(resetSection$);
   set(finishBillingUpgrade$, false);
   set(internalSettingsDialogSignal$, null);
   set(markSettingsDialogSessionReleased$);
@@ -258,11 +289,13 @@ const releaseSettingsDialogSession$ = command(({ set }) => {
 export const closeSettingsModal$ = command(({ get, set }) => {
   set(finishBillingUpgrade$);
   set(clearBillingEntry$);
+  set(resetSection$);
   set(resetSettingsActionSignal$);
   set(internalSettingsDialogOpen$, false);
 
   const params = new URLSearchParams(get(searchParams$));
   if (params.has("settings") || params.has("billingView")) {
+    clearAuditParams(params);
     params.delete("settings");
     params.delete("billingView");
     const focus = params.get("focus");
@@ -310,6 +343,9 @@ export const setSettingsDialogOpen$ = command(
     set(invalidateEmailSubscription$);
     set(refreshWalletConnection$);
     if (!get(internalSettingsDialogOpen$)) {
+      if (get(internalActiveSection$) === "computers") {
+        set(reloadQueueData$);
+      }
       if (get(internalActiveSection$) === "debug") {
         set(reloadConnectorCatalogRelease$);
       }
@@ -318,11 +354,15 @@ export const setSettingsDialogOpen$ = command(
       });
       const actionSignal = set(resetSettingsActionSignal$, pageSignal);
       set(internalSettingsActionSignal$, actionSignal);
-      set(startPaidToolsCatalogDiscovery$, actionSignal);
+      set(reloadPaidToolsCatalog$);
     }
     if (get(settingsDialogSessionActive$)) {
       set(internalSettingsDialogOpen$, true);
-      set(setSettingsActiveSection$, get(internalActiveSection$), pageSignal);
+      await set(
+        setSettingsActiveSection$,
+        get(internalActiveSection$),
+        pageSignal,
+      );
       return;
     }
 
@@ -344,7 +384,10 @@ export const setSettingsDialogOpen$ = command(
       set(reloadIndexedDbDiagnostics$);
     }
     set(internalSettingsDialogOpen$, true);
-    await set(initProfileName$, modalSignal);
+    await Promise.all([
+      set(enterSection$, modalSignal),
+      set(initProfileName$, modalSignal),
+    ]);
     pageSignal.throwIfAborted();
     modalSignal.throwIfAborted();
     const params = new URLSearchParams(get(searchParams$));
@@ -394,7 +437,10 @@ export const checkUnifiedSettingsParam$ = command(
       set(clearBillingScrollTarget$);
       return;
     }
-    if (!isSettingsSection(value)) {
+    if (
+      !isSettingsSection(value) ||
+      (value === "computers" && !get(workspaceComputers$))
+    ) {
       set(clearBillingScrollTarget$);
       const next = new URLSearchParams(get(searchParams$));
       next.delete("settings");
@@ -437,5 +483,19 @@ export const checkUnifiedSettingsParam$ = command(
       set(clearBillingScrollTarget$);
     }
     await set(setSettingsDialogOpen$, true, signal);
+  },
+);
+
+/** Open Settings on the history, filtered to what the caller points at. */
+export const openAuditHistory$ = command(
+  ({ get, set }, deviceId: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const params = new URLSearchParams(get(searchParams$));
+    clearAuditParams(params);
+    setSettingsSectionParam(params, "access-history");
+    params.set("auditType", "remote_device");
+    params.set("auditResource", "remote_device:" + deviceId);
+    set(updateSearchParams$, params);
+    return set(openSettingsDialogAt$, "access-history", signal);
   },
 );

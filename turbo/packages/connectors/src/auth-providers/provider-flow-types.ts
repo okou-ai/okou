@@ -17,6 +17,19 @@ import type {
   ConnectorAuthProviderRevokeInputValuesFor,
 } from "./provider-capabilities";
 import type { ConnectorOAuthSettings } from "./provider-env";
+import type { parseQuickBooksCallback } from "./connectors/quickbooks/oauth";
+import type { parseDatadogCallback } from "./connectors/datadog/oauth";
+
+// Only grants with additional callback fields need a parser. Its output is
+// required by the same provider's exchange, which never receives the raw query.
+export interface AuthCodeCallbackContexts {
+  quickbooks: ReturnType<typeof parseQuickBooksCallback>;
+  datadog: ReturnType<typeof parseDatadogCallback>;
+}
+
+export type ConnectorCallbackParams = Readonly<
+  Record<string, string | undefined>
+>;
 
 /**
  * Result from buildAuthUrl when PKCE is required.
@@ -40,7 +53,6 @@ interface OAuthExchangeFlowArgs {
   readonly redirectUri: string;
   readonly state?: string;
   readonly codeVerifier?: string;
-  readonly oauthContext?: string;
 }
 
 interface OpenIdAuthorizeFlowArgs {
@@ -50,7 +62,7 @@ interface OpenIdAuthorizeFlowArgs {
 }
 
 interface OpenIdVerifyFlowArgs {
-  readonly callbackParams: Readonly<Record<string, string>>;
+  readonly callbackParams: ConnectorCallbackParams;
   readonly expectedReturnTo: string;
   readonly expectedRealm: string;
 }
@@ -202,6 +214,9 @@ export type ConnectorAuthCodeExchangeArgs<
     "auth-code"
   > = ConnectorAuthProviderAuthMethodIdByGrantKind<ConnectorSlug, "auth-code">,
 > = OAuthExchangeFlowArgs &
+  (ConnectorSlug extends keyof AuthCodeCallbackContexts
+    ? { readonly oauthContext: AuthCodeCallbackContexts[ConnectorSlug] }
+    : unknown) &
   ConnectorAuthMethodClientArgs<ConnectorSlug, AuthMethodId> & {
     readonly authCodeGrant: ConnectorAuthCodeGrantConfig;
   };
@@ -209,6 +224,11 @@ export type ConnectorAuthCodeExchangeArgs<
 export type ConnectorOpenIdAuthorizeArgs = OpenIdAuthorizeFlowArgs;
 
 export type ConnectorOpenIdVerifyArgs = OpenIdVerifyFlowArgs;
+
+export interface ConnectorOpenIdAssertion {
+  readonly claimedId: string;
+  readonly verificationBody: string;
+}
 
 export type ConnectorExternalCodeAuthorizationStartArgs<
   ConnectorSlug extends

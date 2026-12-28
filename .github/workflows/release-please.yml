@@ -1693,6 +1693,12 @@ jobs:
           set -euo pipefail
           rustup target add "$TARGET_TRIPLE"
 
+      - name: Prepare pinned local agent tools
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          TARGET_TRIPLE: ${{ matrix.target }}
+        run: python3 desktop/scripts/agent_tools.py "$TARGET_TRIPLE"
+
       - name: Build okou-node release binary
         env:
           TARGET_TRIPLE: ${{ matrix.target }}

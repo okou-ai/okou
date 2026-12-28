@@ -5,7 +5,6 @@ import { cn, surfaceVariants } from "@okouai/ui";
 import { captureDeveloperSetup$ } from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import { onboardingComputer$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { onboardingSubscriptionStatus$ } from "../../signals/onboarding/onboarding-subscription-connect.ts";
-import { mountRemoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { ComputerInstallOptions } from "../okou-page/computer-use-download-dialog.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
@@ -13,7 +12,6 @@ import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
 export function OnboardingComputerPage() {
   const { t } = useTranslation();
   const flow = useSourcesFirstFlow("ready");
-  const mount = useSet(mountRemoteDeviceDirectory$);
   const computer = useLoadable(onboardingComputer$);
   const device = computer.state === "hasData" ? computer.data : undefined;
   const subscription = useLoadable(onboardingSubscriptionStatus$);
@@ -43,7 +41,7 @@ export function OnboardingComputerPage() {
       }}
       onBack={flow.goBack}
     >
-      <div ref={mount} className="mx-auto w-full max-w-[560px]">
+      <div className="mx-auto w-full max-w-[560px]">
         <div className={cn(surfaceVariants(), "overflow-hidden")}>
           {device ? (
             <div

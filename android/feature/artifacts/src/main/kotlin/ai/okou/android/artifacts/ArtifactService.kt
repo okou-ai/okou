@@ -101,12 +101,6 @@ data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 
 data class ArtifactMentionItem(val id: String, val title: String, val sourceChatTitle: String?)
 
-data class ArtifactMentionPage(
-    val projectId: String?,
-    val items: List<ArtifactMentionItem>,
-    val hasMore: Boolean,
-)
-
 class ArtifactThumbnailRead(
     val originalVersion: String?,
     val image: ArtifactContent.Image? = null,
@@ -248,19 +242,14 @@ sealed interface ArtifactContent {
 
     data object SqliteInvalid : FilePreview
 
-    data class WebsiteCover(val image: Image?) : ArtifactContent {
-        val bitmap: Bitmap?
-            get() = image?.bitmap
-    }
-
     // A successful authorization can return the same URL as the previous read.
-    class HostedPresentation(
+    class HostedWeb(
         val url: HttpUrl,
         val remainingRetries: Int,
         val browserUrl: HttpUrl = url,
+        val coverUrl: String? = null,
     ) : ArtifactContent {
-        val presentation: ai.okou.android.artifacts.HostedPresentation =
-            ai.okou.android.artifacts.HostedPresentation(url, remainingRetries)
+        val document: HostedWebDocument = HostedWebDocument(url, remainingRetries)
     }
 
     // A fresh authorization can reuse a cached media URL.
@@ -335,7 +324,7 @@ data class ChatUploadGrant(
 interface ArtifactWorkspaceResources {
     suspend fun relatedChats(threadId: String, communicating: Boolean): List<RelatedChatResource>
 
-    suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource>
+    suspend fun visibleWorkflows(): List<WorkflowResource>
 
     suspend fun resolveChatUpload(fileId: String): ChatUploadGrant
 }
@@ -371,19 +360,13 @@ class ArtifactService(
         communicating: Boolean,
     ): List<RelatedChatResource> = workspaceResources.relatedChats(threadId, communicating)
 
-    suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
-        workspaceResources.relatedWorkflows(ids)
+    suspend fun visibleWorkflows(): List<WorkflowResource> = workspaceResources.visibleWorkflows()
 
-    suspend fun mentionCandidates(threadId: String, keyword: String?): ArtifactMentionPage {
-        val page =
-            transport.read(service) {
-                artifactMentionCandidates(it, threadId, queryKeyword = keyword, queryLimit = 100)
-            }
-        return ArtifactMentionPage(
-            page.projectId,
-            page.artifacts.map { ArtifactMentionItem(it.id, it.title, it.sourceChatThread.title) },
-            page.nextCursor != null,
-        )
+    suspend fun mentionCandidates(keyword: String): List<ArtifactMentionItem> {
+        val result = transport.read(service) { searchArtifactMentions(it, queryKeyword = keyword) }
+        return result.artifacts.map {
+            ArtifactMentionItem(it.id, it.title, it.sourceChatThread.title)
+        }
     }
 
     suspend fun page(
@@ -733,7 +716,7 @@ class ArtifactService(
                 sessionUploadedVisuals.clear()
                 values
             }
-        keys.forEach(images::removeMemoryPreview)
+        images.removeMemoryPreviews(keys)
         return keys
     }
 
@@ -1487,11 +1470,18 @@ private fun siteInfo(
     webOrigin: String,
 ): ArtifactInfo {
     val canonical = parseHttpsUrl(url)
+    val editable = canonical != null && isEditableHostedSiteUrl(canonical, webOrigin)
+    val resource =
+        when {
+            canonical == null -> ArtifactResource.Unsupported
+            editable -> ArtifactResource.Site(canonical)
+            else -> ArtifactResource.ResolvedHtml(canonical)
+        }
     return ArtifactInfo(
         item,
         source,
-        canonical?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
-        canonical?.takeUnless { isEditableHostedSiteUrl(it, webOrigin) },
+        resource,
+        canonical.takeUnless { editable },
         linkSource =
             canonical?.let {
                 ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = item.id)

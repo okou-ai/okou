@@ -174,6 +174,7 @@ pub(in crate::executor) async fn collect_agent_abnormal_exit_diagnostics(
     sandbox_id: &str,
     reuse_result: SandboxReuseResult,
     exit_code: i32,
+    guest_filesystem_full: bool,
 ) -> Option<ResourceFailureDiagnostics> {
     let request = ExecRequest {
         cmd: AGENT_ABNORMAL_EXIT_DIAGNOSTIC_SCRIPT,
@@ -264,6 +265,7 @@ pub(in crate::executor) async fn collect_agent_abnormal_exit_diagnostics(
             if resource_diagnostics
                 .and_then(|diagnostics| diagnostics.failure_kind)
                 .is_some_and(ResourceFailureKind::is_filesystem_full)
+                || guest_filesystem_full
             {
                 emit_diagnostics!(tracing::Level::INFO);
             } else {

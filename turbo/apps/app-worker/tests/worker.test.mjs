@@ -690,6 +690,20 @@ assert.equal(
 assert.equal(copperCallback.headers.get("referrer-policy"), "no-referrer");
 assert.equal(await copperCallback.text(), "");
 
+for (const path of [
+  "/connectors/oauth/return",
+  "/connectors/oauth/confirm?attemptId=opaque",
+  "/connectors/github/callback",
+  "/integrations/lark/callback",
+]) {
+  const page = await worker.fetch(
+    new Request(`https://app.okou.ai${path}`),
+    {},
+  );
+  assert.equal(page.headers.get("cache-control"), "no-store");
+  assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+}
+
 const copperCallbackPage = await worker.fetch(
   new Request(copperCallbackUrl),
   {},
@@ -2481,6 +2495,12 @@ for (const scenario of [
   }
 
   for (const scenario of [
+    {
+      requestUrl:
+        "https://app.okou.ai/connectors/strava/callback?code=abc&state=ios-https-v1:deadbeef",
+      expectedLocation:
+        "https://api.okou.ai/api/connectors/strava/callback?code=abc&state=ios-https-v1:deadbeef",
+    },
     {
       requestUrl:
         "https://app.okou.ai/connectors/gmail/callback?code=abc&state=android-https-v1:deadbeef&scope=read%20write",

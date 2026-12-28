@@ -184,6 +184,8 @@ jobs:
       - name: Verify background link focus in Chrome for Testing
         if: github.event_name == 'pull_request'
         run: node --test turbo/apps/desktop-browser-extension/tests/focus.mjs
+      - name: Test chat window isolation and refresh policy
+        run: node --test desktop/Chat/policy.test.cjs
 
       - name: Test native Desktop runtime
         run: swift test --package-path desktop --cache-path "$PWD/desktop/.swiftpm-cache" -j 4 --parallel --num-workers 2
@@ -263,7 +265,7 @@ jobs:
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
           github.event.pull_request.head.repo.full_name == github.repository))
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: sccache@0.18.0
 
@@ -553,7 +555,7 @@ jobs:
 
       - name: Install sccache
         if: steps.existing.outputs.exists != 'true'
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: sccache@0.18.0
 
@@ -568,6 +570,12 @@ jobs:
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
           r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+
+      - name: Prepare pinned local agent tools
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+        run: python3 desktop/scripts/agent_tools.py aarch64-apple-darwin
 
       - name: Test and build canonical Desktop app
         if: steps.existing.outputs.exists != 'true'

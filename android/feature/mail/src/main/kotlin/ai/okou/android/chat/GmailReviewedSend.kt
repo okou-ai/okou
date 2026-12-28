@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -38,12 +36,6 @@ sealed interface GmailSendResult {
     ) : GmailSendResult
 }
 
-internal class GmailBatchSelection(val batchId: String, val ids: Set<String>) {
-    private val saved = TimeSource.Monotonic.markNow()
-    val valid: Boolean
-        get() = saved.elapsedNow() < 10.minutes
-}
-
 internal data class GmailReview(
     val id: String,
     val batchId: String?,
@@ -61,11 +53,6 @@ internal class GmailReviewedSend(
         var closed = false
         val changes = Channel<Unit>(Channel.CONFLATED)
         var answer = CompletableDeferred<GmailAnswer?>()
-
-        fun close() {
-            closed = true
-            answer.complete(null)
-        }
     }
 
     private val operations = mutableMapOf<String, Operation>()
@@ -85,17 +72,32 @@ internal class GmailReviewedSend(
     }
 
     fun stop() {
-        for (op in operations.values.toList()) op.close()
-        visible.value = emptyMap()
+        closeMatching { _, _ -> true }
     }
 
     fun close(id: String? = null, batchId: String? = null) {
+        closeMatching { key, op -> op.batchId == batchId && (id == null || id == key) }
+    }
+
+    fun closeBatchExcept(batchId: String, availableIds: Set<String>) {
+        closeMatching { key, op -> op.batchId == batchId && key !in availableIds }
+    }
+
+    private fun closeMatching(predicate: (String, Operation) -> Boolean) {
+        val matched = mutableListOf<Operation>()
+        val removedKeys = mutableSetOf<String>()
         for ((key, op) in operations.toList()) {
-            if (op.batchId == batchId && (id == null || id == key)) {
-                op.close()
-                visible.update { it - key }
+            if (predicate(key, op)) {
+                op.closed = true
+                operations.remove(key, op)
+                removedKeys += key
+                matched += op
             }
         }
+        if (removedKeys.isNotEmpty()) {
+            visible.update { it - removedKeys }
+        }
+        for (op in matched) op.answer.complete(null)
     }
 
     fun choose(review: GmailReview, choice: GmailChoice) {
@@ -133,12 +135,15 @@ internal class GmailReviewedSend(
                         visible.update { it + (id to GmailReview(id, batchId, draft, result)) }
                         // Realtime can finish an approval on another device. Never replay a POST.
                         while (
-                            select {
-                                op.answer.onAwait { false }
-                                op.changes.onReceive { true }
-                            }
+                            !op.closed &&
+                                select {
+                                    op.answer.onAwait { false }
+                                    op.changes.onReceive { true }
+                                }
                         ) {
+                            if (op.closed) return null
                             val fresh = read(id)
+                            if (op.closed) return null
                             if (fresh.status == MailDraftStatus.SENT)
                                 return fresh.withReviewedParts(draft)
                             if (fresh != draft) return fresh
@@ -149,8 +154,9 @@ internal class GmailReviewedSend(
             }
             return null
         } finally {
-            operations.remove(id)
-            visible.update { it - id }
+            if (operations.remove(id, op)) {
+                visible.update { it - id }
+            }
             op.changes.close()
             op.answer.cancel()
         }

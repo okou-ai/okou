@@ -1,5 +1,149 @@
 # Changelog
 
+## [0.140.1](https://github.com/okou-ai/okou/compare/ios-v0.140.0...ios-v0.140.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ios:** match ipad hover highlights on chat header menus ([#60424](https://github.com/okou-ai/okou/issues/60424)) ([2834b73](https://github.com/okou-ai/okou/commit/2834b7366e40923651db45816f059df5a2844e24))
+
+## [0.140.0](https://github.com/okou-ai/okou/compare/ios-v0.139.1...ios-v0.140.0) (2026-12-28)
+
+
+### Features
+
+* open local coding agents from the device panel ([#60333](https://github.com/okou-ai/okou/issues/60333)) ([8e37dba](https://github.com/okou-ai/okou/commit/8e37dba992b3cd4fcf68e9ee0478399b7d7dc1f5))
+
+## [0.139.1](https://github.com/okou-ai/okou/compare/ios-v0.139.0...ios-v0.139.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **ios:** match iPad hover highlights to button shapes ([#60335](https://github.com/okou-ai/okou/issues/60335)) ([b4ba5d2](https://github.com/okou-ai/okou/commit/b4ba5d23acdd37ab9964d7d572bad18da79baec2))
+
+## [0.139.0](https://github.com/okou-ai/okou/compare/ios-v0.138.0...ios-v0.139.0) (2026-12-27)
+
+
+### Features
+
+* **chat:** upload compressed voice messages while recording ([#60277](https://github.com/okou-ai/okou/issues/60277)) ([00a714c](https://github.com/okou-ai/okou/commit/00a714c487b0d290b92b5b7e359d322972c73905))
+* **mobile:** choose a computer folder when creating a project ([#60155](https://github.com/okou-ai/okou/issues/60155)) ([4dae77f](https://github.com/okou-ai/okou/commit/4dae77f33d5c228d8b1636914ae4d0d8cf86725b))
+
+
+### Bug Fixes
+
+* **android:** preserve concurrent drafts when autosaving after a rejected send ([#60180](https://github.com/okou-ai/okou/issues/60180)) ([8138874](https://github.com/okou-ai/okou/commit/81388746a3b19881a0ed331d34b0ed4c07d4c9eb))
+* **api:** bind connector oauth completion to the initiating user and client ([#60271](https://github.com/okou-ai/okou/issues/60271)) ([157a17e](https://github.com/okou-ai/okou/commit/157a17ecc628283a3b3c4c354631802300dcb35a))
+* **connectors:** finish oauth in the originating browser or app ([#60311](https://github.com/okou-ai/okou/issues/60311)) ([0ad2f66](https://github.com/okou-ai/okou/commit/0ad2f6680222a2503a8936e14724eb17749ba383))
+
+
+### Refactoring
+
+* **platform:** keep api clients out of query state ([#60216](https://github.com/okou-ai/okou/issues/60216)) ([eb82d92](https://github.com/okou-ai/okou/commit/eb82d92ec14c0226780586176cea88afbf57fd10))
+
+## [0.138.0](https://github.com/okou-ai/okou/compare/ios-v0.137.0...ios-v0.138.0) (2026-12-27)
+
+
+### Features
+
+* add a voice-only recording option to chat composers ([#60237](https://github.com/okou-ai/okou/issues/60237)) ([96e09b5](https://github.com/okou-ai/okou/commit/96e09b510e3365f090bf8213d47c04e85680c2b4))
+* **app:** hide okou avatars in chat replies behind an alpha switch ([#60221](https://github.com/okou-ai/okou/issues/60221)) ([21ac5b0](https://github.com/okou-ai/okou/commit/21ac5b01d01267ca478af2db5518563e8e1ada75))
+
+## [0.137.0](https://github.com/okou-ai/okou/compare/ios-v0.136.0...ios-v0.137.0) (2026-12-27)
+
+
+### Features
+
+* show sandbox cli versions in the model picker on web, ios and android ([#60217](https://github.com/okou-ai/okou/issues/60217)) ([8c1cfcd](https://github.com/okou-ai/okou/commit/8c1cfcd2a2d807fb2dd1fc5ee5943fc66d7a36df))
+
+
+### Bug Fixes
+
+* **ios:** show cloud browser availability before the first message ([#60175](https://github.com/okou-ai/okou/issues/60175)) ([69e69f5](https://github.com/okou-ai/okou/commit/69e69f57005273fd8f75f454ebcb5aa83d3206bb))
+
+## [0.136.0](https://github.com/okou-ai/okou/compare/ios-v0.135.2...ios-v0.136.0) (2026-12-26)
+
+
+### Features
+
+* **mobile:** show this phone top section on android and add phone artwork ([#59944](https://github.com/okou-ai/okou/issues/59944)) ([968aeb6](https://github.com/okou-ai/okou/commit/968aeb6144bf6ae53e24e7710685b7b9c5445787))
+
+
+### Bug Fixes
+
+* **ios:** report main app hangs to sentry ([#59947](https://github.com/okou-ai/okou/issues/59947)) ([7f9b6aa](https://github.com/okou-ai/okou/commit/7f9b6aad658fd335e10755d777986159359348aa))
+* **ios:** show cloud browser availability in existing chats ([#60108](https://github.com/okou-ai/okou/issues/60108)) ([659abcb](https://github.com/okou-ai/okou/commit/659abcb3c4f2e762c6b51cd0a3c5bcccd37dcdc7))
+* **mobile:** count visible projects when deciding whether the inbox is empty ([#60025](https://github.com/okou-ai/okou/issues/60025)) ([1621b7e](https://github.com/okou-ai/okou/commit/1621b7edfb192ec4d3c4dec0bcaee3083d4ddad9))
+
+## [0.135.2](https://github.com/okou-ai/okou/compare/ios-v0.135.1...ios-v0.135.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ios:** keep the last selection handle visible above reply actions ([#59938](https://github.com/okou-ai/okou/issues/59938)) ([120682e](https://github.com/okou-ai/okou/commit/120682e9f409c7a9a861e8165867d75097c9a254))
+* **ios:** use minimal window controls on iPad ([#59941](https://github.com/okou-ai/okou/issues/59941)) ([fb33114](https://github.com/okou-ai/okou/commit/fb33114cb60fd42441a0aa16d7720390824aa931))
+
+## [0.135.1](https://github.com/okou-ai/okou/compare/ios-v0.135.0...ios-v0.135.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ios:** add native iPad pointer feedback to custom controls ([#59897](https://github.com/okou-ai/okou/issues/59897)) ([364a66f](https://github.com/okou-ai/okou/commit/364a66f261cdf63faff3fa6033147e711b0ffc82))
+* **ios:** keep final replies below late-confirmed follow-ups ([#59896](https://github.com/okou-ai/okou/issues/59896)) ([fafe166](https://github.com/okou-ai/okou/commit/fafe1661fa99ea46aa2807b89ce8aa87475d165e))
+
+## [0.135.0](https://github.com/okou-ai/okou/compare/ios-v0.134.1...ios-v0.135.0) (2026-12-26)
+
+
+### Features
+
+* enable uniform capability-driven android host support across clients ([#59855](https://github.com/okou-ai/okou/issues/59855)) ([8a5ea73](https://github.com/okou-ai/okou/commit/8a5ea73ea3656ddcc836e17a4b477f76ff900e38))
+* **ios:** use a native split view for the ipad workspace ([#59849](https://github.com/okou-ai/okou/issues/59849)) ([bd9ee7d](https://github.com/okou-ai/okou/commit/bd9ee7d53ff81f83439ba9907f708b83207ef170))
+
+## [0.134.1](https://github.com/okou-ai/okou/compare/ios-v0.134.0...ios-v0.134.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ios:** give new message the same sidebar gaps as on iphone ([#59840](https://github.com/okou-ai/okou/issues/59840)) ([f585589](https://github.com/okou-ai/okou/commit/f585589eb9b0728a41ec1d4e7cfe5e38ef680ed0))
+* **ios:** group sidebar controls and keep chat centered during toggles ([#59837](https://github.com/okou-ai/okou/issues/59837)) ([183bf6b](https://github.com/okou-ai/okou/commit/183bf6b669ff8a4eedf41a76cbee938c4439eca5))
+* **ios:** keep sidebar chat titles on one line ([#59826](https://github.com/okou-ai/okou/issues/59826)) ([96e49cb](https://github.com/okou-ai/okou/commit/96e49cbb8cc43571232a9fae1e2d71883ed9743c))
+* **ios:** keep the ipad sidebar footer transparent and pinned ([#59828](https://github.com/okou-ai/okou/issues/59828)) ([31b83a1](https://github.com/okou-ai/okou/commit/31b83a13f9a14422d5024d4067b6035509945fe9))
+* **ios:** prevent a chat height preference crash during asynchronous rendering ([#59846](https://github.com/okou-ai/okou/issues/59846)) ([286280c](https://github.com/okou-ai/okou/commit/286280c2e2ae1564c0790a1682de978877a27462))
+* **ios:** send chat messages with hardware return ([#59838](https://github.com/okou-ai/okou/issues/59838)) ([c56d83d](https://github.com/okou-ai/okou/commit/c56d83dc4be6e20a6dd255178896322ac8318cef))
+
+
+### Performance Improvements
+
+* **ci:** decouple mobile design-doc audit and tighten docs/native ci routing ([#59810](https://github.com/okou-ai/okou/issues/59810)) ([7acd92f](https://github.com/okou-ai/okou/commit/7acd92f52bec388b04455bc105fe06ede75a7445))
+
+## [0.134.0](https://github.com/okou-ai/okou/compare/ios-v0.133.0...ios-v0.134.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** add native ipad support to the existing app ([#59759](https://github.com/okou-ai/okou/issues/59759)) ([b4f6c2d](https://github.com/okou-ai/okou/commit/b4f6c2d6fb3e663ae455ee7fe4e90d573e5d9488))
+
+## [0.133.0](https://github.com/okou-ai/okou/compare/ios-v0.132.0...ios-v0.133.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** control remote mac privacy screens from control center ([#59749](https://github.com/okou-ai/okou/issues/59749)) ([9adedcd](https://github.com/okou-ai/okou/commit/9adedcdb4dba99c0ce4c262ca6ddb613fab34ced))
+
+## [0.132.0](https://github.com/okou-ai/okou/compare/ios-v0.131.7...ios-v0.132.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** adapt the chat workspace to iphone duo ([#59476](https://github.com/okou-ai/okou/issues/59476)) ([8936067](https://github.com/okou-ai/okou/commit/8936067859b35c28117173e59da512cc929d25ed))
+
+## [0.131.7](https://github.com/okou-ai/okou/compare/ios-v0.131.6...ios-v0.131.7) (2026-12-25)
+
+
+### CI
+
+* **ios:** limit inherited staging compiler cache history ([#59653](https://github.com/okou-ai/okou/issues/59653)) ([b0c6dce](https://github.com/okou-ai/okou/commit/b0c6dce7f5dfc2ec2fe7948351490ce17d0619d1))
+
 ## [0.131.6](https://github.com/okou-ai/okou/compare/ios-v0.131.5...ios-v0.131.6) (2026-12-25)
 
 

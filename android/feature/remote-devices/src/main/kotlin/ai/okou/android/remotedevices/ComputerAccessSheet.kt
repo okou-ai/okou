@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.GeistFontFamily
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.SettingsDivider
@@ -13,6 +14,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.feature.remotedevices.R
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,10 +27,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+
+private data class AccessPage(val duration: RemoteDeviceDuration? = null)
 
 /**
  * iOS `ComputerAccessSheet`: how the agent may use the computer. Asking and blocking take less than
@@ -42,11 +49,18 @@ internal fun ComputerAccessSheet(
     enabled: Boolean,
     onChoose: (RemoteDevicePolicyChoice) -> Unit,
     onDismiss: () -> Unit,
+    allowGrants: Boolean,
 ) {
-    var review by remember(device.id) { mutableStateOf<RemoteDeviceDuration?>(null) }
-    val reviewed = review
-    val back: () -> Unit = { review = null }
+    var page by remember(device.id, allowGrants) { mutableStateOf(AccessPage()) }
+    var returnTo by remember(device.id, allowGrants) { mutableStateOf<RemoteDeviceDuration?>(null) }
+    val reviewed = page.duration
+    val back: () -> Unit = {
+        returnTo = reviewed
+        page = AccessPage()
+    }
     SettingsSheet(
+        page = page,
+        pageDepth = { if (it.duration == null) 0 else 1 },
         title =
             stringResource(
                 if (reviewed == null) R.string.computers_agent_access
@@ -54,7 +68,7 @@ internal fun ComputerAccessSheet(
             ),
         onDismiss = onDismiss,
         modifier = Modifier.testTag("computer-access-sheet"),
-        contentKey = reviewed ?: "choices",
+        pinActions = true,
         animateSize = true,
         showBack = reviewed != null,
         onBack = if (reviewed == null) null else back,
@@ -82,8 +96,16 @@ internal fun ComputerAccessSheet(
                     }
                 }
             },
-    ) {
-        if (reviewed == null) {
+    ) { shown ->
+        if (shown.duration == null) {
+            val durations = device.availableDurations.takeIf { allowGrants }.orEmpty()
+            val origin = returnTo
+            val focus = remember { FocusRequester() }
+            val input = LocalInputModeManager.current
+            LaunchedWhenInteractive(origin, enabled = origin != null && enabled) {
+                focus.restoreFocusIfKeyboard(input)
+                returnTo = null
+            }
             OkouSectionHeader(
                 device.displayName,
                 Modifier.padding(bottom = OkouListDefaults.HeaderSpacing),
@@ -95,16 +117,21 @@ internal fun ComputerAccessSheet(
                         else UiR.string.okou_access_ask_each_time,
                     ),
                     value = null,
+                    modifier =
+                        if (origin != null && origin !in durations) Modifier.focusRequester(focus)
+                        else Modifier,
                     onClick = { onChoose(RemoteDevicePolicyChoice.Ask) },
                     enabled = enabled,
                     showChevron = false,
                 )
-                for (duration in device.availableDurations) {
+                for (duration in durations) {
                     SettingsDivider(startInset = OkouListDefaults.DividerInset)
                     OkouValueRow(
                         stringResource(remoteDeviceDurationLabel(duration)),
                         value = null,
-                        onClick = { review = duration },
+                        modifier =
+                            if (duration == origin) Modifier.focusRequester(focus) else Modifier,
+                        onClick = { page = AccessPage(duration) },
                         enabled = enabled,
                     )
                 }
@@ -128,7 +155,7 @@ internal fun ComputerAccessSheet(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    stringResource(remoteDeviceDurationLabel(reviewed)),
+                    stringResource(remoteDeviceDurationLabel(shown.duration)),
                     Modifier.semantics { heading() },
                     color = MaterialTheme.colorScheme.onSurface,
                     style = okouTitle3(GeistFontFamily),

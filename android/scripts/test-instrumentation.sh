@@ -88,6 +88,10 @@ trap 'exit 143' TERM
 # the original ANDROID_HOME, preventing sdkmanager package-metadata races.
 install_emulator() {
   local start=$SECONDS attempt status package archive
+  renice -n 19 -p "$BASHPID" >/dev/null
+  if [[ $(uname -s) == Linux ]]; then
+    ionice -c 3 -p "$BASHPID"
+  fi
   for attempt in 1 2; do
     mkdir -p "$device_sdk/cmdline-tools"
     cp -R "$ANDROID_HOME/cmdline-tools/17093898" "$device_sdk/cmdline-tools/"

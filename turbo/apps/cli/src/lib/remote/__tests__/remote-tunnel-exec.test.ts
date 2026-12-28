@@ -24,7 +24,6 @@ import {
 import { testContext } from "../../../test/cli-context";
 import {
   requestDaemon,
-  requestLocalAgentDaemon,
   pingDaemon,
   serveRemoteDaemon,
   type RemoteDaemonHandle,
@@ -116,15 +115,7 @@ function startExecNode(
           const headEnd = request.indexOf("\r\n\r\n");
           if (headEnd === -1) continue;
           const head = request.toString("utf8", 0, headEnd);
-          const httpOutcome = tryRespondControlHttp(
-            route,
-            stream,
-            head,
-            request.subarray(headEnd + 4),
-            encoder,
-          );
-          if (httpOutcome === "done") return;
-          if (httpOutcome === "need_more") continue;
+          if (tryRespondControlHttp(route, stream, encoder)) return;
           const length = Number(/Content-Length: (\d+)/i.exec(head)?.[1] ?? 0);
           const body = request.subarray(headEnd + 4);
           if (body.length < length) continue;
@@ -247,11 +238,9 @@ function startExecNode(
 function tryRespondControlHttp(
   route: { readonly target?: string; readonly operation?: string },
   stream: TestStream,
-  head: string,
-  body: Buffer,
   encoder: InstanceType<typeof TextEncoder>,
-): "done" | "need_more" | "not_handled" {
-  if (route.target !== "svc:control") return "not_handled";
+): boolean {
+  if (route.target !== "svc:control") return false;
   if (route.operation === "resources") {
     const data = JSON.stringify({ cores: 8 });
     stream.send(
@@ -260,28 +249,9 @@ function tryRespondControlHttp(
       ),
     );
     stream.end();
-    return "done";
+    return true;
   }
-  if (route.operation !== "local-agent") return "not_handled";
-  const length = Number(/Content-Length: (\d+)/i.exec(head)?.[1] ?? 0);
-  if (body.length < length) return "need_more";
-  const requestLine = head.split("\r\n")[0] ?? "";
-  const data = requestLine.includes("/large")
-    ? JSON.stringify({ payload: "x".repeat(300 * 1024) })
-    : JSON.stringify({
-        requestLine,
-        body:
-          length > 0
-            ? (JSON.parse(body.toString("utf8", 0, length)) as unknown)
-            : null,
-      });
-  stream.send(
-    encoder.encode(
-      `HTTP/1.1 200 OK\r\nContent-Length: ${data.length}\r\n\r\n${data}`,
-    ),
-  );
-  stream.end();
-  return "done";
+  return false;
 }
 
 describe("okou remote exec over the node tunnel", () => {
@@ -372,39 +342,6 @@ describe("okou remote exec over the node tunnel", () => {
       ]);
       expect(first).toStrictEqual({ cores: 8 });
       expect(result.exitCode).toBe(3);
-      const localAgentRes = await requestLocalAgentDaemon(
-        CONNECTION_ID,
-        "control",
-        {
-          type: "local-agent",
-          method: "POST",
-          path: "/v1/local-agent/approvals/apv_1",
-          body: JSON.stringify({ decision: "allow" }),
-          reason: "Approve tool call",
-        },
-      );
-      expect(localAgentRes).toStrictEqual({
-        status: 200,
-        body: {
-          requestLine: "POST /v1/local-agent/approvals/apv_1 HTTP/1.1",
-          body: { decision: "allow" },
-        },
-      });
-      const largeLocalAgentRes = await requestLocalAgentDaemon(
-        CONNECTION_ID,
-        "control",
-        {
-          type: "local-agent",
-          method: "GET",
-          path: "/v1/local-agent/sessions/large/messages",
-          reason: "Read large transcript",
-        },
-      );
-      expect(largeLocalAgentRes.status).toBe(200);
-      expect(
-        (largeLocalAgentRes.body as { readonly payload: string }).payload
-          .length,
-      ).toBe(300 * 1024);
       expect(node.clients.size).toBe(2);
       await forward.close();
       await expect(snapshot()).resolves.toStrictEqual({ cores: 8 });

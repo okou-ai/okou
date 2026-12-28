@@ -21,7 +21,6 @@ import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import { locale$ } from "../locale.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { isAbortError, resetSignal } from "../utils.ts";
 import type { DraftSignals } from "./chat-draft.ts";
 
@@ -94,12 +93,13 @@ async function loadPickerAccounts(client: ApiClientFactory) {
 function createUploadPickedDriveFiles(options: PickerOptions) {
   return command(
     async (
-      { get, set },
+      { set },
       files: readonly PickedGoogleDriveFile[],
       accessToken: string,
+      uploadSignal: AbortSignal,
       signal: AbortSignal,
     ) => {
-      const uploadSignal = get(rootSignal$);
+      uploadSignal.throwIfAborted();
       const downloading = new Set<number>();
       const outcomes = await Promise.allSettled(
         files.map((file, index) => {
@@ -510,7 +510,12 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
     },
   );
   const choose$ = command(
-    async ({ get, set }, id: string | null, signal: AbortSignal) => {
+    async (
+      { get, set },
+      id: string | null,
+      uploadSignal: AbortSignal,
+      signal: AbortSignal,
+    ) => {
       const selection = set(select$, id, signal);
       set(selection$, selection);
       const picked = await selection;
@@ -519,7 +524,13 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
         set(selection$, null);
       }
       if (picked) {
-        await set(uploadFiles$, picked.files, picked.accessToken, signal);
+        await set(
+          uploadFiles$,
+          picked.files,
+          picked.accessToken,
+          uploadSignal,
+          signal,
+        );
       }
     },
   );

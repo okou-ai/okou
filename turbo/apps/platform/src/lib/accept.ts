@@ -162,7 +162,9 @@ function presentRequestError(error: unknown): void {
   presentAcceptError(detail);
 }
 
-interface AcceptOptions {
+interface AcceptOptions<T> {
+  /** Observe an HTTP denial for session invalidation. It still rejects normally. */
+  readonly onUnauthorized?: (response: T) => void;
   readonly showErrorToast?: boolean;
   readonly showExpectedErrorToast?: boolean;
   readonly expectedErrors?: Readonly<
@@ -196,7 +198,7 @@ async function accept<
   promise: Promise<T>,
   codes: S[],
   signal?: AbortSignal,
-  options: AcceptOptions = {},
+  options: AcceptOptions<T> = {},
 ): Promise<Extract<T, { status: S }>> {
   const showErrorToast = options.showErrorToast ?? true;
   // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: shared request-error presentation boundary.
@@ -210,6 +212,10 @@ async function accept<
   });
   if ((codes as number[]).includes(result.status)) {
     return result as Extract<T, { status: S }>;
+  }
+  if (result.status === 401 && options.onUnauthorized) {
+    signal?.throwIfAborted();
+    options.onUnauthorized(result);
   }
   const extracted = extractError(result.body, result.status);
   const code = extracted.code ?? "UNKNOWN";

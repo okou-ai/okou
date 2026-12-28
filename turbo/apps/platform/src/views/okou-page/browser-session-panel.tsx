@@ -13,7 +13,6 @@ import {
   useGet,
   useLastLoadable,
   useLoadable,
-  useSet,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
@@ -39,16 +38,9 @@ interface BrowserSessionPanelProps {
   readonly overlay?: ReactNode;
 }
 
-function PanelFrame({
-  children,
-  panelRef,
-}: {
-  readonly children: ReactNode;
-  readonly panelRef?: (element: HTMLDivElement | null) => void;
-}) {
+function PanelFrame({ children }: { readonly children: ReactNode }) {
   return (
     <div
-      ref={panelRef}
       data-browser-session-panel
       className={cn(panelSurfaceClassName, "overflow-hidden")}
     >
@@ -332,7 +324,6 @@ function BrowserSessionPanelContent({
   const refined =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.CloudBrowserPanel] ===
     true;
-  const keepAliveRef = useSet(signals.keepAliveRef$);
   const [startOperation, start] = useLoadableSet(signals.start$);
   const starting = startOperation.state === "loading";
   const viewSignal = useViewSignal();
@@ -361,13 +352,7 @@ function BrowserSessionPanelContent({
   }
 
   return (
-    <PanelFrame
-      panelRef={
-        status.state === "hasData" && status.data === "active"
-          ? keepAliveRef
-          : undefined
-      }
-    >
+    <PanelFrame>
       <BrowserCdpViewer
         signals={signals}
         liveUrl={liveUrl.state === "hasData" ? liveUrl.data : null}
@@ -385,7 +370,7 @@ function BrowserSessionPanelContent({
 }
 
 export function BrowserSessionPanel(props: BrowserSessionPanelProps) {
-  // A grant owns operation state as well as mounted native/heartbeat resources.
+  // A grant owns operation state as well as the native connection.
   // Lease timestamps and ordinary session reloads preserve this owner.
   const authorizationScope = useGet(props.signals.authorizationScope$);
   // Keep a confirmed denial visible across a grant's pending revalidation.

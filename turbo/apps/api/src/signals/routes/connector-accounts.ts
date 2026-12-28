@@ -1,3 +1,4 @@
+import { previewConnectorAuthorization$ } from "../services/connector-oauth-confirmation.service";
 import { reconcileAccountBoundAutomationWatches$ } from "../services/automation-event-watch-lifecycle.service";
 import { command, computed } from "ccstate";
 import {
@@ -65,7 +66,9 @@ const oauthCompletionAccountScope$ = computed(async (get) => {
     ? { ...scope, connectionId: completion.connectionId }
     : null;
 });
-const oauthCompletionAccount$ = connectorAccount(oauthCompletionAccountScope$);
+const oauthCompletionAccount$ = connectorAccount(oauthCompletionAccountScope$, {
+  includeIntegrationManaged: true,
+});
 
 const oauthCompletionInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -97,14 +100,26 @@ const inspectionScope$ = computed(async (get) => {
       }
     : null;
 });
-const inspectedAccounts$ = connectorAccountsByIds(inspectionScope$);
+const inspectedAccounts$ = connectorAccountsByIds(inspectionScope$, {
+  includeIntegrationManaged: true,
+});
 
-const inspectInner$ = computed(async (get) => {
+const inspectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(bodyResultOf(connectorAccountsContract.inspect));
+  signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
   }
+  const pendingAuthorization = body.data.oauthAttemptId
+    ? await set(
+        previewConnectorAuthorization$,
+        body.data.oauthAttemptId,
+        signal,
+      )
+    : undefined;
+  signal.throwIfAborted();
   const accounts = await get(inspectedAccounts$);
+  signal.throwIfAborted();
   const includeReconnectAction =
     get(queryOf(connectorAccountsContract.inspect)).includeReconnectAction ===
     "true";
@@ -116,6 +131,7 @@ const inspectInner$ = computed(async (get) => {
   return {
     status: 200 as const,
     body: {
+      pendingAuthorization,
       results: body.data.selections.map((selection) => {
         const account = accountsById.get(selection.connectionId);
         if (
@@ -195,7 +211,9 @@ const connectionScope$ = computed((get) => {
     connectionId: params.connectionId,
   };
 });
-const account$ = connectorAccount(connectionScope$);
+const account$ = connectorAccount(connectionScope$, {
+  includeIntegrationManaged: true,
+});
 
 const connectionInner$ = computed(async (get) => {
   const account = await get(account$);

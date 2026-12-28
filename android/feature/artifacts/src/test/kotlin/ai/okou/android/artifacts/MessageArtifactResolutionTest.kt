@@ -3,9 +3,8 @@ package ai.okou.android.artifacts
 import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.chat.*
-import ai.okou.android.jsonResponse
-import android.graphics.Bitmap
-import android.graphics.Color
+import ai.okou.android.toJsonResponse
+import android.graphics.*
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.*
@@ -66,9 +65,8 @@ class MessageArtifactResolutionTest {
                     val url = if (isCover) coverUrl else origUrl
                     val name = if (isCover) cover else ref
                     val preview = if (isCover) "null" else "\"$coverRef\""
-                    jsonResponse(
-                        """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","downloadAllowed":true,"filename":"$name","contentType":"image/png","previewImageUrl":$preview,"target":{"kind":"file","id":"11111111-1111-4111-8111-111111111111"}}""",
-                    )
+                    """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","downloadAllowed":true,"filename":"$name","contentType":"image/png","previewImageUrl":$preview,"target":{"kind":"file","id":"11111111-1111-4111-8111-111111111111"}}"""
+                        .toJsonResponse()
                 }
                 "/downloads/original.png",
                 "/downloads/cover.png" -> {
@@ -92,13 +90,8 @@ class MessageArtifactResolutionTest {
                 Color.RED,
                 checkNotNull(svc.thumbnail(link)?.image).bitmap.getPixel(0, 0),
             )
-            assertNull(
-                link,
-                svc.independentThumbnailUrl(
-                    info.copy(resource = file.copy(cover = "/artifacts/$ref")),
-                    info.resolvedAccess?.url,
-                ),
-            )
+            val updatedInfo = info.copy(resource = file.copy(cover = "/artifacts/$ref"))
+            assertNull(link, svc.independentThumbnailUrl(updatedInfo, info.resolvedAccess?.url))
             val (inline, granted) = svc.readInlineWithName(link)
             assertEquals(link, ref, granted)
             assertEquals(link, Color.BLUE, checkNotNull(inline).getPixel(0, 0))
@@ -109,9 +102,7 @@ class MessageArtifactResolutionTest {
                 "/api/artifact-references/$cover",
                 "/downloads/original.png",
                 "/downloads/cover.png",
-            )) {
-            assertTrue("Expected $p", p in seen)
-        }
+            )) assertTrue("Expected $p", p in seen)
         assertTrue(auth.isNotEmpty())
         assertTrue(auth.all { it == null })
     }
@@ -143,10 +134,9 @@ class MessageArtifactResolutionTest {
                         "https://bucket.r2.cloudflarestorage.com/photo.png?X-Amz-Signature=example",
                     ),
                 )
-            assertEquals(
-                "https://a.okou.io/cdn-cgi/image/width=120,height=108,fit=scale-down,format=auto,quality=85,metadata=none/$r2",
-                r2.inlineThumbnail(120, "image/png")?.toString(),
-            )
+            val expected =
+                "https://a.okou.io/cdn-cgi/image/width=120,height=108,fit=scale-down,format=auto,quality=85,metadata=none/$r2"
+            assertEquals(expected, r2.inlineThumbnail(120, "image/png")?.toString())
         }
     }
 
@@ -288,9 +278,8 @@ class MessageArtifactResolutionTest {
         assertNotNull(info.linkSource)
 
         api.onPath("/api/artifact-references/slidesdeck.html") {
-            jsonResponse(
-                """{"url":"https://pv-slides.okou.app/index.html","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"https://pv-slides.okou.app/index.html","downloadAllowed":false,"filename":"slidesdeck.html","contentType":"text/html","target":{"kind":"html","id":"11111111-1111-4111-8111-111111111111"}}""",
-            )
+            """{"url":"https://pv-slides.okou.app/index.html","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"https://pv-slides.okou.app/index.html","downloadAllowed":false,"filename":"slidesdeck.html","contentType":"text/html","target":{"kind":"html","id":"11111111-1111-4111-8111-111111111111"}}"""
+                .toJsonResponse()
         }
         val expected = "https://pv-slides.okou.app/index.html#slide-3"
         for (link in
@@ -317,18 +306,23 @@ class MessageArtifactResolutionTest {
             }
             val privUrl = "https://private-deck.okou.app/reports/q4?tab=summary#revenue"
             model.select(privUrl)
-            val priv = model.observePreview(privUrl).first { it?.info?.browserUrl != null }
-            val actual = priv?.info?.browserUrl?.toString()
-            assertEquals("https://pv-signed-grant.okou.app/reports/q4?tab=summary#revenue", actual)
+            val priv =
+                model.observePreview(privUrl).first { it?.content is ArtifactContent.HostedWeb }
+            val expectedPrivate = "https://pv-signed-grant.okou.app/reports/q4?tab=summary#revenue"
+            assertEquals(expectedPrivate, priv?.info?.browserUrl?.toString())
             assertEquals(
-                "https://private-deck.okou.app/",
-                (priv?.linkSource as? ArtifactLinkSource.Website)?.address?.toString(),
+                expectedPrivate,
+                (priv?.content as? ArtifactContent.HostedWeb)?.url?.toString(),
             )
+            val actualValue = (priv?.linkSource as? ArtifactLinkSource.Website)?.address?.toString()
+            assertEquals("https://private-deck.okou.app/", actualValue)
 
             val pubUrl = "https://public-deck.okou.app/"
             model.select(pubUrl)
-            val pub = model.observePreview(pubUrl).first { it?.info?.browserUrl != null }
+            val pub =
+                model.observePreview(pubUrl).first { it?.content is ArtifactContent.HostedWeb }
             assertEquals(pubUrl, pub?.info?.browserUrl?.toString())
+            assertEquals(pubUrl, (pub?.content as? ArtifactContent.HostedWeb)?.url?.toString())
         }
 
     @Test
@@ -338,7 +332,6 @@ class MessageArtifactResolutionTest {
             val privateId = "10000000-1000-4000-8000-000000000501"
             val publicId = "10000000-1000-4000-8000-000000000502"
             val catalogCover = api.server.url("/artifact-bytes/catalog-cover.png").toString()
-            val coverBytes = samplePng(8)
             api.onPath("/api/artifacts/catalog/$privateId") {
                 websiteDetail(
                     privateId,
@@ -356,13 +349,14 @@ class MessageArtifactResolutionTest {
             api.onPath("/api/host/sites/public-site/preview") {
                 sitePreviewResponse("https://public-site.okou.app/")
             }
-            api.onPath("/artifact-bytes/catalog-cover.png") { pngResponse(coverBytes) }
 
             model.select(privateId)
             val priv =
-                model.observePreview(privateId).first {
-                    it?.content is ArtifactContent.WebsiteCover
-                }
+                model.observePreview(privateId).first { it?.content is ArtifactContent.HostedWeb }
+            assertEquals(
+                "https://pv-private-site.okou.app/",
+                (priv?.content as? ArtifactContent.HostedWeb)?.url?.toString(),
+            )
             assertEquals("https://pv-private-site.okou.app/", priv?.info?.browserUrl?.toString())
             assertEquals(catalogCover, priv?.info?.item?.thumbnail)
             val actual = (priv?.linkSource as? ArtifactLinkSource.Website)?.address?.toString()
@@ -370,7 +364,11 @@ class MessageArtifactResolutionTest {
 
             model.select(publicId)
             val pub =
-                model.observePreview(publicId).first { it?.content is ArtifactContent.WebsiteCover }
+                model.observePreview(publicId).first { it?.content is ArtifactContent.HostedWeb }
+            assertEquals(
+                "https://public-site.okou.app/",
+                (pub?.content as? ArtifactContent.HostedWeb)?.url?.toString(),
+            )
             assertEquals("https://public-site.okou.app/", pub?.info?.browserUrl?.toString())
         }
 
@@ -380,7 +378,6 @@ class MessageArtifactResolutionTest {
             model.setActive(true, showCatalog = false)
             val legacyId = "10000000-1000-4000-8000-000000000505"
             val catalogCover = api.server.url("/artifact-bytes/legacy-cover.png").toString()
-            val coverBytes = samplePng(8)
             val previewCalls = AtomicInteger()
             api.commandResponse = { req ->
                 val path = req.requestUrl?.encodedPath.orEmpty()
@@ -397,15 +394,18 @@ class MessageArtifactResolutionTest {
                         previewCalls.incrementAndGet()
                         MockResponse().setResponseCode(404)
                     }
-                    path == "/artifact-bytes/legacy-cover.png" -> pngResponse(coverBytes)
                     else -> null
                 }
             }
 
             model.select(legacyId)
             val loaded =
-                model.observePreview(legacyId).first { it?.content is ArtifactContent.WebsiteCover }
+                model.observePreview(legacyId).first { it?.content is ArtifactContent.HostedWeb }
             assertEquals(0, previewCalls.get())
+            assertEquals(
+                "https://legacy-site.sites.vm0.io/",
+                (loaded?.content as? ArtifactContent.HostedWeb)?.url?.toString(),
+            )
             assertEquals("https://legacy-site.sites.vm0.io/", loaded?.info?.browserUrl?.toString())
             assertEquals(catalogCover, loaded?.info?.item?.thumbnail)
         }
@@ -435,17 +435,14 @@ class MessageArtifactResolutionTest {
 
             model.select(privateId)
             val first =
-                model.observePreview(privateId).first {
-                    it?.content is ArtifactContent.HostedPresentation
-                }
+                model.observePreview(privateId).first { it?.content is ArtifactContent.HostedWeb }
             assertEquals(1, privateGrants.get())
-            val actual = (first?.content as? ArtifactContent.HostedPresentation)?.url?.toString()
+            val actual = (first?.content as? ArtifactContent.HostedWeb)?.url?.toString()
             assertEquals("https://pv-private-deck-1.okou.app/", actual)
             assertEquals("https://pv-private-deck-1.okou.app/", first?.info?.browserUrl?.toString())
-            assertEquals(
-                "https://private-deck.okou.app/",
-                (first?.linkSource as? ArtifactLinkSource.Website)?.address?.toString(),
-            )
+            val actualValue =
+                (first?.linkSource as? ArtifactLinkSource.Website)?.address?.toString()
+            assertEquals("https://private-deck.okou.app/", actualValue)
 
             model.pause()
             model.resume()
@@ -456,14 +453,12 @@ class MessageArtifactResolutionTest {
             assertEquals(2, privateGrants.get())
             assertEquals(
                 "https://pv-private-deck-2.okou.app/",
-                (refreshed?.content as? ArtifactContent.HostedPresentation)?.url?.toString(),
+                (refreshed?.content as? ArtifactContent.HostedWeb)?.url?.toString(),
             )
 
             model.select(publicId)
             val pub =
-                model.observePreview(publicId).first {
-                    it?.content is ArtifactContent.HostedPresentation
-                }
+                model.observePreview(publicId).first { it?.content is ArtifactContent.HostedWeb }
             assertEquals("https://public-deck.okou.app/", pub?.info?.browserUrl?.toString())
         }
 
@@ -492,9 +487,7 @@ class MessageArtifactResolutionTest {
                     externalMediaPreviewId("https://cdn.example.org/movie.mpeg"),
                     externalMediaPreviewId("https://cdn.example.org/clip.ogv"),
                     externalMediaPreviewId("https://cdn.example.org/capture.m2ts"),
-                )) {
-                assertTrue(vid, model.inlineImages.isKnownVideo(TEST_CHAT_PERSONAL, vid))
-            }
+                )) assertTrue(vid, model.inlineImages.isKnownVideo(TEST_CHAT_PERSONAL, vid))
             assertNull(externalVideoMimeType("https://cdn.example.org/app.ts".toHttpUrl()))
             assertNull(externalVideoMimeType("https://cdn.example.org/photo.avif".toHttpUrl()))
             val actual = model.knownArtifactKind("${fileApi}file-unknown", TEST_CHAT_PERSONAL)
@@ -516,9 +509,7 @@ class MessageArtifactResolutionTest {
             val ready =
                 model.inlineImages
                     .observe(InlineImageRequest(TEST_CHAT_PERSONAL, upload, 120))
-                    .first {
-                        it?.status == InlineImageStatus.Ready
-                    }
+                    .first { it?.status == InlineImageStatus.Ready }
             assertEquals("Blueprint", ready?.grant?.filename)
             assertEquals(Kind.Image, model.knownArtifactKind(upload, TEST_CHAT_PERSONAL))
             assertEquals(Kind.Image, model.knownArtifactKind(upload))
@@ -545,12 +536,9 @@ class MessageArtifactResolutionTest {
 
             val svc = api.artifacts
             model.select(svgUrl)
-            val resolved =
-                checkNotNull(
-                    model.observePreview(svgUrl).first {
-                        it?.content != null || it?.problem != null
-                    },
-                )
+            val resolvedOrNull =
+                model.observePreview(svgUrl).first { it?.content != null || it?.problem != null }
+            val resolved = checkNotNull(resolvedOrNull)
             assertNull(resolved.problem)
             assertEquals(false, resolved.access?.isRasterImage)
             assertNotNull(resolved.access?.save)
@@ -616,9 +604,7 @@ class MessageArtifactResolutionTest {
 
         val csvBody = buildString {
             append("id,name,amount\n")
-            for (i in 1..600) {
-                append("$i,item$i,${i * 1000}\n")
-            }
+            for (i in 1..600) append("$i,item$i,${i * 1000}\n")
         }
         val csvFullBytes = (csvBody + "x".repeat(MAX_TEXT_BYTES.toInt())).encodeToByteArray()
         val csvRangeBytes = csvFullBytes.copyOf((MAX_TEXT_BYTES + 1).toInt())
@@ -669,14 +655,13 @@ class MessageArtifactResolutionTest {
             val table = checkNotNull(csv.structured as? ArtifactStructuredText.Table)
             assertTrue(table.truncated)
             assertEquals(MAX_STRUCTURED_TABLE_ROWS, table.rows.size)
-            assertEquals(
+            val expected =
                 ArtifactTextTruncation(
                     previewBytes = MAX_TEXT_BYTES,
                     totalBytes = 3_000_000L,
                     displayedRows = MAX_STRUCTURED_TABLE_ROWS,
-                ),
-                csv.truncation,
-            )
+                )
+            assertEquals(expected, csv.truncation)
 
             val empty = load("empty.txt", "text/plain") as ArtifactContent.Text
             assertEquals("", empty.text)
@@ -692,8 +677,7 @@ class MessageArtifactResolutionTest {
             val ref = "abc1234567.md"
             val fileUrl = api.server.url("/artifact-bytes/shared-doc.md").toString()
             api.onPath("/api/artifact-references/$ref") {
-                jsonResponse(
-                    """{
+                """{
                       "artifactId": "art-snap-1",
                       "url": "$fileUrl",
                       "expiresAt": "2027-01-01T00:00:00.000Z",
@@ -703,8 +687,8 @@ class MessageArtifactResolutionTest {
                       "filename": "shared-doc.md",
                       "contentType": "text/markdown",
                       "target": {"kind": "file", "id": "file-snap-1"}
-                    }""",
-                )
+                    }"""
+                    .toJsonResponse()
             }
 
             val info = api.artifacts.info("https://app.okou.ai/artifacts/$ref")

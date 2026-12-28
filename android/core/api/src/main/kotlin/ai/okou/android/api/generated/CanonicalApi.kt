@@ -90,17 +90,18 @@ interface CanonicalApi {
         @Body body: SaveThreadDraft,
     ): Response<DraftReceipt>
 
-    @GET("/api/feed/summary")
-    suspend fun `forYouSummaryWire`(
+    @PUT("/api/chat-threads/{id}/composer-draft")
+    suspend fun `commitThreadDraftIfUnchanged`(
         @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ForYouSummary>
+        @Path("id") `pathId`: String,
+        @Body body: ConditionalThreadDraft,
+    ): Response<DraftReceipt>
+
+    @GET("/api/feed/summary")
+    suspend fun `forYouSummary`(@Header("Authorization") token: String): Response<ForYouSummary>
 
     @GET("/api/feed/items")
-    suspend fun `forYouCardsWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ForYouCards>
+    suspend fun `forYouCards`(@Header("Authorization") token: String): Response<ForYouCards>
 
     @POST("/api/feed/items/{id}/read")
     suspend fun `markForYouRead`(
@@ -368,6 +369,12 @@ interface CanonicalApi {
         @Body body: PolishVoiceRequest,
     ): Response<PolishedVoice>
 
+    @PATCH("/api/uploads/voice")
+    suspend fun `uploadVoicePackets`(
+        @Header("Authorization") token: String,
+        @Body body: VoicePacketRequest,
+    ): Response<VoicePacketReceipt>
+
     @POST("/api/uploads/prepare")
     suspend fun `prepareChatUpload`(
         @Header("Authorization") token: String,
@@ -479,56 +486,6 @@ interface CanonicalApi {
         @Path("id") `pathId`: String,
         @Body body: ReorderPinnedThreadRequest,
     ): Response<Unit>
-}
-
-suspend fun CanonicalApi.`forYouSummary`(
-    token: String,
-    query: ForYouSummaryQuery,
-): Response<ForYouSummary> = `forYouSummaryWire`(token, query.toQueryParameters())
-
-fun ForYouSummaryQuery.toQueryParameters(): Map<String, String> {
-    val value = Json.encodeToJsonElement(ForYouSummaryQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("creditExpiry") } &&
-                    (!value.containsKey("creditExpiry") ||
-                        value["creditExpiry"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content == "1")
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ForYouSummaryQuery"
-    }
-    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
-}
-
-suspend fun CanonicalApi.`forYouCards`(
-    token: String,
-    query: ForYouCardsQuery,
-): Response<ForYouCards> = `forYouCardsWire`(token, query.toQueryParameters())
-
-fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
-    val value = Json.encodeToJsonElement(ForYouCardsQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("type", "creditExpiry") } &&
-                    (!value.containsKey("type") ||
-                        value["type"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in setOf("suggestion", "event"))
-                        }) &&
-                    (!value.containsKey("creditExpiry") ||
-                        value["creditExpiry"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content == "1")
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ForYouCardsQuery"
-    }
-    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
 suspend fun CanonicalApi.`orgMembers`(token: String, query: OrgMembersQuery): Response<OrgMembers> =

@@ -11,21 +11,28 @@ drills into a provider-grouped **Model list** (`Chat models`). Lists eligible
 models for the workspace member: plan-restricted models appear disabled with
 `Plan restricted`; models whose linked subscription needs repair remain
 selectable with `Reconnect required`. Built-in `Okou` appears first without a
-provider header; subscription-backed models group under provider headings
-(`ChatGPT / Codex`, `Claude Code`, `Google AI`) led by monochrome provider
-marks (`OpenAI`, `Anthropic`, `Google`; `16dp` on Android, `20pt` on iOS).
+provider header. Each subscription group shows the sandbox CLI name and
+version from the model catalog (for example, `Codex 1.4.0`, `Claude Code 2.1.6`,
+or `Antigravity 1.6.2`). If the catalog omits CLI details for a group, keep
+its provider heading. Monochrome provider marks (`OpenAI`, `Anthropic`,
+`Google`) lead the headings at `16dp` on Android and `20pt` on iOS.
 
 Keep available models and the member's confirmed default synchronized across
 surfaces so stale or superseded responses never overwrite a newer selection or
 restore unavailable choices, while keeping explicit draft and conversation
 overrides independent of the member default.
 
-| Area            | Shared specification                                                                                                                                                                                                                                                    |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model form      | One inset grouped card: a `Model` row that opens the model list, followed by `Thinking effort` and `Speed` value pickers when the chosen model supports them. Built-in `Okou` shows the `Model` row alone.                                                              |
-| Model list      | Second page of the panel. One grouped card per provider under its monochrome mark (`ChatGPT / Codex`, `Claude Code`, `Google AI`), with `Okou` first and without a header; single-choice rows with a trailing checkmark and no selected fill. Choosing a model returns to the form. |
-| Thinking effort | Value picker over the server-supported effort values for the chosen model.                                                                                                                                                                                              |
-| Speed           | `Standard` or `Fast`, shown only for eligible subscription-backed models with a positive server multiplier, paired with the allowance cost explanation (`Fast mode uses X× your ChatGPT subscription allowance.`).                                                     |
+| Area            | Shared specification                                                                                                                                                                                                                    |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model form      | One inset grouped card: a `Model` row that opens the model list, followed by `Thinking effort` and `Speed` value pickers when the chosen model supports them. Built-in `Okou` shows the `Model` row alone.                              |
+| Model list      | Second page of the panel. One grouped card per provider under its mark and CLI heading. `Okou` comes first without a header. A trailing checkmark indicates the selection, with no selected fill. Choosing a model returns to the form. |
+| Thinking effort | Value picker over the server-supported effort values for the chosen model.                                                                                                                                                              |
+| Speed           | `Standard` or `Fast` for selectable subscription models whose catalog tiers include `priority`. Show the usage note for both speeds.                                                                                                    |
+
+When the catalog provides a positive Fast multiplier, show `Fast mode uses
+X× your ChatGPT subscription allowance.` Otherwise, show `Fast mode uses
+more of your subscription allowance.` A change to the multiplier alone keeps
+the selected speed and keyboard focus.
 
 Switching models resets `Speed` to `Standard` and restores the prior supported
 `Thinking effort` when returning to a previously chosen model.
@@ -67,8 +74,7 @@ Switching models resets `Speed` to `Standard` and restores the prior supported
   - On a new chat whose drafted choice differs from the workspace default, shows
     `Set as default for new chats` in its own card below the form.
   - Built-in rows display `Okou credits` beside the model name; extra-high
-    effort renders `xHigh`; the Fast cost note heads the `Speed` menu
-    (fallback: `"Fast mode uses more of your subscription allowance."`).
+    effort renders `xHigh`; the Fast cost note heads the `Speed` menu.
   - When the drafted model cannot run, shows an inline availability notice below
     the form (`"Reconnect your subscription to use this model."` with direct
     `Reconnect` action for device-auth providers, `"This model is restricted by
@@ -135,8 +141,9 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     Settings reads the latest snapshot, and each window drops out at its reset
     on the next read.
 - **Usage resets (Codex):** For eligible healthy accounts with `>= 1` remaining
-  reset credit, expose `Reset usage` behind a confirmation dialog naming the
-  single-credit cost and irreversibility. Confirming uses one per-account
+  reset credit, expose `Reset usage` behind a
+  [confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  naming the single-credit cost and irreversibility. Confirming uses one per-account
   idempotency key across retries so at most one credit is consumed, then
   refreshes account limits.
 
@@ -157,9 +164,11 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     check in a `24dp` slot swaps to a `20dp` `OnSurfaceVariant` spinner
     announcing `Switching…`; `Couldn’t switch accounts.` on failure). A separate
     trailing `48dp` `⋮` (`ellipsis-vertical`) overflow button opens the shared
-    action menu (`Reconnect`, `Disconnect`). Close a pending confirmation or
-    sign-in panel if a refresh removes that account while waiting for any
-    submitted request receipt before reporting success or retry.
+    action menu (`Reconnect`, `Disconnect`). Close an unsubmitted confirmation
+    or sign-in panel if the account disappears or its displayed identity
+    changes, even when the account ID stays the same. This includes changes
+    received while the app is obtaining credentials. Once the request is sent,
+    wait for its receipt before reporting success or offering a retry.
   - **Empty, refresh & 10-account cap:** Displays cached accounts/limits
     immediately and refreshes on open, foreground return, and confirmed changes
     (refreshing available models and member default together on return without
@@ -179,10 +188,16 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     `Resets available` with aligned count and tabular expiration time (`Error`
     Medium at `<= 24h`, `OnSurfaceVariant` beyond `24h` per
     [color exceptions](../shared/foundations.md#color-exceptions)), followed by
-    a `TextButton` `Reset usage` row (usable on both active and standby accounts
-    without switching; disabled `Resetting…` in the measured slot; no redundant
-    success Snackbar; moves focus to the account row if consuming the last
-    credit collapses the block).
+    a `TextButton` `Reset usage` row. Both active and standby accounts can reset
+    without switching. Show disabled `Resetting…` in the measured slot and omit
+    a success Snackbar. After cancellation or completion, return keyboard focus
+    to `Reset usage`, the account row if credits ran out, or `Reconnect` if the
+    account needs a new sign-in. Bind confirmation to the account ID and
+    displayed name, including the absence of a name. Dismiss the dialog and
+    require fresh confirmation if either changes or the account becomes
+    unavailable or ineligible. Recheck both identity and eligibility on submit.
+    A change in the number of remaining credits alone updates the count while
+    the account stays eligible.
 - **iOS:**
   - **Provider headings & cards:** Uses `ChatGPT / Codex`, `Claude Code`, and
     `Google AI` headers, showing the provider header only on the first card of
@@ -252,17 +267,26 @@ row, and focus `Subscriptions`). iOS Settings does not currently ship this page.
 ## Verification
 
 - Verify Model panel provider groups, `Okou` alone, effort picker, conditional
-  Speed with its allowance cost note, `Plan restricted` / `Reconnect required`
+  Speed with and without a usage multiplier, `Plan restricted` / `Reconnect required`
   states, and cross-surface default synchronization (including Android immediate
   save + focus fallback and iOS drafted sheet `Done` / `Set as default for new
   chats` / `✕` discard).
+- On Android, reset an unavailable default to `Okou` when it is the only
+  option. If the `Default model` row disappears, close the picker and check
+  that keyboard focus moves to `Subscriptions` once Settings regains focus.
 - Verify Subscriptions provider order, limit meters at `80%`, `20%`, and `0%` in
   light and dark themes, live reset countdowns, weekly-limit propagation,
   `Usage unavailable`, last observation time, authorization expiry/restart flows,
   disconnect confirmation, and idempotent Codex usage reset confirmation.
+- On Android, check Codex resets from Subscriptions, inline cards, and failed
+  replies in light and dark themes. Only the final confirmation uses `Error`.
+  Cancel retains `OnSurface` and spends no credit.
+- On Android, switch input modes during reset confirmation and while the reset
+  is pending. Check the return target after cancellation and the last credit.
 - On Android: verify Subscriptions switching spinner, hidden-identity TalkBack
-  labels, 10-account limit state, Google AI redirect-URL flow, reset expiry
-  `Error` highlight at `<= 24h`, and Model usage chart scrubbing/keyboard
+  labels, 10-account limit state, Google AI redirect-URL flow, fresh Disconnect
+  and reset confirmations after an account name change, reset expiry `Error` highlight
+  at `<= 24h`, and Model usage chart scrubbing/keyboard
   selection, `By model` highlight toggle, pause/return Snackbar clearing, empty
   states, and `320dp` / `200%` layout.
 - On iOS: verify composer model-mark icon and attention badge, half-to-full

@@ -108,7 +108,13 @@ include(":feature:browser")
 
 include(":feature:chat-list")
 
+include(":feature:composer")
+
 include(":feature:connectors")
+
+include(":feature:conversation")
+
+include(":feature:for-you")
 
 include(":feature:mail")
 
@@ -117,6 +123,8 @@ include(":feature:play-updates")
 include(":feature:remote-devices")
 
 include(":feature:settings")
+
+include(":feature:sign-in")
 
 include(":feature:updates")
 

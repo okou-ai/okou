@@ -20,6 +20,7 @@ struct OkouProviderButtonStyle: ButtonStyle {
             false)
       }
       .contentShape(RoundedRectangle(cornerRadius: OkouRadius.control))
+      .okouHoverEffect()
       .opacity(isEnabled ? 1 : 0.5)
   }
 }

@@ -10,7 +10,12 @@ import {
   type ChatEventSendBody,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  setupPage,
+  startPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { continuityAttachment } from "../../okou-page/__tests__/chat-continuity-test-helpers.ts";
 import { getAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
@@ -146,16 +151,32 @@ test("an onboarded member opens a UUID link directly in its new conversation", a
       expiresAt: "2099-01-01T00:00:00Z",
     });
   });
-  const sent = context.mocks.deferred<ChatEventSendBody>();
-  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
-    sent.resolve(body);
-    return respond(201, {
-      threadId: body.threadId!,
-      createdAt: "2026-12-01T00:00:00.000Z",
-    });
-  });
-  await setupPage({ context, path });
-  const message = await sent.promise;
+  const sent = context.mocks.deferred<{
+    message: ChatEventSendBody;
+    request: Request;
+  }>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    chatEventsContract.send,
+    async ({ body, request, respond }) => {
+      sent.resolve({ message: body, request });
+      await release.promise;
+      return respond(201, {
+        threadId: body.threadId!,
+        createdAt: "2026-12-01T00:00:00.000Z",
+      });
+    },
+  );
+  const page = await startPage({ context, path });
+  const { message, request } = await sent.promise;
+  await page.content;
+  await expect(screen.findByText(initial)).resolves.toBeInTheDocument();
+  expect(location.pathname + location.search).toBe(
+    "/chats/" + message.threadId,
+  );
+  expect(request.signal.aborted).toBeFalsy();
+  release.resolve();
+  await page.ready;
   expect(message.prompt).toBe(initial);
   expect(message.userMessage?.parts).toStrictEqual(
     expect.arrayContaining([
@@ -164,10 +185,26 @@ test("an onboarded member opens a UUID link directly in its new conversation", a
       { type: "model", selectedModel: "gpt-6-astra" },
     ]),
   );
-  await expect(screen.findByText(initial)).resolves.toBeInTheDocument();
-  expect(location.pathname + location.search).toBe(
-    "/chats/" + message.threadId,
-  );
+});
+
+test("leaving a UUID link cancels the pending prefill before it can open a chat", async () => {
+  const pending = context.mocks.deferred<Request>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(prefillsContract.resolve, async ({ request, respond }) => {
+    pending.resolve(request);
+    await release.promise;
+    return respond(200, { version: 1, prompt: initial, files: [] });
+  });
+  const page = await startPage({ context, path });
+  const request = await pending.promise;
+  window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await page.content;
+  await screen.findByRole("textbox", { name: "Message" });
+  expect(request.signal.aborted).toBeTruthy();
+  release.resolve();
+  await page.ready;
+  expect(location.pathname).toBe("/");
 });
 
 test("an unavailable preset model keeps the task editable on the existing prompt page", async () => {

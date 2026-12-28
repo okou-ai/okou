@@ -4,14 +4,10 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.draftVideoFrameRequest
 import ai.okou.android.settings.DefaultModelRecord
 import android.content.Context
-import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
-import coil3.BitmapImage
-import coil3.imageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
+import coil3.*
+import coil3.request.*
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -21,7 +17,6 @@ import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
-import org.robolectric.shadows.ShadowMediaMetadataRetriever
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OkouApplicationTest : AppFilesFixture() {
@@ -163,12 +158,7 @@ class OkouApplicationTest : AppFilesFixture() {
         cache: File = temporary.newFolder("$prefix-cache"),
         noBackup: File = temporary.newFolder("$prefix-no-backup"),
     ): RecordingOkouApplication =
-        RecordingOkouApplication(
-                isolated = isolated,
-                testCacheDir = cache,
-                testNoBackupDir = noBackup,
-                dispatcher = StandardTestDispatcher(testScheduler),
-            )
+        RecordingOkouApplication(isolated, cache, noBackup, StandardTestDispatcher(testScheduler))
             .apply { attach(ApplicationProvider.getApplicationContext()) }
 
     private fun TestScope.verifyStartup(prefix: String, isolated: Boolean) {
@@ -260,12 +250,4 @@ class OkouApplicationTest : AppFilesFixture() {
             pushRegistrationStarts.incrementAndGet()
         }
     }
-}
-
-/** Host-side platform codec fixture; the real Coil request/decoder consumes this frame. */
-@Implements(MediaMetadataRetriever::class)
-class DraftVideoMetadataRetriever : ShadowMediaMetadataRetriever() {
-    @Implementation
-    public override fun getFrameAtTime(timeUs: Long, option: Int): Bitmap =
-        Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
 }

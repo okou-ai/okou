@@ -7,6 +7,9 @@ import {
   within,
 } from "@testing-library/react";
 import { voiceIoTranscribeContract } from "@okouai/api-contracts/contracts/voice-io-transcribe";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { chatListThread } from "./chat-list-test-helpers.ts";
+import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import { HttpResponse } from "msw";
 import { test, expect, vi } from "vitest";
 import {
@@ -25,7 +28,11 @@ import {
 } from "./connector-integrations-test-helpers.ts";
 import { setupSentryLogger } from "../../../lib/sentry.ts";
 import { mockNow, now } from "../../../lib/time.ts";
-import { findEnabledButton } from "./chat-run-test-fixtures.ts";
+import {
+  createChatRunFixtures,
+  findEnabledButton,
+  promptEvent,
+} from "./chat-run-test-fixtures.ts";
 import { voiceIoPolishSegmentsContract } from "@okouai/api-contracts/contracts/voice-io-polish";
 import {
   createChatCapabilityHelpers,
@@ -274,12 +281,26 @@ test("Keep genuine transcription failures actionable", async () => {
   });
 });
 
-test("Discarding mid-recording stops the microphone and keeps no voice draft", async () => {
+test("Discarding during a stalled upload lets the user record again before server cleanup finishes", async () => {
   const microphone: {
     captures: number;
     emit?: (samples: Float32Array) => void;
   } = { captures: 0 };
+  const staged = context.mocks.deferred<string>();
+  const discarded = context.mocks.deferred<string>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(uploadsContract.voice, async ({ body, respond }) => {
+    if (body.discard) {
+      discarded.resolve(body.recordingId);
+      await release.promise;
+      return respond(200, { offset: 0 });
+    }
+    staged.resolve(body.recordingId);
+    await release.promise;
+    return respond(200, { offset: body.packets.length });
+  });
   context.mocks.browser.voiceInput({
+    opus: true,
     rms: 0.2,
     onPcmCapture(emit) {
       microphone.captures += 1;
@@ -292,10 +313,17 @@ test("Discarding mid-recording stops the microphone and keeps no voice draft", a
     expect(microphone.captures).toBe(1);
   });
   act(() => {
-    microphone.emit?.(new Float32Array(4096).fill(0.25));
+    microphone.emit?.(new Float32Array(80_000).fill(0.25));
   });
 
+  await waitFor(() => {
+    expect(staged.settled()).toBeTruthy();
+  });
   click(await findEnabledControl("Discard recording"));
+  await waitFor(() => {
+    expect(discarded.settled()).toBeTruthy();
+  });
+  await expect(discarded.promise).resolves.toBe(await staged.promise);
 
   // Nothing is left to restore: the next start records afresh instead of
   // reopening the discarded audio.
@@ -303,6 +331,7 @@ test("Discarding mid-recording stops the microphone and keeps no voice draft", a
   await waitFor(() => {
     expect(microphone.captures).toBe(2);
   });
+  release.resolve();
   expect(screen.queryByText("Your recording is saved.")).toBeNull();
   act(() => {
     microphone.emit?.(new Float32Array(4096).fill(0.25));
@@ -441,6 +470,84 @@ test("chat-capability-voice-input-006 preserves the selected draft on a no-conte
   await userEvent.keyboard("New words.");
   expect(editor.textContent).toBe("New words.");
 });
+
+test.each(["acknowledged", "lost", "rejected"] as const)(
+  "voice-draft-opus-001 attaches the full recording after a %s first PATCH response",
+  async (outcome) => {
+    const fileId = "b0000000-0000-4000-a000-000000000619";
+    const requests: unknown[] = [];
+    const first = context.mocks.deferred<string>();
+    createChatCapabilityHelpers(context).installCapabilityChat({
+      events: completedConversation("Ready for Opus."),
+    });
+    mockPrivateUrlSequence(context, {
+      [fileId]: ["https://private-files.example/recording.ogg"],
+    });
+    context.mocks.browser.voiceInput({
+      opus: true,
+      rms: 0.2,
+      onPcmCapture(emit) {
+        emit(new Float32Array(80_000));
+      },
+      finalPcmSamples: new Float32Array(0),
+    });
+    context.mocks.http.patch(
+      "*" + uploadsContract.voice.path,
+      async ({ request }) => {
+        const body = uploadsContract.voice.body.parse(await request.json());
+        requests.push(body);
+        if (requests.length === 1) {
+          first.resolve(body.recordingId);
+          if (outcome === "lost") {
+            return HttpResponse.error();
+          }
+          if (outcome === "rejected") {
+            return HttpResponse.json(
+              { error: { code: "FORBIDDEN", message: "Upload denied" } },
+              { status: 403 },
+            );
+          }
+        }
+        return HttpResponse.json({
+          offset: body.offset + body.packets.length,
+          ...(body.samples === undefined ? {} : { fileId, size: 960 }),
+        });
+      },
+    );
+    await setupPage({ context, path: RUN_PATH });
+    await screen.findByText("Ready for Opus.");
+    click(await findEnabledButton("Voice input"));
+    const attach = await findEnabledButton("Attach audio");
+    await waitFor(() => {
+      expect(first.settled()).toBeTruthy();
+    });
+    const recordingId = await first.promise;
+    const prefix = {
+      recordingId,
+      offset: 0,
+      packets: Array.from({ length: 250 }, () => {
+        return "+P/+";
+      }),
+    };
+    expect(requests).toStrictEqual([prefix]);
+    expect(queryAction("button", "Play voice message")).toBeNull();
+    click(attach);
+    if (outcome === "rejected") {
+      await screen.findByText("Your recording is saved.");
+      click(await findEnabledButton("Attach audio"));
+    }
+    await findAction("button", "Play voice message");
+    const tail = {
+      recordingId,
+      offset: 250,
+      packets: ["+P/+"],
+      samples: 80_000,
+    };
+    expect(requests).toStrictEqual(
+      outcome === "acknowledged" ? [prefix, tail] : [prefix, prefix, tail],
+    );
+  },
+);
 
 test("voice-draft-audio-015 sends the recorded worklet samples as a playable voice-only message", async () => {
   const fileId = "b0000000-0000-4000-a000-000000000611";
@@ -703,6 +810,204 @@ test("A voice message counts down its last minute in place of the clock", async 
   expect(within(tray).queryByText(/^\d+:\d{2}$/u)).toBeNull();
 });
 
+function mockVoiceUploads(
+  uploadedIds: readonly string[],
+  unavailable?: () => boolean,
+) {
+  let uploadIndex = 0;
+  context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
+    if (unavailable?.()) {
+      return respond(500, {
+        error: { code: "INTERNAL_SERVER_ERROR", message: "Upload failed." },
+      });
+    }
+    const id = uploadedIds[uploadIndex]!;
+    uploadIndex += 1;
+    return respond(200, {
+      id,
+      filename: "Voice recording.wav",
+      url: new URL(
+        artifactReferencePath(id, "Voice recording.wav"),
+        location.origin,
+      ).href,
+      contentType: body.contentType,
+      size: body.size,
+      uploadUrl: `https://storage.example.test/${id}`,
+      uploadHeaders: {},
+    });
+  });
+  for (const id of uploadedIds) {
+    context.mocks.http.put(`https://storage.example.test/${id}`, () => {
+      return new HttpResponse(null, { status: 200 });
+    });
+  }
+  context.mocks.api(uploadsContract.complete, ({ body, respond }) => {
+    return respond(200, {
+      id: body.id,
+      filename: "Voice recording.wav",
+      url: new URL(
+        artifactReferencePath(body.id, "Voice recording.wav"),
+        location.origin,
+      ).href,
+      contentType: "audio/wav",
+      size: 54,
+    });
+  });
+  mockPrivateUrlSequence(
+    context,
+    Object.fromEntries(
+      uploadedIds.map((id) => {
+        return [id, [`https://private-files.example/${id}.wav`]];
+      }),
+    ),
+  );
+}
+
+test.each(["click", "shortcut"] as const)(
+  "voice-only %s sends a single message with the recording and any typed text",
+  async (trigger) => {
+    const fileId = "b0000000-0000-4000-a000-000000000622";
+    const submitted: unknown[] = [];
+    createChatCapabilityHelpers(context).installCapabilityChat({
+      events: completedConversation("Ready for voice messages."),
+      onSend: (body) => {
+        submitted.push(body.userMessage);
+      },
+    });
+    context.mocks.browser.voiceInput({ rms: 0.2 });
+    mockVoiceUploads([fileId]);
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
+    });
+    await screen.findByText("Ready for voice messages.");
+    const text = "Please review the recording.";
+    if (trigger === "shortcut") {
+      await fill(await screen.findByRole("textbox", { name: "Message" }), text);
+    }
+    click(await findEnabledButton("Voice input"));
+    const send = await findEnabledButton("Send recording");
+    expect(send.textContent).toBe("");
+    expect(queryAction("button", "Attach audio")).toBeNull();
+    expect(queryAction("button", "Transcribe")).toBeNull();
+    if (trigger === "click") {
+      click(send);
+    } else {
+      fireEvent.keyDown(document, {
+        key: "E",
+        code: "KeyE",
+        ctrlKey: true,
+        shiftKey: true,
+      });
+    }
+    const voice = { type: "voice", clips: [{ fileId }] };
+    await waitFor(() => {
+      expect(submitted).toStrictEqual([
+        {
+          version: 1,
+          parts:
+            trigger === "click" ? [voice] : [voice, { type: "text", text }],
+        },
+      ]);
+    });
+  },
+);
+
+test("voice-only recording queues during an active run and ignores the shortcut while sending", async () => {
+  const runId = crypto.randomUUID();
+  const fileId = "b0000000-0000-4000-a000-000000000624";
+  const queued: unknown[] = [];
+  createChatRunFixtures(context).installRunChat({
+    activeRunIds: [runId],
+    chatEvents: [
+      promptEvent({ id: runId, runId, seqId: 1, text: "Review the plan" }),
+    ],
+    onQueuedEventAppend: ({ userMessage }) => {
+      queued.push(userMessage);
+    },
+  });
+  context.mocks.browser.voiceInput({ rms: 0.2 });
+  mockVoiceUploads([fileId]);
+  const upload = context.mocks.deferred<void>();
+  context.mocks.http.put(`https://storage.example.test/${fileId}`, async () => {
+    await upload.promise;
+    return new HttpResponse(null, { status: 200 });
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
+  });
+  await findEnabledButton("Stop");
+  click(await findEnabledButton("Voice input"));
+  click(await findEnabledButton("Send recording"));
+  await screen.findByText("Sending recording…");
+  fireEvent.keyDown(document, {
+    key: "E",
+    code: "KeyE",
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  expect(queryAction("button", "Send recording")).toBeNull();
+  upload.resolve();
+  await waitFor(() => {
+    expect(queued).toStrictEqual([
+      { version: 1, parts: [{ type: "voice", clips: [{ fileId }] }] },
+    ]);
+  });
+});
+
+test("voice-only recording keeps the send action after an upload failure and retries without dictation", async () => {
+  const submitted: unknown[] = [];
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    onSend: (body) => {
+      submitted.push(body.userMessage);
+    },
+    events: completedConversation("Ready to send audio."),
+  });
+  context.mocks.browser.voiceInput({ rms: 0.2 });
+  // Leave transcription unhandled so sending audio to it fails the test.
+  const fileId = "b0000000-0000-4000-a000-000000000623";
+  let uploadUnavailable = true;
+  mockVoiceUploads([fileId], () => {
+    return uploadUnavailable;
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
+  });
+  await screen.findByText("Ready to send audio.");
+  click(await findEnabledButton("Voice input"));
+  const send = await findEnabledButton("Send recording");
+  expect(send.textContent).toBe("");
+  expect(send).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Meta+Shift+E Control+Shift+E",
+  );
+  expect(queryAction("button", "Transcribe")).toBeNull();
+  fireEvent.keyDown(document, {
+    key: "E",
+    code: "KeyE",
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  await expect(
+    screen.findByText("Your recording is saved."),
+  ).resolves.toBeInTheDocument();
+  expect(queryAction("button", "Transcribe")).toBeNull();
+  const retry = await findEnabledButton("Send recording");
+  expect(retry.textContent).toBe("");
+  uploadUnavailable = false;
+  click(retry);
+  await waitFor(() => {
+    expect(submitted).toStrictEqual([
+      { version: 1, parts: [{ type: "voice", clips: [{ fileId }] }] },
+    ]);
+  });
+});
+
 test("voice-draft-audio-017 keeps Transcribe enabled on the recovery tray after an Attach audio upload failure", async () => {
   createChatCapabilityHelpers(context).installCapabilityChat({
     events: completedConversation("Ready for upload recovery."),
@@ -845,8 +1150,6 @@ test("restores legacy interleaved voice clips into one composer voice slot and r
 test("aggregates consecutive recordings into one voice slot and submits them in recording order", async () => {
   const firstFileId = "b0000000-0000-4000-a000-000000000631";
   const secondFileId = "b0000000-0000-4000-a000-000000000632";
-  const uploadedIds = [firstFileId, secondFileId];
-  let uploadIndex = 0;
   const submitted: unknown[] = [];
 
   createChatCapabilityHelpers(context).installCapabilityChat({
@@ -856,43 +1159,7 @@ test("aggregates consecutive recordings into one voice slot and submits them in 
     },
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
-    const id = uploadedIds[uploadIndex]!;
-    uploadIndex += 1;
-    return respond(200, {
-      id,
-      filename: "Voice recording.wav",
-      url: new URL(
-        artifactReferencePath(id, "Voice recording.wav"),
-        location.origin,
-      ).href,
-      contentType: body.contentType,
-      size: body.size,
-      uploadUrl: `https://storage.example.test/${id}`,
-      uploadHeaders: {},
-    });
-  });
-  for (const id of uploadedIds) {
-    context.mocks.http.put(`https://storage.example.test/${id}`, () => {
-      return new HttpResponse(null, { status: 200 });
-    });
-  }
-  context.mocks.api(uploadsContract.complete, ({ body, respond }) => {
-    return respond(200, {
-      id: body.id,
-      filename: "Voice recording.wav",
-      url: new URL(
-        artifactReferencePath(body.id, "Voice recording.wav"),
-        location.origin,
-      ).href,
-      contentType: "audio/wav",
-      size: 54,
-    });
-  });
-  mockPrivateUrlSequence(context, {
-    [firstFileId]: ["https://private-files.example/recording-a.wav"],
-    [secondFileId]: ["https://private-files.example/recording-b.wav"],
-  });
+  mockVoiceUploads([firstFileId, secondFileId]);
 
   await setupPage({ context, path: RUN_PATH });
   await screen.findByText("Ready for multi-clip voice.");
@@ -1114,4 +1381,164 @@ test("chat-capability-voice-quota-004 directs a free workspace member to an admi
     "Voice input limit reached. Ask a workspace admin to upgrade for higher limits.",
   );
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+const mainChat = "Launch notes";
+const sideChat = "Voice review";
+const nextChat = "New agenda";
+const nextThread = chatListThread(63, nextChat);
+
+function findVoiceChat(title: string) {
+  return waitFor(() => {
+    const chat = screen
+      .queryAllByRole("region", { name: "Chat thread" })
+      .find((region) => {
+        return within(region).queryByText(title) !== null;
+      });
+    if (!chat) {
+      throw new Error("Missing chat for " + title);
+    }
+    return chat;
+  });
+}
+
+function mockPendingVoiceLimit() {
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.browser.voiceInput({ rms: 0.12 });
+  context.mocks.api(voiceIoQuotaContract.get, ({ respond }) => {
+    const exhausted = release.settled();
+    return respond(200, {
+      count: exhausted ? 10 : 9,
+      limit: 10,
+      allowed: !exhausted,
+    });
+  });
+  context.mocks.api(voiceIoTranscribeContract.segment, async ({ respond }) => {
+    if (!started.settled()) {
+      started.resolve();
+    }
+    await release.promise;
+    return respond(429, {
+      error: {
+        code: "DAILY_RATE_LIMIT_EXCEEDED",
+        message: "Voice limit reached",
+      },
+      quota: { count: 10, limit: 10 },
+    });
+  });
+  return { started: started.promise, respond: release.resolve };
+}
+
+async function transcribeInSplitChat(title: string) {
+  const main = chatListThread(61, mainChat);
+  const side = chatListThread(62, sideChat);
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 946,
+    threads: [main, side, nextThread],
+  });
+  const limit = mockPendingVoiceLimit();
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  await setupPage({
+    context,
+    ...pageOptions,
+    path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
+    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+  });
+  const chat = await findVoiceChat(title);
+  click(await findEnabledButton("Voice input", chat));
+  click(await findEnabledButton("Transcribe", chat));
+  await within(chat).findByText("Transcribing");
+  await limit.started;
+  return limit;
+}
+
+test.each([nextChat, "Workflows"])(
+  "Back dismisses the side chat's voice upgrade after navigating to %s",
+  async (destination) => {
+    const limit = await transcribeInSplitChat(sideChat);
+    click(await findFastControl("link", destination));
+    if (destination === nextChat) {
+      await findEnabledButton("Voice input", await findVoiceChat(nextChat));
+    } else {
+      await screen.findByRole("heading", { name: "Workflows" });
+    }
+    expect(location.pathname).toBe(
+      destination === nextChat ? "/chats/" + nextThread.id : "/workflows",
+    );
+    expect(
+      within(await findVoiceChat(sideChat)).getByText("Transcribing"),
+    ).toBeVisible();
+    const destinationUrl = location.href;
+    limit.respond();
+    const chooser = await screen.findByRole("dialog", {
+      name: "Choose a plan",
+    });
+    await expect(
+      within(chooser).findByRole("article", { name: "Team plan" }),
+    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      expect(new URLSearchParams(location.search).get("settings")).toBe(
+        "billing",
+      );
+    });
+
+    window.history.back();
+    await waitFor(() => {
+      expect(location.href).toBe(destinationUrl);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await expect(
+      findEnabledButton("Transcribe", await findVoiceChat(sideChat)),
+    ).resolves.toBeEnabled();
+  },
+);
+
+async function expectUninterruptedDraft(container: HTMLElement) {
+  const editor = await within(container).findByRole("textbox", {
+    name: "Message",
+  });
+  await fill(editor, "Keep working here");
+  expect(editor).toHaveTextContent("Keep working here");
+  await expect(findEnabledButton("Send", container)).resolves.toBeEnabled();
+  expect(screen.queryByText(/Voice input limit reached/)).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
+  expect(new URLSearchParams(location.search).has("settings")).toBeFalsy();
+}
+
+test("a late voice limit from the previous main chat does not interrupt the new chat", async () => {
+  const limit = await transcribeInSplitChat(mainChat);
+  click(await findFastControl("link", nextChat));
+  const chat = await findVoiceChat(nextChat);
+  await expect(findEnabledButton("Voice input", chat)).resolves.toBeEnabled();
+  limit.respond();
+  await expectUninterruptedDraft(chat);
+});
+
+test("closing the side chat prevents its late voice limit from interrupting the main chat", async () => {
+  const limit = await transcribeInSplitChat(sideChat);
+  click(
+    await findFastControl("button", "Close", await findVoiceChat(sideChat)),
+  );
+  const remaining = await screen.findByRole("region", { name: "Chat thread" });
+  expect(within(remaining).getByText(mainChat)).toBeInTheDocument();
+  limit.respond();
+  await expectUninterruptedDraft(remaining);
+});
+
+test("a voice limit returned after the app unmounts does not prompt the next member to upgrade", async () => {
+  const limit = mockPendingVoiceLimit();
+  const original = await visitAs("previous-voice-admin");
+  click(await findEnabledButton("Voice input"));
+  click(await findEnabledButton("Transcribe"));
+  await screen.findByText("Transcribing");
+  await limit.started;
+  cleanup();
+  original.dispose();
+  await visitAs("next-voice-admin");
+  await expect(findEnabledButton("Voice input")).resolves.toBeEnabled();
+  limit.respond();
+  await expectUninterruptedDraft(document.body);
 });

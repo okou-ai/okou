@@ -29,6 +29,7 @@ struct MessagePreviewSheet<Content: View, Actions: View>: View {
           OkouCloseToolbarItem(action: dismiss)
         }
     }
+    .presentationSizing(.page)
   }
 
   @ViewBuilder private var pageContent: some View {

@@ -41,6 +41,7 @@ import {
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import { canonicalUserMessageFileUrl } from "../chat-page/user-message-files.ts";
+import type { MediaQuote } from "../../lib/media-quote.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 
 // ---------------------------------------------------------------------------
@@ -592,6 +593,9 @@ export interface DraftSignals {
     [RestorableAttachment[], AbortSignal]
   >;
   removeAttachment$: Command<void, [ChatAttachment]>;
+  quotedMedia$: Computed<readonly MediaQuote[]>;
+  addQuotedMedia$: Command<void, [MediaQuote]>;
+  removeQuotedMedia$: Command<void, [string]>;
   voiceClipIds$: Computed<readonly string[]>;
   appendVoiceClip$: Command<void, [string]>;
   appendVoiceClips$: Command<void, [readonly string[]]>;
@@ -878,6 +882,7 @@ function createDraftLifecycleSignals({
   draftInput,
   draftDocument,
   internalAttachments$,
+  internalQuotedMedia$,
   internalVoiceClipIds$,
   internalDragOver$,
   reconcileRestoredAttachments$,
@@ -885,6 +890,7 @@ function createDraftLifecycleSignals({
   draftInput: ReturnType<typeof createDraftInputSignals>;
   draftDocument: ReturnType<typeof createDraftDocumentSignals>;
   internalAttachments$: State<ChatAttachment[]>;
+  internalQuotedMedia$: State<readonly MediaQuote[]>;
   internalVoiceClipIds$: State<readonly string[]>;
   internalDragOver$: State<boolean>;
   reconcileRestoredAttachments$: Command<
@@ -904,6 +910,9 @@ function createDraftLifecycleSignals({
     }
     if (attachments.length > 0) {
       set(internalAttachments$, []);
+    }
+    if (get(internalQuotedMedia$).length > 0) {
+      set(internalQuotedMedia$, []);
     }
     if (get(internalVoiceClipIds$).length > 0) {
       set(internalVoiceClipIds$, []);
@@ -1283,9 +1292,32 @@ export function createDraftSignals(): DraftSignals {
   const draftDocument = createDraftDocumentSignals();
   const draftInput = createDraftInputSignals(draftDocument);
   const internalAttachments$ = state<ChatAttachment[]>([]);
+  const internalQuotedMedia$ = state<readonly MediaQuote[]>([]);
   const internalVoiceClipIds$ = state<readonly string[]>([]);
   const draftAttachments = createDraftAttachmentSignals(internalAttachments$);
   const voiceClips = createDraftVoiceClipSignals(internalVoiceClipIds$);
+  const quotedMedia$ = computed((get) => {
+    return get(internalQuotedMedia$);
+  });
+  const addQuotedMedia$ = command(({ set }, item: MediaQuote) => {
+    set(internalQuotedMedia$, (prev) => {
+      if (
+        prev.some((existing) => {
+          return existing.url === item.url;
+        })
+      ) {
+        return prev;
+      }
+      return [...prev, item];
+    });
+  });
+  const removeQuotedMedia$ = command(({ set }, url: string) => {
+    set(internalQuotedMedia$, (prev) => {
+      return prev.filter((item) => {
+        return item.url !== url;
+      });
+    });
+  });
   const internalDragOver$ = state(false);
 
   const dragOver$ = computed((get) => {
@@ -1299,6 +1331,7 @@ export function createDraftSignals(): DraftSignals {
     draftInput,
     draftDocument,
     internalAttachments$,
+    internalQuotedMedia$,
     internalVoiceClipIds$,
     internalDragOver$,
     reconcileRestoredAttachments$:
@@ -1334,6 +1367,9 @@ export function createDraftSignals(): DraftSignals {
     readEditorDocument$: draftDocument.readEditorDocument$,
     setEditorDocument$: draftDocument.setEditorDocument$,
     ...draftAttachments.signals,
+    quotedMedia$,
+    addQuotedMedia$,
+    removeQuotedMedia$,
     ...voiceClips,
     dragOver$,
     setDragOver$,

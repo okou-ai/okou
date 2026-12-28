@@ -1,8 +1,10 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.share.rejectedPickerUris
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import coil3.BitmapImage
 import coil3.ImageLoader
@@ -15,6 +17,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.*
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
@@ -48,6 +51,22 @@ internal class CustomConnectorIconNormalizerTest {
         )
 
     @Test
+    fun rejectsPrivatePickerImagesBeforeProbingAndAcceptsAnExternalPng() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        for (uri in rejectedPickerUris(context)) {
+            assertEquals(
+                CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable),
+                normalizeCustomConnectorIcon(context, uri),
+            )
+        }
+        val external = Uri.parse("content://com.external.photos/icon.png")
+        shadowOf(context.contentResolver)
+            .registerInputStream(external, encodeBitmap(64, 64).inputStream())
+        val result = normalizeCustomConnectorIcon(context, external)
+        assertTrue(result is CustomConnectorIconResult.Success)
+    }
+
+    @Test
     fun normalizesNonSquarePngAndJpegToCentered256PngDataUrl() {
         val pngBytes = encodeBitmap(width = 128, height = 64, format = Bitmap.CompressFormat.PNG)
         val pngResult = normalizeCustomConnectorIconBytes(pngBytes, "image/png")
@@ -78,8 +97,7 @@ internal class CustomConnectorIconNormalizerTest {
                 ExifInterface.ORIENTATION_ROTATE_90.toString(),
             )
             exif.saveAttributes()
-            val rotatedBytes = tempFile.readBytes()
-            val result = normalizeCustomConnectorIconBytes(rotatedBytes, "image/jpeg")
+            val result = normalizeCustomConnectorIconBytes(tempFile.readBytes(), "image/jpeg")
             assertTrue(result is CustomConnectorIconResult.Success)
 
             // Verify matrix maps a horizontal source into a vertical centered strip when rotated
@@ -119,11 +137,9 @@ internal class CustomConnectorIconNormalizerTest {
         val tooLarge = ByteArray(CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES + 1)
         assertRejected(CustomConnectorIconError.Size, tooLarge)
 
-        val tooSmall = encodeBitmap(width = 16, height = 16)
-        assertRejected(CustomConnectorIconError.Dimensions, tooSmall)
+        assertRejected(CustomConnectorIconError.Dimensions, encodeBitmap(width = 16, height = 16))
 
-        val tooWide = encodeBitmap(width = 4097, height = 64)
-        assertRejected(CustomConnectorIconError.Dimensions, tooWide)
+        assertRejected(CustomConnectorIconError.Dimensions, encodeBitmap(width = 4097, height = 64))
 
         val truncatedPng =
             byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2)

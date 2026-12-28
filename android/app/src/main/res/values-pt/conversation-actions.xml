@@ -9,10 +9,6 @@
     <string name="conversation_reset_done">Uso do Codex redefinido</string>
     <string name="conversation_reset_nothing">Não havia uso para redefinir.</string>
     <string name="conversation_reset_already_redeemed">Esta solicitação de redefinição já foi resgatada.</string>
-    <string name="options_action_select_option">Opção</string>
-    <string name="options_action_confirmed">Seleção enviada</string>
-    <string name="options_action_read_failed">Não foi possível verificar esta solicitação. Você ainda pode enviar.</string>
-    <string name="options_action_write_failed">Não foi possível enviar sua seleção. Tente novamente.</string>
     <string name="gmail_attachment_title">Adicionar anexo do Gmail</string>
     <string name="gmail_attachment_hint">Escolha um arquivo salvo e confira no chat antes de enviar.</string>
     <string name="gmail_run_attachment_approve">Permitir uma vez e continuar</string>
@@ -22,7 +18,6 @@
     <string name="gmail_run_attachment_review">O Okou vai baixar estes arquivos do Gmail e continuar nesta conversa. Apenas a próxima execução terá acesso às cópias privadas, por até 24 horas.</string>
     <string name="gmail_run_attachment_submitted">Arquivos enviados para uma única execução.</string>
     <string name="gmail_run_attachment_title">Ler anexos do Gmail?</string>
-    <string name="gmail_run_attachment_scope">Apenas para esta execução</string>
     <string name="gmail_run_attachment_unavailable">Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total).</string>
     <string name="gmail_run_attachment_from">De: %1$s</string>
     <string name="gmail_trigger_title">Gatilho do Gmail</string>

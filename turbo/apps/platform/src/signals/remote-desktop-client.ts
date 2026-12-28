@@ -7,7 +7,13 @@ import {
   readDisplays,
   type DesktopDisplays,
 } from "../lib/desktop/displays.ts";
+import {
+  privacyScreen,
+  type PrivacyStyle,
+  type DesktopPrivacy,
+} from "../lib/desktop/privacy.ts";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
+import { createStreamWriter } from "./open-browser-stream.ts";
 import { desktopCapabilities } from "./remote-desktop-video.ts";
 import { interactiveChannel } from "@okouai/core/node-tunnel/browser";
 import type {
@@ -35,6 +41,8 @@ export interface DisplayMenu {
   readonly displays: DesktopDisplays["displays"];
   readonly selected: number;
   readonly ready: boolean;
+  readonly privacy: DesktopPrivacy | undefined;
+  readonly resolution: CaptureHeight;
 }
 
 export interface DesktopClient {
@@ -42,6 +50,8 @@ export interface DesktopClient {
   clipboard(signal: AbortSignal, events: ClipboardEvents): void;
   control(enabled: boolean): void;
   selectDisplay(id: number): void;
+  selectPrivacy(style: PrivacyStyle): void;
+  changeResolution(height: CaptureHeight): "reconnect" | "changed" | "busy";
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
 
@@ -51,27 +61,18 @@ function sender(
   stop: () => void,
   signal: AbortSignal,
 ) {
-  let pending = Promise.resolve();
   let queued = 0;
   let tail:
     { data: Uint8Array<ArrayBuffer>; merge: "motion" | "scroll" } | undefined;
-  async function writeAfter(
-    previous: Promise<void>,
-    data: Uint8Array<ArrayBuffer>,
-  ) {
-    await previous;
+  const writer = createStreamWriter(async (data: Uint8Array<ArrayBuffer>) => {
     if (tail?.data === data) {
       tail = undefined;
     }
-    if (!signal.aborted) {
-      const [outcome] = await Promise.allSettled([channel.write(data)]);
-      if (outcome.status === "rejected") {
-        stop();
-      }
-    }
+    signal.throwIfAborted();
+    await channel.write(data);
     queued -= data.length;
-  }
-  return (data: Uint8Array<ArrayBuffer>, merge?: "motion" | "scroll") => {
+  }, signal);
+  function send(data: Uint8Array<ArrayBuffer>, merge?: "motion" | "scroll") {
     if (merge && tail?.merge === merge && mergeInput(tail.data, data)) {
       return;
     }
@@ -82,26 +83,31 @@ function sender(
       stop();
       return;
     }
-    pending = writeAfter(pending, data);
-  };
+    writer.enqueue(data);
+  }
+  return { send, done: writer.done };
 }
 
 type Channel = ReturnType<typeof interactiveChannel>;
+type Send = ReturnType<typeof sender>["send"];
 
 async function negotiate(
   channel: Channel,
   resolution: CaptureHeight,
   switching: boolean,
   feedback: boolean,
+  signal: AbortSignal,
 ) {
   if (new TextDecoder().decode(await channel.read(4)) !== "OKS2") {
     throw new Error("Unsupported desktop protocol");
   }
+  signal.throwIfAborted();
   const flags =
     (await desktopCapabilities()) |
     ((captureHeights.indexOf(resolution) + 1) << 3) |
     (switching ? 32 : 0) |
     (feedback ? 64 : 0);
+  signal.throwIfAborted();
   await channel.write(Uint8Array.of(flags));
   const header = new DataView((await channel.read(6)).buffer);
   const width = header.getUint16(0);
@@ -147,21 +153,25 @@ async function receiveFrames(
   channel: Channel,
   video: {
     configure: ((next: DesktopDisplays) => void) | undefined;
+    privacy: ((data: Uint8Array) => void) | undefined;
     feedback: boolean;
     picture(data: ArrayBuffer, key: boolean, elapsed?: number): void;
     shape(data: Uint8Array<ArrayBuffer>): void;
   },
-  send: ReturnType<typeof sender>,
+  send: Send,
   lifetime: AbortSignal,
 ) {
   while (!lifetime.aborted) {
     const packet = new DataView((await channel.read(5)).buffer);
+    lifetime.throwIfAborted();
     const kind = packet.getUint8(0);
     const size = packet.getUint32(1);
     if (kind === 0 && !size) {
       send(Uint8Array.of(0));
     } else if (kind === 3 && size <= 65_536) {
-      video.shape(await channel.read(size));
+      const shape = await channel.read(size);
+      lifetime.throwIfAborted();
+      video.shape(shape);
     } else if (
       kind === 4 &&
       video.configure &&
@@ -172,11 +182,17 @@ async function receiveFrames(
       const next = readDisplays(await channel.read(size));
       lifetime.throwIfAborted();
       video.configure(next);
+    } else if (kind === 6 && video.privacy && size === 2) {
+      const status = await channel.read(size);
+      lifetime.throwIfAborted();
+      video.privacy(status);
     } else if (kind === 5 && video.feedback) {
       const { data, elapsed } = await readProbe(channel, size);
+      lifetime.throwIfAborted();
       video.picture(data, false, elapsed);
     } else if ((kind === 1 || kind === 2) && size && size <= 16 * 1024 * 1024) {
       const data = (await channel.read(size)).buffer;
+      lifetime.throwIfAborted();
       video.picture(data, kind === 1);
     } else {
       throw new Error("Invalid desktop packet");
@@ -212,7 +228,7 @@ function workerDecoder(
   element: HTMLElement,
   canvas: HTMLCanvasElement,
   codec: number,
-  send: ReturnType<typeof sender>,
+  send: Send,
   owner: WorkerOwner,
 ) {
   const worker = new Worker(
@@ -310,6 +326,8 @@ interface DesktopOptions {
   readonly watching: boolean;
   resetSurface(): AbortSignal;
   displays(menu: DisplayMenu): void;
+  readonly savedPrivacy: PrivacyStyle | undefined;
+  rememberPrivacy(style: PrivacyStyle): void;
 }
 
 interface SurfaceOptions {
@@ -318,7 +336,7 @@ interface SurfaceOptions {
   readonly element: HTMLElement;
   readonly localCursor: boolean;
   readonly session: NodeTunnelSession;
-  readonly send: ReturnType<typeof sender>;
+  readonly send: Send;
   readonly codec: number;
   readonly switching: boolean;
   readonly feedback: boolean;
@@ -444,7 +462,9 @@ function desktopServices(
 
 // Each stream owns one selection sequence. The menu follows the last request
 // while capture and input wait for the matching host reply and a new picture.
-function desktopTargets(update: DesktopOptions["displays"]) {
+function desktopTargets(
+  update: (catalog: Omit<DisplayMenu, "privacy" | "resolution">) => void,
+) {
   let catalog: DesktopDisplays | undefined;
   let pending: number | undefined;
   let selection = 0;
@@ -456,11 +476,11 @@ function desktopTargets(update: DesktopOptions["displays"]) {
     get recovering() {
       return recovering;
     },
-    reselect() {
+    reselect(reason: "quality" | "recovery") {
       if (!catalog?.active || pending !== undefined) {
         return undefined;
       }
-      recovering = true;
+      recovering = reason === "recovery";
       pending = catalog.active;
       selection += 1;
       return pending;
@@ -513,6 +533,94 @@ function desktopTargets(update: DesktopOptions["displays"]) {
   };
 }
 
+function displayControls(
+  options: DesktopOptions,
+  { switching, send, feedback, stop }: SurfaceOptions,
+  video: {
+    current(): ReturnType<typeof startSurface> | undefined;
+    retire(): void;
+    watch(): void;
+  },
+) {
+  const privacy =
+    switching &&
+    options.session.welcome.screenFeatures?.includes("privacyScreen")
+      ? privacyScreen(send, options.rememberPrivacy)
+      : undefined;
+  let resolution = options.resolution;
+  const targets = desktopTargets((catalog) => {
+    options.displays({ ...catalog, privacy: privacy?.status, resolution });
+  });
+  if (options.savedPrivacy) {
+    privacy?.request(options.savedPrivacy);
+  }
+
+  const commands: Pick<
+    DesktopClient,
+    "selectPrivacy" | "changeResolution" | "selectDisplay"
+  > = {
+    selectPrivacy(style) {
+      if (privacy && !targets.awaitingSelection) {
+        privacy.request(style);
+        targets.publish(video.current());
+      }
+    },
+    changeResolution(height) {
+      if (!privacy) {
+        return "reconnect";
+      }
+      if (
+        privacy.status.pending ||
+        !video.current()?.ready ||
+        !targets.reselect("quality")
+      ) {
+        return "busy";
+      }
+      video.watch();
+      video.retire();
+      resolution = height;
+      send(Uint8Array.of(9, captureHeights.indexOf(height) + 1));
+      targets.publish(video.current());
+      return "changed";
+    },
+    selectDisplay(id) {
+      if (!privacy?.status.pending && targets.select(id)) {
+        video.retire();
+        send(displayCommand(4, id));
+        targets.publish(video.current());
+      }
+    },
+  };
+  function recover() {
+    const surface = video.current();
+    if (targets.recovering) {
+      return;
+    }
+    const recovering = feedback ? targets.reselect("recovery") : undefined;
+    if (!surface || recovering === undefined) {
+      stop();
+      return;
+    }
+    surface.pause();
+    send(displayCommand(4, recovering));
+    targets.publish(surface);
+  }
+  return {
+    targets,
+    recover,
+    commands,
+    receivePrivacy: privacy
+      ? (bytes: Uint8Array) => {
+          privacy.receive(bytes);
+          if (privacy.status.event === "locked") {
+            video.watch();
+          }
+          targets.publish(video.current());
+        }
+      : undefined,
+  };
+}
+
 async function streamDesktop(
   options: DesktopOptions,
   settings: SurfaceOptions,
@@ -524,18 +632,24 @@ async function streamDesktop(
   let signal = options.resetSurface();
   const traffic = desktopTraffic(channel, { width, height, codec });
   let controlling = !options.watching;
-  const targets = desktopTargets(options.displays);
+  const { targets, commands, receivePrivacy, recover } = displayControls(
+    options,
+    settings,
+    {
+      current() {
+        return surface;
+      },
+      retire: retireSurface,
+      watch() {
+        client.control(false);
+      },
+    },
+  );
   let restoreFocus = false;
   let surface: ReturnType<typeof startSurface> | undefined;
   const client: DesktopClient = {
     resolution: options.resolution,
-    selectDisplay(id) {
-      if (targets.select(id)) {
-        retireSurface();
-        send(displayCommand(4, id));
-        targets.publish(surface);
-      }
-    },
+    ...commands,
     ...desktopServices(options, settings, traffic, lifetime, () => {
       return surface;
     }),
@@ -547,19 +661,6 @@ async function streamDesktop(
   };
   function publish() {
     update(controlling ? "controlling" : "watching", client);
-  }
-  function recover() {
-    if (targets.recovering) {
-      return;
-    }
-    const recovering = settings.feedback ? targets.reselect() : undefined;
-    if (!surface || recovering === undefined) {
-      settings.stop();
-      return;
-    }
-    surface.pause();
-    send(displayCommand(4, recovering));
-    targets.publish(surface);
   }
   function retireSurface() {
     if (surface) {
@@ -618,6 +719,7 @@ async function streamDesktop(
     {
       feedback: settings.feedback,
       configure: switching ? configure : undefined,
+      privacy: receivePrivacy,
       shape(data) {
         surface?.input.shape(data);
       },
@@ -664,33 +766,38 @@ export async function runDesktopClient(
       resolution,
       switching,
       feedback,
+      lifetime,
     );
     lifetime.throwIfAborted();
-    const send = sender(channel, stop, lifetime);
     // OKS2 selects the in-stream video channel with a zero-length offer.
     await channel.write(new Uint8Array(4));
     lifetime.throwIfAborted();
     failure = "disconnected";
-    await streamDesktop(
-      options,
-      {
-        element,
-        localCursor,
-        session,
-        send,
-        codec,
-        switching,
-        feedback,
-        width,
-        height,
-        stop,
-      },
-      channel,
-      lifetime,
-      update,
-    );
+    const { send, done } = sender(channel, stop, lifetime);
+    await Promise.all([
+      done,
+      streamDesktop(
+        options,
+        {
+          element,
+          localCursor,
+          session,
+          send,
+          codec,
+          switching,
+          feedback,
+          width,
+          height,
+          stop,
+        },
+        channel,
+        lifetime,
+        update,
+      ),
+    ]);
   }
-  await Promise.allSettled([run()]);
-  stop();
-  update(failure);
+  await run().finally(() => {
+    stop();
+    update(failure);
+  });
 }

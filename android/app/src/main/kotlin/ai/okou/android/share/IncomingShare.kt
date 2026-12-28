@@ -2,19 +2,15 @@ package ai.okou.android.share
 
 import ai.okou.android.chat.isBlankWebDraft
 import android.content.ClipData
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.content.pm.ProviderInfo
 import android.net.Uri
-import android.os.Build
-import android.os.Process
 import androidx.core.content.IntentCompat
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 data class IncomingShare(
     val id: String = UUID.randomUUID().toString(),
@@ -24,23 +20,26 @@ data class IncomingShare(
 
 /** Process-scoped handoff for validated external share intents awaiting an active workspace. */
 class IncomingShareInbox {
-    private val mutable = MutableStateFlow<IncomingShare?>(null)
-    val pending: StateFlow<IncomingShare?> = mutable.asStateFlow()
+    private val mutable = MutableStateFlow<List<IncomingShare>>(emptyList())
+    val pending: StateFlow<List<IncomingShare>> = mutable.asStateFlow()
 
     fun submit(share: IncomingShare) {
-        mutable.value = share
+        mutable.update { it + share }
     }
 
     fun consume(id: String): IncomingShare? {
         while (true) {
-            val current = mutable.value ?: return null
-            if (current.id != id) return null
-            if (mutable.compareAndSet(current, null)) return current
+            val current = mutable.value
+            val index = current.indexOfFirst { it.id == id }
+            if (index < 0) return null
+            val removed = current[index]
+            val remaining = current.filterIndexed { i, _ -> i != index }
+            if (mutable.compareAndSet(current, remaining)) return removed
         }
     }
 
     fun clear() {
-        mutable.value = null
+        mutable.value = emptyList()
     }
 }
 
@@ -50,8 +49,8 @@ internal fun extractIncomingShare(context: Context, intent: Intent?): IncomingSh
     if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
 
     val rawUris = extractRawStreamUris(intent, action)
-    val ownAuthorities = ownProviderAuthorities(context)
-    val validUris = rawUris.filter { isAllowedSharedUri(context, it, ownAuthorities) }
+    val uriPolicy = SharedContentUriPolicy(context)
+    val validUris = rawUris.filter { uriPolicy.allows(it) }
 
     val extraText =
         safeCharSequenceExtra(intent, Intent.EXTRA_TEXT)
@@ -159,64 +158,3 @@ private fun safeCharSequenceListExtra(intent: Intent, name: String): String? =
     } catch (_: RuntimeException) {
         null
     }
-
-internal fun ownProviderAuthorities(context: Context): Set<String> =
-    try {
-        val packageInfo =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    context.packageName,
-                    PackageManager.PackageInfoFlags.of(PackageManager.GET_PROVIDERS.toLong()),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(
-                    context.packageName,
-                    PackageManager.GET_PROVIDERS,
-                )
-            }
-        packageInfo.providers
-            .orEmpty()
-            .flatMap { it.authority.orEmpty().split(';') }
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
-    } catch (_: PackageManager.NameNotFoundException) {
-        emptySet()
-    }
-
-internal fun isAllowedSharedUri(
-    context: Context,
-    uri: Uri,
-    ownAuthorities: Set<String> = ownProviderAuthorities(context),
-): Boolean {
-    if (!uri.scheme.equals(ContentResolver.SCHEME_CONTENT, ignoreCase = true)) return false
-    val bareAuthority =
-        uri.authority?.substringAfterLast('@')?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-    val packageName = context.packageName
-    if (
-        bareAuthority.equals(packageName, ignoreCase = true) ||
-            bareAuthority.startsWith("$packageName.", ignoreCase = true)
-    ) {
-        return false
-    }
-    if (ownAuthorities.any { it.equals(bareAuthority, ignoreCase = true) }) return false
-    val resolved = resolveContentProviderCompat(context.packageManager, bareAuthority)
-    if (
-        resolved != null &&
-            (resolved.packageName == packageName ||
-                resolved.applicationInfo?.uid == Process.myUid())
-    ) {
-        return false
-    }
-    return true
-}
-
-private fun resolveContentProviderCompat(
-    packageManager: PackageManager,
-    authority: String,
-): ProviderInfo? {
-    // Pass 0 flags via the int overload so API 26+ devices and Robolectric resolve consistently.
-    @Suppress("DEPRECATION")
-    return packageManager.resolveContentProvider(authority, 0)
-}

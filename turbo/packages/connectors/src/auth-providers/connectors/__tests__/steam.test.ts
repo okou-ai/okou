@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { server } from "../../__tests__/test-server";
 import {
   buildSteamOpenIdAuthorizationUrl,
+  parseSteamOpenIdCallback,
   verifySteamOpenIdCallback,
 } from "../steam/openid";
 
@@ -89,6 +90,7 @@ describe("Steam OpenID provider", () => {
       valid: true,
       onRequest: (body) => {
         expect(body.get("openid.mode")).toBe("check_authentication");
+        expect(body.has("state")).toBe(false);
         expect(body.get("openid.claimed_id")).toBe(
           `https://steamcommunity.com/openid/id/${STEAM_ID}`,
         );
@@ -97,98 +99,70 @@ describe("Steam OpenID provider", () => {
 
     await expect(
       verifySteamOpenIdCallback(
-        {
-          callbackParams: callbackParams(),
+        parseSteamOpenIdCallback({
+          callbackParams: callbackParams({ state: "app-state" }),
           expectedReturnTo: RETURN_TO,
           expectedRealm: REALM,
-        },
+        }),
         new AbortController().signal,
       ),
     ).resolves.toStrictEqual({ steamId: STEAM_ID });
   });
 
-  it("rejects assertions for a different return_to", async () => {
-    mockSteamVerification({ valid: true });
-
-    await expect(
-      verifySteamOpenIdCallback(
-        {
-          callbackParams: callbackParams({
-            "openid.return_to":
-              "https://api.okou.ai/api/connectors/steam/callback?state=other",
-          }),
-          expectedReturnTo: RETURN_TO,
-          expectedRealm: REALM,
-        },
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow("unexpected return URL");
-  });
-
   it("rejects invalid Steam verification responses", async () => {
     mockSteamVerification({ valid: false });
-
     await expect(
       verifySteamOpenIdCallback(
-        {
+        parseSteamOpenIdCallback({
           callbackParams: callbackParams(),
           expectedReturnTo: RETURN_TO,
           expectedRealm: REALM,
-        },
+        }),
         new AbortController().signal,
       ),
     ).rejects.toThrow("assertion was not valid");
   });
 
-  it("rejects malformed claimed IDs", async () => {
-    mockSteamVerification({ valid: true });
-
-    await expect(
-      verifySteamOpenIdCallback(
-        {
-          callbackParams: callbackParams({
-            "openid.claimed_id":
-              "https://steamcommunity.com/profiles/not-steam",
-          }),
-          expectedReturnTo: RETURN_TO,
-          expectedRealm: REALM,
-        },
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow("invalid claimed ID");
-  });
-
   it("accepts the official HTTP claimed ID format", async () => {
     mockSteamVerification({ valid: true });
-
     await expect(
       verifySteamOpenIdCallback(
-        {
+        parseSteamOpenIdCallback({
           callbackParams: callbackParams({
             "openid.claimed_id": `http://steamcommunity.com/openid/id/${STEAM_ID}`,
             "openid.identity": `http://steamcommunity.com/openid/id/${STEAM_ID}`,
           }),
           expectedReturnTo: RETURN_TO,
           expectedRealm: REALM,
-        },
+        }),
         new AbortController().signal,
       ),
     ).resolves.toStrictEqual({ steamId: STEAM_ID });
   });
 
-  it("rejects assertions that do not sign required identity fields", async () => {
-    await expect(
-      verifySteamOpenIdCallback(
-        {
-          callbackParams: callbackParams({
-            "openid.signed":
-              "op_endpoint,return_to,response_nonce,assoc_handle",
-          }),
-          expectedReturnTo: RETURN_TO,
-          expectedRealm: REALM,
-        },
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow("did not sign required fields");
+  it.each([
+    [
+      "openid.return_to",
+      "https://api.okou.ai/api/connectors/steam/callback?state=other",
+      "unexpected return URL",
+    ],
+    [
+      "openid.claimed_id",
+      "https://steamcommunity.com/profiles/not-steam",
+      "invalid claimed ID",
+    ],
+    [
+      "openid.signed",
+      "op_endpoint,return_to,response_nonce,assoc_handle",
+      "did not sign required fields",
+    ],
+  ])("rejects an invalid %s before verification", (field, value, reason) => {
+    expect(() => {
+      return parseSteamOpenIdCallback({
+        callbackParams: callbackParams({ [field]: value }),
+        expectedReturnTo: RETURN_TO,
+        expectedRealm: REALM,
+      });
+    }).toThrow(reason);
   });
 });

@@ -2,6 +2,7 @@ import {
   discriminatedUnion,
   iso,
   literal,
+  number,
   strictObject,
   object,
   string,
@@ -101,6 +102,8 @@ export const webFilesContract = c.router({
         publicUrl: string().nullable(),
         /** Static poster when one has been materialized for this file. */
         previewImageUrl: string().nullable().optional(),
+        /** Trimmed duration of a voice recording, before display rounding. */
+        voiceDurationSeconds: number().positive().optional(),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,

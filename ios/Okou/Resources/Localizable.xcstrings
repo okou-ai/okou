@@ -16687,6 +16687,43 @@
         }
       }
     },
+    "Hide sidebar": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Seitenleiste ausblenden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Ocultar barra lateral" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Masquer la barre latérale" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "साइडबार छिपाएँ" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Sembunyikan sidebar" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Nascondi barra laterale" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "サイドバーを非表示" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "사이드바 가리기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Ocultar barra lateral" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "隐藏边栏" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "隱藏側邊欄" }
+        }
+      }
+    },
     "Open sidebar": {
       "localizations": {
         "de": {

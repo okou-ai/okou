@@ -1,3 +1,4 @@
+import { startOAuth, completeRedirect } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -90,16 +91,28 @@ async function startAuthorization(
         ? undefined
         : native;
   const response = await accept(
-    oauthClient().start({
-      params: { id: connectorId },
-      headers: {
-        ...signIn(owner),
-        ...(nativeCallback
-          ? { "x-okou-native-connector-callback": nativeCallback }
-          : {}),
+    startOAuth(
+      context,
+      ({ extraHeaders, completion }) => {
+        return oauthClient().start({
+          extraHeaders,
+          params: { id: connectorId },
+          headers: {
+            ...signIn(owner),
+            ...(nativeCallback
+              ? { "x-okou-native-connector-callback": nativeCallback }
+              : {}),
+          },
+          body: { completion, account: { intent: "add" } },
+        });
       },
-      body: { account: { intent: "add" } },
-    }),
+      {
+        native: !!nativeCallback,
+        login: () => {
+          return signIn(owner);
+        },
+      },
+    ),
     [200],
   );
   if (response.body.result !== "authorization") {
@@ -199,18 +212,30 @@ describe("Custom connector OAuth callbacks", () => {
     const provider = mockCustomConnectorOAuth2Provider(context);
     const connector = await createStaticOAuthConnector(owner, provider);
     const started = await startAuthorization(owner, connector.id, true);
-    const callback = await connectors.completeCustomConnectorOAuth2Callback({
-      state: stateOf(started.authorizationUrl),
-      code: "native-browser-code",
-    });
-    const location = callback.headers.get("location");
-    expect(location).toBeTruthy();
-    const result = new URL(location ?? "");
-    expect(result.pathname).toBe("/connectors/custom/callback/success");
-    expect(result.searchParams.get("customConnectorId")).toBe(connector.id);
-    expect(result.searchParams.get("nativeAppAttemptId")).toBe(
-      started.oauthAttemptId,
+    const direct = await accept(
+      oauthClient().callback({
+        query: {
+          state: stateOf(started.authorizationUrl),
+          code: "native-browser-code",
+        },
+      }),
+      [307],
     );
+    expect(provider.tokenBodies).toHaveLength(0);
+    const result = await accept(
+      completeRedirect(
+        context,
+        direct,
+        started.oauthAttemptId,
+        started.nativeCallbackUrl,
+      ),
+      [200],
+    );
+    expect(result.body).toMatchObject({
+      status: "success",
+      customConnectorId: connector.id,
+      nativeAppReturn: { attemptId: started.oauthAttemptId },
+    });
   });
 
   it("returns Android custom connector metadata and redirects direct callbacks to the App Link URL", async () => {
@@ -249,14 +274,30 @@ describe("Custom connector OAuth callbacks", () => {
       connector.id,
       "android-https",
     );
-    const directCallback =
-      await connectors.completeCustomConnectorOAuth2Callback({
-        state: stateOf(directStarted.authorizationUrl),
-        code: "android-direct-code",
-      });
-    expect(directCallback.headers.get("location")).toBe(
-      `https://app.okou.ai/native/connector-authorization?attemptId=${directStarted.oauthAttemptId}&platform=android`,
+    const directCallback = await accept(
+      oauthClient().callback({
+        query: {
+          state: stateOf(directStarted.authorizationUrl),
+          code: "android-direct-code",
+        },
+      }),
+      [307],
     );
+    const result = await accept(
+      completeRedirect(
+        context,
+        directCallback,
+        directStarted.oauthAttemptId,
+        directStarted.nativeCallbackUrl,
+      ),
+      [200],
+    );
+    expect(result.body).toMatchObject({
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: directStarted.oauthAttemptId,
+      },
+    });
     expect(directCallback.headers.get("cache-control")).toBe("no-store");
     expect(directCallback.headers.get("referrer-policy")).toBe("no-referrer");
     expect(
@@ -280,10 +321,11 @@ describe("Custom connector OAuth callbacks", () => {
 
     const started = await startAuthorization(owner, connector.id);
     const authorization = new URL(started.authorizationUrl);
-    const callback = await connectors.completeCustomConnectorOAuth2Callback(
-      { state: stateOf(started.authorizationUrl), code: "consented-code" },
-      { baseUrl: "https://api.okou.ai" },
-    );
+    const callback =
+      await connectors.completeCustomConnectorOAuth2CallbackResult(
+        { state: stateOf(started.authorizationUrl), code: "consented-code" },
+        { baseUrl: "https://api.okou.ai" },
+      );
     const accounts = await connectors.listCustomConnectorAccounts(
       owner,
       connector.id,
@@ -291,9 +333,10 @@ describe("Custom connector OAuth callbacks", () => {
 
     expect(authorization.searchParams.get("redirect_uri")).toBe(APP_CALLBACK);
     expect(authorization.searchParams.get("state")).toMatch(/^[0-9a-f]{64}$/u);
-    expect(callback.headers.get("location")).toBe(
-      `${APP_CALLBACK}/success?customConnectorId=${connector.id}`,
-    );
+    expect(callback.body).toMatchObject({
+      status: "success",
+      customConnectorId: connector.id,
+    });
     expect(
       provider.tokenBodies.map((body) => {
         return body.get("redirect_uri");
@@ -309,7 +352,7 @@ describe("Custom connector OAuth callbacks", () => {
     });
   });
 
-  it("identifies a denied connector only after validating the OAuth state", async () => {
+  it("cancels an authenticated attempt and withholds connector identity on invalid input", async () => {
     useHostedOrigins();
     const owner = bdd.user();
     const provider = mockCustomConnectorOAuth2Provider(context);
@@ -323,8 +366,7 @@ describe("Custom connector OAuth callbacks", () => {
     );
     expect(denied.body).toMatchObject({
       status: "error",
-      message: "access_denied",
-      customConnectorId: connector.id,
+      message: "Connector authorization cancelled",
     });
     const invalid = await accept(
       oauthClient().callback({

@@ -51,6 +51,10 @@ import {
 } from "./credit-usage.service";
 import { settleLegacyDataRouterRun$ } from "./data-router-billing.service";
 import type { MemoryWarmSource } from "./member-memory";
+import {
+  CODEX_ACCOUNT_TYPE,
+  refreshCodexAccountOnDemand$,
+} from "./codex-token-refresh.service";
 import { disconnectedPersonalAccountCleanupSql } from "./model-provider-account.service";
 
 type WebhookCompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;
@@ -71,6 +75,7 @@ export interface TerminalSideEffectsInput {
   readonly userId: string;
   readonly chatThreadId: string | null;
   readonly status: TerminalStatus;
+  readonly codexInvalidCredentialsAccountId?: string;
   readonly runSnapshot?: TerminalRunCallbackSnapshot;
   readonly deliveryNotification?: {
     readonly userId: string;
@@ -133,6 +138,7 @@ interface RunRecord extends AgentRunFailureLogSnapshot {
   readonly chatThreadId: string | null;
   readonly triggerSource: string | null;
   readonly launchSnapshot: (typeof activeAgentRuns.$inferSelect)["launchSnapshot"];
+  readonly modelProviderId: string | null;
   readonly runnerHostname: string | null;
   readonly runnerId: string | null;
   readonly runnerHeartbeatGeneration: number | null;
@@ -215,6 +221,7 @@ function createInitialCompletionRun(runId: string, userId: string) {
         autonomyBudget: activeAgentRuns.autonomyBudget,
         launchSnapshot: activeAgentRuns.launchSnapshot,
         modelProvider: activeAgentRuns.modelProvider,
+        modelProviderId: activeAgentRuns.modelProviderId,
         modelProviderCredentialScope:
           activeAgentRuns.modelProviderCredentialScope,
         selectedModel: activeAgentRuns.selectedModel,
@@ -365,6 +372,14 @@ function completionResponse(
 ): CompletionResponse {
   let sideEffects: CompleteSideEffectsInput | undefined;
   if (commit.transitioned) {
+    const codexInvalidCredentialsAccountId =
+      commit.responseStatus === "failed" &&
+      commit.transitionFailureReason === "invalid_credentials" &&
+      commit.run.modelProvider === CODEX_ACCOUNT_TYPE &&
+      commit.run.modelProviderCredentialScope === "member" &&
+      commit.run.modelProviderId !== null
+        ? commit.run.modelProviderId
+        : undefined;
     sideEffects = {
       kind: "terminal",
       firstTerminalTransition: commit.transitioned,
@@ -373,6 +388,9 @@ function completionResponse(
       userId: commit.run.userId,
       chatThreadId: commit.run.chatThreadId,
       status: commit.responseStatus,
+      ...(codexInvalidCredentialsAccountId !== undefined
+        ? { codexInvalidCredentialsAccountId }
+        : {}),
       runSnapshot,
       ...(commit.run.chatThreadId !== null
         ? {
@@ -540,6 +558,31 @@ const dispatchTerminalCompleteSideEffects$ = command(
       },
       signal,
     );
+    if (input.codexInvalidCredentialsAccountId !== undefined) {
+      signal.throwIfAborted();
+      await tapError(
+        set(
+          refreshCodexAccountOnDemand$,
+          {
+            orgId: input.orgId,
+            userId: input.userId,
+            accountId: input.codexInvalidCredentialsAccountId,
+            featureSwitchContext: {},
+          },
+          signal,
+        ),
+        (error) => {
+          L.warn(
+            "Failed to reconcile Codex OAuth token after invalid_credentials",
+            {
+              runId: input.runId,
+              accountId: input.codexInvalidCredentialsAccountId,
+              error,
+            },
+          );
+        },
+      );
+    }
   },
 );
 
@@ -804,7 +847,7 @@ export function createAgentRunCompletion(runId: string, userId: string) {
             {
               orgId: row.run.orgId,
               userId: row.run.userId,
-              modelProviderId: row.cleanupModelProviderId,
+              modelProviderId: row.run.modelProviderId,
             },
           ])) {
             await db.execute(statement);

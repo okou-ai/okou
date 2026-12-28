@@ -1,9 +1,9 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
@@ -39,7 +39,6 @@ import { server } from "../../../mocks/server";
 import { settleIncludingAbort } from "../../utils";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
@@ -105,10 +104,7 @@ const meetOauthStartApi = setupApp({
   context,
   routes: builtinConnectorsRoutes,
 })(builtinConnectorOauthStartContract);
-const meetOauthCallbackApi = setupApp({
-  context,
-  routes: builtinConnectorsSlugCallbackRoutes,
-})(builtinConnectorsSlugCallbackContract);
+
 const workspaceWebhookApi = setupApp({
   context,
   routes: webhooksGoogleWorkspaceEventsRoutes,
@@ -347,11 +343,11 @@ async function completeMeetOauth(
     throw new Error("Expected Google Meet OAuth state");
   }
   const completed = await accept(
-    meetOauthCallbackApi.callback({
-      headers: {},
-      params: { connectorSlug: "google-meet" },
-      query: { code, state, responseMode: "json" },
-    }),
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "google-meet" },
+      { code, state },
+    ),
     [200],
   );
   expect(completed.body.status).toBe("success");
@@ -602,10 +598,17 @@ describe("Google Workspace Events subscription lifecycle", () => {
       Promise.all(
         options.accounts.map(() => {
           return accept(
-            meetOauthStartApi.start({
-              headers: SESSION,
-              params: { connectorSlug: "google-meet" },
-              body: { authMethod: "oauth", account: { intent: "add" } },
+            startOAuth(context, ({ extraHeaders, completion }) => {
+              return meetOauthStartApi.start({
+                extraHeaders,
+                headers: SESSION,
+                params: { connectorSlug: "google-meet" },
+                body: {
+                  completion,
+                  authMethod: "oauth",
+                  account: { intent: "add" },
+                },
+              });
             }),
             [200],
           );
@@ -658,10 +661,17 @@ describe("Google Workspace Events subscription lifecycle", () => {
       const code = `meet-add-${randomUUID()}`;
       mockGoogleMeetOAuthByCode({ [code]: account });
       const started = await accept(
-        meetOauthStartApi.start({
-          headers: authenticate(),
-          params: { connectorSlug: "google-meet" },
-          body: { authMethod: "oauth", account: { intent: "add" } },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return meetOauthStartApi.start({
+            extraHeaders,
+            headers: authenticate(),
+            params: { connectorSlug: "google-meet" },
+            body: {
+              completion,
+              authMethod: "oauth",
+              account: { intent: "add" },
+            },
+          });
         }),
         [200],
       );

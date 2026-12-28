@@ -1,8 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.ConversationWorkspaceRequest.Reset as ResetRequest
 import ai.okou.android.settings.ModelAccountSubscription as SubscriptionItem
@@ -48,10 +49,12 @@ internal constructor(
         val account: SubscriptionItem? = null,
         val outcome: SubscriptionResetOutcome? = null,
         val retryingApply: Boolean = false,
+        val removed: Boolean = false,
     )
 
     private val mutable = MutableStateFlow<Map<ResetRequest, Entry>>(emptyMap())
     private val cards = ConversationCardTracker<ResetRequest>(scope)
+    private val reads = mutableMapOf<ResetRequest, CoalescedRead<SubscriptionItem>>()
     internal val state = mutable.asStateFlow()
 
     internal fun onChatChanges(changes: ChatChanges) {
@@ -72,28 +75,17 @@ internal constructor(
 
     internal fun deactivate(request: ResetRequest) {
         if (!cards.deactivate(request)) return
-        val current = mutable.value[request]
-        if (current != null && current.phase != Phase.Applying) {
-            cards.cancel(request)
-            if (current.phase == Phase.Reading) {
-                mutable.update { entries ->
-                    val latest = entries[request] ?: return@update entries
-                    if (latest.phase != Phase.Reading) entries
-                    else if (latest.account != null) {
-                        entries + (request to latest.copy(phase = Phase.Ready))
-                    } else entries - request
-                }
-            }
-        }
+        cancelRead(request)
         pruneInactive(request)
     }
 
     internal fun reset(request: ResetRequest, reviewed: SubscriptionItem) {
         val entry = mutable.value[request] ?: return
         if (
-            entry.phase != Phase.Ready ||
+            isReading(request) ||
+                entry.phase != Phase.Ready ||
                 entry.account?.canReset() != true ||
-                entry.account.label() != reviewed.label()
+                !entry.account.matchesReviewedAccount(reviewed)
         )
             return
         submitReset(request, entry, retrying = false)
@@ -104,70 +96,112 @@ internal constructor(
         if (entry.phase == Phase.RetryApply) submitReset(request, entry, retrying = true)
     }
 
+    private fun isReading(request: ResetRequest): Boolean = reads[request]?.running == true
+
+    private fun cancelRead(request: ResetRequest) {
+        reads.remove(request)?.cancel()
+    }
+
+    private fun canRead(request: ResetRequest): Boolean {
+        if (!cards.isVisible(request) || cards.hasJob(request)) return false
+        val current = mutable.value[request] ?: return true
+        return when (current.phase) {
+            Phase.Reading,
+            Phase.Ready,
+            Phase.ReadFailed -> true
+            Phase.Unavailable,
+            Phase.ResetDone -> !current.removed
+            Phase.Applying,
+            Phase.RetryApply -> false
+        }
+    }
+
     private fun refresh(request: ResetRequest) {
         if (cards.hasJob(request)) {
             cards.requestPending(request)
             return
         }
-        when (mutable.value[request]?.phase) {
-            Phase.Reading,
-            Phase.Applying -> cards.requestPending(request)
-            Phase.ResetDone -> refreshCompleted(request, mutable.value.getValue(request))
-            else -> read(request)
+        if (!canRead(request) || !scope.isActive) return
+        val slot = reads.getOrPut(request) { createRead(request) }
+        slot.refresh()
+        if (!slot.running && reads[request] === slot) reads.remove(request)
+    }
+
+    private fun createRead(request: ResetRequest): CoalescedRead<SubscriptionItem> {
+        lateinit var slot: CoalescedRead<SubscriptionItem>
+        slot =
+            CoalescedRead(
+                scope = scope,
+                canRead = { canRead(request) },
+                onStart = {
+                    val current = mutable.value[request]
+                    if (current?.phase == Phase.ResetDone || current?.phase == Phase.Unavailable) {
+                        cards.markActive(request)
+                    } else {
+                        put(request, (current ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
+                    }
+                },
+                read = { service.subscription(request.accountId) },
+                onSuccess = { account -> applyReadSuccess(request, account) },
+                onFailure = { error, denied ->
+                    when {
+                        error !is ApiFailure -> throw error
+                        error.isWorkspaceSessionFailure() -> Unit
+                        denied -> clearAccessLost(request, removed = error.isConfirmedRemoval())
+                        else -> failTransientRead(request)
+                    }
+                },
+                onFinish = {
+                    if (reads[request] === slot) reads.remove(request)
+                    restoreInterruptedReading(request)
+                    pruneInactive(request)
+                },
+                onSessionFailure = { error ->
+                    if (error is ApiFailure) {
+                        clearAccessLost(request, removed = false)
+                        onFailure(error)
+                    }
+                },
+                isAccessDenied = { it is ApiFailure && it.losesAccountAccess() },
+            )
+        return slot
+    }
+
+    private fun applyReadSuccess(request: ResetRequest, account: SubscriptionItem) {
+        if (account.id != request.accountId) {
+            clearAccessLost(request, removed = true)
+            return
+        }
+        val current = mutable.value[request]
+        if (current?.phase == Phase.ResetDone) {
+            put(request, current.copy(account = account, removed = false))
+        } else {
+            put(request, Entry(Phase.Ready, account = account))
         }
     }
 
-    private fun read(request: ResetRequest) {
-        val previous = mutable.value[request]
-        if (previous != null && previous.phase !in setOf(Phase.Ready, Phase.ReadFailed)) return
-        cards.launchExclusive(
-            key = request,
-            onStarted = {
-                put(request, (previous ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
-            },
-            onFinally = {
-                mutable.update { entries ->
-                    val latest = entries[request] ?: return@update entries
-                    if (latest.phase != Phase.Reading) entries
-                    else if (latest.account != null) {
-                        entries + (request to latest.copy(phase = Phase.Ready))
-                    } else entries - request
-                }
-                drainRefresh(request)
-            },
-        ) {
-            try {
-                val entry =
-                    readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
-                        resetAccount(request)?.let { Entry(Phase.Ready, account = it) }
-                    }
-                ensureActive()
-                put(request, entry ?: Entry(Phase.Unavailable))
-            } catch (error: ApiFailure) {
-                ensureActive()
-                fail(request, previous ?: Entry(Phase.Reading), error, Phase.ReadFailed)
-            }
+    private fun clearAccessLost(request: ResetRequest, removed: Boolean) {
+        val current = mutable.value[request]
+        if (current?.phase == Phase.ResetDone) {
+            put(request, current.copy(account = null, removed = removed))
+        } else {
+            put(request, Entry(Phase.Unavailable, removed = removed))
         }
     }
 
-    private fun refreshCompleted(request: ResetRequest, entry: Entry) {
-        cards.launchExclusive(
-            key = request,
-            onStarted = { cards.markActive(request) },
-            onFinally = { drainRefresh(request) },
-        ) {
-            try {
-                val account =
-                    readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
-                        resetAccount(request)
-                    }
-                ensureActive()
-                put(request, entry.copy(account = account))
-            } catch (error: ApiFailure) {
-                ensureActive()
-                if (error.targetUnavailable()) put(request, entry.copy(account = null))
-                if (error.isWorkspaceSessionFailure()) onFailure(error)
-            }
+    private fun failTransientRead(request: ResetRequest) {
+        val current = mutable.value[request]
+        if (current?.phase == Phase.ResetDone || current?.phase == Phase.Unavailable) return
+        put(request, (current ?: Entry(Phase.Reading)).copy(phase = Phase.ReadFailed))
+    }
+
+    private fun restoreInterruptedReading(request: ResetRequest) {
+        mutable.update { entries ->
+            val latest = entries[request] ?: return@update entries
+            if (latest.phase != Phase.Reading) entries
+            else if (latest.account != null) {
+                entries + (request to latest.copy(phase = Phase.Ready))
+            } else entries - request
         }
     }
 
@@ -180,13 +214,15 @@ internal constructor(
                 if (mutable.value[request]?.phase == Phase.ResetDone) {
                     cards.clearPending(request)
                     refresh(request)
-                } else {
-                    drainRefresh(request)
+                } else if (cards.takePending(request)) {
+                    refresh(request)
                 }
+                pruneInactive(request)
             },
         ) {
             try {
                 val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
+                ensureActive()
                 put(
                     request,
                     submission.copy(
@@ -196,30 +232,21 @@ internal constructor(
                     ),
                 )
             } catch (error: ApiFailure) {
-                fail(
+                ensureActive()
+                val rejectedWrite = !retrying && error.targetUnavailable()
+                put(
                     request,
-                    submission.copy(retryingApply = false),
-                    error,
-                    Phase.RetryApply,
+                    submission.copy(
+                        phase = if (rejectedWrite) Phase.ReadFailed else Phase.RetryApply,
+                        retryingApply = false,
+                    ),
                 )
+                if (error.isWorkspaceSessionFailure()) {
+                    cards.clearPending(request)
+                    onFailure(error)
+                }
             }
         }
-    }
-
-    private fun drainRefresh(request: ResetRequest) {
-        if (cards.takePending(request) && cards.isVisible(request)) refresh(request)
-        pruneInactive(request)
-    }
-
-    private suspend fun resetAccount(request: ResetRequest) =
-        service.subscription(request.accountId).takeIf { it.id == request.accountId }
-
-    private fun fail(request: ResetRequest, entry: Entry, error: ApiFailure, fallback: Phase) {
-        put(
-            request,
-            entry.copy(phase = if (error.targetUnavailable()) Phase.Unavailable else fallback),
-        )
-        if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
 
     private fun put(request: ResetRequest, entry: Entry) {
@@ -230,7 +257,13 @@ internal constructor(
     private fun pruneInactive(request: ResetRequest) {
         val entries = mutable.value
         val entry = entries[request] ?: return
-        if (cards.isVisible(request) || cards.hasPending(request) || cards.hasJob(request)) return
+        if (
+            cards.isVisible(request) ||
+                cards.hasPending(request) ||
+                cards.hasJob(request) ||
+                isReading(request)
+        )
+            return
         val retain =
             when (entry.phase) {
                 Phase.ResetDone,
@@ -252,7 +285,8 @@ internal fun SubscriptionItem.canReset(): Boolean = isCodex && availableResetCre
 internal val SubscriptionItem.isCodex: Boolean
     get() = type == ModelAccountType.CODEX_OAUTH_TOKEN
 
-internal fun SubscriptionItem.visibleLabel(): String? =
-    accountEmail?.takeIf(String::isNotBlank) ?: workspaceName?.takeIf(String::isNotBlank)
+private fun ApiFailure.isConfirmedRemoval(): Boolean =
+    this is ApiFailure.Http && (status == 404 || status == 410)
 
-internal fun SubscriptionItem.label(): String = visibleLabel() ?: id
+private fun ApiFailure.losesAccountAccess(): Boolean =
+    isAuthorizationLostFailure() || isConfirmedRemoval()

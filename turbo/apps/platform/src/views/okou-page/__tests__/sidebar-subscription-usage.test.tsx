@@ -67,6 +67,43 @@ async function preview(label: string) {
   return { rail, panel: await screen.findByRole("dialog", { name: ordinary }) };
 }
 
+test("Closing the account menu keeps the shared subscription available to the sidebar", async () => {
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      if (!started.settled()) {
+        started.resolve();
+      }
+      await release.promise;
+      return respond(200, {
+        subscriptions: [
+          account("ChatGPT", { weekly: quota(82, 168), fiveHour: null }),
+        ],
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/workflows",
+    auth: {
+      user: { id: "robin", fullName: "Robin", email: "robin@example.org" },
+    },
+  });
+  click(await action("Robin"));
+  const menu = await screen.findByRole("menu");
+  await started.promise;
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(menu).not.toBeInTheDocument();
+  });
+  release.resolve();
+  await expect(action(ordinary)).resolves.toHaveAccessibleDescription(
+    "ChatGPT: 82% left",
+  );
+});
+
 test("Opening the subscription usage popover refreshes usage on every click without a cooldown", async () => {
   mockNow(new Date(timestamp), context.signal);
   const remaining = [82, 64, 41];

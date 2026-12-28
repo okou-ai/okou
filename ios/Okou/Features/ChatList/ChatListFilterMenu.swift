@@ -22,7 +22,7 @@ extension ChatListFilter {
   }
 }
 
-/// UIKit owns the button and menu presentation.
+/// UIKit owns menu activation and presentation. The header supplies the glass and pointer outline.
 struct ChatListFilterMenu: UIViewRepresentable {
   let store: WorkspaceStore
   @Binding var selection: ChatListFilter

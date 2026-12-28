@@ -17,7 +17,10 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   findFastControl,
   queryFastControl,
@@ -95,6 +98,7 @@ function mailbox() {
   return { drafts, removed, detail };
 }
 async function mount({
+  app = context,
   split = false,
   mobile = false,
   review = false,
@@ -149,7 +153,7 @@ async function mount({
     });
   }
   await setupPage({
-    context,
+    context: app,
     path:
       "/chats/" + left + (split ? "?pnl_type=chat&pnl_threadId=" + right : ""),
     featureSwitches: {
@@ -368,34 +372,31 @@ test("a dismissed Gmail review in Manage emails can be reopened without another 
   ]);
 });
 
-test("an unfinished mail list read belongs to the panel across page navigation and ends on close", async () => {
+test("an unfinished mail list read belongs to the panel across page navigation and cannot reopen it", async () => {
   await mount({ keepPanel: true });
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   let reads = 0;
-  context.mocks.api(
-    mailContract.listThreadMail,
-    async ({ request, respond }) => {
-      reads++;
-      if (!started.settled()) {
-        started.resolve(request.signal);
-      }
-      await release.promise;
-      return respond(200, { mails: [] });
-    },
-  );
+  context.mocks.api(mailContract.listThreadMail, async ({ respond }) => {
+    reads++;
+    if (!started.settled()) {
+      started.resolve();
+    }
+    await release.promise;
+    return respond(200, { mails: [] });
+  });
   try {
     await manage();
-    const signal = await started.promise;
+    await started.promise;
     const emails = list();
     click(await findFastControl("link", "Workflows"));
     await screen.findByRole("heading", { name: "Workflows" });
     expect(emails).toBeInTheDocument();
     expect(reads).toBe(1);
-    expect(signal.aborted).toBeFalsy();
+
     click(await findFastControl("button", "Close emails", emails));
     await waitFor(() => {
-      expect(signal.aborted).toBeTruthy();
+      expect(emails).not.toBeInTheDocument();
     });
     expect(location.pathname).toBe("/workflows");
     expect(location.search).toBe("");
@@ -407,21 +408,18 @@ test("an unfinished mail list read belongs to the panel across page navigation a
 test("changing workspace retires a pending panel read before the new document loads", async () => {
   const sdk = context.mocks.clerk();
   await mount();
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  context.mocks.api(
-    mailContract.listThreadMail,
-    async ({ request, respond }) => {
-      if (!started.settled()) {
-        started.resolve(request.signal);
-      }
-      await release.promise;
-      return respond(200, { mails: [] });
-    },
-  );
+  context.mocks.api(mailContract.listThreadMail, async ({ respond }) => {
+    if (!started.settled()) {
+      started.resolve();
+    }
+    await release.promise;
+    return respond(200, { mails: [] });
+  });
   try {
     await manage();
-    const signal = await started.promise;
+    await started.promise;
     const emails = list();
     sdk.organization({
       activeOrg: { id: "org_next", name: "Next" },
@@ -429,7 +427,6 @@ test("changing workspace retires a pending panel read before the new document lo
     });
     sdk.stateChanged();
     await waitFor(() => {
-      expect(signal.aborted).toBeTruthy();
       expect(emails).not.toBeInTheDocument();
     });
   } finally {
@@ -486,6 +483,41 @@ test("a confirmed multi-draft deletion finishes in order after closing the list"
   await screen.findByRole("complementary", { name: "Emails" });
   await within(list()).findByText("Proposal 3");
   expect(within(list()).queryByText("Proposal 2")).toBeNull();
+});
+
+test("A confirmed send survives leaving the chat but stops when the app closes", async () => {
+  const app = createTestRuntime(context);
+  const started = context.mocks.deferred<AbortSignal>();
+  context.mocks.api(mailContract.sendDrafts, ({ request, never }) => {
+    started.resolve(request.signal);
+    return never();
+  });
+  await mount({ app });
+  await manage();
+  for (const n of [1, 2]) {
+    click(
+      await within(list()).findByRole("checkbox", {
+        name: "Select email: Proposal " + n,
+      }),
+    );
+  }
+  await press("Send", list());
+  const dialog = await screen.findByRole("dialog", {
+    name: "Send selected drafts?",
+  });
+  await press("Send", dialog);
+  const send = await started.promise;
+
+  window.history.back();
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  click(await findFastControl("link", "Workflows"));
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(location.pathname).toBe("/workflows");
+  expect(send.aborted).toBeFalsy();
+  app.dispose();
+  expect(send.aborted).toBeTruthy();
 });
 
 test("thread-mail-013 A pending send survives navigation and retry sends only the previously rejected proposal", async () => {

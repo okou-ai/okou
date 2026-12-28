@@ -1,11 +1,23 @@
-// Keep CLI versions aligned with crates/runner/scripts/build-template.sh.
-// Wire parity against the shipped CLI binaries is verified by
-// turbo/apps/api/src/signals/routes/__tests__/subscription-usage-cli-parity.cli-parity.test.ts.
-const CODEX_CLI_VERSION = "0.180.0";
+import type { V2ModelProvider } from "@okouai/api-contracts/contracts/models";
+import { getFrameworkDisplayName } from "@okouai/core/frameworks";
+
+// models-v2.test.ts checks these against the sandbox image in build-template.sh.
+export const SUBSCRIPTION_CLIS = {
+  codex: { name: getFrameworkDisplayName("codex"), version: "0.180.0" },
+  claude: { name: getFrameworkDisplayName("claude-code"), version: "2.1.358" },
+  antigravity: {
+    name: getFrameworkDisplayName("antigravity"),
+    version: "1.6.4",
+  },
+} satisfies Record<
+  Exclude<V2ModelProvider, "built-in">,
+  { name: string; version: string }
+>;
+
+const CODEX_CLI_VERSION = SUBSCRIPTION_CLIS.codex.version;
 const CODEX_CLI_USER_AGENT = `codex_cli_rs/${CODEX_CLI_VERSION} (Ubuntu 24.4.0; x86_64) unknown (codex_cli_rs; ${CODEX_CLI_VERSION})`;
 
-const CLAUDE_CODE_CLI_VERSION = "2.1.358";
-const CLAUDE_CODE_PROFILE_USER_AGENT = `claude-code/${CLAUDE_CODE_CLI_VERSION}`;
+const CLAUDE_CODE_PROFILE_USER_AGENT = `claude-code/${SUBSCRIPTION_CLIS.claude.version}`;
 
 export const CODEX_RESET_CREDITS_CONSUME_URL =
   "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";

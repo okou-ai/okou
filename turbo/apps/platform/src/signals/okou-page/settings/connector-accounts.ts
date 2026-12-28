@@ -3,7 +3,6 @@ import { command, computed, state } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 
-import { onRef, resetSignal } from "../../utils.ts";
 import { reloadUserConnectedConnectors$ } from "../connector-overview.ts";
 import {
   builtinConnectorAccountProjectionVersion$,
@@ -165,33 +164,12 @@ export const settingsConnectorAccounts = createConnectorAccountListSignals({
   includeBuiltinScopeMismatch: true,
 });
 
-function accountAccessRequests(
-  target: ConnectorAccountTarget,
-  signal: AbortSignal,
-) {
-  return {
-    readPolicies: (client: ApiClientFactory) => {
-      return accept(
-        client(chatConnectorAccessContract).accountPolicies({
-          query: target,
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-        { showErrorToast: false },
-      );
-    },
-  };
-}
-
 export function createConnectorAccountAccessSettingsSignals(
   target: ConnectorAccountTarget,
 ) {
-  const request$ = state<ReturnType<typeof accountAccessRequests> | null>(null);
-  const resetOwner$ = resetSignal();
+  const visible$ = state(false);
   const policies$ = computed(async (get) => {
-    const request = get(request$);
-    if (!request) {
+    if (!get(visible$)) {
       return null;
     }
     get(
@@ -199,14 +177,22 @@ export function createConnectorAccountAccessSettingsSignals(
         ? builtinConnectorAccountProjectionVersion$
         : customConnectorAccountProjectionVersion$,
     );
-    return (await request.readPolicies(get(apiClient$))).body;
+    const response = await accept(
+      get(apiClient$)(chatConnectorAccessContract).accountPolicies({
+        query: target,
+      }),
+      [200],
+      undefined,
+      { showErrorToast: false },
+    );
+    return response.body;
   });
   const open$ = command(({ set }, signal: AbortSignal) => {
-    set(request$, accountAccessRequests(target, set(resetOwner$, signal)));
+    signal.throwIfAborted();
+    set(visible$, true);
   });
   const close$ = command(({ set }) => {
-    set(resetOwner$);
-    set(request$, null);
+    set(visible$, false);
   });
   const updatePolicy$ = command(
     async (
@@ -330,19 +316,3 @@ export const deleteConnectorAccount$ = command(
 );
 
 export const connectorAccountSetup = createConnectorAccountListSignals();
-export const connectorAccountSetupRef$ = onRef(
-  command(({ set }, element: HTMLDivElement, signal: AbortSignal) => {
-    const customConnectorId = element.dataset.accountSetupCustomId;
-    if (!customConnectorId) {
-      return;
-    }
-    set(
-      connectorAccountSetup.setTarget$,
-      { kind: "custom", customConnectorId },
-      signal,
-    );
-    signal.addEventListener("abort", () => {
-      set(connectorAccountSetup.clearTarget$);
-    });
-  }),
-);

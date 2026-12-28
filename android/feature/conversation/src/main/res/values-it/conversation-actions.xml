@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="options_action_select_option">Opzione</string>
+    <string name="options_action_confirmed">Selezione inviata</string>
+    <string name="options_action_read_failed">Impossibile verificare questa richiesta. Puoi comunque inviare.</string>
+    <string name="options_action_write_failed">Impossibile inviare la selezione. Riprova.</string>
+    <string name="gmail_run_attachment_scope">Solo per questa esecuzione</string>
+</resources>

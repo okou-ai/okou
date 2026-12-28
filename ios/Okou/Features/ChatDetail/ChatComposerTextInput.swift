@@ -19,6 +19,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
   var searchableRanges: (@MainActor () -> [NSRange])?
   var focusRequested: (@MainActor () -> Void)?
   var inputReady: (@MainActor () -> Void)?
+  var sendFromKeyboard: (@MainActor () -> Void)?
   var startsAtEnd = false
   var placeholder = ""
   var followup: String?
@@ -64,6 +65,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
         focusRequested: { [weak coordinator] in coordinator?.input.focusRequested?() })
     }
     view.isCurrent = isCurrent
+    view.sendFromKeyboard = sendFromKeyboard
     view.navigationPresentation = presentation
     view.inputReady = { [weak coordinator = context.coordinator] in
       coordinator?.input.inputReady?()
@@ -158,6 +160,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
     view.pasteDelegate = nil
     view.pasteImages = { _ in }
     view.isCurrent = { false }
+    view.sendFromKeyboard = nil
     view.inputReady = nil
     view.mentionEditor = nil
     view.mentionSource = nil
@@ -278,6 +281,7 @@ final class ComposerTextView: UITextView {
   var usesStructuredDocument = false
   var isApplyingDocument = false
   var isCurrent: @MainActor () -> Bool = { true }
+  var sendFromKeyboard: (@MainActor () -> Void)?
   var inputReady: (@MainActor () -> Void)?
   weak var mentionEditor: ComposerEditor?
   /// The workspace chats this input was last rendered with, for keyboard mention activation.
@@ -364,16 +368,42 @@ final class ComposerTextView: UITextView {
   }
 
   override var keyCommands: [UIKeyCommand]? {
-    if canAcceptFollowup {
-      let tab = UIKeyCommand(
-        input: "\t", modifierFlags: [], action: #selector(composerSuggestionKey(_:)))
-      tab.wantsPriorityOverSystemBehavior = true
-      return [tab] + (super.keyCommands ?? [])
+    guard markedTextRange == nil, !isSettlingComposition else { return super.keyCommands }
+    var commands = suggestionKeys.map {
+      UIKeyCommand(input: $0, modifierFlags: [], action: #selector(composerSuggestionKey(_:)))
     }
+    if sendFromKeyboard != nil {
+      if !hasSuggestionQuery {
+        commands.append(
+          UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(hardwareReturn(_:))))
+      }
+      commands.append(
+        UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(hardwareReturn(_:))))
+    }
+    for command in commands { command.wantsPriorityOverSystemBehavior = true }
+    return commands + (super.keyCommands ?? [])
+  }
+
+  private var hasSuggestionQuery: Bool {
+    workflowSuggestions?.query != nil || mentionEditor?.mentionQuery != nil
+  }
+
+  @objc private func hardwareReturn(_ command: UIKeyCommand) {
+    guard isFirstResponder, isCurrent(), isEditable, markedTextRange == nil,
+      !isSettlingComposition, let sendFromKeyboard
+    else { return }
+    if command.modifierFlags.contains(.shift) {
+      // Bypass the software Return path, which can confirm a mention.
+      super.insertText("\n")
+    } else if !hasSuggestionQuery {
+      sendFromKeyboard()
+    }
+  }
+
+  private var suggestionKeys: [String] {
+    if canAcceptFollowup { return ["\t"] }
+    guard hasSuggestionQuery else { return [] }
     let workflowsActive = workflowSuggestions?.query != nil
-    guard markedTextRange == nil, !isSettlingComposition,
-      workflowsActive || mentionEditor?.mentionQuery != nil
-    else { return super.keyCommands }
     let hasRows =
       workflowsActive
       ? workflowSuggestions?.matches.isEmpty == false
@@ -389,12 +419,7 @@ final class ComposerTextView: UITextView {
         keys += ["\r", "\t"]
       }
     }
-    return keys.map {
-      let command = UIKeyCommand(
-        input: $0, modifierFlags: [], action: #selector(composerSuggestionKey(_:)))
-      command.wantsPriorityOverSystemBehavior = true
-      return command
-    } + (super.keyCommands ?? [])
+    return keys
   }
 
   @objc private func composerSuggestionKey(_ command: UIKeyCommand) {

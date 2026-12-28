@@ -38,6 +38,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -51,6 +52,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -233,11 +235,19 @@ fun ArtifactCatalogBody(
                 contentPadding = bottomInset.contentPadding(bottom = bottomPadding),
             ) {
                 if (showSkeleton) {
+                    item {
+                        WorkspaceSearchGroupHeading(
+                            label = null,
+                            Modifier.padding(horizontal = 16.dp),
+                            topPadding = 8.dp,
+                        )
+                    }
                     val count = 4
                     items(count) { index ->
                         ArtifactRowPlaceholder(
                             segmented = SegmentedRowPosition(index, count),
-                            topOffset = 8.dp,
+                            // The list item's padding contributes to the menu's touch target.
+                            trailingSize = IconButtonDefaults.smallContainerSize().width,
                         )
                     }
                 }
@@ -480,6 +490,7 @@ fun ArtifactRowPlaceholder(
     hasSubtitle: Boolean = true,
     pageFailed: Boolean = false,
     topOffset: Dp = 0.dp,
+    trailingSize: Dp = OkouIconSize.inline,
 ) {
     val minimumHeight = if (hasSubtitle) 72.dp else 56.dp
     val titleLineHeight = MaterialTheme.typography.bodyLarge.lineHeight
@@ -517,6 +528,9 @@ fun ArtifactRowPlaceholder(
         segmented = segmented,
         topOffset = topOffset,
         supportingContent = subtitle.takeIf { !chatResources || hasSubtitle },
+        trailingContent = {
+            Spacer(Modifier.size(trailingSize).testTag("artifact_row_trailing"))
+        },
         content = title,
     )
 }
@@ -622,8 +636,8 @@ fun ArtifactKind.label(): Int =
         ArtifactKind.Pdf -> MediaR.string.artifact_pdf
         ArtifactKind.Zip -> MediaR.string.artifact_zip
         ArtifactKind.Database -> MediaR.string.artifact_database
-        ArtifactKind.Website -> R.string.artifact_site
-        ArtifactKind.Image -> R.string.artifact_image
+        ArtifactKind.Website -> MediaR.string.artifact_site
+        ArtifactKind.Image -> MediaR.string.artifact_image
         ArtifactKind.Presentation,
         ArtifactKind.PresentationFile -> MediaR.string.artifact_presentation
         ArtifactKind.Video -> MediaR.string.artifact_video

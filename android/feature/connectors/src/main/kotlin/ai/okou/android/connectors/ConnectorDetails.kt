@@ -6,16 +6,19 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.GeistFontFamily
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadFeedback
 import ai.okou.android.PaneReadSnackbarHost
+import ai.okou.android.RestoreModalFocus
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -26,12 +29,15 @@ import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.ShareLinkChoice
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkScopeChoices
+import ai.okou.android.SingleChoiceSharingForm
+import ai.okou.android.WorkspaceDetailColumn
 import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetDivider
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
@@ -44,12 +50,13 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.okouActionSkeleton
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.rememberSingleChoiceSharingDraft
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import androidx.annotation.DrawableRes
@@ -66,9 +73,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -77,22 +84,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -111,11 +118,7 @@ private enum class ConnectorPanel {
     Share,
 }
 
-private data class CustomShareSession(
-    val connectorId: String,
-    val connectorName: String,
-    val initialMode: CustomConnectorAccessMode,
-)
+private data class CustomShareSession(val connectorId: String, val connectorName: String)
 
 @Composable
 fun ConnectorDetails(
@@ -134,7 +137,6 @@ fun ConnectorDetails(
     onBack: (() -> Unit)? = null,
     onCustomDeleted: (() -> Unit)? = null,
 ) {
-    val inputMode = LocalInputModeManager.current
     val detail = state.detail.data
     val detailFailure = state.detail.failure
     val detailUnavailable = detailFailure == ConnectorReadFailure.Unavailable
@@ -143,11 +145,21 @@ fun ConnectorDetails(
     val topPadding = workspaceDetailTopPadding(wide)
     val detailSnackbar = remember { SnackbarHostState() }
     WorkspaceFeedbackTimeout(detailSnackbar)
+    val accountContent = state.selectedAccountContent
+    val hasAccountContent = accountContent != null
+    val hasMethod = detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true
+    val awaitingAction =
+        if (detail == null) detailFailure == null && startupRecovery == null
+        else hasMethod && !hasAccountContent && state.accounts.failure == null
+    // Keep the initial deadline when the full card gives way to just the account action.
     val showSkeleton =
-        entry == null &&
-            detailFailure == null &&
-            startupRecovery == null &&
-            rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
+        awaitingAction &&
+            rememberContentPresentationSkeleton(
+                startedAt =
+                    if (detail == null) state.detail.startedAt else state.accounts.startedAt,
+                preparing = model == null,
+                readScope = state.target,
+            )
     if (model == null) {
         Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
             if (!wide && onBack != null) {
@@ -164,18 +176,14 @@ fun ConnectorDetails(
                 inset = inset,
                 topPadding = topPadding,
                 startupRecovery = startupRecovery,
-                showSkeleton = showSkeleton,
+                showSkeleton = entry == null && showSkeleton,
                 modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
         }
         return
     }
-    val accountContent = state.selectedAccountContent
     val accounts = accountContent.orEmpty()
-    val hasAccountContent = accountContent != null
-    val showsAddAccount =
-        hasAccountContent &&
-            (detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true)
+    val showsAddAccount = hasAccountContent && hasMethod
     val policyState by model.memberPolicies.state.collectAsStateWithLifecycle()
     val policyFailure = policyState.policyFailures.firstOrNull { it.value.target == state.target }
     val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
@@ -205,19 +213,16 @@ fun ConnectorDetails(
     }
     var awaitingCustomAuth by remember { mutableStateOf(false) }
     var shareSession by remember { mutableStateOf<CustomShareSession?>(null) }
-    var shareDraftMode by
-        remember(shareSession) { mutableStateOf<CustomConnectorAccessMode?>(null) }
     var deleteSessionName by remember { mutableStateOf<String?>(null) }
-    var menuDismissToken by remember { mutableIntStateOf(0) }
-    var restoreAccountFocus by remember { mutableStateOf(false) }
-    var restoreMoreFocus by remember { mutableStateOf(false) }
-    var restoreActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var restoreDetailFocus by remember(state.target) { mutableStateOf<FocusRequester?>(null) }
+    var restoreActionFocus by remember(state.target) { mutableStateOf<FocusRequester?>(null) }
     val accountFocus = remember { FocusRequester() }
     val addFocus = remember { FocusRequester() }
     val renameFocus = remember { FocusRequester() }
     val primaryAccountFocus = remember { FocusRequester() }
     val disconnectFocus = remember { FocusRequester() }
     val account = accounts.find { it.id == accountId }
+    val accountOrAddFocus = if (account != null) accountFocus else addFocus
     val displayedAccount = account?.let { saved ->
         val target = state.target ?: return@let saved
         saved.copy(policy = policyState.displayedPolicy(target, saved.id, saved.policy))
@@ -258,37 +263,30 @@ fun ConnectorDetails(
         panel =
             if (previous == ConnectorPanel.Authorize && account != null) ConnectorPanel.Account
             else null
-        if (panel == ConnectorPanel.Account) restoreActionFocus = primaryAccountFocus
-        if (panel == null) {
-            when {
-                previous == ConnectorPanel.Share -> restoreMoreFocus = true
-                account != null -> restoreAccountFocus = true
-                showsAddAccount && state.accounts.data != null ->
-                    addFocus.restoreFocusIfKeyboard(inputMode)
-            }
+        if (panel == ConnectorPanel.Account) {
+            restoreActionFocus = primaryAccountFocus
+        } else if (previous != ConnectorPanel.Share) {
+            restoreActionFocus = null
+            restoreDetailFocus = accountOrAddFocus
         }
     }
     fun openEditCustom() {
         val definition = customDefinition ?: return
         if (!definition.canEdit || definition.integrationManaged || !actionsEnabled || busy) return
-        menuDismissToken++
         model.dismissAction()
         onEditCustom()
     }
     fun openShareSheet() {
         val definition = customDefinition ?: return
-        val mode = definition.access?.takeIf { it.owner }?.mode ?: return
+        if (definition.access?.owner != true) return
         if (!actionsEnabled || busy) return
-        menuDismissToken++
         model.dismissAction()
-        shareSession = CustomShareSession(definition.id, definition.displayName, mode)
-        shareDraftMode = null
+        shareSession = CustomShareSession(definition.id, definition.displayName)
         panel = ConnectorPanel.Share
     }
     fun openDeleteDialog() {
         val definition = customDefinition ?: return
         if (definition.access?.owner != true || !actionsEnabled || busy) return
-        menuDismissToken++
         model.dismissAction()
         deleteSessionName = definition.displayName
     }
@@ -301,11 +299,7 @@ fun ConnectorDetails(
         model.closeRename(editor)
         model.dismissAction()
         panel = null
-        if (account != null) {
-            restoreAccountFocus = true
-        } else if (showsAddAccount && state.accounts.data != null) {
-            addFocus.restoreFocusIfKeyboard(inputMode)
-        }
+        restoreDetailFocus = accountOrAddFocus
     }
     val confirmingDisconnect = disconnectImpact != null
     val accountNotice = state.accounts.notice().takeIf { hasAccountContent }
@@ -354,19 +348,12 @@ fun ConnectorDetails(
             }
         }
     }
-    LaunchedWhenInteractive(restoreMoreFocus, panel, confirmingDelete, showsMoreCustom) {
-        if (!restoreMoreFocus || panel != null || confirmingDelete) return@LaunchedWhenInteractive
-        restoreMoreFocus = false
-        if (showsMoreCustom) moreFocus.restoreFocusIfKeyboard(inputMode)
-    }
     LaunchedWhenInteractive(panel, postConnectNamingEditor, busy) {
         if (panel == ConnectorPanel.NameAccount && postConnectNamingEditor == null) {
             if (!busy) model.dismissAction()
             panel = null
             accountId = null
-            if (showsAddAccount && state.accounts.data != null) {
-                addFocus.restoreFocusIfKeyboard(inputMode)
-            }
+            restoreDetailFocus = addFocus
         }
     }
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
@@ -384,7 +371,7 @@ fun ConnectorDetails(
                 if (panel == ConnectorPanel.Account && accountId == action.target.connectionId) {
                     panel = null
                     accountId = null
-                    if (showsAddAccount) addFocus.restoreFocusIfKeyboard(inputMode)
+                    restoreDetailFocus = addFocus
                 }
                 model.clearImpact()
                 model.dismissAction()
@@ -430,7 +417,7 @@ fun ConnectorDetails(
                             panel = ConnectorPanel.NameAccount
                         } else {
                             panel = null
-                            if (showsAddAccount) addFocus.restoreFocusIfKeyboard(inputMode)
+                            restoreDetailFocus = addFocus
                         }
                     }
                 }
@@ -440,7 +427,6 @@ fun ConnectorDetails(
                 if (panel == ConnectorPanel.Share) {
                     panel = null
                     shareSession = null
-                    restoreMoreFocus = true
                 }
                 model.dismissAction()
             }
@@ -464,10 +450,27 @@ fun ConnectorDetails(
     val paneSnackbar = detailSnackbar.takeIf {
         panel == null && renameEditor == null && !confirmingDelete
     }
+    val holdMenuFocus = panel != null || confirmingDelete
     if (paneSnackbar != null && entry != null) {
         PaneReadFeedback(paneSnackbar, announcements, serviceNotices, policyFailureErrors)
     }
-    Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
+    WorkspaceDetailColumn(
+        scroll,
+        Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background),
+    ) { body ->
+        val returnTarget =
+            when (restoreDetailFocus) {
+                accountFocus -> accountFocus.takeIf { entry != null && account != null }
+                addFocus -> addFocus.takeIf { showsAddAccount }
+                else -> null
+            }
+        RestoreModalFocus(
+            pending = restoreDetailFocus != null,
+            target = returnTarget.takeIf { panel == null },
+            targetEnabled = returnTarget !== addFocus || canModify,
+        ) {
+            restoreDetailFocus = null
+        }
         if (!wide && onBack != null) {
             WorkspaceDetailTopBar(
                 title = stringResource(R.string.connector_title),
@@ -479,7 +482,7 @@ fun ConnectorDetails(
                         ({
                             CustomConnectorOverflowMenu(
                                 enabled = actionsEnabled && !busy && state.canChangeDefinition,
-                                dismissToken = menuDismissToken,
+                                holdFocusReturn = holdMenuFocus,
                                 focusRequester = moreFocus,
                                 canEdit = canEditCustom,
                                 canManage = canManageCustom,
@@ -505,10 +508,7 @@ fun ConnectorDetails(
         } else {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 Column(
-                    Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
-                        .fillMaxWidth()
-                        .verticalScroll(scroll)
-                        .pageBottomInset()
+                    body
                         .padding(horizontal = inset)
                         .padding(top = topPadding, bottom = 24.dp)
                         .testTag("connector-detail"),
@@ -536,11 +536,7 @@ fun ConnectorDetails(
                         // what the connector does, then Connect (or Add account) and Permissions.
                         OkouSurfaceCard {
                             Box(Modifier.fillMaxWidth()) {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(OkouSpace.xl),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
-                                ) {
+                                ConnectorHeroContent {
                                     ConnectorVisualIcon(entry.visual)
                                     Column(
                                         Modifier.fillMaxWidth(),
@@ -590,28 +586,20 @@ fun ConnectorDetails(
                                         )
                                     }
                                     val showsAccountAction = accountsLoaded && showsAddAccount
-                                    if (showsAccountAction || showsPermissions) {
+                                    if (showsAccountAction || showsPermissions || awaitingAction) {
                                         ConnectorHeroActions { buttonModifier ->
-                                            if (showsAccountAction) {
-                                                val first = accounts.isEmpty()
-                                                OkouActionButton(
-                                                    stringResource(
-                                                        if (first) R.string.connector_connect_button
-                                                        else R.string.connector_add,
-                                                    ),
+                                            if (awaitingAction) {
+                                                ConnectorActionSkeleton(
+                                                    buttonModifier,
+                                                    visible = showSkeleton,
+                                                )
+                                            } else if (showsAccountAction) {
+                                                ConnectorHeroAccountButton(
+                                                    first = accounts.isEmpty(),
                                                     onClick = addAccount,
                                                     modifier =
                                                         buttonModifier.focusRequester(addFocus),
                                                     enabled = canModify,
-                                                    treatment =
-                                                        if (first) OkouActionTreatment.Primary
-                                                        else OkouActionTreatment.Outline,
-                                                    leadingIcon = {
-                                                        ConnectorButtonIcon(
-                                                            if (first) UiR.drawable.okou_ic_plug
-                                                            else UiR.drawable.okou_ic_add,
-                                                        )
-                                                    },
                                                 )
                                             }
                                             if (showsPermissions) {
@@ -641,7 +629,7 @@ fun ConnectorDetails(
                                                 actionsEnabled &&
                                                     !busy &&
                                                     state.canChangeDefinition,
-                                            dismissToken = menuDismissToken,
+                                            holdFocusReturn = holdMenuFocus,
                                             focusRequester = moreFocus,
                                             canEdit = canEditCustom,
                                             canManage = canManageCustom,
@@ -679,12 +667,6 @@ fun ConnectorDetails(
                                         panel = ConnectorPanel.Account
                                     }
                                 }
-                            }
-                        }
-                        LaunchedWhenInteractive(restoreAccountFocus, account?.id) {
-                            if (restoreAccountFocus && account != null) {
-                                restoreAccountFocus = false
-                                accountFocus.restoreFocusIfKeyboard(inputMode)
                             }
                         }
                         if (detailUnavailable) {
@@ -764,16 +746,27 @@ fun ConnectorDetails(
         )
     } else if (panel == ConnectorPanel.Share && shareSession != null) {
         val session = checkNotNull(shareSession)
-        val confirmedMode = customDefinition?.access?.mode ?: session.initialMode
-        val selectedMode = shareDraftMode ?: confirmedMode
+        val confirmedMode = customDefinition?.access?.mode
+        val shareAction = action?.takeIf { it.target.connectionId == null }
+        val saving = shareAction?.busy == true
+        val shareDraft =
+            rememberSingleChoiceSharingDraft(
+                key = session.connectorId,
+                privateChoice = CustomConnectorAccessMode.Private,
+                confirmed = confirmedMode,
+            )
+        val shareForm =
+            shareDraft.form(
+                confirmed = confirmedMode,
+                canSubmit =
+                    canManageCustom && actionsEnabled && state.canChangeDefinition && !saving,
+            )
         CustomConnectorShareSheet(
             connectorName = customDefinition?.displayName ?: session.connectorName,
-            confirmedMode = confirmedMode,
-            selectedMode = selectedMode,
-            canManage = canManageCustom,
-            canSubmit = actionsEnabled && state.canChangeDefinition,
+            form = shareForm,
+            canSelect = canManageCustom && confirmedMode != null && !saving,
             unavailable = detailUnavailable,
-            action = action?.takeIf { it.target.connectionId == null },
+            action = shareAction,
             readFeedback =
                 rememberConnectorReadFeedback(
                     if (detail == null) listOfNotNull(accountNotice) else serviceNotices,
@@ -782,14 +775,19 @@ fun ConnectorDetails(
                 ),
             onSelectMode = { next ->
                 if (
-                    action?.problem != null &&
-                        action.problem != ConnectorProblem.ConnectorUnavailable
+                    shareAction?.problem != null &&
+                        shareAction.problem != ConnectorProblem.ConnectorUnavailable
                 ) {
                     model.dismissAction()
                 }
-                shareDraftMode = next
+                shareDraft.select(next, confirmedMode)
             },
-            onSave = { model.shareCustomConnector(session.connectorId, selectedMode) },
+            onSave = {
+                val choice = shareDraft.choiceToSave(shareForm)
+                if (confirmedMode != null && choice != null) {
+                    model.shareCustomConnector(session.connectorId, confirmedMode, choice)
+                }
+            },
             onCancel = ::dismissPanel,
         )
     } else if (panel != null && entry != null) {
@@ -880,24 +878,20 @@ fun ConnectorDetails(
                                     model.prepareDisconnect(displayedAccount.id)
                                 },
                             )
-                            LaunchedWhenInteractive(
-                                restoreActionFocus,
-                                confirmingDisconnect,
-                                canModify,
-                            ) {
-                                val target = restoreActionFocus ?: return@LaunchedWhenInteractive
-                                if (confirmingDisconnect || !canModify)
-                                    return@LaunchedWhenInteractive
-                                restoreActionFocus = null
+                            val actionTarget =
                                 if (
-                                    target === primaryAccountFocus &&
+                                    restoreActionFocus === primaryAccountFocus &&
                                         !displayedAccount.status.needsAttention &&
                                         !showsProactiveReconnect
-                                ) {
-                                    renameFocus.restoreFocusIfKeyboard(inputMode)
-                                } else {
-                                    target.restoreFocusIfKeyboard(inputMode)
-                                }
+                                )
+                                    renameFocus
+                                else restoreActionFocus
+                            RestoreModalFocus(
+                                pending = actionTarget != null && !confirmingDisconnect,
+                                target = actionTarget,
+                                targetEnabled = canModify,
+                            ) {
+                                restoreActionFocus = null
                             }
                         }
                     }
@@ -1026,7 +1020,6 @@ fun ConnectorDetails(
                 if (!busy) {
                     deleteSessionName = null
                     model.dismissAction()
-                    restoreMoreFocus = true
                 }
             },
         )
@@ -1088,7 +1081,7 @@ private fun ConnectorDetailEmptyBody(
 @Composable
 private fun CustomConnectorOverflowMenu(
     enabled: Boolean,
-    dismissToken: Int,
+    holdFocusReturn: Boolean,
     focusRequester: FocusRequester,
     canEdit: Boolean,
     canManage: Boolean,
@@ -1099,7 +1092,7 @@ private fun CustomConnectorOverflowMenu(
     Box {
         SettingsMenuTrigger(
             enabled = enabled,
-            dismissToken = dismissToken,
+            holdFocusReturn = holdFocusReturn,
             menu = { expanded, dismiss ->
                 WorkspaceMenu(
                     expanded = expanded,
@@ -1112,7 +1105,7 @@ private fun CustomConnectorOverflowMenu(
                                         WorkspaceMenuItem(
                                             label = stringResource(UiR.string.okou_action_edit),
                                             onClick = {
-                                                dismiss()
+                                                dismiss.withoutFocusReturn()
                                                 onEdit()
                                             },
                                         ),
@@ -1162,10 +1155,8 @@ private fun CustomConnectorOverflowMenu(
 @Composable
 private fun CustomConnectorShareSheet(
     connectorName: String,
-    confirmedMode: CustomConnectorAccessMode,
-    selectedMode: CustomConnectorAccessMode,
-    canManage: Boolean,
-    canSubmit: Boolean,
+    form: SingleChoiceSharingForm<CustomConnectorAccessMode>,
+    canSelect: Boolean,
     unavailable: Boolean,
     action: ConnectorAction?,
     readFeedback: SnackbarHostState,
@@ -1176,9 +1167,6 @@ private fun CustomConnectorShareSheet(
     val saving = action?.busy == true
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
-    val showRevokeNotice =
-        confirmedMode != CustomConnectorAccessMode.Private &&
-            selectedMode == CustomConnectorAccessMode.Private
     val problem = action?.problem?.takeUnless { saving }
     val errorMessage =
         when {
@@ -1230,8 +1218,7 @@ private fun CustomConnectorShareSheet(
                     confirmLabel = if (saving) savingLabel else saveLabel,
                     cancel = onCancel,
                     confirm = onSave,
-                    confirmEnabled =
-                        canManage && canSubmit && !saving && selectedMode != confirmedMode,
+                    confirmEnabled = form.canSave,
                     cancelEnabled = !saving,
                     confirmLayoutLabels = listOf(saveLabel, savingLabel),
                     confirmPending = saving,
@@ -1260,11 +1247,11 @@ private fun CustomConnectorShareSheet(
                         stringResource(R.string.connector_custom_share_editor_description),
                     ),
                 ),
-            selected = selectedMode,
-            enabled = canManage && !saving,
+            selected = form.selected,
+            enabled = canSelect,
             onSelect = onSelectMode,
         )
-        if (showRevokeNotice) {
+        if (form.revoking) {
             ShareLinkNote(
                 stringResource(R.string.connector_custom_share_revoke),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -1312,26 +1299,85 @@ private fun CustomConnectorDeleteDialog(
     }
 }
 
-/** The hero card's outline while the connector loads: tile, name and one line of description. */
+@Composable
+private fun ConnectorHeroContent(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(OkouSpace.xl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ConnectorActionSkeleton(modifier: Modifier, visible: Boolean = true) {
+    Box(modifier.clearAndSetSemantics {}, propagateMinConstraints = true) {
+        ConnectorHeroAccountButton(
+            first = true,
+            onClick = {},
+            enabled = false,
+            modifier =
+                if (visible) Modifier.okouActionSkeleton().testTag("connector-account-skeleton")
+                else Modifier.drawWithContent {},
+        )
+    }
+}
+
+@Composable
+private fun ConnectorHeroAccountButton(
+    first: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    OkouActionSurface(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        treatment = if (first) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
+    ) {
+        // Reserve both localized labels, keeping each icon centered with its own text.
+        Box(contentAlignment = Alignment.Center) {
+            ConnectorAccountLabel(!first, Modifier.clearAndSetSemantics {}.drawWithContent {})
+            ConnectorAccountLabel(first)
+        }
+    }
+}
+
+@Composable
+private fun ConnectorAccountLabel(first: Boolean, modifier: Modifier = Modifier) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(OkouButtonDefaults.IconSpacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ConnectorButtonIcon(if (first) UiR.drawable.okou_ic_plug else UiR.drawable.okou_ic_add)
+        Text(
+            stringResource(
+                if (first) R.string.connector_connect_button else R.string.connector_add,
+            ),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 @Composable
 private fun ConnectorDetailSkeleton(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.connector_loading)
     val tile = OkouControl.logoTileLarge
     OkouSurfaceCard(modifier.semantics { contentDescription = label }) {
-        Column(
-            Modifier.fillMaxWidth().padding(OkouSpace.xl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
-        ) {
+        ConnectorHeroContent {
             OkouSkeletonBlock(Modifier.size(tile), cornerRadius = tile * 0.27f)
             Column(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+                verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
             ) {
-                OkouSkeletonBlock(Modifier.widthIn(max = 160.dp).fillMaxWidth().height(20.dp))
-                OkouSkeletonBlock(Modifier.widthIn(max = 240.dp).fillMaxWidth().height(14.dp))
+                OkouSkeletonLine(okouTitle3(GeistFontFamily).lineHeight, Modifier.width(160.dp))
+                OkouSkeletonLine(connectorFeedbackType().lineHeight, Modifier.width(240.dp))
             }
+            ConnectorHeroActions { ConnectorActionSkeleton(it) }
         }
     }
 }

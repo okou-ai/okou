@@ -35,6 +35,8 @@ data class CreditUsageDisplayRow(
     val credits: Double,
 )
 
+data class CreditUsageBarSegment(val kind: CreditUsageKind, val credits: Double)
+
 data class CreditUsageDisplaySegment(
     val kind: CreditUsageKind,
     val credits: Double,
@@ -219,6 +221,34 @@ fun buildCreditUsageDisplayRows(
 }
 
 /**
+ * Aggregate display-kind totals for row bars, applying the same Other -> Connector transfer for
+ * data-search usage without grouping or naming provider breakdown rows.
+ */
+fun buildCreditUsageBarSegments(
+    breakdown: List<CreditUsageKindBreakdown>,
+): List<CreditUsageBarSegment> {
+    if (breakdown.isEmpty()) return emptyList()
+    val totals = LinkedHashMap<CreditUsageKind, Double>()
+    for (source in breakdown) {
+        totals[source.kind] = (totals[source.kind] ?: 0.0) + source.credits
+        if (source.kind == CreditUsageKind.OTHER) {
+            for (provider in source.providers) {
+                for (usageKind in provider.usageKinds) {
+                    if (isDataSearchUsageKind(usageKind.kind)) {
+                        totals[source.kind] = (totals[source.kind] ?: 0.0) - usageKind.credits
+                        totals[CreditUsageKind.CONNECTOR] =
+                            (totals[CreditUsageKind.CONNECTOR] ?: 0.0) + usageKind.credits
+                    }
+                }
+            }
+        }
+    }
+    return totals.entries.mapNotNull { (kind, credits) ->
+        if (credits > 0.0) CreditUsageBarSegment(kind, credits) else null
+    }
+}
+
+/**
  * Group usage breakdown by display kind, moving data-search entries from Other into Connectors
  * exactly once to match Web's usage breakdown bar and detail view.
  */
@@ -253,13 +283,10 @@ fun buildCreditUsageDisplaySegments(
                         displayName = provider.displayName,
                         credits = usageKind.credits,
                     )
-                val baseKind = usageKind.kind.substringBefore('/')
+                val movedToConnector =
+                    source.kind == CreditUsageKind.OTHER && isDataSearchUsageKind(usageKind.kind)
                 val target =
-                    if (source.kind == CreditUsageKind.OTHER && baseKind in DataSearchUsageKinds) {
-                        getSegment(CreditUsageKind.CONNECTOR)
-                    } else {
-                        segment
-                    }
+                    if (movedToConnector) getSegment(CreditUsageKind.CONNECTOR) else segment
                 if (target !== segment) {
                     segment.credits -= entry.credits
                     target.credits += entry.credits
@@ -279,6 +306,9 @@ fun buildCreditUsageDisplaySegments(
             )
         }
 }
+
+private fun isDataSearchUsageKind(kind: String): Boolean =
+    kind.substringBefore('/') in DataSearchUsageKinds
 
 private val CreditUsageKind.wireName: String
     get() =

@@ -25,6 +25,17 @@ internal class ConversationHistoryPaginationTest {
     private val HistoryEvent.cursor
         get() = HistoryCursor(id, seqId)
 
+    private suspend fun TestScope.readCached(service: Reader, onRequest: (Boolean) -> Unit = {}) =
+        ConversationHistorySync(service, StandardTestDispatcher(testScheduler))
+            .read(CHAT_PERSONAL, cached, onRequest)
+
+    private suspend fun TestScope.assertRejected(service: Reader, message: String) {
+        try {
+            readCached(service)
+            fail(message)
+        } catch (_: ApiFailure.IncompatibleResponse) {}
+    }
+
     @Test
     fun cachedCatchUpFollowsThePairedCursorAndAppendsBothPagesOnce() = runTest {
         val last = event(88)
@@ -36,9 +47,7 @@ internal class ConversationHistoryPaginationTest {
             }
         }
 
-        val result =
-            ConversationHistorySync(service, StandardTestDispatcher(testScheduler))
-                .read(CHAT_PERSONAL, cached)
+        val result = readCached(service)
 
         assertEquals(listOf(cached.cursor, firstPage.cursor), service.requested)
         assertEquals(checkpoint(), cached)
@@ -52,9 +61,7 @@ internal class ConversationHistoryPaginationTest {
         val next = event(38)
         val service = Reader { HistoryPage(listOf(next), next.cursor, hasMore = false) }
 
-        val result =
-            ConversationHistorySync(service, StandardTestDispatcher(testScheduler))
-                .read(CHAT_PERSONAL, cached)
+        val result = readCached(service)
 
         assertTrue(result.appendedInSinglePage)
     }
@@ -64,20 +71,16 @@ internal class ConversationHistoryPaginationTest {
         val service = expiringReader()
         val starts = mutableListOf<String>()
         val result =
-            ConversationHistorySync(service, StandardTestDispatcher(testScheduler)).read(
-                CHAT_PERSONAL,
-                cached,
-            ) {
+            readCached(service) {
                 starts += if (it) "snapshot" else "page"
             }
 
         assertEquals(listOf("page", "page", "snapshot", "page", "page"), starts)
         val expected = listOf(cached.cursor, firstPage.cursor, archive.cursor, tail.cursor)
         assertEquals(expected, service.requested)
-        assertEquals(
-            HistoryCheckpoint(CHAT_PERSONAL, listOf(archive, tail), tail.cursor, replaced = true),
-            result.checkpoint,
-        )
+        val expectedValue =
+            HistoryCheckpoint(CHAT_PERSONAL, listOf(archive, tail), tail.cursor, replaced = true)
+        assertEquals(expectedValue, result.checkpoint)
         assertFalse(result.appendedInSinglePage)
         assertEquals(checkpoint(), cached)
     }
@@ -85,12 +88,7 @@ internal class ConversationHistoryPaginationTest {
     @Test
     fun expirationOfTheRebuiltCursorFailsWithoutAnotherSnapshot() = runTest {
         val service = expiringReader(expireAgain = true)
-        val sync = ConversationHistorySync(service, StandardTestDispatcher(testScheduler))
-
-        try {
-            sync.read(CHAT_PERSONAL, cached)
-            fail("An expired replacement cursor must fail")
-        } catch (_: ApiFailure.IncompatibleResponse) {}
+        assertRejected(service, "An expired replacement cursor must fail")
 
         assertEquals(listOf(cached.cursor, firstPage.cursor, archive.cursor), service.requested)
         assertEquals(checkpoint(), cached)
@@ -99,9 +97,7 @@ internal class ConversationHistoryPaginationTest {
     @Test
     fun unchangedTailKeepsTheCachedCheckpointWithoutLiveArrivals() = runTest {
         val service = Reader { HistoryPage(emptyList(), it, false) }
-        val result =
-            ConversationHistorySync(service, StandardTestDispatcher(testScheduler))
-                .read(CHAT_PERSONAL, cached)
+        val result = readCached(service)
 
         assertSame(cached, result.checkpoint)
         assertFalse(result.appendedInSinglePage)
@@ -118,11 +114,7 @@ internal class ConversationHistoryPaginationTest {
                 else -> error("Unexpected continuation at $cursor")
             }
         }
-        val sync = ConversationHistorySync(service, StandardTestDispatcher(testScheduler))
-        try {
-            sync.read(CHAT_PERSONAL, cached)
-            fail("A sequence number alone cannot confirm the last event")
-        } catch (_: ApiFailure.IncompatibleResponse) {}
+        assertRejected(service, "A sequence number alone cannot confirm the last event")
 
         assertEquals(listOf(cached.cursor, firstPage.cursor), service.requested)
         assertEquals(checkpoint(), cached)

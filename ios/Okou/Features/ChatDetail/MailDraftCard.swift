@@ -135,7 +135,7 @@ private struct MailDraftCardContent: View {
         status: summaryStatus, showsDisclosure: draft != nil || !isLoading
       )
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .disabled(draft == nil && isLoading)
   }
 
@@ -150,7 +150,7 @@ private struct MailDraftCardContent: View {
               Text(timeoutMessage)
             }
           }
-          .buttonStyle(.plain)
+          .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
           retryButton
         }
         .padding(OkouSpace.md)

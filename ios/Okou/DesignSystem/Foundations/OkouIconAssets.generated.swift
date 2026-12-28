@@ -80,6 +80,7 @@ enum OkouIconAssets {
     "monitor",
     "music",
     "package",
+    "panel-left-close",
     "panels-top-left",
     "pause",
     "pencil",

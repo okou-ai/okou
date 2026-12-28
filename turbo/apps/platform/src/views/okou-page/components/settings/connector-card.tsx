@@ -6,12 +6,14 @@ import { useTranslation } from "react-i18next";
 import { ChevronRight, Loader2, Plus } from "lucide-react";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { PlatformConnectorCatalogStatusItem } from "../../../../signals/connector-domain.ts";
-import { Button, surfaceVariants, cn } from "@okouai/ui";
+import { Button, cn } from "@okouai/ui";
 import { builtinConnectorCurrentConnectionStatus } from "../../../../signals/okou-page/settings/connectors.ts";
 import {
   ConnectorCardAction,
   ConnectorEntryCard,
 } from "./connector-entry-card.tsx";
+import { ChatActionCard, ChatActionCardBody } from "../chat-action-card.tsx";
+import { PermissionResult } from "../permission-card.tsx";
 import { ConnectorIcon } from "./connector-icons.tsx";
 import {
   launchConnectorConnect,
@@ -54,7 +56,6 @@ type ActionConnectorCardProps = {
   readonly receipt?: string | null;
   readonly reconnectRequired: boolean;
   readonly busy: boolean;
-  readonly className?: string;
   readonly onActivate: () => void;
 };
 
@@ -362,70 +363,57 @@ function ActionConnectorCard({
   receipt,
   reconnectRequired,
   busy,
-  className,
   onActivate,
 }: ActionConnectorCardProps) {
   const { t } = useTranslation();
-  const actionLabel = complete
+  const actionLabel = reconnectRequired
     ? t(($) => {
-        return $.connectors.card.connected;
+        return $.connectors.actions.reconnect;
       })
-    : reconnectRequired
+    : connected
       ? t(($) => {
-          return $.connectors.actions.reconnect;
+          return $.chat.actions.continue;
         })
-      : connected
-        ? t(($) => {
-            return $.chat.actions.continue;
-          })
-        : t(($) => {
-            return $.connectors.actions.connect;
-          });
+      : t(($) => {
+          return $.connectors.actions.connect;
+        });
 
   return (
-    <div
+    <ChatActionCard
       data-slot="connector-card"
       data-testid="connector-action-card"
-      className={cn(
-        surfaceVariants(),
-        "flex min-h-[88px] w-full flex-col gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center @[640px]:justify-between",
-        className,
-      )}
     >
-      <div className="flex min-w-0 items-center gap-3 @[640px]:flex-1">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40">
-          {icon}
-        </div>
-        <div className="min-w-0">
-          <div
-            data-testid="connector-card-label"
-            className="truncate text-[0.9375rem] font-medium text-foreground"
+      <ChatActionCardBody
+        icon={icon}
+        title={<span data-testid="connector-card-label">{label}</span>}
+        description={description}
+      >
+        {receipt ? (
+          <span
+            role="status"
+            className="shrink-0 text-sm text-muted-foreground"
           >
-            {label}
-          </div>
-          {description && (
-            <div className="mt-0.5 line-clamp-2 text-sm leading-5 text-muted-foreground">
-              {description}
-            </div>
-          )}
-        </div>
-      </div>
-      {receipt ? (
-        <span role="status" className="shrink-0 text-sm text-muted-foreground">
-          {receipt}
-        </span>
-      ) : (
-        <Button
-          type="button"
-          disabled={complete || busy}
-          onClick={onActivate}
-          className="h-9 w-full shrink-0 px-3 text-[0.9375rem] @[640px]:w-auto"
-        >
-          {busy ? <Loader2 size={15} className="animate-spin" /> : null}
-          {actionLabel}
-        </Button>
-      )}
-    </div>
+            {receipt}
+          </span>
+        ) : complete ? (
+          <PermissionResult allowed>
+            {t(($) => {
+              return $.connectors.card.connected;
+            })}
+          </PermissionResult>
+        ) : (
+          <Button
+            type="button"
+            disabled={busy}
+            pending={busy}
+            onClick={onActivate}
+            className="shrink-0 px-3"
+          >
+            {actionLabel}
+          </Button>
+        )}
+      </ChatActionCardBody>
+    </ChatActionCard>
   );
 }
 

@@ -37,14 +37,14 @@ pub(super) use environment::{
     AgentEnvDiagnostics, build_agent_env_diagnostics, build_agent_env_key_diagnostics,
 };
 pub(super) use exit::{
-    AgentBootstrapAbnormalExitLogContext, explicit_enospc_evidence,
+    AgentAbnormalExitLogContext, explicit_enospc_evidence, is_guest_filesystem_full,
     log_agent_abnormal_exit_env_diagnostics, log_agent_bootstrap_abnormal_exit_diagnostics,
     log_agent_process_exit_summary, process_exit_code,
     should_collect_agent_abnormal_exit_diagnostics,
     should_collect_unattributed_sigkill_resource_diagnostics,
     should_log_agent_bootstrap_abnormal_exit_diagnostics,
 };
-pub(super) use guest_files::{read_guest_error_file, read_guest_failure_diagnostic_file};
+pub(super) use guest_files::read_guest_failure_report;
 pub(super) use guest_logs::copy_guest_logs;
 #[cfg(test)]
 pub(super) use guest_logs::{GuestLogCopyFailureKind, guest_log_copy_failure_kind};

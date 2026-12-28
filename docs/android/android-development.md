@@ -173,6 +173,18 @@ Use the [external link rule](../../mobile/design/shared/layout-and-navigation.md
 for third-party browser launches and external OAuth, keeping provider
 credentials in the browser's session and verifying outcomes by server receipt.
 
+When a composable emits several Settings sections or a workspace note and
+groups as siblings, declare it on `ColumnScope` and carry that receiver through
+content slots. A component that owns its vertical layout can instead place its
+children in a single column. A `Box` places siblings on top of each other, even
+when its content calls just one function.
+
+The Kotlin PSI check in `:checks:test` looks for top-level composables where
+a direct `SettingsSection` or `SettingsDetailStatus` precedes another recognized
+settings block, including inside an `if`, `when` or `for`. It matches names in
+source and stops at calls, so it cannot infer layout through arbitrary helpers
+or nested layouts. Exercise the actual page host when testing geometry.
+
 ### Authenticated In-App WebView
 
 First-party `WEB_ORIGIN` destinations that require the signed-in Okou web
@@ -183,9 +195,16 @@ the system WebView runs Chromium `>= 138`; older WebViews fall back directly to
 Custom Tabs.
 
 - Bind the WebView to a dedicated AndroidX WebKit profile (`okou-auth-web`)
-  isolated from hosted presentation previews, clearing cookies and web storage
-  before each fresh `Clerk.auth.loadInWebView` SSO handoff and on sign-out or
-  account reset.
+  isolated from hosted website and presentation previews, clearing cookies and
+  web storage before each fresh `Clerk.auth.loadInWebView` SSO handoff and on
+  sign-out, account reset, active membership changes or loss of workspace
+  access. Revoke the shared launch token before asynchronous cleanup so
+  pending launches and transfers cannot reuse the old authorization. The
+  profile store reconciles the selected Clerk membership with role changes
+  from the organization and workspace chooser. If Clerk is behind, confirm
+  the role using the existing membership refresh before handing off to SSO.
+  A matching SDK update keeps the reopened page alive. A separate permission
+  change revokes it again.
 - Restrict top-level in-WebView navigation to `WEB_ORIGIN` (blocking `/sign-in*`
   and `/sign-up*` routes) and the configured Clerk Frontend API host during SSO
   handoff; route external links and popups to Custom Tabs and `mailto:` to email
@@ -193,12 +212,12 @@ Custom Tabs.
   `AuthenticatedWebActivity`, and never log or persist transfer URLs.
 - Keep `AuthenticatedWebActivity` transient across process death (returning to
   the underlying native screen), apply `safeDrawing` / `adjustResize` IME
-  handling, and close immediately on sign-out, workspace switch, or required
-  updates.
+  handling, and close immediately on sign-out, workspace switch, a change to
+  the selected membership, access removal or a required update.
 
-The default palette is Okou's own mapping of the shared Web color roles onto
-the Material 3 scheme (`okouColors`); the seven other workspace palettes are
-generated Material 3 Tonal Spot schemes (`android/scripts/theme/generate.mjs`).
+All eight workspace palettes use the same mapping from Web colors to Okou and
+Material 3 roles. Run `python3 android/scripts/sync-design-tokens.py` from the
+repository root after changing Web's shared colors or its theme overrides.
 Palette identifiers follow the shared workspace preferences. Dynamic color is
 off: the app never takes its scheme from the wallpaper. Shared brand assets and
 the licensed Geist fonts retain their source artwork and licenses; Android
@@ -307,8 +326,12 @@ in `:core:media`,
 in `:core:ui`,
 [`ArtifactsSavedState.kt`](../../android/feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt)
 in `:feature:artifacts`,
+[`ComposerSavedState.kt`](../../android/feature/composer/src/main/kotlin/ai/okou/android/state/ComposerSavedState.kt)
+in `:feature:composer`,
 [`ConnectorsSavedState.kt`](../../android/feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt)
 in `:feature:connectors`,
+[`ConversationSavedState.kt`](../../android/feature/conversation/src/main/kotlin/ai/okou/android/state/ConversationSavedState.kt)
+in `:feature:conversation`,
 [`RemoteDevicesSavedState.kt`](../../android/feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt)
 in `:feature:remote-devices`,
 [`SettingsSavedState.kt`](../../android/feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt)
@@ -321,8 +344,8 @@ in `:app`; future `:feature:*` modules that need custom `Saver`s add a single re
 For bounded scalar, enum, or capped-key UI flags (`Boolean`, `Int`, `Long`, `Float`, `Enum`,
 capped `String?` keys), reuse the shared primitives in `CoreUiSavedState.kt`
 (`rememberSavedBoolean`, `rememberSavedNullableBoolean`, `rememberSavedInt`, `rememberSavedLong`,
-`rememberSavedFloat`, `rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`, and
-`rememberPageStateHolder`) with Compose `key(...)` when scoping by ID, rather than adding new
+`rememberSavedFloat`, `rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`,
+`rememberPageStateHolder`, and `rememberRecentPageState`) with Compose `key(...)` when scoping by ID, rather than adding new
 forwarding wrappers.
 Use those native metadata/editor adapters and explicit collection retention policy.
 The source audit rejects direct saved-state API imports (`androidx.compose.runtime.saveable`,
@@ -366,6 +389,12 @@ launcher must be public, so export alone is an audit signal, not proof of an
 authorization defect. Keep private activities, aliases, services, receivers and
 providers explicitly unexported. Review external Intent values, URI grants,
 deep links and sensitive actions at their actual authorization boundary.
+
+Route quick actions from app shortcuts, Quick Settings tiles and widgets through
+the unexported `AppEntryActivity`. Keep its task affinity empty because static
+shortcuts clear their target task. Pass validated requests through the process
+inbox and launch `MainActivity` without the action or its extras. Bind any mutable
+widget row template to the specific action it may invoke.
 
 The source-manifest audit in `.github/scripts/checks/android_launcher.py`
 recognizes only the app's reviewed `.MainActivity` (single MAIN/LAUNCHER

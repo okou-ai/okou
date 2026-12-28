@@ -254,7 +254,8 @@ final class ConversationStore {
     draftTarget = .thread(thread.id)
     composer = ComposerDraftStore(
       target: draftTarget, commands: commands, graph: graph,
-      repository: draftRepository, storage: draftStorage, didFail: didFail,
+      repository: draftRepository, storage: draftStorage,
+      featureSwitches: modelSelection?.models.featureSwitches, didFail: didFail,
       voiceCapture: voiceCapture,
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     self.sync = sync
@@ -319,8 +320,7 @@ final class ConversationStore {
   /// A first send follows thread creation, which already saved the chat's model settings. It
   /// must not wait for the new detail view's independent metadata read to become sendable.
   func send(
-    initialMessage: PendingMessage? = nil, initialComputerAccess: ChatComputerAccess? = nil,
-    sourceDraft: ComposerDraftStore? = nil,
+    initialMessage: PendingMessage? = nil, sourceDraft: ComposerDraftStore? = nil,
     willSend: (@MainActor (String) -> Void)? = nil
   ) async {
     guard composer.hasContent, composer.canSend, attachmentDraft.isReady,
@@ -332,13 +332,12 @@ final class ConversationStore {
     // Resigning can commit marked text. Capture the message after native editing ends.
     composer.editor.dismissKeyboard()
     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    var message =
+    let message =
       initialMessage
       ?? PendingMessage(
         id: messageID, text: text, createdAt: Date(),
         attachments: attachmentDraft.uploaded,
         document: composer.value.draftUserMessage?.trimmingWhitespace())
-    message.computerAccess = initialComputerAccess
     pending.append(message)
     reconcileProjection()
     composer.clear(submitting: sourceDraft == nil ? message.id : nil)

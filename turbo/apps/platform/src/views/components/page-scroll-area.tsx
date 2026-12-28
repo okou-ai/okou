@@ -1,5 +1,5 @@
 import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
-import type { ReactNode, Ref, UIEventHandler } from "react";
+import type { ReactNode, UIEventHandler } from "react";
 import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "../okou-page/scroll-fade.ts";
 
 /**
@@ -18,7 +18,7 @@ import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "../okou-page/scroll-fade.t
  * its own `main`, so the landmark still covers whatever toolbar it covered
  * before -- Base UI's root and viewport carry `role="presentation"` and cannot
  * be the landmark themselves. `className` styles the viewport, the element
- * that scrolls, so a page keeps its padding, ref, focus target, busy state and
+ * that scrolls, so a page keeps its padding, ID, focus target, busy state and
  * scroll handler on the element whose content they describe. The shared
  * `ScrollBar` replaces the native one, as it does for the chat transcript and
  * the chat list.
@@ -38,7 +38,7 @@ import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "../okou-page/scroll-fade.t
 export function PageScrollArea({
   children,
   className,
-  viewportRef,
+  viewportId,
   onScroll,
   tabIndex,
   busy,
@@ -46,7 +46,7 @@ export function PageScrollArea({
 }: {
   readonly children: ReactNode;
   readonly className?: string;
-  readonly viewportRef?: Ref<HTMLDivElement>;
+  readonly viewportId?: string;
   readonly onScroll?: UIEventHandler<HTMLDivElement>;
   readonly tabIndex?: number;
   readonly busy?: boolean;
@@ -56,7 +56,7 @@ export function PageScrollArea({
   return (
     <ScrollArea.Root className="min-h-0 flex-1">
       <ScrollArea.Viewport
-        ref={viewportRef}
+        id={viewportId}
         data-testid={testId}
         tabIndex={resolvedTabIndex}
         onScroll={onScroll}

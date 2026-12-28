@@ -1,3 +1,5 @@
+import { fetchSiteApi } from "./site-api";
+import { hostedPreviewScope } from "@okouai/core/hosted-site-preview";
 import {
   readSiteAssetGrant,
   setSiteAssetGrant,
@@ -301,8 +303,13 @@ function immutableDeploymentPointerKey(
   return `${pointerNamespace(layout)}/deployments/${deploymentId}.json`;
 }
 
-function siteSlugFromHost(hostname: string, hostDomain: string): string | null {
-  const suffix = `.${hostDomain.toLowerCase()}`;
+function siteSlugFromHost(
+  hostname: string,
+  hostDomain: string,
+  previewRef?: string,
+): string | null {
+  const marker = previewRef ? hostedPreviewScope(previewRef).suffix : "";
+  const suffix = `${marker}.${hostDomain.toLowerCase()}`;
   if (!hostname.endsWith(suffix)) {
     return null;
   }
@@ -328,7 +335,11 @@ function hostedSiteRequestTarget(
     { layout: "current", hostDomain: env.OKOU_HOST_DOMAIN },
   ] as const;
   const matches = candidates.flatMap(({ layout, hostDomain }) => {
-    const publicSlug = siteSlugFromHost(normalizedHostname, hostDomain);
+    const publicSlug = siteSlugFromHost(
+      normalizedHostname,
+      hostDomain,
+      env.OKOU_PREVIEW_JOB_REF,
+    );
     return publicSlug ? [{ layout, publicSlug }] : [];
   });
   const publicSlug = matches[0]?.publicSlug;
@@ -503,7 +514,7 @@ async function serveCustomDomainIngress(
       env.HOSTED_SITE_API_ORIGIN,
     );
     endpoint.search = new URLSearchParams({ hostname, proof }).toString();
-    const response = await fetch(endpoint, {
+    const response = await fetchSiteApi(env, endpoint, {
       cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
     });
@@ -523,7 +534,7 @@ async function serveCustomDomainIngress(
       `/api/host/custom-domains/${encodeURIComponent(url.hostname)}`,
       env.HOSTED_SITE_API_ORIGIN,
     );
-    const response = await fetch(endpoint, {
+    const response = await fetchSiteApi(env, endpoint, {
       cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
     });
@@ -1037,15 +1048,10 @@ async function serveLegacyHostedSite(
         // Only the inner page needs the publisher HTML and its social metadata.
         usesSiteViewport(request, presentation)
           ? original
-          : await withArtifactOg(
-              request,
-              original,
-              env.ARTIFACT_OG_API_ORIGIN,
-              {
-                kind: "host",
-                id: manifest.deploymentId,
-              },
-            ),
+          : await withArtifactOg(request, original, env, {
+              kind: "host",
+              id: manifest.deploymentId,
+            }),
         presentation,
         env.HOSTED_SITE_AUTH_URL,
         pointer.siteId,
@@ -1235,7 +1241,7 @@ async function resolveCurrentSiteAlias(
         env.HOSTED_SITE_API_ORIGIN,
       );
       url.searchParams.set("publicBrand", LAYOUT_SEGMENT[layout]);
-      const response = await fetch(url, {
+      const response = await fetchSiteApi(env, url, {
         cache: "no-store",
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(3_000)]),
       });
@@ -1364,7 +1370,7 @@ async function authorizeHostedDownload(
     env.HOSTED_SITE_API_ORIGIN,
   );
   endpoint.search = new URLSearchParams({ deploymentId, path }).toString();
-  const authority = await fetch(endpoint, {
+  const authority = await fetchSiteApi(env, endpoint, {
     cache: "no-store",
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
   });
@@ -1887,7 +1893,7 @@ async function serveAuthorizedArtifactContent(
     return withArtifactOg(
       request,
       privateResponse(response),
-      env.ARTIFACT_OG_API_ORIGIN,
+      env,
       artifact.ogTarget,
     );
   }
@@ -1921,7 +1927,7 @@ async function serveAuthorizedArtifactContent(
   return withArtifactOg(
     request,
     privateResponse(response),
-    env.ARTIFACT_OG_API_ORIGIN,
+    env,
     artifact.ogTarget,
   );
 }
@@ -1932,6 +1938,32 @@ export default {
     env: Env,
     execution: ExecutionContext,
   ): Promise<Response> {
+    if (env.OKOU_PREVIEW_JOB_REF) {
+      // Reject foreign hosts before any callback, download or custom-domain lookup.
+      const hostname = new URL(request.url).hostname;
+      if (
+        !siteSlugFromHost(
+          hostname,
+          env.OKOU_HOST_DOMAIN,
+          env.OKOU_PREVIEW_JOB_REF,
+        )
+      ) {
+        return Promise.resolve(privateResponse(notFoundResponse()));
+      }
+      const { prefix } = hostedPreviewScope(env.OKOU_PREVIEW_JOB_REF);
+      const bucket = env.HOSTED_SITES_BUCKET;
+      env = {
+        ...env,
+        HOSTED_SITES_BUCKET: {
+          get: (key, options) => {
+            return bucket.get(prefix + key, options);
+          },
+          head: (key) => {
+            return bucket.head(prefix + key);
+          },
+        },
+      };
+    }
     if (request.method === "OPTIONS") {
       return Promise.resolve(optionsResponse(request));
     }

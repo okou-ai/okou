@@ -1011,13 +1011,29 @@ The base `ChatCard` border keeps a whole pixel rather than the shared `border`
 hairline. A fractional border visibly repaints when card contents resolve, so a
 card would flicker at its edge as an image or an iframe lands; a whole pixel
 does not. Its color uses `border-border/70`, the same neutral stroke used by the
-transcript's connector-action and mail-draft shells. Those shells keep the
-shared half-pixel width, so the stable `ChatCard` edge remains slightly heavier.
+transcript's mail-draft shell. That shell keeps the shared half-pixel width, so
+the stable `ChatCard` edge remains slightly heavier.
 
 The chat-card radius token resolves to 16px, one step below the 20px page-card
-radius. Connector-action and mail-draft cards use the same token. Their content
-uses a 16px horizontal inset; vertical spacing stays with each card's layout.
-Selected and disabled states may still tint or attenuate the neutral stroke.
+radius. Mail-draft cards use the same token and a 16px horizontal inset; their
+vertical spacing stays with their own layout. Selected and disabled states may
+still tint or attenuate the neutral stroke.
+
+A card that asks for an answer uses `ChatActionCard` and `ChatActionCardBody`
+from `chat-action-card.tsx`: permission, tool, Google, connector, account,
+device, browser, wallet, bank and plan requests. The frame has 16px on every
+side of a 40px header, with a 36px action row below it until the card is 640px
+wide. Every state fits the same two lines, so the cards share one height at a
+given width and an answer never moves the transcript:
+
+- The title asks the question. The second line says for what, and for how much.
+- Anything longer goes in `details`, which opens from the second line.
+- `error` takes the second line's place. It never adds a third.
+- The answer, or what became of it, is the only thing on the right.
+- The button is filled when pressing it grants or commits. It is `neutral` when
+  it opens a review, a dialog or another site first.
+
+Run-status notices are not requests and keep `ChatNoticeCard`.
 
 Embedded cards own their typography. `MarkdownFrame` wraps the generated body
 in a `display: contents` scope root marked `data-slot="markdown"`; the vendored
@@ -1044,8 +1060,8 @@ Keep the component boundary with the behavior. Mail-draft cards own loading,
 error, reconnect, deleted and selected states, and actionable drafts retain a
 native `button`; connector actions have a separate state and confirmation flow.
 Reuse the shared geometry and stroke rule for these shells, and use `ChatCard`
-where its stable edge and shadow fit. Do not add a generic wrapper solely to
-share styling.
+where its stable edge and shadow fit. `ChatActionCard` shares a frame, not
+behavior: each card still owns its states and commands.
 
 `cn()` merges the base with the caller's `className`, so a conflicting base
 utility is dropped rather than outranked and no layer ordering is involved. The

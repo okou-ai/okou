@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_use_project">使用此專案</string>
+    <string name="composer_create_on_first_send">傳送第一則訊息時才會建立專案。</string>
+    <string name="project_folder">電腦檔案夾</string>
+    <string name="project_folder_optional">選填</string>
+    <string name="project_folder_choose_computer">選擇電腦</string>
+    <string name="project_folder_choose">選擇檔案夾</string>
+    <string name="project_folder_my">我的電腦</string>
+    <string name="project_folder_shared">與我共享</string>
+    <string name="project_folder_search">搜尋電腦</string>
+    <string name="project_folder_loading">正在載入…</string>
+    <string name="project_folder_offline">離線</string>
+    <string name="project_folder_none">沒有可用的電腦。仍可建立未連結檔案夾的專案。</string>
+    <string name="project_folder_load_computers">無法載入電腦列表。</string>
+    <string name="project_folder_path">檔案夾路徑</string>
+    <string name="project_folder_open">打開檔案夾</string>
+    <string name="project_folder_up">上一層檔案夾</string>
+    <string name="project_folder_select">選擇「%1$s」</string>
+    <string name="project_folder_clear">清除檔案夾選擇</string>
+    <string name="project_folder_empty">沒有子檔案夾</string>
+    <string name="project_folder_truncated">部分檔案夾可能未顯示。可輸入路徑打開其他檔案夾。</string>
+    <string name="project_folder_permanent">專案建立後無法更換或移除檔案夾。</string>
+    <string name="project_folder_discard">將捨棄專案名稱和檔案夾選擇。</string>
+    <string name="project_folder_access">已無權存取這台電腦。請改選電腦或清除檔案夾選擇。</string>
+    <string name="project_folder_denied">沒有權限打開此檔案夾。</string>
+    <string name="project_folder_missing">找不到檔案夾。請檢查路徑。</string>
+    <string name="project_folder_disconnected">無法讀取檔案夾。請檢查連線後重試。</string>
+    <string name="project_folder_unsupported">請更新電腦上的 Okou 再瀏覽檔案夾。</string>
+    <string name="project_folder_invalid">此路徑無法用於專案。請改選檔案夾。</string>
+</resources>

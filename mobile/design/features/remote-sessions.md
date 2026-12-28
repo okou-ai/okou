@@ -28,8 +28,8 @@ in Picture sessions when the device locks on iOS).
 - **Waiting and failure:** The remote picture area uses the fixed dark media
   scrim (`Waiting for a display…`,
   `Display disconnected. Choose another display.`, or a light spinner while
-  connecting). A failed or interrupted session shows its reason with an amber
-  primary `Reconnect` button.
+  connecting). A failed or interrupted session shows its reason with a
+  filled primary `Reconnect` button.
 
 ### Platform differences (Entry and session chrome)
 
@@ -44,16 +44,16 @@ in Picture sessions when the device locks on iOS).
     `FloatingControl` fill with an `OnSurface` label. A mode waits at `50%`
     opacity while its host is being checked, and is not drawn once its host is
     known to be offline.
-  - **Chrome & theme:** Forces **dark chrome** on the dark page ground
-    regardless of app appearance, using the shared small app bar (Back,
-    `titleMedium` computer name over muted `bodySmall` status, session tools,
-    and a `⋮` overflow menu). The full-width `Desktop` /
-    `Terminal` segmented control sits under the bar with `16dp` side and `8dp`
-    vertical padding, replacing the bar's divider; any mode without a reachable
-    connection is disabled. While connecting on the media scrim, the `20dp`
-    spinner and `Waiting for a display…` use the light media foreground; other
-    spinners are muted (`OnSurfaceVariant`). Failure copy uses `bodyLarge` with
-    `Reconnect` `12dp` apart in `20dp` padding.
+  - **Chrome & theme:** Use the dark variant of the selected workspace palette
+    for the page and controls regardless of app appearance. Use the shared
+    small app bar (Back, `titleMedium` computer name over muted `bodySmall`
+    status, session tools, and a `⋮` overflow menu). The full-width `Desktop` /
+    `Terminal` segmented control replaces the divider below the bar with
+    `16dp` side and `8dp` vertical padding. Disable any mode without a
+    reachable connection. While connecting on the media scrim, the `20dp`
+    spinner and `Waiting for a display…` use the light media foreground.
+    Other spinners are muted (`OnSurfaceVariant`). Failure copy uses
+    `bodyLarge` with `Reconnect` `12dp` apart in `20dp` padding.
 - **iOS:**
   - **Session buttons:** List cards offer `Desktop` and `Terminal` (and
     `Computer details` adds a **`View only`** desktop button beside them).
@@ -134,14 +134,18 @@ zoom; `Take control` (`monitor`) resumes input.
     long-press-drag, and two-finger scroll) and **Direct touch**, plus a
     temporary **`Pan desktop`** mode entered from Zoom controls (exited via the
     header `Stop panning` hand control).
-  - **Portrait tool row & Landscape rotation:** Directly under the picture sit
+  - **iPhone rotation and tools:** Directly under the picture sit
     `Zoom` / `Fit`, `Keyboard` (tap to open system keyboard; touch and hold to
     open standalone `Shortcuts`), **`Landscape`** (explicitly rotates to
     landscape), and `View only` / `Take control`. In landscape, the top header,
     mode switch, and bottom tools hide in favor of a collapsible top-trailing
     translucent capsule (`Show controls` / `Hide controls` chevron, pointer
     mode, keyboard, control toggle, `Control Center`, Picture in Picture,
-    `Portrait`, and `Close`).
+    `Portrait`, and `Close`). Omit both rotation actions on a folding display.
+  - **iPad:** Follow system rotation without a manual orientation button or
+    a rotation lock on exit. Keep the header, available connection modes, and
+    bottom tools visible in regular-height windows in both orientations.
+    Short landscape windows use the floating controls.
   - **Keyboard & Mac modifier capsule:** Dark capsule accessory bar above the
     IME (also shown standalone without the IME via long-press `Keyboard` or
     Control Center `Shortcuts`): `Esc`, `Tab`, and on Mac hosts `⌘` (`Command`),
@@ -332,8 +336,9 @@ loss of workspace access, device removal, or leaving detail.
   lock/view-only/interruption), and multi-shell terminal lifecycle (`New
   terminal`, `End terminal` confirmation, controller-only input/resize) on both
   platforms.
-- On Android: verify forced dark viewer chrome, ink `Desktop` and borderless
-  tonal `Terminal` buttons (stacked above `1.3×`), portrait `Trackpad` card
+- On Android: verify dark viewer chrome and recovery actions after changing
+  the workspace palette, ink `Desktop` and borderless tonal `Terminal`
+  buttons (stacked above `1.3×`), portrait `Trackpad` card
   (Mac 3/4-finger gestures, drag release during control changes, Linux long-press
   right-click), `Fullscreen` / `Exit fullscreen` floating flat capsule +
   fullscreen display button, `⋮` separate tool panels (`Displays`, `Resolution`

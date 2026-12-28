@@ -64,7 +64,7 @@ import {
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { env } from "../../lib/env";
-import { hostedLinkDomain, hostedLinkOrigin } from "../../lib/link-layout";
+import { hostedLinkSuffix, hostedLinkOrigin } from "../../lib/link-layout";
 import {
   legacyHostedDeploymentVersion,
   legacyPrivateHostedDeploymentVersion,
@@ -1816,7 +1816,7 @@ function hostedDownloadLayout(args: GetHostedSiteFilesArgs): LinkLayout | null {
   for (const layout of ["current", "legacy"] as const) {
     if (
       args.hostname.toLowerCase() ===
-      `${args.publicSlug}.${hostedLinkDomain(layout)}`.toLowerCase()
+      `${args.publicSlug}${hostedLinkSuffix(layout)}`.toLowerCase()
     ) {
       return layout;
     }

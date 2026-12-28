@@ -1,331 +1,181 @@
 import { auditEventsContract } from "@okouai/api-contracts/client/audit-events";
-import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
+import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import { command, computed, state } from "ccstate";
-import { i18n } from "../../i18n/index.ts";
+import { iso, uuid } from "zod";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { openSettingsDialogAt$ } from "../okou-page/settings/settings-dialog.ts";
-import { onRef, resetSignal } from "../utils.ts";
+import { searchParams$, updateSearchParams$ } from "../route.ts";
 import {
   AUDIT_PAGE_LIMIT,
+  AUDIT_TIME_RANGES,
   computeSinceIso,
-  DEFAULT_AUDIT_FILTERS,
+  hasActiveAuditFilters,
   isActionCompatibleWithType,
   isResourceCompatibleWithType,
-  mergeObservedResources,
-  parseResourceKey,
-  type AuditActionFilter,
+  parseAuditActionFilter,
   type AuditFilters,
-  type AuditResourceOption,
-  type AuditTimeRange,
-  type AuditTypeFilter,
 } from "./audit-page-model.ts";
 
-export interface AuditPageData {
-  readonly events: readonly AuditEvent[];
-  readonly nextCursor: string | null;
-}
+export type AuditFilterChange = Partial<AuditFilters> | "clear";
 
-// Later pages belong to the first page they extend; a new first page (another
-// filter, a retry) leaves them behind without resetting anything. `request` is
-// the latest later-page request, whose loadable drives the Load more button.
-interface AuditLaterPages {
-  readonly firstPage: Promise<AuditPageData>;
-  readonly loaded: AuditPageData | null;
-  readonly request: Promise<AuditPageData>;
-}
-
-// The filters outlive the section: the device menu sets them before Settings
-// mounts it, and a remount reads the same ones.
-const internalFilters$ = state<AuditFilters>(DEFAULT_AUDIT_FILTERS);
-const internalShowPermissions$ = state(false);
-export const showAuditPermissions$ = computed((get) => {
-  return get(internalShowPermissions$);
-});
-const internalAnchorMs$ = state(0);
-const internalObservedSession$ = state<string | null>(null);
-const internalObservedResources$ = state<
-  ReadonlyMap<string, AuditResourceOption>
->(new Map());
-const internalPageRequest$ = state<Promise<AuditPageData>>(
-  Promise.resolve({ events: [], nextCursor: null }),
-);
-// Later pages append below the first one, so the rows already read stay put.
-const internalLaterPages$ = state<AuditLaterPages | null>(null);
-
-const resetFetchSignal$ = resetSignal();
-const resetAuditPagination$ = resetSignal();
-
-export const auditFilters$ = computed((get) => {
-  return get(internalFilters$);
-});
-
-export const auditObservedResources$ = computed((get) => {
-  const session = get(authenticatedSessionKey$);
-  if (session !== get(internalObservedSession$)) {
-    return new Map<string, AuditResourceOption>();
+export function clearAuditParams(params: URLSearchParams) {
+  for (const key of [
+    "auditType",
+    "auditAction",
+    "auditRange",
+    "auditResource",
+    "auditRun",
+    "auditPage",
+    "auditUntil",
+  ]) {
+    params.delete(key);
   }
-  return get(internalObservedResources$);
-});
-
-export const auditPage$ = computed((get) => {
-  return get(internalPageRequest$);
-});
-
-const currentLaterPages$ = computed((get) => {
-  const later = get(internalLaterPages$);
-  return later?.firstPage === get(internalPageRequest$) ? later : null;
-});
-
-export const auditAppendedPage$ = computed((get) => {
-  return get(currentLaterPages$)?.loaded ?? null;
-});
-
-export const auditLaterPageRequest$ = computed((get) => {
-  return get(currentLaterPages$)?.request ?? null;
-});
-
-function buildListQuery(
-  filters: AuditFilters,
-  before: string | undefined,
-  anchorMs: number,
-) {
-  const resource =
-    filters.resourceKey === "all"
-      ? null
-      : parseResourceKey(filters.resourceKey);
-  const since = computeSinceIso(filters.timeRange, anchorMs);
-  return {
-    ...(filters.type !== "all" ? { type: filters.type } : {}),
-    ...(filters.action !== "all" ? { action: filters.action } : {}),
-    ...(resource?.kind === "connector"
-      ? { connectorSlug: resource.value }
-      : {}),
-    ...(resource?.kind === "custom_connector"
-      ? { customConnectorId: resource.value }
-      : {}),
-    ...(resource?.kind === "remote_device" ? { deviceId: resource.value } : {}),
-    ...(filters.runId ? { runId: filters.runId } : {}),
-    ...(since ? { since } : {}),
-    ...(before ? { before } : {}),
-    limit: AUDIT_PAGE_LIMIT,
-  };
 }
 
-const requestAuditPage$ = command(
-  async (
-    { get, set },
-    filters: AuditFilters,
-    before: string | undefined,
-    anchorMs: number,
-    signal: AbortSignal,
-  ): Promise<AuditPageData> => {
-    const session = get(authenticatedSessionKey$);
-    const client = get(apiClient$)(auditEventsContract);
-    const result = await accept(
-      client.list({
-        query: buildListQuery(filters, before, anchorMs),
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-    );
-    signal.throwIfAborted();
-    if (get(internalObservedSession$) === session) {
-      set(
-        internalObservedResources$,
-        mergeObservedResources(
-          get(internalObservedResources$),
-          result.body.events,
-          i18n.t(($) => {
-            return $.auditHistory.fallbacks.connector;
-          }),
-        ),
-      );
-    }
-    return { events: result.body.events, nextCursor: result.body.nextCursor };
-  },
-);
+function readResource(key: string | null): AuditFilters["resource"] {
+  if (!key) {
+    return null;
+  }
+  const [kind, id, extra] = key.split(":");
+  if (!id || extra !== undefined) {
+    return null;
+  }
+  if (
+    (kind === "connector" && connectorSlugSchema.safeParse(id).success) ||
+    ((kind === "remote_device" || kind === "custom_connector") &&
+      uuid().safeParse(id).success)
+  ) {
+    return { key, kind, id };
+  }
+  return null;
+}
 
-const fetchAuditPage$ = command(
-  ({ get, set }, parentSignal: AbortSignal): Promise<AuditPageData> => {
-    const fetchSignal = set(resetFetchSignal$, parentSignal);
-    set(resetAuditPagination$);
-    set(internalLaterPages$, null);
-    const session = get(authenticatedSessionKey$);
-    if (session !== get(internalObservedSession$)) {
-      set(internalObservedSession$, session);
-      set(internalObservedResources$, new Map());
-    }
-    const anchorMs = get(internalAnchorMs$) || now();
-    const request = set(
-      requestAuditPage$,
-      get(internalFilters$),
-      undefined,
-      anchorMs,
-      fetchSignal,
-    );
-    set(internalPageRequest$, request);
-    return request;
-  },
-);
-
-const applyFilters$ = command(
-  ({ set }, next: AuditFilters, signal: AbortSignal) => {
-    set(internalFilters$, next);
-    set(internalAnchorMs$, now());
-    return set(fetchAuditPage$, signal);
-  },
-);
-
-const cancelAuditPageWork$ = command(({ set }) => {
-  set(internalShowPermissions$, false);
-  set(resetFetchSignal$);
-  set(resetAuditPagination$);
-  set(internalLaterPages$, null);
-  set(internalPageRequest$, Promise.resolve({ events: [], nextCursor: null }));
+export const auditFilters$ = computed((get): AuditFilters => {
+  const params = get(searchParams$);
+  const tab = params.get("auditType");
+  const type = tab === "connector" || tab === "remote_device" ? tab : "all";
+  const action = parseAuditActionFilter(params.get("auditAction"));
+  const resource = readResource(params.get("auditResource"));
+  return {
+    type,
+    action: isActionCompatibleWithType(action, type) ? action : "all",
+    resource: isResourceCompatibleWithType(resource, type) ? resource : null,
+    timeRange:
+      AUDIT_TIME_RANGES.find((range) => {
+        return range === params.get("auditRange");
+      }) ?? "any",
+    runId: uuid().safeParse(params.get("auditRun")).data ?? null,
+  };
 });
 
-/**
- * The section loads the current filters and stops its requests when Settings
- * leaves it.
- */
-export const mountAuditHistory$ = onRef(
-  command(async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(cancelAuditPageWork$);
-      },
-      { once: true },
-    );
-    // The list renders a failed read from the same request.
-    await set(applyFilters$, get(internalFilters$), signal);
-  }),
-);
-
-/** Open Settings on the history, filtered to what the caller points at. */
-export const openAuditHistory$ = command(
-  async (
-    { set },
-    filters: Partial<AuditFilters>,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    set(internalShowPermissions$, false);
-    set(internalFilters$, { ...DEFAULT_AUDIT_FILTERS, ...filters });
-    await set(openSettingsDialogAt$, "access-history", signal);
-  },
-);
-
-export const selectAuditTab$ = command(
-  (
-    { get, set },
-    type: AuditTypeFilter | "permissions",
-    signal: AbortSignal,
-  ) => {
-    set(internalShowPermissions$, type === "permissions");
-    if (type === "permissions") {
-      return Promise.resolve();
-    }
-    const current = get(internalFilters$);
-    if (current.type === type) {
-      return Promise.resolve();
-    }
-    return set(
-      applyFilters$,
-      {
-        ...current,
-        type,
-        action: isActionCompatibleWithType(current.action, type)
-          ? current.action
-          : "all",
-        resourceKey: isResourceCompatibleWithType(current.resourceKey, type)
-          ? current.resourceKey
-          : "all",
-      },
-      signal,
-    );
-  },
-);
-
-export const setAuditActionFilter$ = command(
-  ({ get, set }, action: AuditActionFilter, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, action }, signal);
-  },
-);
-
-export const setAuditTimeRange$ = command(
-  ({ get, set }, timeRange: AuditTimeRange, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, timeRange }, signal);
-  },
-);
-
-export const setAuditResourceFilter$ = command(
-  ({ get, set }, resourceKey: string, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, resourceKey }, signal);
-  },
-);
-
-export const setAuditRunFilter$ = command(
-  ({ get, set }, runId: string | null, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, runId }, signal);
-  },
-);
-
-export const clearAllAuditFilters$ = command(({ set }, signal: AbortSignal) => {
-  return set(applyFilters$, DEFAULT_AUDIT_FILTERS, signal);
+export const auditPageNumber$ = computed((get) => {
+  const page = Number(get(searchParams$).get("auditPage"));
+  return Number.isSafeInteger(page) && page > 0 ? page : 1;
 });
 
-export const retryAuditPage$ = command(({ set }, signal: AbortSignal) => {
-  set(internalAnchorMs$, now());
-  return set(fetchAuditPage$, signal);
+const reload$ = state(0);
+export const refreshAuditHistory$ = command(({ set }) => {
+  set(reload$, (value) => {
+    return value + 1;
+  });
 });
 
-export const loadMoreAuditEvents$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    const firstPage = get(internalPageRequest$);
-    const first = await firstPage;
-    signal.throwIfAborted();
-    if (get(internalPageRequest$) !== firstPage) {
-      return;
+// Keep one time window across numbered pages, even when newer events arrive.
+const auditWindow$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  get(reload$);
+  return { limit: AUDIT_PAGE_LIMIT, until: new Date(now()).toISOString() };
+});
+
+const auditUntil$ = computed((get) => {
+  const until = get(searchParams$).get("auditUntil");
+  return iso.datetime().safeParse(until).data ?? get(auditWindow$).until;
+});
+
+// Share the initial query with the resource menu when filtering narrows the page.
+const recentActivity$ = computed(async (get) => {
+  const client = get(apiClient$)(auditEventsContract);
+  const result = await accept(client.list({ query: get(auditWindow$) }), [200]);
+  return result.body;
+});
+
+export const auditPage$ = computed(async (get) => {
+  const filters = get(auditFilters$);
+  const page = get(auditPageNumber$);
+  if (page === 1 && !hasActiveAuditFilters(filters)) {
+    return get(recentActivity$);
+  }
+  const { limit } = get(auditWindow$);
+  const { type, action, timeRange, resource, runId } = filters;
+  const until = get(auditUntil$);
+  const query = {
+    page,
+    limit,
+    type: type === "all" ? undefined : type,
+    action: action === "all" ? undefined : action,
+    connectorSlug: resource?.kind === "connector" ? resource.id : undefined,
+    customConnectorId:
+      resource?.kind === "custom_connector" ? resource.id : undefined,
+    deviceId: resource?.kind === "remote_device" ? resource.id : undefined,
+    runId: runId ?? undefined,
+    since: computeSinceIso(timeRange, Date.parse(until)),
+    until,
+  };
+  const client = get(apiClient$)(auditEventsContract);
+  const result = await accept(client.list({ query }), [200]);
+  return result.body;
+});
+
+export const auditResourceEvents$ = computed(async (get) => {
+  const page = get(auditPage$);
+  if (!get(auditFilters$).resource) {
+    return (await page).events;
+  }
+  const [recent, current] = await Promise.all([get(recentActivity$), page]);
+  return [...recent.events, ...current.events];
+});
+
+export type AuditPageData = Awaited<ReturnType<typeof auditPage$.read>>;
+
+export const changeAuditPage$ = command(({ get, set }, page: number) => {
+  const params = new URLSearchParams(get(searchParams$));
+  if (page > 1) {
+    params.set("auditPage", String(page));
+    params.set("auditUntil", get(auditUntil$));
+  } else {
+    params.delete("auditPage");
+    params.delete("auditUntil");
+  }
+  set(updateSearchParams$, params);
+});
+
+export const changeAuditFilters$ = command(
+  ({ get, set }, change: AuditFilterChange) => {
+    const params = new URLSearchParams(get(searchParams$));
+    clearAuditParams(params);
+    if (change !== "clear") {
+      const { type, action, resource, timeRange, runId } = {
+        ...get(auditFilters$),
+        ...change,
+      };
+      if (type !== "all") {
+        params.set("auditType", type);
+      }
+      if (action !== "all" && isActionCompatibleWithType(action, type)) {
+        params.set("auditAction", action);
+      }
+      if (resource && isResourceCompatibleWithType(resource, type)) {
+        params.set("auditResource", resource.key);
+      }
+      if (timeRange !== "any") {
+        params.set("auditRange", timeRange);
+      }
+      if (runId) {
+        params.set("auditRun", runId);
+      }
     }
-    const loaded = get(currentLaterPages$)?.loaded ?? null;
-    const cursor = (loaded ?? first).nextCursor;
-    if (cursor === null) {
-      return;
-    }
-    const request = set(
-      requestAuditPage$,
-      get(internalFilters$),
-      cursor,
-      get(internalAnchorMs$) || now(),
-      set(resetAuditPagination$, signal),
-    );
-    set(internalLaterPages$, { firstPage, loaded, request });
-    // A failure stays in the request; the button turns into a retry and the
-    // rows already loaded stay.
-    const page = await request;
-    signal.throwIfAborted();
-    // A new first page replaced this one while the request ran.
-    if (
-      get(internalPageRequest$) !== firstPage ||
-      get(internalLaterPages$)?.request !== request
-    ) {
-      return;
-    }
-    set(internalLaterPages$, {
-      firstPage,
-      loaded: {
-        events: [...(loaded?.events ?? []), ...page.events],
-        nextCursor: page.nextCursor,
-      },
-      request,
-    });
+    set(updateSearchParams$, params);
   },
 );

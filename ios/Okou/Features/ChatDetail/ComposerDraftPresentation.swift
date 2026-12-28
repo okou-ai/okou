@@ -21,6 +21,7 @@ struct ComposerDraftPresentation: Equatable {
   let voicePhase: ComposerVoiceInputStore.Phase?
   let audioUpload: ComposerVoiceInputStore.AudioUpload?
   let voiceHasError: Bool
+  let showsMicrophone: Bool
   let hasContent: Bool
   let canSend: Bool
   let canEditVoice: Bool

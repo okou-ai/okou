@@ -35,6 +35,7 @@ import {
 } from "../../signals/chat-page/thread-mail-location.ts";
 import { panelSearchParams$, panelHref$ } from "../../signals/route.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
@@ -560,7 +561,8 @@ function ThreadMailConfirmation({ thread }: { readonly thread: MailOwner }) {
   const [confirmation, confirm] = useLoadableSet(thread.mail.confirm$);
   const sendingRequest = useGet(thread.mail.running$);
   const busy = sendingRequest || confirmation.state === "loading";
-  const signal = useViewSignal();
+  const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const sending = pending?.action === "send";
   const count = pending?.mails.length ?? 0;
   const trash = pending?.mails.some((mail) => {
@@ -641,7 +643,7 @@ function ThreadMailConfirmation({ thread }: { readonly thread: MailOwner }) {
               variant={sending ? "default" : "destructive"}
               disabled={busy}
               onClick={() => {
-                detach(confirm(signal), Reason.DomCallback);
+                detach(confirm(viewSignal, rootSignal), Reason.DomCallback);
               }}
             >
               {busy ? (

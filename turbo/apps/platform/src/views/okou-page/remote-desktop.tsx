@@ -48,6 +48,7 @@ import {
   DesktopStatistics,
   DesktopMenuStats,
 } from "./remote-desktop-statistics.tsx";
+import { PrivacyChoices } from "./remote-desktop-privacy.tsx";
 import { RemoteSessionBar } from "./remote-session-bar.tsx";
 
 function DesktopPrompt({
@@ -163,6 +164,7 @@ function DisplayChoices({
           <DropdownMenuRadioItem
             key={display.id}
             value={String(display.id)}
+            disabled={Boolean(catalog.privacy?.pending)}
             closeOnClick
           >
             <span>
@@ -223,6 +225,7 @@ function CaptureResolution({
 }) {
   const { t } = useTranslation();
   const current = useGet(signals.resolution$);
+  const catalog = useGet(signals.displays$);
   const select = useSet(signals.selectResolution$);
   if (current === undefined) {
     return null;
@@ -236,9 +239,13 @@ function CaptureResolution({
   const choices = (
     <>
       <div className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">
-        {t(($) => {
-          return $.remoteDesktop.resolutionHint;
-        })}
+        {catalog?.privacy
+          ? t(($) => {
+              return $.remoteDesktop.resolutionLive;
+            })
+          : t(($) => {
+              return $.remoteDesktop.resolutionHint;
+            })}
       </div>
       <DropdownMenuRadioGroup
         value={String(current)}
@@ -256,6 +263,9 @@ function CaptureResolution({
             <DropdownMenuRadioItem
               key={height}
               value={String(height)}
+              disabled={Boolean(
+                catalog?.privacy && (!catalog.ready || catalog.privacy.pending),
+              )}
               closeOnClick
             >
               {format(height)}
@@ -291,6 +301,7 @@ function CaptureResolution({
       <DropdownMenuContent align="end" localPortal>
         <DisplayChoices signals={signals} />
         {choices}
+        <PrivacyChoices signals={signals} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -325,6 +336,7 @@ function DesktopMenu({
         connectionId={connectionId}
         compact
       />
+      <PrivacyChoices signals={signals} compact />
       <Collapsible.Root>
         <DropdownMenuItem
           closeOnClick={false}
@@ -523,6 +535,7 @@ export function RemoteDesktop({
       {connected && (
         <RemoteSessionBar
           session="desktop"
+          covered={catalog?.privacy && catalog.privacy.current !== "off"}
           controlling={phase === "controlling"}
           statistics={<DesktopStatistics signals={signals} />}
           menu={

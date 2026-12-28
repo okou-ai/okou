@@ -154,6 +154,7 @@
     <string name="settings_auto_model_detail">Okou sceglie un modello disponibile</string>
     <string name="settings_model_plan_restricted">Limitato dal piano</string>
     <string name="settings_model_fast_usage">La modalità Fast consuma %1$s× la quota del tuo abbonamento ChatGPT.</string>
+    <string name="settings_model_fast_usage_generic">La modalità Fast consuma più quota del tuo abbonamento.</string>
     <string name="settings_model_save_failed">Impossibile confermare la modifica del modello predefinito.</string>
     <string name="settings_model_effort">Impegno di ragionamento</string>
     <string name="settings_model_effort_low">Basso</string>
@@ -318,4 +319,5 @@
     <string name="settings_model_speed">Velocità</string>
     <string name="settings_model_speed_standard">Standard</string>
     <string name="settings_model_speed_fast">Veloce</string>
+    <string name="settings_model_speed_ultrafast">Ultraveloce</string>
 </resources>

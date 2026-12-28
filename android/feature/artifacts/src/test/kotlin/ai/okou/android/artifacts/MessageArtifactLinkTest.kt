@@ -1,10 +1,39 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.parseHttpsUrl
+import ai.okou.android.artifacts.ArtifactProblem as Problem
+import ai.okou.android.artifacts.MessageArtifact as Artifact
 import ai.okou.android.chat.TrustedPlatformUrls
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
+
+internal fun previewWithAccess(
+    id: String,
+    title: String = "doc.txt",
+    kind: ArtifactKind = ArtifactKind.File,
+    url: String = "https://cdn.okou.io/doc.txt",
+    type: String = "text/plain",
+    accessName: String = title,
+    fileId: String? = "file-1",
+    artifactId: String? = null,
+    info: ArtifactInfo? = null,
+    problem: Problem? = null,
+) =
+    ArtifactPreviewState(
+        id = id,
+        item = ArtifactItem(id, title, kind, null),
+        info = info,
+        access =
+            ArtifactAccess(
+                url = url.toHttpUrl(),
+                type = type,
+                name = accessName,
+                fileId = fileId,
+                artifactId = artifactId,
+            ),
+        problem = problem,
+    )
 
 class MessageArtifactLinkTest {
     private val prodWeb = "https://app.okou.ai"
@@ -18,43 +47,15 @@ class MessageArtifactLinkTest {
         parseMessageArtifact(url, web, api)
 
     private fun pub(url: String, web: String = prodWeb, api: String = prodApi) =
-        parse(url, web, api) as? MessageArtifact.PublishedFile
+        parse(url, web, api) as? Artifact.PublishedFile
 
-    private fun auth(url: String) = parseMessageArtifact(url) as? MessageArtifact.AuthenticatedFile
+    private fun auth(url: String) = parseMessageArtifact(url) as? Artifact.AuthenticatedFile
 
     private fun assertSameId(expected: String, first: String, second: String) {
         val key = parseMessageArtifact(first)?.identityKey
         assertEquals(first, expected, key)
         assertEquals("$first vs $second", key, parseMessageArtifact(second)?.identityKey)
     }
-
-    private fun previewWithAccess(
-        id: String,
-        title: String = "doc.txt",
-        kind: ArtifactKind = ArtifactKind.File,
-        url: String = "https://cdn.okou.io/doc.txt",
-        type: String = "text/plain",
-        accessName: String = title,
-        fileId: String? = "file-1",
-        artifactId: String? = null,
-        info: ArtifactInfo? = null,
-        problem: ArtifactProblem? = null,
-    ) =
-        ArtifactPreviewState(
-            id = id,
-            item = ArtifactItem(id, title, kind, null),
-            info = info,
-            access =
-                ArtifactAccess(
-                    url = url.toHttpUrl(),
-                    type = type,
-                    name = accessName,
-                    linkSource = null,
-                    fileId = fileId,
-                    artifactId = artifactId,
-                ),
-            problem = problem,
-        )
 
     @Test
     fun canonicalReferencesKeepIdentityAcrossTrustedPlatformOrigins() {
@@ -79,7 +80,7 @@ class MessageArtifactLinkTest {
                     val ref = hash + ext
                     val kind = if (ext.isEmpty()) ArtifactKind.File else ArtifactKind.Image
                     val expected =
-                        MessageArtifact.Reference(
+                        Artifact.Reference(
                             ref,
                             "page=2",
                             "/artifacts/$ref",
@@ -92,9 +93,8 @@ class MessageArtifactLinkTest {
                         val actual = parse(url, web, api)
                         assertEquals(url, expected, actual)
                         assertEquals(url, "/artifacts/$ref#page=2", actual?.previewLink)
-                        if (web == TrustedPlatformUrls.defaultWebOrigin) {
+                        if (web == TrustedPlatformUrls.defaultWebOrigin)
                             assertEquals(url, "/artifacts/$ref", inlineImageSource(url))
-                        }
                     }
                 }
             }
@@ -122,7 +122,7 @@ class MessageArtifactLinkTest {
         }
         val upload = "${fileApi}file-1&filename=photo.png"
         for (origin in listOf("", prodWeb, prodApi)) {
-            val parsed = parse(origin + upload) as? MessageArtifact.AuthenticatedFile
+            val parsed = parse(origin + upload) as? Artifact.AuthenticatedFile
             assertEquals(origin, "file-1", parsed?.fileId)
         }
         val tplBad =
@@ -166,7 +166,7 @@ class MessageArtifactLinkTest {
             assertEquals(
                 url,
                 url,
-                (parseMessageArtifact(url) as? MessageArtifact.PublishedFile)?.canonicalLink,
+                (parseMessageArtifact(url) as? Artifact.PublishedFile)?.canonicalLink,
             )
         }
         val signed =
@@ -207,7 +207,7 @@ class MessageArtifactLinkTest {
 
     @Test
     fun canonicalUuidReferencesValidateVersionVariantAndNonDegenerateHashes() {
-        val parsed = parseMessageArtifact("/artifacts/$uuid.pdf") as? MessageArtifact.Reference
+        val parsed = parseMessageArtifact("/artifacts/$uuid.pdf") as? Artifact.Reference
         assertEquals("$uuid.pdf", parsed?.reference)
         assertEquals(ArtifactKind.Pdf, parsed?.kind)
         for (bad in
@@ -215,20 +215,18 @@ class MessageArtifactLinkTest {
                 "/artifacts/${"0".repeat(32)}.pdf",
                 "/artifacts/${"f".repeat(32)}.pdf",
                 "/artifacts/01937f5e1a2b0c3d0e4f5a6b7c8d9e0f.pdf",
-            )) {
-            assertNull(bad, parseMessageArtifact(bad))
-        }
+            )) assertNull(bad, parseMessageArtifact(bad))
     }
 
     @Test
     fun shortPublicOriginsAndPlatformCdnsClassifyAsPublishedFilesWithAccurateKinds() {
         val img = parseMessageArtifact("https://a.okou.io/j0cekeay38.png")
-        assertTrue(img is MessageArtifact.PublishedFile)
+        assertTrue(img is Artifact.PublishedFile)
         assertEquals(ArtifactKind.Image, img?.kind)
         assertEquals("j0cekeay38.png", img?.defaultTitle)
 
         val hex24 = parseMessageArtifact("https://files.sites.vm7.io/0123456789abcdef01234567.mp4")
-        assertEquals(ArtifactKind.Video, (hex24 as? MessageArtifact.PublishedFile)?.kind)
+        assertEquals(ArtifactKind.Video, (hex24 as? Artifact.PublishedFile)?.kind)
 
         val clip = "/artifacts/user_1/dir/clip.mp3"
         val cdn = pub("https://cdn.okou.io$clip", stagingWeb, stagingApi)
@@ -288,11 +286,11 @@ class MessageArtifactLinkTest {
     fun publishedSitesAndOfficialTemplatePreviewsAreDistinguishedFromHostedSites() {
         val tpl = "https://static.vm0.io/vm0/artifact-templates"
         val pv = parseMessageArtifact("https://pv-demo.okou.app/index.html")
-        assertEquals(ArtifactKind.Website, (pv as? MessageArtifact.PublishedSite)?.kind)
+        assertEquals(ArtifactKind.Website, (pv as? Artifact.PublishedSite)?.kind)
         assertTrue(
-            parseMessageArtifact("https://demo.sites.vm0.io/") is MessageArtifact.PublishedSite,
+            parseMessageArtifact("https://demo.sites.vm0.io/") is Artifact.PublishedSite,
         )
-        assertTrue(parseMessageArtifact("https://launch.okou.app/") is MessageArtifact.HostedSite)
+        assertTrue(parseMessageArtifact("https://launch.okou.app/") is Artifact.HostedSite)
 
         val images = "$tpl/illustration"
         for (url in
@@ -302,22 +300,18 @@ class MessageArtifactLinkTest {
                 "$images/social-v1/in-motion/feed.webp",
                 "$images/brand-guides-v1/sovra/cover.webp",
                 "$images/brand-guides-v1/sovra/6.webp",
-            )) {
-            assertEquals(url, ArtifactKind.Image, pub(url)?.kind)
-        }
+            )) assertEquals(url, ArtifactKind.Image, pub(url)?.kind)
         val vidUrl = "$tpl/video/df99de74-8eea-420c-86d1-c104ba5ba6b6/video-df99de74.mp4"
-        val actualKind = (parseMessageArtifact(vidUrl) as? MessageArtifact.PublishedFile)?.kind
+        val actualKind = (parseMessageArtifact(vidUrl) as? Artifact.PublishedFile)?.kind
         assertEquals(ArtifactKind.Video, actualKind)
         for (url in
             listOf(
                 "$tpl/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
                 "$tpl/presentation/in-motion-v1/ambient-tide.html",
-            )) {
-            assertTrue(url, parseMessageArtifact(url) is MessageArtifact.PublishedSite)
-        }
+            )) assertTrue(url, parseMessageArtifact(url) is Artifact.PublishedSite)
         assertTrue(
             parse("https://welcome-my-okou-20261125.okou.app", stagingWeb, stagingApi)
-                is MessageArtifact.PublishedSite,
+                is Artifact.PublishedSite,
         )
         assertNull(parseMessageArtifact("$images/brand-guides-v1/sovra/unlisted.webp"))
         assertNull(parseMessageArtifact("$tpl/presentation/in-motion-v1/unlisted.html"))
@@ -398,15 +392,14 @@ class MessageArtifactLinkTest {
         assertSameId(expected, "/f/reader/id/report.pdf#page=1", "/f/reader/id/report.pdf#page=2")
 
         val pv = "https://pv-demo.okou.app/"
-        val slide = parseMessageArtifact("${pv}#slide-2") as? MessageArtifact.PublishedSite
+        val slide = parseMessageArtifact("${pv}#slide-2") as? Artifact.PublishedSite
         assertEquals("${pv}#slide-2", slide?.canonicalLink)
         assertEquals(pv, slide?.identityKey)
 
         val host = "https://launch.okou.app"
-        val sub1 = parseMessageArtifact("$host/page-1#top", prodWeb) as? MessageArtifact.HostedSite
-        val sub1b =
-            parseMessageArtifact("$host/page-1#bottom", prodWeb) as? MessageArtifact.HostedSite
-        val sub2 = parseMessageArtifact("$host/page-2", prodWeb) as? MessageArtifact.HostedSite
+        val sub1 = parseMessageArtifact("$host/page-1#top", prodWeb) as? Artifact.HostedSite
+        val sub1b = parseMessageArtifact("$host/page-1#bottom", prodWeb) as? Artifact.HostedSite
+        val sub2 = parseMessageArtifact("$host/page-2", prodWeb) as? Artifact.HostedSite
         assertEquals("$host/", sub1?.canonicalLink)
         assertEquals("$host/page-1#top", sub1?.previewLink)
         assertEquals("$host/page-1", sub1?.identityKey)
@@ -415,25 +408,21 @@ class MessageArtifactLinkTest {
 
         for (site in
             listOf("https://4nnp6iwpss.okou.app", "https://sproutpop-launch-deck-p9jk.okou.app")) {
-            assertTrue(site, parseMessageArtifact(site, prodWeb) is MessageArtifact.HostedSite)
+            assertTrue(site, parseMessageArtifact(site, prodWeb) is Artifact.HostedSite)
         }
         val guideUrl =
             "https://welcome-my-okou-20261125.okou.app/assets/my-okou-instructions-8ec43cd079ea.png"
-        assertEquals(
-            ArtifactKind.Image,
-            (parseMessageArtifact(guideUrl, prodWeb) as? MessageArtifact.PublishedFile)?.kind,
-        )
+        val actual = (parseMessageArtifact(guideUrl, prodWeb) as? Artifact.PublishedFile)?.kind
+        assertEquals(ArtifactKind.Image, actual)
 
         val cover =
             "https://static.vm0.io/vm0/welcome-thread/2026-10-26-previews/sproutpop-a826bd3d2831.png"
         val welcome = "https://sproutpop-launch-deck-p9jk.okou.app"
-        for (url in listOf(welcome, "$welcome/")) {
-            assertEquals(
-                url,
-                cover,
-                (parseMessageArtifact(url, stagingWeb) as? MessageArtifact.PublishedSite)?.coverUrl,
-            )
-        }
+        for (url in listOf(welcome, "$welcome/")) assertEquals(
+            url,
+            cover,
+            (parseMessageArtifact(url, stagingWeb) as? Artifact.PublishedSite)?.coverUrl,
+        )
         assertNull(parseMessageArtifact("https://unrelated-site.okou.app", stagingWeb))
     }
 
@@ -464,11 +453,8 @@ class MessageArtifactLinkTest {
         fun check(preview: ArtifactPreviewState, fileId: String, name: String) =
             assertEquals(ArtifactQuoteMetadata(fileId, name, id), preview.resolveQuoteMetadata())
         check(withAccess, "file-from-access", "access-name.md")
-        check(
-            ArtifactPreviewState(id = id, item = item, info = info),
-            "file-from-resource",
-            "resource-name.md",
-        )
+        val artifactPreviewState = ArtifactPreviewState(id = id, item = item, info = info)
+        check(artifactPreviewState, "file-from-resource", "resource-name.md")
         val blankNames =
             withAccess.copy(
                 access = checkNotNull(withAccess.access).copy(name = ""),
@@ -479,10 +465,9 @@ class MessageArtifactLinkTest {
 
     @Test
     fun resolveQuoteMetadataExtractsReferenceArtifactIdEvenWhenLinkSourceAbsent() {
-        val link = "https://app.okou.ai/artifacts/abc1234567.pdf"
         val preview =
             previewWithAccess(
-                id = link,
+                id = "https://app.okou.ai/artifacts/abc1234567.pdf",
                 title = "spec.pdf",
                 kind = ArtifactKind.Pdf,
                 url = "https://cdn.okou.io/spec.pdf",
@@ -494,10 +479,8 @@ class MessageArtifactLinkTest {
         assertEquals(expected, preview.resolveQuoteMetadata())
 
         val withoutArtifactId = preview.copy(access = preview.access?.copy(artifactId = null))
-        assertEquals(
-            ArtifactQuoteMetadata("file-ref-1", "spec.pdf", null),
-            withoutArtifactId.resolveQuoteMetadata(),
-        )
+        val expectedValue = ArtifactQuoteMetadata("file-ref-1", "spec.pdf", null)
+        assertEquals(expectedValue, withoutArtifactId.resolveQuoteMetadata())
     }
 
     @Test
@@ -516,15 +499,11 @@ class MessageArtifactLinkTest {
         )
         val externalId = externalMediaPreviewId("https://cdn.example.com/photo.png")
         val item = ArtifactItem(externalId, "photo.png", ArtifactKind.Image, null)
-        val state = ArtifactPreviewState(id = externalId, item = item)
-        checkAbsent(state)
+        checkAbsent(ArtifactPreviewState(id = externalId, item = item))
         checkAbsent(previewWithAccess("art-1", fileId = "  "))
         checkAbsent(previewWithAccess("art-2", title = " ", fileId = "file-2"))
-        for (problem in
-            listOf(ArtifactProblem.Denied, ArtifactProblem.Missing, ArtifactProblem.Unavailable)) {
-            checkAbsent(
-                previewWithAccess("art-unavail", fileId = "file-unavail", problem = problem),
-            )
-        }
+        for (problem in listOf(Problem.Denied, Problem.Missing, Problem.Unavailable)) checkAbsent(
+            previewWithAccess("art-unavail", fileId = "file-unavail", problem = problem),
+        )
     }
 }

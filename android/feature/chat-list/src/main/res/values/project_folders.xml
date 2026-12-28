@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_use_project">Use this project</string>
+    <string name="composer_create_on_first_send">The project will be created when you send your first message.</string>
+    <string name="project_folder">Computer folder</string>
+    <string name="project_folder_optional">Optional</string>
+    <string name="project_folder_choose_computer">Choose computer</string>
+    <string name="project_folder_choose">Choose folder</string>
+    <string name="project_folder_my">My computers</string>
+    <string name="project_folder_shared">Shared with me</string>
+    <string name="project_folder_search">Search computers</string>
+    <string name="project_folder_loading">Loading…</string>
+    <string name="project_folder_offline">Offline</string>
+    <string name="project_folder_none">No computers available. You can still create a project without a folder.</string>
+    <string name="project_folder_load_computers">Couldn’t load computers.</string>
+    <string name="project_folder_path">Folder path</string>
+    <string name="project_folder_open">Open folder</string>
+    <string name="project_folder_up">Parent folder</string>
+    <string name="project_folder_select">Select “%1$s”</string>
+    <string name="project_folder_clear">Clear folder</string>
+    <string name="project_folder_empty">No subfolders</string>
+    <string name="project_folder_truncated">Some folders may be missing. Enter a path to open another folder.</string>
+    <string name="project_folder_permanent">You can’t change or remove the folder after creating the project.</string>
+    <string name="project_folder_discard">Your project name and folder selection will be discarded.</string>
+    <string name="project_folder_access">You no longer have access to this computer. Choose another or clear the folder.</string>
+    <string name="project_folder_denied">You don’t have permission to open this folder.</string>
+    <string name="project_folder_missing">Folder not found. Check the path.</string>
+    <string name="project_folder_disconnected">Couldn’t read folders. Check the connection and try again.</string>
+    <string name="project_folder_unsupported">Update Okou on this computer to browse folders.</string>
+    <string name="project_folder_invalid">This path can’t be used for a project. Choose another folder.</string>
+</resources>

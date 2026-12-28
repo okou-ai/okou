@@ -1,3 +1,4 @@
+import { connectorOAuthBindingRequestSchema } from "./connector-oauth-completion";
 import { customConnectorIconDataUrlSchema } from "../validators/custom-connector-icon";
 import {
   array,
@@ -359,6 +360,7 @@ export type UpdateCustomConnectorBody = zInfer<
 
 export const startCustomConnectorOAuth2BodySchema = object({
   account: connectorAccountMutationIntentSchema,
+  completion: connectorOAuthBindingRequestSchema.optional(),
 }).strict();
 
 export const customConnectorValueInputSchema = object({

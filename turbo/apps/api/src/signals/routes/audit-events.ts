@@ -232,7 +232,8 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   const query = get(query$);
   const plan = await set(loadOrgPlanCapabilities$, owner.orgId, signal);
   const canPage = plan?.planKey === "team" && plan.status === "active";
-  if (!canPage && query.before) {
+  const pageNumber = query.page ?? 1;
+  if (!canPage && (query.before || pageNumber > 1)) {
     return { status: 200 as const, body: { events: [], nextCursor: null } };
   }
   const db = get(db$);
@@ -296,7 +297,8 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     )
     .where(and(visible, auditFilters(query)))
     .orderBy(desc(auditEvents.sequence))
-    .limit(canPage ? query.limit + 1 : query.limit);
+    .limit(canPage ? query.limit + 1 : query.limit)
+    .offset((pageNumber - 1) * query.limit);
   signal.throwIfAborted();
   const page = rows.slice(0, query.limit);
   return {

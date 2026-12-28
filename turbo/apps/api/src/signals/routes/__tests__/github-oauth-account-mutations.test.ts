@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { Buffer } from "node:buffer";
 import { generateKeyPairSync, randomInt } from "node:crypto";
 
@@ -5,8 +6,8 @@ import {
   connectorAccountsContract,
   type ConnectorAccountMutationIntent,
 } from "@okouai/api-contracts/contracts/connector-accounts";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { integrationsGithubContract } from "@okouai/api-contracts/contracts/integrations-github";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -14,11 +15,11 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { mockOptionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { connectorAccountRoutes } from "../connector-accounts";
+import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { githubOauthRoutes } from "../github-oauth";
 import { integrationsGithubRoutes } from "../integrations-github";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -48,10 +49,7 @@ const context = testContext();
 const oauthStart = setupApp({ context, routes: builtinConnectorsRoutes })(
   builtinConnectorOauthStartContract,
 );
-const oauthCallback = setupApp({
-  context,
-  routes: builtinConnectorsSlugCallbackRoutes,
-})(builtinConnectorsSlugCallbackContract);
+
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
@@ -89,10 +87,13 @@ async function connectGithub(
   mockGitHubConnectorOAuth(identity);
   signIn(actor);
   const started = await accept(
-    oauthStart.start({
-      headers: AUTH_HEADERS,
-      params: { connectorSlug: "github" },
-      body: { authMethod: "oauth", account },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return oauthStart.start({
+        extraHeaders,
+        headers: AUTH_HEADERS,
+        params: { connectorSlug: "github" },
+        body: { completion, authMethod: "oauth", account },
+      });
     }),
     [200],
   );
@@ -103,15 +104,14 @@ async function connectGithub(
     throw new Error("Expected a GitHub authorization state");
   }
   const callback = await accept(
-    oauthCallback.callback({
-      headers: {},
-      params: { connectorSlug: "github" },
-      query: {
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "github" },
+      {
         code: `code-${identity.userId}`,
         state,
-        responseMode: "json",
       },
-    }),
+    ),
     [200],
   );
   expect(callback.body.status).toBe("success");
@@ -293,10 +293,13 @@ async function installGithubApp(
 async function startGithubOauthState(actor: ApiTestUser): Promise<string> {
   signIn(actor);
   const started = await accept(
-    oauthStart.start({
-      headers: AUTH_HEADERS,
-      params: { connectorSlug: "github" },
-      body: { authMethod: "oauth", account: { intent: "add" } },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return oauthStart.start({
+        extraHeaders,
+        headers: AUTH_HEADERS,
+        params: { connectorSlug: "github" },
+        body: { completion, authMethod: "oauth", account: { intent: "add" } },
+      });
     }),
     [200],
   );
@@ -342,24 +345,24 @@ async function setupTwoInstalledOrgsWithBothConnected() {
   const firstState = await startGithubOauthState(first);
   const secondState = await startGithubOauthState(second);
 
-  const [firstCallback, secondCallback] = await Promise.all([
-    accept(
-      oauthCallback.callback({
-        headers: {},
-        params: { connectorSlug: "github" },
-        query: { code: "code-901", state: firstState, responseMode: "json" },
-      }),
-      [200],
+  signIn(first);
+  const firstCallback = await accept(
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "github" },
+      { code: "code-901", state: firstState },
     ),
-    accept(
-      oauthCallback.callback({
-        headers: {},
-        params: { connectorSlug: "github" },
-        query: { code: "code-902", state: secondState, responseMode: "json" },
-      }),
-      [200],
+    [200],
+  );
+  signIn(second);
+  const secondCallback = await accept(
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "github" },
+      { code: "code-902", state: secondState },
     ),
-  ]);
+    [200],
+  );
   expect(firstCallback.body.status).toBe("success");
   expect(secondCallback.body.status).toBe("success");
 
@@ -468,6 +471,67 @@ test("github-oauth-account-mutations-003 (2/2) refreshes the existing sibling ac
       }),
     ]),
   );
+});
+
+test("an unlinked installation binds the GitHub connect URL to its browser and limits CLI callers to confirmation", async () => {
+  const actor = createBddApi(context).user();
+  await installGithubApp(
+    createAppWithRoutes({
+      signal: context.signal,
+      routes: GITHUB_SETUP_ROUTES,
+    }),
+    actor,
+  );
+  mockGitHubConnectorOAuth({ userId: 903, login: "github-member" });
+  signIn(actor);
+  const delegated = await accept(
+    integrationsGithub.getInstallation({
+      headers: AUTH_HEADERS,
+      extraHeaders: { "x-client-type": "CLI" },
+    }),
+    [200],
+  );
+  expect(new URL(delegated.body.connectUrl).pathname).toBe(
+    "/connectors/oauth/confirm",
+  );
+  expect(delegated.headers.get("set-cookie")).toBeNull();
+
+  const browser = await accept(
+    integrationsGithub.getInstallation({ headers: AUTH_HEADERS }),
+    [200],
+  );
+  const url = new URL(browser.body.connectUrl);
+  const state = url.searchParams.get("state");
+  const cookie = browser.headers.get("set-cookie")?.split(";")[0];
+  if (!state || !cookie) {
+    throw new Error("Expected a browser-bound GitHub authorization");
+  }
+  const client = setupApp({ context, routes: connectorOAuthCompletionRoutes })(
+    connectorOAuthCompletionContract,
+  );
+  const staged = await accept(
+    client.submitReturn({
+      body: {
+        target: { kind: "builtin", connectorSlug: "github" },
+        query: { state, code: "code-903" },
+      },
+    }),
+    [200],
+  );
+  const { attemptId, ticket } = staged.body;
+  const result = await accept(
+    client.complete({
+      headers: AUTH_HEADERS,
+      extraHeaders: { origin: new URL(env("APP_URL")).origin, cookie },
+      body: { kind: "return", attemptId, ticket },
+    }),
+    [200],
+  );
+  expect(result.body.status).toBe("success");
+  await expect(readGithubInstallation(actor)).resolves.toMatchObject({
+    isConnected: true,
+    connectedGithubUserId: "903",
+  });
 });
 
 test("github-oauth-account-mutations-001 (1/3) links only the first organization's active installation on its callback", async () => {

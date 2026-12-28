@@ -66,6 +66,7 @@ import { builtinConnectorsAutomaticRoutes } from "./routes/connectors-automatic"
 import { builtinConnectorsExternalCodeRoutes } from "./routes/connectors-external-code";
 import { builtinConnectorsOauthDeviceAuthRoutes } from "./routes/connectors-oauth-device-auth";
 import { builtinConnectorsSlugCallbackRoutes } from "./routes/connectors-slug-callback";
+import { connectorOAuthCompletionRoutes } from "./routes/connector-oauth-completion";
 import { cronBrowserReconcileRoutes } from "./routes/cron-browser-reconcile";
 import { cronCleanupSandboxesRoutes } from "./routes/cron-cleanup-sandboxes";
 import { cronCleanupXResourceReadsRoutes } from "./routes/cron-cleanup-x-resource-reads";
@@ -220,6 +221,7 @@ import { teamsConnectRoutes } from "./routes/teams-connect";
 import { teamsOauthRoutes } from "./routes/teams-oauth";
 import { uploadsCompleteRoutes } from "./routes/uploads-complete";
 import { uploadsMultipartRoutes } from "./routes/uploads-multipart";
+import { uploadsVoiceRoutes } from "./routes/uploads-voice";
 import { uploadsPrepareRoutes } from "./routes/uploads-prepare";
 import { usageMembersRoutes } from "./routes/usage-members";
 import { usageRecordRoutes } from "./routes/usage-record";
@@ -307,6 +309,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...walletRoutes,
   ...linkApprovalWorkflowRoutes,
   ...builtinConnectorsSlugCallbackRoutes,
+  ...connectorOAuthCompletionRoutes,
   ...cronCompactChatThreadSnapshotsRoutes,
   ...cronProjectChatEventSearchRoutes,
   ...cronSnapshotChatEventsRoutes,
@@ -511,6 +514,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...uploadsMultipartRoutes,
   ...prefillRoutes,
   ...uploadsPrepareRoutes,
+  ...uploadsVoiceRoutes,
   ...presentationTemplatesRoutes,
   ...userTemplatesRoutes,
   ...registryResourceDownloadRoutes,

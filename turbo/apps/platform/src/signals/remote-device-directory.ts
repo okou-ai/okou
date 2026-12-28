@@ -1,5 +1,8 @@
 import { command, computed, state } from "ccstate";
-import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
+import type {
+  RemoteDeviceConnection,
+  RemoteDirectoryDevice,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { authenticatedSessionKey$ } from "./auth.ts";
@@ -36,7 +39,7 @@ export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
   });
 });
 
-export const remoteDeviceInventory$ = computed(async (get) => {
+export const remoteDeviceDirectory$ = computed(async (get) => {
   const session = get(authenticatedSessionKey$);
   get(directoryRevision$);
   if (!session) {
@@ -49,18 +52,38 @@ export const remoteDeviceInventory$ = computed(async (get) => {
   return body.devices.map(readDirectoryItem);
 });
 
-// Phone entries count toward the owner's allowance but cannot be used by
-// the computer dashboard, project folders, chat mentions or grant pickers.
-export function isComputerDevice(device: RemoteDirectoryDevice) {
-  return device.connections.every((connection) => {
-    return connection.kind === "desktop" || connection.kind === "standalone";
+export function terminalDevice(
+  devices: readonly RemoteDirectoryDevice[] | undefined,
+  connectionId: string,
+  agentsEnabled = false,
+) {
+  const device = devices?.find((item) => {
+    return item.connections.some((c) => {
+      return c.id === connectionId;
+    });
   });
+  const connection = device?.connections.find((c) => {
+    return c.id === connectionId;
+  });
+  const terminal = !!connection?.supportsTerminal;
+  const agent = terminal && !!connection?.supportsAgent && agentsEnabled;
+  return { device, connection, terminal, agent };
 }
 
-export const remoteDeviceDirectory$ = computed(async (get) => {
-  const devices = await get(remoteDeviceInventory$);
-  return devices.filter(isComputerDevice);
-});
+export function canOpenBrowserPanel(
+  device: Pick<RemoteDirectoryDevice, "ownerAccess" | "supportsResources">,
+  connection:
+    | Pick<RemoteDeviceConnection, "supportsTerminal" | "supportsRemoteDesktop">
+    | undefined,
+) {
+  return Boolean(
+    connection &&
+    (device.ownerAccess ||
+      device.supportsResources ||
+      connection.supportsTerminal ||
+      connection.supportsRemoteDesktop),
+  );
+}
 
 // Keep the displayed order until the refreshed inventory actually arrives.
 export const computerCatalog$ = computed(async (get) => {
@@ -75,7 +98,7 @@ export const computerCatalog$ = computed(async (get) => {
   function rank(device: RemoteDirectoryDevice) {
     return ranks.get(device.connections[0]?.id ?? device.id) ?? 0;
   }
-  const devices = await get(remoteDeviceInventory$);
+  const devices = await get(remoteDeviceDirectory$);
   return [...devices].sort((a, b) => {
     return (
       rank(b) - rank(a) ||
@@ -84,9 +107,4 @@ export const computerCatalog$ = computed(async (get) => {
       a.id.localeCompare(b.id)
     );
   });
-});
-
-export const computerPanelDevices$ = computed(async (get) => {
-  const devices = await get(computerCatalog$);
-  return devices.filter(isComputerDevice);
 });

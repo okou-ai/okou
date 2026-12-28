@@ -20,7 +20,7 @@ import {
   OKOU_SHORT_ARTIFACTS_ORIGIN,
   publicArtifactsBaseUrl,
 } from "../../lib/file-url";
-import { hostedLinkDomain, hostedLinkOrigin } from "../../lib/link-layout";
+import { hostedLinkSuffix, hostedLinkOrigin } from "../../lib/link-layout";
 import { inferMimetype } from "../../lib/mimetype";
 import { db$, type ReadonlyDb } from "../external/db";
 import {
@@ -117,10 +117,10 @@ export function messageArtifactAddress(value: string) {
   const urls = publicationUrls(url, local);
   let siteSlug: string | undefined;
   for (const layout of ["current", "legacy"] as const) {
-    const domain = hostedLinkDomain(layout);
-    const label = url.hostname.slice(0, -(domain.length + 1));
+    const suffix = hostedLinkSuffix(layout);
+    const label = url.hostname.slice(0, -suffix.length);
     if (
-      url.hostname.endsWith(`.${domain}`) &&
+      url.hostname.endsWith(suffix) &&
       /^[a-z0-9][a-z0-9-]*$/u.test(label) &&
       url.origin === hostedLinkOrigin(layout, label)
     ) {

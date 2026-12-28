@@ -55,6 +55,7 @@ import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { builtinConnectorsSlugCallbackContract } from "../contracts/connectors-slug-callback";
+import { connectorOAuthCompletionContract } from "../contracts/connector-oauth-completion";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
@@ -147,6 +148,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.artifactCatalogContract.list",
     route: artifactCatalogContract.list,
+  },
+  {
+    id: "ios.artifactMentionCandidatesContract.search",
+    route: artifactMentionCandidatesContract.search,
   },
   {
     id: "ios.artifactMentionCandidatesContract.list",
@@ -512,9 +517,14 @@ export const iosClientContracts: readonly {
     id: "ios.builtinConnectorOauthStartContract.start",
     route: builtinConnectorOauthStartContract.start,
   },
+  // iOS 0.105.0 (325) still calls this route for provider app results (#60266).
   {
     id: "ios.builtinConnectorsSlugCallbackContract.callback",
     route: builtinConnectorsSlugCallbackContract.callback,
+  },
+  {
+    id: "ios.connectorOAuthCompletionContract.complete",
+    route: connectorOAuthCompletionContract.complete,
   },
   {
     id: "ios.builtinConnectorOpenIdStartContract.start",
@@ -674,6 +684,7 @@ export const iosClientContracts: readonly {
     id: "ios.uploadsContract.preparePrivate",
     route: uploadsContract.preparePrivate,
   },
+  { id: "ios.uploadsContract.voice", route: uploadsContract.voice },
   {
     id: "ios.userModelPreferenceContract.get",
     route: userModelPreferenceContract.get,

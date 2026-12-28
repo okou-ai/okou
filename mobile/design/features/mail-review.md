@@ -218,8 +218,10 @@ that stops being ready.
     draft.` in `OnSurfaceVariant`, checkbox disabled, row still clickable to
     open detail) and confirmed unavailable or deleted rows (kept in place under
     `All` without checkbox, activation, or chevron) without blocking other
-    streamed rows. Preserves already-delivered rows if the stream fails or ends
-    early, and cancels active streams on panel dismissal or lifecycle pause.
+    streamed rows. A successful detail read restores the summary and eligible
+    actions for a failed row. Preserves already-delivered rows if the stream
+    fails or ends early, and cancels active streams on panel dismissal or
+    lifecycle pause.
     Empty states: `No drafts left` when `Drafts` has no remaining unsent items,
     `No matching emails` otherwise. Batch and attachment rows use the shared
     [inset grouped rows](../shared/components.md#list-rows-and-segmented-lists)
@@ -231,26 +233,77 @@ that stops being ready.
     disables on loading, failed-summary, queued, sending, reconnect-required,
     recipientless, or unconfirmed rows and during active bulk actions. Shows a
     `Select all ready` tri-state checkbox row when `Drafts` is non-empty outside
-    the `Sent` filter.
+    the `Sent` filter. Ignore a delayed checkbox or Select all tap if any
+    draft it would select is no longer ready. Recovery requires a fresh tap.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
     running, a bulk outcome notice is shown, or a capability check failed.
     Places a tonal destructive `Discard` (red label) before filled `Send` /
-    `Send N` (enabled when `>= 1` ready draft is selected and idle).
+    `Send N` (enabled when `>= 1` ready draft is selected and idle). Both
+    actions use the ready selection in batch order across pages and filters.
+    If a tap arrives after that selection or its reviewed content changes,
+    ignore the tap. A confirmation applies only to the dialog the user saw.
+    If a selected draft's summary changes before confirmation, close the
+    dialog and keep eligible drafts selected. Restoring the original summary
+    still requires opening a new dialog.
+    From confirmation through the Gmail policy check and each write, keep
+    Send and Discard disabled for that draft in detail and other batches.
+    Release the drafts if the check fails or the review closes during the
+    check. Recheck each draft before writing. Skip a queued
+    draft if a refresh changes its reviewed content or reports it missing
+    before dispatch. Even if a later refresh restores the original content,
+    the user must confirm the draft again.
+    If a read loses access during review or a write, hide the draft details
+    and summary and clear its selection. A late receipt still counts toward
+    the result but cannot restore the email content. If access is lost during
+    Outlook deletion verification, wait for a fresh status check. A session
+    or authorization failure stops further submissions in the batch and
+    closes pending approvals. A missing draft affects only that draft.
+    Keep any action already started on another device pending until its
+    outcome is confirmed.
+    For both actions, count each draft once. Include confirmations received
+    while later drafts are in progress. If another device completes Gmail
+    approval, count the result even when a card or detail refresh arrives
+    before the approval response. Close the stale prompt without submitting
+    again. Gmail can show a temporary sending status during a local request.
+    If the user declines and the draft returns to an editable state, allow
+    a fresh confirmation. Distinguish an interrupted request with an unknown
+    outcome from a draft that never started. An individual retry does not
+    change the result of the earlier batch attempt.
   - **Bulk Send:** Confirms in the
     [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     previewing up to 3 emails + remaining count
-    (`Each email will be sent separately.` for multiple drafts). Re-verifies
+    (`Each email will be sent separately.` for multiple drafts). When a row
+    loses its selection during refresh, close any pending Send or Discard
+    dialog that includes it. If the batch lists the row as unavailable, keep
+    only a disabled notice while awaiting review. Clear the email content
+    and replace the Send preview with `Email draft unavailable`. Close the
+    notice when review confirms the loss, detail access is denied, or the
+    row becomes available again. Recovery leaves the row unselected and
+    preserves other selections. Re-verifies
     batch-send availability before submitting (closing without sending if
     disabled, showing a temporary notice if the check fails). Announces partial
     outcomes politely (`sent`, `queued`, `already deleted`, `failed`,
     `couldn’t be confirmed`, `not sent`, `skipped`, rate-limit guidance),
     keeping failed/rate-limited/not-started drafts selected for retry while
     deselecting resolved or unconfirmed ones without triggering reload storms.
+    When a detail, batch card or review stream confirms a send, the row and
+    batch counts keep that result even if the response is lost or still shows
+    the send in progress. A confirmed send supersedes an earlier queue receipt.
   - **Bulk Discard:** Confirms destructively (`Discard N drafts?` / `Move to
     Trash` noting sent emails are unaffected), deletes selected drafts
     sequentially with live progress (`Discarding X of Y…`, preserving Outlook
     post-delete verification), and stops early on provider rate limits or
-    auth/session failures. Per-row outcomes: `Failed` (`Error`),
+    auth/session failures. Queued drafts still open on demand. Keep confirmed
+    Gmail deletions even if the response is lost. Outlook can roll back a
+    deletion, so a read during the request cannot confirm it. After acknowledgment, a fresh
+    check that finds the draft still exists allows retry in detail and all
+    available rows unless Outlook requires reconnection. If the response is
+    lost, seeing the draft still present does not enable retry. A row reported
+    missing by its batch stays disabled until that batch confirms access. A
+    successful detail refresh restores rows disabled by a denied detail read.
+    Recovery requires selecting the draft again. After an early stop, eligible
+    drafts that never started can be retried. Per-row
+    outcomes: `Failed` (`Error`),
     `Outcome unknown`, `Rate limited`, `No recipients` (`OnSurfaceVariant`).
 - **iOS:**
   - **Segmented controls & inline expansion:** Presents a full-height approval
@@ -304,20 +357,43 @@ that stops being ready.
     embedded-credential or other-scheme links plain text). Give failed launches
     [error priority](../shared/state-and-feedback.md#floating-feedback-and-undo)
     in the panel Snackbar.
-  - **Inline CID images & attachments:** Load authenticated inline draft images
+  - **Inline CID images:** Load authenticated inline draft images
     up to `280dp` tall (`250ms` skeleton `Loading image…`, styled
-    `Image unavailable` on neutral `FieldFill` at `8dp` corners on failure),
-    caching Outlook inline parts while unchanged and reloading Gmail inline
-    images/previews whenever Gmail replaces the draft message. Open previewable
-    attachments (images, PDFs, video, audio, and UTF-8
-    text/Markdown/JSON/CSV/TSV/log files up to `256 KiB`) in the full-screen
-    local viewer above the modal ([Image details](media-viewers.md#image-viewer)
-    for images, `Open with`, `Share file` / `Share image`, and `Save file` /
-    `Save image` once ready); keep unpreviewable or oversized files in the
-    adaptive panel (`Save` and `Open with`, reserving `Preview unavailable` for
-    unreadable files). Offer `Open in Gmail` / `Open in Outlook` via
+    `Image unavailable` on neutral `FieldFill` at `8dp` corners on failure).
+    Keep the failure message outside the body selection so users can copy or
+    quote the text on both sides of an image without including the message.
+    Cache unchanged Outlook inline parts and reload Gmail inline images and
+    previews whenever Gmail replaces the draft message.
+  - **Attachments:** Offer `Open in Gmail` / `Open in Outlook` via
     [External links](../shared/layout-and-navigation.md#external-links) when
     available. Cancel pending downloads when leaving.
+    - If the reported size exceeds `512 MiB`, keep the attachment in the
+      adaptive panel and show `File exceeds 512 MiB`. Skip the download and
+      omit `Save` and `Open with`.
+    - Open supported attachments in the full-screen local viewer above the
+      panel as they download. Use the shared viewers for
+      [images](media-viewers.md#image-viewer) (including `Image details`),
+      [PDFs](media-viewers.md#pdf-viewer), and
+      [video and audio](media-viewers.md#video-and-audio-playback).
+      Apply the individual preview limits for
+      [text and code](document-viewers.md#structured-text-code-and-configuration-documents),
+      [archives](document-viewers.md#archives), and
+      [SQLite databases](document-viewers.md#sqlite-databases).
+      For example, a downloadable `300 KiB` UTF-8 log opens full screen with
+      the first `256 KiB` and a truncation notice.
+    - Once the file is ready, the full-screen viewer’s available actions
+      (`Save file`, `Share file`, and `Open with`) use the complete original
+      even when the preview is truncated. Images use `Save image` and
+      `Share image`.
+    - Keep unsupported formats in the adaptive panel. After a successful
+      download, show `No preview is available for this file` with `Save` and
+      `Open with`. If the file is unavailable, show `Preview unavailable`
+      without either action.
+    - In either preview, if the system file picker stays open while Android
+      recreates the preview, wait for the same attachment to reload and save
+      it once to the chosen destination. Stop if the user cancels or leaves,
+      the download fails, access is lost, or the draft, attachment, message,
+      or downloaded content changes.
   - **Reconnect:** When the provider account requires reconnection, open the
     connector reconnect panel exclusively (keeping verification alive if
     navigating away) and refresh the draft on verified success.
@@ -329,7 +405,13 @@ that stops being ready.
     (including replaced Gmail drafts) for review before proceeding. Discarding
     requires confirmation (`Discard this draft?` for ordinary drafts; Google
     approval for reviewed Gmail drafts); Outlook deletes verify by reading back
-    the original draft before showing `Discarded`. Show `Sending…`,
+    the original draft before showing `Discarded`. If a refresh reports changed
+    content, lost access or a draft that is no longer editable, stop any
+    pending confirmation, including a Gmail approval that arrives later.
+    Already submitted writes still need a result. Losing read access closes
+    the discard dialog and attachment preview. Ignore delayed taps on the
+    unavailable draft. An old dialog cannot confirm or dismiss a new one,
+    even if the same draft becomes readable again. Show `Sending…`,
     `Discarding…`, or `Deleting…` from preflight through resolution, locking
     both writes while in progress, queued, or unconfirmed.
     - `Queued` drafts display `Queued to send shortly. Status updates
@@ -381,17 +463,32 @@ that stops being ready.
     for unopened rows, lazy detail load on row open with Back return, isolated
     row failures/unavailability, and clean stream cancellation on pause or
     dismissal.
+  - Hold a detail read while the batch reports that draft unavailable. Verify
+    its subject, recipients and body stay hidden after the late response, the
+    pending send preview shows `Email draft unavailable` while the stream is
+    held, and other selected drafts stay selected.
+  - For both Send and Discard, deliver a stale two-draft tap after a row
+    fails and loses its selection. Verify that recovery cannot reopen the
+    dialog and a fresh tap acts only on the remaining selection.
+  - While Gmail approval is pending, make a later draft unavailable. Advance
+    to the next approval, close the panel, then restore access and reopen.
+    Verify that the next Send preview excludes both the processed draft and
+    the recovered draft. Repeat with access lost while the panel is closed.
   - Verify bounce recipient expansion (`All N recipients bounced` vs. partial
     lists), batch filtering/pagination/selection persistence, bulk Send partial
     outcomes, and sequential bulk Discard (including Outlook post-delete
     checks).
-  - Verify amber only on `Send`, `Try again`, and the one-time Google approval:
+  - Verify filled `Send`, `Try again`, and one-time Google approval actions,
     tonal red `Discard` / `Move to Trash` / denial, muted card details and
     `Reconnect`, green `Sent` in the panel, the `16dp` card glyph and chevron,
     and the neutral logo tile, in light and dark themes.
   - Verify draft content rendering, selection `Quote`, CID image reload on Gmail
     draft replacement, full-screen vs. panel attachment preview, `Check status`
     reconciliation, and `320dp` / `200%` wrapping in light and dark themes.
+  - In both attachment previews, verify that choosing a destination before or
+    after reload saves the same file once. Replacing a Gmail message must
+    leave the original destination untouched, even if the attachment bytes
+    change before the new message ID arrives.
 - On iOS:
   - Check short and long reviewed Gmail drafts (full-height `"Draft"` / `"Email"`
     sheet, inline `"Send this email?"` confirmation, large text stacking, known

@@ -9,10 +9,6 @@
     <string name="conversation_reset_done">已重置 Codex 用量</string>
     <string name="conversation_reset_nothing">没有需要重置的用量。</string>
     <string name="conversation_reset_already_redeemed">此重置请求已经兑换。</string>
-    <string name="options_action_select_option">选项</string>
-    <string name="options_action_confirmed">已提交选择</string>
-    <string name="options_action_read_failed">无法检查此请求，但仍可直接提交。</string>
-    <string name="options_action_write_failed">无法提交你的选择，请重试。</string>
     <string name="gmail_attachment_title">添加 Gmail 附件</string>
     <string name="gmail_attachment_hint">选择已保存的文件，在聊天框确认后发送。</string>
     <string name="gmail_run_attachment_approve">允许一次并继续</string>
@@ -22,7 +18,6 @@
     <string name="gmail_run_attachment_review">Okou 将从 Gmail 下载这些附件，在当前对话中继续处理。私有副本仅供下一轮任务读取，最长 24 小时。</string>
     <string name="gmail_run_attachment_submitted">已提交文件，仅本轮可用。</string>
     <string name="gmail_run_attachment_title">允许读取 Gmail 附件吗？</string>
-    <string name="gmail_run_attachment_scope">仅本次运行可用</string>
     <string name="gmail_run_attachment_unavailable">无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。</string>
     <string name="gmail_run_attachment_from">发件人：%1$s</string>
     <string name="gmail_trigger_title">Gmail 触发器</string>

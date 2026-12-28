@@ -15,6 +15,7 @@ import { useLastResolved, useGet, useSet } from "ccstate-react";
 import {
   Bug,
   Building,
+  Cloud,
   Coins,
   Cpu,
   CreditCard,
@@ -32,7 +33,11 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../../../i18n/index.ts";
-import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
+import { ComputersSection } from "./sections/computers-section.tsx";
+import {
+  featureSwitches$,
+  workspaceComputers$,
+} from "../../../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
@@ -84,6 +89,7 @@ const SECTION_CONFIG = {
   debug: { Component: DebugSection, icon: Bug },
   general: { Component: OrgGeneralTab, icon: Building },
   people: { Component: OrgMembersTab, icon: Users },
+  computers: { Component: ComputersSection, icon: Cloud },
   billing: { Component: BillingSection, icon: CreditCard },
   usage: { Component: CreditBalanceSection, icon: Coins },
   "usage-records": { Component: UsageRecordsSection, icon: History },
@@ -166,6 +172,16 @@ const STATIC_SECTION_META = {
       }),
       description: i18n.t(($) => {
         return $.settings.dialog.sections.general.description;
+      }),
+    };
+  },
+  computers: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.computers.settings;
+      }),
+      description: i18n.t(($) => {
+        return $.computers.rule;
       }),
     };
   },
@@ -261,8 +277,14 @@ function sectionMetaFor(
 
 // A section whose feature switch is off is left out of the sidebar, and a link
 // that names it opens Preference instead.
-function switchedOffSections(showDebug: boolean): ReadonlySet<SettingsSection> {
+function switchedOffSections(
+  showDebug: boolean,
+  showComputers: boolean,
+): ReadonlySet<SettingsSection> {
   const hidden = new Set<SettingsSection>();
+  if (!showComputers) {
+    hidden.add("computers");
+  }
   if (!showDebug) {
     hidden.add("debug");
   }
@@ -299,7 +321,9 @@ function buildSidebarGroups(
       label: i18n.t(($) => {
         return $.settings.dialog.groups.workspace;
       }),
-      sections: ["general", "people"],
+      sections: hiddenSections.has("computers")
+        ? ["general", "people"]
+        : ["general", "people", "computers"],
     });
   }
   groups.push(
@@ -488,7 +512,10 @@ function SettingsDialog({
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
-  const hiddenSections = switchedOffSections(showDebug);
+  const hiddenSections = switchedOffSections(
+    showDebug,
+    useGet(workspaceComputers$),
+  );
 
   // If the user lost admin while the dialog is open, fall back to a safe section
   const availableSection = resolveAvailableSettingsSection(
@@ -532,7 +559,7 @@ function SettingsDialog({
             resolvedSection={resolvedSection}
             showUsageDashboard={showUsageDashboard}
             onSectionChange={(section) => {
-              setActiveSection(section, signal);
+              detach(setActiveSection(section, signal), Reason.DomCallback);
             }}
           />
 
@@ -542,7 +569,9 @@ function SettingsDialog({
                 <div
                   className={cn(
                     "flex min-h-7 items-center gap-2",
-                    resolvedSection === "my-okou" && "max-sm:hidden",
+                    (resolvedSection === "my-okou" ||
+                      resolvedSection === "computers") &&
+                      "max-sm:hidden",
                   )}
                 >
                   <h2 className="hidden h-7 items-center text-xl font-semibold tracking-tight text-foreground sm:flex">

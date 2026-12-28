@@ -27,6 +27,8 @@ import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberOkouHaptics
+import ai.okou.android.rememberSettingsMenuFocus
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberSavedEnum
 import ai.okou.android.state.rememberSavedKey
 import androidx.compose.foundation.layout.Column
@@ -49,8 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -194,6 +194,14 @@ enum class ModelPickerPage {
     Models,
 }
 
+enum class ModelSpeed {
+    Standard,
+    Fast,
+    Ultrafast,
+}
+
+private val SelectableModelSpeeds = listOf(ModelSpeed.Standard, ModelSpeed.Fast)
+
 @Composable
 fun ModelPickerSheet(
     title: String,
@@ -241,7 +249,7 @@ fun ModelPickerSheet(
             choices = choices,
             selectedId = selectedId,
             effort = effort,
-            fast = fast,
+            speed = if (fast) ModelSpeed.Fast else ModelSpeed.Standard,
             select = select,
             selectEffort = selectEffort,
             selectFast = selectFast,
@@ -265,7 +273,7 @@ fun ModelPickerContent(
     choices: List<DefaultModelChoice>?,
     selectedId: String?,
     effort: ModelEffort?,
-    fast: Boolean,
+    speed: ModelSpeed,
     select: (String?) -> Unit,
     selectEffort: (ModelEffort) -> Unit,
     selectFast: (Boolean) -> Unit,
@@ -294,7 +302,7 @@ fun ModelPickerContent(
                 choices.firstOrNull { it.id == selectedId },
                 selectedId,
                 effort,
-                fast,
+                speed,
                 selectionKnown,
                 openModels = { openPage(ModelPickerPage.Models) },
                 selectEffort = {
@@ -323,7 +331,7 @@ private fun ModelForm(
     selected: DefaultModelChoice?,
     selectedId: String?,
     effort: ModelEffort?,
-    fast: Boolean,
+    speed: ModelSpeed,
     selectionKnown: Boolean,
     openModels: () -> Unit,
     selectEffort: (ModelEffort) -> Unit,
@@ -332,25 +340,16 @@ private fun ModelForm(
 ) {
     val model = selected?.takeIf { it.canSelect }
     val efforts = model?.efforts.orEmpty()
-    val fastMultiplier = model?.fastMultiplier
+    val fastModel = model?.takeIf { it.supportsFast }
     val modelFocus = remember { FocusRequester() }
-    var effortFocused by remember { mutableStateOf(false) }
-    var speedFocused by remember { mutableStateOf(false) }
     // With a hardware keyboard the form opens on its first row, and a pick comes back to it.
     val inputMode = LocalInputModeManager.current
     var placed by remember { mutableStateOf(false) }
     LaunchedWhenInteractive(placed) {
-        if (placed && inputMode.inputMode == InputMode.Keyboard) modelFocus.requestFocus()
+        if (placed) modelFocus.restoreFocusIfKeyboard(inputMode)
     }
-    // Capture focus before Compose detaches a hidden control.
-    val restoreFocus = efforts.isEmpty() && effortFocused || fastMultiplier == null && speedFocused
-    LaunchedWhenInteractive(efforts.isEmpty(), fastMultiplier == null, restoreFocus) {
-        if (restoreFocus) {
-            effortFocused = false
-            speedFocused = false
-            if (!modelFocus.requestFocus()) backFocus.requestFocus()
-        }
-    }
+    val effortFocus = rememberSettingsMenuFocus(efforts.isNotEmpty(), modelFocus, backFocus)
+    val speedFocus = rememberSettingsMenuFocus(fastModel != null, modelFocus, backFocus)
     SettingsGroup {
         OkouValueRow(
             stringResource(R.string.settings_model_row),
@@ -382,34 +381,34 @@ private fun ModelForm(
                 selected = effort.takeIf { it in efforts } ?: model.defaultEffort ?: efforts[0],
                 optionLabel = { stringResource(it.title) },
                 onSelect = selectEffort,
-                modifier =
-                    Modifier.onFocusChanged { effortFocused = it.isFocused }
-                        .testTag("chat-model-effort"),
+                modifier = Modifier.testTag("chat-model-effort"),
+                focusState = effortFocus,
                 contentPadding = OkouListDefaults.RowContentPadding,
             )
         }
-        if (fastMultiplier != null) {
+        if (fastModel != null) {
             SettingsDivider(startInset = OkouListDefaults.DividerInset)
             OkouValuePicker(
                 label = stringResource(R.string.settings_model_speed),
-                options = listOf(false, true),
-                selected = fast,
-                optionLabel = {
-                    stringResource(
-                        if (it) R.string.settings_model_speed_fast
-                        else R.string.settings_model_speed_standard,
-                    )
-                },
-                onSelect = selectFast,
-                modifier =
-                    Modifier.onFocusChanged { speedFocused = it.isFocused }
-                        .testTag("chat-model-speed"),
+                options = SelectableModelSpeeds,
+                selected = speed,
+                optionLabel = { stringResource(it.title) },
+                onSelect = { selectFast(it == ModelSpeed.Fast) },
+                modifier = Modifier.testTag("chat-model-speed"),
+                focusState = speedFocus,
                 contentPadding = OkouListDefaults.RowContentPadding,
             )
         }
     }
-    if (fastMultiplier != null) {
-        val usage = fastMultiplier.toBigDecimal()
+    if (fastModel != null) FastUsageNote(fastModel.fastMultiplier)
+}
+
+@Composable
+private fun FastUsageNote(multiplier: Double?) {
+    if (multiplier == null) {
+        OkouSectionNote(stringResource(R.string.settings_model_fast_usage_generic))
+    } else {
+        val usage = multiplier.toBigDecimal()
         val value =
             NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
                 .apply { maximumFractionDigits = usage.scale().coerceAtLeast(0) }
@@ -441,7 +440,7 @@ private fun ModelList(
                 key(provider) {
                     if (!builtIn)
                         OkouSectionHeader(
-                            stringResource(provider.sectionTitle),
+                            models.first().providerLabel ?: stringResource(provider.sectionTitle),
                             Modifier.padding(
                                 top = OkouSpace.xl,
                                 bottom = OkouListDefaults.HeaderSpacing,
@@ -515,4 +514,12 @@ private val ModelEffort.title: Int
             ModelEffort.MAX -> R.string.settings_model_effort_max
             ModelEffort.ULTRA,
             ModelEffort.ULTRACODE -> R.string.settings_model_effort_ultra
+        }
+
+private val ModelSpeed.title: Int
+    get() =
+        when (this) {
+            ModelSpeed.Standard -> R.string.settings_model_speed_standard
+            ModelSpeed.Fast -> R.string.settings_model_speed_fast
+            ModelSpeed.Ultrafast -> R.string.settings_model_speed_ultrafast
         }

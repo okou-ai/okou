@@ -1,4 +1,10 @@
+import { confirmConnectorAuthorization$ } from "../services/connector-oauth-confirmation.service";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import {
+  boundBrowserAuthorization,
+  prepareConnectorBinding$,
+  setConnectorProofCookie$,
+} from "../services/connector-oauth-binding.service";
 import {
   connectedSkillBundle,
   connectedSkillSlugs,
@@ -30,9 +36,9 @@ import {
   oauthRequestMethod,
 } from "../services/connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
-import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
+import { insertConnectorOAuthState$ } from "../services/connector-oauth-state.service";
 
-import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
+import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
@@ -43,7 +49,7 @@ import {
   providerUnavailable,
 } from "../../lib/error";
 import { env, optionalEnv } from "../../lib/env";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import { logger } from "../../lib/log";
 import {
   connectManualGrantBuiltinConnector$,
@@ -63,9 +69,15 @@ import {
   getBuiltinConnectorOAuthCallbackUrlForMethod,
   getBuiltinConnectorOpenIdCallbackOriginForMethod,
 } from "./connector-oauth-origin";
-import { connectorOAuthStateExpiresAt } from "../../lib/connector-oauth-state";
+import {
+  builtinOAuthFamilyByGrant,
+  type BuiltinGrantKind,
+  connectorOAuthAccountIds,
+  connectorOAuthStateExpiresAt,
+} from "../../lib/connector-oauth-state";
 import { connectorNativeAppAuthorization } from "./connector-native-app-authorization";
 import {
+  connectorStartUrl,
   connectorHttpsCallbackUrl,
   connectorHttpsReturnState,
 } from "../services/connector-native-return";
@@ -371,10 +383,21 @@ const connectNoAuthBuiltinConnectorInner$ = command(
 
 const accountMutationLog = logger("api:connector-account-mutation");
 
-type StartGrant = "auth-code" | "openid-auth";
 const gmailFilterScopeEnabled$ = gmailFilterScopeEnabled(
   organizationAuthContext$,
 );
+
+// The pinned iOS release launches supported native apps whenever their
+// metadata is present. Select browser parameters before building the URL.
+function confirmationRequest(
+  body: zInfer<typeof builtinConnectorOauthStartContract.start.body>,
+) {
+  return {
+    ...body,
+    nativeAppAuthorization: undefined,
+    nativeAppClientId: undefined,
+  };
+}
 
 async function prepareAuthorization(
   request: Request,
@@ -383,7 +406,7 @@ async function prepareAuthorization(
     "connectorSlug" | "authMethodId" | "method"
   >,
   body: zInfer<typeof builtinConnectorOauthStartContract.start.body>,
-  expectedGrantKind: StartGrant,
+  expectedGrantKind: BuiltinGrantKind,
   signal: AbortSignal,
 ) {
   const { method } = resolved;
@@ -413,9 +436,11 @@ async function prepareAuthorization(
     return {
       url: authResult.url,
       nativeAppAuthorization: undefined,
+      platform: undefined,
       stored: {
         state: prepared.state,
         redirectUri: prepared.returnTo,
+        authorizationUrl: authResult.url,
         codeVerifier: authResult.codeVerifier,
         oauthContext: JSON.stringify({ realm: prepared.realm }),
       },
@@ -459,75 +484,33 @@ async function prepareAuthorization(
     nativeAppClientId: body.nativeAppClientId,
   });
 
+  const browser = !authResult.nativeAppAuthorization
+    ? boundBrowserAuthorization(authResult)
+    : authResult;
   return {
-    url: authResult.url,
+    url: browser.url,
     nativeAppAuthorization: authResult.nativeAppAuthorization,
+    platform: body.nativeAppAuthorization,
     stored: {
       state: authResult.state ?? state,
       redirectUri: authResult.redirectUri ?? prepared.redirectUri,
-      authorizationUrl: authResult.url,
-      codeVerifier: authResult.codeVerifier,
+      authorizationUrl: browser.url,
+      codeVerifier: browser.codeVerifier,
       oauthContext: authResult.oauthContext,
     },
   };
 }
 
-function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
-  const route =
-    expectedGrantKind === "auth-code"
-      ? builtinConnectorOauthStartContract.start
-      : builtinConnectorOpenIdStartContract.start;
-  const params$ = pathParamsOf(route);
-  const body$ = bodyResultOf(route);
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    const { connectorSlug } = get(params$);
-    const bodyResult = await get(body$);
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const auth = get(authContext$);
-    if (!auth.orgId) {
-      return badRequestMessage(
-        "Explicit org context required — ensure active org in session",
-      );
-    }
-    const resolver = await set(readConnectorResolver$, [connectorSlug]);
-    signal.throwIfAborted();
-    const { authMethod, account } = bodyResult.data;
-    const selection = {
-      connectorSlug,
-      authMethodId: authMethod,
-      expectedGrantKind,
-    };
-    const resolved = await resolver.resolveNewActionMethod(selection);
-    signal.throwIfAborted();
-    if (!resolved.ok) {
-      return connectorMethodResolutionError(resolved, {
-        ...selection,
-        expectedGrantLabel:
-          expectedGrantKind === "auth-code"
-            ? "an auth-code grant"
-            : "an OpenID auth grant",
-        missingGrantWhenAbsent: true,
-      });
-    }
-    const method = oauthRequestMethod(
-      resolved.runtimeMethod,
-      isGmailConnector(connectorSlug) && (await get(gmailFilterScopeEnabled$)),
-    );
-    signal.throwIfAborted();
-    const attempt = await prepareAuthorization(
-      get(request$).raw,
-      { connectorSlug, authMethodId: resolved.authMethodId, method },
-      bodyResult.data,
-      expectedGrantKind,
-      signal,
-    );
-    signal.throwIfAborted();
-    if ("status" in attempt) {
-      return attempt;
-    }
+const checkStartAccount$ = command(
+  async (
+    { get },
+    connectorSlug: ResolvedConnectorActionMethod["connectorSlug"],
+    account: zInfer<
+      typeof builtinConnectorOauthStartContract.start.body
+    >["account"],
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
     // Reconnect selects the exact account. Add only reports sibling cardinality.
     const selected = await get(db$)
       .select({ id: connectors.id })
@@ -560,37 +543,125 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
           ? "insert"
           : "update",
     });
-    if (missing) {
+    return !missing;
+  },
+);
+
+function startBuiltinConnectorAuthorization(
+  expectedGrantKind: BuiltinGrantKind,
+) {
+  const route =
+    expectedGrantKind === "auth-code"
+      ? builtinConnectorOauthStartContract.start
+      : builtinConnectorOpenIdStartContract.start;
+  const params$ = pathParamsOf(route);
+  const body$ = bodyResultOf(route);
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const { connectorSlug } = get(params$);
+    const bodyResult = await get(body$);
+    signal.throwIfAborted();
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    const auth = get(organizationAuthContext$);
+    const resolver = await set(readConnectorResolver$, [connectorSlug]);
+    signal.throwIfAborted();
+    const { authMethod, account } = bodyResult.data;
+    const selection = {
+      connectorSlug,
+      authMethodId: authMethod,
+      expectedGrantKind,
+    };
+    const resolved = await resolver.resolveNewActionMethod(selection);
+    signal.throwIfAborted();
+    if (!resolved.ok) {
+      return connectorMethodResolutionError(resolved, {
+        ...selection,
+        expectedGrantLabel:
+          expectedGrantKind === "auth-code"
+            ? "an auth-code grant"
+            : "an OpenID auth grant",
+        missingGrantWhenAbsent: true,
+      });
+    }
+    const method = oauthRequestMethod(
+      resolved.runtimeMethod,
+      isGmailConnector(connectorSlug) && (await get(gmailFilterScopeEnabled$)),
+    );
+    signal.throwIfAborted();
+    const { completion } = bodyResult.data;
+    const family = builtinOAuthFamilyByGrant[expectedGrantKind];
+    if (completion?.mode === "web" && completion.confirmationId) {
+      return set(
+        confirmConnectorAuthorization$,
+        {
+          id: completion.confirmationId,
+          family,
+          authMethod: resolved.authMethodId,
+          target: { slug: connectorSlug },
+          account,
+        },
+        signal,
+      );
+    }
+    const attempt = await prepareAuthorization(
+      get(request$).raw,
+      { connectorSlug, authMethodId: resolved.authMethodId, method },
+      completion ? bodyResult.data : confirmationRequest(bodyResult.data),
+      expectedGrantKind,
+      signal,
+    );
+    signal.throwIfAborted();
+    if ("status" in attempt) {
+      return attempt;
+    }
+    const binding = set(prepareConnectorBinding$, {
+      completion,
+      family,
+      nativeCallback: bodyResult.data.nativeCallback,
+      provider: attempt.nativeAppAuthorization?.provider,
+      platform: attempt.platform,
+    });
+    if (!binding.ok) {
+      return binding.response;
+    }
+    const available = await set(
+      checkStartAccount$,
+      connectorSlug,
+      account,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!available) {
       return connectorAccountMutationFailureResponse("missing");
     }
-    const [oauthState] = await set(writeDb$)
-      .insert(connectorOauthStates)
-      .values({
-        ...attempt.stored,
+    const completionBinding = binding.binding;
+    const { url, stored } = attempt;
+    const attemptId = await set(
+      insertConnectorOAuthState$,
+      {
+        ...stored,
+        completionBinding,
         connectorSlug: resolved.connectorSlug,
         authMethod: resolved.authMethodId,
         userId: auth.userId,
         orgId: auth.orgId,
         oauthRequestedScopes: requestedScopeSnapshot(method.grant),
         accountMutation: account,
-        expiresAt: connectorOAuthStateExpiresAt(),
-      })
-      .returning({ id: connectorOauthStates.id });
-    signal.throwIfAborted();
-    if (!oauthState) {
-      throw new Error("Failed to create connector OAuth state");
-    }
+        expiresAt: connectorOAuthStateExpiresAt(completionBinding),
+      },
+      signal,
+    );
+    set(setConnectorProofCookie$, attemptId, binding.cookie);
     return {
       status: 200 as const,
       body: {
-        authorizationUrl: attempt.url,
-        nativeCallbackUrl: connectorHttpsCallbackUrl(
-          attempt.stored.state,
-          oauthState.id,
-        ),
+        authorizationUrl: connectorStartUrl(attemptId, url, completionBinding),
+        nativeCallbackUrl: connectorHttpsCallbackUrl(stored.state, attemptId),
         nativeAppAuthorization: attempt.nativeAppAuthorization,
-        connectionId: account.intent === "add" ? oauthState.id : undefined,
-        oauthAttemptId: oauthState.id,
+        connectionId: connectorOAuthAccountIds(family, account, attemptId)
+          .reservedId,
+        oauthAttemptId: attemptId,
       },
     };
   });

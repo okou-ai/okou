@@ -2,14 +2,14 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
-/// Bind the menu to the current project and keyword. Never display a previous
+/// Search artifacts independently of the connected folder. Never display a previous
 /// request's rows during a transition, even if its network read just completed.
-struct ProjectMentionMenu: View {
+struct WorkspaceMentionMenu: View {
   let draft: ComposerDraftStore
   let source: ComposerMentionSource
   let devices: RemoteDeviceResources?
   let availableHeight: CGFloat
-  @LoadableValue private var artifacts: Loadable<ComposerMentionSearch.Matches>
+  @LoadableValue private var artifacts: Loadable<ComposerMentionSearch.ArtifactMatches>
   @LoadableValue private var files: Loadable<ComposerMentionSearch.Matches>
 
   init(
@@ -25,12 +25,13 @@ struct ProjectMentionMenu: View {
   }
 
   var body: some View {
-    let request = draft.editor.mentionQuery.flatMap { source.request(for: $0) }
+    let keyword = draft.editor.mentionQuery
+    let request = keyword.flatMap { source.request(for: $0) }
     let menu = ComposerMentionMenu(
       editor: draft.editor, source: source, availableHeight: availableHeight,
-      artifacts: artifacts.data?.request == request ? artifacts.data?.values ?? [] : [],
+      artifacts: artifacts.data?.keyword == keyword ? artifacts.data?.values ?? [] : [],
       files: files.data?.request == request ? files.data?.values ?? [] : [],
-      loading: request != nil && (artifacts.state == .loading || files.state == .loading))
+      loading: artifacts.state == .loading || (request != nil && files.state == .loading))
     Group {
       if let devices {
         ComputerMentionMenu(menu: menu, resources: devices)
@@ -38,8 +39,12 @@ struct ProjectMentionMenu: View {
         menu
       }
     }
-    .onChange(of: request, initial: true) { _, next in draft.mentionSearch.update(next) }
-    .onDisappear { draft.mentionSearch.update(nil) }
+    .onChange(of: keyword, initial: true) { _, next in draft.mentionSearch.updateArtifacts(next) }
+    .onChange(of: request, initial: true) { _, next in draft.mentionSearch.updateFiles(next) }
+    .onDisappear {
+      draft.mentionSearch.updateArtifacts(nil)
+      draft.mentionSearch.updateFiles(nil)
+    }
   }
 }
 
@@ -84,6 +89,7 @@ struct ComposerMentionMenu: View {
           }
           .padding(.horizontal, OkouSpace.lg)
           .frame(minHeight: OkouControl.minimumTarget)
+          .okouHoverEffect()
         }
         if !suggestions.isEmpty {
           ComposerSuggestionTable(
@@ -133,9 +139,6 @@ struct ComposerMentionMenu: View {
       case .chat:
         label = String(localized: "Chat: \(suggestion.title)")
         hint = String(localized: "Inserts this chat into your message")
-      case .project:
-        label = String(localized: "Project: \(suggestion.title)")
-        hint = ""
       case .artifact:
         label = String(localized: "Artifacts") + ", " + suggestion.title
         hint = ""

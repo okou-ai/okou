@@ -271,7 +271,7 @@ const CATEGORIES = [
 }[];
 
 test.each(["Grid view", "List view"])(
-  "Returning to a category keeps its loaded pages, cursor, and scroll in %s",
+  "Returning to a category starts at its fresh first page in %s",
   async (view) => {
     const first = artifact({ id: FIRST_ID, title: "Current brief.txt" });
     const second = artifact({ id: SECOND_ID, title: "Earlier brief.txt" });
@@ -317,12 +317,21 @@ test.each(["Grid view", "List view"])(
     await findArtifactAction(image.title);
     expect(getCatalogViewport().scrollTop).toBe(0);
     click(categoryTab("Documents & PDF"));
+    await findArtifactAction(first.title);
+    expect(screen.queryByText(second.title)).toBeNull();
+    expect(getCatalogViewport().scrollTop).toBe(0);
+    expect(documentCursors).toStrictEqual([undefined, "earlier", undefined]);
+    click(getButtonByName("Load more", getCatalogViewport()));
     await findArtifactAction(second.title);
-    expect(getCatalogViewport().scrollTop).toBe(480);
-    expect(documentCursors).toStrictEqual([undefined, "earlier"]);
     click(getButtonByName("Load more", getCatalogViewport()));
     await findArtifactAction(third.title);
-    expect(documentCursors).toStrictEqual([undefined, "earlier", "archive"]);
+    expect(documentCursors).toStrictEqual([
+      undefined,
+      "earlier",
+      undefined,
+      "earlier",
+      "archive",
+    ]);
   },
 );
 
@@ -908,6 +917,61 @@ test("A date group continued by a whole later page stays one section until the n
       itemFor("Last night.txt"),
     );
   }
+});
+
+test("a category switch cancels paging and leaves the cursor usable on return", async () => {
+  const pending = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const cursors: string[] = [];
+  context.mocks.api(
+    artifactCatalogContract.list,
+    async ({ query, request, respond }) => {
+      if (query.category === "image") {
+        return respond(200, {
+          artifacts: [
+            artifact({ id: THIRD_ID, kind: "image", title: "Cover.png" }),
+          ],
+          nextCursor: null,
+        });
+      }
+      if (!query.cursor) {
+        return respond(200, {
+          artifacts: [artifact({ id: FIRST_ID, title: "Current.txt" })],
+          nextCursor: "older",
+        });
+      }
+      cursors.push(query.cursor);
+      if (!pending.settled()) {
+        pending.resolve(request.signal);
+        await release.promise;
+        return respond(200, {
+          artifacts: [artifact({ id: FOURTH_ID, title: "Stale.txt" })],
+          nextCursor: null,
+        });
+      }
+      return respond(200, {
+        artifacts: [artifact({ id: SECOND_ID, title: "Retried.txt" })],
+        nextCursor: null,
+      });
+    },
+  );
+  await setupLibraryPage("/artifacts?category=document");
+  await findArtifactAction("Current.txt");
+  click(getButtonByName("Load more", getCatalogViewport()));
+  const signal = await pending.promise;
+  try {
+    click(categoryTab("Images"));
+    await findArtifactAction("Cover.png");
+    expect(signal.aborted).toBeTruthy();
+    click(categoryTab("Documents & PDF"));
+    await findArtifactAction("Current.txt");
+    click(getButtonByName("Load more", getCatalogViewport()));
+    await findArtifactAction("Retried.txt");
+    expect(cursors).toStrictEqual(["older", "older"]);
+  } finally {
+    release.resolve();
+  }
+  expect(screen.queryByText("Stale.txt")).toBeNull();
 });
 
 test("Scrolling within two viewport heights of the end loads the next Library page", async () => {

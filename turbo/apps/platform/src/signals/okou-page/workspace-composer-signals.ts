@@ -128,6 +128,7 @@ function createComposerSignalsWithDraft(
   const composer = createComposerSignals({
     ...(project ? { project } : {}),
     draft: {
+      hasUnsavedChanges$: workspaceDraft.hasUnsavedChanges$,
       signals: workspaceDraft.draft,
       load$: options.dialog ? noOpAction$ : workspaceDraft.load$,
       save$: options.dialog ? noOpAction$ : workspaceDraft.queueDraftSync$,

@@ -143,7 +143,7 @@ test("chat-cards-002 a reference sentence remains readable above its actionable 
   );
   follows(sentence!, card);
   await waitFor(() => {
-    expect(queryButton("Confirm", card)).toBeEnabled();
+    expect(queryButton("Allow for 1 hour", card)).toBeEnabled();
   });
 });
 test("chat-cards-003 formatted action labels keep their emphasis and cards follow the message order", async () => {
@@ -834,11 +834,11 @@ test("Retrying a failed continuation completes only the selected card for a shar
   await screen.findByText("Run dispatch busy");
   click(await findEnabledButton("Continue", audit));
   await waitFor(() => {
-    expect(queryButton("Connected", audit)).toBeDisabled();
+    expect(within(audit).getByText("Connected")).toBeInTheDocument();
   });
   click(await findEnabledButton("Continue", search));
   await waitFor(() => {
-    expect(queryButton("Connected", search)).toBeDisabled();
+    expect(within(search).getByText("Connected")).toBeInTheDocument();
   });
   expect(sends).toMatchObject([
     { prompt: first, clientEventId: expect.any(String) },
@@ -1009,7 +1009,7 @@ function mockMemberApprovalReceipt(
   });
 }
 
-test("Two requests for the same account keep their durations and confirmations separate across a refresh", async () => {
+test("granting one request for a day leaves another request for the same account unanswered", async () => {
   const account = { ...workAccount(), connectionStatus: "connected" as const };
   const requestId = crypto.randomUUID();
   const prompt = "Continue the release audit";
@@ -1063,23 +1063,21 @@ test("Two requests for the same account keep their durations and confirmations s
     "connector-account-action-card",
   );
   const user = userEvent.setup();
-  await user.click(
-    within(first).getByRole("combobox", { name: "Permission duration" }),
-  );
-  await user.click(await screen.findByRole("option", { name: "24 hours" }));
-
+  await findEnabledButton("Allow for 1 hour", first);
   account.displayName = "Release team";
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
-  await within(first).findByText("Allow Release team?");
-  await within(second).findByText("Allow Release team?");
+  await within(first).findByText("Allow Okou to use Release team?");
+  await within(second).findByText("Allow Okou to use Release team?");
   expect(queryButton("Allow for 1 hour", second)).toBeEnabled();
   expect(grants).toStrictEqual([]);
   expect(sends).toStrictEqual([]);
-  click(await findEnabledButton("Allow for 24 hours", first));
-  await within(first).findByText("Continuation sent");
+  await user.click(await findEnabledButton("More options", first));
+  expect(grants).toStrictEqual([]);
+  await user.click(await screen.findByText("Allow for 24 hours"));
+  await within(first).findByText("Follow-up sent");
   context.mocks.ably.trigger("connectorAccountAccessChanged");
   await findEnabledButton("Continue", second);
-  expect(within(first).getByText("Continuation sent")).toBeInTheDocument();
+  expect(within(first).getByText("Follow-up sent")).toBeInTheDocument();
   expect(grants).toStrictEqual([
     { connectionId: account.id, target: account.target, expiresIn: "24h" },
   ]);
@@ -1168,16 +1166,15 @@ test.each([
     const chat = screen.queryByRole("region", { name: "Chat thread" });
     expect(chat !== null).toBe(entry === "conversation");
     await expect(
-      within(card).findByText(
-        initiallyAllowed ? "Release team allowed" : "Allow Release team?",
-      ),
+      within(card).findByText("Allow Okou to use Release team?"),
     ).resolves.toBeVisible();
     const githubIcon = 'img[src="https://icons.example.test/github.svg"]';
     await waitFor(() => {
       expect(card.querySelector(githubIcon)).toBeInTheDocument();
     });
-    const scope = within(card).queryByText("Allow across your chats.");
-    expect(scope !== null).toBe(!initiallyAllowed);
+    expect(
+      within(card).getByText(initiallyAllowed ? "Allowed" : "All your chats"),
+    ).toBeInTheDocument();
     click(
       await findEnabledButton(
         initiallyAllowed ? "Continue" : "Allow for 1 hour",
@@ -1190,7 +1187,7 @@ test.each([
       prompt: `Before using the approved connector account, run okou connector account switch builtin:github --connection-id ${account.id}. Then continue: ${callback}`,
     });
     await expect(
-      within(card).findByText("Continuation sent"),
+      within(card).findByText("Follow-up sent"),
     ).resolves.toBeVisible();
     expect(granted.settled()).toBe(!initiallyAllowed);
     expect(card.querySelector(githubIcon)).toBeInTheDocument();
@@ -1221,7 +1218,7 @@ test.each([
     scenario: "this request already sent a continuation",
     status: "queued" as const,
     button: "Allow for 1 hour",
-    result: "Continuation sent",
+    result: "Follow-up sent",
   },
   {
     scenario: "the recorded follow-up was revoked",
@@ -1400,10 +1397,10 @@ test("Approval and reconnect share the selected custom account and refresh toget
     [approval(selected.id), reconnect, approval(sibling.id)].join("\n\n"),
   );
   await expect(
-    screen.findByText("Allow Work Acme?"),
+    screen.findByText("Allow Okou to use Work Acme?"),
   ).resolves.toBeInTheDocument();
   await expect(
-    screen.findByText("Personal Acme allowed"),
+    screen.findByText("Allow Okou to use Personal Acme?"),
   ).resolves.toBeInTheDocument();
   const card = await screen.findByTestId("connector-action-card");
   await expect(
@@ -1415,13 +1412,13 @@ test("Approval and reconnect share the selected custom account and refresh toget
     customConnectorId: connector.id,
   });
   await expect(
-    screen.findByText("Allow Renamed Acme?"),
+    screen.findByText("Allow Okou to use Renamed Acme?"),
   ).resolves.toBeInTheDocument();
   await expect(
     within(card).findByText(/Renamed Acme/),
   ).resolves.toBeInTheDocument();
   await expect(
-    screen.findByText("Personal Acme allowed"),
+    screen.findByText("Allow Okou to use Personal Acme?"),
   ).resolves.toBeInTheDocument();
 });
 
@@ -1493,7 +1490,7 @@ test("Member approval reflects transcript continuation on load and reloads on co
   const [continuedCard, pendingCard] = cards;
 
   await expect(
-    within(continuedCard!).findByText("Continuation sent"),
+    within(continuedCard!).findByText("Follow-up sent"),
   ).resolves.toBeVisible();
   expect(queryButton("Continue", continuedCard!)).toBeNull();
   expect(queryButton("Allow for 1 hour", continuedCard!)).toBeNull();
@@ -1508,7 +1505,7 @@ test("Member approval reflects transcript continuation on load and reloads on co
   allowed = true;
   context.mocks.ably.trigger("connectorAccountAccessChanged");
   await expect(
-    within(pendingCard!).findByText("Release team allowed"),
+    within(pendingCard!).findByText("Allowed"),
   ).resolves.toBeVisible();
   await findEnabledButton("Continue", pendingCard!);
 });

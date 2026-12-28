@@ -9,7 +9,7 @@ import {
 
 import {
   createDeferredPromise,
-  isAbortError,
+  throwIfAbort,
   onRef,
   Reason,
   resetSignal,
@@ -24,6 +24,8 @@ import type {
   BrowserConnection,
   BrowserSignals,
 } from "./browser.ts";
+import { ApiError } from "../../lib/api-error.ts";
+import { isNetworkRequestError } from "../../lib/network-error.ts";
 import { CdpFault } from "./cdp/errors.ts";
 import { monotonicNow } from "../../lib/time.ts";
 import { measureDisplay, observeDisplay } from "./display.ts";
@@ -81,6 +83,7 @@ interface NativeLease {
   readonly resetRetirement$: ReturnType<typeof resetSignal>;
 }
 interface RecoveryAttempt {
+  readonly mode: "reconnect" | "transport";
   readonly request: Promise<BrowserConnection | null>;
   readonly generation: number;
   readonly nodes: BrowserNodes;
@@ -200,7 +203,6 @@ interface RuntimeAtoms {
   >;
   readonly liveConnection$: State<BrowserConnection | null>;
   readonly generation$: State<number>;
-  readonly observer$: State<object | null>;
   readonly recovery$: State<RecoveryAttempt | null>;
   readonly documentHidden$: State<boolean>;
   readonly changeNotification$: State<DeferredPromise<void> | null>;
@@ -647,17 +649,16 @@ function createNativeObservations(context: RuntimeState, graph: RuntimeGraph) {
   const { native, focus } = graph;
   const finishRetirement$ = command(
     async ({ get, set }, lease: NativeLease, signal: AbortSignal) => {
-      const [closed] = await Promise.allSettled([
-        set(lease.controller.waitForClosed$, signal),
-      ]);
+      using _retirement = {
+        [Symbol.dispose]: () => {
+          const remaining = new Set(get(retiring$));
+          remaining.delete(lease);
+          set(retiring$, remaining);
+          set(lease.resetRetirement$);
+        },
+      };
+      await set(lease.controller.waitForClosed$, signal);
       signal.throwIfAborted();
-      const remaining = new Set(get(retiring$));
-      remaining.delete(lease);
-      set(retiring$, remaining);
-      set(lease.resetRetirement$);
-      if (closed.status === "rejected") {
-        throw closed.reason;
-      }
     },
   );
   const releaseNative$ = command(({ get, set }, lease: NativeLease) => {
@@ -709,68 +710,47 @@ function createNativeMount(context: RuntimeState, graph: RuntimeGraph) {
         },
         { once: true },
       );
-      const [setup] = await Promise.allSettled([
-        (async () => {
-          const addressConnection = get(addressConnection$);
-          if (
-            addressConnection &&
-            !sameRecoveryBinding(addressConnection, lease.identity.connection)
-          ) {
-            set(model.detachAddress$);
+      let started = false;
+      using _lease = {
+        [Symbol.dispose]: () => {
+          // A replaced descriptor observer cannot release the DOM's native owner.
+          if (!started) {
+            set(retireLease$, lease);
           }
-          set(addressConnection$, lease.identity.connection);
-          set(model.transition$, { type: "reset" });
-          set(
-            native.bind$,
-            nodes.surface.node,
-            nodes.canvas.node,
-            nodes.input.node,
-            owner,
-          );
-          // Native activation measures the mounted canvas after its first paint,
-          // rather than asking a React layout effect to acknowledge the panel.
-          await waitForBrowserPaint(owner);
-          owner.throwIfAborted();
-          observeDisplay(
-            nodes.canvas.node,
-            (size) => {
-              set(observations.measure$, lease, size);
-            },
-            owner,
-          );
-          await set(lease.controller.pause$, get(paused$), owner);
-        })(),
-      ]);
-      owner.throwIfAborted();
-      if (setup.status === "rejected") {
-        if (!isAbortError(setup.reason)) {
-          if (!diagnostic(setup.reason).transient) {
-            set(graph.clearFrame$);
-          }
-          set(model.transition$, {
-            type: "failed",
-            error: diagnostic(setup.reason),
-          });
-        }
-        set(retireLease$, lease);
-        throw setup.reason;
+        },
+      };
+      const addressConnection = get(addressConnection$);
+      if (
+        addressConnection &&
+        !sameRecoveryBinding(addressConnection, lease.identity.connection)
+      ) {
+        set(model.detachAddress$);
       }
-      const [started] = await Promise.allSettled([
-        set(lease.controller.start$, owner),
-      ]);
+      set(addressConnection$, lease.identity.connection);
+      set(model.transition$, { type: "reset" });
+      set(
+        native.bind$,
+        nodes.surface.node,
+        nodes.canvas.node,
+        nodes.input.node,
+        owner,
+      );
+      // Native activation measures the mounted canvas after its first paint,
+      // rather than asking a React layout effect to acknowledge the panel.
+      await waitForBrowserPaint(owner);
       owner.throwIfAborted();
-      if (started.status === "rejected") {
-        if (
-          !isAbortError(started.reason) &&
-          !diagnostic(started.reason).transient
-        ) {
-          set(graph.clearFrame$);
-        }
-        // The descriptor observer may already be suspended or replaced. Native
-        // failure must still retire this lease through its own mount owner.
-        set(retireLease$, lease);
-        throw started.reason;
-      }
+      observeDisplay(
+        nodes.canvas.node,
+        (size) => {
+          set(observations.measure$, lease, size);
+        },
+        owner,
+      );
+      await set(lease.controller.pause$, get(paused$), owner);
+      owner.throwIfAborted();
+      await set(lease.controller.start$, owner);
+      owner.throwIfAborted();
+      started = true;
     },
   );
 }
@@ -821,12 +801,17 @@ function createNativeLifecycle(context: RuntimeState, graph: RuntimeGraph) {
       const lease: NativeLease = resource;
       set(installed$, lease);
       // The mount retains its DOM/native owner if this request reader is replaced.
-      const [mounted] = await Promise.allSettled([set(mount$, lease, owner)]);
+      let mounted = false;
+      await using _mount = {
+        async [Symbol.asyncDispose]() {
+          if (!mounted && !signal.aborted) {
+            await set(lease.controller.waitForClosed$, signal);
+          }
+        },
+      };
+      await set(mount$, lease, owner);
       signal.throwIfAborted();
-      if (mounted.status === "rejected") {
-        await set(lease.controller.waitForClosed$, signal);
-        throw mounted.reason;
-      }
+      mounted = true;
       if (
         get(installed$) !== lease ||
         !get(authority$) ||
@@ -938,79 +923,77 @@ function createConnectionObservers(
   lifecycle: NativeLifecycle,
   mountRecovery$: Command<void, [AbortSignal]>,
 ) {
-  const {
-    connection$,
-    observer$,
-    installed$,
-    liveConnection$,
-    confirmedRequest$,
-    model,
-  } = context;
-  const { nodes$, retireLease$ } = graph;
   const resolve$ = createConnectionResolution(context);
   const publish$ = createConnectionPublication(context, graph, lifecycle);
-  const observeConnection$: ConnectionObservation = command(
+  const observe$: ConnectionObservation = command(
     async (
       { get, set },
       request: Promise<BrowserConnection | null>,
       nodes: BrowserNodes | null,
       signal: AbortSignal,
     ) => {
-      const observation = {};
-      set(observer$, observation);
-      const current = () => {
-        return (
-          !signal.aborted &&
-          get(observer$) === observation &&
-          get(connection$) === request &&
-          get(nodes$) === nodes
-        );
-      };
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (get(observer$) === observation) {
-            set(observer$, null);
-          }
-          // Per-request cleanup must never dispose unchanged native sockets.
-        },
-        { once: true },
-      );
-      const [resolved] = await Promise.allSettled([
-        set(resolve$, request, signal),
-      ]);
+      const connection = await set(resolve$, request, signal);
       signal.throwIfAborted();
-      if (!current()) {
-        throw cancelled();
-      }
-      if (resolved.status === "rejected") {
-        const error: unknown = resolved.reason;
-        if (!isAbortError(error) && !diagnostic(error).transient) {
-          set(graph.clearFrame$);
-        }
-        const old = get(installed$);
-        if (old) {
-          set(retireLease$, old);
-        }
-        set(liveConnection$, null);
-        if (isAbortError(error)) {
-          throw error;
-        }
-        set(confirmedRequest$, request);
-        set(model.transition$, { type: "failed", error: diagnostic(error) });
-        throw error;
-      }
-      await set(publish$, request, resolved.value, nodes, signal);
-      signal.throwIfAborted();
-      if (!current()) {
-        throw cancelled();
+      if (get(context.connection$) === request && get(graph.nodes$) === nodes) {
+        await set(publish$, request, connection, nodes, signal);
+        signal.throwIfAborted();
       }
     },
   );
-  const attempt$ = createConnectionAttempt(context, graph, observeConnection$);
+  const attempt$ = createConnectionAttempt(context, graph, observe$);
   return {
     root$: createRootObservation(context, graph, attempt$, mountRecovery$),
   };
+}
+
+function createConnectionFailure(context: RuntimeState, graph: RuntimeGraph) {
+  return command(
+    (
+      { get, set },
+      request: Promise<BrowserConnection | null>,
+      error: unknown,
+      expired: boolean,
+    ) => {
+      const descriptor = expired || get(context.confirmedRequest$) !== request;
+      if (descriptor) {
+        const lease = get(context.installed$);
+        if (lease) {
+          set(graph.retireLease$, lease);
+        }
+        set(context.liveConnection$, null);
+        set(context.confirmedRequest$, request);
+      }
+      const failure = diagnostic(error);
+      // A mounted controller publishes failures against its selection.
+      // A readiness waiter can outlive that selection and cannot fault a successor.
+      if (descriptor || !get(context.installed$)) {
+        if (!failure.transient) {
+          set(graph.clearFrame$);
+        }
+        if (
+          descriptor ||
+          (!get(context.model.imageRecovery$) &&
+            !get(context.model.snapshot$).error)
+        ) {
+          set(context.model.transition$, { type: "failed", error: failure });
+        }
+      }
+      const recovery = get(context.recovery$);
+      if (
+        recovery &&
+        recovery.request === request &&
+        !recovery.completion.settled()
+      ) {
+        if (recovery.mode === "transport") {
+          recovery.completion.reject(error);
+        } else {
+          // Reconnect waits for the descriptor and native observation, then
+          // evaluates the authoritative model, including published HTTP failures.
+          recovery.completion.resolve();
+        }
+      }
+    },
+  );
 }
 
 /** A receipt observes the root's work; Reconnect never becomes a bootstrap owner. */
@@ -1020,6 +1003,7 @@ function createConnectionAttempt(
   observe$: ConnectionObservation,
 ): ConnectionObservation {
   const resetDeadline$ = resetSignal();
+  const fail$ = createConnectionFailure(context, graph);
   return command(
     async (
       { get, set },
@@ -1029,18 +1013,22 @@ function createConnectionAttempt(
     ) => {
       const recovery = get(context.recovery$);
       const generation = get(context.generation$);
-      const deadlineSignal = set(resetDeadline$, signal);
-      const expired = createDeferredPromise<{
-        readonly kind: "expired";
-        readonly error: CdpFault;
-      }>({ rejection: "owner" }, deadlineSignal);
+      const notification = get(context.changeNotification$)!;
+      const deadlineSignal = set(resetDeadline$);
+      const expired = createDeferredPromise<CdpFault>(
+        { rejection: "owner" },
+        deadlineSignal,
+      );
       const deadline = monotonicNow() + 60_000;
       using _deadline = {
         [Symbol.dispose]() {
           if (!expired.settled()) {
             expired.reject(cancelled());
           }
-          set(resetDeadline$);
+          // An immediately remounted root may already own a new deadline.
+          if (!deadlineSignal.aborted) {
+            set(resetDeadline$);
+          }
         },
       };
       setLoop(
@@ -1049,13 +1037,12 @@ function createConnectionAttempt(
             return true;
           }
           if (monotonicNow() >= deadline) {
-            expired.resolve({
-              kind: "expired",
-              error: new CdpFault(
+            expired.resolve(
+              new CdpFault(
                 "connection",
                 "The browser did not become ready in time. Reconnect the browser.",
               ),
-            });
+            );
             return true;
           }
           return false;
@@ -1064,58 +1051,57 @@ function createConnectionAttempt(
         deadlineSignal,
         { testIntervalMs: 10 },
       );
-      const outcome = await Promise.race([
+      // Every new snapshot aborts its predecessor via resetObservation$.
+      const current = () => {
+        return (
+          !signal.aborted &&
+          get(context.connection$) === request &&
+          get(graph.nodes$) === nodes &&
+          get(context.generation$) === generation
+        );
+      };
+      // A change notification retires this observer, never the mounted DOM
+      // lease. The independent readiness timer still bounds a silent HTTP peer.
+      const timeout = await Promise.race([
         (async () => {
+          // One external boundary for the supplied descriptor and its native
+          // connection. Only known API/network and CDP diagnostics are eligible.
           const [result] = await Promise.allSettled([
             set(observe$, request, nodes, signal),
           ]);
-          return { kind: "observed", result } as const;
+          if (result.status === "rejected") {
+            throwIfAbort(result.reason);
+            if (
+              !(result.reason instanceof CdpFault) &&
+              !(result.reason instanceof ApiError) &&
+              !isNetworkRequestError(result.reason)
+            ) {
+              throw result.reason;
+            }
+            if (current()) {
+              set(fail$, request, result.reason, false);
+            }
+            return;
+          }
+          if (
+            current() &&
+            recovery &&
+            get(context.recovery$) === recovery &&
+            !recovery.completion.settled()
+          ) {
+            recovery.completion.resolve();
+          }
         })(),
         expired.promise,
+        notification.promise,
       ]);
-      signal.throwIfAborted();
-      if (
-        get(context.connection$) !== request ||
-        get(graph.nodes$) !== nodes ||
-        get(context.generation$) !== generation
-      ) {
-        throw cancelled();
+      if (signal.aborted) {
+        return;
       }
-      const result: PromiseSettledResult<void> =
-        outcome.kind === "expired"
-          ? {
-              status: "rejected",
-              reason: outcome.error,
-            }
-          : outcome.result;
-      if (outcome.kind === "expired") {
-        // Cancel the parked observer before retiring its resources. Its late API
-        // response or paint cannot publish into this or a successor attempt.
+      if (timeout && current()) {
+        // Cancel parked work before publishing expiry, including a late HTTP reply.
         set(context.resetObservation$);
-        const lease = get(context.installed$);
-        if (lease) {
-          set(graph.retireLease$, lease);
-        }
-        set(context.liveConnection$, null);
-        set(context.confirmedRequest$, request);
-        set(context.model.transition$, {
-          type: "failed",
-          error: diagnostic(outcome.error),
-        });
-      }
-      if (
-        recovery &&
-        get(context.recovery$) === recovery &&
-        !recovery.completion.settled()
-      ) {
-        if (result.status === "rejected") {
-          recovery.completion.reject(result.reason);
-        } else {
-          recovery.completion.resolve();
-        }
-      }
-      if (result.status === "rejected") {
-        throw result.reason;
+        set(fail$, request, timeout, true);
       }
     },
   );
@@ -1139,7 +1125,17 @@ function createRecoverySupersession(
           recovery.nodes !== nodes ||
           recovery.generation !== get(context.generation$))
       ) {
-        recovery.completion.reject(cancelled());
+        // A descriptor refresh continues the same recovery episode. Its
+        // progress reader waits for the fresh binding before spending a retry.
+        if (
+          recovery.mode === "reconnect" &&
+          recovery.nodes === nodes &&
+          recovery.generation === get(context.generation$)
+        ) {
+          recovery.completion.resolve();
+        } else {
+          recovery.completion.reject(cancelled());
+        }
       }
     },
   );
@@ -1152,7 +1148,7 @@ function createRootObservation(
   observeConnection$: ConnectionObservation,
   mountRecovery$: Command<void, [AbortSignal]>,
 ) {
-  const { installed$, observer$, connection$ } = context;
+  const { installed$, connection$ } = context;
   const { nodes$, retireLease$ } = graph;
   // Visibility belongs to the mounted surface, independently of native leases.
   const updatePause$ = command(
@@ -1244,14 +1240,8 @@ function createRootObservation(
         const request = get(connection$);
         set(supersedeRecovery$, request, mountedNodes);
         if (!get(context.paused$)) {
-          const [result] = await Promise.allSettled([
-            set(observeConnection$, request, mountedNodes, observation),
-          ]);
+          await set(observeConnection$, request, mountedNodes, observation);
           signal.throwIfAborted();
-          if (result.status === "rejected" && !isAbortError(result.reason)) {
-            // The coordinator reports only when the current episode stops retrying.
-            set(observer$, null);
-          }
         }
         await notification.promise;
         signal.throwIfAborted();
@@ -1278,20 +1268,19 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
       set(context.cancelAutomatic$);
       const token = set(focus.beginSelect$, targetId, lease, signal);
       set(context.model.selectAddress$, targetId);
-      const [selected] = await Promise.allSettled([
-        (async () => {
-          await set(lease.controller.selectTab$, targetId, signal);
-          set(confirmLease$, lease, signal);
-        })(),
-      ]);
+      let confirmed = false;
+      using _handoff = {
+        [Symbol.dispose]: () => {
+          if (!confirmed) {
+            set(focus.cancel$, token);
+            set(focus.reconcile$);
+          }
+        },
+      };
+      await set(lease.controller.selectTab$, targetId, signal);
       signal.throwIfAborted();
-      if (selected.status === "rejected") {
-        set(focus.cancel$, token);
-        // Completing this action re-enables its trigger even when a newer
-        // handoff owns focus; settle that surviving request after the paint.
-        set(focus.reconcile$);
-        throw selected.reason;
-      }
+      set(confirmLease$, lease, signal);
+      confirmed = true;
       set(focus.selected$, token);
     },
   );
@@ -1299,20 +1288,12 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
     async ({ set }, signal: AbortSignal): Promise<string> => {
       const lease = set(requireController$, signal);
       set(context.cancelAutomatic$);
-      const [created] = await Promise.allSettled([
-        (async () => {
-          const creation = set(lease.controller.createTab$, signal);
-          set(focus.newAddress$);
-          const targetId = await creation;
-          set(confirmLease$, lease, signal);
-          return targetId;
-        })(),
-      ]);
+      const creation = set(lease.controller.createTab$, signal);
+      set(focus.newAddress$);
+      const targetId = await creation;
       signal.throwIfAborted();
-      if (created.status === "rejected") {
-        throw created.reason;
-      }
-      return created.value;
+      set(confirmLease$, lease, signal);
+      return targetId;
     },
   );
   const closeTab$ = command(
@@ -1320,19 +1301,19 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
       const lease = set(requireController$, signal);
       // Selecting a successor cancels recovery. A close can leave the selection intact.
       const token = set(focus.beginClose$, targetId, lease, signal);
-      const [closed] = await Promise.allSettled([
-        (async () => {
-          await set(lease.controller.closeTab$, targetId, signal);
-          set(confirmLease$, lease, signal);
-        })(),
-      ]);
+      let confirmed = false;
+      using _handoff = {
+        [Symbol.dispose]: () => {
+          if (!confirmed) {
+            set(focus.cancel$, token);
+            set(focus.reconcile$);
+          }
+        },
+      };
+      await set(lease.controller.closeTab$, targetId, signal);
       signal.throwIfAborted();
-      if (closed.status === "rejected") {
-        set(focus.cancel$, token);
-        set(focus.reconcile$);
-        throw closed.reason;
-      }
-      // Positive close/inventory receipt never waits for successor pixels.
+      set(confirmLease$, lease, signal);
+      confirmed = true;
       set(focus.closed$, token);
     },
   );
@@ -1385,7 +1366,10 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
         action === "complete-address",
       );
       if (!url) {
-        throw new CdpFault("input", "Enter a valid page address.");
+        throw new NavigationFault(
+          scope,
+          new CdpFault("input", "Enter a valid page address."),
+        );
       }
       const submission = set(model.prepareAddress$, scope);
       const receipt = await set(lease.controller.navigate$, { url }, signal);
@@ -1407,18 +1391,9 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
         set(notifyAddressSubmit$, "preparing");
         return { kind: "unavailable" };
       }
-      const scope = get(lease.controller.navigationScope$);
-      const [result] = await Promise.allSettled([
-        set(execute$, lease, action, signal),
-      ]);
+      const receipt = await set(execute$, lease, action, signal);
       signal.throwIfAborted();
-      if (result.status === "rejected") {
-        if (isAbortError(result.reason)) {
-          throw result.reason;
-        }
-        throw new NavigationFault(scope, result.reason);
-      }
-      return result.value;
+      return receipt;
     },
   );
   return {
@@ -1428,6 +1403,26 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
     addressSubmitNotice$,
     notifyAddressSubmit$,
   };
+}
+
+function createImageRecoveryAttempt(
+  context: RuntimeState,
+  graph: RuntimeGraph,
+) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const lease = set(graph.requireController$, signal);
+    const notification = get(context.changeNotification$);
+    if (!notification) {
+      throw cancelled();
+    }
+    // Revalidation revokes the old presentation immediately. Continue waiting
+    // on the model for its replacement, even while the old wire drains.
+    await Promise.race([
+      set(lease.controller.retryImage$, signal),
+      notification.promise,
+    ]);
+    signal.throwIfAborted();
+  });
 }
 
 function createConfigurationActions(
@@ -1446,7 +1441,11 @@ function createConfigurationActions(
   } = context;
   const { requireController$, nodes$, native } = graph;
   const waitForRecovery$ = command(
-    async ({ get, set }, signal: AbortSignal) => {
+    async (
+      { get, set },
+      mode: RecoveryAttempt["mode"],
+      signal: AbortSignal,
+    ) => {
       signal.throwIfAborted();
       const nodes = get(nodes$);
       if (!nodes) {
@@ -1454,6 +1453,7 @@ function createConfigurationActions(
       }
       const operation = set(resetRecovery$, signal);
       const recovery: RecoveryAttempt = {
+        mode,
         request: get(connection$),
         generation: get(generation$),
         nodes,
@@ -1495,12 +1495,9 @@ function createConfigurationActions(
       });
     }
     set(reloadConnection$);
-    await set(waitForRecovery$, signal);
+    await set(waitForRecovery$, "reconnect", signal);
   });
-  const retryImage$ = command(async ({ set }, signal: AbortSignal) => {
-    const lease = set(requireController$, signal);
-    await set(lease.controller.retryImage$, signal);
-  });
+  const retryImage$ = createImageRecoveryAttempt(context, graph);
   const changeCapture$ = command(
     async ({ set }, options: ViewerCaptureOptions, signal: AbortSignal) => {
       const lease = set(requireController$, signal);
@@ -1521,7 +1518,7 @@ function createConfigurationActions(
       set(generation$, (value) => {
         return value + 1;
       });
-      await set(waitForRecovery$, signal);
+      await set(waitForRecovery$, "transport", signal);
     },
   );
   const changeWindowSizeSync$ = command(
@@ -1795,7 +1792,6 @@ export function createBrowserRuntime(
     confirmedRequest$: state(undefined),
     liveConnection$: state(null),
     generation$: state(0),
-    observer$: state(null),
     recovery$: state(null),
     documentHidden$: state(document.hidden),
     changeNotification$: state(null),

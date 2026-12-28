@@ -1,3 +1,4 @@
+import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { captureDownloadFailure } from "./hosted-download-grant-boundaries.ts";
 import { now } from "../../../lib/time.ts";
@@ -45,6 +46,7 @@ import {
   serveReference,
   serveUploaded,
   uploadedArtifact,
+  listedSite,
 } from "./attachment-preview-boundaries.ts";
 const context = testContext();
 const site = "https://launch-site.okou.app/";
@@ -52,13 +54,7 @@ function publicSite() {
   context.mocks.api(hostContract.sitePreview, ({ respond }) => {
     return respond(200, { url: site, expiresAt: null });
   });
-  return artifactFile("launch-site.html", {
-    url: site,
-    title: "Expedition brief",
-    aliasUrl: site,
-    artifactKind: "hosted-site",
-    contentType: "text/html",
-  });
+  return listedSite(context, site, "Expedition brief");
 }
 async function openSite() {
   const artifact = publicSite();
@@ -69,6 +65,58 @@ async function openSite() {
   click(await findAction("link", "Open expedition"));
   return screen.findByTestId("artifact-sidebar");
 }
+test("A website without an artifact ID stays in the dialog and leaves the URL alone", async () => {
+  context.mocks.api(hostContract.sitePreview, ({ respond }) => {
+    return respond(200, { url: site, expiresAt: null });
+  });
+  await conversation(context, {
+    chatEvents: [assistantRow("[Public expedition](" + site + ")")],
+  });
+  const before = location.href;
+  click(await findAction("link", "Public expedition"));
+  const dialog = await screen.findByTestId("attachment-lightbox-panel");
+  await waitFor(() => {
+    expect(dialog.querySelector("iframe")).toHaveAttribute("src", site);
+  });
+  expect(location.href).toBe(before);
+  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+});
+
+test("Closing an unavailable file opened by ID returns to the Library without loading a transcript", async () => {
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  mockMessageArtifactDetails(context, () => {
+    return [];
+  });
+  let reads = 0;
+  context.mocks.api(chatThreadEventsContract.rows, ({ respond }) => {
+    reads++;
+    return respond(404, {
+      error: { code: "THREAD_NOT_FOUND", message: "Unknown chat" },
+    });
+  });
+  const params = new URLSearchParams({
+    pnl_type: "attachment",
+    pnl_threadId: ATTACHMENT_THREAD_ID,
+    pnl_attachmentId: "file:" + crypto.randomUUID(),
+  });
+  await setupPage({ context, path: "/artifacts?" + params.toString() });
+  const panel = await screen.findByTestId(
+    "thread-sidebar-artifact-unavailable",
+  );
+  expect(panel).toHaveTextContent("This artifact is no longer available.");
+  click(await findAction("button", "Close artifact", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+  expect(location.pathname).toBe("/artifacts");
+  expect(
+    new URLSearchParams(location.search).has("pnl_attachmentId"),
+  ).toBeFalsy();
+  expect(reads).toBe(0);
+});
+
 test("a reference over Artifacts resolves the private document independently of any chat", async () => {
   const file = attachment("station-notes.txt", "text/plain");
   serveReference(context, file);
@@ -406,9 +454,10 @@ test("chat-attachment-artifact-viewer-002 reselecting the hosted site and then a
   expect(screen.queryByTestId("attachment-lightbox")).toBeNull();
   click(await findAction("button", "Open audio preview for debrief.mp3"));
   await waitFor(() => {
-    return expect(side.querySelector("audio")).toHaveAttribute("src", f.url);
+    const current = screen.getByTestId("artifact-sidebar");
+    expect(current.querySelector("audio")).toHaveAttribute("src", f.url);
+    expect(current.querySelector("iframe")).toBeNull();
   });
-  expect(side.querySelector("iframe")).toBeNull();
   expect(screen.queryByTestId("attachment-lightbox")).toBeNull();
 });
 test("chat-attachment-artifact-viewer-026 the sidebar player takes the video's own frame ratio once its metadata loads", async () => {

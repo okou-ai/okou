@@ -74,7 +74,9 @@ struct ComposerConnectorDetail: View {
             } else {
               accountDestination = store.openAccounts(current, managesAccounts: true)
             }
-          }.disabled(!(connectorStatus ?? store.status).canSend)
+          }
+          .okouHoverEffect()
+          .disabled(!(connectorStatus ?? store.status).canSend)
         }.frame(minHeight: OkouControl.listRow)
         Divider()
       }
@@ -88,7 +90,9 @@ struct ComposerConnectorDetail: View {
           OkouIcon("chevron-right", size: OkouIconSize.inline)
             .foregroundStyle(OkouColor.mutedForeground)
         }.frame(minHeight: OkouControl.listRow)
-      }.foregroundStyle(OkouColor.foreground)
+      }
+      .foregroundStyle(OkouColor.foreground)
+      .okouHoverEffect()
     }.padding(.horizontal, OkouSpace.lg).modifier(OkouSurfaceStyle())
   }
 

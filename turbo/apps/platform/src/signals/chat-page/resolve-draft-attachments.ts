@@ -5,6 +5,8 @@ import type {
   DraftSignals,
   ChatAttachment,
 } from "../okou-page/chat-draft.ts";
+import { formatMediaQuotes, type MediaQuote } from "../../lib/media-quote.ts";
+import { formatFeedbackPrompt } from "../okou-page/chat-feedback.ts";
 import { i18n } from "../../i18n/index.ts";
 
 /**
@@ -26,6 +28,7 @@ const ATTACH_ONLY_PLACEHOLDER = "(see attached files)";
 interface PreparedUserMessage {
   prompt: string;
   attachments: ResolvedAttachFile[] | undefined;
+  quotedMedia: readonly MediaQuote[];
   hasTextContent: boolean;
 }
 
@@ -76,10 +79,16 @@ export const prepareUserMessageFromDraft$ = command(
     signal.throwIfAborted();
 
     const ready = collectSuccessfulAttachmentInfos(allAttachments, allInfos);
+    const quotedMedia = get(draft.quotedMedia$);
     const hasVoice = get(draft.voiceClipIds$).length > 0;
 
     const trimmedPrompt = prompt.trim();
-    if (!trimmedPrompt && ready.length === 0 && !hasVoice) {
+    if (
+      !trimmedPrompt &&
+      ready.length === 0 &&
+      quotedMedia.length === 0 &&
+      !hasVoice
+    ) {
       return null;
     }
 
@@ -87,12 +96,16 @@ export const prepareUserMessageFromDraft$ = command(
     // server-side via buildFullPrompt so the agent gets the [Web file] [ID]
     // format it knows how to download with `okou web download-file`.
     const finalPrompt =
-      trimmedPrompt ||
-      (hasVoice
-        ? i18n.t(($) => {
-            return $.chat.messageDocument.voice;
-          })
-        : ATTACH_ONLY_PLACEHOLDER);
+      quotedMedia.length > 0
+        ? formatFeedbackPrompt([
+            { quote: formatMediaQuotes(quotedMedia), note: trimmedPrompt },
+          ])
+        : trimmedPrompt ||
+          (hasVoice
+            ? i18n.t(($) => {
+                return $.chat.messageDocument.voice;
+              })
+            : ATTACH_ONLY_PLACEHOLDER);
 
     const attachments: ResolvedAttachFile[] | undefined =
       ready.length > 0
@@ -110,7 +123,9 @@ export const prepareUserMessageFromDraft$ = command(
     return {
       prompt: finalPrompt,
       attachments,
-      hasTextContent: trimmedPrompt.length > 0 || hasVoice,
+      quotedMedia,
+      hasTextContent:
+        trimmedPrompt.length > 0 || quotedMedia.length > 0 || hasVoice,
     };
   },
 );

@@ -9,21 +9,16 @@ import {
   onboardingComputer$,
   startLocalProject$,
 } from "../../signals/onboarding/onboarding-computer.ts";
-import { mountRemoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 
 function LocalActions({ signals }: { readonly signals: ComposerSignals }) {
   const { t } = useTranslation();
-  const mount = useSet(mountRemoteDeviceDirectory$);
   const device = useLastResolved(onboardingComputer$);
   const openProject = useSet(startLocalProject$);
   const insert = useSet(signals.editor.insertText$);
   const dismiss = useSet(dismissDeveloperGuide$);
   return (
-    <div
-      ref={mount}
-      className="mb-3 flex items-start gap-2 rounded-xl bg-muted px-3 py-2"
-    >
+    <div className="mb-3 flex items-start gap-2 rounded-xl bg-muted px-3 py-2">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         {device ? (
           <>

@@ -1,7 +1,10 @@
 import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 const scenarios = [
   "slow-32-stdout",
@@ -28,6 +31,15 @@ const scenarios = [
 ];
 
 describe("installed official Pi Bash spool contract", () => {
+  // Each scenario patches Node built-ins in a fresh process. Share only compiled code.
+  let compileCacheDir: string;
+  beforeAll(async () => {
+    compileCacheDir = await mkdtemp(join(tmpdir(), "pi-bash-spool-compile-"));
+    return () => {
+      return rm(compileCacheDir, { recursive: true, force: true });
+    };
+  });
+
   it.each(scenarios)(
     "%s",
     async (scenario) => {
@@ -39,7 +51,12 @@ describe("installed official Pi Bash spool contract", () => {
           ),
           scenario,
         ],
-        { timeout: 30_000, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 },
+        {
+          env: { ...process.env, NODE_COMPILE_CACHE: compileCacheDir },
+          timeout: 30_000,
+          killSignal: "SIGKILL",
+          maxBuffer: 1024 * 1024,
+        },
       );
       expect(stderr).toBe("");
       expect(stdout).toContain(`"scenario":"${scenario}"`);

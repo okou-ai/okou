@@ -7,7 +7,6 @@ import {
   type State,
 } from "ccstate";
 import { restoreChatLayoutScroll$ } from "../chat-page/chat-layout.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import {
   onDomEventFn,
   onRef,
@@ -15,6 +14,8 @@ import {
   waitForBrowserPaint,
 } from "../utils.ts";
 import type { ComposerTask } from "./composer-task-chips.ts";
+import type { CapabilitySurface } from "../../lib/posthog.ts";
+import { createCapabilityCards } from "./capability-card-telemetry.ts";
 import type {
   WorkflowRecommendationActions,
   WorkflowRecommendationDraft,
@@ -31,16 +32,20 @@ type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
  * one of its choices opens that kind on its own.
  */
 export type HomeSwap = (
-  | { readonly kind: "explore"; readonly explore: HomeExploreKind }
+  | {
+      readonly kind: "explore";
+      readonly explore: HomeExploreKind;
+      readonly cover?: boolean;
+    }
   | {
       readonly kind: "task";
-      readonly task: ComposerTask;
-      readonly kinds?: boolean;
+      readonly task: Exclude<ComposerTask, "workflow">;
+      readonly cover?: boolean;
     }
   | {
       readonly kind: "workflow";
       readonly workflow: HomeWorkflowKind;
-      readonly kinds?: boolean;
+      readonly cover?: boolean;
     }
   | { readonly kind: "close" }
 ) & {
@@ -140,17 +145,36 @@ function createPromptActions(
       await set(actions.saveDraft$, signal);
     },
   );
+  // A route can keep the current composer and gallery. Rebind the frame
+  // to the new owner even when React keeps the same element mounted.
+  const cardOwner$ = state<{
+    createRef(): ReturnType<typeof createHolidayCardRef>;
+  } | null>(null);
   return {
     prepareExplore$: preparePrompt$,
-    bindHolidayCard$: createHolidayCardRef(preparePrompt$),
+    setupHolidayCards$: command(({ set }, signal: AbortSignal) => {
+      set(cardOwner$, {
+        createRef() {
+          return createHolidayCardRef(preparePrompt$, signal);
+        },
+      });
+    }),
+    bindHolidayCard$: computed((get) => {
+      const owner = get(cardOwner$);
+      if (!owner) {
+        throw new Error("Holiday cards require composer setup");
+      }
+      return owner.createRef();
+    }),
   };
 }
 
 function createHolidayCardRef(
   preparePrompt$: Command<Promise<void>, [string, AbortSignal]>,
+  composerSignal: AbortSignal,
 ) {
   return onRef(
-    command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
+    command(({ set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
       const origin = new URL(frame.src).origin;
       window.addEventListener(
         "message",
@@ -158,6 +182,7 @@ function createHolidayCardRef(
           // The editor can only request the prompt supplied by the host.
           // Photos and edited text stay in the frame.
           if (
+            composerSignal.aborted ||
             event.data !== "holiday-card.customize" ||
             event.origin !== origin ||
             !frame.contentWindow ||
@@ -166,11 +191,8 @@ function createHolidayCardRef(
           ) {
             return;
           }
-          return set(
-            preparePrompt$,
-            frame.dataset.cardPrompt,
-            get(pageSignal$),
-          );
+          // Applying the prompt closes the iframe before the draft is saved.
+          return set(preparePrompt$, frame.dataset.cardPrompt, composerSignal);
         }),
         { signal },
       );
@@ -187,6 +209,7 @@ function createHolidayCardRef(
  * still finishes its layout and draft work after the new page is captured.
  */
 function createHomeSwapCommand(
+  cards: ReturnType<typeof createCapabilityCards>,
   home: {
     readonly openExplore$: Command<void, [HomeExploreKind]>;
     readonly openWorkflow$: Command<void, [HomeWorkflowKind]>;
@@ -202,17 +225,27 @@ function createHomeSwapCommand(
       signal.throwIfAborted();
       switch (change.kind) {
         case "explore": {
+          set(cards[change.explore].click$, change.cover ? "card" : "explore");
           set(home.openExplore$, change.explore);
           break;
         }
         case "task": {
+          set(
+            cards.create.click$,
+            change.cover
+              ? "card"
+              : change.task === "visualization"
+                ? "chart"
+                : change.task,
+          );
           set(openTask$, change.task);
-          set(home.offerKinds$, change.kinds === true);
+          set(home.offerKinds$, change.cover === true);
           break;
         }
         case "workflow": {
+          set(cards.workflow.click$, change.cover ? "card" : change.workflow);
           set(home.openWorkflow$, change.workflow);
-          set(home.offerKinds$, change.kinds === true);
+          set(home.offerKinds$, change.cover === true);
           break;
         }
         case "close": {
@@ -243,7 +276,9 @@ export function createComposerHomeSignals(
   openTask$: Command<void, [ComposerTask]>,
   clearTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
+  surface: CapabilitySurface,
 ) {
+  const cards = createCapabilityCards(surface);
   // A template page's search. Every page opens, and every type switch lands,
   // on an empty search, so a query never silently narrows another catalog.
   const templateQuery$ = state("");
@@ -307,7 +342,8 @@ export function createComposerHomeSignals(
       });
     }),
     activateCapability$,
-    swap$: createHomeSwapCommand(home, openPage$),
+    cards,
+    swap$: createHomeSwapCommand(cards, home, openPage$),
   };
 }
 

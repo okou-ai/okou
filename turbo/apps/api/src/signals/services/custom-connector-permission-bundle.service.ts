@@ -13,6 +13,8 @@ import {
   FEISHU_CUSTOM_CONNECTOR_DEFAULT_POLICIES,
   FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF,
   FEISHU_CUSTOM_CONNECTOR_PERMISSIONS,
+  feishuConnectorPermissions,
+  type FeishuConnectorIdentity,
 } from "./feishu-custom-connector-permissions";
 
 const PERMISSION_BUNDLE_REF_PATTERN = /^builtin:([^@]+)@1$/u;
@@ -43,6 +45,7 @@ export function customConnectorPermissionBundleDependencySlug(
 export async function loadCustomConnectorPermissionBundle(args: {
   readonly catalog: ConnectorServerFirewallMetadataCatalog;
   readonly ref: CustomConnectorPermissionBundleRef;
+  readonly connector?: FeishuConnectorIdentity;
 }): Promise<CustomConnectorPermissionBundle | null> {
   if (args.ref === FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF) {
     return {
@@ -53,7 +56,7 @@ export async function loadCustomConnectorPermissionBundle(args: {
           return permission.name;
         }),
       ),
-      permissions: [...FEISHU_CUSTOM_CONNECTOR_PERMISSIONS],
+      permissions: feishuConnectorPermissions(args.connector),
       defaultPolicies: FEISHU_CUSTOM_CONNECTOR_DEFAULT_POLICIES,
     };
   }

@@ -2,8 +2,7 @@
 //! Sandbox publications are restricted to separately registered exact targets.
 
 use crate::node::ticket::{
-    SCOPE_EXEC, SCOPE_FS, SCOPE_LOCAL_AGENT, SCOPE_META, SCOPE_RESOURCES, SCOPE_SCREEN, SCOPE_TCP,
-    SCOPE_TERMINAL,
+    SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,10 +27,6 @@ const CATALOG: &[Registration] = &[
     },
     Registration {
         scope: SCOPE_FS,
-        browser: true,
-    },
-    Registration {
-        scope: SCOPE_LOCAL_AGENT,
         browser: true,
     },
     Registration {

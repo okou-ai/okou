@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_loading">음성 녹음 불러오는 중</string>
+    <string name="voice_play">음성 녹음 재생</string>
+    <string name="voice_pause">음성 녹음 일시중지</string>
+    <string name="voice_retry">음성 녹음 다시 시도</string>
+</resources>

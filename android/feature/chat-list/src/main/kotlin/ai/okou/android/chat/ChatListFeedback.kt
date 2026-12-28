@@ -8,6 +8,7 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneFeedbackRetry
 import ai.okou.android.UndoSnackbarTime
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackVisuals
@@ -31,17 +32,26 @@ fun ProjectCreationHost(
     expansion: ProjectExpansionModel?,
     listState: State<ChatListUiState>,
     workspaceReady: Boolean,
+    computers: @Composable () -> ProjectComputers?,
 ) {
     val creation =
         remember(listState) { derivedStateOf { listState.value.projectList.creation } }.value
     val editor = names?.projectCreation
     val keyboard = LocalSoftwareKeyboardController.current
     if (editor != null) {
+        val source = if (editor.needsComputers) computers() else null
         CreateProjectDialog(
             editor,
             creation?.takeIf { it.fromThreadId == editor.fromThreadId }?.phase,
             canSubmit = workspaceReady && chats != null,
-            create = { name -> chats?.createProject(name, editor.fromThreadId) },
+            computers = source,
+            sourceTitle =
+                editor.fromThreadId?.let { id ->
+                    listState.value.threads.firstOrNull { it.id == id }?.title
+                },
+            create = { name ->
+                chats?.createProject(name, editor.fromThreadId, editor.folder, source?.retry)
+            },
             dismiss = { names.dismissProjectCreation(editor, chats) },
         )
     }
@@ -273,7 +283,7 @@ fun ChatListPaneFeedback(
             listOfNotNull(
                     list.listRefreshFailureOrder
                         ?.takeIf { hasUsableContent }
-                        ?.let { it to R.string.chat_sync_failed },
+                        ?.let { it to UiR.string.chat_sync_failed },
                     list.indicatorsRefreshFailureOrder
                         ?.takeIf { hasUsableContent }
                         ?.let { it to R.string.chat_refresh_failed },

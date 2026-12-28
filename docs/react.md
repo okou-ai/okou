@@ -87,6 +87,17 @@ Use `computed(async ...)` for data that should load when it is consumed. Use a
 small command to invalidate it after a mutation. Do not copy the complete
 response into a second mutable Store merely to model loading or refresh.
 
+Each value should have one source of truth.
+
+- Derive navigable selections, open panels and pagination from the route
+  when reload or Back should restore them. Store the resource ID in the URL
+  and resolve its content from the authoritative reader.
+- Read remote data through an async `computed`. For a persisted chat event,
+  read its record by ID from IndexedDB independently of the rendered window.
+- Let a loadable describe request progress and failure. Keep local `state`
+  for independent choices and unsaved edits. Use `onRef` only for work that
+  needs the mounted element.
+
 #### User or domain event: use a semantic `command`
 
 A click, submit, retry, cancel, save, connect, or navigation is an explicit
@@ -350,10 +361,9 @@ Create signal groups at the narrowest lifecycle that owns their identity:
 
 Pass the resulting signal interface to React. Creating it in component render
 produces new atom identities, recomputes the graph, and replaces subscriptions
-even when the domain identity has not changed. A package-scope `computed` may
-select a factory result from a stable domain identity because ccstate memoizes
-its last result until its dependencies change. Do not add an unbounded
-package-level keyed cache to preserve that identity.
+even when the domain identity has not changed. Select an existing instance
+in a `computed`. Keep [creation and reset](app/platform-ccstate.md#signals-and-commands)
+with the owner. Avoid a second keyed cache to preserve that identity.
 
 Thread, route, agent, dialog, connector, and editor-session state must not
 default to a root Store or module singleton when simultaneous identities need
@@ -394,13 +404,22 @@ function Panel({ open }: Props) {
 }
 ```
 
+- A discarded hook result still subscribes and can start a request. Remove
+  the read if no visible interaction needs it. When a click needs prepared
+  data, consume it in the control. For example, give `CopyButton` the
+  resolved text so that clipboard access starts during the user gesture.
 - Let the `computed` load the data. Do not add a preload command or request data
   for content the user has not selected.
 - If the component must stay mounted, select between the real signal and a stable
   empty signal, as in
   [Separate Presence from Payload](#4-separate-presence-from-payload).
-- If the read must be cancellable, use `createDemandReader` and open it with
-  `set(openReader$, signal)`. A `computed` must not read a signal itself. See
+- Read pure data through an async `computed` using the ordinary `apiClient$`
+  without an `AbortSignal`. Invalidate it from a business event and render
+  with `useLoadable`, `useLastLoadable` or `useLastResolved`. Keep pending
+  promises and clients bound to a signal out of state.
+- Use `useLoadableSet` for the busy and error state of a user action.
+  Commands own cancellation for writes and live resources. Reserve refs for
+  work that needs a DOM element. See
   [asynchronous ownership](app/platform-ccstate.md#asynchronous-ownership).
 - Render thumbnails and frames from returned data. Do not mount a guessed number
   of them and replace them when the response arrives.
@@ -428,7 +447,8 @@ For each new effect or command, verify:
 - If `onRef` is used, does the command actually depend on the element, or could
   the command that caused the mount do the work?
 - Does one semantic command own the complete business transition?
-- Does every async process have an `AbortSignal` with an eventual abort path?
+- Do writes, subscriptions and acquired resources have an explicit lifetime
+  and cleanup path? Do pure reads follow [query ownership](app/platform-ccstate.md#pure-reads)?
 - Are acquired listeners, observers, timers, URLs, and external objects released
   by the same owner?
 - Is state derived instead of synchronized through a command, ref, or effect?

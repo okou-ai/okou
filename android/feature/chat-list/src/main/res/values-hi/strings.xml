@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_action_connection_failed">कनेक्ट नहीं हो सका। कनेक्शन जाँचें और फिर कोशिश करें।</string>
-    <string name="chat_actions">चैट की कार्रवाइयाँ</string>
     <string name="chat_active">सक्रिय</string>
     <string name="chat_archive">चैट आर्काइव करें</string>
     <string name="chat_archived">संग्रहीत</string>
@@ -19,7 +18,6 @@
     <string name="chat_inbox">चैट</string>
     <string name="chat_list_title">चैट</string>
     <string name="chat_loading">चैट लोड हो रही हैं…</string>
-    <string name="chat_manage">चैट मैनेज करें</string>
     <string name="chat_mark_all_read_failed">चैट को पढ़ा हुआ चिह्नित नहीं किया जा सका।</string>
     <string name="chat_mark_read">पढ़ा हुआ चिह्नित करें</string>
     <string name="chat_mark_unread">अपठित चिह्नित करें</string>
@@ -81,7 +79,6 @@
     <string name="chat_swipe_read">पढ़ा</string>
     <string name="chat_swipe_restore">बहाल करें</string>
     <string name="chat_swipe_unread">अपठित</string>
-    <string name="chat_sync_failed">चैट अपडेट नहीं हो सकीं</string>
     <string name="chat_title_field">चैट का शीर्षक</string>
     <string name="chat_unarchive">आर्काइव से निकालें</string>
     <string name="chat_undo">पूर्ववत करें</string>

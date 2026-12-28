@@ -32,9 +32,9 @@ data class DynamicChatShortcut(
 )
 
 interface DynamicShortcutStore {
-    fun setDynamicShortcuts(entries: List<DynamicChatShortcut>)
+    fun setDynamicShortcuts(entries: List<DynamicChatShortcut>): Boolean
 
-    fun clear()
+    fun clear(): Boolean
 
     fun clearIfMismatch(userId: String, workspaceId: String): Boolean
 }
@@ -51,11 +51,36 @@ internal data class PriorityChat(
     val sortAtMillis: Long?,
 )
 
+private fun priorityTier(thread: ConfirmedChat, state: PriorityChatState): Int =
+    when (state) {
+        PriorityChatState.Unread -> 0
+        PriorityChatState.Working -> 1
+        PriorityChatState.Idle -> if (thread.pinnedAt != null) 2 else 3
+    }
+
+private val PriorityChat.tier: Int
+    get() = priorityTier(thread, state)
+
+private const val INVALID_SORT_TIME = Long.MIN_VALUE
+
+private fun PriorityChat.ranksAfter(candidateTier: Int, time: Long, id: String): Boolean {
+    if (tier != candidateTier) return tier > candidateTier
+    val currentTime = sortAtMillis ?: INVALID_SORT_TIME
+    if (currentTime != time) return currentTime < time
+    return thread.id > id
+}
+
 internal data class PriorityChatProjection(
-    val unreadCount: Int,
-    val workingCount: Int,
+    val unreadThreadIds: Set<String>,
+    val workingThreadIds: Set<String>,
     val chats: List<PriorityChat>,
-)
+) {
+    val unreadCount: Int
+        get() = unreadThreadIds.size
+
+    val workingCount: Int
+        get() = workingThreadIds.size
+}
 
 /**
  * Projects eligible chats and status counts for home-screen surfaces in a single pass using the
@@ -71,13 +96,17 @@ internal fun projectPriorityChats(
     limit: Int,
 ): PriorityChatProjection {
     if (threads.isEmpty()) {
-        return PriorityChatProjection(unreadCount = 0, workingCount = 0, chats = emptyList())
+        return PriorityChatProjection(
+            unreadThreadIds = emptySet(),
+            workingThreadIds = emptySet(),
+            chats = emptyList(),
+        )
     }
     val archivedProjectIds =
         projects.asSequence().filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
-    var unreadCount = 0
-    var workingCount = 0
-    val eligible = ArrayList<PriorityChat>(if (limit > 0) threads.size else 0)
+    val unreadThreadIds = linkedSetOf<String>()
+    val workingThreadIds = linkedSetOf<String>()
+    val selected = ArrayList<PriorityChat>(limit.coerceIn(0, threads.size))
     for (thread in threads) {
         val isEligible =
             !thread.archived &&
@@ -89,60 +118,41 @@ internal fun projectPriorityChats(
         val state =
             when {
                 !isActive && thread.id in unreadChatIds -> {
-                    unreadCount++
+                    unreadThreadIds.add(thread.id)
                     PriorityChatState.Unread
                 }
                 isActive -> {
-                    workingCount++
+                    workingThreadIds.add(thread.id)
                     PriorityChatState.Working
                 }
                 else -> PriorityChatState.Idle
             }
-        if (limit > 0) {
-            val sortAtMillis =
-                try {
-                    parseApiTimestampMillis(thread.sortAt)
-                } catch (_: ApiFailure.IncompatibleResponse) {
-                    null
-                }
-            eligible.add(PriorityChat(thread = thread, state = state, sortAtMillis = sortAtMillis))
+        // Only ranking is capped. The widget needs status IDs even for offscreen chats.
+        if (limit <= 0) continue
+        val tier = priorityTier(thread, state)
+        val full = selected.size == limit
+        if (full && tier > selected.last().tier) continue
+        val time =
+            try {
+                parseApiTimestampMillis(thread.sortAt)
+            } catch (_: ApiFailure.IncompatibleResponse) {
+                INVALID_SORT_TIME
+            }
+        // The display limit is 2 or 12. Start at the cutoff so most rows need one comparison.
+        var index = selected.size
+        while (index > 0 && selected[index - 1].ranksAfter(tier, time, thread.id)) {
+            index--
         }
-    }
-    if (limit <= 0 || eligible.isEmpty()) {
-        return PriorityChatProjection(
-            unreadCount = unreadCount,
-            workingCount = workingCount,
-            chats = emptyList(),
+        if (index == limit) continue
+        if (full) selected.removeAt(selected.lastIndex)
+        selected.add(
+            index,
+            PriorityChat(thread, state, time.takeUnless { it == INVALID_SORT_TIME }),
         )
     }
-    eligible.sortWith(
-        compareByDescending<PriorityChat> { it.sortAtMillis ?: Long.MIN_VALUE }
-            .thenBy { it.thread.id },
-    )
-    val unread = ArrayList<PriorityChat>(limit)
-    val working = ArrayList<PriorityChat>(limit)
-    val pinned = ArrayList<PriorityChat>(limit)
-    val recent = ArrayList<PriorityChat>(limit)
-    for (entry in eligible) {
-        when {
-            entry.state == PriorityChatState.Unread -> unread.add(entry)
-            entry.state == PriorityChatState.Working -> working.add(entry)
-            entry.thread.pinnedAt != null -> pinned.add(entry)
-            else -> recent.add(entry)
-        }
-    }
-    val selected =
-        buildList(limit) {
-            for (bucket in listOf(unread, working, pinned, recent)) {
-                for (entry in bucket) {
-                    if (size >= limit) return@buildList
-                    add(entry)
-                }
-            }
-        }
     return PriorityChatProjection(
-        unreadCount = unreadCount,
-        workingCount = workingCount,
+        unreadThreadIds = unreadThreadIds,
+        workingThreadIds = workingThreadIds,
         chats = selected,
     )
 }
@@ -206,12 +216,15 @@ class OkouDynamicShortcutPublisher(
             access.withLock {
                 currentCoroutineContext().ensureActive()
                 if (lastPublished == entries) return@withLock
-                if (entries.isEmpty()) {
-                    store.clear()
-                } else {
-                    store.setDynamicShortcuts(entries)
+                val applied =
+                    if (entries.isEmpty()) {
+                        store.clear()
+                    } else {
+                        store.setDynamicShortcuts(entries)
+                    }
+                if (applied) {
+                    lastPublished = entries
                 }
-                lastPublished = entries
             }
         }
     }
@@ -220,8 +233,9 @@ class OkouDynamicShortcutPublisher(
         withContext(NonCancellable + ioDispatcher) {
             access.withLock {
                 if (lastPublished == emptyList<DynamicChatShortcut>()) return@withLock
-                store.clear()
-                lastPublished = emptyList()
+                if (store.clear()) {
+                    lastPublished = emptyList()
+                }
             }
         }
     }
@@ -240,8 +254,9 @@ class OkouDynamicShortcutPublisher(
                     ) {
                         return@withLock
                     }
-                    store.clear()
-                    lastPublished = emptyList()
+                    if (store.clear()) {
+                        lastPublished = emptyList()
+                    }
                     return@withLock
                 }
                 if (store.clearIfMismatch(identity.userId, identity.workspaceId)) {
@@ -252,8 +267,19 @@ class OkouDynamicShortcutPublisher(
     }
 }
 
-class AndroidDynamicShortcutStore(private val context: Context) : DynamicShortcutStore {
-    override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
+class AndroidDynamicShortcutStore(
+    private val context: Context,
+    private val applyShortcuts: (List<ShortcutInfoCompat>) -> Boolean = {
+        ShortcutManagerCompat.setDynamicShortcuts(context, it)
+    },
+    private val removeAllShortcuts: () -> Unit = {
+        ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+    },
+    private val readShortcuts: () -> List<ShortcutInfoCompat> = {
+        ShortcutManagerCompat.getDynamicShortcuts(context)
+    },
+) : DynamicShortcutStore {
+    override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>): Boolean {
         val shortcuts = entries.mapIndexed { index, entry ->
             ShortcutInfoCompat.Builder(context, "chat_${entry.threadId}")
                 .setShortLabel(entry.title)
@@ -272,25 +298,27 @@ class AndroidDynamicShortcutStore(private val context: Context) : DynamicShortcu
                 .setRank(index)
                 .build()
         }
-        try {
-            ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+        return try {
+            applyShortcuts(shortcuts)
         } catch (_: RuntimeException) {
             // Best-effort launcher IPC must never disrupt foreground workspace work.
+            false
         }
     }
 
-    override fun clear() {
+    override fun clear(): Boolean =
         try {
-            ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+            removeAllShortcuts()
+            true
         } catch (_: RuntimeException) {
             // Best-effort launcher IPC must never disrupt sign-out or workspace teardown.
+            false
         }
-    }
 
     override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {
         val existing =
             try {
-                ShortcutManagerCompat.getDynamicShortcuts(context)
+                readShortcuts()
             } catch (_: RuntimeException) {
                 return false
             }
@@ -302,7 +330,6 @@ class AndroidDynamicShortcutStore(private val context: Context) : DynamicShortcu
             action == null || action.userId != userId || action.workspaceId != workspaceId
         }
         if (!mismatched) return false
-        clear()
-        return true
+        return clear()
     }
 }

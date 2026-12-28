@@ -67,7 +67,7 @@ function mockResourceDirectory() {
   });
 }
 
-function mockResourceDevice(direct = false) {
+function mockResourceDevice(direct = false, endResources?: () => boolean) {
   mockResourceDirectory();
   const sample = {
     host: "office",
@@ -85,15 +85,43 @@ function mockResourceDevice(direct = false) {
     nodeCpu: 1,
     nodeMemory: 1000,
   };
-  mockTunnelNode(context, {
+  return mockTunnelNode(context, {
     nodeId: deviceId,
     direct,
+    endResources,
     resources: [{ ...sample, cpuIdle: 83, tx: 100, rx: 5 }],
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
   });
 }
+
+test("reconnects after resource EOF and releases the computer on disconnect", async () => {
+  let subscriptions = 0;
+  const node = mockResourceDevice(false, () => {
+    subscriptions++;
+    return subscriptions === 1;
+  });
+  const disconnect = mockResourceHost();
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  click(await findFastControl("link", /Build Mac.*Online/));
+  const details = within(
+    await screen.findByRole("region", { name: "Build Mac" }),
+  );
+  await expect(
+    details.findByRole("meter", { name: "CPU" }),
+  ).resolves.toHaveAttribute("aria-valuenow", "17");
+  expect(subscriptions).toBe(2);
+  expect(node.activeConnections()).toBe(1);
+
+  click(await findFastControl("button", "Disconnect"));
+  disconnect();
+  await screen.findByText("Offline");
+  expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+  });
+});
 
 test("owners can inspect live resources with all agent permissions denied", async () => {
   const user = userEvent.setup();
@@ -380,26 +408,25 @@ test.each(["desktop", "standalone"])(
 );
 
 test.each(["desktop", "android"])(
-  "closing a phone's %s link returns directly to the directory",
+  "closing a phone's %s link returns to its settings",
   async (kind) => {
     const detail = await openConnectionDetails("android", kind);
     expect(detail).toHaveTextContent("Pixel · Android phone");
     click(await findFastControl("button", "Close", detail));
-    await waitFor(() => {
-      expect(location.search).toBe("?scope=remote-control");
-      expect(detail).not.toBeInTheDocument();
-    });
+    await expect(
+      screen.findByRole("textbox", { name: "Device name" }),
+    ).resolves.toHaveValue("Pixel");
   },
 );
 
-test("Add node provides a direct Mac download and copies the Linux installer verbatim", async () => {
+test("Connect device provides a direct Mac download and copies the Linux installer verbatim", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
   });
   click(await findFastControl("button", "Connect device"));
-  const dialog = await screen.findByRole("dialog", { name: "Add node" });
+  const dialog = await screen.findByRole("dialog", { name: "Connect device" });
   await expect(
     findFastControl("link", "Download for macOS", dialog),
   ).resolves.toHaveAttribute(
@@ -492,71 +519,92 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   });
 });
 
-test("the device tabs show owner sharing scopes and reveal shared search results", async () => {
-  function device(displayName: string): RemoteDeviceWireItem {
-    const id = crypto.randomUUID();
-    return {
-      id,
-      displayName,
-      accessAllowed: false,
-      accessExpiresAt: null,
-      connections: [
-        {
-          id,
-          displayName,
-          kind: "desktop",
-          lastSeenAt: null,
-        },
-      ],
-    };
-  }
-  const devices: RemoteDeviceWireItem[] = [
-    { ...device("Work laptop"), sharing: { scope: "private" } },
-    { ...device("Office server"), sharing: { scope: "organization" } },
-    {
-      ...device("Build node"),
-      sharing: { scope: "members", userIds: ["member"] },
-    },
-    { ...device("Studio Mac"), sharedWithMe: true },
-  ];
+test.each([false, true])(
+  "the device tabs show owner sharing scopes and reveal shared search results (workspace computers %s)",
+  async (separate) => {
+    function device(displayName: string): RemoteDeviceWireItem {
+      const id = crypto.randomUUID();
+      return {
+        id,
+        displayName,
+        accessAllowed: false,
+        accessExpiresAt: null,
+        connections: [
+          {
+            id,
+            displayName,
+            kind: "desktop",
+            lastSeenAt: null,
+          },
+        ],
+      };
+    }
+    const devices: RemoteDeviceWireItem[] = [
+      { ...device("Work laptop"), sharing: { scope: "private" } },
+      { ...device("Office server"), sharing: { scope: "organization" } },
+      {
+        ...device("Build node"),
+        sharing: { scope: "members", userIds: ["member"] },
+      },
+      { ...device("Studio Mac"), sharedWithMe: true },
+    ];
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, { devices });
+    });
+    await setupPage({
+      context,
+      path: "/computers",
+      featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: separate },
+    });
+    const mine = await findFastControl("tab", /My devices\s*3/);
+    expect(mine).toHaveAttribute("aria-selected", "true");
+    const panel = within(screen.getByRole("tabpanel", { name: /My devices/ }));
+    expect(panel.getByText("Only me")).toBeInTheDocument();
+    expect(panel.getByText("Entire organization")).toBeInTheDocument();
+    expect(panel.getByText("Specific members")).toBeInTheDocument();
+    const sharedName = separate
+      ? /Shared with me\s*1/
+      : /Devices shared with me\s*1/;
+    click(await findFastControl("tab", sharedName));
+    await screen.findByText("Studio Mac");
+    expect(screen.queryByText("Work laptop")).toBeNull();
+    click(mine);
+    await screen.findByText("Work laptop");
+    fireEvent.input(screen.getByRole("textbox", { name: "Search devices" }), {
+      target: { value: "Studio" },
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Studio Mac")).toBeInTheDocument();
+      expect(queryFastControl("tab", sharedName)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+  },
+);
+
+test("An empty Devices page has one connection action that opens the install dialog", async () => {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+    return respond(200, { devices: [] });
   });
   await setupPage({
     context,
     path: "/computers",
   });
-  const mine = await findFastControl("tab", /My devices\s*3/);
-  expect(mine).toHaveAttribute("aria-selected", "true");
-  const panel = within(screen.getByRole("tabpanel", { name: /My devices/ }));
-  expect(panel.getByText("Only me")).toBeVisible();
-  expect(panel.getByText("Entire organization")).toBeVisible();
-  expect(panel.getByText("Specific members")).toBeVisible();
-  click(await findFastControl("tab", /Devices shared with me\s*1/));
-  await screen.findByText("Studio Mac");
-  expect(screen.queryByText("Work laptop")).toBeNull();
-  click(mine);
-  await screen.findByText("Work laptop");
-  fireEvent.input(screen.getByRole("textbox", { name: "Search devices" }), {
-    target: { value: "Studio" },
-  });
-  await waitFor(() => {
-    expect(screen.getByText("Studio Mac")).toBeVisible();
-    expect(queryFastControl("tab", /Devices shared with me/)).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
+  await screen.findByRole("heading", { name: "Connect your first device" });
+  expect(screen.getAllByText("Connect device")).toHaveLength(1);
+  click(await findFastControl("button", "Connect device"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect device" }),
+  ).resolves.toBeInTheDocument();
 });
 
-test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
+function mockPersonalComputerUsage() {
   const chat = mockChatLifecycle(context, {
     threadId: context.resourceId,
     threadTitle: "Review launch notes",
     activeRunIds: [runId],
   });
-  mockResourceDevice();
-  mockResourceHost();
   context.mocks.api(runsQueueContract.getQueue, ({ respond }) => {
     return respond(200, {
       concurrency: {
@@ -572,9 +620,119 @@ test("Computers separates workspace capacity from personal chats and opens a dev
       runningTasks: [],
     });
   });
+  return chat;
+}
+
+test("Devices keeps the device route and opens a matching device without showing workspace usage", async () => {
+  mockResourceDevice();
+  mockResourceHost();
   await setupPage({
     context,
     path: "/computers",
+  });
+  await screen.findByRole("heading", { name: "Remote devices" });
+  await expect(findFastControl("link", "Devices")).resolves.toHaveAttribute(
+    "href",
+    "/computers",
+  );
+  await findFastControl("button", "Connect device");
+  fireEvent.input(screen.getByRole("textbox", { name: "Search devices" }), {
+    target: { value: "Build" },
+  });
+  await waitFor(() => {
+    expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
+  });
+  click(await findFastControl("link", /Build Mac.*Online/));
+  await screen.findByRole("region", { name: "Build Mac" });
+  expect(location.pathname).toBe("/computers");
+  expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
+  expect(screen.queryByText("My active chats")).toBeNull();
+  expect(screen.queryByText("Okou computers")).toBeNull();
+});
+
+test("Mobile Devices keeps the current tab and a single connection action above the device list", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query === "(display-mode: standalone)";
+  });
+  mockResourceDevice();
+  mockResourceHost();
+  await setupPage({
+    context,
+    path: "/computers",
+  });
+  const tabs = await screen.findByRole("navigation", {
+    name: "Main navigation",
+  });
+  await expect(
+    findFastControl("link", "Devices", tabs),
+  ).resolves.toHaveAttribute("aria-current", "page");
+  await findFastControl("link", /Build Mac.*Online/);
+  expect(screen.getAllByText("Connect device")).toHaveLength(1);
+  click(await findFastControl("button", "Connect device"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect device" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("Workspace Computers shows personal chats separately from the workspace counts and opens a chat", async () => {
+  context.mocks.data.org({ role: "admin" });
+  mockPersonalComputerUsage();
+  await setupPage({
+    context,
+    path: "/computers?settings=general",
+  });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "Computers", settings));
+  const view = within(settings);
+  await view.findByText("3 of 10 in use");
+  expect(new URLSearchParams(location.search).get("settings")).toBe(
+    "computers",
+  );
+  const counts = view.getByText("Available").closest('[role="status"]');
+  expect(counts).toHaveTextContent(/You2/);
+  expect(counts).toHaveTextContent(/Other members1/);
+  expect(counts).toHaveTextContent(/Available7/);
+  expect(view.queryByText("Jules")).toBeNull();
+  await view.findByRole("heading", { name: "My active chats 1" });
+  expect(view.getByText(/Only recent active chats/)).toBeInTheDocument();
+  click(await findFastControl("link", "Review launch notes", settings));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + context.resourceId);
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+  });
+  expect(new URLSearchParams(location.search).has("settings")).toBeFalsy();
+});
+
+test("A member can open a personal active chat from usage without seeing billing actions or other names", async () => {
+  context.mocks.data.org({ role: "member" });
+  mockPersonalComputerUsage();
+  await setupPage({
+    context,
+    path: "/?pnl_type=queue",
+  });
+  const drawer = await screen.findByRole("complementary", {
+    name: "Okou Computers",
+  });
+  const view = within(drawer);
+  await view.findByText("3 of 10 in use");
+  expect(view.queryByText("Manage computers")).toBeNull();
+  expect(view.queryByText("Add cloud computers")).toBeNull();
+  expect(view.queryByText("Jules")).toBeNull();
+  click(await findFastControl("link", "Review launch notes", drawer));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + context.resourceId);
+    expect(new URLSearchParams(location.search).has("pnl_type")).toBeFalsy();
+  });
+});
+
+test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
+  const chat = mockPersonalComputerUsage();
+  mockResourceDevice();
+  mockResourceHost();
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
   });
   const usageSummary = (await screen.findByText("Working for you")).closest(
     '[role="status"]',
@@ -617,14 +775,14 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   expect(screen.getByText("My active chats")).toBeInTheDocument();
 });
 
-test("The Computer link opens the device directory", async () => {
+test("The Devices link opens the device directory", async () => {
   await setupPage({
     context,
     path: "/connectors",
   });
   await findFastControl("radio", "Discover");
 
-  await expect(findFastControl("link", "Computer")).resolves.toHaveAttribute(
+  await expect(findFastControl("link", "Devices")).resolves.toHaveAttribute(
     "href",
     "/computers",
   );
@@ -668,13 +826,8 @@ async function openComputerChat() {
     context,
     path: "/computers",
   });
-  const row = (await screen.findByText("Build Mac")).closest(
-    "a",
-  )?.parentElement;
-  if (!row) {
-    throw new Error("Missing computer row");
-  }
-  const newChat = await findFastControl("button", "New chat", row);
+  await screen.findByText("Build Mac");
+  const newChat = await findFastControl("button", "New chat");
   expect(newChat).toHaveTextContent(/^$/);
   click(newChat);
   const dialog = await screen.findByRole("dialog", { name: "New chat" });
@@ -943,4 +1096,77 @@ test("a saved computer reference reopens as a chip and plain text stays literal"
   await waitFor(() => {
     expect(editor).toHaveTextContent(/^compare with @Build Mac$/);
   });
+});
+
+test("an Android phone participates in the Computers panel and inline mentions without opening a browser dashboard", async () => {
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Pixel",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          supportsTunnelV3: true,
+          serviceSessions: true,
+          services: [
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "fs", action: "ask", expiresAt: null },
+            { service: "forward", action: "ask", expiresAt: null },
+          ],
+          connections: [
+            {
+              id: deviceId,
+              displayName: "Pixel",
+              kind: "android",
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      changes.push(body);
+      return respond(204);
+    },
+  );
+  mockResourceHost();
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+
+  // Chat Computers panel includes Pixel with permission controls and no dashboard button.
+  click(await findFastControl("button", "Remote devices"));
+  await screen.findByText("Pixel");
+  expect(queryFastControl("button", /Pixel.*Online/)).toBeNull();
+  expect(queryFastControl("button", "Terminal")).toBeNull();
+  expect(queryFastControl("button", "Desktop")).toBeNull();
+  const user = userEvent.setup({ delay: null });
+  await user.click(screen.getByLabelText("Manage Pixel permissions"));
+  await user.click(await findFastControl("menuitem", "Allow for 1 hour"));
+  await waitFor(() => {
+    expect(changes).toStrictEqual([
+      { service: "control", action: "allow", expiresIn: "1h" },
+    ]);
+  });
+
+  // Mentioning @Pixel inserts an inline chip whose menu omits dashboard and Chrome profiles.
+  const editor = await screen.findByRole("textbox", { name: "Message" });
+  await user.click(editor);
+  await user.type(editor, "@Pix");
+  const suggestions = await screen.findByTestId("chat-thread-suggestion-menu");
+  click(await within(suggestions).findByText("Pixel"));
+  click(await findFastControl("button", "Pixel", editor));
+  const dialog = await screen.findByRole("dialog");
+  const menu = within(dialog);
+  expect(menu.getByText("Agent access")).toBeInTheDocument();
+  expect(menu.getByText("Remove reference")).toBeInTheDocument();
+  expect(queryFastControl("button", /Pixel/, dialog)).toBeNull();
+  expect(menu.queryByText("Chrome profiles")).toBeNull();
 });

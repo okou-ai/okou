@@ -5,10 +5,7 @@ import { ROUTES } from "../route-paths.ts";
 import { isLegacyDiscordCallback } from "../integration-continuation.ts";
 import { detachedNavigateTo$, pathname$, searchParams$ } from "../route.ts";
 import { onboardingStatus$ } from "./onboarding.ts";
-import {
-  clearSourcesFirstDraft$,
-  restoreSourcesFirstDraft$,
-} from "../onboarding/onboarding-sources-first-state.ts";
+import { clearSourcesFirstDraft$ } from "../onboarding/onboarding-sources-first-state.ts";
 
 const ONBOARDING_GUARDED_PATHS = [
   ROUTES.artifacts,
@@ -121,12 +118,6 @@ export const bootstrapOnboardingGuard$ = command(
     // `onboardingComplete` is the organization's answer, so a member can still
     // be mid-run in a finished org; their draft stays until their own run ends.
     if (status.onboardingComplete && !status.needsOnboarding) {
-      await set(
-        restoreSourcesFirstDraft$,
-        { orgId: organization.id, userId: user.id },
-        false,
-        signal,
-      );
       set(clearSourcesFirstDraft$);
     }
     if (!status.needsOnboarding) {

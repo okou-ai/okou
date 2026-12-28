@@ -8,24 +8,29 @@ The [Mobile design specification](../mobile/design/README.md) defines intended p
 behavior, native components, and acceptance scenarios. This README describes
 the current implementation and how to build, test, and release it.
 
-Signed-out launches open the native Clerk login page. A restored active session
-with a selected workspace opens the native conversation list while access is
-checked. The toolbar uses the bundled workspace logo and shows filter and
-Settings as soon as the selected workspace is identified. The tool shortcuts
-stay in place. A dot on Settings indicates a known optional update.
-A restored active session with known permissions for its selected workspace can
-show matching cached conversations and Projects while Clerk verifies access.
+Signed-out launches open the native sign-in flow backed by the Clerk Android API
+(falling back to Clerk's `AuthView` only for additional verification or password
+help). A restored active session with a selected workspace opens the native
+conversation list while Clerk verifies access. If the workspace permissions
+are already known, Android can show matching cached conversations and Projects.
 Local filters and Settings are usable during verification. Online confirmation
 enables chat actions and starts synchronization. The full membership check and
 organization gate still apply when selected permissions are unavailable.
+
+The inbox header shows the workspace switcher and `Filter`. In single-pane
+layouts, it also shows `Back to chat`. The bottom bar contains the account
+avatar, `New Message`, and `Search`. If there isn't enough room to pin the
+bar at the bottom, scroll to the top of the list to find it. Tap the account
+avatar to open Settings. A dot on the avatar signals an optional update.
+
 The workspace chat list uses single-line rows, indented
 Project chats, and separators within groups that have pins and ordinary chats.
 Collapsed Projects summarize unread or running chats. Selecting a chat opens
 its conversation, and Back restores the same list position, filter
-and expanded Projects. Settings opens from the current app bar and returns to
-the same list, chat or new-chat draft. Windows at least 840dp wide and 480dp
-tall show the same list alongside the current chat or new-chat entry. Resizing
-keeps the current destination and the list state. Settings groups the member's
+and expanded Projects. When you close Settings, you return to the same list,
+chat or new-chat draft. Windows at least 840dp wide and 480dp tall show the
+same list alongside the current chat or new-chat entry. Resizing keeps the
+current destination and the list state. Settings groups the member's
 display mode, palette and language in the active workspace. Android and Web
 use the same member preference API. Follow system uses each device's system
 appearance and is the default when the workspace has no saved mode. Settings
@@ -107,12 +112,18 @@ Session-bound FCM push registrations and the one-time Android 13+ notification
 permission prompt flag live in a separate DataStore under `noBackupFilesDir`.
 Notification taps route through an in-memory `NotificationTapInbox` gated on the
 authenticated session and verified workspace membership, open the target chat
-and run anchor, and return to the workspace list on Back. Active status-bar
-notifications reconcile against `/api/android-notifications/reconcile` on
-foreground resume, local read/mute/archive/delete confirmations, and debounced
-Ably updates, and clear locally on sign-out or account switch. `Settings -> This
-device -> Notifications` surfaces `On`, `Off`, or `Unavailable` across all 12
-locales without bespoke error banners. Store publication remains later delivery.
+and run anchor, and return to the workspace list on Back.
+
+<a name="notification-reconciliation"></a>
+Active status-bar notifications reconcile against
+`/api/android-notifications/reconcile` on foreground resume, local
+read/mute/archive/delete confirmations, and debounced Ably updates.
+They clear locally on sign-out or account switch. Required updates stop
+registration and reconciliation, including pending and in-flight work.
+Local notification cleanup remains active while the update screen is shown.
+`Settings → On this device → Notifications` shows `On`, `Off`, or `Unavailable`
+across all 12 locales without bespoke error banners. Store publication remains
+later delivery.
 Debug uses `ai.okou.android.debug`; the application namespace is `ai.okou.android`.
 
 Confirmed chat and Project navigation follows Web's snapshot/event-log model using an
@@ -212,8 +223,13 @@ and batches, and synchronizes a snapshot with its event pages. Its reader
 only needs the snapshot descriptor, archive and event pages. Core groups events
 by run and derives queue state, read boundaries and follow-up keys from confirmed
 history. Run controls use the same event identities to check interrupt and skip
-requests without building a transcript. The app owns authenticated requests,
-retries, cache commits, read receipts and message presentation.
+requests without building a transcript.
+
+`:feature:conversation` renders messages and uses the read boundary of the
+displayed history to decide when to mark the chat as read. It schedules the
+request and any retries. `:app` connects the conversation to `:feature:chat-list`,
+which submits the write and reconciles the receipt with unread indicators.
+
 The workspace retains the confirmed checkpoint and projected timeline for the
 active conversation and up to three recent inactive conversations. A revisit
 can display that timeline before Room or network work. If a background sync
@@ -353,8 +369,8 @@ Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and suppo
 (Android 9). Java 21 runs the build; app bytecode targets JVM 17.
 These pins align with the Clerk SDK release and are validated together.
 
-Use the repository's Node and pnpm versions for palette verification. On a
-workstation or host where you want local Android builds, install the pinned SDK
+Palette verification uses Python 3 and the two Web stylesheets. For local
+Android builds on a workstation or host, install the pinned SDK
 from the repository root (sandboxes without a preinstalled Android SDK do not
 need to install it—see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification)):
@@ -399,6 +415,76 @@ in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
 The application context must reach both iroh DNS and rustls before opening
 endpoints. Keep viewer identities, streams and network callbacks session scoped.
 
+In Debug, the website APK and the Play build, open Computers → This phone
+to start a bounded Node session.
+The visible app binds a private special-use service and posts its foreground
+notification before registration. If notifications are blocked, an explicit
+in-app session uses the last-window stop path. No session starts at boot or
+resumes after process death. The host does not forward LAN traffic.
+
+Under **This phone → File access**, select a tree with the Android system
+picker and confirm access. Workspace selections live in a local preferences
+DataStore under `noBackupFilesDir`. The last workspace to remove a tree
+releases its persisted URI permission. Unlinking clears that workspace's
+selection. The phone never requests all-files access.
+
+The embedded V3 `svc:fs` handler requires an authorized session. Its home
+directory exposes opaque mounts for confirmed trees. Searching `~` or `/`
+returns paths relative to that directory, including the mount. All mounts
+share a single search budget per request. Paths allow 32 components
+including the mount. Listings and searches report truncation when the
+depth limit hides children. Search also omits paths over 4,096 UTF-16 code
+units before ranking matches and reports truncation. This limit applies to
+the returned relative path, so the mount counts only for home searches.
+The picker and search omit ambiguous siblings detected during traversal,
+skip their subtrees and report truncation. A duplicate outside the scan
+budget can still make a result ambiguous. Direct access checks all siblings
+and returns `409` for ambiguous names. Search uses the shared Rust matcher
+and scans up to 4,096 entries and 128 directories.
+
+Use `stat` for metadata and `entries` for a paginated directory listing,
+including hidden files and empty folders. Each request checks live access.
+The host checks names across the full provider cursor in batches. A partial
+cursor cannot establish uniqueness and yields an incomplete result. A local
+directory with an unchanged identity and change times can reuse a bounded
+sorted window for 15 seconds. Reads support a single byte range when the
+opened descriptor reports a length. Otherwise a full read streams to EOF
+and a range request returns `416`. Local regular files expose an opaque
+`X-Okou-File-Version` based on the open descriptor. With `fileVersion`,
+use `expectedVersion` for later ranges and saves. Provider streams without
+a local version omit the header and reject version-bound reads. File
+metadata reports read-only access when either the selection or the
+document's write flag disallows editing.
+
+Read and write access allows atomic uploads, creating directories, moving
+entries between writable selections on the same filesystem, renaming and
+deleting. Creation of missing parents, recursive deletion and replacement
+of regular files on rename each require an explicit request. Tree operations
+can stop after partial progress. A failure after a confirmed change
+includes `error.partial: true`. Recursive removal preserves reserved
+upload files and distinguishes a live transfer from a staging conflict.
+Recheck both grants before moves, and
+check each child's permissions during removal. Changes require a writable
+directory descriptor from Android local storage. Other locations display the
+read-only reason. The host has no shell. See the
+[V3 file service](../docs/node-tunnel-protocol.md#svcfs) for feature negotiation.
+
+On hardware, verify the picker, persisted grants, removal from another
+workspace and renewal after revocation. On a writable local volume, check
+that cancelling a PUT preserves the previous file, and that a completed
+PUT creates or replaces it atomically. Save with the version from a read
+and compare the returned version with the next read. Reuse the old
+`expectedVersion` for a range and another PUT. Both should return `412`
+and preserve the first save. Also check that `If-None-Match: *` never
+replaces an existing file. Change a file during a search.
+The search should finish without a permission error. A new search from
+both home and the mount should reflect the change. Exercise a read-only
+provider and removable storage, including unmounting during a transfer.
+
+Before distribution, verify cutoff enforcement at native request
+and stream boundaries, sleep and network transitions, power and data costs
+on hardware, and foreground-service eligibility.
+
 Android uses iroh's bundled WebPKI roots for relay TLS. The platform verifier
 is still needed for other native clients, including Ably. To test relay TLS,
 use a staged relay-only session with a publicly trusted certificate that has
@@ -434,8 +520,11 @@ This audits source-manifest entry points, Kotlin/Gradle formatting,
 state-holder tests, Robolectric Compose/lifecycle interactions, Android lint, and debug APK
 assembly. Kotlin compiler warnings fail the build in every Android subproject,
 including local and instrumented test compilations. Android Lint treats warnings
-as errors and reports newer dependency and Gradle toolchain versions as
-informational hints. `gradle.properties` sets two Gradle
+as errors on production sources (skipping unit-test, `androidTest`, and
+`testFixtures` sources via `lint.ignoreTestSources` and
+`lint.ignoreTestFixturesSources`, since test sources are guarded by `kotlinc`
+`-Werror`, Spotless, `:checks:test`, and `scripts/check-resources.py`) and
+reports newer dependency and Gradle toolchain versions as informational hints. `gradle.properties` sets two Gradle
 workers, a 2304 MB baseline build heap, and in-process Kotlin compilation for
 small sandboxes. Local runs through `bash android/scripts/gradle.sh` (used by `check.sh`)
 reuse the local Gradle daemon and size the daemon heap to available host/cgroup memory
@@ -447,13 +536,22 @@ explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
 `-Dorg.gradle.workers.max=4` via `GRADLE_OPTS` across all Android CI and Release APK builds
 (`:app` sets `lint.checkReleaseBuilds = false` so `assembleRelease` skips redundant fatal-only
 release lint and R8 runs without lint contention, while `check.sh --ci-lint` enforces full Debug
-lint with `warningsAsErrors = true` across every Android module), and also verifies generated
-palettes using the pinned Node and pnpm toolchain. Only the `release-smoke-apk` and `release-smoke-aab`
-validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
-and local builds keep their default collector. CI runs `check.sh --ci-module-tests` and
-`check.sh --ci-lint` on separate runners, each with its own four workers and heap, so Debug lint
-analysis runs alongside module tests. The default local `check.sh` still runs the full suite in
-one Gradle invocation.
+lint with `warningsAsErrors = true` across every Android module).
+
+Only `release-smoke-apk` and `release-smoke-aab` enable Parallel GC and set
+`-XX:ReservedCodeCacheSize=768m` in the Gradle JVM. Kotlin compilation and R8 share
+this JVM. The larger code cache leaves room for the JIT to compile R8 methods
+after a cold Kotlin build. This cache is separate from the Java heap (`6 GiB` and
+four workers on 16 GiB 4-core `pull_request` / `push` runners; `8 GiB` and eight
+workers on 32 GiB `ubuntu-latest-8-cores` `merge_group` runners). Publishing and
+local builds keep their default collector and code cache settings.
+
+CI runs `check.sh --ci-module-tests`,
+three `check.sh --ci-feature-tests --shard <0|1|2>` shards, and `check.sh --ci-lint` on separate runners,
+so core tests, feature tests, and Debug lint analysis run in parallel. `lint` uses
+`ubuntu-latest-8-cores` (`-Xmx8g`, eight workers) on `merge_group` and keeps the
+4-core `ubuntu-latest` runner (`-Xmx6g`, four workers) on `pull_request` and `push`.
+The default local `check.sh` still runs the full suite in one Gradle invocation.
 
 If no Android SDK is installed locally, do not install it just to run local checks: skip
 `check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as
@@ -465,18 +563,19 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-banking` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
-`:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:chat-list` chat list and projects, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
+`:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:chat-list` chat list and projects, `:feature:composer` chat composer, drafts, attachments, mentions, templates and voice input, `:feature:connectors` connectors, `:feature:conversation` conversation history, timeline, markdown rendering, run controls, find, sharing, feedback and built-in options/elicitation cards, `:feature:for-you` suggestion cards, responses and page state, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:sign-in` native sign-in and registration, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :core:api:test :core:api-artifacts:test :core:api-banking:test :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest :feature:browser:testDebugUnitTest :feature:chat-list:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:updates:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
+bash scripts/gradle.sh :core:api:test :core:api-artifacts:test :core:api-banking:test :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest :feature:browser:testDebugUnitTest :feature:chat-list:testDebugUnitTest :feature:composer:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:conversation:testDebugUnitTest :feature:for-you:testDebugUnitTest :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:sign-in:testDebugUnitTest :feature:updates:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
 boundary, cursor/replay recovery and retired-owner publication. The chat-list
 Compose suites hold real HTTP responses while exercising native navigation. `NativeChatListTest`
-runs list → history → Back, Settings and recreation on the existing API 35 managed
-device. History tests cover real gzip transport, malformed archives, paired
+verifies hardware-rendered first paint from pre-seeded cache, workspace search IME, adaptive
+two-pane display overrides, and swipe-to-archive with Undo on the API 35 managed device.
+History tests cover real gzip transport, malformed archives, paired
 cursors, disk reopen, dirty retry, retired results and visible read confirmation.
 The shared test fixture closes the store before saving or restoring the entire
 cache directory, including outstanding removal markers. The next open reads
@@ -489,7 +588,7 @@ before dispatch without incorrectly freezing an editable draft.
 `PersonalInstructionsSettingsTest` holds the actual HTTP read while Settings stays
 usable and checks native selection through conflicts. `NativeInstructionsTest`
 uses the API 35 device for multiline input, IME/system Back, Activity recreation,
-save and external-version conflict. These tests use isolated fake server content;
+platform `InputConnection` composing across external refresh, and save. These tests use isolated fake server content;
 they do not modify production Instructions or establish OEM keyboard coverage.
 
 The plain Kotlin state-holder tests do not themselves use Android APIs. An
@@ -506,20 +605,17 @@ availability and write responses through the actual native route.
 on API 35. Its synthetic HTTP content and private temporary journal do not use
 production credentials or establish physical/OEM keyboard coverage.
 
-`ApiTransportAndEndpointsTest` verifies that `GET /api/realtime/token` fetches a fresh JWT
-with a bearer token, Android client headers, and empty body (while `ApiClientTest` and
-`ApiTransportTest` cover shared 426 upgrade enforcement);
+`:core:api`'s `ApiClientTest` verifies that `GET /api/realtime/token` fetches a fresh JWT
+with a bearer token, Android client headers, and an empty body. It also covers shared
+426 upgrade enforcement alongside `:core:network`'s `ApiTransportTest`.
 `:core:realtime`'s `RealtimeTokenBridgeTest` verifies initial/renewal bridging and
 cancellable shutdown. `:core:realtime`'s `AblyRealtimeConnectionTest` starts/closes
 the real Android SDK with held or failed authentication. `RealtimeRoutingTest` keeps
-canonical history held while list changes and status failures remain independent. `NativeRealtimeTest` covers
-the real native route's connecting first display, cross-client confirmed changes,
-disconnect/reconnect and foreground restoration while retaining a typed draft.
+canonical history held while list changes and status failures remain independent.
 The same foreground SDK connection carries the visible conversation's confirmed active-run
 output channel. `RunOutputModelTest` covers Web-compatible transient output, ownership,
 retention and persisted-ID replacement; real-SDK protocol tests cover decoding and run-channel
-cleanup. The native realtime journey displays streamed text, preserves it through a gap and
-reconnect, then replaces it with canonical saved text while retaining the draft. Chunks never
+cleanup. Chunks never
 enter the durable cache. Chunk zero starts a block, later payloads append in arrival order,
 and a missing first chunk waits for canonical history. Cached active runs can subscribe before
 HTTP catch-up; reconnects and thread navigation preserve received blocks. Native output adds no
@@ -556,15 +652,16 @@ thread instead of becoming an unrelated new-chat draft.
 
 ### Test wait check
 
-`check.sh` runs the [test wait policy](../docs/android/android-testing.md#choosing-a-test-wait)
-and its regression tests in the JVM-only `:checks` module. With the Android
-build environment configured, run just this check from the repository root.
+`check.sh` runs the [test wait policy](../docs/android/android-testing.md#choosing-a-test-wait),
+the [MainActivity startup policy](../docs/android/android-testing.md#configure-mainactivity-before-launch)
+and their regression tests in the JVM-only `:checks` module. With the Android
+build environment configured, run these checks from the repository root.
 
 ```bash
 bash android/scripts/gradle.sh :checks:test
 ```
 
-The check uses the project's Kotlin compiler to parse syntax trees (PSI)
+The wait check uses the project's Kotlin compiler to parse syntax trees (PSI)
 in `test`, `testFixtures`, `sharedTest` and `androidTest` across app, core and feature modules. It reports
 the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
 `TimeUnit.SECONDS.sleep` (including other units), and zero-argument `takeRequest()`
@@ -582,12 +679,31 @@ binding. The check visits calls in string templates and ignores literal text.
 It matches call names without resolving types and does not trace setup through helpers.
 Review those transitions manually.
 
+`MainActivityStartupTest` checks app JVM test methods and helpers for keyboard
+and fixed-scale setup that recreates the Activity. Use `@KeyboardInput` with
+the app's launch fixtures and set fixed font sizes on Robolectric's `@Config`.
+The check also flags `@KeyboardInput` on helpers, lifecycle methods, or tests
+whose fixtures do not apply it. Only the JUnit test method selects the mode.
+It recognizes whole-body wrappers, including earlier parameterless local helpers
+and default-on recreation inside them. It can look past literals, an application
+cast and fixture callback assignments before the restart. It stops at a scenario
+action such as opening the editor. Review other helper chains and mid-test
+transitions manually.
+
 For AndroidX UI Automator, the check reports `UiSelector` and `UiObject` at
 the import (including aliases) or the fully qualified reference. With
 `import androidx.test.uiautomator.*`, it flags each use of either short name
 unless an explicit import binds that name. Use explicit imports to avoid
 ambiguity with local declarations. `By`, `BySelector` and `UiObject2`, including
 `scroll()` and `scrollUntil()`, remain supported.
+
+`NativeTestChecksTest` in `:checks:test` additionally audits `androidTest` sources,
+rejecting `waitForIdle()`, `waitForWindowUpdate()`, and non-capture
+`waitForStableInActiveWindow()`, forbidding `writeToTestStorage()` outside
+`NativeCaseScope.captureFailure` and `ScreenCapture` outside `ScreenCapture.kt`,
+forbidding raw `wm size`/`wm density`/`font_scale` shell commands outside
+`NativeCaseScope.withDisplayOverrides`, and limiting each device test function or
+helper to at most one `withDisplayOverrides` block.
 
 ### Saved-state policy
 
@@ -601,14 +717,24 @@ for shared media viewer restoration metadata (`ArtifactImageViewpoint`,
 `core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt`
 for shared bounded scalar/enum/key primitives (`rememberSavedBoolean`,
 `rememberSavedNullableBoolean`, `rememberSavedInt`, `rememberSavedLong`, `rememberSavedFloat`,
-`rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`, `rememberPageStateHolder`)
+`rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`, `rememberPageStateHolder`,
+`RecentPageState`, `rememberRecentPageState`)
 and directory return focus (`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
 `feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt` for artifacts
 catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
-`rememberArtifactPageState`, `rememberArtifactPageHolder`, `ArtifactPreviewPageHistory`,
+`rememberArtifactPageState`, `ArtifactPreviewPageHistory`,
 `restoreArtifactPreviewMode`),
+`feature/composer/src/main/kotlin/ai/okou/android/state/ComposerSavedState.kt` for composer
+metadata and journal text-field restoration (`UploadedAttachmentReturn`,
+`AttachmentPickerSelection`, `PendingCameraCapture`, `ComposerOptionsPage`,
+`ComposerOptionsPresentation`, `rememberComposerOptions`, `rememberDismissedComposerOptions`,
+`JournalEditor`, `rememberJournalEditor`),
 `feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt` for
 connectors UI metadata (`ConnectorDirectoryState`, `rememberConnectorDirectory`),
+`feature/conversation/src/main/kotlin/ai/okou/android/state/ConversationSavedState.kt` for
+conversation share/code/link/find restoration (`ConversationSharePosition`,
+`rememberConversationSharePosition`, `rememberConversationCodeVisit`,
+`rememberConversationLinkPosition`, `ConversationFindHost`, `rememberConversationFindHost`),
 `feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt` for
 Computers directory metadata (`ComputersDirectoryScope`, `ComputersDirectoryState`,
 `rememberComputersDirectory`),
@@ -635,16 +761,20 @@ process-shared Binder buffer. This is not a platform success guarantee or a
 document-size limit. Release performs no additional serialization; excess Debug
 state reports byte counts and never discards data.
 
-Presentation restoration retains the **32 most recently opened conversations'**
-native scroll states and the **64 most recently collapsed Projects**. Reopening
-a retained target refreshes its recency. Older scroll/expansion choices return
-to their native defaults; draft text, pending sends and confirmed history are
-independent and are not evicted by this policy.
+Activity saved state keeps native scroll positions for up to **32 recently
+opened conversations**. Reopening a conversation refreshes its recency.
+Evicting a scroll position leaves draft text, pending sends and confirmed
+history intact. `ProjectExpansionStore` saves expanded Project IDs separately
+in Preferences DataStore, keyed by API origin, account and workspace.
 
-`SavedStateBudgetTest` covers provider collection/restoration on host APIs 24 and 35. `SavedUiStateTest` covers delayed journal hydration, recent/evicted scroll
-restoration and thousands of Project presentation choices. Existing long-text
-Activity recreation cases run the same Debug budget check; there is no separate
-64-KiB assertion per feature.
+Robolectric runs `SavedStateBudgetTest` on APIs 28 and 35 to verify that Jetpack
+collects and restores provider state. `ComposerSavedStateTest` covers delayed
+journal hydration and composer saved-state restoration. `ConversationSavedStateTest`
+covers conversation share/code/link/find saved-state restoration and caps.
+`SavedUiStateTest` checks that recent scroll positions survive restoration
+and that opening another conversation at the limit evicts the oldest position.
+Long-text Activity recreation tests use the same Debug budget check. There
+is no separate 64-KiB assertion per feature.
 
 ### Multi-module UI resources and localization
 
@@ -654,7 +784,7 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   `app_name` and shared navigation/dialog/feedback labels) live in `core/ui/src/main/res/` under
   namespace `ai.okou.android.core.ui`. Other modules reference them via
   `import ai.okou.android.core.ui.R as UiR`. Shared `:core:ui` drawables use the `okou_` prefix
-  (`okou_ic_*`, `okou_wordmark`) so flat Android
+  (`okou_ic_*`, `okou_wordmark`, `okou_thinking_texture`) so flat Android
   resource merging cannot collide with third-party AAR drawables (such as `clerk-android-ui`).
 - Shared media viewer/export resources (`okou_ic_*` viewer icons, export/playback strings, and
   `artifact_share_paths.xml`) live in `core/media/src/main/res/` under namespace
@@ -668,11 +798,11 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
 - Notification tray resources (status-bar icon, accent color, and localized notification channel
   strings) live in `core/push/src/main/res/` under namespace `ai.okou.android.core.push`.
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the owning
-  `:feature:*` module such as `:feature:artifacts`, `:feature:banking`, `:feature:browser`, `:feature:chat-list`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:updates`, and
+  `:feature:*` module such as `:feature:artifacts`, `:feature:banking`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:sign-in`, `:feature:updates`, and
   `:feature:workflows`), with zero duplicate
   resource names across modules.
 - Every translatable string in `:core:markdown`, `:core:media`, `:core:push`, `:core:ui`, `:feature:artifacts`,
-  `:feature:banking`, `:feature:browser`, `:feature:chat-list`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
+  `:feature:banking`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:sign-in`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
   modules
   must be provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
   `values-de`, `values-es`, `values-fr`, `values-hi`, `values-in`, `values-it`, `values-ja`,
@@ -708,10 +838,10 @@ bash scripts/gradle.sh spotlessApply
 bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.BuildMetadataTest
 bash scripts/gradle.sh :app:lintDebug :app:assembleDebug
 bash scripts/gradle.sh --stop
-pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
-node scripts/theme/generate.mjs --check
+python3 scripts/sync-design-tokens.py --check
 python3 scripts/gradle.test.py
 python3 scripts/ci-changed.test.py
+python3 scripts/ci-reuse.test.py
 ```
 
 The APK is `app/build/outputs/apk/debug/app-debug.apk`. Install and launch on an
@@ -783,6 +913,9 @@ After verifying the snapshot response headers and extracting the archive, CI rec
 inode, size and modification time of `default_boot/ram.bin` on that runner.
 Rewriting or replacing the RAM file during device setup requests a refresh.
 A warm boot can update load counters in `snapshot.pb` without triggering one.
+Both snapshot jobs check their test jobs' success directly. A prebuilt native
+library hit can skip the upstream `node` job without blocking a requested refresh
+on a successful main push.
 
 If `sdkmanager` exits 1 with `Error on ZipFile unknown archive` for the
 Android Emulator or API 35 system image, CI names the package and reports the
@@ -794,23 +927,38 @@ The `module-tests` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`
 `:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
 `:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
 `:core:chat:test`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
-`:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:artifacts:testDebugUnitTest`,
-`:feature:banking:testDebugUnitTest`, `:feature:browser:testDebugUnitTest`, `:feature:chat-list:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`, `:feature:mail:testDebugUnitTest`, `:feature:play-updates:testDebugUnitTest`, `:feature:remote-devices:testDebugUnitTest`,
-`:feature:settings:testDebugUnitTest`, `:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`. The parallel `lint`
-job verifies the generated palette with pinned Node and pnpm, runs the parallel source checks
-with JDK 21 and the Android SDK, then runs Debug lint for the app and all Android libraries.
-Dependency discovery and the core and feature test-count checks stay in `module-tests`.
-Both jobs must pass when Android checks are selected.
-CI also runs six `app-jvm-tests` shards on separate runners with two test JVMs each.
-All six run the same command with different shard indices.
-Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
+`:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest` and `:core:ui:testDebugUnitTest`,
+along with dependency discovery and the core test-count checks. The parallel `feature-tests` job
+runs across three balanced shards (`shard: [0, 1, 2]`, driven by `android/scripts/check.sh --ci-feature-tests --shard <index>`)
+covering `:feature:artifacts:testDebugUnitTest`, `:feature:banking:testDebugUnitTest`,
+`:feature:browser:testDebugUnitTest`, `:feature:chat-list:testDebugUnitTest`,
+`:feature:composer:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`,
+`:feature:conversation:testDebugUnitTest`, `:feature:for-you:testDebugUnitTest`,
+`:feature:mail:testDebugUnitTest`, `:feature:play-updates:testDebugUnitTest`,
+`:feature:remote-devices:testDebugUnitTest`, `:feature:settings:testDebugUnitTest`,
+`:feature:sign-in:testDebugUnitTest`, `:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`, along with each
+shard's feature test-count checks. Both `module-tests` and `feature-tests` pass
+`-Pokou.moduleUnitTestForks=2` (capped by Gradle's four-worker pool) on CI and run `--rerun-tests`
+on `push` to `refs/heads/main` so main always executes uncached flake verification while still
+publishing fresh Build Cache entries. The `detect` job checks the generated palettes against Web
+before selecting or reusing Android jobs. A CSS-only edit can fail that check without starting
+Gradle. The parallel `lint` job runs the source checks with JDK 21 and the Android SDK, then Debug lint for
+the app and all Android libraries. All three jobs must pass when Android checks are selected.
+CI also runs ten `app-jvm-tests` shards on separate runners with three test JVMs each.
+All ten run the same command with different shard indices; `:app:compileDebugUnitTestKotlin`
+compiles shared test support files plus only the `*Test.kt` files assigned to that shard via
+deterministic longest-processing-time (LPT) partitioning using
+`android/app/unit-test-shard-weights.properties`.
+Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`, and
+`ci-gate-android` runs `android/scripts/check-app-test-sharding.py --verify-junit` across all ten
+shards to confirm every top-level `@Test` class passed once with zero omissions or duplicates.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
-for case budgets and class boundaries.
+for case budgets, leaf `*Test.kt` isolation rules, and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
-`python3 scripts/check-jvm-test-counts.py core/api-artifacts/build/test-results/test core/api-banking/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/banking/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/chat-list/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/play-updates/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
+`python3 scripts/check-jvm-test-counts.py core/api-artifacts/build/test-results/test core/api-banking/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/banking/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/chat-list/build/test-results/testDebugUnitTest feature/composer/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/conversation/build/test-results/testDebugUnitTest feature/for-you/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/play-updates/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/sign-in/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 
@@ -849,10 +997,12 @@ Dependabot PRs cold boot. Restore verifies the `x-amz-meta-inputs` fingerprint
 (covering SDK revisions, image, device profile and paths) and `Last-Modified` age
 from the R2 response before extracting. Each job uses a disposable copy with
 snapshot saving disabled. The harness checks that the boot ID survived resume,
-the package service is ready and Okou is absent. A miss starts one fresh
-AVD. A failed restore or resume releases the unusable device's disk space
-before starting a fresh one. Network isolation, installation and launch
-failures still fail smoke. Local runs always use a fresh AVD.
+the package service is ready and Okou is absent. A miss, a failed resume or
+a failed first wakeup on a restored device starts one fresh AVD. The harness
+releases the unusable device's disk space first and keeps logcat from both
+boots in the smoke evidence. Network isolation runs before wakeup on each
+device. Isolation, cold-boot wakeup, installation and launch failures still
+fail smoke. Local runs always use a fresh AVD.
 
 Compare the `Release AVD` transfer and restore time with the assembly finish,
 then check the reported boot time, all three outcomes and the Android gate.
@@ -914,20 +1064,32 @@ and any UI hierarchy and emulator diagnostics captured during the run.
 
 ## Components and Authority
 
-- `app`: native Activity, Home/Settings routes, retained presentation owners,
-  confirmed chat-list storage, member preferences and the shared native theme.
-  Plain business logic can stay free of Android UI types without needing a
-  separate Gradle module.
-- `core:chat`: shared Kotlin/JVM logic for chat and project list synchronization
-  and replay. Cache hydration and live refresh use the same validated checkpoints.
-  The in-memory chat list projection reconciles local edits, acknowledged writes
-  and outgoing sends with replayed rows. The history timeline derives chat origin
-  and workflow IDs from confirmed events in server order before grouping by run
-  for display. The app owns navigation, the workspace session, authorization,
-  storage, write requests, retries and UI state.
-- `checks`: test source policies. The embedded Kotlin compiler stays on this
-  module's test classpath.
-- `scripts`: SDK setup, verification, shared-token synchronization and CI selection.
+- `:app` owns the Activity, navigation, workspace session and authorization.
+  It connects feature models, provides authenticated services and stores
+  confirmed chat lists and history in the Room database defined by `:core:database`.
+- `:core:chat` synchronizes and replays chat lists, projects and conversation
+  history on the JVM. Cache hydration and live refresh share validated checkpoints.
+  The list projection reconciles local edits, acknowledged writes and outgoing
+  sends with replayed rows. The timeline derives chat origin and workflow IDs
+  from confirmed events in server order before grouping events by run for display.
+- `:feature:composer` owns draft sync, uploads, message delivery and recovery.
+  Its canonical service uses the workspace's authorized API and signed transfer
+  clients. The app caches previews after upload and refreshes lists after the
+  server accepts a message.
+- `:feature:conversation` renders the timeline and schedules automatic mark-read
+  requests.
+- `:feature:chat-list` owns chat and project list requests and reconciles read
+  receipts with unread indicators. The workspace supplies its API and signed transfer
+  clients. History shares the list's read writer and the `:core:chat` archive download
+  path.
+- `:core:ui` defines the shared native theme, `OkouTheme`.
+- `:feature:settings` holds member preference state in `MemberPreferencesModel`.
+- `:checks` enforces test source policies. The embedded Kotlin compiler stays on
+  this module's test classpath.
+- `scripts/` covers SDK setup, verification, shared-token sync and CI selection.
+
+Add modules and shared helpers for actual application boundaries. Plain business
+logic can stay free of Android UI types without needing a separate Gradle module.
 
 [CCState principles on Android](../docs/android/android-ccstate.md) covers
 single sources of truth, derivation, semantic actions and async ownership using
@@ -936,14 +1098,13 @@ ordinary ViewModel actions and collectAsStateWithLifecycle rather than a custom
 Store, dependency graph, command visitor or cancellation signal.
 OkouAppTest and MainActivityTest
 exercise real routes, chat filters, back/configuration retention,
-appearance and adaptive navigation. LocalizedResourcesTest verifies native
-locale/script matching on APIs 24 and 35. These are local tests; they do not
-establish physical-device IME/rendering or startup budgets.
+appearance and adaptive navigation. Robolectric runs the native locale and script
+matching test in `LocalizedResourcesTest` on APIs 28 and 35. These local tests
+do not establish physical-device IME/rendering or startup budgets.
 MemberPreferencesModelTest covers shared display mode, confirmed and pending
 selections, failed saves, retry, readback and retired work. PaletteColorsTest resolves all sixteen
-mode/palette combinations from the generated Material 3 scheme. MainActivityTest also
+mode/palette combinations and checks the contrast of Okou and Material roles. MainActivityTest also
 exercises pre-Android13 app-language changes through the real Activity.
-Add modules and shared helpers for actual application boundaries.
 SessionModelTest holds workspace responses to exercise preference restoration,
 confirmed persistence and account and workspace isolation. PendingWorkspaceRootTest
 holds access, workspace metadata and chat sync to verify the first display with
@@ -966,19 +1127,35 @@ Releases of other components and pushes of release commits skip Android validati
 The release workflow builds, signs and verifies its APK at the resolved release
 target. It consumes only native artifacts from its own run.
 
-Android CI, Android Capture, Release Please and manual APK builds call
+Android CI, Android Capture, Release Please and manual APK builds use
 [the Android Node workflow](../.github/workflows/android-node.yml) with the
 same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
 `armeabi-v7a` and `x86_64` in parallel. Each job uploads its library as
-a three-day artifact for the current run. Device shards, Release smoke, Play,
-captures and signed builds wait for the matrix and pass the merged directory to Gradle
+a three-day artifact for the current run. On trusted non-fork, non-Dependabot
+Android CI runs where `android.yml` checks are needed, `detect` runs a
+conditional non-cone checkout of the native inputs and invokes
+`android/scripts/node-r2-cache.py probe` to verify all three ABI objects exist
+in `node-jni-v1` within the 64 MiB archive limit. When all three ABIs hit,
+`android.yml` skips the 3-job `node` workflow so `instrumentation`,
+`release-smoke-apk` and `release-smoke-aab` start immediately after `detect`
+and restore all three ABIs in parallel via `node-r2-cache.py restore` (verifying
+ELF headers and failing closed on any missing or invalid archive). On any R2
+miss, probe error, Rust/NDK change, or fork/Dependabot PR, `node` runs
+`android-node.yml` and downstream jobs download its `node-jni-*` artifacts as
+before. `ci-gate-android` accepts `node=skipped` strictly when `detect` proved
+a 3-ABI R2 hit with a valid 64-hex digest and all downstream jobs succeeded
+(or when checks are unneeded, bypassed, or reused). Device shards, Release smoke, Play,
+captures and signed builds pass the merged directory to Gradle
 via `okouNodeJniDir`. Gradle checks all three libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.
 
 The four workflows cache each compressed library in the private R2 development
 bucket at `android-gradle-dependencies/node-jni-v1/<abi>-<inputs>.so.zst` under
 the 14-day lifecycle rule, keyed by ABI and build inputs (including
-Cargo configuration files). The key traverses `crates/Cargo.lock` from
+Cargo configuration files). Both `android.yml` and `android-node.yml` compute
+the digest through `android/scripts/node-r2-cache.py digest` (which `android-node.yml`
+fetches from the trusted driver revision when `source_sha != github.sha`),
+traversing `crates/Cargo.lock` from
 `okou-node-android` along non-dev workspace dependencies (normal, build and
 target-scoped dependencies declared in workspace manifests, plus transitive
 external lockfile dependencies), so version or dependency changes in unrelated
@@ -1000,12 +1177,14 @@ driver revision. An upload failure leaves the fresh library available to this
 run. Fork and Dependabot PRs, as well as reusable capture callers that omit R2
 secrets, build from source without R2 credentials.
 
-Ordinary change selection (`scripts/ci-changed.sh`) includes Android sources and
-linked docs (`docs/android/`, `docs/docs.md`, `mobile/design/`,
-`scripts/check-mobile-design-docs*`), native JNI crate inputs,
+Ordinary change selection (`scripts/ci-changed.sh`) includes Android non-Markdown
+inputs, native JNI crate inputs,
 `android.yml` / `android-node.yml` workflow and APK/launcher scripts, shared
 Geist font assets, and Android version validator fixtures
-(`turbo/packages/api-contracts/src/validators/fixtures/`). Six jobs run the
+(`turbo/packages/api-contracts/src/validators/fixtures/`). Mobile design
+specification checks (`.github/scripts/checks/check-mobile-design-docs.py`) run
+once per PR and merge group in `Security Scanning` (`Workflow Lint`) rather than
+triggering Android builds. Six jobs run the
 Debug JVM suite. Separate Linux/KVM jobs run the
 three Debug device shards and the Release smoke tests. Device shard 2 retains
 the Debug application APK as `okou-android-debug-<revision>` for one day,
@@ -1014,6 +1193,44 @@ uploads the unsigned APK and compressed R8 map for one day.
 The final `ci-gate-android` check always reports an aggregate result. It requires
 successful change detection and every selected job to pass. Cancellation,
 failure or an unexpected skip fails the gate.
+
+### Verified `merge_group` Tree-Hash Reuse
+
+On non-release `merge_group` runs targeting `refs/heads/main` (when Android checks are
+needed and `CI_BYPASS_ANDROID_TEST` is inactive), `detect` runs
+`android/scripts/ci-reuse.py resolve` to avoid repeating the full Android build and test
+suite when the merge-group Android input tree is byte-identical to a recently verified
+trusted run:
+
+- **Input-tree fingerprint**: `ci-reuse.py` hashes Git tree object metadata (`path`,
+  `mode`, blob OID from `git ls-tree -r -z`, without checking out blobs) across every
+  path watched by `android/scripts/ci-changed.sh` plus the workflow, action, and Cargo
+  inputs directly executed by `.github/workflows/android.yml` and
+  `.github/workflows/android-node.yml` (`.github/actions/detect-release`,
+  `.github/actions/setup-r2-sccache`, `.github/scripts/report-sccache-stats.sh`,
+  `.cargo`, `crates/.cargo`). Case-insensitive Markdown files under `android/` and
+  `ios/Okou/Resources/Fonts/` are excluded; symlinks and non-blob entries fail closed.
+  Any 1-byte or file-mode change in a watched file changes the hash and runs full checks.
+- **Receipt publication**: After a real full, non-bypassed, non-reused, trusted
+  (`okou-ai/okou`, same-repo, non-Dependabot, `main`-targeted `pull_request` or
+  `merge_group`) run passes `Validate CI results`,
+  `Verify complete Debug JVM coverage`, and
+  `Verify complete Debug device coverage`, `ci-gate-android` uploads a 7-day raw JSON
+  receipt artifact (`android-ci-receipt-<inputTreeSha256>.json`, `archive: false`).
+  Reused runs never emit receipts, preventing transitive reuse chains.
+- **Strict verification & fail-closed boundary**: `detect` looks up matching non-expired
+  receipt artifacts, verifies exact byte length and SHA-256 digest, independently queries
+  the producing `.github/workflows/android.yml` run attempt and all jobs/steps via GitHub
+  API, rejects forks, `dependabot[bot]` actors/branches/commits, bypassed or reused runs,
+  and non-passing jobs/shards, verifies commit provenance (exact `head_sha` for
+  `merge_group`, or a 2-parent merge commit `[main_ancestor, run.head_sha]` for
+  `pull_request`), recomputes the Git tree hash on the candidate commit via blobless
+  fetch, and requires `Verify dependency discovery with shallow history` when
+  `shallow-discovery` is active. Any API error, timeout, or mismatch falls back to
+  running full Android CI. `pull_request`, release `merge_group`
+  (`android-release == true`), `push: main`, and `workflow_dispatch` never skip checks
+  via reuse, and `ci-gate-android` strictly rejects invalid reuse states or metadata.
+
 Emulator functional evidence does not establish OEM
 input-method behavior or physical-device startup budgets.
 
@@ -1061,22 +1278,24 @@ validates the archive with the same checks as readers before uploading it with
 To avoid repeated per-file unit-test and Robolectric SDK downloads without
 bloating `dependencies-v2` for device or release jobs, `gradle-cache.py` also
 manages two supplemental overlays under the same 14-day lifecycle prefix,
-published solely by `module-tests` on a successful main push (`publish-test`):
+published on a successful main push (`publish-test`):
 
 - `android-gradle-dependencies/unit-test-v1/<os>-<arch>/<wrapper-hash>.tar.zst`:
   `caches/modules-2/files-2.1` delta for JVM unit-test, `:checks`, Spotless, and
-  lint dependencies, restored in parallel on `app-jvm-tests`, `module-tests`,
-  and `lint` via non-overwriting merge. On a main refresh
-  `module-tests` skips unpacking the stale overlay so obsolete versions do not
-  accumulate, and only publishes when `dependencies-v2` was restored and
-  recorded its baseline file manifest.
+  lint dependencies, published solely by `module-tests` and restored in parallel
+  on `app-jvm-tests`, `module-tests`, `feature-tests`, and `lint` via
+  non-overwriting merge. On a main refresh `module-tests` skips unpacking the
+  stale overlay so obsolete versions do not accumulate, and only publishes when
+  `dependencies-v2` was restored and recorded its baseline file manifest.
 - `android-gradle-dependencies/robolectric-v1/<os>-<arch>/<robolectric-version>.tar.zst`:
   preinstrumented Robolectric Android SDK JARs unpacked into `~/.m2/repository`
   (keyed by the `robolectric` version in `android/gradle/libs.versions.toml`),
-  restored in parallel on `app-jvm-tests` and `module-tests`. Republished on
-  main when missing, aging (>= 7d), or when `module-tests` resolves an
-  additional SDK JAR. Any unseeded SDK or version bump falls back transparently
-  through `robolectric.dependency.repo.url`.
+  restored in parallel on `app-jvm-tests`, `module-tests`, and `feature-tests`.
+  `module-tests` owns cold and aging (>= 7d) refreshes on main, and both
+  `module-tests` and `feature-tests` republish on main when they resolve an
+  additional SDK JAR (such as API 32 used by `:feature:artifacts` and `:app`).
+  Any unseeded SDK or version bump falls back transparently through
+  `robolectric.dependency.repo.url`.
 
 Readers download the wrapper-scoped seed from R2 and validate every
 tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
@@ -1103,42 +1322,50 @@ before contacting R2. A configuration error fails the step.
 Compare exact and compatible restores, runner minutes and gate P50/P90
 on comparable runs. Target a median restore within 10 seconds. To roll
 back, revert the cache change without modifying the shared R2 settings.
-Run `python3 android/scripts/gradle-cache.test.py`
-from the repository root with GNU tar and zstd for offline transfer tests.
 
 ### Gradle Build Cache
 
 [Android](../.github/workflows/android.yml) and
 [Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
-Build Cache artifacts across `module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
+Build Cache artifacts across `module-tests`, `feature-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
 `release-smoke-apk`, `release-smoke-aab`, and `capture` in the development R2 bucket at
 `android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the
 14-day lifecycle prefix, fronted by a fail-open per-job-family `ZIP_STORED` L1
 hot-entry seed at `android-gradle-dependencies/gradle-cache-seed-v1/<job-family>.zip`.
 
 `start-gradle-proxy` returns immediately while the daemon downloads the job's
-L1 seed archive (`module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
+L1 seed archive (`module-tests`, `feature-tests-shard-<index>`, `lint`, `app-jvm-tests`, `instrumentation`,
 `release-smoke-apk`, or `release-smoke-aab`; `capture` reads `instrumentation.zip`
-read-only) in the background during Git history fetch and SDK setup. After
+read-only) in the background during SDK setup. After
 validating `ZIP_STORED` Local File Header offsets and full-archive CRC32, `GET`
 requests serve matching Gradle keys lock-free via `os.pread` with per-read
 CRC32 verification ahead of R2 L2 lookups and even if the R2 circuit breaker is
 open; misses, in-progress downloads, corrupt/oversized seeds, and seed R2
 errors fall through transparently to per-entry R2 L2 without tripping the L2
 circuit breaker. On successful `push` to `refs/heads/main` in `android.yml`
-(`JOB_STATUS=success`, shard `0` for sharded jobs), `stop-gradle-proxy`
+(`JOB_STATUS=success`, shard `0` for `app-jvm-tests`/`instrumentation` and every
+valid shard for disjoint `feature-tests`), `stop-gradle-proxy`
 republishes `<job-family>.zip` only when the seed is missing/corrupt/oversized,
 at least 7 days old (or missing `Last-Modified`), or covers less than 80% of
 the run's eligible (`<= 2 MiB`) observed keys, packing observed entries
 smallest-first up to `128 MiB` and dropping unaccessed keys. PRs,
-`merge_group`, non-zero shards, failed/cancelled runs, and `android-capture.yml`
+`merge_group`, non-zero shards of `app-jvm-tests`/`instrumentation`, failed/cancelled
+runs, and `android-capture.yml`
 are strictly read-only for seed archives. `stop-gradle-proxy` reports
 `seed_hits`, `seed_state`, and `seed_refresh` alongside R2 L2 `hits`, `misses`,
 and `puts`.
 
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
 `setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and
-`main`) and writes entries immutably with `If-None-Match: *`. For Android Capture,
+`main`) and writes entries immutably with `If-None-Match: *`. The proxy caches
+individual Gradle entries up to `192 MiB` in R2. It skips larger uploads and
+treats oversized reads as cache misses. Up to four workers upload entries
+asynchronously so Gradle `PUT` requests do not wait on R2. Queued and active
+uploads share a `256 MiB` payload budget. Workers release their references to
+each payload when its upload finishes. Same-session
+`GET` and duplicate `PUT` requests observe in-flight entries immediately, and
+`stop-gradle-proxy` drains pending uploads within a bounded shutdown timeout
+before seed finalization and stats reporting. For Android Capture,
 `GH_TOKEN` is unset before spawning the detached proxy daemon, `r2-ci-cache.py` and
 `.github/scripts/r2_cache_core.py` are fetched from the trusted driver revision, and Gradle disables client-side remote
 cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
@@ -1151,9 +1378,10 @@ device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
 `OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH` (`true` for
-single-instance jobs and shard `0` when `SHARD_INDEX` is unset, empty, or `0`;
-`false` for non-zero parallel test shards so they read shared cache entries
-without racing on duplicate `PutObject` writes), and
+single-instance jobs, every valid numeric `feature-tests` and `app-jvm-tests`
+shard, and shard `0` of `instrumentation`; `false` for non-zero shards of
+`instrumentation` so they read shared cache entries without racing on duplicate
+`PutObject` writes), and
 (except on `main` `instrumentation` shard 0, which publishes `dependencies-v2`
 with canonical `mavenCentral()` metadata) `OKOU_MAVEN_CENTRAL_MIRROR_URL` to
 subsequent steps so Gradle and test subprocesses never receive R2 credentials.
@@ -1163,16 +1391,21 @@ subsequent steps so Gradle and test subprocesses never receive R2 credentials.
 `OKOU_MAVEN_CENTRAL_MIRROR_URL` is set (`pluginManagement` stays on
 `mavenCentral()` to preserve `dependencies-v2` initialization reuse).
 `android/build.gradle.kts` also passes `robolectric.dependency.repo.url` to
-`Test` tasks when `OKOU_MAVEN_CENTRAL_MIRROR_URL` is set so Robolectric's
-preinstrumented SDK JAR downloads use the same mirror.
+`Test` tasks through an `@Internal` `CommandLineArgumentProvider` when
+`OKOU_MAVEN_CENTRAL_MIRROR_URL` is set so Robolectric's preinstrumented SDK JAR
+downloads use the same mirror without baking the ephemeral proxy port and token
+into Gradle Build Cache keys.
 
 For `/maven-central/` requests (`GET` and `HEAD` only; client `PUT`s are
 rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
 
-1. Local `$GRADLE_USER_HOME/caches/modules-2/files-2.1/` (serving restored
-   `dependencies-v2` and `unit-test-v1` artifacts and computed checksums locally
-   with zero R2 or upstream traffic, including KMP `-android.aar` artifacts
-   whose Gradle Module Metadata `.module` `url` maps to a shorter local `name`).
+1. Local `$GRADLE_USER_HOME/caches/modules-2/files-2.1/` serves restored
+   `dependencies-v2` and `unit-test-v1` artifacts and computed checksums without
+   R2 or upstream traffic. Gradle Module Metadata maps KMP `-android.aar` URLs
+   to shorter local names. For Android JARs such as Guava, Gradle can store
+   the file under the corresponding `-jre` version. The mirror uses that copy
+   only when the JRE component's `.module` declares the exact relative URL and
+   filename for the requested `-android` JAR.
 2. For `GET`, immutable per-artifact R2 objects under
    `android-gradle-dependencies/maven-central-v1/<path>` (14-day lifecycle,
    streamed up to 512 MiB, written with `If-None-Match: *`). `HEAD` local
@@ -1187,16 +1420,30 @@ rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
    logs both Gradle build cache and Maven Central mirror counters at job end.
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
-KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), and
-cacheable artifact transforms. Only `lint`, `release-smoke-apk`, and `release-smoke-aab`
-set `OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in
-their temporary checkouts after validating the source version. This keeps
-commit counts and release bumps from invalidating `:app:lintAnalyzeDebug*` and
-R8 cache entries when the other inputs are unchanged. Identify the CI APK and
-mapping by the revision in the artifact name. Other Android checks, local
-builds, Release Please and manual APK builds use the original `version.txt`.
+KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), stable
+Debug dex/desugar/synthetics intermediates (`mergeExtDexDebug*`,
+`mergeLibDexDebug*`, `dexBuilderDebug*`, `desugar*FileDependencies`, and
+`generate*GlobalSynthetics` for Debug and DebugAndroidTest),
+non-app JVM unit tests (`:checks:test`, `:core:*:test`, `:core:*:testDebugUnitTest`,
+and `:feature:*:testDebugUnitTest`), and cacheable artifact transforms. On
+`push` to `refs/heads/main`, `module-tests` and `feature-tests` invoke
+`check.sh --rerun-tests` to pass Gradle's per-task `--rerun` flag to those test
+tasks so `main` runs uncached flake verification while still storing fresh cache
+entries (and restoring JUnit XML reports on `FROM-CACHE` hits for
+`check-jvm-test-counts.py` on PR and `merge_group` runs). Android CI validation
+and AVD-setup jobs in `.github/workflows/android.yml` set
+`OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in their
+temporary shallow checkouts after validating the source version (while
+`module-tests` clears `OKOU_ANDROID_CI_VERSION_CODE` and runs its shallow-history
+dependency discovery probe on the untouched `version.txt` first). This avoids
+redundant `--unshallow` fetches across CI jobs and keeps commit counts and
+release bumps from invalidating `:app:lintAnalyzeDebug`, R8, and
+version-dependent task entries when the other inputs are unchanged. Identify the
+CI APK and mapping by the revision in the artifact name. Android Capture, local
+builds, Release Please and manual APK/AAB builds keep complete Git history and
+the original `version.txt`.
 
-`lintReport*`, tests, capture scenarios, formatting checks, and packaging still
+`lintReport*`, `:app` unit tests, device tests, capture scenarios, formatting checks, and packaging still
 run on each runner. Signing and local builds do not set
 `OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_MAVEN_CENTRAL_MIRROR_URL`, or
 `OKOU_ANDROID_CI_VERSION_CODE` and never read or write the shared R2 proxy
@@ -1267,9 +1514,9 @@ Release Please manages the independent `android` component through
 from its source (`git rev-list --count HEAD`), generated by
 `scripts/version-code.sh`. Tasks that generate the application manifest or package
 the APK require complete Git history (`git fetch --unshallow` for a shallow clone)
-unless CI explicitly sets `OKOU_ANDROID_CI_VERSION_CODE` for Debug lint and R8
-validation jobs (`lint`, `release-smoke-apk`, and `release-smoke-aab`; never set in
-publishing or local builds).
+unless CI explicitly sets `OKOU_ANDROID_CI_VERSION_CODE` for Android validation
+and AVD-setup jobs in `.github/workflows/android.yml` (never set in publishing,
+capture, shallow-discovery, or local builds).
 The APK also includes the build commit SHA as an asset for Developer options.
 Generated `BuildConfig` contains variant configuration independent of the Git
 revision and release version. The application reads the installed version name
@@ -1604,10 +1851,7 @@ saves cannot replace newer local input.
 
 When the server supplies a signed `sync` snapshot, Android sends it with the
 draft in a PUT, keeps the returned snapshot for the next edit and reads the
-draft again when the receipt requests a refresh. For You reads the destination
-through the same per-chat worker as a normal refresh. It reconciles outstanding
-saves and clears before inserting the preset, then persists the resulting draft
-and card choice together. Pending local edits keep
+draft again when the receipt requests a refresh. Pending local edits keep
 their original snapshot while sync remains enabled. Home and Project share
 one signed draft during a first send. If creation fails, the restored message
 and follow-up edits use the latest acknowledged snapshot. The server accounts for
@@ -1615,6 +1859,14 @@ different upload positions across clients and merges each quote's editable
 note independently. A successful read without a snapshot selects PATCH with a
 500 ms debounce for edits and immediate explicit clears. Before that first
 read, a send cannot clear a server draft that Android has never loaded.
+
+`:feature:for-you` owns card decoding, unread and read state, feedback, the deck
+and page restoration. `:app` supplies the editor, navigation, workflow activation
+and the workspace realtime feed. After access verification, the app connects
+`WorkspaceForYouResponses` to the retained model. The composer reads the destination
+through the same per-chat worker as a normal refresh. It reconciles outstanding
+saves and clears before inserting the preset, then persists the resulting draft
+and card choice together.
 
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery
 records. Existing formats 1/2 retain independent draft text and recovery identity.
@@ -1631,11 +1883,39 @@ See [Draft persistence](../mobile/design/features/composer.md#draft-persistence)
 
 Android preserves unsynced local edits during reads. Sending frees the editor
 without recording a deletion. Only acceptance queues a reset of the submitted
-draft. A signed reset precedes saving any follow-up against the returned
-snapshot. A pending or failed attachment delays only the follow-up save.
-Retrying the same input can still clear the original signed version after a
-refresh, but a local edit or a different remote version detaches it. Without
-a signed version, Android compares the message parts and uploaded files with
+draft. A successful signed reset supplies the snapshot for any follow-up save.
+A pending or failed attachment delays only the follow-up save.
+
+For an existing chat with realtime drafts, the in-memory submission owns the
+signed version. The blank editor starts without a merge base. An autosave
+already in flight can advance the submitted version by one revision. A larger
+jump triggers a reread, even if identical edits merged without requesting a
+refresh. Only acceptance records the version to clear in the journal. The
+private composer endpoint checks it at commit time with `sent: "ifUnchanged"`.
+
+After rejection, Android reads the draft before saving independent input.
+If the submitted version is unchanged, the journal marks the new input
+for a conditional save. The private composer endpoint checks the signed
+version again at commit with `sent: "replaceIfUnchanged"`. A match saves
+the new input alone without advancing the delivery epoch.
+
+If another device saved a draft before the read or the commit, Android
+loads that draft, appends the new input after a blank line and saves both
+against the new version. This preserves quotes, notes and For You context.
+Retrying the rejected message cannot clear the newer draft. Edits to a
+loaded draft keep their own merge base. Sending before a replacement
+loads sends only the local input.
+
+An unconfirmed save stays pending locally. After a lost response, the
+next read may show the same input twice or restore text edited elsewhere.
+Identical text alone cannot tell Android which device saved it.
+
+After process death, an unconfirmed send is never replayed. If Android
+exited before reading the submitted version after rejection, the first
+signed read combines independent input with the saved draft, even if it
+is still the original message. A later manual send includes the visible text.
+
+Without a signed version, Android compares the message parts and uploaded files with
 the last successful read or PATCH in memory. A changed document cancels
 the old clear. A PATCH that saves a follow-up also replaces the previous
 message's draft. Its receipt completes that earlier clear, even if the
@@ -1742,11 +2022,23 @@ catches up through the existing canonical HTTP list, indicators and selected
 history owners. Those reads remain independent of token/attachment readiness and
 of one another. Notifications contain no authoritative rows. List changes wake
 chat/project navigation; message changes wake the matching selected history;
-detail changes refresh only that conversation's detail. Indicator/read-cursor
-changes refresh only indicators. Pending SDK
-notifications merge resource flags and thread IDs until the observer drains them,
-so a conflated wake-up cannot discard a different topic. Initial attachment,
-reconnect and continuity loss still request full canonical catch-up.
+detail changes refresh only that conversation's detail.
+
+`chatIndicatorsChanged` and `chatThreadReadCursorUpdated` both request an
+indicator refresh and schedule debounced
+[notification reconciliation](#notification-reconciliation). Neither event
+alone reloads the chat list or the selected conversation's history.
+An indicator change can also refresh Okou Cloud Computers usage when the
+workspace is authorized and the Computers catalog is open in the foreground.
+A read-cursor change requests immediate cursor verification. If a mark-read
+or mark-unread operation still needs confirmation, Android may fetch thread
+detail to check the server's read cursor. After a lost mark-read response,
+this can confirm the write without sending it again.
+
+Pending SDK notifications merge resource flags and thread IDs until the
+observer drains them, so a conflated wake-up cannot discard a different topic.
+Initial attachment, reconnect and continuity loss still request full canonical
+catch-up.
 Each confirmed resource coalesces its own notifications and retains a trailing
 read, so held history cannot delay subsequent list or indicator updates. Run-state
 indicator refreshes start at least one second apart; read-cursor and local
@@ -1795,9 +2087,11 @@ A failed canonical token request closes that observation. The foreground owner
 reopens it after backoff for a retryable failure. Authentication and required
 updates follow the session flow. A connected SDK requests canonical catch-up.
 
-The pinned `io.ably.pubsub:device` artifact supports the API24/JDK17 baseline and
-keeps its transitive `firebase-messaging` dependency excluded so Ably owns
-foreground realtime only. Background run completion/failure notifications use
+For the app's minimum API level, build JDK and JVM target, see
+[Prerequisites and Setup](#prerequisites-and-setup). `:core:realtime` excludes
+the pinned `io.ably.pubsub:device` artifact's transitive `firebase-messaging`
+dependency so Ably handles only foreground realtime.
+Background run completion/failure notifications use
 `:core:push`'s direct `com.google.firebase:firebase-messaging` dependency with
 `FirebaseInitProvider` removed, lazy off-Main `FirebaseApp` initialization on
 Play Services devices, session-bound `/api/android-push-registrations`
@@ -1869,8 +2163,9 @@ pnpm -F @okouai/api-contracts lint-android-api-consumption
 
 Generation/checking also owns generated JSON wire fixtures under
 `core/api/src/test/resources/api-bindings` (plus `chat-history-semantics.json`
-in `app/src/test/resources/api-bindings` for `:app`'s
-`HistoryProjectionContractTest`) and the typed raw-row proof under
+in `feature/conversation/src/test/resources/api-bindings` for
+`:feature:conversation`'s `HistoryProjectionContractTest`) and the typed
+raw-row proof under
 `core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt`.
 `ChatReadBindingsTest`, `ChatHistoryBindingsTest`, and `ChatCommandBindingsTest`
 exercise the production `ai.okou.android.api.generated` DTOs and Retrofit
@@ -1952,9 +2247,12 @@ the ordinary time budget. A deadline while consuming an incomplete error body
 preserves the already received HTTP status, including the blocking 426 state;
 the absent envelope metadata remains unknown.
 
-`ApiTransportAndEndpointsTest` exercises progressing history/archive responses past
-the control budget, stalled successful bodies, bounded progressing error bodies,
-and cancellation during streaming.
+`ApiTransport` inherits the HTTP client's socket read timeout unless `readTimeout`
+is set for canonical reads. `:core:chat`'s `HistoryTransportTest` uses a short idle
+timeout for stalled responses and separately verifies that progressing history
+and archive reads can outlive the control budget. `:core:api`'s `ApiClientTest`
+covers incomplete and progressing error bodies. `:core:network`'s `HttpTransportTest`
+covers cancellation during streaming.
 
 For requests with `X-Client-Type: Android`, the API returns HTTP 426 when a
 parseable `X-Client-Version` falls below the `minimumSupportedVersion` set in
@@ -1978,12 +2276,26 @@ R2 publication and the GitHub copy; a floor raise remains a reviewed source-poli
 change after the compatible build is available through discovery. Ordinary
 business API requests compare the source floor without querying release storage.
 
-API requests do not follow redirects or automatically retry connection/status
-failures, including `503 Retry-After: 0`. A lost response is not remote rollback;
-operation owners decide retry/readback. `SignedTransferClient` owns a separate
-HTTP client without the token provider, cookies or API/client headers. It accepts
-signed HTTPS download/upload URLs, rejects credential-header injection and
-redirects, and supports both explicit-limit byte downloads and stream consumers.
+The canonical API client disables OkHttp redirects and automatic retries for
+connection failures and HTTP errors, including HTTP 503 with `Retry-After: 0`.
+
+On HTTP 401, `ApiTransport` can request
+[credential renewal](AUTHENTICATION.md#ownership-and-canonical-bootstrap).
+It replays the request at most once, and only if the workspace token provider
+returns a nonblank token different from the rejected token. Authenticated reads
+enable renewal by default. Ordinary writes skip it. Push registration opts in
+by passing `renewOnUnauthorized = true` to `sendWrite`.
+
+If a write response is lost, the server may already have applied the change.
+The operation owner decides whether to read back the result or retry.
+
+`SignedTransferClient` owns a separate
+HTTP client without the token provider, cookies or API/client headers, with
+explicit transfer timeouts (`20 s` connect, `60 s` read/write), a `60 s` idle
+connection pool, and connection-failure recovery that never replays HTTP
+rejections or one-shot bodies. It accepts signed HTTPS download/upload URLs,
+rejects credential-header injection and redirects, and supports both
+explicit-limit byte downloads and stream consumers.
 The chat/Project archive readers use streaming JSON. File/resume owners should add
 their own file APIs with the actual feature.
 

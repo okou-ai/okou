@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerBrushCache
-import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
+import ai.okou.android.designsystem.components.statusandfeedback.*
 import ai.okou.android.designsystem.foundations.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.*
@@ -95,11 +94,9 @@ internal class OkouShimmerTest {
     @Test
     fun reducedMotionStopsFrameLoopSettlesIdleAndRendersStaticBlocks() {
         val platformScale = mutableFloatStateOf(0f)
-        var capturedClock: OkouAnimationClock? = null
 
-        compose.setOkouContent {
-            capturedClock = LocalOkouAnimationClock.current
-            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+        val clock =
+            compose.setAnimationContent(platformScale) {
                 Column {
                     repeat(3) { index ->
                         OkouSkeletonBlock(
@@ -114,12 +111,6 @@ internal class OkouShimmerTest {
                     )
                 }
             }
-        }
-
-        // Settling idle under autoAdvance proves no infinite frame loop is active.
-        compose.waitForIdle()
-        val clock = requireNotNull(capturedClock)
-        clock.assertSubscribers(0)
 
         val expectedSkeleton = OkouLightColors.tokens.skeleton
         val block = compose.onNodeWithTag("skeleton_0")
@@ -199,10 +190,9 @@ internal class OkouShimmerTest {
             assertTrue("Right block did not shimmer: $rightShades", rightShades.toSet().size > 1)
             val leftPeak = leftShades.indices.maxBy { luminance(leftShades[it]) }
             val rightPeak = rightShades.indices.maxBy { luminance(rightShades[it]) }
-            assertTrue(
-                "Expected left block (step $leftPeak) to peak before right block (step $rightPeak)",
-                rightPeak > leftPeak,
-            )
+            val message =
+                "Expected left block (step $leftPeak) to peak before right block (step $rightPeak)"
+            assertTrue(message, rightPeak > leftPeak)
 
             stepSnapshot { platformScale.floatValue = 0f }
         }
@@ -311,11 +301,10 @@ internal class OkouShimmerTest {
             assertTrue(message, scrolledShades.toSet().size > 1)
             val stationaryPeak = stationaryShades.indices.maxBy { luminance(stationaryShades[it]) }
             val scrolledPeak = scrolledShades.indices.maxBy { luminance(scrolledShades[it]) }
-            assertTrue(
+            val reason =
                 "Expected scrolled block (step $scrolledPeak) to stay in phase with stationary " +
-                    "block (step $stationaryPeak)",
-                abs(scrolledPeak - stationaryPeak) <= 1,
-            )
+                    "block (step $stationaryPeak)"
+            assertTrue(reason, abs(scrolledPeak - stationaryPeak) <= 1)
 
             stepSnapshot { platformScale.floatValue = 0f }
         }
@@ -323,36 +312,24 @@ internal class OkouShimmerTest {
 
     @Test
     fun nestedCreatedDestinationReleasesSharedShimmerClockWhileHostStaysResumed() {
-        val platformScale = mutableFloatStateOf(1f)
         var destinationLifecycle by mutableStateOf(Lifecycle.State.CREATED)
-        var capturedClock: OkouAnimationClock? = null
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                capturedClock = LocalOkouAnimationClock.current
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    LiveTransitionLayer(
-                        active = false,
-                        maxLifecycle = destinationLifecycle,
-                        modifier = Modifier,
-                    ) {
-                        Column {
-                            OkouSkeletonBlock(Modifier.size(120.dp, 24.dp))
-                            Box(
-                                Modifier.size(120.dp, 24.dp)
-                                    .background(OkouLightColors.fillHover)
-                                    .okouShimmer(OkouLightColors.tokens.background),
-                            )
-                        }
-                    }
+        val clock = compose.setAnimationContent {
+            LiveTransitionLayer(
+                active = false,
+                maxLifecycle = destinationLifecycle,
+                modifier = Modifier,
+            ) {
+                Column {
+                    OkouSkeletonBlock(Modifier.size(120.dp, 24.dp))
+                    Box(
+                        Modifier.size(120.dp, 24.dp)
+                            .background(OkouLightColors.fillHover)
+                            .okouShimmer(OkouLightColors.tokens.background),
+                    )
                 }
             }
         }
-
-        // Settling idle under autoAdvance proves a CREATED destination does not hold the clock.
-        compose.waitForIdle()
-        val clock = requireNotNull(capturedClock)
-        clock.assertSubscribers(0)
 
         compose.withManualClock {
             stepSnapshot { destinationLifecycle = Lifecycle.State.STARTED }

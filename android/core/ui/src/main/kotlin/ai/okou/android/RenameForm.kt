@@ -31,15 +31,16 @@ data class RenameForm(val name: String, val error: RenameFieldError?, val canSav
 class RenameDraft(
     initialName: String,
     val input: TextFieldState = TextFieldState(initialText = initialName),
+    private val normalize: (String) -> String = ::normalizedRenameName,
 ) {
     private var confirmed by mutableStateOf(initialName)
 
-    private val pristine: Boolean
-        get() = canAdoptConfirmedForm(input.text.toString() != confirmed, input)
+    fun canAdopt(readOnly: Boolean = false): Boolean =
+        !readOnly && canAdoptConfirmedForm(input.text.toString() != confirmed, input)
 
     fun receive(name: String, readOnly: Boolean = false): Boolean {
         if (name == confirmed) return false
-        val replaceInput = !readOnly && pristine
+        val replaceInput = canAdopt(readOnly)
         if (replaceInput) input.replaceTextPreservingSelection(name)
         confirmed = name
         return replaceInput
@@ -47,7 +48,13 @@ class RenameDraft(
 
     fun form(name: String?, enabled: Boolean, maxLength: Int?): RenameForm {
         val baseline = name ?: confirmed
-        return renameForm(if (pristine) baseline else input.text, baseline, enabled, maxLength)
+        return renameForm(
+            if (canAdopt()) baseline else input.text,
+            baseline,
+            enabled,
+            maxLength,
+            normalize,
+        )
     }
 }
 
@@ -56,9 +63,10 @@ fun renameForm(
     confirmedName: String,
     enabled: Boolean,
     maxLength: Int?,
+    normalize: (String) -> String = ::normalizedRenameName,
 ): RenameForm {
-    val name = normalizedRenameName(input)
-    val changed = name != normalizedRenameName(confirmedName)
+    val name = normalize(input.toString())
+    val changed = name != normalize(confirmedName)
     val error =
         when {
             name.isEmpty() && changed -> RenameFieldError.Required
@@ -85,6 +93,7 @@ fun RenameTextField(
     placeholder: String? = null,
     submit: (() -> Unit)? = null,
     inputTransformation: InputTransformation? = null,
+    focusOnOpen: Boolean = true,
 ) {
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
@@ -115,7 +124,7 @@ fun RenameTextField(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = inputVerticalPadding),
     )
     LaunchedEffect(input) {
-        focus.requestFocus()
+        if (focusOnOpen) focus.requestFocus()
         // Window teardown can collapse a selection after the editor has lost focus.
         input.restoreFormSelection(retainedSelection())
         input.collectFocusedSelection({ focused }, retainSelection)

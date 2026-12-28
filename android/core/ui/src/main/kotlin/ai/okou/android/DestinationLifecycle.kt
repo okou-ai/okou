@@ -238,6 +238,41 @@ fun ScopedEntryLifecycleOwner(
     }
 }
 
+/**
+ * Keeps one stable [LifecycleOwner] per [scopeKey] while mirroring [sourceOwner]'s effective state,
+ * so movable entries keep their lifecycle identity across scene handoffs without missing parent
+ * updates or inner multi-pane lifecycle overrides.
+ */
+@Composable
+internal fun MirrorEntryLifecycleOwner(
+    sourceOwner: LifecycleOwner,
+    scopeKey: Any = sourceOwner,
+    content: @Composable () -> Unit,
+) {
+    val source = sourceOwner.lifecycle
+    val sourceState = rememberEffectiveLifecycleState(sourceOwner)
+    val owner = remember(scopeKey) { EntryLifecycleOwner(sourceState) }
+    DisposableEffect(owner) {
+        onDispose { owner.moveTo(Lifecycle.State.DESTROYED) }
+    }
+    DisposableEffect(owner, source) {
+        fun sync() {
+            val next = source.currentState
+            if (next != Lifecycle.State.DESTROYED) owner.moveTo(next)
+        }
+        val observer = LifecycleEventObserver { _, _ -> sync() }
+        source.addObserver(observer)
+        sync()
+        onDispose { source.removeObserver(observer) }
+    }
+    val scopedState = ScopedLifecycleState(owner.lifecycle, sourceState)
+    CompositionLocalProvider(
+        LocalLifecycleOwner provides owner,
+        LocalScopedLifecycleState provides scopedState,
+        content = content,
+    )
+}
+
 private class FocusPresence {
     var hasFocus = false
 }

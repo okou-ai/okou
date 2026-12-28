@@ -27,6 +27,7 @@ export const githubProvider: AuthCodeConnectorAuthProvider<"github"> = {
         clientSecret,
         code,
         redirectUri,
+        args.codeVerifier,
       );
       const userInfo = await fetchGitHubUserInfo(accessToken);
       return { outputs: { accessToken }, scopes, userInfo };

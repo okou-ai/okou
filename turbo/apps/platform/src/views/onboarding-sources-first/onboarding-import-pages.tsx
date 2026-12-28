@@ -1,6 +1,9 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { sourcesFirstSkillImportSignals$ } from "../../signals/onboarding/onboarding-skill-import.ts";
+import {
+  onboardingSkillImport,
+  showOnboardingImportPrompt$,
+} from "../../signals/onboarding/onboarding-skill-import.ts";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
 import {
@@ -12,19 +15,18 @@ import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 import {
   sourcesFirstUi$,
   updateSourcesFirstDraft$,
-  updateSourcesFirstUi$,
 } from "../../signals/onboarding/onboarding-sources-first-state.ts";
 
 export function OnboardingSkillsPage() {
   const { t } = useTranslation();
   const mobile = useMobileOnboarding();
   const ui = useGet(sourcesFirstUi$);
-  const updateUi = useSet(updateSourcesFirstUi$);
+  const showPrompt = useSet(showOnboardingImportPrompt$);
   const updateDraft = useSet(updateSourcesFirstDraft$);
   const flow = useSourcesFirstFlow("skills");
-  const signals = useGet(sourcesFirstSkillImportSignals$);
+  const signals = onboardingSkillImport;
   const results = useLoadable(signals.imported$);
-  const session = useLoadable(signals.session$);
+  const session = useGet(signals.session$);
   const provider = flow.draft.provider;
   const providerName =
     provider === "codex"
@@ -89,9 +91,9 @@ export function OnboardingSkillsPage() {
       primaryAction={
         mobile && !imported ? (
           <SkillImportCopyButton
-            key={session.state === "hasData" ? session.data.id : "preparing"}
+            key={session?.id ?? "preparing"}
             copyPrompt$={signals.copyPrompt$}
-            disabled={session.state !== "hasData"}
+            disabled={!session}
             primary
             showPending
             size="lg"
@@ -128,14 +130,12 @@ export function OnboardingSkillsPage() {
             mobile
               ? {
                   shown: ui.importPromptShown,
-                  setShown: (shown) => {
-                    updateUi({ importPromptShown: shown });
-                  },
+                  setShown: showPrompt,
                 }
               : undefined
           }
         />
-        <SkillImportResults signals={signals} compact={mobile} />
+        {session && <SkillImportResults signals={signals} compact={mobile} />}
       </div>
     </OnboardingStepLayout>
   );

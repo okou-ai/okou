@@ -1,0 +1,17 @@
+[package]
+name = "okou-node-test-support"
+version = "0.1.0"
+edition.workspace = true
+description = "File service contract shared by Okou Node host tests"
+publish = false
+
+[features]
+test-support = ["dep:serde", "dep:serde_json", "dep:url"]
+
+[dependencies]
+serde = { workspace = true, optional = true, features = ["derive", "std"] }
+serde_json = { workspace = true, optional = true, features = ["std"] }
+url = { workspace = true, optional = true, features = ["std"] }
+
+[lints]
+workspace = true

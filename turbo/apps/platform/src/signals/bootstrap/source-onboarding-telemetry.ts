@@ -123,7 +123,6 @@ export const captureSourceOnboardingExperienceAnswered$ = command(
   },
 );
 
-/** The prompt element has actually mounted in the skills step. */
 export const captureSourceOnboardingImportPromptShown$ = command(
   ({ set }): void => {
     set(captureStepEvent$, "skills", "ImportPromptShown");

@@ -12,7 +12,6 @@ import {
 import { userMessageDraftState } from "../okou-page/user-message-document-codec.ts";
 import { command, computed, state, type State, type Command } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
-import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import {
   chatThreadByIdContract,
   chatThreadDraftContract,
@@ -58,17 +57,10 @@ import type { ModelProviderSelection } from "../../views/okou-page/components/mo
 
 interface ChatThreadRealtimeInvalidations {
   readonly usage: RealtimeInvalidationCommands;
+  readonly artifactCatalog: RealtimeInvalidationCommands;
 }
 
 interface ChatThreadRealtimeHandlers {
-  readonly onArtifactCatalogChanged$: Command<
-    Promise<boolean> | boolean,
-    [AbortSignal]
-  >;
-  readonly onArtifactsChanged$: Command<
-    Promise<boolean> | boolean,
-    [AbortSignal]
-  >;
   readonly onWorkflowsChanged$: Command<
     Promise<boolean> | boolean,
     [AbortSignal]
@@ -187,14 +179,10 @@ export const subscribeChatThreadRealtime$ = command(
   ): void => {
     const subscriptions: ChatRealtimeSubscription[] = [
       {
-        kind: "command",
+        kind: "invalidate",
+        scope: "member",
         topic: chatArtifactCatalogChangedEvent(threadId),
-        loopCommand$: handlers.onArtifactCatalogChanged$,
-      },
-      {
-        kind: "command",
-        topic: artifactChangedTopic,
-        loopCommand$: handlers.onArtifactsChanged$,
+        invalidations: invalidations.artifactCatalog,
       },
       {
         kind: "invalidate",
@@ -685,16 +673,16 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       if (threadId === null) {
         const client = get(apiClient$)(composerDraftContract);
         await accept(client.patch({ body, fetchOptions }), [204], signal);
-        return;
+      } else {
+        const direction =
+          body.draftUserMessage && get(draft.suggestionDirection$);
+        if (direction?.direction_type === "preset") {
+          body.suggestionPreset = direction;
+        }
+        const client = get(apiClient$)(chatThreadByIdContract);
+        const args = { params: { id: threadId }, body, fetchOptions };
+        await accept(client.patch(args), [204], signal);
       }
-      const direction =
-        body.draftUserMessage && get(draft.suggestionDirection$);
-      if (direction?.direction_type === "preset") {
-        body.suggestionPreset = direction;
-      }
-      const client = get(apiClient$)(chatThreadByIdContract);
-      const params = { id: threadId };
-      await accept(client.patch({ params, body, fetchOptions }), [204], signal);
       signal.throwIfAborted();
       if (changes === get(changes$)) {
         set(dirty$, false);

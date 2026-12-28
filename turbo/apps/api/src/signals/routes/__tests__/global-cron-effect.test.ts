@@ -1,4 +1,5 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
   chatThreadDraftContract,
@@ -17,6 +18,7 @@ import {
   cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
+  cronExecuteWorkflowAutomationsContract,
   cronProcessUserExportsContract,
   cronProcessUsageEventsContract,
   cronProactiveContract,
@@ -48,6 +50,10 @@ import {
   webhookEventsContract,
   webhookNotionContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import {
+  workflowAutomationsContract,
+  type WorkflowSchedule,
+} from "@okouai/api-contracts/contracts/workflows";
 import {
   MCP_ELICITATION_MAX_MESSAGE_LENGTH,
   parseElicitationActionUrlParts,
@@ -106,6 +112,7 @@ import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
+import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
 import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
@@ -129,10 +136,8 @@ import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksNotionRoutes } from "../webhooks-notion";
-import {
-  captureAblyBatchPublications,
-  captureAblyPublications,
-} from "./helpers/ably-publications";
+import { workflowAutomationsRoutes } from "../workflow-automations";
+import { captureAblyBatchPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -4406,8 +4411,6 @@ describe("user export publication", () => {
           primaryEmailAddressId: "primary",
           emailAddresses: [{ id: "primary", emailAddress: owner.email }],
         });
-        // A missed UI hint cannot roll back the ZIP or its email handoff.
-        const publications = captureAblyPublications(context, { reject: true });
         const headers = signIn(owner);
         const [first, second] = await Promise.all([
           accept(exportsApi.post({ headers, body: undefined }), [202]),
@@ -4420,13 +4423,6 @@ describe("user export publication", () => {
           }),
           [200],
         );
-        expect(
-          publications.filter(({ name }) => {
-            return name === "userExportChanged";
-          }),
-        ).toStrictEqual([
-          { channel: `user:${owner.userId}`, name: "userExportChanged" },
-        ]);
         expect(emails).toMatchObject([
           { subject: "Your data export is ready" },
         ]);
@@ -4834,6 +4830,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   const context = testContext();
   const {
     CLAUDE_MODEL,
+    SESSION_HEADERS: headers,
     webhooksAgentCompleteApi,
     enableDebugRun,
     sandboxHeaders,
@@ -4841,20 +4838,161 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   } = createRunCompletionFixture(context);
 
   it(
-    "records a stale Run timeout through sandbox cleanup and preserves it on late completion",
+    "recalls a paused one-time schedule on edit and preserves loop outcomes and a stale Run timeout after late completion",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      // Sandbox cleanup expires Runner registrations across all groups.
-      const cronCleanupSandboxesApi = (
-        await setupApp({
-          context,
-          routes: cronCleanupSandboxesRoutes,
-          isolatePg: true,
-        })
-      )(cronCleanupSandboxesContract);
+      // Both the workflow poller and sandbox cleanup can advance other tenants' Runs.
+      const app = await setupApp({
+        context,
+        routes: [
+          ...cronCleanupSandboxesRoutes,
+          ...cronExecuteWorkflowAutomationsRoutes,
+          ...workflowAutomationsRoutes,
+        ],
+        isolatePg: true,
+      });
+      const cronCleanupSandboxesApi = app(cronCleanupSandboxesContract);
+      const scheduler = app(cronExecuteWorkflowAutomationsContract);
+      const automations = app(workflowAutomationsContract);
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      function tick() {
+        return accept(scheduler.execute({ headers: cronHeaders }), [200]);
+      }
+      function atMinute(minute: number) {
+        mockNow(Date.UTC(2019, 0, 1, 12, minute));
+      }
+
+      atMinute(0);
       const setup = await setupNativeRunMember();
+      const { actor, runner } = setup;
+      const workflows = createWorkflowsBddApi(context);
+      const workflowId = await workflows.createWorkflow(actor, {
+        name: `schedule-${randomUUID()}`,
+        visibility: "private",
+        instruction: "Summarize the latest changes.",
+      });
+      async function addSchedule(schedule: WorkflowSchedule) {
+        const { body } = await accept(
+          automations.create({
+            headers,
+            params: { workflowId },
+            body: { schedule },
+          }),
+          [201],
+        );
+        return { id: body.id };
+      }
+      async function pendingInput(threadId: string, createdAt: string) {
+        const events = await workflows.readThreadEvents(threadId);
+        const revoked = revokedChatEventIds(events);
+        const pending = events.filter((event) => {
+          return (
+            event.eventType === "input.automation" && !revoked.has(event.id)
+          );
+        });
+        expect(pending).toMatchObject([{ createdAt }]);
+        const [queued] = pending;
+        if (!queued) {
+          throw new Error("Expected a scheduled input behind the active Run");
+        }
+        return queued;
+      }
+
+      const loop = { type: "loop", intervalSeconds: 300 } as const;
+      const startedLoop = await addSchedule(loop);
+      await tick();
+      const scheduled = runner.nextAccepted(0);
+      atMinute(1);
+      await setup.cancelRun(scheduled.runId);
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(scheduled.sandboxToken),
+          body: { runId: scheduled.runId, exitCode: 1, error: "Run cancelled" },
+        }),
+        [200],
+      );
+      const triggeredAt = "2019-01-01T12:00:00.000Z";
+      const cancelled = { triggeredAt, status: "cancelled", started: true };
+      await expect(
+        workflows.readAutomation(startedLoop.id),
+      ).resolves.toMatchObject({
+        lastOccurrence: cancelled,
+        lastRunAt: triggeredAt,
+        nextRunAt: "2019-01-01T12:06:00.000Z",
+      });
+      atMinute(2);
+      await runner.register();
+      const manual = await accept(
+        automations.run({ headers, params: startedLoop }),
+        [201],
+      );
+      const manualRun = runner.nextAccepted(1);
+
+      // Pausing leaves the input queued behind the manual Run. Editing recalls it.
+      const once = {
+        type: "once",
+        atTime: "2019-01-01T12:03:00.000Z",
+        timezone: "UTC",
+      } as const;
+      const oneTime = await addSchedule(once);
+      atMinute(3);
+      await tick();
+      await accept(automations.disable({ headers, params: oneTime }), [200]);
+      const queuedOnce = await pendingInput(
+        manual.body.chatThreadId,
+        once.atTime,
+      );
+      atMinute(4);
+      const newTime = "2019-01-01T12:30:00.000Z";
+      const rescheduled = await accept(
+        automations.update({
+          headers,
+          params: oneTime,
+          body: { schedule: { ...once, atTime: newTime } },
+        }),
+        [200],
+      );
+      expect(rescheduled.body).toMatchObject({
+        enabled: false,
+        nextRunAt: null,
+      });
+      await expect(
+        workflows.readThreadEvents(manual.body.chatThreadId),
+      ).resolves.toContainEqual(
+        expect.objectContaining({
+          eventType: "control.revoke",
+          revokesEventId: queuedOnce.id,
+        }),
+      );
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(manualRun.sandboxToken),
+          body: { runId: manualRun.runId, exitCode: 0, completion: {} },
+        }),
+        [200],
+      );
+      const reenabled = await accept(
+        automations.enable({ headers, params: oneTime }),
+        [200],
+      );
+      expect(reenabled.body).toMatchObject({
+        enabled: true,
+        nextRunAt: newTime,
+      });
+      const afterManual = {
+        lastOccurrence: cancelled,
+        lastRunAt: "2019-01-01T12:02:00.000Z",
+        nextRunAt: "2019-01-01T12:09:00.000Z",
+      };
+      await expect(
+        workflows.readAutomation(startedLoop.id),
+      ).resolves.toMatchObject(afterManual);
+
+      // The second loop queues behind a Run in the same workflow thread.
+      const queuedLoop = await addSchedule(loop);
       await enableDebugRun(setup.actor);
       const launched = await setup.launchChatRun({
+        threadId: manual.body.chatThreadId,
         prompt: "A Run whose Runner stops sending heartbeats",
         model: CLAUDE_MODEL,
       });
@@ -4863,14 +5001,62 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         modelUsageProvider: CLAUDE_MODEL,
         debugRun: true,
       });
-      const cleanup = await withMockNowForTest(now() + 6 * 60_000, () => {
-        return accept(
-          cronCleanupSandboxesApi.cleanup({
-            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-          }),
-          [200],
-        );
+      atMinute(5);
+      await runner.register();
+      await tick();
+      const queued = await pendingInput(
+        launched.threadId,
+        "2019-01-01T12:05:00.000Z",
+      );
+      atMinute(6);
+      await createChatFilesBddApi(context).requestSendEvent(
+        actor,
+        { threadId: launched.threadId, revokesEventId: queued.id },
+        [201],
+      );
+      const recalled = {
+        triggeredAt: "2019-01-01T12:05:00.000Z",
+        status: "cancelled",
+        started: false,
+      };
+      await expect(
+        workflows.readAutomation(queuedLoop.id),
+      ).resolves.toMatchObject({
+        lastRunAt: null,
+        lastOccurrence: recalled,
+        nextRunAt: "2019-01-01T12:11:00.000Z",
       });
+      await accept(automations.disable({ headers, params: queuedLoop }), [200]);
+      atMinute(7);
+      const enabled = await accept(
+        automations.enable({ headers, params: queuedLoop }),
+        [200],
+      );
+      expect(enabled.body).toMatchObject({
+        lastRunAt: null,
+        lastOccurrence: recalled,
+        nextRunAt: "2019-01-01T12:10:00.000Z",
+      });
+      const edited = await accept(
+        automations.update({
+          headers,
+          params: queuedLoop,
+          body: { schedule: { type: "loop", intervalSeconds: 600 } },
+        }),
+        [200],
+      );
+      const afterEdit = {
+        lastRunAt: null,
+        schedule: { type: "loop", intervalSeconds: 600 },
+        nextRunAt: "2019-01-01T12:15:00.000Z",
+      };
+      expect(edited.body).toMatchObject(afterEdit);
+
+      atMinute(10);
+      const cleanup = await accept(
+        cronCleanupSandboxesApi.cleanup({ headers: cronHeaders }),
+        [200],
+      );
       expect(cleanup.body.results).toContainEqual(
         expect.objectContaining({ runId: launched.runId, status: "cleaned" }),
       );
@@ -4897,6 +5083,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       await expect(setup.terminalEvents(launched)).resolves.toStrictEqual(
         terminal,
       );
+      await expect(
+        workflows.readAutomation(startedLoop.id),
+      ).resolves.toMatchObject(afterManual);
+      await expect(
+        workflows.readAutomation(queuedLoop.id),
+      ).resolves.toMatchObject(afterEdit);
     },
   );
 });

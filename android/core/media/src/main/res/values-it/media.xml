@@ -68,4 +68,10 @@
     <string name="inline_video_loading">Caricamento video…</string>
     <string name="inline_video_unavailable">Video non disponibile</string>
     <string name="artifact_find">Cerca</string>
+    <string name="chat_attachment_too_large">Il file supera 512 MiB</string>
+    <string name="chat_attachment_type_image">Immagine</string>
+    <string name="chat_attachment_type_text">Testo</string>
+    <string name="chat_attachments">Allegati</string>
+    <string name="artifact_site">Sito web</string>
+    <string name="artifact_image">Immagine</string>
 </resources>

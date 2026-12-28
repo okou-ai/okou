@@ -6,7 +6,7 @@ import {
   DialogTrigger,
   useMediaQuery,
 } from "@okouai/ui";
-import { useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -99,7 +99,7 @@ export function HolidayCards({
   readonly newYear: boolean;
   readonly signals: ComposerSignals;
 }) {
-  const bindCard = useSet(signals.taskChips.home.bindHolidayCard$);
+  const bindCard = useSet(useGet(signals.taskChips.home.bindHolidayCard$));
   const dialogChanged = useSet(holidayDialogChanged$);
   const { t } = useTranslation();
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);

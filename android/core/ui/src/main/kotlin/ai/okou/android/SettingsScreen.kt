@@ -7,6 +7,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -24,7 +25,7 @@ import androidx.compose.ui.unit.dp
 fun SettingsPage(
     scroll: ScrollState,
     progress: @Composable () -> Unit = {},
-    content: @Composable (viewportHeight: Dp) -> Unit,
+    content: @Composable ColumnScope.(viewportHeight: Dp) -> Unit,
 ) {
     val window = currentWindowSizeDp()
     val wide = supportsWorkspacePanes(window.width, window.height)
@@ -37,7 +38,7 @@ fun SettingsPage(
             val sideInset = if (wide) OkouControl.pageInsetWide else OkouControl.pageInset
             val viewportHeight =
                 (maxHeight - topPadding - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
-            Column(
+            SettingsPageColumn(
                 Modifier.topScrollEdge(LocalOkouColors.current.groupedBackground) { scroll.value }
                     .verticalScroll(scroll)
                     .pageBottomInset()
@@ -47,9 +48,7 @@ fun SettingsPage(
                         top = topPadding,
                         bottom = bottomPadding,
                     )
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+                    .widthIn(max = 720.dp),
             ) {
                 content(viewportHeight)
             }
@@ -58,12 +57,24 @@ fun SettingsPage(
     }
 }
 
+@Composable
+fun SettingsPageColumn(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        content = content,
+    )
+}
+
 /**
  * The Settings home page, in iOS's order: the person and their workspace first, how to reach Okou
  * near the end, and the account with Sign out last.
  */
 @Composable
-fun SettingsScreen(
+fun ColumnScope.SettingsScreen(
     profile: @Composable () -> Unit = {},
     appUpdates: @Composable (() -> Unit)? = null,
     workspacePreferences: @Composable () -> Unit,

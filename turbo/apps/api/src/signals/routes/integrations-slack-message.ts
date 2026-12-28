@@ -4,10 +4,10 @@ import { integrationsSlackMessageContract } from "@okouai/api-contracts/contract
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import type { SlackAnyBlock } from "../external/slack-block-kit";
+import { httpError } from "../../lib/error";
 import { resolveSlackMessageSendFooter$ } from "../services/slack-message-context.service";
 import { resolveSlackWriteTarget$ } from "../services/slack-write-access.service";
-import { buildFooterBlocks } from "../../lib/slack-blocks";
+import { buildSlackMessageBlocks } from "../../lib/slack-blocks";
 import type { RouteEntry } from "../route-entry";
 
 const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -40,19 +40,9 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const footerText = await set(resolveSlackMessageSendFooter$, target, signal);
   signal.throwIfAborted();
 
-  let finalBlocks = body.blocks as SlackAnyBlock[] | undefined;
-  if (footerText) {
-    const footerBlocks = buildFooterBlocks(footerText);
-    if (finalBlocks && finalBlocks.length > 0) {
-      finalBlocks = [...finalBlocks, ...footerBlocks];
-    } else if (body.text) {
-      finalBlocks = [
-        { type: "section", text: { type: "mrkdwn", text: body.text } },
-        ...footerBlocks,
-      ];
-    } else {
-      finalBlocks = footerBlocks;
-    }
+  const message = buildSlackMessageBlocks(body, footerText);
+  if ("error" in message) {
+    return httpError(400, "SLACK_ERROR", message.error);
   }
 
   const result = await target.client.postMessage(
@@ -60,20 +50,17 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     body.text ?? "",
     {
       threadTs: body.threadTs,
-      blocks: finalBlocks,
+      blocks: message.blocks,
     },
   );
   signal.throwIfAborted();
   if (result.kind === "slack_error") {
-    return {
-      status: 400 as const,
-      body: {
-        error: {
-          message: `Slack API error: ${result.error}`,
-          code: "SLACK_ERROR",
-        },
-      },
-    };
+    const detail = result.detail ? ` (${result.detail})` : "";
+    return httpError(
+      400,
+      "SLACK_ERROR",
+      `Slack API error: ${result.error}${detail}`,
+    );
   }
 
   return {

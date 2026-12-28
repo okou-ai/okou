@@ -1,5 +1,5 @@
 import { useLoadableSet } from "ccstate-react/experimental";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import { Check, Paperclip } from "lucide-react";
@@ -18,22 +18,19 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
   const cancel = useSet(signals.cancel$);
   const [operation, approve] = useLoadableSet(signals.approve$);
   const access = useLoadable(signals.access$);
-  const account = useLastResolved(signals.access$);
-  const busy = status === "busy" || operation.state === "loading";
+  const account = access.state === "hasData" ? access.data : undefined;
+  const busy = operation.state === "loading";
   const submitted =
     status === "submitted" ||
     (status === "ready" && account?.kind === "submitted");
   const closed = status === "closed";
   const done = submitted || closed;
   const unavailable =
+    access.state === "hasError" ||
     account?.kind === "unavailable" ||
     (operation.state === "hasData" && operation.data === "unavailable");
   const failed =
-    !done &&
-    !busy &&
-    (unavailable ||
-      operation.state === "hasError" ||
-      access.state === "hasError");
+    !done && !busy && (unavailable || operation.state === "hasError");
   const retryCheck =
     access.state === "hasError" || account?.kind === "unavailable";
   return {
@@ -44,9 +41,7 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
     failed,
     cancel,
     connecting: account?.kind === "connect" ? account.email : null,
-    checking:
-      access.state === "loading" ||
-      (access.state === "hasData" && !access.data),
+    checking: access.state === "loading",
     onApprove: () => {
       detach(approve(retryCheck, viewSignal), Reason.DomCallback);
     },
@@ -108,11 +103,10 @@ export function GmailAttachmentCard({
 }) {
   const { t } = useTranslation();
   const approval = useAttachmentApproval(signals);
-  const mount = useSet(signals.mount$);
   const { busy, done, submitted } = approval;
   return (
     <ChatCard className="flex w-full min-w-0 flex-col gap-3 p-4 text-left">
-      <div ref={mount} className="flex items-center gap-3">
+      <div className="flex items-center gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
           <ConnectorIcon icon={connectorCatalogIcon("gmail")} size={23} />
         </span>

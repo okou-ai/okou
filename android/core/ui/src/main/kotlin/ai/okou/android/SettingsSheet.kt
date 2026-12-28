@@ -340,6 +340,7 @@ fun <P : Any> SettingsSheet(
     secure: Boolean = false,
     contentHandlesHorizontalPadding: Boolean = false,
     containerColor: Color = OkouSheetDefaults.containerColor,
+    confirmBack: (() -> Boolean)? = confirmDismiss,
     content: @Composable ColumnScope.(P) -> Unit,
 ) {
     // A popup host can stay unmounted until its first message arrives.
@@ -353,7 +354,8 @@ fun <P : Any> SettingsSheet(
     val compactHeight = isShortWindowHeight(window.height)
     val fullScreen = alwaysFullScreen || compactHeight && fullScreenInShortWindow
     val hasHeaderBack = showBack || onBack != null
-    val headerBackAction = onBack ?: onDismiss
+    val headerBackAction: () -> Unit =
+        onBack ?: { if (confirmDismiss?.invoke() != false) onDismiss() }
     val separateBody = pinActions || (actions == null && scroll == SettingsSheetScroll.Body)
     val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen && !separateBody
     val modalFeedback = feedback?.takeIf {
@@ -389,6 +391,7 @@ fun <P : Any> SettingsSheet(
         dismissible = dismissible,
         fullScreen = fullScreen,
         confirmDismiss = confirmDismiss,
+        confirmBack = confirmBack,
         snackbar =
             modalFeedback?.let {
                 { width, above ->

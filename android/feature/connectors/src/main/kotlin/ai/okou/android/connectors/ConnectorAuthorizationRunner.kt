@@ -34,7 +34,14 @@ internal data class AuthorizationSnapshot(
     val problem: ConnectorProblem?,
     val canHandleNativeReturn: Boolean,
     val awaitingGoogleNativeReceipt: Boolean = false,
-)
+) {
+    val shouldRetryVerification: Boolean
+        get() =
+            reconciling ||
+                (browserAttempt?.browserOpened == true || awaitingGoogleNativeReceipt) &&
+                    (problem == ConnectorProblem.VerificationPending ||
+                        problem == ConnectorProblem.VerificationNetwork)
+}
 
 internal enum class BrowserLaunchOutcome {
     Expired,
@@ -85,6 +92,32 @@ internal class ConnectorAuthorizationRunner(
     private var verificationNotBefore: TimeMark? = null
     private var authorizationDeadline: TimeMark? = null
     private var pendingNativeReturnAttemptId: String? = null
+    private var proof: ConnectorOAuthProof? = null
+    private var returnTicket: String? = null
+    private var expiryJob: Job? = null
+
+    fun retainProof(value: ConnectorOAuthProof) {
+        clearProof()
+        proof = value
+        expiryJob = workScope.launch {
+            delay(OAUTH_AUTHORIZATION_WINDOW)
+            proof = null
+            returnTicket = null
+        }
+    }
+
+    private fun clearProof() {
+        expiryJob?.cancel()
+        expiryJob = null
+        proof = null
+        returnTicket = null
+    }
+
+    fun takeProof(): ConnectorOAuthProof? {
+        val current = proof
+        clearProof()
+        return current.takeUnless { isExpired() }
+    }
 
     val isActionActive: Boolean
         get() = actionJob?.isActive == true
@@ -128,16 +161,20 @@ internal class ConnectorAuthorizationRunner(
         cancelVerification()
     }
 
-    fun refreshPendingVerification() {
+    fun refreshPendingVerification(notBefore: TimeMark? = verificationNotBefore) {
         if (!ensureAuthorized()) return
-        if (verificationNotBefore == null || !scheduleVerification()) onTriggerCheckAuthorization()
+        verificationNotBefore = notBefore
+        if (notBefore == null) onTriggerCheckAuthorization() else scheduleVerification()
     }
 
-    fun onNativeAuthorizationReturn(attemptId: String): Boolean {
+    fun onNativeAuthorizationReturn(attemptId: String, ticket: String?): Boolean {
         if (!ensureAuthorized()) return false
         val browser = readSnapshot()?.browserAttempt ?: return false
         if (!browser.browserOpened || !browser.attemptId.equals(attemptId, ignoreCase = true)) {
             return false
+        }
+        if (ticket != null && !isExpired() && proof != null && returnTicket == null) {
+            returnTicket = ticket
         }
         cancelVerification()
         verificationNotBefore = null
@@ -199,7 +236,9 @@ internal class ConnectorAuthorizationRunner(
                                     browser.attemptId == pendingNativeReturn
                             ) {
                                 onTriggerCheckAuthorization()
-                            } else if (currentJob.isActive) {
+                            } else if (
+                                currentJob.isActive && snapshot?.shouldRetryVerification == true
+                            ) {
                                 scheduleVerification(completingAction = currentJob)
                             }
                         }
@@ -221,6 +260,8 @@ internal class ConnectorAuthorizationRunner(
     }
 
     fun checkBrowserCompletion(
+        service: ConnectorService,
+        attemptId: String,
         onStart: () -> Unit,
         readCompletion: suspend () -> String?,
         onReceipt: suspend (String) -> Unit,
@@ -231,8 +272,17 @@ internal class ConnectorAuthorizationRunner(
             onStart = onStart,
             onFailure = { onFailure(classifyBrowserCompletionFailure(it)) },
         ) {
+            // A duplicate link or an uncertain response can trigger only
+            // receipt reads. Never repeat the provider exchange.
+            val ticket = returnTicket
+            if (ticket != null) {
+                takeProof()?.let { current ->
+                    fenced { service.completeOAuth(current.browser(attemptId, ticket)) }
+                }
+            }
             val receipt = readOauthCompletion(readCompletion)
             if (receipt != null) {
+                clearProof()
                 onReceipt(receipt)
             } else {
                 val expired = isExpired()
@@ -278,9 +328,8 @@ internal class ConnectorAuthorizationRunner(
         if (verified == null) onIncomplete() else onConfirmed(verified)
     }
 
-    fun scheduleVerification(completingAction: Job? = actionJob): Boolean {
-        if (!canScheduleVerification() || !authorized() || !isVerificationEligible()) return false
-        if (verificationJob?.isActive == true) return true
+    private fun scheduleVerification(completingAction: Job? = actionJob) {
+        if (!canScheduleVerification() || !authorized() || verificationJob?.isActive == true) return
         val wait =
             verificationNotBefore?.let { -it.elapsedNow() }
                 ?: continuousRetryDelayMillis(verificationFailures).milliseconds.also {
@@ -296,10 +345,10 @@ internal class ConnectorAuthorizationRunner(
             }
         verificationJob = job
         job.start()
-        return true
     }
 
     fun cancelJobsExcept(callerJob: Job?) {
+        clearProof()
         for (child in workJob.children) {
             if (child !== callerJob) child.cancel()
         }
@@ -315,6 +364,7 @@ internal class ConnectorAuthorizationRunner(
     }
 
     fun resetTracking() {
+        clearProof()
         verificationFailures = 0
         verificationNotBefore = null
         authorizationDeadline = null
@@ -324,15 +374,6 @@ internal class ConnectorAuthorizationRunner(
     fun clearAll() {
         cancelAllWork()
         onClearState()
-    }
-
-    private fun isVerificationEligible(): Boolean {
-        val snapshot = readSnapshot() ?: return false
-        return snapshot.reconciling ||
-            (snapshot.browserAttempt?.browserOpened == true ||
-                snapshot.awaitingGoogleNativeReceipt) &&
-                (snapshot.problem == ConnectorProblem.VerificationPending ||
-                    snapshot.problem == ConnectorProblem.VerificationNetwork)
     }
 
     private fun classifyBrowserCompletionFailure(error: Exception): AuthorizationFailureOutcome {
@@ -345,7 +386,12 @@ internal class ConnectorAuthorizationRunner(
                 error.connectionFailed() -> ConnectorProblem.Network
                 else -> ConnectorProblem.Failed
             }
-        return AuthorizationFailureOutcome(problem = problem, clearStep = false)
+        // Once the proof has been spent, a rejected grant cannot produce a receipt.
+        // Return to the start action instead of offering to verify it forever.
+        return AuthorizationFailureOutcome(
+            problem = problem,
+            clearStep = proof == null && error.isDefinitiveAuthorizationFailure(),
+        )
     }
 
     private fun classifyReceiptFailure(error: Exception): AuthorizationFailureOutcome {
@@ -367,9 +413,12 @@ internal class ConnectorAuthorizationRunner(
         verificationJob = null
     }
 
-    internal fun recordRetryAfter(error: Exception) {
+    fun retryAfterDeadline(error: Exception): TimeMark? =
         retryAfterDelayMillis(error.retryAfterSeconds())?.let {
-            verificationNotBefore = clock.markNow() + it.milliseconds
+            clock.markNow() + it.milliseconds
         }
+
+    internal fun recordRetryAfter(error: Exception) {
+        verificationNotBefore = retryAfterDeadline(error)
     }
 }

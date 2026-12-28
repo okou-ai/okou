@@ -98,11 +98,8 @@ async fn assert_full_home_completions() -> TestResult {
     let _system_log = SystemLogOverrideGuard::set(&scratch.path().join("system.log"));
     let _sandbox_ops = SandboxOpsOverrideGuard::set(scratch.path().join("sandbox-ops.jsonl"));
 
-    let guest_paths = paths::GuestPaths::from_runtime_dir(
-        "/home/user/.vm0/guest-agent/runs/full-home-completion",
-    );
-    paths::write_private(guest_paths.finalization_error_file(), "")?;
-    paths::write_private(guest_paths.failure_diagnostic_file(), "")?;
+    let home_probe = "/home/user/.vm0/guest-agent/runs/enospc-probe";
+    paths::write_private(home_probe, "")?;
     let session_path = native_pi_history()?;
     let native_history = std::fs::read(&session_path)?;
     let metadata = session_metadata::CapturedSessionMetadata::for_test(SESSION_ID);
@@ -111,17 +108,12 @@ async fn assert_full_home_completions() -> TestResult {
     config.cli_agent_type = "pi".to_string();
     fill_private_home()?;
 
-    // These are the production diagnostic destinations. Both writes really
-    // fail, so no terminal cause can be recovered from either local artifact.
-    for path in [
-        guest_paths.finalization_error_file(),
-        guest_paths.failure_diagnostic_file(),
-    ] {
-        let error = paths::write_private(path, ENOSPC_MESSAGE)
-            .err()
-            .ok_or_else(|| io::Error::other("full-home diagnostic write unexpectedly succeeded"))?;
-        assert_eq!(error.raw_os_error(), Some(libc::ENOSPC));
-    }
+    // Home writes fail with ENOSPC, while the volatile failure report in
+    // `/dev/shm/.okou-run-failure` stays writable off both disks.
+    let error = paths::write_private(home_probe, ENOSPC_MESSAGE)
+        .err()
+        .ok_or_else(|| io::Error::other("full-home probe write unexpectedly succeeded"))?;
+    assert_eq!(error.raw_os_error(), Some(libc::ENOSPC));
 
     struct FullHomeCase {
         label: &'static str,
@@ -361,13 +353,19 @@ async fn assert_full_home_completions() -> TestResult {
             cli_termination: case.termination.map(CliTerminationDiagnostic::new),
             disk_full_signal: case.explicit_disk_full_signal,
         };
+        let case_paths = paths::GuestPaths::from_home(paths::CANONICAL_GUEST_HOME_DIR, &run_id)?;
+        assert_eq!(
+            case_paths.failure_report_file(),
+            guest_contracts::failure_report::failure_report_path()
+        );
+        let _ = std::fs::remove_file(case_paths.failure_report_file());
         let last_event_sequence = cli_result.last_event_sequence;
         let failure =
             failure_diagnostics::select_cli_failure(&config, Some(case_metadata), &Ok(cli_result));
         let exit_code = failure.as_ref().map_or(0, |failure| failure.exit_code);
         let request = record_first_completion(
             server,
-            &guest_paths,
+            &case_paths,
             config,
             exit_code,
             CompletionState {
@@ -392,6 +390,44 @@ async fn assert_full_home_completions() -> TestResult {
             case.label
         );
         assert!(request["completion"].is_object(), "{}", case.label);
+        if exit_code == 0 {
+            assert!(
+                !Path::new(case_paths.failure_report_file()).exists(),
+                "successful run must not write failure report: {}",
+                case.label
+            );
+        } else {
+            let report = guest_contracts::failure_report::GuestFailureReport::decode(
+                &std::fs::read(case_paths.failure_report_file())?,
+                &run_id,
+            )
+            .ok_or_else(|| {
+                io::Error::other(format!(
+                    "missing volatile failure report in /dev/shm for {}",
+                    case.label
+                ))
+            })?;
+            let diagnostic = report.diagnostic.ok_or_else(|| {
+                io::Error::other(format!(
+                    "volatile failure report omitted diagnostic for {}",
+                    case.label
+                ))
+            })?;
+            let expected_diagnostic_reason =
+                case.expected_reason.filter(|reason| *reason != "unknown");
+            assert_eq!(
+                diagnostic.failure_reason.map(FailureReason::as_str),
+                expected_diagnostic_reason,
+                "volatile diagnostic reason mismatch for {}",
+                case.label
+            );
+            assert_eq!(
+                report.error_message.as_deref(),
+                failure.as_ref().map(|failure| failure.message.as_str()),
+                "volatile error message mismatch for {}",
+                case.label
+            );
+        }
     }
 
     // A rejected request can quote arbitrary input. A storage error reported by
@@ -399,6 +435,8 @@ async fn assert_full_home_completions() -> TestResult {
     config.framework = env::Framework::Codex;
     config.cli_agent_type = "codex".into();
     let codex_metadata = session_metadata::CapturedSessionMetadata::for_test(SESSION_ID);
+    let guest_paths =
+        paths::GuestPaths::from_home(paths::CANONICAL_GUEST_HOME_DIR, &config.run_id)?;
     for (error, expected_reason) in [
         (
             CodexAppServerError::Rpc {
@@ -583,8 +621,7 @@ async fn assert_full_home_completions() -> TestResult {
 
     assert_deferred_without_writeback(server, &guest_paths, config).await?;
     assert_eq!(std::fs::read(session_path)?, native_history);
-    assert!(std::fs::read(guest_paths.finalization_error_file())?.is_empty());
-    assert!(std::fs::read(guest_paths.failure_diagnostic_file())?.is_empty());
+    assert!(std::fs::read(home_probe)?.is_empty());
     Ok(())
 }
 

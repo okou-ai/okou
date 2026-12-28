@@ -3,15 +3,13 @@ import type {
   ArtifactShareAccount,
   ArtifactShareRole,
   ArtifactVisibilityValue,
-  ArtifactUserShareEntry,
-  ArtifactEmailInvitation,
 } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactAccessContract } from "@okouai/api-contracts/client/artifact-access";
 import { artifactShareEmailSchema } from "@okouai/api-contracts/validators/artifact-access";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { accept } from "../lib/accept.ts";
 import { i18n } from "../i18n/index.ts";
-import { apiClient$, type ApiClientFactory } from "./api-client.ts";
+import { apiClient$ } from "./api-client.ts";
 import { debounceCommand, resetSignal, throttleCommand } from "./utils.ts";
 
 export type ArtifactAudienceChoice =
@@ -62,7 +60,6 @@ export type ShareRecipientInput = (
   | { readonly invitationId: string }
 ) & { readonly role?: ArtifactShareRole };
 export type ShareRecipientKey = string | { readonly invitationId: string };
-type SharePerson = ArtifactUserShareEntry | ArtifactEmailInvitation;
 
 function createPeopleSearch(
   resource$: Computed<Promise<SharePeopleResource | null>>,
@@ -146,51 +143,31 @@ function createPeopleSearch(
 function createPeopleList(
   resource$: Computed<Promise<SharePeopleResource | null>>,
 ) {
-  const revision$ = state(0);
+  const sharesReload$ = state(0);
   const reload$ = command(({ set }) => {
-    set(revision$, (version) => {
+    set(sharesReload$, (version) => {
       return version + 1;
     });
   });
-  const request$ = state<
-    | ((
-        client: ApiClientFactory,
-        resource: SharePeopleResource,
-      ) => Promise<SharePerson[]>)
-    | null
-  >(null);
   const shares$ = computed(async (get) => {
-    get(revision$);
-    const request = get(request$);
-    if (!request) {
-      return null;
-    }
+    get(sharesReload$);
     const resource = await get(resource$);
     if (!resource) {
       return null;
     }
-    return request(get(apiClient$), resource);
+    const client = get(apiClient$);
+    const response = await accept(
+      client(artifactAccessContract).listShares({
+        params: { artifactId: resource.artifactId },
+        fetchOptions: { cache: "no-store" },
+      }),
+      [200],
+      undefined,
+      { showErrorToast: false },
+    );
+    return [...response.body.shares, ...response.body.invitations];
   });
-  const open$ = command(({ set }, signal: AbortSignal) => {
-    set(request$, () => {
-      return async (
-        client: ApiClientFactory,
-        resource: SharePeopleResource,
-      ) => {
-        signal.throwIfAborted();
-        const response = await accept(
-          client(artifactAccessContract).listShares({
-            params: { artifactId: resource.artifactId },
-            fetchOptions: { cache: "no-store", signal },
-          }),
-          [200],
-          signal,
-        );
-        return [...response.body.shares, ...response.body.invitations];
-      };
-    });
-  });
-  return { shares$, reload$, open$ };
+  return { shares$, reload$ };
 }
 
 function createRoleChange(
@@ -292,7 +269,7 @@ export function createSharePeopleSignals(
   const chooseInviteRole$ = command(({ set }, role: ArtifactShareRole) => {
     set(inviteRole$, role);
   });
-  const { shares$, reload$, open$ } = createPeopleList(resource$);
+  const { shares$, reload$ } = createPeopleList(resource$);
   const changeRole$ = createRoleChange(resource$, reload$);
   const share$ = throttleCommand(
     command(
@@ -380,6 +357,6 @@ export function createSharePeopleSignals(
     shares$,
     share$,
     remove$,
-    open$,
+    reload$,
   };
 }

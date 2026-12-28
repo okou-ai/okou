@@ -19,6 +19,8 @@ import {
   feedConsumeArtifactTransforms,
 } from "../artifact-mentions";
 import { selectClientResponseTransforms } from "../select";
+import { iosResponseTransforms } from "../ios";
+import { readIosSubmission } from "../../runtime-api-schema/ios-submission";
 import type { ClientResponseTransform } from "../types";
 
 const artifactId = "11111111-1111-4111-8111-111111111111";
@@ -308,6 +310,81 @@ function previousResponse(
   }
   return response.schema;
 }
+
+it("keeps signed suggestions, receipts and reminder positions through both iOS feed transforms", async () => {
+  // Exact iOS list and summary 200 schemas from runtime-api-schema-prod,
+  // asset 944714405 (3.111.2, 2026-12-26). Retire with #60107.
+  const previous = await readRuntimeApiSchemaDocument(
+    fileURLToPath(
+      new URL(
+        "./fixtures/feed-credit-expiry-production.json.gz",
+        import.meta.url,
+      ),
+    ),
+  );
+  const { snapshot, build } = await readIosSubmission(
+    fileURLToPath(
+      new URL("../../../ios-submission/build.json", import.meta.url),
+    ),
+  );
+  function reminder(id: string, daysBeforeExpiry: 1 | 7) {
+    return {
+      ...event,
+      id,
+      content: {
+        eventType: "purchased-credit-expiry",
+        daysBeforeExpiry,
+        creditExpiresAt: "2026-12-08T00:00:00.000Z",
+        remainingCredits: 1000,
+      },
+    };
+  }
+  const lastDay = reminder(attachmentId, 1);
+  const week = reminder(threadId, 7);
+  const other = { ...event, id: "55555555-5555-4555-8555-555555555555" };
+  const unread = { unreadCount: 3, hasUnread: true };
+
+  for (const [route, current, expected] of [
+    [
+      feedContract.list,
+      { items: [lastDay, suggestion, event, week, other], receipts: [receipt] },
+      {
+        items: [projectedSuggestion, event, other],
+        receipts: [receipt],
+        creditExpiryReminders: [
+          { position: 0, item: lastDay },
+          { position: 3, item: week },
+        ],
+      },
+    ],
+    [
+      feedContract.summary,
+      { ...unread, firstItem: lastDay },
+      { ...unread, firstItem: null, firstCreditExpiryReminder: lastDay },
+    ],
+  ] as const) {
+    const transforms = selectClientResponseTransforms({
+      transforms: iosResponseTransforms,
+      client: "iOS",
+      version: build.version,
+      method: route.method,
+      path: route.path,
+      status: 200,
+    });
+    const [first] = transforms;
+    assert.isDefined(first);
+    const original = fromJSONSchema(previousResponse(previous, first));
+    expect(original.safeParse(current).success).toBe(false);
+    const result = transforms.reduce<unknown>((body, entry) => {
+      return entry.transform(body);
+    }, current);
+    expect(result).toStrictEqual(expected);
+    expect(original.parse(result)).toStrictEqual(expected);
+    expect(
+      fromJSONSchema(previousResponse(snapshot, first)).parse(result),
+    ).toStrictEqual(expected);
+  }
+});
 
 it("limits the structured artifact opt-in to the two iOS composer reads", () => {
   for (const { transforms, current, expected } of cases) {

@@ -3,7 +3,6 @@ import {
   deviceVoiceContentTypeSchema,
 } from "@okouai/api-contracts/contracts/voice-clips";
 import { CHAT_SEND_SCOPES } from "@okouai/api-contracts/contracts/chat-event-send";
-import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import {
   directUploadResponseSchema,
@@ -1063,14 +1062,14 @@ function registerDeviceChatTools(
       requiredScopes: ["okou:chat:read"],
       description:
         "Get a signed, subscribe-only Ably TokenRequest. Exchange it with Ably and subscribe to the user/workspace channel in its capability. On attach, reconnect, or a thread notification, resume get_chat_messages from the last applied cursor. Call again to renew.",
-      inputSchema: emptyInput,
-      outputSchema: platformRealtimeTokenContract.create.responses[200],
+      inputSchema: mcpChatCommandContract.realtimeToken.body,
+      outputSchema: mcpChatCommandContract.realtimeToken.responses[200],
       annotations: readAnnotations,
-      operation: (_input, signal) => {
+      operation: (body, signal) => {
         return requestWebApi(
           access,
-          platformRealtimeTokenContract.create,
-          { body: {} },
+          mcpChatCommandContract.realtimeToken,
+          { body },
           signal,
         );
       },

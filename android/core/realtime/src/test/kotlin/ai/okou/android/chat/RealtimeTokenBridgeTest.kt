@@ -101,13 +101,11 @@ class RealtimeTokenBridgeTest {
     @Test
     fun walletInvalidationRequiresTheActiveWorkspace() {
         val json = GsonJsonObject().apply { addProperty("orgId", "workspace") }
-        for (data in listOf("""{"orgId":"workspace"}""", json)) {
-            assertEquals(
-                data.toString(),
-                ChatChanges(wallet = true),
-                walletChange(data, "workspace"),
-            )
-        }
+        for (data in listOf("""{"orgId":"workspace"}""", json)) assertEquals(
+            data.toString(),
+            ChatChanges(wallet = true),
+            walletChange(data, "workspace"),
+        )
         assertNull(walletChange("""{"orgId":"other"}""", "workspace"))
         assertNull(walletChange("""{"orgId":1}""", "1"))
         assertNull(walletChange(null, "workspace"))
@@ -117,13 +115,11 @@ class RealtimeTokenBridgeTest {
     fun browserEventsValidateAndNormalizePayloadThreadIds() {
         val json = GsonJsonObject().apply { addProperty("threadId", threadId.uppercase()) }
         val payload = """{"threadId":"${threadId.uppercase()}","operationId":"ignored"}"""
-        for (data in listOf(payload, json)) {
-            assertEquals(
-                data.toString(),
-                ChatChanges(browserSessionThreads = setOf(threadId)),
-                browserSessionChange(data),
-            )
-        }
+        for (data in listOf(payload, json)) assertEquals(
+            data.toString(),
+            ChatChanges(browserSessionThreads = setOf(threadId)),
+            browserSessionChange(data),
+        )
         for (data in
             listOf(
                 null,
@@ -150,9 +146,9 @@ class RealtimeTokenBridgeTest {
         val outlook = GsonJsonObject().apply { addProperty("connectorSlug", "outlook-mail") }
         check(outlook, "outlook-mail", mail = true)
         check("""{"customConnectorId":"${threadId.uppercase()}"}""", "custom:$threadId")
-        for (data in listOf(null, "{}", """{"connectorSlug":"  "}""", "not json")) {
-            assertNull(connectorChange(data))
-        }
+        for (data in listOf(null, "{}", """{"connectorSlug":"  "}""", "not json")) assertNull(
+            connectorChange(data),
+        )
     }
 
     @Test

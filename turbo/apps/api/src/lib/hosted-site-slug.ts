@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sitePreviewScope } from "./env";
 
 const MAX_DNS_LABEL_LENGTH = 63;
 const PUBLIC_SLUG_HASH_LENGTH = 4;
@@ -29,15 +30,16 @@ export function publicSlugCandidate(
   orgId: string,
   attempt: number,
 ): string {
-  if (attempt === 0 && !isImmutableDeploymentHostLabel(site)) {
+  const { suffix } = sitePreviewScope();
+  const limit = MAX_DNS_LABEL_LENGTH - suffix.length;
+  const needsHash =
+    isImmutableDeploymentHostLabel(site) ||
+    site.length > limit ||
+    (suffix !== "" && site === "files");
+  if (attempt === 0 && !needsHash) {
     return site;
   }
-  const hashAttempt = isImmutableDeploymentHostLabel(site)
-    ? attempt
-    : attempt - 1;
-  const base = site.slice(
-    0,
-    MAX_DNS_LABEL_LENGTH - PUBLIC_SLUG_HASH_LENGTH - 1,
-  );
+  const hashAttempt = needsHash ? attempt : attempt - 1;
+  const base = site.slice(0, limit - PUBLIC_SLUG_HASH_LENGTH - 1);
   return `${base}-${shortPublicSlugHash(orgId, site, hashAttempt)}`;
 }

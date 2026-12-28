@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.chat.MailReviewLink as Link
 import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import java.util.Base64
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
+import okio.Buffer
+import okio.ByteString.Companion.toByteString
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -70,11 +73,11 @@ internal object TestMailAttachmentHost : MailAttachmentHost {
 
     @Composable
     override fun Preview(
-        draftId: String,
+        accessKey: String,
         part: MailDraftAttachment,
         file: LocalFileState,
         tooLarge: Boolean,
-        revision: String?,
+        canAccess: () -> Boolean,
         close: () -> Unit,
     ) =
         Dialog(onDismissRequest = close) {
@@ -132,9 +135,7 @@ abstract class MailReviewPanelFixture {
             )
         try {
             configure(fixture)
-            if (mount) {
-                content(fixture, keyboard, inlineBatch, dark, standalone)
-            }
+            if (mount) content(fixture, keyboard, inlineBatch, dark, standalone)
             block(fixture)
         } finally {
             try {
@@ -246,18 +247,15 @@ abstract class MailReviewPanelFixture {
             }
             fun openUrl(url: String, focusKey: String) {
                 val review = fixture.model.reviewLink(url, TestWebOrigin, TestApiOrigin)
-                if (review != null) {
-                    open = TestMailVisit(review, focusKey, url)
-                } else {
-                    fixture.externalLinks += url
-                }
+                if (review != null) open = TestMailVisit(review, focusKey, url)
+                else fixture.externalLinks += url
             }
             CompositionLocalProvider(*providers.toTypedArray()) {
                 Column {
                     if (fixture.showConversation) {
                         val singleUrl = "/mail/drafts/$firstMailId"
                         MailReviewCard(
-                            review = MailReviewLink.Single(firstMailId),
+                            review = Link.Single(firstMailId),
                             model = fixture.model,
                             canOpen = true,
                             onOpen = { openUrl(singleUrl, "card-single") },
@@ -265,29 +263,26 @@ abstract class MailReviewPanelFixture {
                             restoreFocusKey = restoreKey,
                             onFocusRestored = { restoreKey = null },
                         ) {
-                            Text(
-                                buildAnnotatedString {
-                                    withLink(
-                                        LinkAnnotation.Clickable("single") {
-                                            openUrl(singleUrl, "card-single")
-                                        },
-                                    ) {
-                                        append(singleUrl)
-                                    }
-                                },
-                            )
+                            val annotatedString = buildAnnotatedString {
+                                withLink(
+                                    LinkAnnotation.Clickable("single") {
+                                        openUrl(singleUrl, "card-single")
+                                    },
+                                ) {
+                                    append(singleUrl)
+                                }
+                            }
+                            Text(annotatedString)
                         }
                         if (!standalone) {
                             Text(
                                 buildAnnotatedString {
                                     append("Read the ")
-                                    withLink(
+                                    val clickable =
                                         LinkAnnotation.Clickable("inline-single") {
                                             openUrl(singleUrl, "inline-single")
-                                        },
-                                    ) {
-                                        append("inline draft")
-                                    }
+                                        }
+                                    withLink(clickable) { append("inline draft") }
                                     append(" here.")
                                 },
                             )
@@ -308,7 +303,7 @@ abstract class MailReviewPanelFixture {
                                 )
                             } else {
                                 MailReviewCard(
-                                    review = MailReviewLink.Batch(mailBatchId),
+                                    review = Link.Batch(mailBatchId),
                                     model = fixture.model,
                                     canOpen = true,
                                     onOpen = { openUrl(batchUrl, "card-batch") },
@@ -354,11 +349,7 @@ abstract class MailReviewPanelFixture {
         }
     }
 
-    private data class TestMailVisit(
-        val review: MailReviewLink,
-        val focusKey: String,
-        val url: String,
-    )
+    private data class TestMailVisit(val review: Link, val focusKey: String, val url: String)
 
     private val keyboardInput = keyboardInputModeManager()
 
@@ -420,6 +411,11 @@ abstract class MailReviewPanelFixture {
         fun makeFirstBatchMemberUnavailable() {
             drafts[firstMailId] = null
             invalidateFirstDraft()
+        }
+
+        fun makeBatchMemberUnavailable(id: String) {
+            drafts[id] = null
+            resync()
         }
 
         fun invalidateFirstDraft() {
@@ -567,9 +563,9 @@ open class MailDraftServiceFixture(
         if (handler != null) return handler(id)
         val snapshot = batchMembers()
         return flow {
-            for ((memberId, draft) in snapshot) {
-                emit(MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()))
-            }
+            for ((memberId, draft) in snapshot) emit(
+                MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()),
+            )
         }
     }
 
@@ -600,13 +596,20 @@ open class MailDraftServiceFixture(
         storeDraft(id, onDelete(checkNotNull(draftFor(id))))
     }
 
-    override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray {
+    override suspend fun part(id: String, partId: String, maxBytes: Long): Buffer {
         partReads += partId
-        return onPart?.invoke(id, partId, maxBytes) ?: error("Unexpected part read")
+        val bytes = onPart?.invoke(id, partId, maxBytes) ?: error("Unexpected part read")
+        return Buffer().write(bytes)
     }
 
-    override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
+    override suspend fun downloadPart(
+        id: String,
+        partId: String,
+        file: File,
+        maxBytes: Long,
+    ): String {
         onDownloadPart?.invoke(id, partId, file, maxBytes) ?: error("Unexpected part download")
+        return file.readBytes().toByteString().sha256().hex()
     }
 
     override fun close() = store.clear()

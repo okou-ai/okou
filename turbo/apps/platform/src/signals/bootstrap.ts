@@ -18,18 +18,16 @@ import {
   setupAuthenticatedBootstrapData$,
 } from "./authenticated-daemons.ts";
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
+import { initializeUserPreferences$ } from "./okou-page/settings/user-preferences.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
-import { prepareUserModels$ } from "./external/user-models.ts";
-import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
-import { prepareBillingStatus$ } from "./okou-page/billing.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
-import { setupMailReads$ } from "./chat-page/mail-draft.ts";
 import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
   captureArtifactReferral$,
+  createRouter,
   initRoutes$,
   detachedNavigateTo$,
   setupPageWrapper,
@@ -92,16 +90,18 @@ import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
 import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
-import {
-  panelSession$,
-  syncPanel$,
-  stopPanel$,
-} from "./chat-page/setup-panel.ts";
+import { panelSession$ } from "./chat-page/panel-location.ts";
+import { syncPanel$, stopPanel$ } from "./chat-page/setup-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
 import { setupConnectorRedirectingPage$ } from "./connectors-page/connector-redirecting-page-setup.ts";
-import { setupConnectorCallbackPage$ } from "./connectors-page/connector-callback-page-setup.ts";
+import { captureConnectorOAuth$ } from "./connectors-page/connector-oauth-continuation.ts";
+import { setupConnectorAuthorizationPage$ } from "./connectors-page/connector-authorization-page-setup.ts";
+import {
+  setupConnectorCallbackPage$,
+  setupConnectorOAuthReturnPage$,
+} from "./connectors-page/connector-callback-page-setup.ts";
 import { setupBankingConnectReturnPage$ } from "./banking-connect-return-page-setup.ts";
 import { setupEmailUnsubscribePage$ } from "./email-unsubscribe/email-unsubscribe-page-setup.ts";
 import { setupSignInTokenPage$ } from "./sign-in-token-setup.ts";
@@ -310,7 +310,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.prompt,
-    setup: setupAuthPageWrapper(setupPromptPage$),
+    authenticatedSetupWithHandoff: setupPromptPage$,
   },
   {
     path: ROUTES.ideas,
@@ -342,19 +342,32 @@ const ROUTE_CONFIG = [
     setup: setupBankingConnectReturnPage$,
   },
   {
+    path: ROUTES.connectorOAuthReturn,
+    setup: setupConnectorOAuthReturnPage$,
+    analytics: false,
+  },
+  {
+    path: ROUTES.connectorOAuthConfirm,
+    setup: setupConnectorAuthorizationPage$,
+    analytics: false,
+  },
+  {
     path: ROUTES.connectorCallbackResult,
     setup: setupConnectorCallbackPage$,
   },
   {
     path: ROUTES.larkOAuthCallback,
+    analytics: false,
     setup: setupFeishuOAuthCallbackPage$,
   },
   {
     path: ROUTES.feishuOAuthCallback,
+    analytics: false,
     setup: setupFeishuOAuthCallbackPage$,
   },
   {
     path: ROUTES.connectorCallback,
+    analytics: false,
     setup: setupConnectorCallbackPage$,
   },
   {
@@ -552,11 +565,11 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.onboarding,
-    setup: setupAuthPageWrapper(setupOnboardingEntryPage$),
+    authenticatedSetupWithHandoff: setupOnboardingEntryPage$,
   },
   {
     path: ROUTES.onboardingSources,
-    setup: setupAuthPageWrapper(setupOnboardingSourcesPage$),
+    authenticatedSetupWithHandoff: setupOnboardingSourcesPage$,
   },
   {
     path: ROUTES.onboardingTeam,
@@ -564,23 +577,23 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.onboardingExperience,
-    setup: setupAuthPageWrapper(setupOnboardingExperiencePage$),
+    authenticatedSetupWithHandoff: setupOnboardingExperiencePage$,
   },
   {
     path: ROUTES.onboardingSkills,
-    setup: setupAuthPageWrapper(setupOnboardingSkillsPage$),
+    authenticatedSetupWithHandoff: setupOnboardingSkillsPage$,
   },
   {
     path: ROUTES.onboardingSlack,
-    setup: setupAuthPageWrapper(setupOnboardingSlackPage$),
+    authenticatedSetupWithHandoff: setupOnboardingSlackPage$,
   },
   {
     path: ROUTES.onboardingCapabilities,
-    setup: setupAuthPageWrapper(setupOnboardingCapabilitiesPage$),
+    authenticatedSetupWithHandoff: setupOnboardingCapabilitiesPage$,
   },
   {
     path: ROUTES.onboardingReady,
-    setup: setupAuthPageWrapper(setupOnboardingReadyPage$),
+    authenticatedSetupWithHandoff: setupOnboardingReadyPage$,
   },
   {
     path: ROUTES.signInToken,
@@ -647,16 +660,35 @@ function prepareRouteSetup(
   });
 }
 
-const PAGE_ROUTES = ROUTE_CONFIG.map((route) => {
-  return {
-    ...route,
-    setup: prepareRouteSetup(route.path, "syncPanel$" in route, route.setup),
-  };
-});
+// Build the routes once per application, before running bootstrap.
+// Authentication and preparation use the page. Only an accepted handoff
+// (for example the first message in a new thread) can outlive that page.
+export function createPageRoutes(rootSignal: AbortSignal) {
+  const routes = ROUTE_CONFIG.map((route) => {
+    if ("authenticatedSetupWithHandoff" in route) {
+      const setup = setupAuthPageWrapper(
+        command(({ set }, pageSignal: AbortSignal) => {
+          return set(
+            route.authenticatedSetupWithHandoff,
+            pageSignal,
+            rootSignal,
+          );
+        }),
+      );
+      return {
+        path: route.path,
+        setup: prepareRouteSetup(route.path, false, setup),
+      };
+    }
+    return {
+      ...route,
+      setup: prepareRouteSetup(route.path, "syncPanel$" in route, route.setup),
+    };
+  });
+  return createRouter(routes, rootSignal);
+}
 
-const setupRoutes$ = command(async ({ set }, signal: AbortSignal) => {
-  await set(initRoutes$, PAGE_ROUTES, signal);
-});
+type PageRoutes = ReturnType<typeof createPageRoutes>;
 
 function notificationChatThreadId(data: unknown): string | null {
   if (
@@ -701,6 +733,7 @@ export type BootstrapView = "app" | "error";
 const completeBootstrap$ = command(
   async (
     { set },
+    routes: PageRoutes,
     render: (view: BootstrapView) => void,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -710,17 +743,24 @@ const completeBootstrap$ = command(
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
 
-    const [features] = await Promise.allSettled([
-      set(loadFeatureSwitches$, signal),
-    ]);
+    // The entry point must replace the startup screen even when loading
+    // switches fails. Leave the rejection intact for the entrance handler.
+    let view: BootstrapView = "error";
+    const prepareApp = async () => {
+      await set(loadFeatureSwitches$, signal);
+      signal.throwIfAborted();
+      set(setupAuthenticatedRealtime$, signal);
+      // The first render can handle a checkout return that reads the member's locale.
+      await set(initializeUserPreferences$, signal);
+      signal.throwIfAborted();
+      view = "app";
+    };
+    await prepareApp().finally(() => {
+      if (!signal.aborted) {
+        render(view);
+      }
+    });
     signal.throwIfAborted();
-    if (features.status === "rejected") {
-      render("error");
-      throw features.reason;
-    }
-
-    set(setupAuthenticatedRealtime$, signal);
-    render("app");
 
     set(handleSlackRedirect$);
     await set(registerFriendReferral$, signal);
@@ -728,7 +768,7 @@ const completeBootstrap$ = command(
 
     await Promise.all([
       set(setupAuthenticatedBootstrapData$, signal),
-      set(setupRoutes$, signal),
+      set(initRoutes$, routes, signal),
       set(bootstrapOnboardingGuard$, signal),
       set(setupGlobalMethod$, signal),
       set(registerServiceWorker$, signal),
@@ -754,6 +794,7 @@ const resetViewportSettleSignal$ = resetSignal();
 export const bootstrap$ = command(
   async (
     { set },
+    routes: PageRoutes,
     render: (view: BootstrapView) => void,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -767,6 +808,7 @@ export const bootstrap$ = command(
         return set(refreshChatListLayout$, signal);
       },
     );
+    set(captureConnectorOAuth$);
     set(captureDiscordApprovalFragment$, signal);
     set(initBootstrapPhaseTiming$);
     set(captureInvitationRedirect$);
@@ -777,12 +819,8 @@ export const bootstrap$ = command(
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
-    set(prepareBillingStatus$);
-    set(prepareUserModels$);
-    set(refreshBuiltinTemplateCatalog$);
-    set(setupChatThreadIndicators$, signal);
+    set(setupChatThreadIndicators$);
     set(setupComposerWorkflows$, signal);
-    set(setupMailReads$, signal);
     set(setupLoggers$);
 
     await set(captureFriendReferral$, signal);
@@ -790,7 +828,7 @@ export const bootstrap$ = command(
 
     const workspaceSwitch = set(watchOrgSwitch$, signal);
     const chatDatabaseSetup = set(setupChatDatabase$, signal);
-    const ready = set(completeBootstrap$, render, signal);
+    const ready = set(completeBootstrap$, routes, render, signal);
 
     await Promise.all([
       clerkIdentitySetup,

@@ -61,13 +61,19 @@ internal sealed class WorkflowEditSession {
         focusTarget = FocusTarget.Control(control)
     }
 
-    class File(initial: WorkflowEdit.File) : WorkflowEditSession() {
+    class File(
+        initial: WorkflowEdit.File,
+        measure: (String) -> Long? = ::workflowFileByteCount,
+    ) : WorkflowEditSession() {
         val path = (initial.target as? WorkflowFileTarget.New)?.let { TextFieldState(it.path) }
         val content = TextFieldState(initial.text)
+        // TextFieldState also changes for selection and IME composition updates.
+        private val text by derivedStateOf(structuralEqualityPolicy()) { content.text.toString() }
+        val byteCount by derivedStateOf { measure(text) }
+
         private var target by mutableStateOf(initial.target)
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {
-                val text = content.text.toString()
                 if (path != null) WorkflowEdit.File(workflowInputPath(path.text), text)
                 else WorkflowEdit.File(target, text)
             }

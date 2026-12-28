@@ -312,6 +312,40 @@ async function playVoiceClip(player: HTMLElement, url: string) {
   return audio;
 }
 
+test("A voice note uses recorded time for its total and clip boundaries even when media timing is inaccurate", async () => {
+  const first = {
+    ...attachment("voice.ogg", "audio/ogg"),
+    voiceDurationSeconds: 308.544,
+  };
+  const second = {
+    ...attachment("follow-up.ogg", "audio/ogg"),
+    voiceDurationSeconds: 2.5,
+  };
+  serveUploaded(context, [first, second]);
+  await conversation(context, {
+    chatEvents: [
+      userRow([
+        { type: "voice", clips: [{ fileId: first.id }, { fileId: second.id }] },
+      ]),
+    ],
+  });
+  const play = await findAction("button", "Play voice message");
+  const read = within(play);
+  await read.findByText("5:11");
+  expect(play.querySelector("audio[preload=metadata]")).toBeNull();
+  const track = await playVoiceClip(play, first.url);
+  Object.defineProperty(track, "duration", { configurable: true, value: 704 });
+  fireEvent.ended(track);
+  await waitFor(() => {
+    expect(track.src).toBe(second.url);
+  });
+  track.currentTime = 1.5;
+  fireEvent.timeUpdate(track);
+  await read.findByText("5:10");
+  fireEvent.ended(track);
+  await read.findByText("5:11");
+});
+
 test("A voice note resumes the current recording and advances through its clips in one player", async () => {
   const clips = [
     attachment("trailhead.wav", "audio/wav"),

@@ -9,8 +9,7 @@ import ai.okou.android.designsystem.components.listsandrows.*
 import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.preferences.MemberColorTheme
-import ai.okou.android.preferences.PaletteSelectionSheet
+import ai.okou.android.preferences.*
 import ai.okou.android.updates.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -31,11 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
-import coil3.EventListener
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
-import coil3.request.ErrorResult
-import coil3.request.ImageRequest
+import coil3.request.*
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -167,8 +164,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val enabledLabel = unmergedText(enabledTitle).bounds()
         // As on iOS, 48 dp is the row's only vertical inset: two lines of text fit inside it.
         // Text that wraps keeps the icon's 28 dp slot and the 12 dp gap after it.
-        assertTrue(enabledLabel.height > 40.dp)
-        assertTrue(enabledOption.height >= 48.dp)
+        assertAllTrue(enabledLabel.height > 40.dp, enabledOption.height >= 48.dp)
         assertTrue(enabledLabel.top >= enabledOption.top)
         assertTrue(enabledLabel.bottom <= enabledOption.bottom)
         assertRowGeometry(enabledOption, enabledLabel, null, 56f)
@@ -193,12 +189,9 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     .toArgb()
             body = MaterialTheme.typography.bodyLarge
             if (!showChooser.value) {
-                SessionEntryScreen(
-                    SessionUiState(1L, SessionStage.ChooseWorkspace, memberships = workspaces),
-                    retry = {},
-                    chooseWorkspace = {},
-                    signOut = {},
-                )
+                val sessionUiState =
+                    SessionUiState(1L, SessionStage.ChooseWorkspace, memberships = workspaces)
+                SessionEntryScreen(sessionUiState, retry = {}, chooseWorkspace = {}, signOut = {})
             } else {
                 WorkspaceChooser(
                     "org-a",
@@ -264,8 +257,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
     @OptIn(DelicateCoilApi::class)
     @Test
     fun workspaceLogoFailureFallsBackToTheWorkspacesOwnMark() {
-        val app = compose.activity.application
-        val originalLoader = SingletonImageLoader.get(app)
+        val originalLoader = SingletonImageLoader.get(compose.activity.application)
         val errors = AtomicInteger(0)
         SingletonImageLoader.setUnsafe(
             originalLoader
@@ -336,9 +328,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     listOf(
                         "logo-list-named" to "logo-list-blank",
                         "logo-toolbar-named" to "logo-toolbar-blank",
-                    )) {
-                    assertTrue(pixelDiffCount(tag(named).pixels(), tag(blank).pixels()) > 10)
-                }
+                    )) assertTrue(pixelDiffCount(tag(named).pixels(), tag(blank).pixels()) > 10)
                 val scaledNamed = tag("logo-scaled-named").pixels()
                 val scaledBlank = tag("logo-scaled-blank").pixels()
                 assertTrue(pixelDiffCount(scaledNamed, scaledBlank) > 10)
@@ -469,6 +459,24 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
     @Config(qualifiers = "en-rUS-w420dp-h800dp")
     fun paletteSelectionSheetKeepsTwoColumnsWithoutMidWordWrappingWhenUnconstrained() =
         assertPaletteLayout(twoColumns = true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w420dp-h800dp-notnight")
+    fun paletteSwatchesUpdateWhileTheSheetIsOpenOnALightDevice() {
+        var dark by mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(dark) {
+                PaletteSelectionSheet("Color theme", {}, MemberColorTheme.DEFAULT) {}
+            }
+        }
+        val berry = node(isSelectable() and hasText("Berry blush"))
+        val lightFill = okouColors(false, OkouColorPalette.BERRY_BLUSH).primaryAction.toArgb()
+        val darkFill = okouColors(true, OkouColorPalette.BERRY_BLUSH).primaryAction.toArgb()
+        assertNotEquals(lightFill, darkFill)
+        assertTrue(lightFill in berry.pixels().buffer)
+        onIdle { dark = true }
+        assertTrue(darkFill in berry.pixels().buffer)
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
@@ -799,10 +807,15 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
     private fun assertPaletteLayout(twoColumns: Boolean) {
         compose.setOkouContent {
-            PaletteSelectionSheet("Color theme", {}, MemberColorTheme.DEFAULT, dark = false) {}
+            PaletteSelectionSheet("Color theme", {}, MemberColorTheme.DEFAULT) {}
         }
         val defaultBounds = text("Default").displayedBounds()
         val goldenBounds = text("Golden hour").displayedBounds()
+        val golden = node(isSelectable() and hasText("Golden hour")).pixels()
+        assertTrue(
+            "Preview the Golden Hour action fill",
+            Color(0xFFBB731B).toArgb() in golden.buffer,
+        )
         if (twoColumns) {
             assertEquals(defaultBounds.top.value, goldenBounds.top.value, 1f)
             assertTrue(goldenBounds.left > defaultBounds.right)
@@ -827,11 +840,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
     private fun assertTextColors(expected: Color, vararg labels: String) {
         for (label in labels) {
-            assertEquals(
-                label,
-                expected,
-                unmergedText(label).textLayoutResult().layoutInput.style.color,
-            )
+            val actual = unmergedText(label).textLayoutResult().layoutInput.style.color
+            assertEquals(label, expected, actual)
         }
     }
 

@@ -70,6 +70,7 @@ export const feishuOAuthPublicationRow = object({
   foreignOwner: boolean(),
   member: object({
     connectionId: string(),
+    accountId: string(),
     shouldNotify: boolean(),
   }).nullable(),
   complete: literal(1),
@@ -430,7 +431,7 @@ export function feishuOAuthPublicationSql(
         .mapWith(zodDriverValueDecoder(boolean()))
         .as("foreignOwner"),
       member:
-        sql`(SELECT jsonb_build_object('connectionId', id, 'shouldNotify', NOT dm_welcome_sent) FROM ${member.claimed})`
+        sql`(SELECT jsonb_build_object('connectionId', id, 'accountId', connector_id, 'shouldNotify', NOT dm_welcome_sent) FROM ${member.claimed})`
           .mapWith(
             zodDriverValueDecoder(feishuOAuthPublicationRow.shape.member),
           )

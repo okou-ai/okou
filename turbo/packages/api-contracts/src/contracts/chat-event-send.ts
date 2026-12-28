@@ -18,6 +18,7 @@ import {
 import { apiErrorSchema } from "./errors";
 import {
   chatThreadEventIdSchema,
+  chatThreadWorkspacePathSchema,
   userMessageDocumentSchema,
 } from "../validators/chat-threads";
 import { projectSchema } from "../validators/projects";
@@ -89,7 +90,13 @@ const firstInputDestinationSchema = discriminatedUnion("kind", [
     kind: literal("new_project"),
     projectId: uuid().toLowerCase(),
     name: projectSchema.shape.name,
-  }).strict(),
+    connectionId: uuid().toLowerCase().optional(),
+    path: chatThreadWorkspacePathSchema.optional(),
+  })
+    .strict()
+    .refine(({ connectionId, path }) => {
+      return (connectionId === undefined) === (path === undefined);
+    }, "Provide both connectionId and path, or neither"),
 ]);
 export type ProjectFirstInputDestination = zInfer<
   typeof firstInputDestinationSchema

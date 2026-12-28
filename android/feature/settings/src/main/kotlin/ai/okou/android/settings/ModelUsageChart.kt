@@ -5,6 +5,7 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.Canvas
@@ -29,7 +30,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -53,6 +52,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -132,6 +132,7 @@ internal fun ModelUsageChart(
         remember(xLabelLayouts) { xLabelLayouts.maxOfOrNull { it.size.height }?.toFloat() ?: 0f }
     val xLabelWidths = remember(xLabelLayouts) { xLabelLayouts.map { it.size.width.toFloat() } }
     val topSegmentPath = remember { Path() }
+    val input = LocalInputModeManager.current
     val chartFocus = remember { FocusRequester() }
     val latestSelected by rememberUpdatedState(selectedBucketIndex)
     val latestOnSelect by rememberUpdatedState(onSelectBucket)
@@ -171,7 +172,7 @@ internal fun ModelUsageChart(
                             event.key == Key.Escape &&
                             latestSelected != null
                     ) {
-                        chartFocus.requestFocus()
+                        chartFocus.restoreFocusIfKeyboard(input)
                         latestOnSelect(null)
                         true
                     } else false
@@ -446,8 +447,8 @@ internal fun ModelUsageChart(
                 bucket = selectedBucket,
                 series = series,
                 locale = locale,
-                onClose = { restoreFocus ->
-                    if (restoreFocus) chartFocus.requestFocus()
+                onClose = {
+                    chartFocus.restoreFocusIfKeyboard(input)
                     onSelectBucket(null)
                 },
             )
@@ -460,12 +461,11 @@ private fun BucketDetailStrip(
     bucket: ModelUsageBucket,
     series: List<ModelUsageSeries>,
     locale: Locale,
-    onClose: (restoreFocus: Boolean) -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val breakdown = remember(bucket, series) { buildBucketBreakdown(bucket, series) }
     val cacheRate = remember(bucket) { bucket.cacheHitRate() }
-    var closeFocused by remember { mutableStateOf(false) }
     val tokenSummary =
         stringResource(
             R.string.settings_model_usage_tokens,
@@ -514,10 +514,7 @@ private fun BucketDetailStrip(
                         color = colors.onSurfaceVariant,
                     )
                 }
-                IconButton(
-                    onClick = { onClose(closeFocused) },
-                    modifier = Modifier.onFocusChanged { closeFocused = it.isFocused },
-                ) {
+                IconButton(onClick = onClose) {
                     Icon(
                         painterResource(UiR.drawable.okou_ic_close),
                         contentDescription = stringResource(UiR.string.updates_close),

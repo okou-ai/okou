@@ -14,6 +14,7 @@ import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -138,9 +139,9 @@ private val OkouSizes = listOf(OkouIconSize.menu, OkouAvatarSize.message, OkouAv
 /** The moods Android ships as frames; iOS draws twenty more from its mood set. */
 private val OkouMoods =
     listOf(
-        "idle" to AppR.drawable.ic_okou_idle_avatar,
-        "failed" to AppR.drawable.ic_okou_reply_failed,
-        "stopped" to AppR.drawable.ic_okou_reply_stopped,
+        "idle" to ConversationR.drawable.okou_ic_idle_avatar,
+        "failed" to ConversationR.drawable.okou_ic_reply_failed,
+        "stopped" to ConversationR.drawable.okou_ic_reply_stopped,
     )
 
 private val WorkspaceTextureSize = 40.dp

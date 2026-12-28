@@ -120,16 +120,6 @@ test("subscription-linking-003 linked and unlinked plan groups stay visible befo
     findAction("link", "Open Claude approval page", auth),
   ).resolves.toHaveAttribute("href", approvalUrl);
 });
-test("subscription-linking-004 Manage plans takes the member from the picker into Models settings", async () => {
-  linked();
-  await home();
-  click(await composerModelTrigger("Okou"));
-  const panel = await screen.findByRole("dialog", { name: "Chat models" });
-  click(getAction("button", "Manage plans", panel));
-  const settings = await screen.findByRole("dialog", { name: "Settings" });
-  await within(settings).findByRole("heading", { name: "Use more models" });
-  expect(new URL(location.href).searchParams.get("settings")).toBe("model");
-});
 test("subscription-linking-005 cancelling Claude approval keeps the account menu entry", async () => {
   serveClaudeLogin(context);
   await home();

@@ -289,8 +289,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             val empty = model.uiState.value
             assertEquals(0, createCalls())
             assertEquals(SessionStage.ChooseWorkspace, empty.stage)
-            assertTrue(empty.memberships.isEmpty())
-            assertTrue(empty.canCreateWorkspace)
+            assertAllTrue(empty.memberships.isEmpty(), empty.canCreateWorkspace)
             act(model) { retry(it) }
             assertEquals(0, createCalls())
             model.assertStage(SessionStage.ChooseWorkspace)
@@ -350,25 +349,22 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
                 assertEquals(listOf(invitation), model.uiState.value.invitations)
                 act(model) { acceptInvitation(invitation.id, it) }
             },
-            verifyFailed = { failed ->
-                assertTrue(failed.invitations.isEmpty())
-                assertTrue(failed.memberships.any { it.id == "org-team" })
-            },
-        )
+        ) { failed ->
+            assertTrue(failed.invitations.isEmpty())
+            assertTrue(failed.memberships.any { it.id == "org-team" })
+        }
     }
 
     @Test
     fun inAppCreateActivationFailureAfterMembershipAccessUpdateKeepsActiveWorkspaceFunctional() {
-        val auth = memberAccessAuth(canCreate = true).apply { appendAccessOnCreate() }
         assertActivationFailure(
-            auth,
+            memberAccessAuth(canCreate = true).apply { appendAccessOnCreate() },
             "org-created-1",
             createFailedSwitch,
             trigger = { act(it) { g -> createWorkspace(g) } },
-            verifyFailed = { failed ->
-                assertTrue(failed.memberships.any { it.id == "org-created-1" })
-            },
-        )
+        ) { failed ->
+            assertTrue(failed.memberships.any { it.id == "org-created-1" })
+        }
     }
 
     @Test
@@ -404,8 +400,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             model.acceptInvitation(invitation.id, checking.generation)
             runStep { model.chooseWorkspace(existing.id, checking.generation) }
             assertEquals(0, createCalls())
-            assertEquals(0, acceptCalls)
-            assertEquals(0, selectCalls)
+            assertEachCount(0, acceptCalls, selectCalls)
             completeAndRun(checkGate, Unit)
             assertFalse(model.uiState.value.checkingWorkspace)
         }
@@ -431,10 +426,9 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             assertTrue(membershipsCancelled)
             assertTrue(model.uiState.value.memberships.any { it.id == "org-created-1" })
             assertEquals(createFailedSwitch, model.uiState.value.workspaceSwitch)
-            completeAndRun(
-                membershipsGate,
-                listOf(WorkspaceMembership("org-a", "Workspace A", "org:member")),
-            )
+            val workspaceMemberships =
+                listOf(WorkspaceMembership("org-a", "Workspace A", "org:member"))
+            completeAndRun(membershipsGate, workspaceMemberships)
             assertTrue(model.uiState.value.memberships.any { it.id == "org-created-1" })
             assertEquals(0, invitationReads())
         }
@@ -501,10 +495,8 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
         check(auth, immediateMain = true) { model, _ ->
             createGateA.complete(Unit)
             assertEquals(1, createCallsForB)
-            auth.state.value =
-                replacementState.copy(
-                    membershipAccess = listOf(MembershipAccess("org-b", "org:admin", null)),
-                )
+            val newMembershipAccess = listOf(MembershipAccess("org-b", "org:admin", null))
+            auth.state.value = replacementState.copy(membershipAccess = newMembershipAccess)
             assertFalse(cancelledB)
             assertEquals(1, createCallsForB)
             completeAndRun(createGateB, Unit)

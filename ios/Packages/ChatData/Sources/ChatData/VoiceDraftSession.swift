@@ -67,6 +67,10 @@ public actor VoiceDraftSession {
   private let activityDetection: any VoiceActivityDetection
   private var record: Record?
   private var sampleCount: Int
+  private var encoder: VoiceOpusEncoder?
+  private var staging: Task<Void, Error>?
+
+  deinit { staging?.cancel() }
 
   public init(
     client: VoiceInputClient, storage: VoiceDraftStorage,
@@ -119,6 +123,7 @@ public actor VoiceDraftSession {
     try save(saved)
     record = saved
     sampleCount = 0
+    encoder = asVoiceMessage ? VoiceOpusEncoder() : nil
     return saved.id
   }
 
@@ -133,6 +138,19 @@ public actor VoiceDraftSession {
     try file.seekToEnd()
     try file.write(contentsOf: bytes)
     sampleCount += bytes.count / 2
+    if let encoder {
+      do {
+        try encoder.append(bytes)
+        if staging == nil, encoder.packets.count >= VoiceOpusEncoder.batch {
+          staging = Task { [weak self] in
+            try await self?.stage(recordingID)
+          }
+        }
+      } catch {
+        // The local recording remains usable even if the device codec fails.
+        self.encoder = nil
+      }
+    }
     if bytes.count < pcm.count {
       if record?.asVoiceMessage == true {
         throw ChatError.invalidContract(
@@ -208,6 +226,72 @@ public actor VoiceDraftSession {
     return text
   }
 
+  private func stage(_ id: UUID) async throws {
+    while record?.id == id, let encoder,
+      encoder.packets.count >= VoiceOpusEncoder.batch + (encoder.finished ? 1 : 0)
+    {
+      let batch = Array(encoder.packets.prefix(VoiceOpusEncoder.batch))
+      let response = try await client.uploadPackets(id: id, offset: encoder.offset, packets: batch)
+      try Task.checkCancellation()
+      guard record?.id == id, self.encoder === encoder,
+        response.offset == encoder.offset + batch.count
+      else { throw VoiceDraftError.changed }
+      encoder.offset = response.offset
+      encoder.packets.removeFirst(batch.count)
+    }
+    if record?.id == id { staging = nil }
+  }
+
+  private func stop() {
+    staging?.cancel()
+    staging = nil
+    encoder = nil
+  }
+
+  public func discardStaging(recordingID id: UUID) async {
+    guard record?.id == id else { return }
+    let needsCleanup = staging != nil || (encoder?.offset ?? 0) > 0
+    stop()
+    if needsCleanup && record?.uploadedClipID == nil {
+      // The worker's expiration alarm covers interrupted cleanup.
+      _ = try? await client.uploadPackets(id: id, offset: 0, packets: [], discard: true)
+    }
+  }
+
+  private func finishUpload(_ id: UUID) async throws -> String? {
+    // A failed background PATCH leaves the same prefix queued for explicit send.
+    _ = await staging?.result
+    try Task.checkCancellation()
+    guard record?.id == id else { throw VoiceDraftError.changed }
+    if let encoder {
+      do { try encoder.append(Data(), final: true) } catch { self.encoder = nil }
+    }
+    if let encoder {
+      let needed = (sampleCount + 104 + 319) / 320 - encoder.offset
+      if needed > 0, encoder.packets.count >= needed {
+        encoder.packets.removeLast(encoder.packets.count - needed)
+        try await stage(id)
+        try Task.checkCancellation()
+        guard record?.id == id, self.encoder === encoder else { throw VoiceDraftError.changed }
+        let response = try await client.uploadPackets(
+          id: id, offset: encoder.offset, packets: encoder.packets, samples: sampleCount)
+        guard response.offset == encoder.offset + encoder.packets.count, let file = response.fileId
+        else { throw VoiceDraftError.changed }
+        return file
+      }
+    }
+    return nil
+  }
+
+  private func uploadWav() async throws -> String {
+    let pcm = try Data(contentsOf: storage.directory.appendingPathComponent("audio.pcm"))
+    let url = storage.directory.appendingPathComponent("recording.wav")
+    try Self.wav(pcm).write(
+      to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    defer { try? FileManager.default.removeItem(at: url) }
+    return try await client.uploadClip(file: url)
+  }
+
   public func uploadClip(recordingID: UUID) async throws -> String {
     guard let current = record, current.id == recordingID, sampleCount > 0
     else { throw VoiceDraftError.unavailable }
@@ -216,12 +300,17 @@ public actor VoiceDraftSession {
         "Voice recordings can contain up to 25 MiB. Your recording is saved.")
     }
     if let id = current.uploadedClipID { return id }
-    let pcm = try Data(contentsOf: storage.directory.appendingPathComponent("audio.pcm"))
-    let url = storage.directory.appendingPathComponent("recording.wav")
-    try Self.wav(pcm).write(
-      to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    defer { try? FileManager.default.removeItem(at: url) }
-    let id = try await client.uploadClip(file: url)
+    let uploaded: String?
+    do {
+      uploaded = try await finishUpload(recordingID)
+    } catch let error as APIClientError where error.statusCode == 409 || error.statusCode == 503 {
+      // The prefix expired or the deployment has no native R2 binding.
+      uploaded = nil
+    }
+    try Task.checkCancellation()
+    guard record?.id == recordingID else { throw VoiceDraftError.changed }
+    let id: String
+    if let uploaded { id = uploaded } else { id = try await uploadWav() }
     try Task.checkCancellation()
     guard var updated = record, updated.id == recordingID else { throw VoiceDraftError.changed }
     updated.uploadedClipID = id
@@ -230,7 +319,11 @@ public actor VoiceDraftSession {
     return id
   }
 
-  public func discard() throws {
+  public func discard() async throws {
+    if let id = record?.id {
+      await discardStaging(recordingID: id)
+      guard record?.id == id else { throw VoiceDraftError.changed }
+    }
     try storage.remove()
     record = nil
     sampleCount = 0

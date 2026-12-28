@@ -136,8 +136,11 @@ the video stage.
     - _Responsive layout:_ Single-row bar when width leaves `>= 160dp` for the
       progress slider; two-row bar on portrait phones (full-width slider above
       controls); dedicated time row below controls on narrow/large-font layouts
-      (such as `320dp` at `200%`). Measure layout mode from reserved time and
-      speed widths so mounting or buffering never jumps bar height.
+      (such as `320dp` at `200%`). Reserve space for hour-format elapsed and
+      total time and the widest speed label at the current text scale from
+      first display. Keep the time slot empty until the duration is known.
+      Mounting, buffering and duration discovery keep the slider, controls
+      and video frame in place.
   - **Playback lifecycle:** Inline/attachment video tiles start playing
     immediately on tap; catalog, search, resource, card, swiped-neighbor, and
     foreground-resumed videos open paused on the poster without fetching remote
@@ -146,7 +149,10 @@ the video stage.
     or backgrounding; keep one active player on the settled page and preserve
     per-item visit position, speed, and mute across pager swipes, configuration
     changes, and URL renewal (resetting on a fresh preview visit without leaking
-    mute across items). Block input to the entire bar during a swipe. Keep using
+    mute across items). If a staged audio or video file fails to play, switch
+    to the same attachment's available stream at the current position, speed,
+    and mute setting. Continue only if playback is still requested on the
+    active page. Block input to the entire bar during a swipe. Keep using
     the current playback and track state, including when the player pauses or
     finishes loading. Release a departing player on schedule.
 - **iOS:**
@@ -186,10 +192,11 @@ without overlaying `Preview only` on PDF pages.
     displaying a PDF dialog.
   - **Passwords & links:** Prompt for locked PDFs via the shared confirmation
     dialog with masked input and visibility toggle
-    (`Incorrect password. Try again.` inline; cancelling shows the preview empty
-    state with the `lock` glyph and a tonal `Unlock` action; devices without
-    platform support show
-    `Password-protected PDFs aren’t supported on this device`). Confirm
+    and show `Incorrect password. Try again.` inline. Allow cancellation
+    even while checking the password. Keep the preview locked with the
+    `lock` glyph and a tonal `Unlock` action after cancellation. Devices
+    without platform support show
+    `Password-protected PDFs aren’t supported on this device`. Confirm
     validated web/email links behind an `Open link?` dialog before handing off
     externally.
   - Supports unified in-preview [Find](artifacts.md#find-and-filter-in-previews)
@@ -204,26 +211,29 @@ without overlaying `Preview only` on PDF pages.
 
 ## Presentation viewer
 
-Both Android and iOS render hosted HTML presentations in an isolated ephemeral
-HTTPS web viewer with no app tokens, cookies, or native bridge, restricting
-in-view navigation to the content's own origin and handing user-activated
-external links off to the system browser.
+Both Android and iOS render hosted HTML presentations and hosted websites in an
+isolated ephemeral HTTPS web viewer with no app tokens, cookies, or native
+bridge, restricting in-view navigation to the content's own origin and handing
+user-activated external links off to the system browser.
 
 ### Platform differences (Presentation viewer)
 
 - **Android:**
-  - Renders hosted HTML presentations full-viewport (`0dp` stage padding, `16:9`
-    `250ms` shimmering skeleton `Loading preview…`, isolated HTTPS presentation
-    origin with no app tokens or native bridge, same-origin navigation only,
-    deferred activation behind overlays, scroll preservation across refreshes).
-    Hosted websites use a static server cover rather than an embedded web view
-    (see [Artifacts](artifacts.md#preview-framing-and-containers)).
+  - Renders both hosted HTML presentations and hosted websites full-viewport
+    (`0dp` stage padding, `16:9` `250ms` shimmering skeleton `Loading preview…`,
+    isolated HTTPS content origin with no app tokens or native bridge,
+    same-origin navigation in-view, user-activated external `http`/`https` and
+    `mailto:` links handed off to Custom Tabs / mail apps without entering the
+    authenticated web view, deferred activation behind overlays, scroll
+    preservation across refreshes). If a handoff fails, keep the page visible
+    and show the [link error](../shared/layout-and-navigation.md#external-links)
+    in the preview Snackbar.
   - File-backed `.pptx` files use the standard summary fallback card.
   - Places `Open in browser` in the toolbar (opening the authorized preview URL
     in Custom Tabs and restoring focus to it on return). Reports refresh
-    failures while a slide deck remains visible in a bottom `FloatingControl`
+    failures while a hosted page remains visible in a bottom `FloatingControl`
     pill. Hands off horizontal swipes to the pager only at horizontal scroll
-    edges (keeping vertical scroll and pinch zoom inside the presentation).
+    edges (keeping vertical scroll and pinch zoom inside the hosted web view).
   - If the viewer receives a certificate warning, even for an embedded resource,
     cancel the load and show `Couldn’t load preview` immediately. Do not offer a
     bypass or automatically retry on resume. A new authorization received after
@@ -262,10 +272,22 @@ external links off to the system browser.
     (`0.5x–2x`), player-level mute (including `No audio track`), single-row /
     two-row / `320dp` `200%` control-bar reflow, and restricted `Preview only`
     status kept inside `Details` without overlaying the video canvas.
+  - At a fixed `480dp` width, check both short and hour-long videos before
+    Play, during buffering and once the duration appears. Repeat with large
+    text at `320dp`. Verify the [page count](artifacts.md#continuous-browsing)
+    clears the full bar in each state.
+  - Verify a staged read failure before the first frame and during playback.
+    The stream continues with one active player and stays paused after Pause,
+    a swipe, or backgrounding.
+  - Cancel a pending PDF password check and verify that a late success
+    leaves the preview locked. Retry with `Unlock`.
   - Verify PDF password unlocking, link confirmation, pager locking, and
     restricted `Preview only` status kept inside `Details` without overlaying
-    PDF pages; verify hosted presentation isolation and shimmering vs.
-    reduced-motion media skeletons.
+    PDF pages; verify hosted website and presentation WebView isolation,
+    user-activated external link handoff to Custom Tabs / mail apps, and
+    shimmering vs. reduced-motion media skeletons.
+    With no browser or mail app, check that the active preview reports the
+    failed handoff without reloading the page.
   - Verify a certificate error alone ends presentation loading and a later
     authorized preview remains usable if the previous load reports more errors.
 - On iOS:

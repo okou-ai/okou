@@ -39,6 +39,11 @@ const baseInfo = Object.freeze({
 const resultSchema = object({
   ret: number().optional(),
   errcode: number().optional(),
+  errmsg: string()
+    .transform((message) => {
+      return message.slice(0, 1024);
+    })
+    .optional(),
 });
 export class WechatSessionExpiredError extends Error {}
 export class WechatRequestError extends Error {
@@ -46,6 +51,7 @@ export class WechatRequestError extends Error {
     readonly statusCode: number,
     readonly ret?: number,
     readonly errcode?: number,
+    readonly errmsg?: string,
   ) {
     super(
       ret === undefined && errcode === undefined
@@ -148,7 +154,12 @@ async function requestWechat(
     throw new WechatSessionExpiredError("WeChat session expired");
   }
   if ((result.ret ?? 0) !== 0 || (result.errcode ?? 0) !== 0) {
-    throw new WechatRequestError(response.status, result.ret, result.errcode);
+    throw new WechatRequestError(
+      response.status,
+      result.ret,
+      result.errcode,
+      result.errmsg,
+    );
   }
   return data;
 }

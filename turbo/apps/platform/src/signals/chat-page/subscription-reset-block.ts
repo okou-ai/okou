@@ -7,7 +7,7 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { resetPersonalCodexAccountSubscriptionUsage$ } from "../external/personal-model-providers.ts";
-import { personalModelProviderAccountRevision$ } from "../external/third-party-subscriptions.ts";
+import { subscriptionReload$ } from "../external/user-models.ts";
 import type { ChatActionParseResult } from "./chat-action-context.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
@@ -69,7 +69,7 @@ export function createSubscriptionResetSignals(
   descriptor: SubscriptionResetDescriptor,
 ): SubscriptionResetSignals {
   const status$ = computed(async (get): Promise<SubscriptionResetStatus> => {
-    get(personalModelProviderAccountRevision$);
+    get(subscriptionReload$);
     const result = await accept(
       get(apiClient$)(personalSubscriptionsContract).get({
         params: { id: descriptor.accountId },

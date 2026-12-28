@@ -6,6 +6,20 @@ import type { ClientDescriptor } from "./types";
 
 export const uploadsContract: ClientDescriptor<typeof OriginalUploadsContract> =
   {
+    voice: {
+      method: "PATCH",
+      path: "/api/uploads/voice",
+      statuses: {
+        200: true,
+        400: true,
+        401: true,
+        402: true,
+        403: true,
+        409: true,
+        500: true,
+        503: true,
+      },
+    },
     prepare: {
       method: "POST",
       path: "/api/uploads/prepare",

@@ -4,6 +4,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
+import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.MessageArtifactCover
 import ai.okou.android.artifacts.MessageCoverRequest
 import ai.okou.android.artifacts.MessageCoverStatus
@@ -15,6 +16,7 @@ import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFocusIfKeyboard
 import android.graphics.Bitmap
@@ -51,6 +53,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/**
+ * The result a link names, known from the link as the message writes it. Its card takes its shape
+ * from here and never from what loads later, so the row's height does not change.
+ */
+internal fun messageResult(link: String): MessageResult =
+    when (val artifact = parseMessageArtifact(link)) {
+        is MessageArtifact.HostedSite -> websiteMessageResult(artifact.url.host)
+        is MessageArtifact.PublishedSite -> websiteMessageResult(artifact.url.host)
+        is MessageArtifact.Reference -> fileResult(artifact.reference)
+        is MessageArtifact.AuthenticatedFile ->
+            fileResult(artifact.filenameWithExtension ?: artifact.defaultTitle)
+        is MessageArtifact.PublishedFile ->
+            fileResult(artifact.filename, artifact.contentType.orEmpty(), artifact.url.host)
+        null -> fileResult(link.substringAfterLast('/'))
+    }
 
 /**
  * A result in the transcript, as iOS `MessageArtifactCard`: a picture or a video is the fixed tile;
@@ -115,7 +133,11 @@ private fun CardResult(
     val reading = rememberDestinationResumed() && visible
     val cover =
         remember(covers, request, reading) {
-                if (covers != null && reading) covers.observe(request) else emptyFlow()
+                when {
+                    covers == null -> emptyFlow()
+                    reading -> covers.observe(request)
+                    else -> covers.observeCached(request)
+                }
             }
             .collectAsStateWithLifecycle(initialValue = covers?.get(request))
             .value
@@ -152,7 +174,7 @@ private fun CardResult(
                 else -> OkouPreviewState.Placeholder(result.kind.icon)
             },
         shape = coverShape ?: OkouCoverShape.Page,
-        loadingLabel = stringResource(R.string.result_loading_preview),
+        loadingLabel = stringResource(ConversationR.string.result_loading_preview),
         onClick = {
             if (interactive) {
                 // The detail line of a card whose picture failed says that a tap loads it.
@@ -185,7 +207,7 @@ private fun PictureResult(
         OkouResultTile(
             rememberPictureState(artifact.link, kind, actions, visible),
             isVideo = kind == MessageResult.Kind.Video,
-            loadingLabel = stringResource(R.string.result_loading_preview),
+            loadingLabel = stringResource(ConversationR.string.result_loading_preview),
         )
     }
 }

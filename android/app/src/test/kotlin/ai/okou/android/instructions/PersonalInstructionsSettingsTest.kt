@@ -6,7 +6,9 @@ import ai.okou.android.chat.ChatChanges
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.preferences.MemberTheme
 import android.content.Intent
+import android.util.TypedValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.*
@@ -23,6 +25,7 @@ import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.*
+import org.robolectric.shadows.ShadowDialog
 
 class InstructionsApplication : TestOkouApplication() {
     lateinit var fixture: InstructionsApiFixture
@@ -79,8 +82,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                 first.open()
                 second.open()
             }
-            currentApp.readGate.countDown()
-            awaitPhase(first, InstructionsPhase.Ready)
+            currentApp.readGate.signalAndAwait { awaitPhase(first, InstructionsPhase.Ready) }
             compose.runOnIdle {
                 first.edit("Draft from first Activity")
                 assertEquals("Draft from first Activity", second.uiState.value.content)
@@ -112,50 +114,84 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w240dp-h200dp")
+    @Config(qualifiers = "en-rUS-w240dp-h200dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortSettingsWindowAllowsEditingAndSavingAtLargeType() = assertShortEditor(208.dp)
 
     @Test
-    @Config(qualifiers = "en-rUS-w820dp-h200dp")
+    @Config(qualifiers = "en-rUS-w820dp-h200dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortWideSettingsWindowUsesAvailableWidth() = assertShortEditor(788.dp)
 
-    private fun assertShortEditor(editorWidth: Dp) =
-        withLargeText(2f) {
-            openInstructionsSettings(clickViaSemantics = true)
-            text("Cancel").assertExists()
-            val editor = currentModel()
-            app.readGate.countDown()
-            awaitState(editor) { !it.busy }
-            assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
-            tag("instructions_editor")
-                .scrollAndAssertDisplayed()
-                .assertWidthIsEqualTo(editorWidth)
-                .performTextReplacement("Short window draft")
-            val save = text("Save")
-            if (!save.isDisplayed()) save.performScrollTo()
-            save.assertDisplayedAndClick()
-            awaitState(editor) { it.draft == null }
-            assertEquals("Short window draft", app.fixture.saved.content)
+    private fun assertShortEditor(editorWidth: Dp) {
+        assertFontScale(2f)
+        openInstructionsSettings(clickViaSemantics = true)
+        text("Cancel").assertExists()
+        val editor = currentModel()
+        app.readGate.signalAndAwait { awaitState(editor) { !it.busy } }
+        assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
+        tag("instructions_editor")
+            .scrollAndAssertDisplayed()
+            .assertWidthIsEqualTo(editorWidth)
+            .performTextReplacement("Short window draft")
+        val save = text("Save")
+        if (!save.isDisplayed()) save.performScrollTo()
+        save.assertIsDisplayed().clickAndExpect { awaitState(editor) { it.draft == null } }
+        assertEquals("Short window draft", app.fixture.saved.content)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-night")
+    fun returningToSystemRestoresTheDarkEditorAndKeepsItsDraftAndSelection() {
+        openInstructionsSettings()
+        val model = currentModel()
+        app.readGate.signalAndAwait { awaitPhase(model, InstructionsPhase.Ready) }
+        val preferences = onIdle {
+            checkNotNull(compose.activity.sessionModel().uiState.value.ready).preferences
         }
+        val window = onIdle { checkNotNull(ShadowDialog.getLatestDialog().window) }
+        fun assertEditorTheme(light: Boolean) = onIdle {
+            assertSame(window, ShadowDialog.getLatestDialog().window)
+            val value = TypedValue()
+            assertTrue(
+                window.context.theme.resolveAttribute(android.R.attr.isLightTheme, value, true),
+            )
+            assertEquals(light, value.data != 0)
+        }
+
+        assertEditorTheme(light = false)
+        onIdle { preferences.selectTheme(MemberTheme.LIGHT) }
+        assertEditorTheme(light = true)
+        val input = tag("instructions_editor")
+        val selection = TextRange(0, 4)
+        input.scrollAndClick().performTextReplacement("Keep this draft")
+        input.performTextInputSelection(selection)
+        assertFocusedSelection(input, selection)
+
+        // Robolectric shares Activity and Application resources. Restore the device night
+        // mode that AppCompat reads from the Application when switching back to System.
+        withQualifiers("+night") {
+            assertEditorTheme(light = true)
+            onIdle { preferences.selectTheme(MemberTheme.SYSTEM) }
+            assertEditorTheme(light = false)
+            assertEquals("Keep this draft", input.editableText())
+            assertFocusedSelection(input, selection)
+        }
+    }
 
     @Test
     fun loadingLeavesSettingsUsableAndBackgroundUpdatesPreserveSelectionAndSave() {
         openInstructionsSettings(verifyDisplayMode = true)
-        waitDesc("Loading Instructions…")
+        waitDesc("Loading Personal instructions…")
         val model = currentModel()
-        app.readGate.countDown()
-        awaitPhase(model, InstructionsPhase.Ready)
+        app.readGate.signalAndAwait { awaitPhase(model, InstructionsPhase.Ready) }
         val input = tag("instructions_editor")
         val save = text("Save")
         val saved = checkNotNull(model.uiState.value.saved).content
         save.assertIsNotEnabled()
         input.scrollAndClick()
-        input.performTextReplacement(saved + " ")
-        save.assertIsEnabled()
-        input.performTextReplacement(saved)
-        save.assertIsNotEnabled()
+        input.replaceTextAndExpect(saved + " ") { save.assertIsEnabled() }
+        input.replaceTextAndExpect(saved) { save.assertIsNotEnabled() }
         input.performTextInputSelection(TextRange.Zero)
         input.performSemanticsAction(SemanticsActions.SetText) { setText ->
             assertTrue(setText(AnnotatedString("Temporary input")))
@@ -187,8 +223,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         assertEquals(0, requestCount("PUT"))
         val discard = node(hasText("Discard changes") and hasClickAction())
         text("Cancel").performClick()
-        discard.assertDisplayedAndClick()
-        assertMissing(input)
+        discard.assertIsDisplayed().clickAndExpect { assertMissing(input) }
         compose.runOnIdle { assertEquals("Changed on Web", model.uiState.value.content) }
         openInstructionsRow()
         awaitPhase(model, InstructionsPhase.Ready)
@@ -242,9 +277,11 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         input.performScrollTo().performTextReplacement(savedElsewhere)
         save.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         awaitState(model) { it.saveRejected }
+        cancel.clickAndExpect { discard.assertIsDisplayed() }
         app.fixture.externalEdit(savedElsewhere)
         refresh(model)
         awaitState(model) { it.saved?.content == savedElsewhere }
+        assertMissing(discard)
         input.assertTextEquals(savedElsewhere)
         save.assertIsNotEnabled()
         val large = "Personal instructions 👋 ".repeat(5_000)
@@ -264,37 +301,49 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         rejected.assertExists()
         assertEquals(requestCount, app.fixture.requests.size)
         assertEquals(large, input.editableText())
-        compose.pressSystemBack()
-        discard.assertIsDisplayed()
-        compose.pressSystemBack()
-        assertMissing(discard)
+        compose.pressBackAndExpect { discard.assertIsDisplayed() }
+        compose.pressBackAndExpect { assertMissing(discard) }
         assertFocusedSelection(input, TextRange(13))
-        text("Cancel").performClick()
-        discard.assertIsDisplayed()
-        text("Keep editing").performClick()
-        assertMissing(discard)
+        text("Cancel").clickAndExpect { discard.assertIsDisplayed() }
+        text("Keep editing").clickAndExpect { assertMissing(discard) }
         assertFocusedSelection(input, TextRange(13))
         compose.pressSystemBack()
-        discard.performClick()
-        assertMissing(input)
+        discard.clickAndExpect { assertMissing(input) }
         text("Appearance").assertExists()
-        clickBack()
-        desc("Chats").assertExists()
+        clickBackAndExpect { desc("Chats").assertExists() }
+    }
+
+    @Test
+    fun losingAccessRetiresDiscardAndLetsTheUnavailablePanelClose() {
+        openInstructionsSettings()
+        val model = currentModel()
+        app.readGate.signalAndAwait { awaitPhase(model, InstructionsPhase.Ready) }
+        val input = tag("instructions_editor")
+        input.performScrollTo().performTextReplacement("Local draft")
+        text("Cancel").clickAndExpect { text("Keep editing").assertIsDisplayed() }
+        app.fixture.denied = true
+        refresh(model)
+        awaitRead(model, InstructionsRead.Unavailable)
+        assertMissing(input, text("Keep editing"))
+        stringNode(SettingsR.string.instructions_unavailable).assertIsDisplayed()
+        compose.pressBackAndExpect {
+            assertMissing(tag("personal_instructions"), text("Keep editing"))
+        }
+        text("Appearance").assertExists()
     }
 
     @Test
     fun aFailedColdReadUsesItsReservedSpaceAndABackgroundFailureKeepsTheEditor() {
         openInstructionsSettings()
-        val placeholder = desc("Loading Instructions…")
+        val placeholder = desc("Loading Personal instructions…")
         val save = text("Save")
         val cancel = text("Cancel")
-        waitDesc("Loading Instructions…")
+        waitDesc("Loading Personal instructions…")
         val initialSave = save.bounds()
         val initialCancel = cancel.bounds()
         val model = currentModel()
         app.fixture.rejectRead = true
-        app.readGate.countDown()
-        awaitRead(model, InstructionsRead.Failed)
+        app.readGate.signalAndAwait { awaitRead(model, InstructionsRead.Failed) }
         val failureNode =
             stringNode(UiR.string.chat_list_first_load_failed)
                 .assertIsDisplayed()
@@ -334,13 +383,11 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         save.assertIsEnabled()
         assertEquals(initialEditor, input.bounds())
         assertEquals(initialSave, save.bounds())
-        advance(5_500L)
-        assertMissing(feedback)
+        advanceAndExpect(5_500L) { assertMissing(feedback) }
         val reads = requestCount("GET")
         app.fixture.rejectSave = true
         holdSave {
-            save.performClick()
-            stringNode(UiR.string.settings_saving).assertExists()
+            save.clickAndExpect { stringNode(UiR.string.settings_saving).assertExists() }
         }
         awaitState(model) { it.saveRejected }
         stringNode(UiR.string.chat_rename_save_failed).assertExists()
@@ -352,15 +399,13 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     fun refreshFailureAnnouncesOnceAcrossWindowTransitionsAndReannouncesOnNextRound() {
         openInstructionsSettings()
         val model = currentModel()
-        app.readGate.countDown()
-        awaitRead(model, InstructionsRead.Ready)
+        app.readGate.signalAndAwait { awaitRead(model, InstructionsRead.Ready) }
         app.fixture.rejectRead = true
         refresh(model)
         awaitRead(model, InstructionsRead.RefreshFailed)
         val feedback = stringNode(SettingsR.string.instructions_refresh_failed)
         feedback.assertIsDisplayed()
-        advance(5_500L)
-        assertMissing(feedback)
+        advanceAndExpect(5_500L) { assertMissing(feedback) }
         val readsBeforeResize = requestCount("GET")
         withQualifiers("en-rUS-w900dp-h800dp", recreate = { recreate() }) {
             awaitState(model) { it.read == InstructionsRead.RefreshFailed }
@@ -374,16 +419,14 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                     model.uiState.value.read == InstructionsRead.RefreshFailed
             }
             feedback.assertIsDisplayed()
-            advance(5_500L)
-            assertMissing(feedback)
+            advanceAndExpect(5_500L) { assertMissing(feedback) }
             val backgroundGate = CountDownLatch(1)
             val reopenGate = CountDownLatch(1)
             try {
                 releaseLatches(backgroundGate, reopenGate) {
                     app.fixture.beforeRead = { backgroundGate.await() }
                     refresh(model)
-                    text("Cancel").performClick()
-                    assertMissing(tag("instructions_editor"))
+                    text("Cancel").clickAndExpect { assertMissing(tag("instructions_editor")) }
                     backgroundGate.countDown()
                     awaitRead(model, InstructionsRead.RefreshFailed)
                     app.fixture.beforeRead = { reopenGate.await() }

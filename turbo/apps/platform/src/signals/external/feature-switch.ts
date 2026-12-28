@@ -42,8 +42,24 @@ export const featureSwitches$ = computed(async (get) => {
 // Links need a synchronous href before a click, including for open-in-new-tab.
 // Bootstrap and Lab updates both wait for the server's evaluated switches.
 const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
+export const composerVoiceOnly$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerVoiceOnly];
+});
+export const chatExternalLinkCopy$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ChatExternalLinkCopy];
+});
+// Pick the transcript layout on the first render, including loading skeletons.
+export const chatReplyLayout$ = computed((get) => {
+  const switches = get(loadedFeatureSwitches$);
+  const nameLine = switches[FeatureSwitchKey.ChatReplyNameLine];
+  const hideAvatar = switches[FeatureSwitchKey.HideChatReplyAvatar];
+  return { nameLine, hideAvatar, avatarColumn: !nameLine && !hideAvatar };
+});
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
+});
+export const workspaceComputers$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceComputers];
 });
 export const workspacePanelShortcut$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelShortcut];
@@ -54,8 +70,11 @@ export const smoothMailDraftExpansion$ = computed((get) => {
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
 });
-export const localCodingAgents$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
+export const imagePanelThumbnails$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePanelThumbnails];
+});
+export const imagePreviewModeEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });
 
 export const loadFeatureSwitches$ = command(

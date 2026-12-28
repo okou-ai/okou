@@ -17,6 +17,8 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
@@ -211,6 +213,23 @@ data class PolishVoiceRequest(
 @Serializable
 data class PolishedVoice(
     val `text`: String,
+)
+
+@Serializable
+data class VoicePacketRequest(
+    val `recordingId`: String,
+    val `offset`: Long,
+    val `packets`: List<String>,
+    val `samples`: Long? = null,
+    val `preSkip`: Long? = null,
+    val `discard`: Boolean? = null,
+)
+
+@Serializable
+data class VoicePacketReceipt(
+    val `offset`: Long,
+    val `fileId`: String? = null,
+    val `size`: Long? = null,
 )
 
 @Serializable
@@ -450,6 +469,7 @@ data class ChatUploadedFile(
     val `downloadUrl`: String,
     val `publicUrl`: String?,
     val `previewImageUrl`: String? = null,
+    val `voiceDurationSeconds`: Double? = null,
 )
 
 @Serializable
@@ -4065,26 +4085,85 @@ data class SaveThreadDraft(
 )
 
 @Serializable
+enum class ConditionalThreadDraftSentVariant2 {
+    @SerialName("ifUnchanged") IFUNCHANGED,
+    @SerialName("replaceIfUnchanged") REPLACEIFUNCHANGED,
+}
+
+@Serializable(with = ConditionalThreadDraftSentSerializer::class)
+sealed interface ConditionalThreadDraftSent {
+    data class Variant1(val value: Boolean) : ConditionalThreadDraftSent
+
+    data class Variant2(val value: ConditionalThreadDraftSentVariant2) : ConditionalThreadDraftSent
+}
+
+object ConditionalThreadDraftSentSerializer : KSerializer<ConditionalThreadDraftSent> {
+    override val descriptor = JsonPrimitive.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): ConditionalThreadDraftSent {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON scalar for ConditionalThreadDraftSent",
+                )
+        val value = input.decodeJsonElement()
+        return when {
+            (value is JsonPrimitive && !value.isString && value.booleanOrNull != null) ->
+                ConditionalThreadDraftSent.Variant1(value.boolean)
+            (value is JsonPrimitive &&
+                value.isString &&
+                value.content in setOf("ifUnchanged", "replaceIfUnchanged")) ->
+                ConditionalThreadDraftSent.Variant2(
+                    input.json.decodeFromJsonElement(
+                        ConditionalThreadDraftSentVariant2.serializer(),
+                        value,
+                    ),
+                )
+            else -> throw SerializationException("Unknown ConditionalThreadDraftSent variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ConditionalThreadDraftSent) {
+        val output =
+            encoder as? JsonEncoder
+                ?: throw SerializationException(
+                    "Expected JSON scalar for ConditionalThreadDraftSent",
+                )
+        output.encodeJsonElement(
+            when (value) {
+                is ConditionalThreadDraftSent.Variant1 -> JsonPrimitive(value.value)
+                is ConditionalThreadDraftSent.Variant2 ->
+                    output.json.encodeToJsonElement(
+                        ConditionalThreadDraftSentVariant2.serializer(),
+                        value.value,
+                    )
+            },
+        )
+    }
+}
+
+@Serializable
+data class ConditionalThreadDraft(
+    val `suggestionPreset`: SaveThreadDraftSuggestionPreset? = null,
+    val `sync`: SaveThreadDraftSync? = null,
+    val `sent`: ConditionalThreadDraftSent? = null,
+    val `draftUserMessage`: SaveThreadDraftDraftUserMessage?,
+    val `draftAttachments`: CanonicalOptional<List<SaveThreadDraftDraftAttachmentsItem>?> =
+        CanonicalOptional.Absent,
+)
+
+@Serializable
 data class ForYouSummary(
     val `unreadCount`: Long,
 )
 
 typealias ForYouCardSnapshot = Map<String, JsonElement>
 
-typealias ForYouCreditExpirySnapshot = Map<String, JsonElement>
-
 typealias ForYouReceiptSnapshot = Map<String, JsonElement>
-
-@Serializable
-data class ForYouCardsCreditExpiryRemindersItem(
-    val `position`: Long,
-    val `item`: Map<String, JsonElement>,
-)
 
 @Serializable
 data class ForYouCards(
     val `items`: List<Map<String, JsonElement>>,
-    val `creditExpiryReminders`: List<ForYouCardsCreditExpiryRemindersItem>? = null,
     val `receipts`: List<Map<String, JsonElement>>? = null,
 )
 
@@ -6208,6 +6287,8 @@ data class SendRequestVariant4DestinationVariant3(
     val `kind`: SendRequestVariant4DestinationVariant3Kind,
     val `projectId`: String,
     val `name`: String,
+    val `connectionId`: String? = null,
+    val `path`: String? = null,
 ) : SendRequestVariant4Destination
 
 object SendRequestVariant4DestinationSerializer : KSerializer<SendRequestVariant4Destination> {
@@ -7456,33 +7537,6 @@ data class ProjectArchive(
     val `projects`: List<ProjectArchiveProjectsItem>,
     val `latestEventId`: String?,
     val `latestSeqId`: Long,
-)
-
-@Serializable
-enum class ForYouSummaryQueryCreditExpiry {
-    @SerialName("1") VALUE_1,
-}
-
-@Serializable
-data class ForYouSummaryQuery(
-    val `creditExpiry`: ForYouSummaryQueryCreditExpiry? = null,
-)
-
-@Serializable
-enum class ForYouCardsQueryType {
-    @SerialName("suggestion") SUGGESTION,
-    @SerialName("event") EVENT,
-}
-
-@Serializable
-enum class ForYouCardsQueryCreditExpiry {
-    @SerialName("1") VALUE_1,
-}
-
-@Serializable
-data class ForYouCardsQuery(
-    val `type`: ForYouCardsQueryType? = null,
-    val `creditExpiry`: ForYouCardsQueryCreditExpiry? = null,
 )
 
 @Serializable

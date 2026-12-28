@@ -115,9 +115,9 @@ test("chat-capability-connectors-013 Enabling public data from the conversation 
       return expect(
         within(screen.getByTestId("connector-action-card")).getByText(
           "Connected",
-          { selector: "button" },
+          { selector: '[role="status"]' },
         ),
-      ).toBeDisabled();
+      ).toBeInTheDocument();
     });
     expect(screen.queryByRole("dialog")).toBeNull();
   } finally {
@@ -178,8 +178,8 @@ test("chat-capability-connectors-011 the member continues with Canonical Drive's
   await expect(screen.findByText(next, { exact: true })).resolves.toBeVisible();
   await waitFor(() => {
     expect(
-      within(card).getByText("Connected", { selector: "button" }),
-    ).toBeDisabled();
+      within(card).getByText("Connected", { selector: '[role="status"]' }),
+    ).toBeInTheDocument();
   });
   expect(screen.queryByRole("dialog")).toBeNull();
 });

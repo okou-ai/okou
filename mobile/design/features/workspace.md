@@ -30,7 +30,8 @@ sign-in SDK's prebuilt view only for flows the native steps do not cover:
   `circle-alert` in `Error` and `Footnote` copy (`Sign-in didn’t finish. Try
   again.` fallback). Below actions, show centered `By continuing, you agree to
   Okou’s` over underlined `Terms of Service` and `Privacy Policy` links whenever
-  HTTPS URLs are configured.
+  HTTPS URLs are configured. On Android, show `Couldn’t open a browser.` below
+  the links if launch fails. Clear that message when a link opens.
 - **Follow-up steps:** Each follow-up step renders leading-aligned under a
   centered `60`-unit wordmark with a leading back button (disabled while
   working):
@@ -52,13 +53,17 @@ sign-in SDK's prebuilt view only for flows the native steps do not cover:
 ### Platform differences (Sign-in)
 
 - **Android:**
-  - Social providers authenticate through browser / Custom Tabs OAuth. Follow-up
-    steps use `arrow-left` back aligned to the page edge.
+  - `Continue with Google` uses native Google One Tap (Credential Manager) when
+    configured, falling back automatically to browser / Custom Tabs OAuth if the
+    native ceremony cannot be presented locally (while returning quietly to
+    sign-in when the user cancels); Apple, Microsoft, and Slack authenticate
+    through browser / Custom Tabs OAuth. Follow-up steps use `arrow-left` back
+    aligned to the page edge.
   - The SDK fallback opens full-screen inside the bounded safe window (`440dp`
     readable column plus entry insets, accounting for the SDK's `18dp` side
     padding), mapping `FieldFill`, `OnSurface`, `PrimaryAction` /
-    `OnPrimaryAction`, and `Error`, keeping Google One Tap disabled on the
-    fallback view, preserving step and focus
+    `OnPrimaryAction`, and `Error`, keeping native Google One Tap enabled by
+    default on the fallback view, preserving step and focus
     across IME changes, and letting Back dismiss the keyboard before stepping
     back.
 - **iOS:**
@@ -82,6 +87,22 @@ whenever unambiguous: show the picker whenever pending invitations exist;
 otherwise auto-select a sole membership, or auto-create and activate the
 localized default workspace (`My Workspace`) when creation is permitted
 (converging cleanly if another device creates it concurrently).
+
+On Android, a chat opened from a notification, shortcut or widget takes
+precedence over automatic entry. Keep the latest chat while Android retries
+the initial membership or invitation read. Once access is confirmed, start
+switching without waiting for invitations. Keep the picker hidden during the switch.
+If the user picks another chat in that workspace, finish the switch once and
+open only the latest chat. If the first membership list excludes the target,
+access is lost during the switch, or activation fails, report the failure once
+and show the picker when the entry reads finish. Even after the user dismisses
+the error, wait for an explicit choice before selecting or creating a workspace.
+A new system share cancels the pending chat and resumes normal workspace entry.
+
+If a chat targets a workspace Android is already selecting on startup or
+through the picker or switcher, keep that selection in progress. Open the latest
+chat on success. On failure, keep the existing inline error and wait for a new
+user action before trying again.
 
 | Condition                          | Screen and behavior (Android full lifecycle; see iOS notes below)                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -194,7 +215,9 @@ menu, the post-sign-in picker, and Settings (personal space is a workspace):
     after it, check on the current workspace) that refreshes memberships,
     pending invitations, and creation eligibility on open. Order: workspaces,
     separator, pending invitations (`Join`), separator, `Create workspace`
-    (`plus` on the logos' axis, when permitted). A spinner takes the trailing
+    (`plus` on the logos' axis, when permitted). Keep workspace names neutral.
+    Use a workspace accent for the enabled `Join` label that maintains at least
+    `4.5:1` contrast under the whole row's ripple. A spinner takes the trailing
     slot of the row being opened, and the menu stays open until it settles.
   - **Outcomes:** Confirming a switch, join, or creation updates avatar, list,
     search, and appearance together and moves focus to the header switcher.
@@ -245,6 +268,9 @@ this device.
     the session remains active, return to the initiating page with inline error
     feedback. Keep any pending workspace access check running so Settings
     becomes usable when verification completes.
+  - Signing out during initial entry cancels the pending chat. While sign-out
+    is pending, skip automatic workspace selection and creation. If sign-out
+    fails, show the workspace choices and the error once the entry read finishes.
   - Inside the [native account profile](settings.md#account-and-security), the
     sign-in SDK handles its own sign-out, account switching, and deletion
     prompts. When the
@@ -267,11 +293,18 @@ this device.
   email` 6-digit code + `30s` resend timer, `Enter your password`, `A little
   about you`, `One more step` -> `Continue securely` SDK fallback, inline
   `circle-alert` errors, and `Terms of Service` / `Privacy Policy` links.
+  On Android, try each link with no browser and again with a browser. Check
+  that the inline feedback clears and the email stays in place.
 - Verify the workspace picker's provider-style rows, first sign-in auto-creation
   (including concurrent race convergence), invitation-first picker routing,
   workspace logo rounded-square `1/4` radius and neutral loading placeholder,
   and Team sensitive-action reverification in light/dark themes and large text.
-- On Android: verify multi-account sign-out retention and account switching in
+- On Android, open two different chats in the same workspace during startup.
+  Verify the latest chat opens without flashing the picker. Check failure
+  recovery and sharing while the switch is pending.
+- On Android: verify native Google One Tap sign-in (with automatic browser OAuth
+  fallback on local unavailability and quiet cancellation) and browser OAuth for
+  other providers, multi-account sign-out retention and account switching in
   the sign-in SDK's native profile, cold-start responsiveness across Workspace
   Search,
   Settings, New Chat, cached existing chats, and incoming system shares before

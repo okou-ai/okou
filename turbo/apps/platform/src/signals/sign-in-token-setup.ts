@@ -1,3 +1,4 @@
+import { managedByDesktop } from "../lib/desktop-chat.ts";
 import { command } from "ccstate";
 import { buildSignInRedirectUrl, clerk$, resolveAppAuthUrl } from "./auth.ts";
 import { searchParams$, detachedNavigateTo$ } from "./route.ts";
@@ -16,6 +17,9 @@ const L = logger("SignInToken");
  */
 export const setupSignInTokenPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    if (managedByDesktop()) {
+      return;
+    }
     const completionRedirectUrl = buildSignInRedirectUrl(
       location.search,
       location.hash,

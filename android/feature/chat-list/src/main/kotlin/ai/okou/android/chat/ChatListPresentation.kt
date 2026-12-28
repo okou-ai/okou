@@ -37,20 +37,40 @@ internal data class ProjectActivity(val unread: Int, val running: Int) {
             }
 }
 
+internal val EmptyProjectActivity = ProjectActivity(unread = 0, running = 0)
+
+internal fun Map<String, IndicatorsThreadsValue>.activeChatIds(): Set<String> {
+    if (isEmpty()) return emptySet()
+    var active: MutableSet<String>? = null
+    for ((id, value) in this) {
+        if (value != IndicatorsThreadsValue.ACTIVE) continue
+        val ids = active ?: hashSetOf<String>().also { active = it }
+        ids.add(id)
+    }
+    return active ?: emptySet()
+}
+
 internal fun collapsedProjectActivity(
     threads: List<ConfirmedChat>,
-    indicators: Map<String, IndicatorsThreadsValue>,
+    activeChatIds: Set<String>,
     unreadChatIds: Set<String>,
 ): ProjectActivity {
+    if (activeChatIds.isEmpty() && unreadChatIds.isEmpty()) return EmptyProjectActivity
     var unread = 0
     var running = 0
     for (thread in threads) {
         if (thread.muted == true) continue
-        if (indicators[thread.id] == IndicatorsThreadsValue.ACTIVE) running++
-        else if (thread.id in unreadChatIds) unread++
+        if (thread.id in activeChatIds) running++ else if (thread.id in unreadChatIds) unread++
     }
-    return ProjectActivity(unread, running)
+    return if (unread == 0 && running == 0) EmptyProjectActivity
+    else ProjectActivity(unread, running)
 }
+
+internal fun collapsedProjectActivity(
+    threads: List<ConfirmedChat>,
+    indicators: Map<String, IndicatorsThreadsValue>,
+    unreadChatIds: Set<String>,
+): ProjectActivity = collapsedProjectActivity(threads, indicators.activeChatIds(), unreadChatIds)
 
 /** Replay already orders the pins first. Render a boundary only within the visible scope. */
 internal fun ChatListGroup.pinnedTailIndex(hasProvisional: Boolean = false): Int {
@@ -65,6 +85,35 @@ internal fun ChatListGroup.pinnedTailIndex(hasProvisional: Boolean = false): Int
 internal fun ChatListGroup.pinNeighbor(index: Int, step: Int): ConfirmedChat? =
     threads.getOrNull(index + step)?.takeIf { it.pinnedAt != null }
 
+/** Indexes groups by [ChatListGroup.projectId], preserving the first group per key. */
+internal fun List<ChatListGroup>.groupsByProjectId(): Map<String?, ChatListGroup> {
+    return buildMap(size) {
+        for (group in this@groupsByProjectId) {
+            putIfAbsent(group.projectId, group)
+        }
+    }
+}
+
+/**
+ * Resolves [thread]'s index in this live action group for [ChatListUiState.rowActions].
+ *
+ * Ordinary rows never read the index. During swipe exits [displayedGroup] only retains exiting rows
+ * omitted from this group, so any surviving pinned row sits at or before [displayedIndex].
+ */
+internal fun ChatListGroup?.actionRowIndex(
+    displayedGroup: ChatListGroup,
+    thread: ConfirmedChat,
+    displayedIndex: Int,
+): Int {
+    if (this == null || thread.pinnedAt == null) return -1
+    if (this === displayedGroup) return displayedIndex
+    if (threads.getOrNull(displayedIndex) == thread) return displayedIndex
+    for (index in minOf(displayedIndex - 1, threads.lastIndex) downTo 0) {
+        if (threads[index] == thread) return index
+    }
+    return -1
+}
+
 /** Hidden and archived pins retain their canonical place within the group. */
 internal fun ChatListGroup.rankScope(state: ChatListUiState): List<ConfirmedChat> =
     state.threads.filter { it.projectId == projectId }
@@ -74,13 +123,8 @@ internal data class ChatListSection(
     val firstRow: Int,
     val collapsed: Boolean,
     val provisionalChats: List<ProvisionalChat>,
-    /**
-     * As on iOS, a hairline closes the projects before the first chats outside them, or before the
-     * inbox's empty line. It has its own lazy item ahead of this section's rows.
-     */
+    /** Places the divider before the first chat outside Projects. */
     val closesProjects: Boolean = false,
-    /** The inbox has projects but no chats of its own, so it says so below their hairline. */
-    val showsInboxEmptyLine: Boolean = false,
 ) {
     val firstChatRow: Int
         get() = if (group.project == null) firstRow else firstRow + 1
@@ -102,8 +146,6 @@ internal fun chatListSections(
     groups: List<ChatListGroup>,
     expandedProjectIds: Set<String>,
     provisionalByProject: Map<String?, List<ProvisionalChat>> = emptyMap(),
-    hasConfirmedChatList: Boolean,
-    inbox: Boolean = false,
 ): List<ChatListSection> {
     var row = 0
     val sections = groups.map { group ->
@@ -113,20 +155,11 @@ internal fun chatListSections(
         row = section.firstChatRow + section.childRowCount
         section
     }
-    val firstChats = sections.indexOfFirst { it.group.project == null && it.childRowCount > 0 }
-    val ownChats = sections.lastIndex.takeIf { sections.lastOrNull()?.group?.projectId == null }
-    val emptyInbox =
-        inbox &&
-            hasConfirmedChatList &&
-            firstChats < 0 &&
-            ownChats != null &&
-            sections.any { it.group.project != null }
-    val closing = if (emptyInbox) ownChats else firstChats
+    val closing = sections.indexOfFirst { it.group.project == null && it.childRowCount > 0 }
     if (closing <= 0) return sections
     if (sections.subList(0, closing).none { it.group.project != null }) return sections
     return sections.mapIndexed { index, section ->
-        if (index == closing) section.copy(closesProjects = true, showsInboxEmptyLine = emptyInbox)
-        else section
+        if (index == closing) section.copy(closesProjects = true) else section
     }
 }
 
@@ -152,17 +185,20 @@ internal fun chatListGroups(
     provisionalProjectIds: Set<String?>,
 ): List<ChatListGroup> {
     val known = projects.associateBy { it.id }
-    val matches: (ConfirmedChat) -> Boolean = { row ->
+    val byProject = linkedMapOf<String?, MutableList<ConfirmedChat>>()
+    for (row in threads) {
+        if (row.hidden == true) continue
         val projectArchived = known[row.projectId]?.archived == true
-        when (filter) {
-            ChatListFilter.Inbox -> !row.archived && !projectArchived
-            ChatListFilter.Archived -> row.archived || projectArchived
-            ChatListFilter.Muted -> row.muted == true
-            ChatListFilter.Unread ->
-                !projectArchived && row.muted != true && row.id in unreadChatIds
-        }
+        val matches =
+            when (filter) {
+                ChatListFilter.Inbox -> !row.archived && !projectArchived
+                ChatListFilter.Archived -> row.archived || projectArchived
+                ChatListFilter.Muted -> row.muted == true
+                ChatListFilter.Unread ->
+                    !projectArchived && row.muted != true && row.id in unreadChatIds
+            }
+        if (matches) byProject.getOrPut(row.projectId) { mutableListOf() }.add(row)
     }
-    val byProject = threads.filter { it.hidden != true && matches(it) }.groupBy { it.projectId }
     return buildList {
         for (project in projects) {
             val rows = byProject[project.id].orEmpty()
@@ -180,5 +216,100 @@ internal fun chatListGroups(
             }
         }
         add(ChatListGroup(null, byProject[null].orEmpty()))
+    }
+}
+
+internal class SwipingChat(
+    val row: ConfirmedChat,
+    val liveRowsBefore: Int,
+    val unresolvedGroupsBefore: Int,
+)
+
+private class SwipeProject(val rows: List<ConfirmedChat>) {
+    var next = 0
+}
+
+/**
+ * Locate exits during the existing swipe lookup. Each project's live rows are an ordered
+ * subsequence of the stream, so only its next live ID advances the insertion position.
+ */
+internal fun findSwipingChats(
+    threads: List<ConfirmedChat>,
+    swipes: Map<String, ChatSwipeTransition>,
+    current: Map<String?, ChatListGroup>,
+): Map<String, SwipingChat> {
+    val projects = mutableMapOf<String?, SwipeProject>()
+    for (swipe in swipes.values) {
+        if (!swipe.leavesFilter) continue
+        val id = swipe.thread.projectId
+        projects[id] = SwipeProject(current[id]?.threads.orEmpty())
+    }
+    val trackUnresolved = projects.keys.any { it != null && current[it]?.project == null }
+    val found = linkedMapOf<String, SwipingChat>()
+    var unresolved = 0
+    for (row in threads) {
+        val id = row.projectId
+        val project = projects[id]
+        if (row.id in swipes) {
+            found[row.id] = SwipingChat(row, project?.next ?: 0, unresolved)
+            if (found.size == swipes.size) break
+        }
+        if (project != null && project.rows.getOrNull(project.next)?.id == row.id) project.next++
+        if (trackUnresolved && id != null) {
+            val group = current[id]
+            if (
+                group != null && group.project == null && group.threads.firstOrNull()?.id == row.id
+            ) {
+                unresolved++
+            }
+        }
+    }
+    return found
+}
+
+/** Insert only retained exits. Positions count live rows, so insert in reverse stream order. */
+internal fun groupsWithSwipeExits(
+    current: Map<String?, ChatListGroup>,
+    projects: List<ConfirmedProject>,
+    swiping: Map<String, SwipingChat>,
+    exiting: Map<String, ChatSwipeTransition>,
+): List<ChatListGroup> {
+    val changed = mutableMapOf<String?, MutableList<ConfirmedChat>>()
+    val ungrouped = mutableListOf<String?>()
+    for (group in current.values) if (group.project == null) ungrouped.add(group.projectId)
+    for (chat in swiping.values.toList().asReversed()) {
+        val row = chat.row
+        val swipe = exiting[row.id] ?: continue
+        val id = row.projectId
+        val group = current[id]
+        val rows =
+            changed.getOrPut(id) {
+                val live = group?.threads.orEmpty()
+                ArrayList<ConfirmedChat>(live.size + 1).apply {
+                    for (thread in live) add(thread)
+                }
+            }
+        val displayed =
+            if (swipe.action == ChatRowAction.MarkRead) row
+            else row.copy(archived = swipe.thread.archived)
+        rows.add(chat.liveRowsBefore, displayed)
+        // An earlier first match also moves a group whose metadata has not arrived yet.
+        if (id != null && group?.project == null && chat.liveRowsBefore == 0) {
+            ungrouped.add(chat.unresolvedGroupsBefore, id)
+        }
+    }
+    return buildList {
+        fun addGroup(id: String?, project: ConfirmedProject?) {
+            val rows = changed[id]
+            // Sync can archive the whole project while its child leaves the inbox.
+            if (rows != null && project?.archived != true) add(ChatListGroup(project, rows, id))
+            else current[id]?.let { add(it) }
+        }
+        val seen = hashSetOf<String?>()
+        for (project in projects) {
+            seen.add(project.id)
+            addGroup(project.id, project)
+        }
+        for (id in ungrouped) if (seen.add(id)) addGroup(id, null)
     }
 }

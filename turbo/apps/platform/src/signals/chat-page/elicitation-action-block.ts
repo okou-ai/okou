@@ -24,7 +24,6 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { detach, Reason } from "../utils.ts";
-import { DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN } from "../permission-allow/permission-grant-expiration.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { reverify$ } from "../reverification.ts";
@@ -89,9 +88,6 @@ function createGrant(
   target: ToolGrant,
   receipt$: Computed<ToolReceipt | undefined>,
 ) {
-  const duration$ = state<UserPermissionGrantExpiresIn>(
-    DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN,
-  );
   const grants$ = permissionGrantsForConnectors([target.slug]);
   const expiresAt$ = computed(async (get) => {
     const grants = await get(grants$);
@@ -101,14 +97,6 @@ function createGrant(
   });
   return {
     target,
-    duration$: computed((get) => {
-      return get(duration$);
-    }),
-    selectDuration$: command(
-      ({ set }, duration: UserPermissionGrantExpiresIn) => {
-        set(duration$, duration);
-      },
-    ),
     history$: computed((get): GrantStatus => {
       const receipt = get(receipt$);
       return {

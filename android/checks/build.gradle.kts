@@ -16,10 +16,11 @@ val testRoots =
             }
         }
 
-// Debug sources hold the design-system catalog, which shows every component; only `main` counts
-// as a screen using one.
+// Include both distribution channels. The debug catalog showcases components without shipping them.
 val mainRoots =
-    rootProject.subprojects.filter { it != project }.map { module -> module.file("src/main") }
+    rootProject.subprojects
+        .filter { it != project }
+        .flatMap { module -> listOf("main", "apk", "play").map { module.file("src/$it") } }
 
 tasks.test {
     workingDir(rootDir)

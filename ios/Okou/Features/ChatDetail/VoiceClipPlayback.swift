@@ -30,8 +30,8 @@ final class VoiceClipPlayback {
   func duration(_ ids: [String]) async -> TimeInterval? {
     var total: TimeInterval = 0
     for id in ids {
-      guard !Task.isCancelled, let source = try? await asset(for: id),
-        let seconds = await Self.duration(of: source)
+      guard !Task.isCancelled, let source = try? await resolve(id),
+        let seconds = source.duration
       else { return nil }
       total += seconds
     }
@@ -96,14 +96,14 @@ final class VoiceClipPlayback {
     var completeDuration = true
     for id in control.fileIDs {
       try Task.checkCancellation()
-      let asset = try await asset(for: id)
+      let source = try await resolve(id)
       offsets.append(total)
-      if let seconds = await Self.duration(of: asset) {
+      if let seconds = source.duration {
         total += seconds
       } else {
         completeDuration = false
       }
-      assets.append(asset)
+      assets.append(source.asset)
     }
     try Task.checkCancellation()
     guard !assets.isEmpty else { throw URLError(.resourceUnavailable) }
@@ -130,18 +130,27 @@ final class VoiceClipPlayback {
     }
   }
 
-  private func asset(for id: String) async throws -> AVURLAsset {
+  private func resolve(_ id: String) async throws -> (asset: AVURLAsset, duration: TimeInterval?) {
     let attachment = ChatArtifact(
       source: .file(id), filename: "Voice recording", contentType: "audio/*", size: nil)
     let resolved = try await artifacts.resolve(attachment)
-    return AVURLAsset(url: resolved.contentURL, options: [AVURLAssetHTTPCookiesKey: [HTTPCookie]()])
-  }
-
-  private static func duration(of asset: AVURLAsset) async -> TimeInterval? {
+    try Task.checkCancellation()
+    let recorded = resolved.voiceDurationSeconds.flatMap {
+      $0 > 0 && $0 < Double(Int32.max) ? $0 : nil
+    }
+    // Remote Ogg duration estimates can change between renders and playback.
+    // Only older uploads need the player to inspect the media for timing.
+    let asset = AVURLAsset(
+      url: resolved.contentURL,
+      options: [
+        AVURLAssetHTTPCookiesKey: [HTTPCookie](),
+        AVURLAssetPreferPreciseDurationAndTimingKey: recorded == nil
+      ])
+    if let recorded { return (asset, recorded) }
     guard let seconds = try? await asset.load(.duration).seconds,
       seconds.isFinite, seconds > 0, seconds < Double(Int32.max)
-    else { return nil }
-    return seconds
+    else { return (asset, nil) }
+    return (asset, seconds)
   }
 
   private func releaseAudio() {

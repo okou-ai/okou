@@ -67,15 +67,14 @@ private fun WorkspaceChoices() {
  */
 @Composable
 private fun AccountCard() {
+    val name = "Alex Chen"
+    val email = "alex@example.com"
     val shape = RoundedCornerShape(OkouRadius.card)
     Column(
         Modifier.fillMaxWidth().background(LocalOkouColors.current.cardFill, shape),
     ) {
-        OkouAccountRow("Alex Chen", detail = "alex@example.com") {
-            OkouProfileAvatar(
-                okouAccountInitial("Tong", "alex@example.com"),
-                OkouAvatarSize.account,
-            )
+        OkouAccountRow(title = name, detail = email) {
+            OkouProfileAvatar(okouAccountInitial(name, email), OkouAvatarSize.account)
         }
         OkouInsetDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
         OkouListItem(

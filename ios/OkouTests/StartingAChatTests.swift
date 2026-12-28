@@ -53,6 +53,9 @@ final class StartingAChatTests: XCTestCase {
     let sent = try XCTUnwrap(service.state.value.withLock { $0.accepted.first?.message })
     XCTAssertNil(sent.clientThreadId)
     XCTAssertEqual(sent.threadId, AttachmentFlowFixture.threadID)
+    let event = try XCTUnwrap(service.sentEvents().first)
+    XCTAssertNil(event["cloudBrowserEnabled"])
+    XCTAssertNil(event["computerUseHostId"])
     XCTAssertEqual(app.selectedConversation?.thread.projectId, storeThreadID)
     XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
   }
@@ -90,7 +93,11 @@ final class StartingAChatTests: XCTestCase {
     try await waitForBusinessResult(watching: app) {
       app.shell.firstInput == nil && !app.isCreating && app.selectedThreadID != nil
     }
-    XCTAssertEqual(app.selectedThreadID, try XCTUnwrap(id))
+    let recoveredID = try XCTUnwrap(id)
+    XCTAssertEqual(app.selectedThreadID, recoveredID)
+    let refreshed = await app.list.refresh(waitForCurrent: true, includingIndicators: false)
+    XCTAssertTrue(refreshed)
+    XCTAssertEqual(app.selectedThreadID, recoveredID)
     XCTAssertEqual(service.state.value.withLock { $0.statusReads }, 1)
     XCTAssertEqual(try service.sentMessages().count, 1)
     XCTAssertFalse(app.newComposer.hasContent)
@@ -119,9 +126,61 @@ final class StartingAChatTests: XCTestCase {
     let saved = try XCTUnwrap(app.shell.firstInput)
     await app.checkFirstInput(retry: true)
     XCTAssertEqual(app.selectedThreadID, saved.request.threadID)
-    XCTAssertEqual(
-      try service.sentMessages().map(\.clientEventId), [saved.message.id, saved.message.id])
+    let events = try service.sentEvents()
+    XCTAssertEqual(events.count, 2)
+    for event in events {
+      XCTAssertEqual(event["clientEventId"]?.string, saved.message.id)
+      XCTAssertNil(event["cloudBrowserEnabled"])
+      XCTAssertNil(event["computerUseHostId"])
+    }
     XCTAssertEqual(service.state.value.withLock { $0.accepted.count }, 1)
+  }
+
+  func testForYouDirectionRetriesTheSameMessageWithoutBrowserOverrides() async throws {
+    let service = AttachmentFlowFixture(
+      failSend: true,
+      feed: { request in
+        guard
+          matchesChatRequest(
+            request, method: "GET", path: "/api/feed/items", query: ["creditExpiry": "1"])
+        else { throw URLError(.unsupportedURL) }
+        return .init(
+          body: """
+            {"items":[{"type":"suggestion","id":"\(storeEventID(1))","priority":1,
+            "createdAt":"\(storeDate)","updatedAt":"\(storeDate)","expiresAt":"2099-01-01T00:00:00Z",
+            "customContextVersion":"\(String(repeating: "a", count: 64))",
+            "state":{"status":"active","selectedOptionId":null,"feedbacks":[]},
+            "content":{"title":"Plan a trip","rationale":"Upcoming holiday",
+            "options":[{"id":"one","label":"Fly","description":"","threadId":null,
+            "draft":{"draftAttachments":[],"draftUserMessage":{"version":1,
+            "parts":[{"type":"text","text":"Flights"}]}}}],
+            "customOption":{"id":"custom","threadId":null,"draft":{"draftAttachments":[],
+            "draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":"Trip","note":[]}]}}}}}]}
+            """)
+      })
+    let app = await open(service)
+    let feed = app.forYou
+    await feed.beginVisit()
+    let card = try XCTUnwrap(feed.current)
+    XCTAssertTrue(feed.openListedDirection(card))
+    let editor = try XCTUnwrap(feed.direction)
+    editor.composer.text = "Take the train"
+    await feed.sendDirection(card, from: editor)
+    XCTAssertNotNil(feed.error)
+    await feed.sendDirection(card, from: editor)
+    XCTAssertNil(feed.current)
+    XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
+    let events = try service.sentEvents()
+    XCTAssertEqual(events.count, 2)
+    let sent = try XCTUnwrap(events.first)
+    XCTAssertEqual(sent, events.last)
+    XCTAssertNil(sent["cloudBrowserEnabled"])
+    XCTAssertNil(sent["computerUseHostId"])
+    let document = try XCTUnwrap(
+      service.state.value.withLock { $0.accepted.first?.message.userMessage })
+    let quote = try XCTUnwrap(document.parts.first { $0["type"] == .string("feedback") })
+    let note = MessageJSON.object(["type": .string("text"), "text": .string("Take the train")])
+    XCTAssertEqual(quote["note"], .array([note]))
   }
 
   func testACorruptPendingRecordCannotBeReplacedByAnUnrelatedSubmission() async throws {

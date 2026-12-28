@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -46,9 +48,10 @@ class PreviewChromePrimitivesTest {
         val fallback = MediaR.string.artifact_preview_only
         assertNull(SaveResult.Saved.toShareFailureMessageRes())
         assertNull(SaveResult.Saving.toShareFailureMessageRes())
-        for (result in listOf(SaveResult.Saved, SaveResult.Denied, SaveResult.Failed)) {
-            assertEquals(fallback, resolveViewerActionFeedback(false, result, fallback))
-        }
+        for (result in listOf(SaveResult.Saved, SaveResult.Denied, SaveResult.Failed)) assertEquals(
+            fallback,
+            resolveViewerActionFeedback(false, result, fallback),
+        )
         val expected = MediaR.string.artifact_share_preparing
         assertEquals(expected, resolveViewerActionFeedback(true, SaveResult.Failed, fallback))
         val textIntent = createDocumentIntent("report.txt", "text/plain; charset=utf-8")
@@ -66,7 +69,7 @@ class PreviewChromePrimitivesTest {
         compose.setContent {
             InteractiveTheme(interactive.value, scale) {
                 val previewMode = mode.value
-                if (previewMode == null) {
+                if (previewMode == null)
                     ViewerStartupPlaceholder(
                         loading = loading.value,
                         ratio = 16f / 9f,
@@ -75,9 +78,7 @@ class PreviewChromePrimitivesTest {
                         modifier = Modifier.size(320.dp, 300.dp).testTag("test_startup_container"),
                         bottomReservedHeight = 72.dp,
                     )
-                } else {
-                    ArtifactStartupPlaceholder(previewMode, true, Modifier.size(320.dp, 300.dp))
-                }
+                else ArtifactStartupPlaceholder(previewMode, true, Modifier.size(320.dp, 300.dp))
             }
         }
 
@@ -96,7 +97,7 @@ class PreviewChromePrimitivesTest {
                 ArtifactPreviewMode.Image to "artifact_image_loading_skeleton",
                 ArtifactPreviewMode.Video to "artifact_video_loading_skeleton",
                 ArtifactPreviewMode.Pdf to "artifact_pdf_loading_skeleton",
-                ArtifactPreviewMode.Presentation to "artifact_preview_loading",
+                ArtifactPreviewMode.HostedWeb to "artifact_preview_loading",
             )
             .forEach { (previewMode, tagName) ->
                 compose.runOnIdle {
@@ -147,6 +148,56 @@ class PreviewChromePrimitivesTest {
         sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         sibling.assertIsFocused()
         slides.assertIsNotFocused()
+    }
+
+    @Test
+    fun viewportUsesTheModeAtPagerSettlementAndConsumesTouchReturns() = withKeyboardInput {
+        var mode by mutableStateOf(InputMode.Touch)
+        var settled by mutableStateOf(false)
+        var pending by mutableStateOf(false)
+        compose.setContent {
+            InteractiveTheme {
+                FocusReturnTestContent(mode) {
+                    CompositionLocalProvider(LocalPagerSettled provides settled) {
+                        Box(
+                            Modifier.size(160.dp)
+                                .viewportPagingFocus(
+                                    enabled = true,
+                                    contentDescription = "Slides",
+                                    pagingActions = emptyList(),
+                                    focusOnEntry = { true },
+                                    onFocusRestored = if (pending) ({ pending = false }) else null,
+                                    focusOnCondition = true,
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+        val slides = compose.onNodeWithContentDescription("Slides")
+        val anchor = compose.onNodeWithText("Anchor")
+        for ((opening, returning) in focusReturnModes) {
+            anchor.performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.runOnIdle {
+                mode = opening
+                settled = false
+                pending = true
+            }
+            slides.assertIsNotFocused()
+            compose.runOnIdle {
+                assertTrue(pending)
+                mode = returning
+                settled = true
+            }
+            compose.runOnIdle { assertFalse(pending) }
+            if (returning == InputMode.Keyboard) slides.assertIsFocused()
+            else {
+                slides.assertIsNotFocused()
+                compose.runOnIdle { mode = InputMode.Keyboard }
+                slides.assertIsNotFocused()
+                anchor.assertIsFocused()
+            }
+        }
     }
 
     @Test
@@ -201,6 +252,34 @@ class PreviewChromePrimitivesTest {
         compose.runOnIdle {
             assertTrue(export().enabled)
             assertEquals(1, shareStarts)
+        }
+    }
+
+    @Test
+    fun replacingTheSourceCancelsAnAcceptedSaveAndEnablesTheNewItem() {
+        val activeKey = mutableStateOf("original")
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val export =
+            setExportContent({ activeKey.value }, showFullOverlay = true) { _, _ ->
+                try {
+                    started.complete(Unit)
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            }
+
+        compose.runOnIdle { export().save("original", "notes.txt", "text/plain") }
+        dispatchNextPickerResult(Uri.parse("content://okou.test/notes.txt"))
+        waitForText(str(MediaR.string.artifact_saving))
+        compose.waitUntil(5_000) { started.isCompleted }
+        compose.runOnIdle { activeKey.value = "replacement" }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(cancelled.isCompleted)
+            assertTrue(export().enabled)
+            assertNull(export().saveResultFor("replacement"))
         }
     }
 
@@ -417,6 +496,95 @@ class PreviewChromePrimitivesTest {
         compose.onNodeWithText(title).assertDoesNotExist()
     }
 
+    @Test
+    fun overflowWaitsForThePanelAndUsesItsDismissalMode() = withKeyboardInput {
+        var mode by mutableStateOf(InputMode.Touch)
+        var panel by mutableStateOf(false)
+        compose.setContent {
+            InteractiveTheme {
+                FocusReturnTestContent(mode) {
+                    ViewerOverflowMenu(
+                        UiR.string.chat_more_actions,
+                        overflowActions = ViewerOverflowActions(panelOpen = panel),
+                        previewItems = listOf(WorkspaceMenuItem("Details") { panel = true }),
+                    )
+                }
+            }
+        }
+        val more = compose.onNodeWithContentDescription("More actions")
+        for ((opening, returning) in focusReturnModes) {
+            compose.runOnIdle { mode = opening }
+            if (opening == InputMode.Keyboard) {
+                more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            } else more.assertIsNotFocused()
+            more.performClick()
+            compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
+            more.assertIsNotFocused()
+            compose.onNodeWithText("Details").performClick()
+            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+            compose.runOnIdle { assertTrue(panel) }
+            more.assertIsNotFocused()
+            compose.runOnIdle { mode = returning }
+            more.assertIsNotFocused()
+            compose.runOnIdle { panel = false }
+            if (returning == InputMode.Keyboard) more.assertIsFocused()
+            else {
+                more.assertIsNotFocused()
+                compose.runOnIdle { mode = InputMode.Keyboard }
+                more.assertIsNotFocused()
+            }
+        }
+    }
+
+    @Test
+    fun previewBackHandoffUsesModeWhenReplacementBecomesInteractive() = withKeyboardInput {
+        var mode by mutableStateOf(InputMode.Keyboard)
+        var interactive by mutableStateOf(true)
+        var toolbar by mutableIntStateOf(0)
+        val backFocus = ArtifactPreviewBackFocus()
+        compose.setContent {
+            InteractiveTheme {
+                FocusReturnTestContent(mode, interactive) {
+                    key(toolbar) {
+                        ImageViewerToolbar(
+                            backLabel = UiR.string.okou_back,
+                            onBack = {},
+                            wide = false,
+                            expanded = false,
+                            onExpand = null,
+                            saveEnabled = false,
+                            onSave = null,
+                            onShare = null,
+                            onSource = null,
+                            startupBackFocus = backFocus,
+                        )
+                    }
+                }
+            }
+        }
+        val back = compose.onNodeWithContentDescription("Back")
+        for ((replacement, returning) in focusReturnModes) {
+            back.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            compose.runOnIdle { interactive = false }
+            compose.runOnIdle {
+                mode = replacement
+                toolbar++
+            }
+            back.assertIsNotFocused()
+            compose.runOnIdle { mode = returning }
+            back.assertIsNotFocused()
+            compose.runOnIdle { interactive = true }
+            if (returning == InputMode.Keyboard) back.assertIsFocused()
+            else {
+                back.assertIsNotFocused()
+                compose.runOnIdle { mode = InputMode.Keyboard }
+                back.assertIsNotFocused()
+                compose.runOnIdle { toolbar++ }
+                back.assertIsNotFocused()
+            }
+        }
+    }
+
     private fun withKeyboardInput(block: () -> Unit) =
         withTouchMode(false) {
             compose.activityRule.scenario.recreate()
@@ -550,9 +718,7 @@ class PreviewChromePrimitivesTest {
         showSnackbarOnly: Boolean = false,
         onPicker: (MutableState<String?>) -> Unit = {},
         shouldReportShareFailure: (String) -> Boolean = { true },
-        writeSave: suspend (String, Uri) -> SaveResult = { _, _ ->
-            SaveResult.Saved
-        },
+        writeSave: suspend (String, Uri) -> SaveResult = { _, _ -> SaveResult.Saved },
     ): () -> LocalPreviewExport {
         lateinit var export: LocalPreviewExport
         compose.setContent {
@@ -567,10 +733,10 @@ class PreviewChromePrimitivesTest {
                         writeSave = writeSave,
                         shouldReportShareFailure = shouldReportShareFailure,
                     )
-                if (showFullOverlay || showSnackbarOnly) {
+                if (showFullOverlay || showSnackbarOnly)
                     Box(Modifier.fillMaxSize()) {
                         val bottom = Modifier.align(Alignment.BottomCenter)
-                        if (showFullOverlay) {
+                        if (showFullOverlay)
                             ViewerActionFeedbackOverlay(
                                 feedback =
                                     resolveViewerActionFeedback(
@@ -581,11 +747,8 @@ class PreviewChromePrimitivesTest {
                                 snackbar = export.snackbar,
                                 modifier = bottom,
                             )
-                        } else {
-                            ArtifactActionFeedback(export.snackbar, bottom)
-                        }
+                        else ArtifactActionFeedback(export.snackbar, bottom)
                     }
-                }
             }
         }
         return { export }

@@ -69,6 +69,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.media3.common.Player
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.decode.Decoder
 import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.serviceLoaderEnabled
@@ -153,13 +154,16 @@ open class OkouApplication :
         if (zipDiskCacheLazy.isInitialized()) zipDiskCacheLazy.value.shutdown()
     }
 
+    protected open fun createAnimatedImageDecoderFactory(): Decoder.Factory =
+        GatedAnimatedImageDecoderFactory()
+
     private val imageLoader by lazy {
         configureImageLoader(
                 ImageLoader.Builder(this)
                     .serviceLoaderEnabled(false)
                     .components {
                         add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
-                        add(GatedAnimatedImageDecoderFactory())
+                        add(createAnimatedImageDecoderFactory())
                         add(SvgDecoder.Factory())
                         add(VideoFrameDecoder.Factory())
                     }
@@ -248,13 +252,12 @@ open class OkouApplication :
             noBackupFilesDir.resolve("workspace-settings.preferences_pb")
         }
     }
-    internal val authenticatedWebLaunchToken: String = UUID.randomUUID().toString()
     internal open val authenticatedWebSupported: Boolean by lazy { canOpenInAppAuthWeb(this) }
     internal open val authenticatedWebPolicy: AuthenticatedWebPolicy by lazy {
         AuthenticatedWebPolicy.forApp(BuildConfig.WEB_ORIGIN, BuildConfig.CLERK_PUBLISHABLE_KEY)
     }
     internal open val authenticatedWebProfileStore by lazy {
-        AuthenticatedWebProfileStore(scope = applicationScope)
+        AuthenticatedWebProfileStore(authentication = authentication, scope = applicationScope)
     }
     internal open val authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer
         get() = ClerkAuthenticatedWebSessionTransfer
@@ -282,6 +285,7 @@ open class OkouApplication :
             store = widgetSnapshotStore,
             untitledLabel = { ContextCompat.getString(this, UiR.string.composer_new) },
             onChanged = { snapshot -> StatusChatsWidgetProvider.refreshAll(this, snapshot) },
+            authentication = authentication,
         )
     }
 
@@ -342,6 +346,7 @@ open class OkouApplication :
             }
         return AndroidPushRegistrar(
             authentication = authentication,
+            updatesRequired = updates.required,
             store = store,
             service = pushService,
             tokenProvider = FirebasePushTokenProvider(this, BuildConfig.APPLICATION_ID),
@@ -358,10 +363,15 @@ open class OkouApplication :
     protected open fun createNotificationReconciler(): AndroidNotificationReconciler =
         AndroidNotificationReconciler(
             authentication = authentication,
+            updatesRequired = updates.required,
             service = pushService,
             tray = notificationTray,
             scope = applicationScope,
         )
+
+    protected open fun startBrandTypefacePrewarm() {
+        applicationScope.launch { prewarmBrandTypefaces(this@OkouApplication) }
+    }
 
     protected open fun startCrashReporting() = CrashReporting.start(this)
 
@@ -402,7 +412,7 @@ open class OkouApplication :
             }
             chatCache.removeLegacyReadingAnchors()
         }
-        applicationScope.launch { prewarmBrandTypefaces(this@OkouApplication) }
+        startBrandTypefacePrewarm()
         startCrashReporting()
         authentication.initialize()
         startPushRegistration()

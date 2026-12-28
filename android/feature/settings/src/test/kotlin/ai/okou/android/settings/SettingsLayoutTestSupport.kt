@@ -58,12 +58,11 @@ internal fun ComposeTestRule.assertNoVisualOverflow(
     for (text in texts) {
         for ((index, layout) in textLayouts(text).withIndex()) {
             if (checkExactText) assertEquals(text, layout.layoutInput.text.text)
-            assertFalse(
+            val message =
                 "Text '$text'[$index] overflowed " +
                     "(w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, " +
-                    "lines=${layout.lineCount}, size=${layout.size})",
-                layout.hasVisualOverflow,
-            )
+                    "lines=${layout.lineCount}, size=${layout.size})"
+            assertFalse(message, layout.hasVisualOverflow)
         }
     }
 }

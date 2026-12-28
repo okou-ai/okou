@@ -216,8 +216,8 @@ centered spinner over the video and adjacent image-pager stages.
   exchanges `24` apart: trailing `40`-tall user bubbles (`60%` / `45%` wide,
   `14` corners) and reply blocks under a `28` avatar block (`8` corners) with
   `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `44dp`
-  tool tile placeholders (`27%` corners, `12dp` gap) and `24dp` detail title
-  bars.
+  tool tile placeholders (`27%` corners, `12dp` gap) and reserve the detail
+  title’s line height at the current font scale.
 - **Shimmer (shared):** A soft band of the page's `Background` (`40%` width,
   `60%` lift), slanted `12°`, sweeps across skeleton blocks every `1.6s` (on
   Android, separate blocks read one shared clock in window coordinates so they
@@ -226,9 +226,15 @@ centered spinner over the video and adjacent image-pager stages.
   with no shimmer band or opacity pulse (on iOS they breathe between `100%` and
   `70%` opacity over `2s`).
 - **Platform differences (Loading and progress):**
-  - **Android:** First-read skeletons reveal after `250ms`. Refresh progress
+  - **Android:** First-read skeletons reveal after `250ms`. When a page waits
+    for several reads, keep the same deadline and visible placeholders until
+    the content or a failure takes their place. Keep known search
+    and filter controls in place while data loads, disabling unavailable
+    actions. Match the first group heading, leading and trailing slots, and
+    card action area. Decorative placeholders have no actions. Allow real
+    text to wrap and optional rows to appear or disappear. Refresh progress
     overlays a full-width indeterminate Material 3 `LinearProgressIndicator`
-    (`4dp` height, `2dp` corners, `Primary` ink active / `SecondaryContainer`
+    (`4dp` height, `2dp` corners, `Primary` active / `SecondaryContainer`
     track, `>= 3:1` contrast) at the top content edge without consuming layout
     height or touches (below app bar or filter strip; below panel title in
     Mail), fading in and out over `150ms` (`press`, static at reduced motion)
@@ -274,8 +280,10 @@ connector's accounts.
 - **Concurrent readback:** Replace untouched editors silently with newer
   confirmed server values; when local edits exist, preserve input, cursor,
   selection, and scroll while updating the comparison baseline for `Save` and
-  `Discard` (becoming clean silently if equal). Cancelling Discard restores
-  editor focus, selection, scroll, and keyboard.
+  `Discard` (becoming clean silently if equal). Dismiss a pending Discard
+  prompt without following the exit request when the draft becomes clean
+  or the editor becomes unavailable. `Keep editing` restores editor focus,
+  selection, scroll, and keyboard visibility.
 - **Validation and submission:** Validate on submit (and optionally on blur
   after an actual edit), focusing the first invalid field while keeping other
   edits. In flight, freeze submission, keep form/scroll/cursor intact, show
@@ -284,7 +292,7 @@ connector's accounts.
 - Use the field's supporting-text slot for single-field errors, or a
   Subheadline (`15`) status row `8` units above actions for multi-field/fieldless
   actions (muted foreground for reconciliation and temporary read/check
-  failures, `Error` red for confirmed write failures).
+  failures, `Error` red for confirmed write or local action failures).
 
 ## Write results and reconciliation
 

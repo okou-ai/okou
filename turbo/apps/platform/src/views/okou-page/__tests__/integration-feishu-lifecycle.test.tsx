@@ -506,9 +506,27 @@ test.each([
       "Add the event verification tokens",
       "Configure the OAuth redirect URL",
       "Import app and user scopes",
-      "Configure event delivery",
-      "Publish the app",
     ]) {
+      await press("Next");
+      await expect(screen.findByText(title)).resolves.toBeInTheDocument();
+    }
+    const imported: unknown = JSON.parse(
+      screen.getByTestId("feishu-scope-import-json").textContent,
+    );
+    const minutes = expect.arrayContaining([
+      "minutes:minutes.transcript:export",
+      "vc:note:read",
+    ]);
+    const noMinutes = expect.not.arrayContaining([
+      expect.stringMatching(/^(minutes|vc):/u),
+    ]);
+    expect(imported).toMatchObject({
+      scopes: {
+        tenant: noMinutes,
+        user: provider === "feishu" ? minutes : noMinutes,
+      },
+    });
+    for (const title of ["Configure event delivery", "Publish the app"]) {
       await press("Next");
       await expect(screen.findByText(title)).resolves.toBeInTheDocument();
     }
@@ -560,10 +578,8 @@ test.each([
     const browser = context.mocks.browser.open();
     await visitProvider(context, provider, "/settings/" + provider, "member");
     await press("Connect");
-    const url = new URL(bot.connectUrl!);
-    url.searchParams.set("callbackTarget", "app");
     expect(browser.calls).toContainEqual(
-      expect.objectContaining({ url: url.href, target: "_blank" }),
+      expect.objectContaining({ url: bot.connectUrl, target: "_blank" }),
     );
     expect(
       queryAction("button", "More options for Harbor dispatch"),

@@ -32,6 +32,7 @@ export const googleDocsProvider: AuthCodeConnectorAuthProvider<"google-docs"> =
           clientSecret,
           code,
           redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

@@ -1,9 +1,8 @@
 import { artifactAccessContract } from "@okouai/api-contracts/client/artifact-access";
 import { command, computed } from "ccstate";
 import { createElement } from "react";
-import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
+import { sharedArtifactReference$ } from "./artifacts-page/artifact-location.ts";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
-import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { i18n } from "../i18n/index.ts";
 import { clerk$ } from "./auth.ts";
@@ -19,7 +18,6 @@ import {
 } from "./shared-artifact-page.ts";
 import { SharedArtifactPage } from "../views/shared-artifact-page/shared-artifact-page.tsx";
 import { getArtifactShareScope } from "./artifact-sharing.ts";
-import { artifactPreviewDeletionScope } from "./artifact-deletion.ts";
 import { artifactFavoriteScope } from "./artifact-favorites.ts";
 
 const sharedArtifactViewer$ = computed((get) => {
@@ -76,11 +74,7 @@ const resolveSharedArtifact$ = command(
 // artifacts and choose when to sign in for unavailable ones.
 export const setupSharedArtifact$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const requestedId = String(get(pathParams$)?.artifactShareId ?? "");
-    const legacyId = uuid().safeParse(requestedId);
-    const id = legacyId.success
-      ? artifactReferencePath(legacyId.data).slice("/artifacts/".length)
-      : requestedId;
+    const id = get(sharedArtifactReference$);
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     if (!clerk.loaded) {
@@ -136,16 +130,6 @@ export const setupSharedArtifact$ = command(
             url: referenceUrl.href,
             copyUrl: window.location.href,
             artifactShareIdentity$: artifact.preview.artifactShareIdentity$,
-          }
-        : null,
-      signal,
-    );
-    set(
-      artifactPreviewDeletionScope("page").select$,
-      artifact && !artifact.sharedThreadSnapshot
-        ? {
-            artifactId: id,
-            sourceKind: "reference",
           }
         : null,
       signal,

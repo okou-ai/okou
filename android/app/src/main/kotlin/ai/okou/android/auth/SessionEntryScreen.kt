@@ -18,6 +18,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.pageGround
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.restoreOrClearFocus
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -77,6 +79,7 @@ internal fun SessionEntryScreen(
     val showCreateWorkspace = choosing && state.canCreateWorkspace
     var activatedRow by remember { mutableStateOf<EntryRowFocus?>(null) }
     val rowFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     var confirmSignOut by remember(state.entryPageGeneration) { mutableStateOf(false) }
@@ -119,16 +122,29 @@ internal fun SessionEntryScreen(
                         invitationTargetKey(it.id) == target.rowKey
                     }))
     }
-    LaunchedEffect(restoredRow, windowFocused) {
-        if (restoredRow != null && windowFocused) {
-            rowFocus.restoreFocusIfKeyboard(inputMode)
+    val retireActivatedRow =
+        activatedRow != null &&
+            (state.signingOut ||
+                (state.stage != SessionStage.ChooseWorkspace &&
+                    state.stage != SessionStage.LoadingWorkspace) ||
+                (choosing &&
+                    (activatedRow?.pageGeneration != state.entryPageGeneration ||
+                        (state.entryFailure != null && restoredRow == null))))
+    LaunchedEffect(restoredRow, retireActivatedRow, windowFocused) {
+        if (retireActivatedRow) {
             activatedRow = null
+        } else if (restoredRow != null && windowFocused) {
+            activatedRow = null
+            rowFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
-    LaunchedEffect(confirmSignOut, canSignOut, windowFocused) {
-        if (!confirmSignOut && canSignOut && windowFocused && restoreSignOutFocus) {
-            signOutFocus.restoreFocusIfKeyboard(inputMode)
+    LaunchedEffect(confirmSignOut, canSignOut, windowFocused, restoreSignOutFocus) {
+        if (!canSignOut) {
+            confirmSignOut = false
             restoreSignOutFocus = false
+        } else if (!confirmSignOut && windowFocused && restoreSignOutFocus) {
+            restoreSignOutFocus = false
+            signOutFocus.restoreOrClearFocus(inputMode, focusManager, signOutFocused)
         }
     }
     // The shorter loading page would clamp the picker's scroll offset before a failed return.
@@ -149,23 +165,22 @@ internal fun SessionEntryScreen(
                 fun rowModifier(rowKey: String) =
                     if (rowKey == restoredRow?.rowKey) Modifier.focusRequester(rowFocus)
                     else Modifier
-                fun activate(rowKey: String, focused: Boolean) {
-                    activatedRow =
-                        if (focused) EntryRowFocus(rowKey, state.entryPageGeneration) else null
+                fun activate(rowKey: String) {
+                    activatedRow = EntryRowFocus(rowKey, state.entryPageGeneration)
                 }
                 state.invitations.forEach { invitation ->
                     val rowKey = invitationTargetKey(invitation.id)
                     key(rowKey) {
-                        SessionInvitationRow(invitation, rowModifier(rowKey)) { focused ->
-                            activate(rowKey, focused)
+                        SessionInvitationRow(invitation, rowModifier(rowKey)) {
+                            activate(rowKey)
                             acceptInvitation(invitation.id)
                         }
                     }
                 }
                 state.memberships.forEach { workspace ->
                     key(workspace.id) {
-                        SessionWorkspaceRow(workspace, rowModifier(workspace.id)) { focused ->
-                            activate(workspace.id, focused)
+                        SessionWorkspaceRow(workspace, rowModifier(workspace.id)) {
+                            activate(workspace.id)
                             chooseWorkspace(workspace.id)
                         }
                     }
@@ -208,7 +223,8 @@ internal fun SessionEntryScreen(
                     SessionAction(
                         if (accessRemoved) R.string.auth_sign_in_again else R.string.auth_sign_out,
                         onClick = {
-                            restoreSignOutFocus = signOutFocused
+                            if (signOutFocused) focusManager.clearFocus()
+                            restoreSignOutFocus = true
                             confirmSignOut = true
                         },
                         modifier =
@@ -236,7 +252,13 @@ internal fun SessionEntryScreen(
         }
     }
     if (confirmSignOut && canSignOut) {
-        SignOutConfirmation({ confirmSignOut = false }, signOut)
+        SignOutConfirmation(
+            dismiss = { confirmSignOut = false },
+            signOut = {
+                restoreSignOutFocus = false
+                signOut()
+            },
+        )
     }
 }
 
@@ -244,16 +266,20 @@ internal fun SessionEntryScreen(
 private val SessionLogoSize = OkouAvatarSize.workspace
 
 /** The rows of one list, each its own button, `12dp` apart as on iOS sign-in. */
-/** An [OkouProviderButton] with the workspace's own logo and name, reporting keyboard focus. */
+/** An [OkouProviderButton] with the workspace's own logo and name. */
 @Composable
 private fun SessionProviderRow(
     modifier: Modifier,
-    onClick: (focused: Boolean) -> Unit,
+    onClick: () -> Unit,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     OkouProviderButton(
-        onClick = { onClick(focused) },
+        onClick = {
+            if (focused) focusManager.clearFocus()
+            onClick()
+        },
         modifier = modifier.onFocusChanged { focused = it.isFocused },
     ) {
         Row(
@@ -269,7 +295,7 @@ private fun SessionProviderRow(
 private fun SessionInvitationRow(
     invitation: WorkspaceInvitation,
     modifier: Modifier,
-    onClick: (focused: Boolean) -> Unit,
+    onClick: () -> Unit,
 ) {
     SessionProviderRow(modifier, onClick) {
         WorkspaceLogo(
@@ -305,7 +331,7 @@ internal fun SignOutConfirmation(dismiss: () -> Unit, signOut: () -> Unit) {
 private fun SessionWorkspaceRow(
     workspace: WorkspaceMembership,
     modifier: Modifier,
-    onClick: (focused: Boolean) -> Unit,
+    onClick: () -> Unit,
 ) {
     SessionProviderRow(modifier, onClick) {
         WorkspaceLogo(workspace.id, workspace.name, workspace.uploadedImageUrl, SessionLogoSize)

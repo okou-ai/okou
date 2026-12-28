@@ -5,6 +5,7 @@ import {
   getHostedSiteBanner,
   updateHostedSiteBanner,
 } from "../../lib/api/domains/hosted-site-banner";
+import { siteLabelForApi } from "../../lib/host/hosted-site-label";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 
 interface BannerOptions {
@@ -51,7 +52,7 @@ Notes:
           const input = site.trim();
           const publicSlug = hostedSitePublicSlugSchema.parse(
             input.includes("://")
-              ? new URL(input).hostname.split(".")[0]
+              ? await siteLabelForApi(new URL(input).hostname)
               : input,
           );
           const current = await getHostedSiteBanner(publicSlug);

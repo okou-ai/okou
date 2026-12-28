@@ -1,29 +1,38 @@
 import { command, computed, state } from "ccstate";
-import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
-import { createAttachmentResourceUrl$ } from "../attachment-resource-url.ts";
+import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
 import { onRef, resetSignal } from "../utils.ts";
 import { canonicalUserMessageFileUrl } from "./user-message-files.ts";
 
+function createVoiceTrack({ fileId }: { fileId: string }, index: number) {
+  const url = canonicalUserMessageFileUrl(fileId);
+  const { presignedToken$, resourceUrl$, refresh$ } =
+    createAttachmentPreviewSignals(url);
+  const mediaDuration$ = state<number | null>(null);
+  return {
+    key: `${fileId}-${index}`,
+    presignedToken$,
+    resourceUrl$,
+    refresh$,
+    duration$: computed(async (get) => {
+      const measured = get(mediaDuration$);
+      return (await get(presignedToken$))?.voiceDurationSeconds ?? measured;
+    }),
+    recordDuration$: command(({ set }, seconds: number) => {
+      set(mediaDuration$, Number.isFinite(seconds) ? seconds : null);
+    }),
+  };
+}
+
 export function createVoicePlayer(clips: readonly { fileId: string }[]) {
-  const tracks = clips.map(({ fileId }, index) => {
-    const url = canonicalUserMessageFileUrl(fileId);
-    const duration$ = state<number | null>(null);
-    return {
-      key: `${fileId}-${index}`,
-      url,
-      resourceUrl$: createAttachmentResourceUrl$(url),
-      duration$: computed((get) => {
-        return get(duration$);
+  const tracks = clips.map(createVoiceTrack);
+  const total$ = computed(async (get) => {
+    const durations = await Promise.all(
+      tracks.map((track) => {
+        return get(track.duration$);
       }),
-      recordDuration$: command(({ set }, seconds: number) => {
-        set(duration$, Number.isFinite(seconds) ? seconds : null);
-      }),
-    };
-  });
-  const total$ = computed((get) => {
+    );
     let sum = 0;
-    for (const track of tracks) {
-      const duration = get(track.duration$);
+    for (const duration of durations) {
       if (duration === null) {
         return null;
       }
@@ -76,12 +85,15 @@ export function createVoicePlayer(clips: readonly { fileId: string }[]) {
       }
       let { index, offset } = get(cursor$);
       if (action === "next") {
-        const duration = Number.isFinite(audio.duration)
+        const track = tracks[index]!;
+        const measured = Number.isFinite(audio.duration)
           ? audio.duration
           : audio.currentTime;
-        set(tracks[index]!.recordDuration$, duration);
+        set(track.recordDuration$, measured);
+        const duration = await get(track.duration$);
+        signal.throwIfAborted();
         index += 1;
-        offset += duration;
+        offset += duration ?? 0;
         if (index === tracks.length) {
           set(cursor$, { index: 0, offset: 0 });
           set(elapsed$, 0);
@@ -99,11 +111,10 @@ export function createVoicePlayer(clips: readonly { fileId: string }[]) {
       set(playback$, "playing");
       if (!resume) {
         const track = tracks[index]!;
-        const url =
-          action === "retry"
-            ? (await set(requiredAttachmentSource$, track.url, signal))
-                .resourceUrl
-            : await get(track.resourceUrl$);
+        if (action === "retry") {
+          set(track.refresh$);
+        }
+        const url = await get(track.resourceUrl$);
         signal.throwIfAborted();
         // Reuse the element activated by the user across clip boundaries.
         audio.src = url;

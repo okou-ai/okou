@@ -222,6 +222,11 @@ const reauthorizeMcpOAuthInner$ = command(
         connectorId: target.customConnectorId,
         connectionId,
         scopes: body.data.scopes,
+        completionBinding: {
+          family: "custom",
+          mode: "confirmation",
+          source: "agent",
+        },
       },
       signal,
     );

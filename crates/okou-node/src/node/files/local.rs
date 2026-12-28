@@ -1,0 +1,290 @@
+//! Local changes shared by native hosts and Android's pinned local directories.
+use super::{Conflict, Error, Result, WriteMode};
+use rustix::fs::{CWD, FileType, Mode, RenameFlags, fchmod, fstat, renameat, renameat_with};
+use sha2::{Digest, Sha256};
+use std::{
+    fs, io,
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::fs::MetadataExt,
+    },
+    path::Path,
+    sync::Mutex,
+};
+
+// Serialize the last version check and publication across competing PUTs.
+// Uploading, syncing, and copying access rules stay outside the critical section.
+static PUBLICATION: Mutex<()> = Mutex::new(());
+
+/// Android supplies the same fields from Os.fstat on its open read descriptor.
+#[derive(serde::Deserialize)]
+pub struct FileVersion {
+    dev: i64,
+    ino: i64,
+    size: u64,
+    mtime: i64,
+    mtime_ns: i64,
+    ctime: i64,
+    ctime_ns: i64,
+}
+
+impl From<&fs::Metadata> for FileVersion {
+    fn from(meta: &fs::Metadata) -> Self {
+        Self {
+            dev: meta.dev() as i64,
+            ino: meta.ino() as i64,
+            size: meta.len(),
+            mtime: meta.mtime(),
+            mtime_ns: meta.mtime_nsec(),
+            ctime: meta.ctime(),
+            ctime_ns: meta.ctime_nsec(),
+        }
+    }
+}
+
+impl FileVersion {
+    pub fn token(&self) -> String {
+        let digest = Sha256::new()
+            .chain_update(self.dev.to_le_bytes())
+            .chain_update(self.ino.to_le_bytes())
+            .chain_update(self.size.to_le_bytes())
+            .chain_update(self.mtime.to_le_bytes())
+            .chain_update(self.mtime_ns.to_le_bytes())
+            .chain_update(self.ctime.to_le_bytes())
+            .chain_update(self.ctime_ns.to_le_bytes())
+            .finalize();
+        hex::encode(digest)
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(err: io::Error) -> Self {
+        match err.kind() {
+            io::ErrorKind::NotFound => Self::NotFound("File does not exist"),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                Self::PermissionDenied
+            }
+            io::ErrorKind::AlreadyExists => Self::Conflict(Conflict::AlreadyExists),
+            io::ErrorKind::DirectoryNotEmpty => Self::Conflict(Conflict::DirectoryNotEmpty),
+            io::ErrorKind::CrossesDevices | io::ErrorKind::Unsupported => Self::Unsupported,
+            io::ErrorKind::InvalidFilename | io::ErrorKind::InvalidInput => {
+                Self::BadRequest("Invalid file name or move")
+            }
+            io::ErrorKind::NotADirectory => Self::NotDirectory,
+            io::ErrorKind::IsADirectory => Self::IsDirectory,
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Self::InsufficientSpace,
+            _ => Self::Internal(err.to_string()),
+        }
+    }
+}
+
+impl From<rustix::io::Errno> for Error {
+    fn from(err: rustix::io::Errno) -> Self {
+        io::Error::from(err).into()
+    }
+}
+
+fn rename_exclusive(dir: BorrowedFd<'_>, source: &Path, destination: &Path) -> Result<()> {
+    match renameat_with(dir, source, dir, destination, RenameFlags::NOREPLACE) {
+        Ok(()) => Ok(()),
+        Err(rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => Err(Error::Unsupported),
+        Err(err) => Err(io::Error::from(err).into()),
+    }
+}
+
+/// An existing user file is not an upload stage. Never chmod it or transfer an
+/// ACL to it in preparation for a move which could still fail.
+pub fn rename(source: &Path, destination: &Path, overwrite: bool) -> Result<()> {
+    let from = fs::symlink_metadata(source)?;
+    if !overwrite {
+        if !from.is_dir() && !from.is_file() && !from.is_symlink() {
+            return Err(Error::Unsupported);
+        }
+        return rename_exclusive(CWD, source, destination);
+    }
+    if from.is_dir() {
+        return Err(Error::IsDirectory);
+    }
+    if !from.is_file() {
+        return Err(Error::BadRequest(
+            "Only a regular file can replace another file",
+        ));
+    }
+    let to = match fs::symlink_metadata(destination) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return rename_exclusive(CWD, source, destination);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if !to.is_file() || (from.dev(), from.ino()) == (to.dev(), to.ino()) {
+        return Err(Error::Conflict(Conflict::InvalidReplacement));
+    }
+    if from.dev() != to.dev() {
+        return Err(Error::Unsupported);
+    }
+    if from.uid() != to.uid() || from.gid() != to.gid() || to.permissions().readonly() {
+        return Err(Error::PermissionDenied);
+    }
+    if from.mode() != to.mode() {
+        return Err(Error::Conflict(Conflict::InvalidReplacement));
+    }
+    for path in [source, destination] {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        require_no_acl(rustix::fs::lgetxattr_query(path, "system.posix_acl_access"))?;
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let name = std::ffi::CString::new(path.as_os_str().as_bytes())
+                .map_err(|_| Error::BadRequest("Invalid path"))?;
+            // SAFETY: CHECK only queries the null-terminated source. No destination is used.
+            let result = unsafe {
+                libc::copyfile(
+                    name.as_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    libc::COPYFILE_ACL | libc::COPYFILE_CHECK | libc::COPYFILE_NOFOLLOW_SRC,
+                )
+            };
+            if result < 0 {
+                return Err(io::Error::last_os_error().into());
+            }
+            if result != 0 {
+                return Err(Error::Unsupported);
+            }
+        }
+    }
+    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+    fs::rename(source, destination)?;
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn require_no_acl(acl: rustix::io::Result<usize>) -> Result<()> {
+    use rustix::io::Errno;
+    match acl {
+        Err(Errno::NODATA | Errno::OPNOTSUPP) => Ok(()),
+        Ok(_) => Err(Error::Unsupported),
+        Err(err) => Err(io::Error::from(err).into()),
+    }
+}
+
+/// Preserve ordinary permissions, never setuid/setgid. Changing owners or
+/// silently discarding access rules could make a private file readable.
+fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &fs::Metadata) -> Result<()> {
+    let new = fstat(stage).map_err(io::Error::from)?;
+    if FileType::from_raw_mode(new.st_mode) != FileType::RegularFile
+        || old.uid() != new.st_uid
+        || old.gid() != new.st_gid
+        || old.permissions().readonly()
+    {
+        return Err(Error::PermissionDenied);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    for acl in [
+        rustix::fs::lgetxattr_query(target, "system.posix_acl_access"),
+        rustix::fs::fgetxattr_query(stage, "system.posix_acl_access"),
+    ] {
+        require_no_acl(acl)?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+        let from = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(target)?;
+        // SAFETY: both descriptors live for this call. fcopyfile accepts a null
+        // state and COPYFILE_ACL copies neither data nor special mode bits.
+        if unsafe {
+            libc::fcopyfile(
+                from.as_raw_fd(),
+                stage.as_raw_fd(),
+                std::ptr::null_mut(),
+                libc::COPYFILE_ACL,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error().into());
+        }
+    }
+    let mode = Mode::from_raw_mode((old.mode() & 0o777) as _);
+    if Mode::from_raw_mode(new.st_mode) != mode {
+        fchmod(stage, mode).map_err(io::Error::from)?;
+        let updated = fstat(stage).map_err(io::Error::from)?;
+        if Mode::from_raw_mode(updated.st_mode) != mode {
+            return Err(Error::Unsupported);
+        }
+    }
+    Ok(())
+}
+
+/// Both paths must already be resolved under the backend's live grant.
+pub fn publish(source: &Path, target: &Path, mode: WriteMode) -> Result<Option<String>> {
+    use rustix::fs::{OFlags, openat};
+    let flags = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let file = fs::File::from(openat(CWD, source, flags, Mode::empty())?);
+    publish_in(None, source, &file, target, mode)
+}
+
+/// Native uploads keep both handles open and pass a relative staging name.
+/// The full target path stays available for the existing file's access rules.
+pub(super) fn publish_in(
+    directory: Option<BorrowedFd<'_>>,
+    source: &Path,
+    file: &fs::File,
+    target: &Path,
+    mode: WriteMode,
+) -> Result<Option<String>> {
+    let (dir, destination) = match directory {
+        Some(dir) => {
+            let name = target
+                .file_name()
+                .ok_or(Error::BadRequest("Expected a file name"))?;
+            (dir, Path::new(name))
+        }
+        None => (CWD, target),
+    };
+    // Rename changes ctime. Always sample the published handle afterwards,
+    // even if a competing writer has already taken over the destination name.
+    let committed = || {
+        file.metadata()
+            .ok()
+            .map(|meta| FileVersion::from(&meta).token())
+    };
+    let create = || {
+        rename_exclusive(dir, source, destination)?;
+        Ok(committed())
+    };
+    if matches!(mode, WriteMode::Create) {
+        return create();
+    }
+    let meta = match fs::symlink_metadata(target) {
+        Ok(meta) if meta.is_dir() => return Err(Error::IsDirectory),
+        Ok(meta) if !meta.is_file() => {
+            return Err(Error::BadRequest("Destination is not a regular file"));
+        }
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            if matches!(mode, WriteMode::IfVersion(_)) {
+                return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+            }
+            return create();
+        }
+        Err(err) => return Err(err.into()),
+    };
+    preserve_access(target, file.as_fd(), &meta)?;
+    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+    if let WriteMode::IfVersion(expected) = mode {
+        match fs::symlink_metadata(target) {
+            Ok(current) if current.is_file() && FileVersion::from(&current).token() == expected => {
+            }
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
+        }
+    }
+    renameat(dir, source, dir, destination)?;
+    Ok(committed())
+}

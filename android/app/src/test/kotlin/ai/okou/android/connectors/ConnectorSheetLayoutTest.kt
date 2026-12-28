@@ -2,11 +2,15 @@ package ai.okou.android.connectors
 
 import ai.okou.android.*
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import android.content.Intent
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
@@ -24,67 +28,51 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
-internal fun withAccountsGate(fixture: ConnectorApiFixture, block: () -> Unit) {
-    val gate = CountDownLatch(1)
-    fixture.accountsReplyGate = gate
-    try {
-        block()
-    } finally {
-        fixture.accountsReplyGate = null
-        gate.countDown()
-    }
-}
-
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
-internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
-    private val sheetTag = "connector-sheet"
-    private val inputTag = "connector-input"
+internal class ConnectorDirectoryLayoutTest : ActivityComposeFixture() {
     private val skeletonTag = "connector-directory-skeleton-row"
-    private val refreshFeedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
 
     @Test
-    @Config(qualifiers = "es-rES-w320dp-h800dp")
+    @KeyboardInput
+    @Config(fontScale = 2f, qualifiers = "es-rES-w320dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun largeTextConnectorScopesKeepFullLabelsAndAllowKeyboardNavigationToCategory() =
-        withTouchMode(false) {
-            withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-                compose.withConnectorHub { _, _ ->
-                    fun assertFullLabelVisible(label: String) {
-                        val labelNode = unmergedText(label)
-                        val layout = labelNode.textLayoutResult()
-                        assertEquals(1, layout.lineCount)
-                        assertEquals(label.length, layout.getLineEnd(0, visibleEnd = true))
-                        assertFalse(layout.isLineEllipsized(0) || layout.didOverflowHeight)
-                        // The scroll strip can give the semantics paragraph extra layout width.
-                        assertTrue(
-                            "$label extends beyond its text bounds",
-                            layout.getLineLeft(0) >= -1f &&
-                                layout.getLineRight(0) <= layout.size.width + 1f,
-                        )
-                        assertEquals(
-                            "$label is clipped by the scrollable filter strip",
-                            layout.size.width.toFloat(),
-                            labelNode.fetchSemanticsNode().boundsInRoot.width,
-                            1f,
-                        )
-                    }
-                    val connectors = tag("search_type_Connectors").assertIsSelected()
-                    connectors.focus(assertSuccess = false).assertIsFocused()
-                    assertFullLabelVisible("Conectores")
-                    val computers = tag("search_type_Computers")
-                    val filter = node(hasContentDescription("Filtrar conectores"))
-                    connectors.press(Key.DirectionRight)
-                    computers.assertIsFocused()
-                    assertFullLabelVisible("Equipos")
-                    connectors.assertIsSelected()
-                    computers.press(Key.DirectionRight)
-                    filter.assertIsFocused()
-                    connectors.assertIsSelected()
-                    filter.press(Key.DirectionLeft)
-                    connectors.assertIsSelected().assertIsFocused()
-                }
+    fun largeTextConnectorScopesKeepFullLabelsAndAllowKeyboardNavigationToCategory() {
+        compose.withConnectorHub { _, _ ->
+            fun assertFullLabelVisible(label: String) {
+                val labelNode = unmergedText(label)
+                val layout = labelNode.textLayoutResult()
+                assertEquals(1, layout.lineCount)
+                assertEquals(label.length, layout.getLineEnd(0, visibleEnd = true))
+                assertFalse(layout.isLineEllipsized(0) || layout.didOverflowHeight)
+                // The scroll strip can give the semantics paragraph extra layout width.
+                assertTrue(
+                    "$label extends beyond its text bounds",
+                    layout.getLineLeft(0) >= -1f &&
+                        layout.getLineRight(0) <= layout.size.width + 1f,
+                )
+                assertEquals(
+                    "$label is clipped by the scrollable filter strip",
+                    layout.size.width.toFloat(),
+                    labelNode.fetchSemanticsNode().boundsInRoot.width,
+                    1f,
+                )
             }
+            val connectors = tag("search_type_Connectors").assertIsSelected()
+            connectors.focus(assertSuccess = false).assertIsFocused()
+            assertFullLabelVisible("Conectores")
+            val computers = tag("search_type_Computers")
+            val filter = node(hasContentDescription("Filtrar conectores"))
+            connectors.press(Key.DirectionRight)
+            computers.assertIsFocused()
+            assertFullLabelVisible("Equipos")
+            connectors.assertIsSelected()
+            computers.press(Key.DirectionRight)
+            filter.assertIsFocused()
+            connectors.assertIsSelected()
+            filter.press(Key.DirectionLeft)
+            connectors.assertIsSelected().assertIsFocused()
         }
+    }
 
     @Test
     fun searchSkeletonWaitsForDispatchAndDisappearsWhenTheReadIsRetired() =
@@ -122,12 +110,10 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                     compose.runOnUiThread { model.resume() }
                     mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
                     checkNotNull(model.uiState.value.matches?.entries?.startedAt)
-                    advance(112)
-                    skeletons.assertCountEquals(0)
+                    advanceAndExpect(112) { skeletons.assertCountEquals(0) }
                     fastReply.countDown()
                     waitMainIdle { model.uiState.value.matches?.entries?.data != null }
-                    advance(64)
-                    node(row).assertIsDisplayed()
+                    advanceAndExpect(64) { node(row).assertIsDisplayed() }
                     skeletons.assertCountEquals(0)
                     fixture.discoveryGate = slowReply
                     search.performTextReplacement("no matching service")
@@ -136,15 +122,12 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                     val pending = checkNotNull(model.uiState.value.matches)
                     assertEquals("no matching service", pending.filter.keyword)
                     checkNotNull(pending.entries.startedAt)
-                    advance(224)
-                    skeletons.assertCountEquals(0)
-                    advance(64)
-                    skeletons.assertCountEquals(3)
+                    advanceAndExpect(224) { skeletons.assertCountEquals(0) }
+                    advanceAndExpect(64) { skeletons.assertCountEquals(3) }
                     assertEquals(searchBounds, searchBar.bounds())
                     assertEquals(filterBounds, filter.bounds())
                     compose.runOnUiThread { model.pause() }
-                    advance(48)
-                    skeletons.assertCountEquals(0)
+                    advanceAndExpect(48) { skeletons.assertCountEquals(0) }
                 }
             }
         }
@@ -171,16 +154,13 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                     advance(64)
                     checkNotNull(model.uiState.value.matches?.entries?.startedAt)
                     skeletons.assertCountEquals(0)
-                    advance(288)
-                    skeletons.assertCountEquals(3)
+                    advanceAndExpect(288) { skeletons.assertCountEquals(3) }
                     category.countDown()
                     waitMainIdle { model.uiState.value.matches?.entries?.data != null }
-                    advance(64)
-                    skeletons.assertCountEquals(3)
+                    advanceAndExpect(64) { skeletons.assertCountEquals(3) }
                     overview.countDown()
                     waitMainIdle { model.uiState.value.connected.data != null }
-                    advance(64)
-                    node(row).assertIsDisplayed()
+                    advanceAndExpect(64) { node(row).assertIsDisplayed() }
                     skeletons.assertCountEquals(0)
                 }
             }
@@ -191,12 +171,10 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun directorySkeletonAndConnectedRowsUseNativeListGeometry() {
         val discovery = CountDownLatch(1)
-        compose.withConnectorHub(
-            configure = {
-                it.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
-                it.discoveryGate = discovery
-            },
-        ) { _, _ ->
+        compose.withConnectorHub({
+            it.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            it.discoveryGate = discovery
+        }) { _, _ ->
             releaseLatches(discovery) {
                 compose.waitTag(skeletonTag)
                 val skeleton = compose.onAllNodesWithTag(skeletonTag)[0]
@@ -267,6 +245,20 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
         }
     }
 
+    private fun selectConnectedOnlyFilter(): SemanticsNodeInteraction {
+        val filter = node(hasContentDescription("Filter connectors"))
+        clickThrough(filter, text("Connected only"))
+        filter.performClick()
+        return filter
+    }
+}
+
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
+internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
+    private val sheetTag = "connector-sheet"
+    private val inputTag = "connector-input"
+    private val refreshFeedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
+
     @Test
     fun deviceSetupUsesACurrentChoiceAndWaitsAfterOpeningTheProvider() =
         compose.withConnectorHub(
@@ -334,8 +326,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 assertEquals(Intent.ACTION_VIEW, intent.action)
                 assertEquals(CONNECTOR_AUTHORIZATION_URL, intent.dataString)
                 assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-                poll.countDown()
-                waitIdle { fixture.deviceAccountReadStarted.count == 0L }
+                poll.signalAndAwait { waitIdle { fixture.deviceAccountReadStarted.count == 0L } }
                 assertStableChecking(code to codeBounds, checkingBounds = actionBounds)
                 text("Cancel").assertIsNotEnabled()
             }
@@ -360,11 +351,9 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             fixture.manualReplyGate = grant
             fixture.manualAccountReplyGate = account
             releaseLatches(grant, account) {
-                submit.assertEnabledAndClick()
-                compose.waitText("Checking…")
+                submit.assertIsEnabled().clickAndExpect { compose.waitText("Checking…") }
                 assertStableChecking(field to fieldBounds, checkingBounds = bounds)
-                grant.countDown()
-                waitIdle { fixture.manualAccountReadStarted.count == 0L }
+                grant.signalAndAwait { waitIdle { fixture.manualAccountReadStarted.count == 0L } }
                 assertStableChecking(field to fieldBounds, checkingBounds = bounds)
                 field.assertTextContains("Example workspace")
             }
@@ -466,14 +455,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             restoration = restoration,
             clock = clock,
         ) { fixture, _ ->
-            openExternalCodeForm()
-            fixture.failAccountReads = true
-            fixture.accountRetryAfterSeconds = 30
-            tag(inputTag).performTextReplacement(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
-            text("Confirm code").performClick()
-            compose.waitText("Check authorization")
-            text("Cancel").assertEnabledAndClick()
-            compose.waitGoneTag(sheetTag)
+            dismissPendingReceipt(fixture)
             withAccountsGate(fixture) {
                 clock += 30.seconds
                 restoration.emulateSavedInstanceStateRestore()
@@ -487,20 +469,39 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
+    fun dismissedAuthorizationReturnsFocusWhenTheAccountIsVerified() {
+        verifyDismissedReceipt { text("Add account").assertIsFocused() }
+    }
+
+    @Test
+    @KeyboardInput
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun verificationKeepsFocusInSearchAfterLeavingTheConnectorDetail() {
+        verifyDismissedReceipt(
+            listWidth = 344,
+            whilePending = {
+                tag("chat_search_query").assertIsNotFocused().focus().assertIsFocused()
+            },
+        ) {
+            tag("chat_search_query").assertIsFocused()
+            text("Add account").assertIsNotFocused()
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w760dp-h892dp")
     fun bottomSheetUsesAvailableSpaceAndKeepsActionsBelowTheScrollBody() =
         assertLongSheetFooter(expectedWidth = 640.dp, bottomGap = 22.dp, minHeight = 760.dp)
 
     @Test
     fun firstAccountReadFailureStaysInTheSectionUntilRecovery() =
-        compose.withConnectorHub(
-            configure = {
-                it.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-                it.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
-                it.accountRetryAfterSeconds = 0
-                it.failAccountReads = true
-            },
-        ) { fixture, model ->
+        compose.withConnectorHub({
+            it.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            it.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            it.accountRetryAfterSeconds = 0
+            it.failAccountReads = true
+        }) { fixture, model ->
             waitAndClick("Google Calendar")
             val failure = "Couldn’t load"
             compose.waitText(failure)
@@ -526,8 +527,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 unmergedTag("content-read-failure-illustration")
                     .assertWidthIsEqualTo(OkouControl.emptyStateMark)
             assertEquals(16.dp, label.bounds().top - illustration.bounds().bottom)
-            desc("Back").assertEnabledAndClick()
-            assertDisplayed("Permissions")
+            desc("Back").assertIsEnabled().clickAndExpect { assertDisplayed("Permissions") }
         }
 
     @Test
@@ -545,8 +545,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             waitAny(refreshFeedback)
             assertEquals(applyBounds, apply.bounds())
             assertEquals(permissionBounds, permission.bounds())
-            clickBack()
-            assertDisplayed("Permissions")
+            clickBackAndExpect { assertDisplayed("Permissions") }
         }
 
     @Test
@@ -614,8 +613,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             input.performTextReplacement(draft)
             input.performTextInputSelection(selection)
             val saveBounds = save.bounds()
-            save.performClick()
-            compose.waitText(message)
+            save.clickAndExpect { compose.waitText(message) }
             input.assertTextContains(draft).assertError(message).assertSelection(selection)
             save.assertIsEnabled()
             assertEquals(saveBounds, save.bounds())
@@ -648,8 +646,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             assertEquals(saveBounds, save.assertIsEnabled().bounds())
             input.assertTextContains(draft)
             val updatedDraft = "Updated calendar name"
-            input.performTextReplacement(updatedDraft)
-            input.assertTextContains(updatedDraft)
+            input.replaceTextAndExpect(updatedDraft) { input.assertTextContains(updatedDraft) }
             text("Cancel").performClick()
             assertDisplayedWithout(node(rename), node(refreshFeedback))
         }
@@ -683,13 +680,10 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             val footer = cancel.displayedBounds()
             assertEquals(12.dp, panel.bounds().bottom - footer.bottom)
             val save = text("Save").assertIsNotEnabled()
-            input.performTextReplacement("   ")
-            save.assertIsNotEnabled()
-            input.performTextReplacement("Renamed calendar")
-            save.assertIsEnabled()
+            input.replaceTextAndExpect("   ") { save.assertIsNotEnabled() }
+            input.replaceTextAndExpect("Renamed calendar") { save.assertIsEnabled() }
             assertEquals(footer, cancel.bounds())
-            cancel.performClick()
-            node(rename).assertIsDisplayed()
+            cancel.clickAndExpect { node(rename).assertIsDisplayed() }
             assertEquals(0, fixture.renameRequests.get())
         }
 
@@ -724,22 +718,49 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     }
 
     private fun openServiceConnect(query: String, service: String) {
-        tag("chat_search_query").performTextReplacement(query)
-        waitAndClick(service)
-        waitAndClick("Connect")
+        tag("chat_search_query").replaceTextAndExpect(query) { waitAndClick(service) }
+        compose
+            .awaitNode(hasText("Connect") and isEnabled())
+            .focus(assertSuccess = false)
+            .performClick()
     }
 
     private fun openExternalCodeForm() {
         openServiceConnect("External code", "External code sample")
-        text("Continue to provider").performClick()
-        compose.waitTag(inputTag)
+        text("Continue to provider").clickAndExpect { compose.waitTag(inputTag) }
     }
 
-    private fun selectConnectedOnlyFilter(): SemanticsNodeInteraction {
-        val filter = node(hasContentDescription("Filter connectors"))
-        clickThrough(filter, text("Connected only"))
-        filter.performClick()
-        return filter
+    private fun dismissPendingReceipt(fixture: ConnectorApiFixture) {
+        openExternalCodeForm()
+        fixture.failAccountReads = true
+        fixture.accountRetryAfterSeconds = 30
+        tag(inputTag).performTextReplacement(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
+        text("Confirm code").clickAndExpect { compose.waitText("Check authorization") }
+        text("Cancel").assertIsEnabled().clickAndExpect { compose.waitGoneTag(sheetTag) }
+    }
+
+    private fun verifyDismissedReceipt(
+        listWidth: Int? = null,
+        whilePending: () -> Unit = {},
+        afterVerification: () -> Unit,
+    ) {
+        val clock = TestTimeSource()
+        compose.withConnectorHub(
+            includeGrantExamples = true,
+            listWidth = listWidth,
+            clock = clock,
+        ) { fixture, model ->
+            dismissPendingReceipt(fixture)
+            text("Connect").assertIsNotEnabled().assert(!isFocused())
+            whilePending()
+            fixture.failAccountReads = false
+            clock += 30.seconds
+            compose.pauseAndResume(model)
+            compose.waitText("Verified account")
+            compose.awaitNode(hasText("Add account") and isEnabled())
+            assertMissing(tag(sheetTag))
+            afterVerification()
+        }
     }
 
     private fun waitAndClick(label: String) {
@@ -773,12 +794,111 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             animateSize = true,
             fullScreenInShortWindow = true,
             actions = {
-                Box(Modifier.fillMaxWidth().testTag("sheet-actions")) {
-                    ConnectorCloseAction({})
-                }
+                Box(Modifier.fillMaxWidth().testTag("sheet-actions")) { ConnectorCloseAction({}) }
             },
         ) {
             repeat(22) { index -> Text("Permission ${index + 1}", Modifier.height(48.dp)) }
+        }
+    }
+}
+
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ConnectorDetailLoadingTest : ActivityComposeFixture() {
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun accountPlaceholderStaysVisibleWhenColdStartYieldsToAnAccountRead() {
+        val state = mutableStateOf(ConnectorUiState())
+        val entry = ConnectorEntry("sample", "Sample", "Sample service", null, null, null)
+        val method =
+            ConnectorAuthMethod("token", "API token", grantKind = ConnectorAuthGrantKind.Manual)
+        val detail = ConnectorServiceDetail(entry, listOf(method), hasPermissions = true)
+        compose.withConnectorHost(
+            content = { model ->
+                val current = state.value
+                ConnectorDetails(
+                    model = model.takeIf { current.target != null },
+                    state = current,
+                    preview = null,
+                    wide = false,
+                    announcements = remember { PaneReadAnnouncements() },
+                )
+            },
+        ) { _, _ ->
+            compose.runWithManualClock {
+                val placeholder = unmergedTag("connector-account-skeleton")
+                advanceAndExpect(ContentReadFeedbackDelayMillis + 32) {
+                    placeholder.assertIsDisplayed()
+                }
+                val reading =
+                    ConnectorUiState(
+                        target = entry.target,
+                        detail = ConnectorRead(detail),
+                        accounts = ConnectorRead(startedAt = TestTimeSource().markNow()),
+                    )
+                fun show(next: ConnectorUiState) {
+                    compose.runOnIdle { Snapshot.withMutableSnapshot { state.value = next } }
+                    advanceFrame()
+                }
+                show(reading)
+                text("Permissions").assertIsDisplayed()
+                placeholder.assertIsDisplayed()
+                text("Connect").assertDoesNotExist()
+                show(reading.copy(accounts = ConnectorRead(emptyList())))
+                placeholder.assertDoesNotExist()
+                text("Connect").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp", fontScale = 1.5f)
+    fun permissionsStayInPlaceWhenConnectAppears() =
+        assertPermissionsPositionAfterAccounts("gmail", "Connect")
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp", fontScale = 2f)
+    fun permissionsStayInPlaceWhenAddAccountAppears() =
+        assertPermissionsPositionAfterAccounts(CONNECTOR_CALENDAR, "Add account")
+
+    @Test
+    @Config(qualifiers = "fr-rFR-w320dp-h892dp", fontScale = 2f)
+    fun permissionsStayInPlaceWhenAddAccountWraps() =
+        assertPermissionsPositionAfterAccounts(
+            CONNECTOR_CALENDAR,
+            "Ajouter un compte",
+            expectWrap = true,
+        )
+
+    private fun assertPermissionsPositionAfterAccounts(
+        slug: String,
+        action: String,
+        expectWrap: Boolean = false,
+    ) {
+        val release = CountDownLatch(1)
+        releaseLatches(release) {
+            compose.withConnectorHost(
+                configure = {
+                    it.overviewReplyGate = release
+                    it.accountsReplyGate = release
+                },
+                content = { DirectConnectorDetailScreen(it, slug) {} },
+            ) { _, _ ->
+                val activity = compose.activity
+                val label = activity.getString(ConnectorsR.string.connector_permissions)
+                val loading = activity.getString(ConnectorsR.string.connector_loading_accounts)
+                val permissions = compose.awaitNode(hasText(label) and isEnabled())
+                compose.awaitNode(hasContentDescription(loading))
+                val before = permissions.displayedBounds()
+                assertMissing(
+                    activity.getString(ConnectorsR.string.connector_connect_button),
+                    activity.getString(ConnectorsR.string.connector_add),
+                )
+                val button = release.signalAndAwait { compose.awaitNode(hasText(action)) }
+                val bounds = button.assertTextEquals(action).displayedBounds()
+                if (expectWrap) assertTrue(unmergedText(action).textLayoutResult().lineCount > 1)
+                assertTrue(bounds.bottom < permissions.bounds().top)
+                assertEquals(before, permissions.displayedBounds())
+            }
         }
     }
 }

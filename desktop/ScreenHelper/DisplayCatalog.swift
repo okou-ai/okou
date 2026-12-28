@@ -56,6 +56,10 @@ struct DisplayCatalog {
     return true
   }
 
+  mutating func restart() {
+    epoch += 1
+  }
+
   func packet(flags: Int) -> Data {
     var data = Data()
     func append<T: FixedWidthInteger>(_ value: T) {

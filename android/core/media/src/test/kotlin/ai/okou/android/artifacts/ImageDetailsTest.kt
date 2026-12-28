@@ -53,15 +53,14 @@ class ImageDetailsTest {
             setAttribute(ExifInterface.TAG_BODY_SERIAL_NUMBER, "private-id")
         }
         val groups = details(file)
-        assertEquals(
+        val expectedValue =
             listOf(
                 R.string.image_details_basic,
                 R.string.image_details_capture,
                 R.string.image_details_location,
                 R.string.image_details_other,
-            ),
-            groups.map { it.title },
-        )
+            )
+        assertEquals(expectedValue, groups.map { it.title })
         val fields = groups.flatMap { it.rows }.associate { it.label to it.value }
         assertEquals("20 × 40 px", fields[R.string.image_details_dimensions])
         assertEquals("800", fields[R.string.image_details_count])

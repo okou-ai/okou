@@ -1,3 +1,4 @@
+import { startOAuth } from "./helpers/connector-oauth-client";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { randomUUID } from "node:crypto";
@@ -126,12 +127,15 @@ describe("Get Started task events", () => {
       member.orgRole,
     );
     const started = await accept(
-      setupApp({ context, routes: customConnectorOAuth2Routes })(
-        customConnectorOAuth2Contract,
-      ).start({
-        params: { id: connector.id },
-        headers: { authorization: "Bearer clerk-session" },
-        body: { account: { intent: "add" } },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return setupApp({ context, routes: customConnectorOAuth2Routes })(
+          customConnectorOAuth2Contract,
+        ).start({
+          extraHeaders,
+          params: { id: connector.id },
+          headers: { authorization: "Bearer clerk-session" },
+          body: { completion, account: { intent: "add" } },
+        });
       }),
       [200],
     );

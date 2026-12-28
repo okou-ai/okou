@@ -95,17 +95,15 @@ function createSegmentEnqueue(
         (async (ownerSignal: AbortSignal): Promise<void> => {
           // Segment failure propagates when the recording is completed.
           // It must not reject the PCM writer or stop subsequent audio persistence.
-          const [outcome] = await Promise.allSettled([result]);
+          const outcome = await result;
           ownerSignal.throwIfAborted();
           if (get(segments$).at(-1) !== entry) {
             return;
           }
-          if (outcome?.status === "fulfilled") {
-            if (outcome.value?.kind === "transcribed") {
-              set(refreshAudioInputQuota$);
-            } else if (!outcome.value) {
-              await set(openAudioInputQuotaRecovery$, ownerSignal);
-            }
+          if (outcome?.kind === "transcribed") {
+            set(refreshAudioInputQuota$);
+          } else if (!outcome) {
+            await set(openAudioInputQuotaRecovery$, ownerSignal);
           }
         })(signal),
         Reason.Daemon,

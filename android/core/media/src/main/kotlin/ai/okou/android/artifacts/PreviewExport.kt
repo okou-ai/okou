@@ -25,12 +25,15 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import java.io.File
 import java.io.OutputStream
@@ -40,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -101,6 +105,27 @@ suspend fun copyLocalFileToOutput(
         }
     }
 
+/**
+ * The picker can return before a restored preview finishes downloading. A null source means access
+ * to the original file was lost.
+ */
+@Composable
+fun rememberLocalFileSaveWriter(
+    source: (key: String) -> LocalFileState?,
+): suspend (String, Uri) -> ArtifactSaveResult {
+    val resolver = LocalContext.current.contentResolver
+    val currentSource by rememberUpdatedState(source)
+    return { key, uri ->
+        val state = snapshotFlow { currentSource(key) }.first { it != LocalFileState.Loading }
+        when (state) {
+            null -> ArtifactSaveResult.Denied
+            is LocalFileState.Ready ->
+                copyLocalFileToOutput(state.file) { resolver.openDocumentOutputStream(uri) }
+            else -> ArtifactSaveResult.Failed
+        }
+    }
+}
+
 suspend fun executeExportShare(
     performShare: suspend () -> ArtifactSaveResult,
 ): ArtifactSaveResult =
@@ -145,17 +170,17 @@ fun ArtifactOpenResult.toOpenFailureMessageRes(): Int? =
 class LocalDocumentSave(
     val writingKey: String?,
     val picking: Boolean,
-    private val launchAction: (key: String, filename: String, contentType: String) -> Boolean,
+    private val launchAction: (filename: String, contentType: String) -> Boolean,
 ) {
     val busy: Boolean
         get() = writingKey != null || picking
 
-    fun launch(key: String, filename: String, contentType: String): Boolean =
-        launchAction(key, filename, contentType)
+    fun launch(filename: String, contentType: String): Boolean = launchAction(filename, contentType)
 }
 
 @Composable
 fun rememberLocalDocumentSave(
+    activeKey: String,
     pickerTarget: MutableState<String?>,
     acceptDestination: (key: String) -> Boolean = { true },
     writeSave: suspend (key: String, uri: Uri) -> ArtifactSaveResult,
@@ -163,8 +188,9 @@ fun rememberLocalDocumentSave(
     onInvalidDestination: (key: String) -> Unit = { onOutcome(it, ArtifactSaveResult.Failed) },
     onWriteStarted: (key: String) -> Unit = {},
 ): LocalDocumentSave {
-    val scope = rememberCoroutineScope()
-    var writingKey by remember { mutableStateOf<String?>(null) }
+    // Keep the launcher registered to consume late results, but cancel work on a source change.
+    val scope = key(activeKey) { rememberCoroutineScope() }
+    var writing by remember(activeKey) { mutableStateOf(false) }
 
     val currentAcceptDestination by rememberUpdatedState(acceptDestination)
     val currentWriteSave by rememberUpdatedState(writeSave)
@@ -177,14 +203,16 @@ fun rememberLocalDocumentSave(
             response ->
             val key = pickerTarget.value ?: return@rememberLauncherForActivityResult
             pickerTarget.value = null
-            if (response.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+            if (key != activeKey || response.resultCode != Activity.RESULT_OK) {
+                return@rememberLauncherForActivityResult
+            }
             val uri = extractDocumentResultUri(response)
             if (uri == null) {
                 currentOnInvalidDestination(key)
                 return@rememberLauncherForActivityResult
             }
             if (!currentAcceptDestination(key)) return@rememberLauncherForActivityResult
-            writingKey = key
+            writing = true
             currentOnWriteStarted(key)
             scope.launch {
                 val outcome =
@@ -195,17 +223,17 @@ fun rememberLocalDocumentSave(
                     } catch (_: Exception) {
                         ArtifactSaveResult.Failed
                     } finally {
-                        writingKey = null
+                        writing = false
                     }
                 currentOnOutcome(key, outcome)
             }
         }
 
     return LocalDocumentSave(
-        writingKey = writingKey,
+        writingKey = activeKey.takeIf { writing },
         picking = pickerTarget.value != null,
-        launchAction = { key, filename, contentType ->
-            pickerTarget.value = key
+        launchAction = { filename, contentType ->
+            pickerTarget.value = activeKey
             if (launchDocumentPicker(saveLauncher, filename, contentType)) {
                 true
             } else {
@@ -587,6 +615,7 @@ fun rememberLocalPreviewExport(
 
     val documentSave =
         rememberLocalDocumentSave(
+            activeKey = activeKey,
             pickerTarget = pickerTarget,
             acceptDestination = acceptSaveDestination,
             writeSave = writeSave,
@@ -643,7 +672,8 @@ fun rememberLocalPreviewExport(
         saveResult = effectiveSaveResult,
         saveAction = { key, filename, contentType ->
             if (
-                !isSaveBusyNow() &&
+                key == currentActiveKey &&
+                    !isSaveBusyNow() &&
                     !handoff.active &&
                     !packageConfirmation.active &&
                     currentIsCurrentDestination() &&
@@ -651,7 +681,7 @@ fun rememberLocalPreviewExport(
             ) {
                 saveResult = null
                 feedback.clearTransient()
-                if (!documentSave.launch(key, filename, contentType)) {
+                if (!documentSave.launch(filename, contentType)) {
                     if (currentShouldPublishSaveResult(key, ArtifactSaveResult.Failed)) {
                         saveResult = key to ArtifactSaveResult.Failed
                     }

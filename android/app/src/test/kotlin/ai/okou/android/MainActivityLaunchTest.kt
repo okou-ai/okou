@@ -1,9 +1,7 @@
 package ai.okou.android
 
-import android.content.ComponentName
-import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
+import android.content.*
+import android.content.pm.*
 import android.view.ViewGroup
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
@@ -54,6 +52,8 @@ class MainActivityLaunchTest {
         val info =
             app.packageManager.getActivityInfo(ComponentName(app, MainActivity::class.java), 0)
         assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
+        assertEquals(EXPECTED_RUNTIME_CONFIG_CHANGES, info.configChanges)
+        assertEquals(0, info.configChanges and EXCLUDED_RUNTIME_CONFIG_CHANGES)
     }
 
     @Test
@@ -119,10 +119,9 @@ class MainActivityLaunchTest {
     @Test
     fun nonRootNonLauncherLaunchesStayOpen() {
         assertSessionStarted(Intent(app, MainActivity::class.java), root = false)
-        assertSessionStarted(
-            Intent(Intent.ACTION_MAIN).setComponent(ComponentName(app, MainActivity::class.java)),
-            root = false,
-        )
+        val intent =
+            Intent(Intent.ACTION_MAIN).setComponent(ComponentName(app, MainActivity::class.java))
+        assertSessionStarted(intent, root = false)
     }
 
     @Test
@@ -137,8 +136,7 @@ class MainActivityLaunchTest {
             controller.setup()
             val activity = controller.get()
             val initialSession = activity.sessionModel()
-            val relaunch = launcherIntent()
-            controller.newIntent(relaunch)
+            controller.newIntent(launcherIntent())
             assertFalse(activity.isFinishing)
             assertEquals(Intent.ACTION_MAIN, activity.intent.action)
             assertTrue(activity.intent.hasCategory(Intent.CATEGORY_LAUNCHER))
@@ -156,13 +154,29 @@ class MainActivityLaunchTest {
             viewIntent("$host/native/connector-authorization?attemptId=$id&platform=android")
 
         val prod = appLink("https://app.okou.ai", upper)
-        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(prod))
+        assertEquals(validAttempt, extractConnectorAuthorizationReturn(prod)?.attemptId)
+        val ticket = "a".repeat(43)
+        val link = extractConnectorAuthorizationReturn(viewIntent("${prod.data}#ticket=$ticket"))
+        assertEquals(validAttempt, link?.attemptId)
+        assertEquals(ticket, link?.ticket)
+        assertNull(
+            extractConnectorAuthorizationReturn(
+                viewIntent("${prod.data}#ticket=$ticket&ticket=$ticket"),
+            ),
+        )
+        assertNull(
+            extractConnectorAuthorizationReturn(
+                viewIntent(
+                    "ai.okou.android://connector-authorization/$validAttempt#ticket=$ticket",
+                ),
+            ),
+        )
         val stage = "https://staging-app.omby.ai"
         val staging = appLink(stage, validAttempt)
         val hosts = allowedConnectorReturnHosts(stage)
-        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(staging, hosts))
+        assertEquals(validAttempt, extractConnectorAuthorizationReturn(staging, hosts)?.attemptId)
         val custom = viewIntent("ai.okou.android://connector-authorization/$upper")
-        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(custom))
+        assertEquals(validAttempt, extractConnectorAuthorizationReturn(custom)?.attemptId)
     }
 
     @Test
@@ -196,7 +210,7 @@ class MainActivityLaunchTest {
             ) + rejectedUris.map(::viewIntent)
         for (intent in rejected) {
             val diagnostic = "Expected rejection for $intent"
-            assertNull(diagnostic, extractConnectorAuthorizationAttemptId(intent))
+            assertNull(diagnostic, extractConnectorAuthorizationReturn(intent)?.attemptId)
         }
     }
 

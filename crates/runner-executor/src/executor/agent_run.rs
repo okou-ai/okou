@@ -21,14 +21,13 @@ use super::codex_model_catalog_prefetch::{
     is_eligible as is_codex_model_catalog_prefetch_eligible,
 };
 use super::diagnostics::{
-    AgentBootstrapAbnormalExitLogContext, AgentEnvDiagnostics, AgentStdoutStreamDiagnostics,
+    AgentAbnormalExitLogContext, AgentEnvDiagnostics, AgentStdoutStreamDiagnostics,
     NetworkAuthEnrichment, StdoutDrainReport, build_agent_env_diagnostics,
     build_agent_env_key_diagnostics, check_host_oom, collect_agent_abnormal_exit_diagnostics,
     drain_stdout_to_file, enrich_provider_network_auth_failure, explicit_enospc_evidence,
-    host_oom_evidence_since_now, log_agent_abnormal_exit_env_diagnostics,
+    host_oom_evidence_since_now, is_guest_filesystem_full, log_agent_abnormal_exit_env_diagnostics,
     log_agent_bootstrap_abnormal_exit_diagnostics, log_agent_process_exit_summary,
-    process_exit_code, read_guest_error_file, read_guest_failure_diagnostic_file,
-    should_collect_agent_abnormal_exit_diagnostics,
+    process_exit_code, read_guest_failure_report, should_collect_agent_abnormal_exit_diagnostics,
     should_collect_unattributed_sigkill_resource_diagnostics,
     should_log_agent_bootstrap_abnormal_exit_diagnostics,
 };
@@ -2695,6 +2694,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                     sandbox.id(),
                     start.reuse_result,
                     1,
+                    false,
                 )
                 .await
             } else {
@@ -2761,11 +2761,92 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         stdout_stream_diagnostics,
     );
 
-    let failure_diagnostic = if !cancellation_observed && process_failed(&exit) {
-        read_guest_failure_diagnostic_file(sandbox, context.run_id).await
+    let failure_report = if !cancellation_observed && process_failed(&exit) {
+        read_guest_failure_report(sandbox, context.run_id).await
     } else {
         None
     };
+    let failure_diagnostic = failure_report
+        .as_ref()
+        .and_then(|report| report.diagnostic.clone());
+    let guest_error = failure_report.and_then(|report| report.error_message);
+
+    // Precompute failure text and network-auth eligibility so any deferred
+    // Guest completion in `/dev/shm` can be read before emitting abnormal-exit
+    // diagnostics or building the terminal failure state.
+    let prepared_failure = (!cancellation_observed && process_failed(&exit)).then(|| {
+        let failure_exit_code = process_failure_exit_code(&exit);
+        let stderr = process_failure_stderr(&exit);
+        let guest_memory_oom_killed = guest_memory_oom_killed_agent(
+            agent_domain_oom_kill,
+            &exit,
+            failure_diagnostic.as_ref(),
+        );
+        let error = agent_failure_error(
+            guest_memory_oom_killed,
+            stderr.clone(),
+            guest_error.clone(),
+            failure_exit_code,
+        );
+        let is_runner_job_timeout = matches!(exit.termination, ExecTermination::TimedOut)
+            || diagnostic_is_agent_execution_timeout(failure_diagnostic.as_ref());
+        let network_auth_eligible = !is_runner_job_timeout
+            && failure_diagnostic.as_ref().is_some_and(|diagnostic| {
+                diagnostic.eligible_for_provider_network_auth_classification(&error)
+            });
+        (
+            failure_exit_code,
+            stderr,
+            guest_memory_oom_killed,
+            error,
+            is_runner_job_timeout,
+            network_auth_eligible,
+        )
+    });
+    let network_auth_eligible = prepared_failure
+        .as_ref()
+        .is_some_and(|(_, _, _, _, _, eligible)| *eligible);
+
+    // The ordinary trailer saves a Guest read. A missing or truncated log
+    // cannot tell us whether the Guest left a result for this assignment.
+    let owner = stdout_drain_report
+        .completion_owner
+        .filter(|_| !exit.stream_overflowed);
+    let can_decode_deferred_completion =
+        !config.api_url.is_empty() && !context.sandbox_token.is_empty();
+    if can_decode_deferred_completion
+        && owner != Some(CompletionOwner::Guest)
+        && (super::env::home_completion_enabled(context, &config.api_url)
+            || owner == Some(CompletionOwner::Runner)
+            || network_auth_eligible)
+    {
+        lifecycle.deferred_completion = match sandbox
+            .read_file(&result_path(), MAX_RESULT_BYTES as u64)
+            .await
+        {
+            Ok(None) if owner.is_none() => None,
+            result => {
+                let verified = result.ok().flatten().and_then(|bytes| {
+                    DeferredCompletion::decode(
+                        &bytes,
+                        &context.run_id.to_string(),
+                        &context.sandbox_token,
+                    )
+                });
+                Some(verified.unwrap_or_else(|| {
+                    warn!(run_id = %context.run_id, "Guest completion unavailable or invalid, delaying Runner report");
+                    DeferredCompletion::Runner
+                }))
+            }
+        };
+    }
+
+    let verified_guest_completion = match lifecycle.deferred_completion.as_ref() {
+        Some(DeferredCompletion::Guest { failure_reason, .. }) => Some(*failure_reason),
+        Some(DeferredCompletion::Runner) | None => None,
+    };
+    let has_verified_guest_completion = verified_guest_completion.is_some();
+    let deferred_guest_failure_reason = verified_guest_completion.flatten();
 
     // OOM evidence is captured by trusted Guest control before cleanup and
     // uploaded above, independently of workload counters. An unscoped dmesg
@@ -2775,22 +2856,23 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         // Cancellation remains authoritative over guest failure files. Hard
         // fallback may also leave the guest process without terminal proof.
         Some(ExecutionFailure::cancelled())
-    } else if process_failed(&exit) {
-        let failure_exit_code = process_failure_exit_code(&exit);
-        let stderr = process_failure_stderr(&exit);
-        let should_read_guest_error = stderr.is_empty()
-            || (failure_diagnostic.is_none()
-                && matches!(exit.termination, ExecTermination::Exited { exit_code } if exit_code != 0));
-        let guest_error = if should_read_guest_error {
-            read_guest_error_file(sandbox, context.run_id).await
-        } else {
-            None
-        };
+    } else if let Some((
+        failure_exit_code,
+        stderr,
+        guest_memory_oom_killed,
+        error,
+        is_runner_job_timeout,
+        _,
+    )) = prepared_failure
+    {
+        let guest_filesystem_full =
+            is_guest_filesystem_full(failure_diagnostic.as_ref(), deferred_guest_failure_reason);
         let should_log_bootstrap_diagnostics = should_log_agent_bootstrap_abnormal_exit_diagnostics(
             cancellation_observed,
             &exit,
             failure_diagnostic.as_ref(),
             guest_error.as_deref(),
+            has_verified_guest_completion,
         );
         let should_collect_resource_diagnostics = should_collect_agent_abnormal_exit_diagnostics(
             cancellation_observed,
@@ -2798,6 +2880,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
             &stderr,
             failure_diagnostic.as_ref(),
             guest_error.as_deref(),
+            deferred_guest_failure_reason,
         );
         let should_collect_sigkill_resource_diagnostics =
             should_collect_unattributed_sigkill_resource_diagnostics(
@@ -2808,7 +2891,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         let should_collect_resource_diagnostics =
             should_collect_resource_diagnostics || should_collect_sigkill_resource_diagnostics;
         // Classify the bounded resource probe before emitting the related exit
-        // records so expected rootfs exhaustion has consistent severity.
+        // records so expected filesystem exhaustion has consistent severity.
         let mut resource_diagnostics = if should_collect_resource_diagnostics {
             collect_agent_abnormal_exit_diagnostics(
                 sandbox,
@@ -2816,16 +2899,12 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                 sandbox.id(),
                 start.reuse_result,
                 failure_exit_code,
+                guest_filesystem_full,
             )
             .await
         } else {
             None
         };
-        let guest_memory_oom_killed = guest_memory_oom_killed_agent(
-            agent_domain_oom_kill,
-            &exit,
-            failure_diagnostic.as_ref(),
-        );
         if guest_memory_oom_killed {
             resource_diagnostics = Some(ResourceFailureDiagnostics {
                 failure_kind: Some(ResourceFailureKind::GuestMemoryOomKilled),
@@ -2836,40 +2915,24 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
             let env_key_diagnostics = build_agent_env_key_diagnostics(&env_pairs);
             let resource_failure_kind =
                 resource_diagnostics.and_then(|diagnostics| diagnostics.failure_kind);
+            let log_context = AgentAbnormalExitLogContext {
+                run_id: context.run_id,
+                sandbox_id: sandbox.id(),
+                reuse_result: start.reuse_result,
+                exit: &exit,
+                env_diagnostics: &env_diagnostics,
+                env_key_diagnostics: &env_key_diagnostics,
+                stdout_stream_diagnostics,
+                resource_failure_kind,
+                guest_filesystem_full,
+            };
             if should_log_bootstrap_diagnostics {
-                log_agent_bootstrap_abnormal_exit_diagnostics(
-                    AgentBootstrapAbnormalExitLogContext {
-                        run_id: context.run_id,
-                        sandbox_id: sandbox.id(),
-                        reuse_result: start.reuse_result,
-                        exit: &exit,
-                        env_diagnostics: &env_diagnostics,
-                        env_key_diagnostics: &env_key_diagnostics,
-                        stdout_stream_diagnostics,
-                        resource_failure_kind,
-                    },
-                );
+                log_agent_bootstrap_abnormal_exit_diagnostics(&log_context);
             }
             if should_collect_resource_diagnostics {
-                log_agent_abnormal_exit_env_diagnostics(
-                    context.run_id,
-                    sandbox.id(),
-                    start.reuse_result,
-                    &exit,
-                    &env_diagnostics,
-                    &env_key_diagnostics,
-                    resource_failure_kind,
-                );
+                log_agent_abnormal_exit_env_diagnostics(&log_context);
             }
         }
-        let error = agent_failure_error(
-            guest_memory_oom_killed,
-            stderr,
-            guest_error,
-            failure_exit_code,
-        );
-        let is_runner_job_timeout = matches!(exit.termination, ExecTermination::TimedOut)
-            || diagnostic_is_agent_execution_timeout(failure_diagnostic.as_ref());
         Some(if is_runner_job_timeout {
             ExecutionFailure::runner_job_timeout(
                 failure_exit_code,
@@ -2892,50 +2955,16 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         Some(failure) => enrich_provider_network_auth_failure(failure, &observations).await,
         None => NetworkAuthEnrichment::Ineligible,
     };
-
-    // The ordinary trailer saves a Guest read. A missing or truncated log
-    // cannot tell us whether the Guest left a result for this assignment.
-    let owner = stdout_drain_report
-        .completion_owner
-        .filter(|_| !exit.stream_overflowed);
-    let can_decode_deferred_completion =
-        !config.api_url.is_empty() && !context.sandbox_token.is_empty();
-    if can_decode_deferred_completion
-        && owner != Some(CompletionOwner::Guest)
-        && (super::env::home_completion_enabled(context, &config.api_url)
-            || owner == Some(CompletionOwner::Runner)
-            || network_auth_enrichment != NetworkAuthEnrichment::Ineligible)
+    if let NetworkAuthEnrichment::Reclassified(reason) = network_auth_enrichment
+        && let Some(DeferredCompletion::Guest {
+            exit_code,
+            failure_reason,
+            ..
+        }) = lifecycle.deferred_completion.as_mut()
+        && *exit_code != 0
+        && failure_reason.is_some()
     {
-        lifecycle.deferred_completion = match sandbox
-            .read_file(&result_path(), MAX_RESULT_BYTES as u64)
-            .await
-        {
-            Ok(None) if owner.is_none() => None,
-            result => {
-                let verified = result.ok().flatten().and_then(|bytes| {
-                    DeferredCompletion::decode(
-                        &bytes,
-                        &context.run_id.to_string(),
-                        &context.sandbox_token,
-                    )
-                });
-                Some(verified.unwrap_or_else(|| {
-                    warn!(run_id = %context.run_id, "Guest completion unavailable or invalid, delaying Runner report");
-                    DeferredCompletion::Runner
-                }))
-            }
-        };
-        if let NetworkAuthEnrichment::Reclassified(reason) = network_auth_enrichment
-            && let Some(DeferredCompletion::Guest {
-                exit_code,
-                failure_reason,
-                ..
-            }) = lifecycle.deferred_completion.as_mut()
-            && *exit_code != 0
-            && failure_reason.is_some()
-        {
-            *failure_reason = Some(reason.into());
-        }
+        *failure_reason = Some(reason.into());
     }
 
     let sandbox_reuse_disposition =

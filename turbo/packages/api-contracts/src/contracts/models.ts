@@ -2,6 +2,7 @@ import {
   array,
   number,
   object,
+  record,
   string,
   enum as zEnum,
   type infer as zInfer,
@@ -66,6 +67,11 @@ export type V2ModelPreference = zInfer<typeof v2ModelPreferenceSchema>;
 export const v2ModelsResponseSchema = object({
   preference: v2ModelPreferenceSchema,
   models: array(v2ModelItemSchema),
+  /** Sandbox CLI details keyed by model provider, also used before linking a plan. */
+  providerClis: record(
+    string(),
+    object({ name: string().min(1), version: string().min(1) }),
+  ).optional(),
 });
 export type V2ModelsResponse = zInfer<typeof v2ModelsResponseSchema>;
 

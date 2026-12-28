@@ -1,7 +1,14 @@
 import type { ComponentProps, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { cn, PopoverContent, Skeleton } from "@okouai/ui";
-import { FileText, Folder, Laptop, MessageCircle, Package } from "lucide-react";
+import {
+  FileText,
+  Folder,
+  Laptop,
+  MessageCircle,
+  Package,
+  Smartphone,
+} from "lucide-react";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 import { ChatProjectLabel } from "../projects/project-icon.tsx";
 import { SLASH_ROW_MARKED } from "./slash-template-panel.tsx";
@@ -21,7 +28,9 @@ function scrollSelectedSuggestionIntoView(
 
 function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
   if (suggestion.kind === "remote_device") {
-    return suggestion.kind;
+    return suggestion.deviceKind === "android"
+      ? "android_device"
+      : "remote_device";
   }
   if (suggestion.kind === "artifact") {
     return "artifact";
@@ -29,16 +38,16 @@ function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
   if (suggestion.kind === "workspace_file") {
     return suggestion.entryKind === "directory" ? "directory" : "file";
   }
-  return suggestion.project ? "project" : "chat";
+  return "chat";
 }
 
 // Ranked rows interleave sources, so each row carries its own type icon.
 const SUGGESTION_ICONS = {
+  android_device: Smartphone,
   remote_device: Laptop,
   artifact: Package,
   directory: Folder,
   file: FileText,
-  project: Folder,
   chat: MessageCircle,
 } as const;
 
@@ -53,7 +62,7 @@ function ArtifactSource({
   readonly suggestion: ComposerChatThreadSuggestion;
 }) {
   const title =
-    suggestion.kind === "artifact" ? suggestion.sourceChatThread?.title : null;
+    suggestion.kind === "artifact" ? suggestion.sourceChatThread.title : null;
   if (!title) {
     return null;
   }
@@ -121,7 +130,7 @@ function ComposerMentionSuggestionItem({
   );
 }
 
-/** Holds the first artifact row's place while the Project's artifacts load. */
+/** Holds the first artifact row's place while artifacts load. */
 function ArtifactSuggestionPlaceholder() {
   return (
     <div
@@ -147,7 +156,7 @@ export function ComposerMentionSuggestionMenu({
   readonly menuRef: Ref<HTMLDivElement>;
   readonly anchor?: ComponentProps<typeof PopoverContent>["anchor"];
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
-  /** Project artifacts are still loading below the rows already shown. */
+  /** Artifacts are still loading below the rows already shown. */
   readonly loading: boolean;
   readonly selectedIndex: number;
   readonly onSelectChatThread: (

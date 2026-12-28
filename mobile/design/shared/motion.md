@@ -68,8 +68,7 @@ parallel animations with the same duration still drift apart.
 
 - **Android:** Adds platform-specific motion tokens for Android navigation and
   overlays:
-  - `page`: `360ms`, `(0.35, 0, 0.1, 1)` for full-width page slide-over and
-    bottom-rise previews.
+  - `page`: `360ms`, `(0.35, 0, 0.1, 1)` for full-width page slide-over.
   - `page chrome`: `250ms` (titles and panel levels `200ms`) with standard
     easing `(0.2, 0, 0, 1)`, decelerating entry `(0, 0, 0, 1)`, and
     accelerating exit `(0.3, 0, 1, 1)` for in-place header search,
@@ -130,9 +129,14 @@ The text the reader typed becomes the message. One `send` progress (`200ms`,
   bubble. Its frame, wrap width, and size move together, and the bubble's fill
   is complete halfway. The bubble itself stays empty until the text lands.
 - The transcript moves up under it to its new end, and the composer folds
-  behind it (`composer` timing, synchronized with the system keyboard curve on
-  iOS when the keyboard animates). On Android, a reader far up in the chat first
-  returns to just above the new message, so the travel is always short.
+  behind it. On Android, the composer starts at its displayed height even
+  when the sent draft spans several lines or includes quotes. If the reader
+  resumes editing, the composer takes over from its displayed position and
+  reopens over the usual `220ms`, even if the message lands sooner. A second
+  send starts folding from the height on screen. A reader far up in the chat
+  first returns to just above the new message, so the travel is always
+  short. On iOS the fold uses `composer` timing, synchronized
+  with the system keyboard curve when the keyboard animates.
 - The activity line keeps its place and fades in over `160ms` after landing.
 - A message with files, quotes or mentions, or a voice clip—or on Android more
   than `1,000` characters, and on iOS active IME marked-text composition—does
@@ -140,6 +144,20 @@ The text the reader typed becomes the message. One `send` progress (`200ms`,
   timing).
 - Dragging the transcript hands it back to the reader at once. With reduced
   motion, the message and transcript settle immediately in place.
+
+On Android the top of the open composer lifts with the text before moving
+sideways. Its opaque fill narrows to the message width. A short curve of the
+same color joins the two edges as they part, then pinches away within a
+32 dp gap. The text keeps its size and gains room for new lines before the
+bubble narrows. The toolbar stays clear. A compact composer has no separate
+text row, so only the message lifts. A scrolled draft lifts from the text
+in view, both for a single line scrolled sideways and for a multiline draft
+that wraps into fewer lines in a wider bubble. In a short window, the
+single-line editor shows line breaks as spaces. The bubble restores those
+breaks as it opens, before it lands. When the line wraps, horizontal scrolling
+ends. A wider bubble reveals the final lines as it opens. When wrapping stays
+the same, the text follows the reading edge, including the right edge in
+right-to-left layouts.
 
 The `Sending…` mark, and the matching screen-reader state, appear only when a
 message is still unconfirmed after `2s`.
@@ -161,14 +179,13 @@ follows the growth directly without its own animation.
   for share chrome, where departing chrome yields input/focus immediately;
   `press` ease-out fading incoming content from `70%` to `100%` for workflow
   tabs and search categories). Same-category search typing updates directly.
-- **Previews (Android):** Every preview rises from the bottom over `360ms`
-  (`page`, `(0.35, 0, 0.1, 1)`), leaves the same way, and can be pulled down to
-  dismiss; the system back swipe still moves it sideways. Levels inside a preview (an
-  archive entry, a database table, the full code) use the page slide-over.
-  Details are in [Artifacts and viewers](../features/artifacts.md).
-  Wide search detail selection and wide-pane expand/collapse update directly in
-  place. (iOS uses native sheet presentation and navigation push inside
-  previews.)
+- **Previews (Android):** Previews and levels inside a preview (archive
+  entries, database tables, linked documents, diagrams, full code) all use the
+  standard `360ms` horizontal page slide-over (`page`, `(0.35, 0, 0.1, 1)`) and
+  predictive Back. Details are in
+  [Artifacts and viewers](../features/artifacts.md). Wide search detail
+  selection and wide-pane expand/collapse update directly in place. (iOS uses
+  native sheet presentation and navigation push inside previews.)
 - **Live same-chat title updates (Android):** In the conversation app bar and
   mounted chat rows, use a `200ms` vertical shared-axis crossfade (outgoing
   fades out over `75ms` accelerating while drifting up up to `5dp`, capped at

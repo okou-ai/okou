@@ -62,8 +62,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
             // Sample the whole push, whatever its curve: both pages share the edges on the way.
             val shared =
                 (1..12).count {
-                    advance(32)
-                    assertNoBackdrop("${it * 32} ms into the push")
+                    advanceAndExpect(32) { assertNoBackdrop("${it * 32} ms into the push") }
                     bothPagesReachTheEdges()
                 }
             assertTrue("The push was never caught between its pages", shared > 0)
@@ -161,8 +160,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
             }
             tag("chat_search").assertIsDisplayed()
 
-            val backNode = node(hasContentDescription("Back") and inTag("chat_search"))
-            val back = backNode.clickAction()
+            val back = node(hasContentDescription("Back") and inTag("chat_search")).clickAction()
             compose.runWithManualClock {
                 compose.runOnUiThread { assertTrue(back()) }
                 repeat(3) {

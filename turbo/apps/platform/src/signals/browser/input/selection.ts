@@ -1,6 +1,6 @@
 import { command, type Computed } from "ccstate";
 import type { CdpClient } from "../cdp/client.ts";
-import { isRecord } from "../cdp/errors.ts";
+import { CdpFault, isRecord } from "../cdp/errors.ts";
 import type { InputLifecycle, InputOwner } from "./lifecycle.ts";
 import type { InputJob, InputQueue } from "./queue.ts";
 
@@ -123,7 +123,7 @@ export function createSelectionReader(
       signal.throwIfAborted();
       // The queue releases exceptional and obsolete remote handles itself.
       if (snapshot.exceptionDetails) {
-        throw new Error("Selection unavailable");
+        throw new CdpFault("input", "Selection unavailable");
       }
       const objectId = snapshot.result.objectId;
       using _snapshot = {
@@ -135,7 +135,7 @@ export function createSelectionReader(
       };
       set(check$, job);
       if (!objectId) {
-        throw new Error("Selection unavailable");
+        throw new CdpFault("input", "Selection unavailable");
       }
       const result = await set(queue.callFunction$, job, {
         objectId,
@@ -154,7 +154,7 @@ export function createSelectionReader(
         typeof value.text !== "string" ||
         value.text.length > clipboardTextLimit
       ) {
-        throw new Error("Selection unavailable");
+        throw new CdpFault("input", "Selection unavailable");
       }
       return {
         status: value.status as SelectionResult["status"],
@@ -166,7 +166,7 @@ export function createSelectionReader(
     ({ get, set }, owner: InputOwner): Promise<SelectionResult> => {
       const frameId = get(frameId$);
       if (!frameId || !set(lifecycle.owns$, owner)) {
-        throw new Error("Selection unavailable");
+        throw new CdpFault("input", "Selection unavailable");
       }
       const data: SelectionSnapshot = {
         frameId,

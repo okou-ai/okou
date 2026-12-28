@@ -178,7 +178,7 @@ private struct PlanUpgradeCardContent: View {
         status: summaryStatus
       )
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("plan-upgrade-card")
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(

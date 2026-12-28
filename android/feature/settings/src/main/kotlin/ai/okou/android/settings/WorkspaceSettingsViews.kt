@@ -10,8 +10,6 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouMonoFontFamily
-import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -19,14 +17,13 @@ import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
+import ai.okou.android.SettingsRowPlaceholder
 import ai.okou.android.SettingsSection
+import ai.okou.android.SettingsSwitchRowPlaceholder
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
-import ai.okou.android.designsystem.components.listsandrows.OkouListItem
 import ai.okou.android.designsystem.components.listsandrows.OkouRowCheckmark
-import ai.okou.android.designsystem.components.listsandrows.OkouRowLeading
-import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
 import ai.okou.android.designsystem.components.statusandfeedback.OkouUsageMeter
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -42,6 +39,8 @@ import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
+import ai.okou.android.rememberModalOpener
+import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsRowRipple
@@ -60,12 +59,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -79,7 +78,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -95,8 +93,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -440,7 +440,7 @@ fun settingsRefreshError(
 }
 
 @Composable
-fun WorkspaceSettingsDataPage(
+fun ColumnScope.WorkspaceSettingsDataPage(
     destination: SettingsDestination,
     workspace: String,
     model: WorkspaceSettingsModel?,
@@ -458,7 +458,10 @@ fun WorkspaceSettingsDataPage(
                 if (startupReadFailed) {
                     current.copy(accounts = current.accounts.copy(unavailable = true))
                 } else current
-            if (model != null && actionsEnabled) ModelAccountDialogs(model.accountAccess)
+            val access = model?.accountAccess
+            val prompt = access?.prompt?.collectAsStateWithLifecycle()?.value
+            if (access != null && prompt != null && actionsEnabled)
+                ModelAccountDialogs(access, prompt)
             ModelAccounts(
                 workspace,
                 state,
@@ -469,6 +472,7 @@ fun WorkspaceSettingsDataPage(
                 actionsEnabled = actionsEnabled,
                 waitingForWorkspace = model == null,
                 resetAccount = { model?.reset(it) },
+                accountPromptOpen = prompt != null,
             )
         }
         SettingsDestination.CreditBalance,
@@ -524,11 +528,11 @@ fun githubCommitUrl(commitSha: String): HttpUrl =
     GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build()
 
 @Composable
-fun DeveloperOptionsPage(
+fun ColumnScope.DeveloperOptionsPage(
     snackbar: SnackbarHostState,
     commitSha: String = PackagedBuildCommit.read(LocalContext.current.assets),
     preferences: MemberPreferencesModel? = null,
-    pushDiagnostics: @Composable (() -> Unit)? = null,
+    pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
     featureSwitches: @Composable (() -> Unit)? = null,
 ) {
     val commitUrl = remember(commitSha) { githubCommitUrl(commitSha) }
@@ -545,7 +549,7 @@ fun DeveloperOptionsPage(
     }
     featureSwitches?.invoke()
     RunDebugLogs(preferences)
-    pushDiagnostics?.invoke()
+    pushDiagnostics?.invoke(this)
 }
 
 @Composable
@@ -674,40 +678,19 @@ fun SettingsPlaceholder(
     }
 }
 
-/**
- * One grouped row still loading, on the row's own parts and metrics: the leading graphic's 28 dp
- * slot when the row [leading]s with one, a title line and a supporting line. The row that arrives
- * takes the same place, so nothing moves.
- */
 @Composable
-internal fun SettingsRowPlaceholder(
-    modifier: Modifier = Modifier,
-    leading: Boolean = false,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    OkouListItem(
-        modifier = modifier.fillMaxWidth(),
-        leadingContent =
-            if (leading) {
-                {
-                    OkouRowLeading {
-                        OkouSkeletonBlock(Modifier.size(okouLeadingSize(OkouIconSize.standard)))
-                    }
-                }
-            } else null,
-        supportingContent = {
-            OkouSkeletonLine(
-                MaterialTheme.typography.bodySmall.lineHeight,
-                Modifier.padding(top = OkouSpace.one),
-                Modifier.width(164.dp),
-            )
-        },
-        trailingContent = trailing,
-    ) {
-        OkouSkeletonLine(
-            MaterialTheme.typography.bodyLarge.lineHeight,
-            barModifier = Modifier.width(112.dp),
-        )
+internal fun SettingsSwitchGroupPlaceholder(leading: Boolean) {
+    SettingsGroup {
+        repeat(3) { index ->
+            if (index > 0) {
+                SettingsDivider(
+                    startInset =
+                        if (leading) OkouListDefaults.DividerInsetWithLeading
+                        else OkouListDefaults.DividerInset,
+                )
+            }
+            SettingsSwitchRowPlaceholder(leading = leading)
+        }
     }
 }
 
@@ -724,7 +707,7 @@ internal val ModelAccountProvider.title: Int
         }
 
 @Composable
-fun ModelAccounts(
+fun ColumnScope.ModelAccounts(
     workspace: String,
     state: WorkspaceSettingsState,
     viewportHeight: Dp,
@@ -733,25 +716,30 @@ fun ModelAccounts(
     disconnectAccount: (String) -> Unit = {},
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
-    resetAccount: (String) -> Unit = {},
+    resetAccount: (ModelAccountSubscription) -> Unit = {},
+    accountPromptOpen: Boolean = false,
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val accounts = state.accounts.value
     val accountActionsEnabled =
         actionsEnabled && state.switching.isEmpty() && state.resetting.isEmpty()
-    var confirmResetAccountId by remember { mutableStateOf<String?>(null) }
-    var pendingResetFocusAccountId by remember { mutableStateOf<String?>(null) }
-    val confirmResetAccount = accounts?.find { it.id == confirmResetAccountId }
-    val confirmResetCredits = confirmResetAccount?.availableResetCredits()
-    LaunchedEffect(confirmResetAccountId, confirmResetCredits != null) {
-        if (confirmResetAccountId != null && confirmResetCredits == null) {
-            confirmResetAccountId = null
-        }
+    var resetTarget by remember { mutableStateOf<ModelAccountSubscription?>(null) }
+    var pendingResetFocusAccountId by rememberPendingInteraction<String>(Unit)
+    if (
+        pendingResetFocusAccountId != null &&
+            accounts.orEmpty().none { it.id == pendingResetFocusAccountId }
+    ) {
+        SideEffect { pendingResetFocusAccountId = null }
     }
-    if (confirmResetAccount != null && confirmResetCredits != null) {
+    val reviewedReset = resetTarget
+    val confirmResetAccount = reviewedReset?.let { reviewed ->
+        accounts?.find { it.matchesReviewedAccount(reviewed) }
+    }
+    val confirmResetCredits = confirmResetAccount?.availableResetCredits()
+    if (reviewedReset != null && confirmResetAccount != null && confirmResetCredits != null) {
         val provider = confirmResetAccount.provider
         val accountName =
-            accountVisibleName(confirmResetAccount)
+            reviewedReset.visibleName
                 ?: provider?.let { stringResource(it.title) }
                 ?: stringResource(R.string.settings_model_accounts)
         val locale = LocalLocale.current.platformLocale
@@ -764,16 +752,18 @@ fun ModelAccounts(
         OkouConfirmationDialog(
             title = stringResource(R.string.settings_account_reset_title),
             confirm = stringResource(R.string.settings_account_reset_action),
-            onDismiss = { confirmResetAccountId = null },
+            onDismiss = { resetTarget = null },
             onConfirm = {
-                val id = confirmResetAccount.id
-                confirmResetAccountId = null
-                resetAccount(id)
+                resetTarget = null
+                resetAccount(reviewedReset)
             },
             confirmEnabled = !resetBusy,
+            destructive = true,
         ) {
             Text(stringResource(R.string.settings_account_reset_confirm, accountName, remaining))
         }
+    } else if (reviewedReset != null) {
+        SideEffect { resetTarget = null }
     }
     if (accounts?.isEmpty() == true) {
         ContentEmpty(
@@ -787,7 +777,9 @@ fun ModelAccounts(
                 )
             },
             action = {
-                ConnectAccountPicker(state, accountActionsEnabled) { connectAccount(it, null) }
+                ConnectAccountPicker(state, accountActionsEnabled, accountPromptOpen) {
+                    connectAccount(it, null)
+                }
             },
         )
         return
@@ -842,18 +834,18 @@ fun ModelAccounts(
                                             switch == account.id,
                                             switch != null,
                                             account.id in state.resetting,
-                                            confirmResetAccountId == account.id &&
+                                            confirmResetAccount?.id == account.id &&
                                                 confirmResetCredits != null,
                                             pendingResetFocusAccountId == account.id,
                                             actionsEnabled,
                                             activateAccount,
                                             accountActionsEnabled,
+                                            accountPromptOpen,
                                             { connectAccount(provider, account.id) },
                                             { disconnectAccount(account.id) },
-                                            { restoreFocus ->
-                                                confirmResetAccountId = account.id
-                                                pendingResetFocusAccountId =
-                                                    account.id.takeIf { restoreFocus }
+                                            {
+                                                resetTarget = account
+                                                pendingResetFocusAccountId = account.id
                                             },
                                             {
                                                 if (pendingResetFocusAccountId == account.id) {
@@ -872,6 +864,7 @@ fun ModelAccounts(
                                     provider = providerName,
                                     atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
                                     enabled = accountActionsEnabled,
+                                    holdFocusReturn = accountPromptOpen,
                                 ) {
                                     connectAccount(provider, null)
                                 }
@@ -884,16 +877,11 @@ fun ModelAccounts(
     }
 }
 
-internal fun accountVisibleName(account: ModelAccountSubscription): String? =
-    account.accountEmail?.takeIf(String::isNotBlank)
-        ?: account.workspaceName?.takeIf(String::isNotBlank)
-
 @Composable
 private fun accountDisplayName(
     account: ModelAccountSubscription,
     index: Int,
-): String =
-    accountVisibleName(account) ?: stringResource(R.string.settings_model_account_fallback, index)
+): String = account.visibleName ?: stringResource(R.string.settings_model_account_fallback, index)
 
 @Composable
 private fun ModelAccountRow(
@@ -908,13 +896,14 @@ private fun ModelAccountRow(
     actionsEnabled: Boolean,
     activateAccount: (String) -> Unit,
     accountActionsEnabled: Boolean,
+    holdFocusReturn: Boolean,
     reconnect: () -> Unit,
     disconnect: () -> Unit,
-    requestReset: (restoreFocus: Boolean) -> Unit,
+    requestReset: () -> Unit,
     onResetFocusRestored: () -> Unit,
     nowMillis: () -> Long,
 ) {
-    val visibleName = accountVisibleName(account)
+    val visibleName = account.visibleName
     val accessibleName = accountDisplayName(account, index)
     val isActive = account.isActive == true
     val plan =
@@ -926,32 +915,29 @@ private fun ModelAccountRow(
     val foreground = colors.onSurface
     val resetCredits = account.availableResetCredits()
     val showReset = resetCredits != null
+    val resetEnabled = actionsEnabled && !resetting && !switching
     val rowFocus = remember { FocusRequester() }
     val reconnectFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     val resetButtonFocus = remember { FocusRequester() }
     var resetFocused by remember { mutableStateOf(false) }
     // Capture focus before Compose detaches a hidden reset button.
     val restoreHiddenResetFocus = !showReset && resetFocused
-    LaunchedWhenInteractive(
-        resetDialogOpen,
-        resetting,
-        showReset,
-        account.needsReconnect,
-        restoreFocusAfterReset,
-        restoreHiddenResetFocus,
-    ) {
-        if (restoreFocusAfterReset) {
-            if (resetDialogOpen || resetting) return@LaunchedWhenInteractive
-            onResetFocusRestored()
-            if (showReset && resetButtonFocus.restoreFocusIfKeyboard(inputMode)) {
-                return@LaunchedWhenInteractive
+    if (restoreFocusAfterReset || restoreHiddenResetFocus) {
+        val target =
+            when {
+                resetDialogOpen || resetting -> null
+                showReset -> resetButtonFocus.takeIf { resetEnabled }
+                account.needsReconnect -> reconnectFocus.takeIf { accountActionsEnabled }
+                else -> rowFocus.takeIf { selectionEnabled }
             }
-        } else if (restoreHiddenResetFocus) {
-            resetFocused = false
-        } else return@LaunchedWhenInteractive
-        if (!rowFocus.restoreFocusIfKeyboard(inputMode) && account.needsReconnect) {
-            reconnectFocus.restoreFocusIfKeyboard(inputMode)
+        if (target != null && LocalWindowInfo.current.isWindowFocused) {
+            LaunchedWhenInteractive(target) {
+                if (restoreFocusAfterReset) onResetFocusRestored()
+                if (restoreHiddenResetFocus) resetFocused = false
+                target.restoreFocusIfKeyboard(inputMode)
+            }
         }
     }
     val okou = LocalOkouColors.current
@@ -1034,6 +1020,7 @@ private fun ModelAccountRow(
                     providerName,
                     accessibleName,
                     accountActionsEnabled,
+                    holdFocusReturn,
                     reconnect,
                     disconnect,
                 )
@@ -1058,7 +1045,7 @@ private fun ModelAccountRow(
                 )
                 OkouActionButton(
                     stringResource(UiR.string.okou_action_reconnect),
-                    reconnect,
+                    rememberModalOpener(reconnectFocus, holdFocusReturn, reconnect),
                     Modifier.focusRequester(reconnectFocus),
                     enabled = accountActionsEnabled,
                     treatment = OkouActionTreatment.Text,
@@ -1067,7 +1054,11 @@ private fun ModelAccountRow(
         } else {
             val quotas = account.quotas()
             val currentTime =
-                rememberResetClock(account, quotas.mapNotNull { it.resetAt }, nowMillis)
+                rememberModelAccountResetClock(
+                    account,
+                    account.resetClockDeadlines(quotas),
+                    nowMillis,
+                )
             if (quotas.isEmpty()) {
                 // Unknown usage is one muted row.
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
@@ -1082,12 +1073,12 @@ private fun ModelAccountRow(
                 // One meter per row, full width, shortest window first (iOS `OkouUsageMeter`).
                 quotas.forEach { quota ->
                     SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                    QuotaView(
+                    ModelAccountQuotaRow(
                         quota,
+                        currentTime,
                         Modifier.fillMaxWidth()
                             .padding(OkouListDefaults.RowContentPadding)
                             .okouAnimateContentSize(),
-                        currentTime,
                     )
                 }
             }
@@ -1131,10 +1122,13 @@ private fun ModelAccountRow(
                     expiresAt = account.resetCreditExpiresAt(currentTime),
                     nowMillis = currentTime,
                     resetting = resetting,
-                    enabled = actionsEnabled && !resetting && !switching,
+                    enabled = resetEnabled,
                     resetButtonFocus = resetButtonFocus,
                     onResetFocusChanged = { resetFocused = it },
-                    onRequestReset = { requestReset(resetFocused) },
+                    onRequestReset = {
+                        if (resetFocused) focusManager.clearFocus()
+                        requestReset()
+                    },
                 )
             }
         }
@@ -1233,11 +1227,10 @@ fun modelAccountRemainingLabel(remaining: Double): String {
 
 /** One allowance: what is left and when it resets, on the shared meter. */
 @Composable
-private fun QuotaView(
+fun ModelAccountQuotaRow(
     quota: ModelAccountQuota,
-    modifier: Modifier,
     nowMillis: Long,
-    paired: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val label = modelAccountQuotaLabel(quota)
     val reset = quota.resetAt?.let { quotaResetLabel(it, nowMillis) }
@@ -1247,8 +1240,15 @@ private fun QuotaView(
         return
     }
     // The window is known but its use is not: its name, and when it resets if that much is known.
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(OkouSpace.six)) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+    Column(
+        modifier.semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.six),
+    ) {
+        Text(
+            label,
+            color = LocalOkouColors.current.tokens.foreground,
+            style = MaterialTheme.typography.bodyLarge,
+        )
         SettingsDetailStatus(
             reset ?: stringResource(R.string.settings_quota_unavailable),
             inset = 0.dp,
@@ -1256,15 +1256,15 @@ private fun QuotaView(
     }
 }
 
-/** [nowMillis] for one account's allowances, read again each minute until the last one resets. */
+/** [nowMillis] for one account's allowance and reset-credit deadlines until the last passes. */
 @Composable
-private fun rememberResetClock(
+fun rememberModelAccountResetClock(
     account: ModelAccountSubscription,
-    resets: List<Instant>,
-    nowMillis: () -> Long,
+    deadlines: List<Instant>,
+    nowMillis: () -> Long = System::currentTimeMillis,
 ): Long =
     key(account, nowMillis, rememberSystemTimeFormatRevision()) {
-        rememberExpiryClock(resets, now = { Instant.fromEpochMilliseconds(nowMillis()) })
+        rememberExpiryClock(deadlines, now = { Instant.fromEpochMilliseconds(nowMillis()) })
             .toEpochMilliseconds()
     }
 

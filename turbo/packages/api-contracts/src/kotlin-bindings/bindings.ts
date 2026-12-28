@@ -135,6 +135,10 @@ import {
 } from "../contracts/workflows";
 import { skillImportSessionsContract } from "../contracts/skill-import";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
+import {
+  connectorOAuthBindingRequestSchema,
+  connectorOAuthCompletionContract,
+} from "../contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
@@ -431,6 +435,13 @@ const connectorBindings = [
     route: builtinConnectorsSlugCallbackContract.callback,
   },
   {
+    name: "completeConnectorOauth",
+    domain: "connectors",
+    response: "ConnectorOauthCallback",
+    request: "CompleteConnectorOauthRequest",
+    route: connectorOAuthCompletionContract.complete,
+  },
+  {
     name: "connectorOpenIdStart",
     domain: "connectors",
     response: "ConnectorOauthStart",
@@ -692,6 +703,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "artifactCatalog",
     response: "ArtifactCatalog",
     route: artifactCatalogContract.list,
+  },
+  {
+    domain: "artifacts",
+    name: "searchArtifactMentions",
+    response: "ArtifactMentionResults",
+    route: artifactMentionCandidatesContract.search,
   },
   {
     domain: "artifacts",
@@ -997,6 +1014,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: chatThreadDraftContract.sync,
   },
   {
+    name: "commitThreadDraftIfUnchanged",
+    request: "ConditionalThreadDraft",
+    response: "DraftReceipt",
+    route: chatThreadDraftContract.syncComposer,
+  },
+  {
     domain: "settings",
     name: "userModels",
     response: "UserModels",
@@ -1115,9 +1138,15 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
     name: "forYouSummary",
     response: "ForYouSummary",
+    querySchema: object({}),
     route: feedContract.summary,
   },
-  { name: "forYouCards", response: "ForYouCards", route: feedContract.list },
+  {
+    name: "forYouCards",
+    response: "ForYouCards",
+    querySchema: object({}),
+    route: feedContract.list,
+  },
   {
     name: "markForYouRead",
     response: "ForYouRead",
@@ -1526,6 +1555,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: voiceIoPolishSegmentsContract.post,
   },
   {
+    name: "uploadVoicePackets",
+    request: "VoicePacketRequest",
+    response: "VoicePacketReceipt",
+    route: uploadsContract.voice,
+  },
+  {
     name: "prepareChatUpload",
     request: "PrepareChatUploadRequest",
     response: "PrepareChatUploadResult",
@@ -1767,6 +1802,7 @@ const customConnectorAccessReadSchema = object({
 
 const customConnectorReadSchema = object({
   id: uuid(),
+  updatedAt: string(),
   slug: string(),
   displayName: string(),
   kind: customConnectorKindSchema,
@@ -1955,6 +1991,13 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    name: "ConnectorOAuthBindingRequest",
+    domain: "connectors",
+    schema: connectorOAuthBindingRequestSchema,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
     name: "CustomConnectorOauthStartRequest",
     domain: "connectors",
     schema: customConnectorOAuth2Contract.start.body,
@@ -2057,6 +2100,8 @@ const favoriteDetailBase = fileDetail
     sourceChatThreadId: true,
   })
   .extend({ isOwner: boolean() });
+
+const threadDraftFields = chatThreadByIdContract.patch.body.shape;
 
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ...accountAuthTypes,
@@ -2357,6 +2402,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "artifacts",
     name: "ArtifactCatalog",
     schema: artifactCatalogContract.list.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactMentionResults",
+    schema: artifactMentionCandidatesContract.search.responses[200],
     direction: "output",
   },
   {
@@ -2734,6 +2785,16 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "VoicePacketRequest",
+    schema: uploadsContract.voice.body,
+    direction: "input",
+  },
+  {
+    name: "VoicePacketReceipt",
+    schema: uploadsContract.voice.responses[200],
+    direction: "output",
+  },
+  {
     name: "PrepareChatUploadRequest",
     schema: uploadsContract.prepare.body,
     direction: "input",
@@ -2825,9 +2886,39 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: composerDraftContract.patch.body,
     direction: "input",
   },
+  // The composer PUT and the existing draft routes share all nested input models.
+  {
+    name: "SaveThreadDraftSuggestionPreset",
+    schema: threadDraftFields.suggestionPreset.unwrap(),
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "SaveThreadDraftSync",
+    schema: threadDraftFields.sync.unwrap(),
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "SaveThreadDraftDraftUserMessage",
+    schema: threadDraftFields.draftUserMessage.unwrap(),
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "SaveThreadDraftDraftAttachmentsItem",
+    schema: threadDraftFields.draftAttachments.unwrap().unwrap().element,
+    direction: "input",
+    reusableInput: true,
+  },
   {
     name: "SaveThreadDraft",
     schema: chatThreadByIdContract.patch.body,
+    direction: "input",
+  },
+  {
+    name: "ConditionalThreadDraft",
+    schema: chatThreadDraftContract.syncComposer.body,
     direction: "input",
   },
   {
@@ -2976,14 +3067,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
-    name: "ForYouCreditExpirySnapshot",
-    schema:
-      feedContract.list.responses[200].shape.creditExpiryReminders.unwrap()
-        .element.shape.item,
-    representation: "raw-object",
-    direction: "output",
-  },
-  {
     name: "ForYouReceiptSnapshot",
     schema: feedContract.list.responses[200].shape.receipts.unwrap().element,
     representation: "raw-object",
@@ -2994,7 +3077,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: feedContract.list.responses[200],
     readSchema: feedContract.list.responses[200].pick({
       items: true,
-      creditExpiryReminders: true,
       receipts: true,
     }),
     direction: "output",

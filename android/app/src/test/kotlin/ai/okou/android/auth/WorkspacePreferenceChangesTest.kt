@@ -7,7 +7,6 @@ import ai.okou.android.settings.*
 import ai.okou.android.state.SettingsDestination
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -95,8 +94,7 @@ class WorkspacePreferenceChangesTest : SessionModelTestFixture() {
             defaults.showSettings(SettingsDestination.Overview)
             defaults.state.first { it.selectedModel == "model-1" }
             source.invalidate(ChatChanges(personalInstructions = true, defaultImageModel = true))
-            runCurrent()
-            assertEquals(1, reads)
+            expectCurrent { assertEquals(1, reads) }
 
             val notice = ChatChanges(defaultModel = true)
             completeOnExit(release) {
@@ -105,8 +103,7 @@ class WorkspacePreferenceChangesTest : SessionModelTestFixture() {
                 }
                 assertEquals(2, reads)
             }
-            runCurrent()
-            assertEquals("model-3", defaults.state.value.selectedModel)
+            expectCurrent { assertEquals("model-3", defaults.state.value.selectedModel) }
 
             defaults.showSettings(SettingsDestination.BuiltInTools)
             runStep { source.invalidate(notice.copy(resync = true)) }

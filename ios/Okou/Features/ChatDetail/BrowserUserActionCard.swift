@@ -92,7 +92,7 @@ private struct BrowserUserActionCardContent: View {
         subtitle: action?.siteOrigin.host, status: summaryStatus
       )
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("browser-user-action-card")
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(
@@ -256,7 +256,7 @@ private struct BrowserUserActionCardContent: View {
             if selected { OkouIcon("check", size: OkouIconSize.inline) }
           }
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle()
         .disabled(option.disabled)
       }
     } else {
@@ -289,7 +289,7 @@ private struct BrowserUserActionCardContent: View {
           if selected { OkouIcon("check", size: OkouIconSize.inline) }
         }
       }
-      .buttonStyle(.plain)
+      .okouPlainButtonStyle()
       .disabled(option.disabled)
     }
   }

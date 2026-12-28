@@ -42,9 +42,10 @@ export interface ConnectorAccountActionDescriptor {
   readonly threadId: string;
 }
 
-type ConnectorAccountActionConnector =
+export type ConnectorAccountActionConnector =
   | {
       readonly kind: "builtin";
+      readonly label: string | undefined;
       readonly icon: PublicConnectorCatalogIcon | undefined;
     }
   | {
@@ -64,16 +65,16 @@ export type ConnectorAccountActionStatus =
 
 export interface ConnectorAccountActionSignals {
   readonly duration$: Computed<UserPermissionGrantExpiresIn>;
-  readonly selectDuration$: Command<
-    void,
-    [duration: UserPermissionGrantExpiresIn]
-  >;
   readonly status$: Computed<Promise<ConnectorAccountActionStatus>>;
   readonly connector$: Computed<Promise<ConnectorAccountActionConnector>>;
   readonly followup$: Computed<CardReceipt | null>;
   readonly confirm$: Command<
     Promise<void>,
-    [grantConfirmed: boolean, signal: AbortSignal]
+    [
+      grantConfirmed: boolean,
+      duration: UserPermissionGrantExpiresIn,
+      signal: AbortSignal,
+    ]
   >;
 }
 
@@ -186,18 +187,15 @@ export function createConnectorAccountActionSignals(
     target.kind === "custom"
       ? customActionConnector(target.customConnectorId)
       : computed(async (get): Promise<ConnectorAccountActionConnector> => {
+          const definition = definition$ ? await get(definition$) : undefined;
           return {
             kind: "builtin",
-            icon: definition$ ? (await get(definition$))?.icon : undefined,
+            label: definition?.label,
+            icon: definition?.icon,
           };
         });
   const receipt = createCardReceipt(threadId, requestId, receipts$);
   const duration$ = state<UserPermissionGrantExpiresIn>("1h");
-  const selectDuration$ = command(
-    ({ set }, duration: UserPermissionGrantExpiresIn) => {
-      set(duration$, duration);
-    },
-  );
   const localContinued$ = state(false);
   const followup$ = computed((get) => {
     return get(receipt.status$) ?? (get(localContinued$) ? "sent" : null);
@@ -218,6 +216,7 @@ export function createConnectorAccountActionSignals(
     async (
       { get, set },
       grantConfirmed: boolean,
+      expiresIn: UserPermissionGrantExpiresIn,
       signal: AbortSignal,
     ): Promise<void> => {
       if (get(followup$) || (await set(receipt.check$, signal))) {
@@ -232,7 +231,8 @@ export function createConnectorAccountActionSignals(
         if (!grantConfirmed) {
           return;
         }
-        const expiresIn = get(duration$);
+        // The label names this duration while it is saved and after a failure.
+        set(duration$, expiresIn);
         if (!(await set(reverify$, signal))) {
           return;
         }
@@ -268,7 +268,6 @@ export function createConnectorAccountActionSignals(
     duration$: computed((get) => {
       return get(duration$);
     }),
-    selectDuration$,
     status$,
     connector$,
     confirm$,

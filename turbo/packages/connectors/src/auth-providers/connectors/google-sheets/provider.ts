@@ -32,6 +32,7 @@ export const googleSheetsProvider: AuthCodeConnectorAuthProvider<"google-sheets"
           clientSecret,
           code,
           redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

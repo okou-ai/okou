@@ -10,6 +10,8 @@ import {
   AntigravityTokenRefreshError,
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
+import { getChatgptSecretName } from "@okouai/connectors/auth-providers/model-providers/codex-oauth/oauth";
+import { refreshCodexAccountOnDemand$ } from "./codex-token-refresh.service";
 import { rootSignal$ } from "../context/root";
 import {
   featureSwitchContextFromRows,
@@ -339,10 +341,18 @@ interface PreparedAntigravityFirewallAuth {
   readonly featureSwitchContext: FeatureSwitchContext;
 }
 
+interface DeferredCodexRuntimeGroup {
+  readonly providerKey: string;
+  readonly userId: string;
+  readonly sourceId: string;
+  readonly outputs: readonly { readonly key: string; readonly name: string }[];
+}
+
 interface PreparedNonCustomFirewallAuth {
   readonly kind: "non-custom";
   readonly builtinMcpExpiresAt: number | null;
   readonly subscriptionExpiresAt: number | null;
+  readonly deferredCodexGroups: readonly DeferredCodexRuntimeGroup[];
   readonly connectorCatalogSnapshot: ConnectorRuntimeAuthSelection;
   readonly featureSwitchContext: FeatureSwitchContext;
   readonly secrets: Record<string, string>;
@@ -2237,6 +2247,7 @@ const syncFirewallRuntimeSecrets$ = command(
   ): Promise<{
     readonly expiresAt: number | null;
     readonly reconnectRequiredProviderKeys: readonly string[];
+    readonly deferredCodexGroups: readonly DeferredCodexRuntimeGroup[];
   }> {
     if (args.body.secretConnectorMap) {
       const lookups = referencedMappedSecretEntries({
@@ -2310,8 +2321,13 @@ const syncFirewallRuntimeSecrets$ = command(
           secretConnectorMetadataMap: args.body.secretConnectorMetadataMap,
           referencedKeys: args.referencedKeys,
           featureSwitchContext: args.featureSwitchContext,
+          forceRefresh: args.body.forceRefresh === true,
         })
-      : { expiresAt: null, reconnectRequiredProviderKeys: [] };
+      : {
+          expiresAt: null,
+          reconnectRequiredProviderKeys: [],
+          deferredCodexGroups: [],
+        };
     syncPlatformRuntimeSecrets({
       secrets: args.secrets,
       secretConnectorMap: args.body.secretConnectorMap,
@@ -2736,6 +2752,7 @@ const prepareFirewallAuthResolutionContext$ = command(
         readonly ok: true;
         readonly context: FirewallAuthResolutionContext;
         readonly subscriptionExpiresAt: number | null;
+        readonly deferredCodexGroups: readonly DeferredCodexRuntimeGroup[];
       }
     | { readonly ok: false; readonly response: ResolveFirewallAuthResult }
   > {
@@ -2804,9 +2821,17 @@ const prepareFirewallAuthResolutionContext$ = command(
         ),
       };
     }
+    const deferredCodexSecretKeys = new Set(
+      syncedSubscriptions.deferredCodexGroups.flatMap((group) => {
+        return group.outputs.map((output) => {
+          return output.key;
+        });
+      }),
+    );
     const hasMissingSecrets = [...referenced.secrets].some((key) => {
       return (
         !Object.hasOwn(args.secrets, key) &&
+        !deferredCodexSecretKeys.has(key) &&
         !canResolveMissingAccessSecret({
           key,
           secretConnectorMap: body.secretConnectorMap,
@@ -2834,6 +2859,7 @@ const prepareFirewallAuthResolutionContext$ = command(
         connectorAccessBySlug,
       },
       subscriptionExpiresAt: syncedSubscriptions.expiresAt,
+      deferredCodexGroups: syncedSubscriptions.deferredCodexGroups,
     };
   },
 );
@@ -4062,6 +4088,7 @@ const prepareNonCustomFirewallAuth$ = command(
             ? builtinMcpExpiresAt
             : null,
         subscriptionExpiresAt: prepared.subscriptionExpiresAt,
+        deferredCodexGroups: prepared.deferredCodexGroups,
         connectorCatalogSnapshot,
         featureSwitchContext,
         secrets,
@@ -4174,6 +4201,97 @@ const readMatchedFirewallVariables$ = command(
   },
 );
 
+const resolveDeferredCodexFirewallGroups$ = command(
+  async function resolveDeferredCodexFirewallGroups(
+    { set },
+    args: {
+      readonly auth: FirewallAuth;
+      readonly prepared: PreparedNonCustomFirewallAuth;
+    },
+    signal: AbortSignal,
+  ): Promise<{
+    readonly expiresAt: number | null;
+    readonly refreshedConnectors: readonly string[];
+    readonly refreshedSecrets: readonly string[];
+    readonly failedConnectors: readonly string[];
+    readonly reconnectRequiredConnectors: readonly string[];
+    readonly unavailableConnectors: readonly string[];
+  }> {
+    const accessSecretName = getChatgptSecretName();
+    let expiresAt: number | null = null;
+    const refreshedConnectors: string[] = [];
+    const refreshedSecrets: string[] = [];
+    const failedConnectors: string[] = [];
+    const reconnectRequiredConnectors: string[] = [];
+    const unavailableConnectors: string[] = [];
+
+    for (const group of args.prepared.deferredCodexGroups) {
+      signal.throwIfAborted();
+      const result = await set(
+        refreshCodexAccountOnDemand$,
+        {
+          orgId: args.auth.orgId,
+          userId: group.userId,
+          accountId: group.sourceId,
+          runId: args.auth.runId,
+          featureSwitchContext: args.prepared.featureSwitchContext,
+          requestedSecretNames: group.outputs.map((output) => {
+            return output.name;
+          }),
+        },
+        signal,
+      );
+      if (result.kind === "unavailable") {
+        unavailableConnectors.push(group.providerKey);
+        break;
+      }
+      if (result.kind === "reconnect-required") {
+        reconnectRequiredConnectors.push(group.providerKey);
+        continue;
+      }
+      if (result.kind === "refresh-failed") {
+        failedConnectors.push(group.providerKey);
+        continue;
+      }
+      expiresAt = mergeExpiresAt(
+        expiresAt,
+        result.tokenExpiresAt
+          ? Math.floor(result.tokenExpiresAt.getTime() / 1000)
+          : undefined,
+      );
+      for (const output of group.outputs) {
+        const value = result.values.get(output.name);
+        if (value?.trim()) {
+          args.prepared.secrets[output.key] = value;
+        } else {
+          delete args.prepared.secrets[output.key];
+        }
+      }
+      if (result.refreshed) {
+        refreshedConnectors.push(group.providerKey);
+        refreshedSecrets.push(
+          ...group.outputs
+            .filter((output) => {
+              return output.name === accessSecretName;
+            })
+            .map((output) => {
+              return output.key;
+            }),
+        );
+      }
+    }
+
+    return {
+      expiresAt,
+      refreshedConnectors,
+      refreshedSecrets,
+      failedConnectors,
+      reconnectRequiredConnectors,
+      unavailableConnectors,
+    };
+  },
+);
+
 const resolveNonCustomFirewallAuthMaterial$ = command(
   async function resolveNonCustomFirewallAuthMaterial(
     { set },
@@ -4182,16 +4300,18 @@ const resolveNonCustomFirewallAuthMaterial$ = command(
       readonly body: FirewallAuthBody;
       readonly prepared: PreparedNonCustomFirewallAuth;
     },
+    signal: AbortSignal,
   ): Promise<FirewallAuthMaterialResolution> {
     const { connectorAccessBySlug, referenced } = args.prepared.context;
     let expiresAt = mergeExpiresAt(
       args.prepared.builtinMcpExpiresAt,
       args.prepared.subscriptionExpiresAt ?? undefined,
     );
-    let refreshedConnectors: readonly string[] = [];
-    let refreshedSecrets: readonly string[] = [];
-    let failedConnectors: readonly string[] = [];
-    let unavailableConnectors: readonly string[] = [];
+    const refreshedConnectors: string[] = [];
+    const refreshedSecrets: string[] = [];
+    const failedConnectors: string[] = [];
+    const reconnectRequiredConnectors: string[] = [];
+    const unavailableConnectors: string[] = [];
     let failureReason: FirewallAuthFailureReason | undefined;
 
     if (args.body.secretConnectorMap) {
@@ -4207,16 +4327,48 @@ const resolveNonCustomFirewallAuthMaterial$ = command(
         featureSwitchContext: args.prepared.featureSwitchContext,
         forceRefresh: args.body.forceRefresh ?? false,
       });
+      signal.throwIfAborted();
       expiresAt = mergeExpiresAt(expiresAt, result.expiresAt ?? undefined);
-      refreshedConnectors = result.refreshedConnectors;
-      refreshedSecrets = result.refreshedSecrets;
-      failedConnectors = result.failedConnectors;
-      unavailableConnectors = result.unavailableConnectors;
+      refreshedConnectors.push(...result.refreshedConnectors);
+      refreshedSecrets.push(...result.refreshedSecrets);
+      failedConnectors.push(...result.failedConnectors);
+      unavailableConnectors.push(...result.unavailableConnectors);
       failureReason = result.failureReason;
+    }
+
+    if (
+      unavailableConnectors.length === 0 &&
+      failedConnectors.length === 0 &&
+      args.prepared.deferredCodexGroups.length > 0
+    ) {
+      const codexResult = await set(
+        resolveDeferredCodexFirewallGroups$,
+        { auth: args.auth, prepared: args.prepared },
+        signal,
+      );
+      expiresAt = mergeExpiresAt(expiresAt, codexResult.expiresAt ?? undefined);
+      refreshedConnectors.push(...codexResult.refreshedConnectors);
+      refreshedSecrets.push(...codexResult.refreshedSecrets);
+      reconnectRequiredConnectors.push(
+        ...codexResult.reconnectRequiredConnectors,
+      );
+      unavailableConnectors.push(...codexResult.unavailableConnectors);
+      if (codexResult.failedConnectors.length > 0) {
+        failedConnectors.push(...codexResult.failedConnectors);
+        failureReason ??= "upstream_provider";
+      }
     }
 
     if (unavailableConnectors.length > 0) {
       return { ok: false, response: connectorNotConfigured() };
+    }
+    if (reconnectRequiredConnectors.length > 0) {
+      return {
+        ok: false,
+        response: connectorReconnectRequired(
+          [...new Set(reconnectRequiredConnectors)].sort(),
+        ),
+      };
     }
     if (failedConnectors.length > 0) {
       return {
@@ -4240,6 +4392,7 @@ const resolveNonCustomFirewallAuthMaterial$ = command(
       args.body,
       args.prepared.context,
     );
+    signal.throwIfAborted();
     if (vars === undefined) {
       return { ok: false, response: connectorNotConfigured() };
     }
@@ -4431,11 +4584,15 @@ const resolveFirewallAuthMaterial$ = command(
       signal.throwIfAborted();
       return resolution;
     }
-    const resolution = await set(resolveNonCustomFirewallAuthMaterial$, {
-      auth: args.auth,
-      body: args.prepared.context.body,
-      prepared: args.prepared,
-    });
+    const resolution = await set(
+      resolveNonCustomFirewallAuthMaterial$,
+      {
+        auth: args.auth,
+        body: args.prepared.context.body,
+        prepared: args.prepared,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     return resolution;
   },
@@ -4814,15 +4971,37 @@ const syncPersonalSubscriptionRuntimeBundles$ = command(
         Record<string, SecretConnectorMetadata> | undefined;
       readonly referencedKeys: Set<string>;
       readonly featureSwitchContext: FeatureSwitchContext;
+      readonly forceRefresh?: boolean;
     },
   ): Promise<{
     readonly expiresAt: number | null;
     readonly reconnectRequiredProviderKeys: readonly string[];
+    readonly deferredCodexGroups: readonly DeferredCodexRuntimeGroup[];
   }> {
     const db = get(db$);
     let expiresAt: number | null = null;
     const reconnectRequiredProviderKeys = new Set<string>();
+    const deferredCodexGroups: DeferredCodexRuntimeGroup[] = [];
+    const accessSecretName = getChatgptSecretName();
     for (const group of personalSubscriptionRuntimeGroups(args)) {
+      if (
+        args.forceRefresh === true &&
+        group.type === "codex-oauth-token" &&
+        group.outputs.some((output) => {
+          return output.name === accessSecretName;
+        })
+      ) {
+        for (const output of group.outputs) {
+          delete args.secrets[output.key];
+        }
+        deferredCodexGroups.push({
+          providerKey: group.providerKey,
+          userId: group.userId,
+          sourceId: group.sourceId,
+          outputs: group.outputs,
+        });
+        continue;
+      }
       const bundle = await readPersonalSubscriptionBundle(db, {
         orgId: args.orgId,
         userId: group.userId,
@@ -4852,6 +5031,7 @@ const syncPersonalSubscriptionRuntimeBundles$ = command(
     return {
       expiresAt,
       reconnectRequiredProviderKeys: [...reconnectRequiredProviderKeys].sort(),
+      deferredCodexGroups,
     };
   },
 );

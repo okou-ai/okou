@@ -14,7 +14,7 @@ export async function capturePaidOnboardingFailure(
   credentialFileName: string,
   outputDirectory: string,
   checkoutObservation?: StripeCheckoutObservation,
-): Promise<void> {
+): Promise<readonly string[]> {
   const diagnosticDirectory = join(
     outputDirectory,
     "e2e-runner-checkout-diagnostics",
@@ -22,26 +22,32 @@ export async function capturePaidOnboardingFailure(
   const fileStem = credentialFileName.replace(/\.json$/u, "");
   await mkdir(diagnosticDirectory, { recursive: true });
 
+  const statePath = join(diagnosticDirectory, `${fileStem}.json`);
+  const screenshotPath = join(diagnosticDirectory, `${fileStem}.png`);
   const results = await Promise.allSettled([
-    writePaidOnboardingState(
-      page,
-      join(diagnosticDirectory, `${fileStem}.json`),
-      checkoutObservation,
+    writePaidOnboardingState(page, statePath, checkoutObservation).then(
+      () => statePath,
     ),
-    page.screenshot({
-      fullPage: true,
-      path: join(diagnosticDirectory, `${fileStem}.png`),
-      // A failure may happen after payment fields were filled. Mask controls
-      // in every frame, including Stripe's embedded form and child card fields.
-      mask: page
-        .frames()
-        .map((frame) => frame.locator("input, select, textarea")),
-      timeout: 5_000,
-    }),
+    page
+      .screenshot({
+        fullPage: true,
+        path: screenshotPath,
+        // A failure may happen after payment fields were filled. Mask controls
+        // in every frame, including Stripe's embedded form and child card fields.
+        mask: page
+          .frames()
+          .map((frame) => frame.locator("input, select, textarea")),
+        timeout: 5_000,
+      })
+      .then(() => screenshotPath),
   ]);
-  if (!results.some((result) => result.status === "fulfilled")) {
+  const paths = results.flatMap((result) =>
+    result.status === "fulfilled" ? [result.value] : [],
+  );
+  if (!paths.length) {
     throw new Error("Unable to capture any paid onboarding diagnostic");
   }
+  return paths;
 }
 
 async function writePaidOnboardingState(

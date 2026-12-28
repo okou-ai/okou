@@ -1,3 +1,10 @@
+import {
+  isObject,
+  previewHeaders,
+  requestJson,
+  RunnerApiError,
+} from "./api-response";
+
 export interface CliTokenOptions {
   readonly apiUrl: string;
   readonly clerkSessionToken: string;
@@ -5,13 +12,7 @@ export interface CliTokenOptions {
 }
 
 export async function issueCliToken(options: CliTokenOptions): Promise<string> {
-  const commonHeaders = new Headers({ "Content-Type": "application/json" });
-  if (options.vercelAutomationBypassSecret) {
-    commonHeaders.set(
-      "x-vercel-protection-bypass",
-      options.vercelAutomationBypassSecret,
-    );
-  }
+  const commonHeaders = previewHeaders(options.vercelAutomationBypassSecret);
 
   const device = await postJson(
     "create CLI device authorization",
@@ -49,21 +50,11 @@ async function postJson(
   headers: Headers,
   body: object,
 ): Promise<unknown> {
-  const response = await fetch(url, {
+  return await requestJson(operation, url, {
     method: "POST",
     headers,
     body: JSON.stringify(body),
   });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`${operation} failed with HTTP ${response.status}`);
-  }
-
-  try {
-    return (await response.json()) as unknown;
-  } catch (cause) {
-    throw new Error(`${operation} returned invalid JSON`, { cause });
-  }
 }
 
 function readStringProperty(
@@ -71,16 +62,12 @@ function readStringProperty(
   property: string,
   operation: string,
 ): string {
-  if (!isRecord(value)) {
-    throw new Error(`${operation} returned no ${property}`);
+  if (!isObject(value)) {
+    throw new RunnerApiError(`${operation} returned no ${property}`);
   }
   const propertyValue = value[property];
   if (typeof propertyValue !== "string" || propertyValue.length === 0) {
-    throw new Error(`${operation} returned no ${property}`);
+    throw new RunnerApiError(`${operation} returned no ${property}`);
   }
   return propertyValue;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }

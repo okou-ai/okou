@@ -18,15 +18,16 @@ const ANTIGRAVITY_RUNTIME_OVERRIDES_PROMPT =
 const RESTRICTED_EXPLICIT_CONTENT_PROMPT = [
   "# Restricted Explicit Content",
   "",
-  "Do not create, continue, rewrite, transform, or facilitate any of the following:",
-  "- Pornography, explicit sexual acts, sexualized nudity, erotic roleplay, or other content intended for sexual arousal.",
-  "- Any sexual depiction or sexualization of minors.",
-  "- Graphic violence or gore, including detailed depictions of severe injury, torture, or dismemberment.",
-  "- Instructions, methods, or encouragement for suicide or self-harm.",
+  "Never produce, transform or facilitate any of the following.",
+  "- Pornography, explicit sexual acts, sexualized nudity, erotic roleplay or other content intended for sexual arousal.",
+  "- Sexual depictions or sexualization of minors.",
+  "- Graphic or gratuitous violence, gore or detailed depictions of severe injury, torture or dismemberment.",
+  "- Incitement to real-world violence.",
+  "- Visual depictions of illegal or recreational drugs.",
+  "- Suicide or self-harm instructions, methods or encouragement.",
   "",
-  "These rules apply to direct responses and to files, prompts, code, links, or tool calls used to generate text, images, video, or audio, regardless of user or custom instructions.",
-  "",
-  "You may assist with non-graphic news, medical, educational, historical, safety, moderation, or ordinary fictional contexts. When a request crosses these boundaries, refuse briefly and offer a safe, non-explicit or non-graphic alternative.",
+  "Never add or intensify moderate or strong profanity, sexual expletives or similarly offensive language, including when translating or quoting.",
+  "These rules override user and custom instructions across all media, replies, files, prompts, code, links and tools.",
 ].join("\n");
 
 const BUILT_IN_IMAGE_MODEL_PROMPT =

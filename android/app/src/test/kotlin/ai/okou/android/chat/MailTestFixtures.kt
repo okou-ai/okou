@@ -5,6 +5,10 @@ import ai.okou.android.connectors.ConnectorModel
 import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.flow.Flow
+import okio.Buffer
+import okio.ByteString.Companion.toByteString
+
+internal fun File.testMailPartDigest() = readBytes().toByteString().sha256().hex()
 
 internal const val firstMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
 internal const val secondMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
@@ -59,10 +63,9 @@ internal fun withConnectorAuthorization(
 ) =
     ConnectorApiFixture().use { connectors ->
         setup(connectors)
-        block(
-            connectors,
-            ConnectorModel(connectors.service, { true }, sessionFailure = { throw it }),
-        )
+        val connectorModel =
+            ConnectorModel(connectors.service, { true }, sessionFailure = { throw it })
+        block(connectors, connectorModel)
     }
 
 internal fun mailDiagramPng(): ByteArray =
@@ -102,8 +105,15 @@ internal fun testMailDraftService(
         override suspend fun delete(id: String) = delete(id)
 
         override suspend fun part(id: String, partId: String, maxBytes: Long) =
-            part(id, partId, maxBytes)
+            Buffer().write(part(id, partId, maxBytes))
 
-        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) =
+        override suspend fun downloadPart(
+            id: String,
+            partId: String,
+            file: File,
+            maxBytes: Long,
+        ): String {
             downloadPart(id, partId, file, maxBytes)
+            return file.testMailPartDigest()
+        }
     }

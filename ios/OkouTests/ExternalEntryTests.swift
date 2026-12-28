@@ -10,6 +10,30 @@ import XCTest
 
 @MainActor
 final class ExternalEntryTests: XCTestCase {
+  func testOnlyTheVerifiedConnectorReturnMayCarryAnOpaqueTicket() throws {
+    let host = try XCTUnwrap(
+      Bundle.main.object(forInfoDictionaryKey: "ConnectorCallbackHost") as? String)
+    let id = UUID().uuidString.lowercased()
+    let ticket = String(repeating: "A", count: 43)
+    let path = "https://\(host)/native/connector-authorization?attemptId=\(id)"
+    let legacy = "ai.okou.ios://connector-authorization/\(id)"
+    let url = try XCTUnwrap(URL(string: path + "#ticket=" + ticket))
+    let result = try XCTUnwrap(ConnectorProviderAuthorization.returnLink(url))
+    XCTAssertEqual(result.attemptID, id)
+    XCTAssertEqual(result.ticket, ticket)
+    let recovery = try XCTUnwrap(URL(string: legacy))
+    XCTAssertEqual(ConnectorProviderAuthorization.returnAttemptID(recovery), id)
+    XCTAssertNil(ConnectorProviderAuthorization.returnLink(recovery)?.ticket)
+    for invalid in [
+      path + "&ticket=" + ticket, path + "#ticket=" + ticket + "&ticket=" + ticket,
+      path + "#ticket=short", legacy + "#ticket=" + ticket,
+      path.replacingOccurrences(of: host, with: "other.example")
+    ] {
+      let link = try XCTUnwrap(URL(string: invalid))
+      XCTAssertNil(ConnectorProviderAuthorization.returnLink(link))
+    }
+  }
+
   private let phone = NotificationSystemFixture()
   private func center() throws -> NotificationService {
     let id = UUID().uuidString

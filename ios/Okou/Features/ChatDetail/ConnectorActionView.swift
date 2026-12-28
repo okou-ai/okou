@@ -109,7 +109,7 @@ private struct ConnectorActionCardContent: View {
         title: title, icon: "link", subtitle: account, status: summaryStatus,
         showsDisclosure: canActivate)
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .disabled(!canActivate)
     .accessibilityIdentifier("connector-action-card")
   }

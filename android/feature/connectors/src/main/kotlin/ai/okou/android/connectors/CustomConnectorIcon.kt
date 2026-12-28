@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouCategoricalPalette
 import ai.okou.android.OkouMonogramAvatar
+import ai.okou.android.designsystem.components.identity.okouAvatarInitial
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -29,7 +30,6 @@ import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import java.security.MessageDigest
 import java.util.Base64
-import java.util.Locale
 
 internal const val MAX_CUSTOM_CONNECTOR_ICON_BYTES = 131_072
 private const val MAX_CUSTOM_CONNECTOR_ICON_BASE64_CHARS =
@@ -89,20 +89,10 @@ internal fun customConnectorMonogramColors(
     )
 }
 
-internal fun customConnectorMonogram(displayName: String): String {
-    val trimmed = displayName.trim()
-    if (trimmed.isEmpty()) return "?"
-    var index = 0
-    while (index < trimmed.length) {
-        val codePoint = trimmed.codePointAt(index)
-        if (Character.isLetter(codePoint)) {
-            return String(Character.toChars(codePoint)).uppercase(Locale.ROOT)
-        }
-        index += Character.charCount(codePoint)
-    }
-    val first = trimmed.codePointAt(0)
-    return String(Character.toChars(first)).uppercase(Locale.ROOT)
-}
+internal fun customConnectorMonogram(displayName: String): String =
+    okouAvatarInitial(displayName) { Character.isLetter(it.codePointAt(0)) }
+        ?: okouAvatarInitial(displayName)
+        ?: "?"
 
 private fun customConnectorIconCacheKey(bytes: ByteArray): String {
     val digest = MessageDigest.getInstance("SHA-256").digest(bytes)

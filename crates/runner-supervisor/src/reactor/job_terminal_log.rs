@@ -4,6 +4,7 @@
 //! and failure severity policy. The job spawn module owns when the event is
 //! emitted relative to executor completion and sandbox finalization.
 
+use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
 use guest_contracts::diagnostics::{
     AgentFramework, CliObservedExitDiagnostic, CliObservedExitKind, CliTerminationDiagnostic,
     EventDeliveryDiagnostic, FailureClass, FailureDetailSource, FailureDiagnostic, FailureReason,
@@ -20,6 +21,7 @@ pub(super) fn log_terminal_job_outcome(
     reused: bool,
     cancelled: bool,
     failure: Option<&executor::ExecutionFailure>,
+    deferred_guest_failure_reason: Option<RequestFailureReason>,
     error_tail_max_bytes: usize,
 ) {
     // Single sink for any accepted job's terminal state. Cancellation gets
@@ -28,7 +30,14 @@ pub(super) fn log_terminal_job_outcome(
     match (cancelled, failure) {
         (true, _) => info!(run_id = %run_id, exit_code, reused, "job cancelled"),
         (false, Some(failure)) => {
-            log_job_execution_failed(run_id, exit_code, reused, failure, error_tail_max_bytes);
+            log_job_execution_failed(
+                run_id,
+                exit_code,
+                reused,
+                failure,
+                deferred_guest_failure_reason,
+                error_tail_max_bytes,
+            );
         }
         (false, None) => info!(run_id = %run_id, exit_code, reused, "job finished"),
     }
@@ -39,9 +48,14 @@ fn log_job_execution_failed(
     exit_code: i32,
     reused: bool,
     failure: &executor::ExecutionFailure,
+    deferred_guest_failure_reason: Option<RequestFailureReason>,
     error_tail_max_bytes: usize,
 ) {
     let diagnostic = failure.diagnostic.as_ref();
+    let logged_failure_reason = diagnostic
+        .and_then(|diagnostic| diagnostic.failure_reason)
+        .map(FailureReason::as_str)
+        .or_else(|| deferred_guest_failure_reason.and_then(request_failure_reason_log_str));
     let cli_termination_fields = JobCliTerminationLogFields::from(
         diagnostic.and_then(|diagnostic| diagnostic.cli_termination.as_ref()),
     );
@@ -90,9 +104,7 @@ fn log_job_execution_failed(
                 failure_detail_source = diagnostic
                     .and_then(|diagnostic| diagnostic.failure_detail_source)
                     .map(|source| source.as_str()),
-                failure_reason = diagnostic
-                    .and_then(|diagnostic| diagnostic.failure_reason)
-                    .map(|reason| reason.as_str()),
+                failure_reason = logged_failure_reason,
                 model_http_status = diagnostic.and_then(|diagnostic| diagnostic.model_request)
                     .and_then(|request| request.http_status),
                 codex_reported_failure_stage = diagnostic.and_then(|diagnostic| diagnostic.codex_failure)
@@ -249,6 +261,15 @@ fn log_job_execution_failed(
         };
     }
 
+    let deferred_guest_is_info = deferred_guest_failure_reason
+        .and_then(|reason| FailureReason::try_from(reason).ok())
+        .is_some_and(|reason| {
+            reason.is_filesystem_full()
+                || (diagnostic.is_none()
+                    && (is_expected_cli_nonzero_info_reason(reason)
+                        || reason == FailureReason::InputTooLarge))
+        });
+
     match failure.kind {
         ExecutionFailureKind::RunnerJobTimeout { .. } => {
             emit_job_execution_failed!(
@@ -263,7 +284,8 @@ fn log_job_execution_failed(
                 .is_some_and(executor::ResourceFailureKind::is_filesystem_full)
                 || diagnostic.is_some_and(|diagnostic| {
                     is_info_level_job_failure(diagnostic, &failure.error)
-                }) =>
+                })
+                || deferred_guest_is_info =>
         {
             emit_job_execution_failed!(tracing::Level::INFO, "job execution failed");
         }
@@ -525,52 +547,75 @@ impl From<Option<&WorkloadResourceLimitDiagnostic>> for JobWorkloadResourceLogFi
     }
 }
 
+fn request_failure_reason_log_str(reason: RequestFailureReason) -> Option<&'static str> {
+    if let Ok(failure_reason) = FailureReason::try_from(reason) {
+        return Some(failure_reason.as_str());
+    }
+    match reason {
+        RequestFailureReason::FinalizationFailed => Some("finalization_failed"),
+        RequestFailureReason::SandboxDnsReadinessFailed => Some("sandbox_dns_readiness_failed"),
+        RequestFailureReason::Unknown => None,
+        _ => None,
+    }
+}
+
+fn is_expected_cli_nonzero_info_reason(reason: FailureReason) -> bool {
+    matches!(
+        reason,
+        FailureReason::InsufficientCredits
+            | FailureReason::ProviderInsufficientCredits
+            | FailureReason::InvalidApiKey
+            | FailureReason::InvalidCredentials
+            | FailureReason::TermsAcceptanceRequired
+            | FailureReason::AccountVerificationRequired
+            | FailureReason::GoogleAccountVerificationRequired
+            | FailureReason::ContextWindowExceeded
+            | FailureReason::ProviderImageTooLarge
+            | FailureReason::OutputTokenLimit
+            | FailureReason::ProviderRateLimited
+            | FailureReason::ProviderOverloaded
+            | FailureReason::ProviderStreamError
+            | FailureReason::ProviderStreamTimeout
+            | FailureReason::ProviderRequestTimeout
+            | FailureReason::ProviderQueueTimeout
+            | FailureReason::ProviderServerError
+            | FailureReason::ProviderBadRequest
+            | FailureReason::ProviderModelRestricted
+            | FailureReason::ResponseConnectionLost
+            | FailureReason::SafetyPolicyRefusal
+            | FailureReason::ReconnectRequired
+            | FailureReason::CodexAccessProgramUnavailable
+            | FailureReason::UnsupportedModel
+            | FailureReason::UsageLimit
+    )
+}
+
 fn is_info_level_job_failure(diagnostic: &FailureDiagnostic, error: &str) -> bool {
+    if diagnostic
+        .failure_reason
+        .is_some_and(FailureReason::is_filesystem_full)
+    {
+        return true;
+    }
     match diagnostic.failure_class {
         FailureClass::CliExecutionError => {
             diagnostic.failure_reason == Some(FailureReason::InputTooLarge)
         }
         FailureClass::CliNonzero => {
-            matches!(
-                diagnostic.failure_reason,
-                Some(
-                    FailureReason::InsufficientCredits
-                        | FailureReason::ProviderInsufficientCredits
-                        | FailureReason::InvalidApiKey
-                        | FailureReason::InvalidCredentials
-                        | FailureReason::TermsAcceptanceRequired
-                        | FailureReason::AccountVerificationRequired
-                        | FailureReason::GoogleAccountVerificationRequired
-                        | FailureReason::ContextWindowExceeded
-                        | FailureReason::ProviderImageTooLarge
-                        | FailureReason::OutputTokenLimit
-                        | FailureReason::ProviderRateLimited
-                        | FailureReason::ProviderOverloaded
-                        | FailureReason::ProviderStreamError
-                        | FailureReason::ProviderStreamTimeout
-                        | FailureReason::ProviderRequestTimeout
-                        | FailureReason::ProviderQueueTimeout
-                        | FailureReason::ProviderServerError
-                        | FailureReason::ProviderBadRequest
-                        | FailureReason::ProviderModelRestricted
-                        | FailureReason::ResponseConnectionLost
-                        | FailureReason::SafetyPolicyRefusal
-                        | FailureReason::ReconnectRequired
-                        | FailureReason::CodexAccessProgramUnavailable
-                        | FailureReason::UnsupportedModel
-                        | FailureReason::UsageLimit
+            diagnostic
+                .failure_reason
+                .is_some_and(is_expected_cli_nonzero_info_reason)
+                || (
+                    // The SDK emits this exact fallback for an upstream-declared stream
+                    // error without detail. HTTP200 alone also precedes local failures.
+                    diagnostic.framework == AgentFramework::Pi
+                        && diagnostic.failure_detail_source == Some(FailureDetailSource::PiResult)
+                        && diagnostic.failure_reason.is_none()
+                        && diagnostic.model_request.is_some_and(|request| {
+                            request.http_status == Some(200) && request.transport_failure.is_none()
+                        })
+                        && error == "Provider finish_reason: error"
                 )
-            ) || (
-                // The SDK emits this exact fallback for an upstream-declared stream
-                // error without detail. HTTP200 alone also precedes local failures.
-                diagnostic.framework == AgentFramework::Pi
-                    && diagnostic.failure_detail_source == Some(FailureDetailSource::PiResult)
-                    && diagnostic.failure_reason.is_none()
-                    && diagnostic.model_request.is_some_and(|request| {
-                        request.http_status == Some(200) && request.transport_failure.is_none()
-                    })
-                    && error == "Provider finish_reason: error"
-            )
         }
         _ => false,
     }

@@ -102,7 +102,7 @@ final class ConversationRowMeasurer<Content: View> {
     // Collapsed work only changes the row when it leaves deliverables beneath the answer.
     guard
       case .message(
-        let message, let avatar, let spacing, nil, false, let work, let actions, let sources
+        let message, _, let spacing, nil, false, let work, let actions, let sources
       ) = row.content,
       source.addsNoDeliverables(sources, below: message),
       message.attachments.isEmpty, message.modelChange == nil, message.inputError == nil,
@@ -122,12 +122,15 @@ final class ConversationRowMeasurer<Content: View> {
       else { return nil }
     }
     var variant = namespace
-    // The message actions add a fixed-height bar, so rows that show them keep separate heights.
-    if actions { variant.append("message-actions") }
+    switch actions {
+    case .none: break
+    case .inline: variant.append("message-actions")
+    case .usageRow: variant.append("message-action-spacing")
+    }
     return ConversationHeightDiskCache.Key(
       namespace: variant, id: row.id,
       text: text, role: message.role.rawValue,
-      showsAvatar: avatar, spacing: spacing, workHistory: work, layout: layout)
+      showsAvatar: row.showsAvatar, spacing: spacing, workHistory: work, layout: layout)
   }
 
   /// Measures rows in offscreen hosts until each height repeats on two consecutive passes.
@@ -270,8 +273,9 @@ final class ConversationRowMeasurer<Content: View> {
           options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         return Self.pixelHeight(
           size.height + 28 + topSpacing, scale: traitCollection.displayScale)
-      case .footer(let state, let showsAvatar):
-        return Self.footerHeight(state: state, showsAvatar: showsAvatar, traits: traitCollection)
+      case .footer(let state, _):
+        return Self.footerHeight(
+          state: state, showsAvatar: row.showsAvatar, traits: traitCollection)
       default:
         preconditionFailure("Only outgoing plain text and its footer use immediate metrics")
       }

@@ -5,13 +5,10 @@ import androidx.compose.material3.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import build.raft.mermaid.core.MermaidParseResult
-import build.raft.mermaid.core.MermaidParser
+import build.raft.mermaid.core.*
 import build.raft.mermaid.layout.*
 import build.raft.mermaid.layout.simple.FixedWidthTextMeasurer
 import java.util.Locale
-import kotlinx.coroutines.test.runTest
-import org.jsoup.Jsoup
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -230,38 +227,6 @@ class ConversationCodeSourceTest {
     }
 
     @Test
-    fun staticReplyDocumentRemovesNavigationAndOnlyEmbedsResolvedImages() = runTest {
-        val url = "https://chat.invalid/artifacts/abcdefgh01.png"
-        val source =
-            """
-            <style>p{color:green}</style>
-            <p onclick="notify()">Growth <a href="https://example.invalid">24%</a></p>
-            <svg viewBox="0 0 50 20"><text>Sales</text></svg>
-            <img src="$url" srcset="https://example.invalid/pixel">
-            <script>notify()</script><form><input></form><iframe></iframe>
-        """
-                .trimIndent()
-        val bytes = "data:image/png;base64,dGVzdA=="
-        val html =
-            checkNotNull(
-                staticChatDocument(source, ink = 0xff123456.toInt()) {
-                    assertEquals(url, it)
-                    bytes
-                },
-            )
-        val document = Jsoup.parse(html)
-        val styles = document.head().select("style").map { it.data() }
-        assertTrue(styles.first().contains("background:transparent;color:#123456"))
-        assertEquals("p{color:green}", styles.last())
-        assertEquals("Growth 24%", document.select("p").text())
-        assertEquals("Sales", document.select("svg text").text())
-        assertEquals(bytes, document.select("img").attr("src"))
-        assertTrue(document.select("script,iframe,form,input,[srcset],[onclick],a[href]").isEmpty())
-        assertFalse(html.contains(url))
-        assertNull(staticChatDocument(source) { null })
-    }
-
-    @Test
     fun syntaxKeepsTheTextAndMovesUnreadableInksTowardItsColor() {
         val colors = lightColorScheme(onSurface = Color.Black)
         val text = "val attempt = 3 // result"
@@ -396,11 +361,11 @@ class ConversationCodeSourceTest {
         val scene = layout("pie")
         val slices = scene.commands.filterIsInstance<DrawPolygon>()
         assertTrue(slices.isNotEmpty())
-        assertTrue(
+        val allInside =
             slices
                 .flatMap { it.points }
-                .all { it.x in 0.0..scene.width && it.y in 0.0..scene.height },
-        )
+                .all { it.x in 0.0..scene.width && it.y in 0.0..scene.height }
+        assertTrue(allInside)
     }
 
     @Test
@@ -453,11 +418,9 @@ class ConversationCodeSourceTest {
         assertFalse(scene.copy(width = Double.POSITIVE_INFINITY).withinRenderBudget())
         assertFalse(scene.copy(commands = emptyList()).withinRenderBudget())
         assertFalse(scene.copy(commands = List(2_001) { line }).withinRenderBudget())
-        assertFalse(
-            scene
-                .copy(commands = listOf(DrawPolyline(List(20_001) { point })))
-                .withinRenderBudget(),
-        )
+        val withinBudget =
+            scene.copy(commands = listOf(DrawPolyline(List(20_001) { point }))).withinRenderBudget()
+        assertFalse(withinBudget)
     }
 
     @Test

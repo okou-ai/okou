@@ -56,14 +56,12 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     private fun open() {
         ConversationUsageApiFixture(app.fixture)
         app.responseGate.countDown()
-        awaitAnyMatch(hasText("Personal chat")).performClick()
-        awaitText(USAGE_REPLY)
+        awaitAnyMatch(hasText("Personal chat")).clickAndExpect { awaitText(USAGE_REPLY) }
     }
 
     private fun openForm() {
         waitExists(bad and isEnabled() and isOff())
-        node(bad).performClick()
-        awaitText("What could be better?")
+        node(bad).clickAndExpect { awaitText("What could be better?") }
     }
 
     @Test
@@ -104,8 +102,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     fun reopeningPreservesBothRatingColorsUntilTheRefreshFails() {
         open()
         waitExists(good and isOff() and isEnabled())
-        node(good).performClick()
-        waitExists(good and isOn() and isEnabled())
+        node(good).clickAndExpect { waitExists(good and isOn() and isEnabled()) }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         fun assertRatingColors() {
             val up = node(good and isOn()).pixels()
@@ -124,8 +121,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             throw IOException("Unable to read local ratings")
         }
         releaseLatches(read.release) {
-            node(row).performClick()
-            waitMainIdle { read.started.count == 0L }
+            node(row).clickAndExpect { waitMainIdle { read.started.count == 0L } }
             node(good).assertIsNotEnabled()
             node(bad).assertIsNotEnabled()
             assertRatingColors()
@@ -149,8 +145,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         }
         storage.beforeRead = {}
         waitExists(good and isOff() and isEnabled())
-        node(good).performClick()
-        waitExists(good and isOn() and isEnabled())
+        node(good).clickAndExpect { waitExists(good and isOn() and isEnabled()) }
         back()
         awaitAnyMatch(hasTestTag("chat_$CHAT_PERSONAL")).performClick()
         waitExists(good and isOn() and isEnabled())
@@ -164,21 +159,17 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         clickThrough("Incomplete content", "Other")
         node(comment).performTextInput("Keep the checklist.")
         val submit = text("Submit feedback")
-        submit.performClick()
-        awaitText("Couldn’t save feedback.")
+        submit.clickAndExpect { awaitText("Couldn’t save feedback.") }
         text("Incomplete content").assertIsSelected()
         text("Other").assertIsSelected()
         node(comment).assertTextContains("Keep the checklist.")
         storage.beforeWrite = {}
-        submit.performClick()
-        waitExists(bad and isOn() and isEnabled())
+        submit.clickAndExpect { waitExists(bad and isOn() and isEnabled()) }
         back()
         awaitAnyMatch(hasTestTag("chat_$CHAT_PERSONAL")).performClick()
         waitExists(bad and isOn() and isEnabled())
-        node(good).performClick()
-        waitExists(good and isOn() and isEnabled())
-        node(good).performClick()
-        waitExists(good and isOff() and isEnabled())
+        node(good).clickAndExpect { waitExists(good and isOn() and isEnabled()) }
+        node(good).clickAndExpect { waitExists(good and isOff() and isEnabled()) }
         node(bad and isOff()).assertIsDisplayed()
         back()
         awaitAnyMatch(hasTestTag("chat_$CHAT_PERSONAL")).performClick()
@@ -193,8 +184,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         openForm()
         text("Submit feedback").assertDisplayedAndClick()
         waitExists(bad and isOn() and isEnabled())
-        node(bad).performClick()
-        waitExists(bad and isOff() and isEnabled())
+        node(bad).clickAndExpect { waitExists(bad and isOff() and isEnabled()) }
         node(sheet).assertDoesNotExist()
     }
 }

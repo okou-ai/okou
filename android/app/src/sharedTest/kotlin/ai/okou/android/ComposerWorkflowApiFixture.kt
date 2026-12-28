@@ -18,12 +18,12 @@ internal class ComposerWorkflowApiFixture(composer: ComposerApiFixture) {
                 "/api/workflows/for-composer" -> {
                     catalogReads += Unit
                     beforeCatalog()
-                    if (catalogStatus == 200) jsonResponse(Catalog)
+                    if (catalogStatus == 200) Catalog.toJsonResponse()
                     else errorResponse("FORBIDDEN", "Catalog unavailable", catalogStatus)
                 }
                 "/api/workflows/recent" -> {
                     beforeRecent()
-                    jsonResponse("""{"workflowIds":${Json.encodeToString(recent)}}""")
+                    """{"workflowIds":${Json.encodeToString(recent)}}""".toJsonResponse()
                 }
                 "/api/workflows/recent/use" -> {
                     val ids =
@@ -32,7 +32,7 @@ internal class ComposerWorkflowApiFixture(composer: ComposerApiFixture) {
                         }
                     recentWrites += ids
                     recent = (ids + recent).distinct()
-                    jsonResponse("""{"workflowIds":${Json.encodeToString(recent)}}""")
+                    """{"workflowIds":${Json.encodeToString(recent)}}""".toJsonResponse()
                 }
                 else -> null
             }
