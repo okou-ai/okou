@@ -1173,8 +1173,7 @@ internal fun rememberWorkspaceBackNavigation(
         } else null
     val workflowGuardActive =
         state.handoffPending || workflowGuards?.let { it.editing || it.writing } == true
-    val settingsPredictiveBackEnabled =
-        !directTool && settings != null && settings != SettingsDestination.Instructions
+    val settingsPredictiveBackEnabled = !directTool && settings != null && !settings.isOverlay
     val searchOwnsFallbackBack =
         hub.searchActive && (listWidth == null || navigation.search == SearchRoute.Open)
     val searchShowsAll = state.activeHubSearch.type == WorkspaceSearchType.All

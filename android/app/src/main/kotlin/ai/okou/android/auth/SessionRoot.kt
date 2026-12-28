@@ -574,16 +574,10 @@ private class WorkspaceSettingsReturn(
             memberBalances = false
             return
         }
-        if (
-            destination != SettingsDestination.DeveloperOptions &&
-                destination != SettingsDestination.FeatureSwitches
-        ) {
+        if (!destination.belongsToOverviewOrigin(SettingsDestination.DeveloperOptions)) {
             featureSwitches = false
         }
-        if (
-            destination != SettingsDestination.CreditBalance &&
-                destination != SettingsDestination.MemberCreditBalances
-        ) {
+        if (!destination.belongsToOverviewOrigin(SettingsDestination.CreditBalance)) {
             memberBalances = false
         }
         if (
@@ -602,20 +596,6 @@ private class WorkspaceSettingsReturn(
         }
     }
 }
-
-private fun SettingsDestination.belongsToOverviewOrigin(origin: SettingsDestination): Boolean =
-    when (origin) {
-        SettingsDestination.DeveloperOptions ->
-            this == SettingsDestination.DeveloperOptions ||
-                this == SettingsDestination.FeatureSwitches
-        SettingsDestination.CreditBalance ->
-            this == SettingsDestination.CreditBalance ||
-                this == SettingsDestination.MemberCreditBalances
-        SettingsDestination.OpenSourceLicenses ->
-            this == SettingsDestination.OpenSourceLicenses ||
-                this == SettingsDestination.OpenSourceLicenseDetail
-        else -> this == origin
-    }
 
 @Composable
 private fun ColumnScope.WorkspaceSettingsContent(

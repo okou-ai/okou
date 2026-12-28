@@ -435,17 +435,12 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun openSettingsPage(page: SettingsDestination) {
         state.conversationActions.clearConversationReturnFocus()
         val current = state.navigation
-        val keepReturnDirectly =
-            (current.settings == SettingsDestination.CreditBalance &&
-                page == SettingsDestination.MemberCreditBalances) ||
-                (current.settings == SettingsDestination.MemberCreditBalances &&
-                    page == SettingsDestination.CreditBalance) ||
-                (current.settings == SettingsDestination.OpenSourceLicenses &&
-                    page == SettingsDestination.OpenSourceLicenseDetail)
         state.navigation =
             current.copy(
                 settings = page,
-                settingsReturnDirectly = keepReturnDirectly && current.settingsReturnDirectly,
+                settingsReturnDirectly =
+                    current.settingsReturnDirectly &&
+                        page.preservesDirectReturnFrom(current.settings),
             )
     }
 
