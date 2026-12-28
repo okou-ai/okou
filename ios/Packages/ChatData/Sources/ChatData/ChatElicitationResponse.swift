@@ -49,7 +49,7 @@ extension ChatElicitation {
     else { return true }
     return source.wholeMatch(
       of:
-        #/gmail|google-(?:gmail-mcp|workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people)/#
+        #/gmail|google-(?:gmail-mcp|workspace|drive|drive-slides-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people)/#
     ) == nil
   }
 

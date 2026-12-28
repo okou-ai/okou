@@ -164,7 +164,7 @@ export const runConnectorTool$ = command(
     signal: AbortSignal,
   ) => {
     const { orgId, userId, slug, connectionId } = owner;
-    const run = await set(runningToolAccount$, owner, request.toolName);
+    const run = await set(runningToolAccount$, owner, request.toolName, signal);
     signal.throwIfAborted();
     if (!run) {
       return unavailable;

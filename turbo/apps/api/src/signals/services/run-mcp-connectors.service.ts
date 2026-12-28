@@ -1,4 +1,8 @@
-import { workspaceMcpOnly, canForwardGmail } from "./google-workspace-access";
+import {
+  DRIVE_SLIDES_MCP,
+  workspaceMcpOnly,
+  canForwardGmail,
+} from "./google-workspace-access";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
@@ -161,8 +165,9 @@ function builtinMcpConnectors(
         : [];
     });
     const remediation =
-      restricted.some(isGmailConnector) &&
-      workspaceMcpOnly(await get(features$));
+      restricted.some((slug) => {
+        return isGmailConnector(slug) || slug === DRIVE_SLIDES_MCP;
+      }) && workspaceMcpOnly(await get(features$));
     const overrides = await readToolOverrides(
       get(db$),
       await get(scope$),
@@ -175,6 +180,9 @@ function builtinMcpConnectors(
     // An admitted account whose connector left the catalog is omitted below,
     // as if it had never been authorized.
     return admitted.flatMap((row): McpRuntimeConnector[] => {
+      if (row.slug === DRIVE_SLIDES_MCP && !remediation) {
+        return [];
+      }
       const connector = getConnectorRuntimeConnector(snapshot, row.slug);
       const runtimeMethod = connector?.methods.get(row.authMethod);
       // Filter expected unavailable capabilities before resolving credentials.

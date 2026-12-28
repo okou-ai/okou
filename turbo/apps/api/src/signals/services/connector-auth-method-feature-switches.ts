@@ -15,6 +15,7 @@ const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
   "app-store-connect\0team-key": FeatureSwitchKey.AppStoreConnect,
   "chrome-extension\0oauth": FeatureSwitchKey.ChromeWebStoreOAuth,
   "docusign\0oauth": FeatureSwitchKey.DocuSignConnector,
+  "google-drive-slides-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
   "google-gmail-mcp\0oauth": FeatureSwitchKey.GmailMcpConnector,
   "paypal\0api-token": FeatureSwitchKey.PayPalConnector,
   "ramp\0oauth": FeatureSwitchKey.RampConnector,

@@ -70,6 +70,24 @@ describe("GET /api/connectors/search", () => {
     );
   });
 
+  it("exposes Drive and Slides MCP only to the opted-in member", async () => {
+    const member = newMember();
+    const other = { ...newMember(), orgId: member.orgId };
+    const slug = "google-drive-slides-mcp";
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+    });
+    await updateFeatureSwitchesForUser(context, other, {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+    });
+    expect(authMethodsOf(await search(member, "Slides"), slug)).toStrictEqual([
+      "oauth",
+    ]);
+    const ordinary = await search(other, "drive");
+    expect(authMethodsOf(ordinary, slug)).toBeUndefined();
+    expect(authMethodsOf(ordinary, "google-drive")).toStrictEqual(["oauth"]);
+  });
+
   it("prefers visible Gmail MCP before limiting results for the opted-in member only", async () => {
     const member = newMember();
     const other = { ...newMember(), orgId: member.orgId };

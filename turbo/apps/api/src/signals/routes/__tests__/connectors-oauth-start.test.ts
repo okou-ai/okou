@@ -399,6 +399,36 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     });
   });
 
+  it("starts Drive and Slides MCP on its own callback only during remediation", async () => {
+    configureClient("GOOGLE", "drive-client");
+    const slug = "google-drive-slides-mcp";
+    const member = signIn();
+    await updateFeatureSwitchesForUser(context, member, {
+      _googleOAuthRemediation: false,
+    });
+    await requestStart(slug, { callbackTarget: "app" }, [400]);
+    await updateFeatureSwitchesForUser(context, member, {
+      _googleOAuthRemediation: true,
+    });
+    const { url, state } = await start(slug);
+    expect(url.origin).toBe("https://accounts.google.com");
+    expect(url.searchParams.get("redirect_uri")).toBe(appCallback(slug));
+    expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual([
+      "https://www.googleapis.com/auth/drive",
+      "https://www.googleapis.com/auth/userinfo.email",
+    ]);
+    expect(url.searchParams.get("access_type")).toBe("offline");
+    await updateFeatureSwitchesForUser(context, member, {
+      _googleOAuthRemediation: false,
+    });
+    await expect(
+      callback(slug, { code: "stale-grant", state }),
+    ).resolves.toMatchObject({
+      status: "error",
+      message: "Google Drive and Slides MCP is unavailable for this account",
+    });
+  });
+
   it.each(["gmail", "google-gmail-mcp"])(
     "requests filter consent on %s only for members with the filter switch",
     async (slug) => {

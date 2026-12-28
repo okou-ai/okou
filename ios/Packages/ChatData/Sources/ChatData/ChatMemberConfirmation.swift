@@ -16,7 +16,7 @@ public enum ChatMemberConfirmation: Equatable, Sendable {
           || (remediation
             && source.wholeMatch(
               of:
-                #/gmail|google-(?:workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people)/#
+                #/gmail|google-(?:workspace|drive|drive-slides-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people)/#
             ) != nil)
       else { return nil }
       return ChatGmailApproval(

@@ -240,6 +240,23 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     }
 
     @Test
+    fun driveMcpSharesOnlyAfterTheSelectedProviderDecision() {
+        val payload =
+            memberPayload(
+                source = "google-drive-slides-mcp",
+                toolContext = "google-drive-slides-mcp · share_file · drive · user@example.com",
+            )
+        backend.onRead = { _, _ -> pendingMemberForm(payload) }
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
+        render { ElicitationActionCard(request) }
+        awaitCardText("Allow once").clickAndExpect { await("Response submitted") }
+        onIdle {
+            val answer = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("ALLOW_ONCE"), answer.content["approval_choice"])
+        }
+    }
+
+    @Test
     fun workspaceSwitchEnablesDirectActionsForTheScopesOfferedByThisForm() {
         render { ElicitationActionCard(request) }
         await("Share file?")

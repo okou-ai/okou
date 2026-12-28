@@ -55,7 +55,10 @@ const { mockElicitationReceipt, openChatWithAssistantText } =
 
 function workspaceApprovalPayload(
   persistent = false,
-  source: "google-drive" | "google-gmail-mcp" = "google-drive",
+  source:
+    | "google-drive"
+    | "google-drive-slides-mcp"
+    | "google-gmail-mcp" = "google-drive",
   defaultChoice?: string,
 ): ToolConfirmation["payload"] {
   const gmail = source === "google-gmail-mcp";
@@ -64,7 +67,9 @@ function workspaceApprovalPayload(
     source,
     toolContext: gmail
       ? "google-gmail-mcp · search_threads · primary · user@example.com"
-      : "google-drive · share · drive · user@example.com",
+      : source === "google-drive-slides-mcp"
+        ? "google-drive-slides-mcp · share_file · drive · user@example.com"
+        : "google-drive · share · drive · user@example.com",
     message: gmail
       ? "Allow searching your inbox for the launch plan?"
       : "Share launch plan with team@example.com?",
@@ -934,6 +939,8 @@ test("a Gmail confirmation retries a failed read and submits a broader permissio
 
 test.each([
   ["ALLOW_ONCE", "Allow once", false, true, "google-drive"],
+  ["ALLOW_ONCE", "Allow once", false, true, "google-drive-slides-mcp"],
+  ["DENY_ONCE", "Don't allow", false, true, "google-drive-slides-mcp"],
   ["DENY_ONCE", "Don't allow", false, true, "google-drive"],
   ["DENY_ONCE", "Don't allow", false, false, "google-drive"],
   [

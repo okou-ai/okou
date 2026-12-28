@@ -14,6 +14,7 @@ const GOOGLE_OAUTH_CONNECTOR_SLUGS = [
   "google-contacts",
   "google-docs",
   "google-drive",
+  "google-drive-slides-mcp",
   "google-forms",
   "google-maps",
   "google-meet",

@@ -1,3 +1,5 @@
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import { DRIVE_SLIDES_MCP, workspaceMcpOnly } from "./google-workspace-access";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { array, string } from "zod";
 import type { CatalogMcp } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
@@ -87,7 +89,25 @@ export interface ToolView {
 // Credential lookups bind the selected account and endpoint. Only approval
 // requests need a grant, and neither path needs tool descriptions or HTTP rules.
 export const runningToolAccount$ = command(
-  async ({ get }, owner: ToolRun, name: string | undefined) => {
+  async (
+    { get, set },
+    owner: ToolRun,
+    name: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (
+      owner.slug === DRIVE_SLIDES_MCP &&
+      !workspaceMcpOnly(
+        await set(
+          loadUserFeatureSwitchContext$,
+          owner.orgId,
+          owner.userId,
+          signal,
+        ),
+      )
+    ) {
+      return null;
+    }
     const [row] = await get(db$)
       .select({
         mcp: connectorCatalogEntries.mcp,
@@ -136,6 +156,7 @@ export const runningToolAccount$ = command(
             ),
       )
       .where(and(currentCatalogSchema, selectedAccount(owner)));
+    signal.throwIfAborted();
     if (!row?.mcp || !row.binding || !row.externalId) {
       return null;
     }

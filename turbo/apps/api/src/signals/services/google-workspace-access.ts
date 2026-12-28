@@ -10,8 +10,15 @@ import {
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
-// The switch and Runner environment keep their original Workspace names.
-// Only Gmail agent operations are in the current MCP rollout.
+export const DRIVE_SLIDES_MCP = "google-drive-slides-mcp";
+
+export function permitsDriveEndpoint(endpoint: string | undefined) {
+  return (
+    endpoint === "https://drivemcp.googleapis.com/mcp/v1" ||
+    endpoint === "https://slidesmcp.googleapis.com/mcp/v1"
+  );
+}
+
 export function workspaceMcpOnly(context: FeatureSwitchContext) {
   return isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, context);
 }

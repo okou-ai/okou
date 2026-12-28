@@ -49,7 +49,10 @@ struct WorkspaceApprovalAction {
     switch name {
     case "get_thread", "get_message", "get_draft", "search_threads",
       "get_file", "read_file", "list_files", "search_files",
-      "get_document", "get_spreadsheet", "get_presentation":
+      "download_file_content", "get_file_metadata", "get_file_permissions",
+      "get_shared_drive_metadata", "list_file_revisions", "list_recent_files",
+      "list_shared_drives", "read_file_content", "read_presentation", "read_slide_page",
+      "read_slide_page_thumbnail", "get_document", "get_spreadsheet", "get_presentation":
       true
     default: false
     }

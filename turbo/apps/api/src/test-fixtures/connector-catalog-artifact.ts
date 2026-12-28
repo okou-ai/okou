@@ -1349,6 +1349,56 @@ const connectors = [
     ]),
   }),
   connector({
+    connectorSlug: "google-drive-slides-mcp",
+    label: "Google Drive and Slides MCP",
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug: "google-drive-slides-mcp",
+        prefix: "GOOGLE_DRIVE_SLIDES_MCP",
+        tokenEnvironmentNames: ["GOOGLE_DRIVE_SLIDES_MCP_TOKEN"],
+        scopes: [
+          "https://www.googleapis.com/auth/drive",
+          "https://www.googleapis.com/auth/userinfo.email",
+        ],
+      }),
+    ],
+    firewall: {
+      servers: [
+        {
+          id: "drive",
+          transport: "streamable-http",
+          endpoint: "https://drivemcp.googleapis.com/mcp/v1",
+          auth: {
+            headers: {
+              Authorization:
+                "Bearer " + secretTemplate("GOOGLE_DRIVE_SLIDES_MCP_TOKEN"),
+            },
+          },
+          permissions: [
+            { name: "search_files", defaultPolicy: "allow" },
+            { name: "share_file", defaultPolicy: "deny" },
+            { name: "create_file", defaultPolicy: "deny" },
+          ],
+        },
+        {
+          id: "slides",
+          transport: "streamable-http",
+          endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
+          auth: {
+            headers: {
+              Authorization:
+                "Bearer " + secretTemplate("GOOGLE_DRIVE_SLIDES_MCP_TOKEN"),
+            },
+          },
+          permissions: [
+            { name: "read_presentation", defaultPolicy: "allow" },
+            { name: "update_presentation", defaultPolicy: "deny" },
+          ],
+        },
+      ],
+    },
+  }),
+  connector({
     connectorSlug: "google-forms",
     label: "Google Forms",
     authMethods: [

@@ -984,6 +984,11 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
   ),
   authCodeRefreshProviderEntry("google-docs", "oauth", googleDocsProvider),
   authCodeRefreshProviderEntry("google-drive", "oauth", googleDriveProvider),
+  authCodeRefreshProviderEntry(
+    "google-drive-slides-mcp",
+    "oauth",
+    googleDriveProvider,
+  ),
   authCodeRefreshProviderEntry("google-forms", "oauth", googleFormsProvider),
   authCodeRefreshProviderEntry("google-maps", "oauth", googleMapsProvider),
   authCodeRefreshProviderEntry("google-meet", "oauth", googleMeetProvider),
