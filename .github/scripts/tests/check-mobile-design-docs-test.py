@@ -76,10 +76,13 @@ class DesignDocsAuditTest(unittest.TestCase):
                 "docs/ios/mobile-design-system.md": (
                     "See [Missing](../../mobile/design/README.md#missing).\n"
                 ),
+                "docs/reviews/prompt.md": (
+                    "See [Stale](../../mobile/design/features/sample.md#gone).\n"
+                ),
             }
         )
         errors = audit.violations(root)
-        self.assertEqual(6, len(errors), errors)
+        self.assertEqual(7, len(errors), errors)
         self.assertTrue(any("missing.md" in e for e in errors))
         self.assertTrue(any("sample.md#nope" in e for e in errors))
         self.assertTrue(any("android/README.md:1" in e and "#removed" in e for e in errors))
@@ -87,6 +90,9 @@ class DesignDocsAuditTest(unittest.TestCase):
         self.assertTrue(any("docs/android/guide.md:1" in e and "ghost.md" in e for e in errors))
         self.assertTrue(
             any("docs/ios/mobile-design-system.md:1" in e and "#missing" in e for e in errors)
+        )
+        self.assertTrue(
+            any("docs/reviews/prompt.md:1" in e and "#gone" in e for e in errors)
         )
 
     def test_detects_unindexed_chapters_and_missing_master_readme(self):
@@ -424,6 +430,59 @@ class DesignDocsAuditTest(unittest.TestCase):
         self.assertNotIn("AuthenticatedWebActivity", joined)
         self.assertNotIn("example.com", joined)
         self.assertNotIn("real-section", joined)
+
+    def test_rejects_raw_api_fields_http_verbs_and_feature_debug_catalog_refs(self):
+        root = self.make_repo(
+            {
+                "mobile/design/README.md": (
+                    "# Mobile design\n\n"
+                    "Debug Catalogs live in `docs/`.\n"
+                    "- [Shared](shared/components.md)\n"
+                    "- [Developer options](features/developer-options.md)\n"
+                    "- [Feature](features/f.md)\n"
+                    "- [Android](platform/android/u.md)\n"
+                ),
+                "mobile/design/shared/components.md": (
+                    "# Components\n\n"
+                    "For the Debug Catalog, see the platform engineering guide.\n"
+                ),
+                "mobile/design/features/developer-options.md": (
+                    "# Developer options\n\n"
+                    "Pushes the live interactive Design System Catalog inside Settings.\n"
+                ),
+                "mobile/design/features/f.md": (
+                    "# Feature\n\n"
+                    "Compare `updatedAt` and threadId before checking that neither sends a PUT.\n"
+                    "Avoid `POST`, `PUT`, and HTTP GET or PATCH requests.\n"
+                    "Compare examples in the Chat catalog and Debug Catalog.\n"
+                    "Ordinary prose words like put, patch, get, delete, and `.patch` stay allowed.\n"
+                ),
+                "mobile/design/platform/android/u.md": (
+                    "# Updates\n\n"
+                    "Open Catalog<Page> from the Design System Catalog.\n"
+                ),
+            }
+        )
+        errors = audit.violations(root)
+        joined = "\n".join(errors)
+        for forbidden in (
+            "raw API/wire JSON field `updatedAt`",
+            "raw API/wire JSON field `threadId`",
+            "raw HTTP protocol verb `PUT`",
+            "raw HTTP protocol verb `POST`",
+            "raw HTTP protocol verb `HTTP GET`",
+            "raw HTTP protocol verb `PATCH`",
+            "Debug Catalog reference `Chat catalog`",
+            "Debug Catalog reference `Debug Catalog`",
+            "Debug Catalog reference `Catalog<Page>`",
+            "Debug Catalog reference `Design System Catalog`",
+        ):
+            self.assertIn(forbidden, joined)
+        self.assertNotIn("mobile/design/README.md", joined)
+        self.assertNotIn("mobile/design/shared/components.md", joined)
+        self.assertNotIn("mobile/design/features/developer-options.md", joined)
+        self.assertNotIn("Ordinary prose words", joined)
+        self.assertEqual(11, len(errors), errors)
 
     def test_main_accepts_explicit_root(self):
         root = self.make_repo(

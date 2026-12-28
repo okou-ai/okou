@@ -875,10 +875,10 @@ syncs.
   discard, waveform and a send arrow. Check the accessible name and verify no
   transcription action appears, including when restoring a recording.
 - On Android:
-  - Compare both voice-only examples in the Chat catalog in light and dark
-    themes. Check the TalkBack labels `Send recording` and `Save draft`.
-    In a chat, verify the arrow sends a recording and the waveform icon
-    saves a draft when sending is unavailable.
+  - Verify both voice-only tray states (`Send recording` and `Save draft`) in
+    light and dark themes, including TalkBack labels, confirming the arrow
+    sends a recording and the waveform icon saves a draft when sending is
+    unavailable.
   - Send a short message, type it again and edit it before the bubble lands.
     Verify the new draft stays visible and focused, including when an edit
     restores the original wording.
