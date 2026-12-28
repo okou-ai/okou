@@ -532,8 +532,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h820dp")
     fun nonInteractiveWorkflowAndMentionRowsSuppressClicksWhileKeepingLabelsVisible() {
-        var workflowClicks = 0
-        var mentionClicks = 0
         val workflow =
             ComposerWorkflowChoice(
                 id = "wf-1",
@@ -556,7 +554,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                     focusableRows = false,
                     interactive = false,
                 ) {
-                    workflowClicks++
+                    fail("Selected an inactive workflow")
                 }
                 ComposerMentionRows(
                     source = ComposerMentionSource(emptyList(), emptyList()),
@@ -566,13 +564,13 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                     focusableRows = false,
                     interactive = false,
                 ) {
-                    mentionClicks++
+                    fail("Selected an inactive mention")
                 }
             }
         }
-        text("/release-check").assertIsDisplayed().assertHasNoClickAction()
-        desc("Design, Artifact").assertIsDisplayed().assertHasNoClickAction()
-        assertAllFalse(workflowClicks > 0, mentionClicks > 0)
+        for (row in listOf(text("/release-check"), desc("Design, Artifact"))) {
+            row.assertIsDisplayed().assertHasNoClickAction().performTouchInput { click() }
+        }
     }
 
     @Test
