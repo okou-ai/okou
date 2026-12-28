@@ -19,6 +19,23 @@ function trustedFrame(event, contents, origin) {
   );
 }
 
+function permissionRequestHandler(contents, origin) {
+  return (wc, permission, callback, details) => {
+    const microphone =
+      permission === "media" &&
+      details.mediaTypes?.length === 1 &&
+      details.mediaTypes[0] === "audio";
+    callback(
+      wc === contents &&
+        details.isMainFrame &&
+        internal(details.requestingUrl, origin) &&
+        (microphone ||
+          permission === "notifications" ||
+          permission === "clipboard-sanitized-write"),
+    );
+  };
+}
+
 function acceptsIdentity(config, userId, orgId) {
   return (
     !!userId && !!orgId && config.userId === userId && config.orgId === orgId
@@ -95,6 +112,7 @@ module.exports = {
   secure,
   internal,
   trustedFrame,
+  permissionRequestHandler,
   acceptsIdentity,
   previewAPI,
   canNavigate,
