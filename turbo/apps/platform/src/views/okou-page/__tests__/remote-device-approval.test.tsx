@@ -1040,43 +1040,97 @@ test("one remote card reviews both services and submits a single selected durati
   await expect(within(review).findByRole("alert")).resolves.toBeVisible();
 });
 
-test("a threadless approval link reviews the stored devices and records one decision", async () => {
-  const { url, request } = installRemoteBatch();
-  context.mocks.api(
-    remoteDevicesContract.accessRequest,
-    ({ params, respond }) => {
-      return respond(200, {
-        actionId: params.actionId,
-        items: request.items,
-        status: "pending",
+test.each([
+  {
+    button: "Allow all 2 permissions",
+    decision: { action: "approve", expiresIn: "1h" },
+    receipt: "Permissions allowed",
+  },
+  {
+    button: "Deny",
+    decision: { action: "deny" },
+    receipt: "Denied",
+  },
+])(
+  "a threadless approval link records one decision on $button",
+  async ({ button, decision, receipt }) => {
+    const { url, request } = installRemoteBatch();
+    context.mocks.api(
+      remoteDevicesContract.accessRequest,
+      ({ params, respond }) => {
+        return respond(200, {
+          actionId: params.actionId,
+          items: request.items,
+          status: "pending",
+        });
+      },
+    );
+    const decisions: unknown[] = [];
+    context.mocks.api(
+      remoteDevicesContract.decideAccess,
+      ({ params, body, respond }) => {
+        decisions.push({ id: params.actionId, body });
+        return respond(204);
+      },
+    );
+    await setupPage({
+      context,
+      path: url.pathname + "?actionId=" + request.actionId,
+      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: true },
+    });
+    await expect(screen.findByText("Build Mac")).resolves.toBeInTheDocument();
+    expect(screen.getByText("Check the preview")).toBeInTheDocument();
+    click(await findFastControl("button", button));
+    await waitFor(() => {
+      expect(decisions).toStrictEqual([
+        { id: request.actionId, body: decision },
+      ]);
+    });
+    await expect(screen.findByRole("status")).resolves.toHaveTextContent(
+      receipt,
+    );
+    expect(queryFastControl("button", "Deny")).toBeNull();
+    expect(queryFastControl("button", "Allow all 2 permissions")).toBeNull();
+  },
+);
+
+test.each([
+  { missing: true, message: "This permission link is invalid or unavailable." },
+  {
+    missing: false,
+    message:
+      "Could not verify all requested permissions. No permissions can be changed.",
+  },
+])(
+  "a threadless approval reports the reason it cannot load ($missing)",
+  async ({ missing, message }) => {
+    const { url, request } = installRemoteBatch();
+    if (missing) {
+      context.mocks.api(remoteDevicesContract.accessRequest, ({ respond }) => {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Remote device not found" },
+        });
       });
-    },
-  );
-  const decisions: unknown[] = [];
-  context.mocks.api(
-    remoteDevicesContract.decideAccess,
-    ({ params, body, respond }) => {
-      decisions.push({ id: params.actionId, body });
-      return respond(204);
-    },
-  );
-  await setupPage({
-    context,
-    path: url.pathname + "?actionId=" + request.actionId,
-    featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: true },
-  });
-  await expect(screen.findByText("Build Mac")).resolves.toBeVisible();
-  expect(screen.getByText("Check the preview")).toBeVisible();
-  click(await findFastControl("button", "Allow all 2 permissions"));
-  await waitFor(() => {
-    expect(decisions).toStrictEqual([
-      { id: request.actionId, body: { action: "approve", expiresIn: "1h" } },
-    ]);
-  });
-  await expect(screen.findByRole("status")).resolves.toHaveTextContent(
-    "Permissions allowed",
-  );
-});
+    } else {
+      context.mocks.http.get(
+        `*/api/remote-devices/approval-requests/${request.actionId}`,
+        () => {
+          return HttpResponse.error();
+        },
+      );
+    }
+    await setupPage({
+      context,
+      path: url.pathname + "?actionId=" + request.actionId,
+      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: true },
+    });
+    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+      message,
+    );
+    expect(queryFastControl("button", "Deny")).toBeNull();
+    expect(queryFastControl("button", "Allow all 2 permissions")).toBeNull();
+  },
+);
 
 test("the standalone remote review groups services under one computer", async () => {
   const { url } = installRemoteBatch();
