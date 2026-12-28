@@ -3,6 +3,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ConversationHistoryModel as HistoryModel
 import ai.okou.android.testConfirmedChat
@@ -15,6 +16,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 
+internal fun readService(
+    onThreadDetail: suspend (String) -> ThreadDetail = { ThreadDetail(null) },
+    beforeReply: suspend TestHistoryService.() -> Unit = {},
+) =
+    TestHistoryService(
+            onThreadDetail = onThreadDetail,
+            rowsRead = singlePageRowsRead { testHistoryEvent(thread = it, type = "run.completed") },
+        )
+        .apply { beforeMarkRead = beforeReply }
+
 internal suspend fun TestScope.withHistoryModel(
     service: ConversationHistoryService,
     cache: ConversationHistoryCache = FakeConversationHistoryCache(),
@@ -22,6 +33,7 @@ internal suspend fun TestScope.withHistoryModel(
     onFailure: (Exception) -> Unit = { throw AssertionError(it) },
     onRead: () -> Unit = {},
     precedingReadWrite: (String) -> Job? = { null },
+    canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
     wallMillis: () -> Long = { testScheduler.currentTime },
     runUsageService: ConversationRunUsageService? = null,
     gates: List<CompletableDeferred<Unit>> = emptyList(),
@@ -37,6 +49,7 @@ internal suspend fun TestScope.withHistoryModel(
             onRead = onRead,
             dispatcher = StandardTestDispatcher(testScheduler),
             precedingReadWrite = precedingReadWrite,
+            canConfirmCachedRead = canConfirmCachedRead,
             wallMillis = wallMillis,
             runUsageService = runUsageService,
             clock = testScheduler.timeSource,

@@ -85,10 +85,10 @@ internal class ConversationHistoryModelTest {
 
     @Test
     fun revisitingImmediatelyShowsTheConfirmedTimelineWhileCatchUpIsHeld() = runTest {
-        val service = TestHistoryService()
+        val service = readService()
         val started = CompletableDeferred<Cursor>()
         val response = CompletableDeferred<HistoryPage>()
-        withHistoryModel(service) { model ->
+        withHistoryModel(service, canConfirmCachedRead = { _, _ -> true }) { model ->
             val original = model.openReady()
             model.openReady(CHAT_IN_PROJECT)
             val read = service.rowsRead
@@ -105,10 +105,15 @@ internal class ConversationHistoryModelTest {
             assertEquals(ChatListSource.Cache, revisited.source)
             assertNull(revisited.confirmation)
             val visit = checkNotNull(model.beginVisit(CHAT_PERSONAL, revisited.generation))
-            val confirmation = checkNotNull(original.confirmation)
-            visit.confirmDisplayed(confirmation)
-            assertEquals(confirmation.cursor, started.await())
+            val previous = checkNotNull(original.confirmation)
+            val cached = checkNotNull(revisited.cachedConfirmation)
+            assertEquals(previous.cursor, started.await())
+            assertEquals(previous.readBoundary, cached.readBoundary)
+            runStep { visit.confirmDisplayed(previous) }
             assertEquals(0, service.markCount)
+            runStep { visit.confirmDisplayed(cached) }
+            assertEquals(HistoryReadState.Confirmed, visit.readState.value)
+            assertEquals(1, service.markCount)
 
             response.completeExceptionally(IOException("history unavailable"))
             val failed = model.awaitPhase(HistoryPhase.Failed)
@@ -117,7 +122,7 @@ internal class ConversationHistoryModelTest {
             service.rowsRead = read
             val refreshed = model.refreshReady()
             assertEquals(revisited.generation, checkNotNull(refreshed.confirmation).generation)
-            assertEquals(0, service.markCount)
+            assertEquals(1, service.markCount)
         }
     }
 

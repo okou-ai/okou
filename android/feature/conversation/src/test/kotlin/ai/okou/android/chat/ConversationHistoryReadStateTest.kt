@@ -15,17 +15,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConversationHistoryReadStateTest {
-    private fun readService(
-        onThreadDetail: suspend (String) -> ThreadDetail = { ThreadDetail(null) },
-        beforeReply: suspend TestHistoryService.() -> Unit = {},
-    ) =
-        TestHistoryService(
-                onThreadDetail = onThreadDetail,
-                rowsRead =
-                    singlePageRowsRead { testHistoryEvent(thread = it, type = "run.completed") },
-            )
-            .apply { beforeMarkRead = beforeReply }
-
     private fun HistoryModel.openVisit(): ConversationReadSession {
         open(testConfirmedChat())
         return beginCurrentVisit()
