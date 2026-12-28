@@ -218,15 +218,16 @@ Keep edits and selections on resize and close the editor on departure or loss
 of permission.
 
 - `Sharing` shows `Only me`, `Workspace`, `Selected members` or
-  `Shared with me`. In the Android owner sheet require a changed audience with
-  at least one other member for a selection. Follow
-  [shared read rules](../shared/state-and-feedback.md#content-reads) while open
-  and keep valid selections on refresh. Without a list, show
+  `Shared with me`. In the Android owner sheet follow the
+  [sharing edit rules](../shared/state-and-feedback.md#sharing-edits).
+  `Selected members` requires at least one other member. On refresh keep
+  selected members who are still eligible. Follow the
+  [shared read rules](../shared/state-and-feedback.md#content-reads) while
+  the sheet is open. Without a list, show
   `Couldn’t load members` inline on failure. With a prior list, even an empty
   one, show `Couldn’t refresh. Showing the last loaded members.` in the
   panel’s floating feedback bar.
-  Reverify only expansions, including added members. Require a
-  fresh save if the audience changed underneath the edit. Keep edits with
+  Reverify only expansions, including added members. Keep edits with
   `Couldn’t save sharing changes. Your changes are kept.` or the pending
   revocation message. The iOS row is read-only.
 - For `Rename computer` on Android, trim surrounding whitespace as on the web.
@@ -251,7 +252,7 @@ of permission.
 - Check offline session entry, mode availability and usage recovery.
 - Check duration confirmation and rejection, immediate revocation and matching
   access states in the list and detail during sync, failure and recovery.
-- Verify member selection survives refresh and only wider sharing needs
+- Verify eligible members stay selected on refresh and only wider sharing needs
   reverification. Check owner updates, failed edits, deletion and access loss.
 - Check illustrations, stacked actions, focus and Back in narrow and wide
   panes, large type, RTL and both themes.

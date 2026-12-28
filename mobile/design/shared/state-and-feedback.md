@@ -244,6 +244,26 @@ connector's accounts.
   actions (muted foreground for reconciliation and temporary read/check
   failures, `Error` red for confirmed write or local action failures).
 
+### Sharing edits
+
+If the user loses permission to manage sharing, prevent further edits and
+saves. While the current role or audience is unknown, disable `Save` unless
+it [rechecks link access](../features/sharing.md#confirmed-links) after an
+uncertain save on Android.
+
+When access changes before submission, compare the selection with the latest
+confirmed access and update any warning about who will lose access. A
+confirmation is valid only for the role, audience and selection the user
+reviewed.
+
+- If the selection is still valid and differs from confirmed access, keep it
+  and leave `Save` enabled. Require a new tap on `Save` without asking the
+  user to choose again.
+- If the selection now matches, clear the warning and disable `Save`. Follow
+  later access changes until the user edits again.
+- If the selection is no longer available, disable `Save` until the user
+  makes a valid choice.
+
 ## Write results and reconciliation
 
 Apply receipts only to their originating operation. When an ordinary write ends

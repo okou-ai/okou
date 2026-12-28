@@ -110,9 +110,9 @@ Only the creator can share or delete.
 
 - `Share <name>` offers `Only me`, `Workspace · Can view` and
   `Workspace · Can edit`. Warn before unsharing that others lose access and
-  workflows may stop. Enable `Save` for a changed, confirmed choice. Require a
-  fresh choice after access changes. Keep selection and inline errors on
-  failure.
+  workflows may stop. Follow the
+  [sharing edit rules](../shared/state-and-feedback.md#sharing-edits) when
+  access changes. On failure keep the selection and show the error inline.
 - Confirm `Delete <name>?` with a destructive action explaining irreversible
   loss of access and members’ saved secrets. Show `Deleting…` and keep failures
   inline. On success remove the entry from search, directory and overview.
@@ -128,4 +128,5 @@ Only the creator can share or delete.
 - Check secret masking, re-entry and disconnect confirmation on changed
   credentials.
 - Check draft recovery, read-only states and permission changes during editing.
-- Check role-specific actions, unsharing warning and deletion in both pane sizes.
+- Check role-specific actions and deletion in both pane sizes. Verify the
+  selection and unsharing warning when access changes.
