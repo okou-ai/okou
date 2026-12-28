@@ -5479,6 +5479,7 @@
     "options": "Desktop options",
     "pathRelay": "Selected path relay",
     "popout": "Open in a new tab",
+    "popoutWindow": "Open in a new window",
     "primaryDisplay": "Primary",
     "privacy": "Privacy screen",
     "privacyBlack": "Black screen",

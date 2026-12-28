@@ -70,11 +70,11 @@ workspaces. After changing the switch, bring Desktop back to the foreground
 to refresh it. Turning it off closes the viewer and hides the tab and its
 menu shortcut. Hosting on this Mac is independent of the switch.
 
-In the chat window the device name opens Dashboard. **Terminal** and
-**Desktop** open a separate native window. A link asks you to open the
-session before connecting. Switching viewers asks before disconnecting the
-current one. Returning to chat keeps it connected. Closing the viewer
-disconnects it and leaves shell tasks running.
+In the chat window, select a computer to open Dashboard. **Terminal** and
+**Desktop** open as tabs in the same panel. Use **Open in a new window**
+to launch the native viewer. Shared links ask for confirmation before
+connecting. Closing the panel or viewer disconnects it and leaves shell
+tasks running.
 
 ### Native Status navigation
 

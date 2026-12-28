@@ -1,6 +1,10 @@
-import { thisMac$ } from "./desktop-computer.ts";
-import { panelCollapsed$ } from "./chat-page/panel-location.ts";
-import { panelSearchParams$, replacePanelParams$ } from "./route.ts";
+import { canOpenViewer, thisMac$ } from "./desktop-computer.ts";
+import { panelCollapsed$, panelSession$ } from "./chat-page/panel-location.ts";
+import {
+  panelSearchParams$,
+  replacePanelParams$,
+  updateSearchParams$,
+} from "./route.ts";
 import { command, computed, state } from "ccstate";
 import { projects$ } from "./projects/projects.ts";
 import { uuid } from "zod";
@@ -66,8 +70,19 @@ function createNodePanel() {
     }),
   });
   const select$ = command(({ get, set }, next: NodeTab) => {
-    const previous = get(tab$);
-    if (next === "desktop" || previous === "desktop") {
+    const target = get(remotePanel$);
+    const mac = get(thisMac$);
+    if (
+      !target ||
+      ((next === "terminal" || next === "desktop") &&
+        !canOpenViewer(mac, next, target.connectionId))
+    ) {
+      return;
+    }
+    if (
+      next === "desktop" ||
+      (mac === undefined && target.type === "desktop")
+    ) {
       set(desktopOpen$, true);
     }
     if (next !== "desktop" && get(desktop.phase$) === "controlling") {
@@ -75,6 +90,14 @@ function createNodePanel() {
     }
     set(switchTab$, next);
     if (next === "terminal") {
+      // On Mac a URL alone must not start a shell. Only a click can open
+      // the first stream, owned by the same panel as subsequent tab changes.
+      if (mac !== undefined && !get(terminal.opened$)) {
+        const owner = get(panelSession$)?.signal;
+        if (owner && !owner.aborted) {
+          set(terminal.sync$, target.connectionId, owner);
+        }
+      }
       set(terminal.ensureSession$);
     }
   });
@@ -94,6 +117,20 @@ function createNodePanel() {
       );
       await set(dashboard.start$, id, signal);
     }),
+    checkMacAccess$: command(({ get, set }) => {
+      const target = get(remotePanel$);
+      if (!target) {
+        return;
+      }
+      const mac = get(thisMac$);
+      // A restored capability must not reconnect a previously hidden viewer.
+      if (!canOpenViewer(mac, "terminal", target.connectionId)) {
+        set(terminal.close$);
+      }
+      if (!canOpenViewer(mac, "desktop", target.connectionId)) {
+        set(desktopOpen$, false);
+      }
+    }),
     dashboard,
     terminal,
     desktop,
@@ -107,11 +144,16 @@ function createNodePanel() {
       // A folded deep link must not start a shell. Keep an existing session alive.
       return (
         get(terminal.opened$) ||
-        (get(tab$) === "terminal" && !get(panelCollapsed$))
+        (get(thisMac$) === undefined &&
+          get(tab$) === "terminal" &&
+          !get(panelCollapsed$))
       );
     }),
     desktopOpen$: computed((get) => {
-      return get(desktopOpen$);
+      return (
+        get(desktopOpen$) ||
+        (get(thisMac$) === undefined && get(tab$) === "desktop")
+      );
     }),
     disconnect$: command(({ set }) => {
       set(desktopOpen$, false);
@@ -121,6 +163,16 @@ function createNodePanel() {
 }
 
 export const nodePanel = createNodePanel();
+
+export const openDirectoryViewer$ = command(
+  ({ get, set }, params: URLSearchParams) => {
+    set(updateSearchParams$, params);
+    const tab = get(nodePanel.tab$);
+    if (tab === "terminal" || tab === "desktop") {
+      set(nodePanel.select$, tab);
+    }
+  },
+);
 
 export const syncNodePanel$ = command(
   ({ get, set }, selectionChanged: boolean, signal: AbortSignal) => {
@@ -135,7 +187,7 @@ export const syncNodePanel$ = command(
     }
     if (
       target.type === "terminal" &&
-      get(thisMac$) === undefined &&
+      get(nodePanel.terminalOpen$) &&
       !get(panelCollapsed$)
     ) {
       set(nodePanel.terminal.sync$, target.connectionId, signal);

@@ -1,3 +1,4 @@
+import { thisMac$ } from "../desktop-computer.ts";
 import { agentConnection$, standaloneAgent } from "../remote-agent.ts";
 import { reloadComputerReleases$ } from "../computer-updates.ts";
 import { standaloneTerminal, terminalConnection$ } from "../remote-terminal.ts";
@@ -16,7 +17,10 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
   const terminal = get(terminalConnection$);
   const agent = get(agentConnection$);
   if (terminal) {
-    set(standaloneTerminal.open$, terminal, signal);
+    // Mac handles standalone links in its native viewer after confirmation.
+    if (get(thisMac$) === undefined) {
+      set(standaloneTerminal.open$, terminal, signal);
+    }
   } else if (agent) {
     set(standaloneAgent.reconnect$, agent, signal);
   }

@@ -3,7 +3,8 @@ import {
   readClipboardItemText,
   parseChatClipboardPayload,
 } from "./chat-clipboard-test-helpers.ts";
-import { desktop } from "./desktop-chat-test-helpers.ts";
+import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import {
   artifactReferencesContract,
   artifactReferencePath,
@@ -32,10 +33,7 @@ import { connectorAccountsContract } from "@okouai/api-contracts/contracts/conne
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import type {
-  DesktopComputer,
-  DesktopComputerBridge,
-} from "../../../lib/desktop-chat.ts";
+import type { DesktopComputer } from "../../../lib/desktop-chat.ts";
 import { deviceId } from "./remote-device-approval-test-helpers.ts";
 import { screen, waitFor, within, fireEvent } from "@testing-library/react";
 import { HttpResponse } from "msw";
@@ -232,30 +230,7 @@ test("Mac refresh becomes available again after the sent message finishes", asyn
 const localId = "b0000000-0000-4000-8000-000000000002";
 
 function computerWindow(initial: Partial<DesktopComputer> = {}) {
-  const mac: DesktopComputer = {
-    name: "Local Mac",
-    version: "1.2.3",
-    status: "offline",
-    permissionsReady: false,
-    chromeAvailable: true,
-    chromeProfiles: 0,
-    computersAvailable: true,
-    canCheckForUpdates: true,
-    busy: false,
-    ...initial,
-  };
-  const open = vi.fn<DesktopComputerBridge["open"]>();
-  const listeners = new Set<(state: DesktopComputer) => void>();
-  desktop({
-    open,
-    subscribe: (change) => {
-      listeners.add(change);
-      change(mac);
-      return () => {
-        listeners.delete(change);
-      };
-    },
-  });
+  const bridge = macComputer(initial);
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [localId, deviceId].map((id) => {
@@ -283,14 +258,7 @@ function computerWindow(initial: Partial<DesktopComputer> = {}) {
       }),
     });
   });
-  return {
-    open,
-    update(fields: Partial<DesktopComputer>) {
-      for (const change of listeners) {
-        change({ ...mac, ...fields });
-      }
-    },
-  };
+  return bridge;
 }
 
 test("Mac chat opens local controls in personal settings before registration", async () => {
@@ -354,19 +322,19 @@ test("older Mac clients list this Mac but only offer viewers for other devices",
   await devices.findByText("My laptop");
   await devices.findByText("Build Mac");
   click(devices.getByLabelText("Terminal"));
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await within(panel).findByRole("region", { name: "Terminal" });
   click(devices.getByLabelText("Desktop"));
-  expect(open.mock.calls).toStrictEqual([
-    ["terminal", deviceId],
-    ["desktop", deviceId],
-  ]);
-  expect(location.search).not.toContain("pnl_type");
+  await within(panel).findByRole("region", { name: "Desktop" });
+  expect(open).not.toHaveBeenCalled();
   update({
     computersAvailable: false,
     chromeAvailable: false,
     connectionId: localId,
   });
   await waitFor(() => {
-    expect(queryFastControl("button", "Terminal")).not.toBeInTheDocument();
+    expect(devices.queryByLabelText("Terminal")).not.toBeInTheDocument();
+    expect(devices.queryByLabelText("Desktop")).not.toBeInTheDocument();
   });
 });
 
@@ -379,6 +347,20 @@ function thisMacWindow() {
   });
 }
 
+test("the Mac device details dialog gives way to the requested panel", async () => {
+  const { open } = thisMacWindow();
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&remoteDevice=${deviceId}`,
+  });
+  const dialog = await screen.findByRole("dialog");
+  click(await findFastControl("link", "Desktop", dialog));
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await within(panel).findByRole("region", { name: "Desktop" });
+  expect(new URLSearchParams(location.search).has("remoteDevice")).toBeFalsy();
+  expect(open).not.toHaveBeenCalled();
+});
+
 test("this Mac opens its own terminal alongside Agent and blocks its own desktop", async () => {
   const { open } = thisMacWindow();
   await setupPage({
@@ -388,9 +370,12 @@ test("this Mac opens its own terminal alongside Agent and blocks its own desktop
   });
   const panel = await screen.findByRole("region", { name: "My laptop" });
   await findFastControl("tab", "Agent", panel);
-  click(await findFastControl("button", "Terminal", panel));
+  click(await findFastControl("tab", "Terminal", panel));
+  await within(panel).findByRole("region", { name: "Terminal" });
+  expect(open).not.toHaveBeenCalled();
+  expect(queryFastControl("tab", "Desktop", panel)).not.toBeInTheDocument();
+  click(await findFastControl("button", "Open in a new window", panel));
   expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId);
-  expect(queryFastControl("button", "Desktop", panel)).not.toBeInTheDocument();
 });
 
 test("a link to this Mac's desktop cannot open a viewer", async () => {
@@ -407,15 +392,21 @@ test("a link to this Mac's desktop cannot open a viewer", async () => {
 
 test("a link to this Mac's terminal requires a click before opening the native viewer", async () => {
   const { open } = thisMacWindow();
+  const verify = vi.fn<() => void>();
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    verify();
+    return respond(200, { enabled: false, required: false });
+  });
   await setupPage({ context, path: `/computers?terminal=${localId}` });
   const button = await findFastControl("button", "Open Terminal");
   expect(open).not.toHaveBeenCalled();
   click(button);
   expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId);
   await screen.findByRole("heading", { name: "Remote devices" });
+  expect(verify).not.toHaveBeenCalled();
 });
 
-test("Mac dashboard keeps Agent available and opens both viewers outside the panel", async () => {
+test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out", async () => {
   const { open } = thisMacWindow();
   await setupPage({
     context,
@@ -424,28 +415,43 @@ test("Mac dashboard keeps Agent available and opens both viewers outside the pan
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   await findFastControl("tab", "Agent", panel);
-  click(await findFastControl("button", "Terminal", panel));
-  click(await findFastControl("button", "Desktop", panel));
-  expect(open.mock.calls).toStrictEqual([
-    ["terminal", deviceId],
-    ["desktop", deviceId],
-  ]);
-  await expect(
-    findFastControl("tab", "Dashboard", panel),
-  ).resolves.toHaveAttribute("aria-selected", "true");
+  click(await findFastControl("tab", "Terminal", panel));
+  await within(panel).findByRole("region", { name: "Terminal" });
+  click(await findFastControl("tab", "Desktop", panel));
+  await within(panel).findByRole("region", { name: "Desktop" });
+  expect(new URLSearchParams(location.search).get("pnl_type")).toBe("desktop");
+  expect(open).not.toHaveBeenCalled();
+  click(await findFastControl("button", "Open in a new window", panel));
+  expect(open).toHaveBeenCalledExactlyOnceWith("desktop", deviceId);
 });
 
-test("Mac sidebar links wait for confirmation before opening a native terminal", async () => {
-  const { open } = computerWindow();
-  await setupPage({
-    context,
-    path: `/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=${deviceId}`,
-  });
-  const button = await findFastControl("button", "Open Terminal");
-  expect(open).not.toHaveBeenCalled();
-  click(button);
-  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", deviceId);
-});
+test.each([
+  ["terminal", "Open Terminal", "Terminal"],
+  ["desktop", "Open Remote Desktop", "Desktop"],
+])(
+  "Mac %s panel links wait for confirmation before connecting inline",
+  async (type, label, title) => {
+    const { open } = computerWindow();
+    const verify = vi.fn<() => void>();
+    context.mocks.api(orgContract.reverification, ({ respond }) => {
+      verify();
+      return respond(200, { enabled: false, required: false });
+    });
+    await setupPage({
+      context,
+      path: `/computers?scope=remote-control&pnl_type=${type}&pnl_connectionId=${deviceId}`,
+    });
+    const button = await findFastControl("button", label);
+    expect(verify).not.toHaveBeenCalled();
+    click(button);
+    const panel = await screen.findByRole("region", { name: "Build Mac" });
+    await within(panel).findByRole("region", { name: title });
+    await waitFor(() => {
+      expect(verify).toHaveBeenCalledTimes(1);
+    });
+    expect(open).not.toHaveBeenCalled();
+  },
+);
 
 const answer = "The launch plan is ready.";
 

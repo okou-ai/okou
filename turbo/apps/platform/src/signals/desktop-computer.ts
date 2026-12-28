@@ -1,4 +1,4 @@
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import type { DesktopComputer, MacPanel } from "../lib/desktop-chat.ts";
 import { navigateToChat$ } from "./okou-page/nav.ts";
 import { invalidateRemoteDeviceDirectory$ } from "./remote-device-directory.ts";
@@ -11,7 +11,7 @@ export const thisMac$ = computed((get) => {
 });
 
 export const setupDesktopComputer$ = command(
-  ({ get, set }, signal: AbortSignal) => {
+  ({ get, set }, syncViewers$: Command<void, []>, signal: AbortSignal) => {
     const bridge = window.okouDesktop?.computer;
     if (!bridge) {
       return;
@@ -24,6 +24,7 @@ export const setupDesktopComputer$ = command(
         }
         const previous = get(native$);
         set(native$, computer);
+        set(syncViewers$);
         if (previous && previous.connectionId !== computer.connectionId) {
           set(invalidateRemoteDeviceDirectory$);
         }
