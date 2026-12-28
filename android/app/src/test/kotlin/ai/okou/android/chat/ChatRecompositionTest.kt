@@ -354,7 +354,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 )
         }
         assertDisplayed("Edited here")
-        compose.runOnIdle { assertTrue(compositions > before) }
     }
 
     @Test

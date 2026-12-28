@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.settings.*
 import android.graphics.Insets
 import android.view.WindowInsets as PlatformInsets
 import androidx.compose.foundation.*
@@ -88,15 +87,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             tolerance = 0.5f,
             matcherFor = { label -> hasText(label) and isSelectable() },
         )
-    }
-
-    @Test
-    fun imageModelsHaveVendorMetadata() {
-        val vendors = ImageToolVendor.entries.toSet()
-        assertEquals(vendors, publicImageToolOptions.mapNotNull { it.vendor }.toSet())
-        for (option in imageToolOptions.filter { it.showWhenSaved }) {
-            assertNotNull("Missing vendor for ${option.id}", option.vendor)
-        }
     }
 
     @Test

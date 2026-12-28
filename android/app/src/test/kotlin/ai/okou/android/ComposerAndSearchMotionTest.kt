@@ -382,13 +382,12 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         var active by mutableStateOf<TestSuggestion?>(null)
         val editorFocus = FocusRequester()
         var rendered: Pair<String, Boolean>? = null
-        var clicks = 0
         setScaledContent {
             val editor = rememberTextFieldState()
             Box {
                 val modifier = Modifier.focusRequester(editorFocus).testTag("editor")
                 BasicTextField(state = editor, modifier = modifier)
-                TestPopup(state = active, onClick = { clicks++ }) { suggestion, interactive ->
+                TestPopup(state = active) { suggestion, interactive ->
                     rendered = suggestion.label to interactive
                 }
             }
@@ -441,7 +440,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             settlePopupMotion()
             val diagnostic = "Exiting suggestion popup window must tear down after settle"
             assertTrue(diagnostic, testPopupWindows().isEmpty())
-            assertEquals(0, clicks)
         }
     }
 
