@@ -1,9 +1,11 @@
 import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
+import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { command, computed, state, type State } from "ccstate";
 import { number, object, string, type infer as Infer } from "zod";
 
 import { captureNodeResourceStartup } from "../lib/posthog.ts";
+import { captureSentryLogError } from "../lib/sentry.ts";
 import { monotonicNow } from "../lib/time.ts";
 
 import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
@@ -75,6 +77,11 @@ const readResources$ = command(
     const control = await set(tryAcquireControl$, id, signal);
     signal.throwIfAborted();
     if (control.kind === "error") {
+      if (control.error instanceof LocalBridgeResponseError) {
+        // Opening or revealing the dashboard starts a fresh attempt.
+        captureSentryLogError("NodeResources", [control.error]);
+        return true;
+      }
       return control.error instanceof ControlRefused;
     }
     const authenticatedMs = Math.round(monotonicNow() - started);

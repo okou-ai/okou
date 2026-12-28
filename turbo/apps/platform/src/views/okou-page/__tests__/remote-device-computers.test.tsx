@@ -7,6 +7,12 @@ import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
+import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
+import {
+  pureBrowserIrohDialer$,
+  setPureBrowserIrohDialer$,
+} from "../../../signals/node-tunnel-transport.ts";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
@@ -15,7 +21,7 @@ import {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { now } from "../../../lib/time.ts";
@@ -121,6 +127,33 @@ test("reconnects after resource EOF and releases the computer on disconnect", as
   await waitFor(() => {
     expect(node.activeConnections()).toBe(0);
   });
+});
+
+test("a bad bridge reply stops resource polling until the view becomes visible again", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const telemetry = context.mocks.sentry();
+  mockResourceDevice();
+  mockResourceHost();
+  const failure = new LocalBridgeResponseError(
+    "protocol_error",
+    "Local bridge sent a binary reply",
+  );
+  const dial = vi
+    .fn<PureBrowserIrohDialer>(context.store.get(pureBrowserIrohDialer$))
+    .mockRejectedValueOnce(failure);
+  context.store.set(setPureBrowserIrohDialer$, dial);
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  click(await findFastControl("link", /Build Mac.*Online/));
+  await screen.findByText("Resources unavailable");
+  expect(dial).toHaveBeenCalledTimes(1);
+
+  visibility.changeTo("hidden");
+  visibility.changeTo("visible");
+  await screen.findByRole("meter", { name: "CPU" });
+  expect(dial).toHaveBeenCalledTimes(2);
+  expect(telemetry.reports).toMatchObject([
+    { type: "exception", error: failure },
+  ]);
 });
 
 test("owners can inspect live resources with all agent permissions denied", async () => {
