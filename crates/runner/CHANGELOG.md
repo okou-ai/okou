@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.287.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.286.24...runner-rs-v0.287.0) (2026-12-28)
+
+
+### Features
+
+* **runner:** accept batched run control requests over http ([#60513](https://github.com/okou-ai/okou/issues/60513)) ([a5aff6e](https://github.com/okou-ai/okou/commit/a5aff6e21ebb277e29b2c11a9d67e3df3620db20))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.286.24](https://github.com/okou-ai/okou/compare/runner-rs-v0.286.23...runner-rs-v0.286.24) (2026-12-28)
 
 ### Release Dependencies

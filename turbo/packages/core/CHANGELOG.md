@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1046.0](https://github.com/okou-ai/okou/compare/core-v8.1045.0...core-v8.1046.0) (2026-12-28)
+
+
+### Features
+
+* **core:** enable presentation template page for everyone ([#60526](https://github.com/okou-ai/okou/issues/60526)) ([8e90059](https://github.com/okou-ai/okou/commit/8e9005948f71d0cb3ce39034ad38b156c98ed485))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.115.0
+
 ## [8.1045.0](https://github.com/okou-ai/okou/compare/core-v8.1044.0...core-v8.1045.0) (2026-12-28)
 
 

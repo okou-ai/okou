@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.60.1](https://github.com/okou-ai/okou/compare/desktop-v1.60.0...desktop-v1.60.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **release:** track node tool inputs and enforce configured release dependencies ([#60527](https://github.com/okou-ai/okou/issues/60527)) ([7eec839](https://github.com/okou-ai/okou/commit/7eec8395b1c87a931fc136ac93c4fd256648a828))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.60.0](https://github.com/okou-ai/okou/compare/desktop-v1.59.1...desktop-v1.60.0) (2026-12-28)
 
 

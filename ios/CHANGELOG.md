@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.141.1](https://github.com/okou-ai/okou/compare/ios-v0.141.0...ios-v0.141.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ios:** disable sentry app hang tracking ([#60512](https://github.com/okou-ai/okou/issues/60512)) ([5c3d7da](https://github.com/okou-ai/okou/commit/5c3d7da6424f488199d22da5445cdf83012e418e))
+
 ## [0.141.0](https://github.com/okou-ai/okou/compare/ios-v0.140.1...ios-v0.141.0) (2026-12-28)
 
 
