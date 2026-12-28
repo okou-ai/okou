@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.225.0](https://github.com/okou-ai/okou/compare/android-v0.224.3...android-v0.225.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
 ## [0.224.3](https://github.com/okou-ai/okou/compare/android-v0.224.2...android-v0.224.3) (2026-12-28)
 
 ### Release Dependencies

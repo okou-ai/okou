@@ -17,6 +17,25 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1047.0](https://github.com/okou-ai/okou/compare/core-v8.1046.0...core-v8.1047.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+
+### Bug Fixes
+
+* **platform:** distinguish node subscription loss from deliberate teardown ([#60478](https://github.com/okou-ai/okou/issues/60478)) ([fd376ec](https://github.com/okou-ai/okou/commit/fd376ec3b287d90c28f6050c45b44f3b48f80d2f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.0
+
 ## [8.1046.0](https://github.com/okou-ai/okou/compare/core-v8.1045.0...core-v8.1046.0) (2026-12-28)
 
 
