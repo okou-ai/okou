@@ -331,6 +331,7 @@ export const connectThreadNode$ = command(
           nodeId: threadId,
           runId: node.runId,
           endpointId,
+          ...(browser ? { publicationEpoch: epoch } : {}),
           relayUrls: [...relay.relayUrls],
           relayToken: relay.relayToken,
           relayRegions: relay.relayRegions,

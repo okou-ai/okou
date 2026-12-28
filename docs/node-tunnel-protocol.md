@@ -316,8 +316,11 @@ Run grants without desktop resources or interactive browser/owner sessions.
 { "type": "error", "code": "ticket_expired", "message": "Ticket expired" }
 ```
 
-Handshake error codes: `unsupported_version`, `ticket_invalid`,
-`ticket_expired`, `wrong_audience`, `protocol_error`.
+Handshake error codes include `unsupported_version`, `ticket_invalid`,
+`ticket_expired`, `wrong_audience` and `protocol_error`. After the Sandbox
+validates an exact Agent or Context grant, a missing or cancelled publisher
+returns `publication_unavailable`. A live target with a different publication
+epoch returns `publication_stale`. TCP resolves targets per stream.
 
 ### Re-authentication
 
@@ -1123,6 +1126,15 @@ The built-in producer publishes only `svc:agent:context` over a Unix socket.
 A separate publisher can offer a custom `svc:agent` on a loopback port.
 Only the built-in target accepts a browser ticket. Web checks the Thread ID
 and displayed Run ID on each connection before opening the stream.
+
+Browser discovery includes the ticket's epoch in `target.publicationEpoch`
+(32 lowercase hex digits). On `publication_stale` at hello, Web can refresh
+discovery once under the same Run throttle. It only dials a changed endpoint
+or epoch for the same Thread and Run. On `publication_unavailable` or a
+second rejection, Web waits for the next demand event. It skips the last
+rejected publication while the view stays open. A server without epoch
+metadata still supports an initial dial. Web never retries a generic
+`policy_denied` from an older Node based on its message.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size
