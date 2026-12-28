@@ -136,6 +136,56 @@ test("confirmation keeps the provider in Desktop's cookie partition and a blocke
   await screen.findByText(/GitHub opens in a new window/u);
 });
 
+test.each(["completion", "stop"])(
+  "Mac refresh is safe again after sending and run %s",
+  async (outcome) => {
+    const bridge = desktop();
+    const gate = context.mocks.deferred<void>();
+    const run = createChatRunFixtures(context).installRunChat({
+      sendGate: gate.promise,
+    });
+    await setupPage({ context, path: RUN_PATH });
+    await sendText("Review the launch plan.");
+    await expect(bridge.canRefresh()).resolves.toBeFalsy();
+    gate.resolve();
+    const stop = await findEnabledButton("Stop");
+    if (outcome === "stop") {
+      click(stop);
+      await screen.findByText("Run paused — resume anytime.");
+    } else {
+      run.completeRun("The plan is ready.");
+      await screen.findByText("The plan is ready.");
+    }
+    await findButton("Send");
+    await waitFor(async () => {
+      await expect(bridge.canRefresh()).resolves.toBeTruthy();
+    });
+  },
+);
+
+test("Mac refresh is safe after the audio worklet fails to start", async () => {
+  const bridge = desktop();
+  const opening = context.mocks.deferred<void>();
+  const worklet = context.mocks.deferred<void>();
+  context.mocks.browser.voiceInput({
+    rms: 0.25,
+    pcmWorkletReady: () => {
+      opening.resolve();
+      return worklet.promise;
+    },
+  });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledButton("Voice input"));
+  await opening.promise;
+  await screen.findByText("Opening microphone...");
+  await expect(bridge.canRefresh()).resolves.toBeFalsy();
+  worklet.reject(new Error("Failed to load the recording worklet"));
+  await findEnabledButton("Voice input");
+  await waitFor(async () => {
+    await expect(bridge.canRefresh()).resolves.toBeTruthy();
+  });
+});
+
 test("a pending draft holds the Mac refresh until the server acknowledges it", async () => {
   const bridge = desktop();
   const received = context.mocks.deferred<void>();

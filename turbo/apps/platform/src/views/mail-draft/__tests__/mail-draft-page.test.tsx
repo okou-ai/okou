@@ -692,6 +692,64 @@ test("a temporary attachment list failure allows retry without asking for OAuth"
   expect(button("Load attachments")).toBeUndefined();
 });
 
+test("a revised Gmail message requires a fresh preview even for the same attachment name and part", async () => {
+  const browser = context.mocks.browser.blobDownload();
+  const file = { filename: "plan.png", partId: "1" };
+  const server = mockDraft(gmailDraft({ gmailReview: "ready" }));
+  context.mocks.api(
+    mailContract.listReviewedGmailAttachments,
+    ({ respond }) => {
+      return respond(200, {
+        attachments: [
+          { ...file, contentType: "image/png", size: 3 },
+          {
+            filename: "removed.pdf",
+            partId: "2",
+            contentType: "application/pdf",
+            size: 3,
+          },
+        ],
+      });
+    },
+  );
+  const requests: unknown[] = [];
+  context.mocks.http.post(
+    /\/gmail-attachments\/content$/u,
+    async ({ request }) => {
+      requests.push(await request.json());
+      return new HttpResponse(
+        new Blob([requests.length === 1 ? "old" : "new"]),
+        {
+          headers: { "Content-Type": "image/png" },
+        },
+      );
+    },
+  );
+  await openReviewedPage();
+  click(await findEnabledButton("Load attachments"));
+  await screen.findByText("removed.pdf");
+  click(await findEnabledButton(file.filename));
+  const original = await screen.findByAltText<HTMLImageElement>(file.filename);
+  const originalUrl = original.src;
+
+  server.draft = gmailDraft({
+    gmailReview: "ready",
+    gmailMessageId: "revised-budget",
+    body: "See the new plan.",
+    gmailAttachmentMetadata: [file],
+  });
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+  await screen.findByText("See the new plan.");
+  expect(screen.queryByText("removed.pdf")).not.toBeInTheDocument();
+  expect(screen.queryByAltText(file.filename)).not.toBeInTheDocument();
+  expect(browser.revokedUrls).toContain(originalUrl);
+  expect(requests).toStrictEqual([{ messageId: "message-budget", file }]);
+  click(await findEnabledButton(file.filename));
+  const revised = await screen.findByAltText<HTMLImageElement>(file.filename);
+  await expect(browser.blobForUrl(revised.src)?.text()).resolves.toBe("new");
+  expect(requests.at(-1)).toStrictEqual({ messageId: "revised-budget", file });
+});
+
 test.each(["add", "reconnect", "cancel"] as const)(
   "Gmail preview asks before OAuth and resumes only the selected sent attachment (%s)",
   async (scenario) => {

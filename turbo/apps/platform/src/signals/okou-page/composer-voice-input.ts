@@ -420,7 +420,12 @@ function createVoiceActionBindings(
   const owner$ = computed((get) => {
     return get(internalOwner$);
   });
-  const pendingAction$ = state<ComposerVoicePendingAction | null>(null);
+  // The recorded tray needs the last action to explain a failed transcription.
+  // Only a live invocation should keep Desktop from refreshing.
+  const invocation$ = state<{
+    readonly action: ComposerVoicePendingAction;
+    readonly active: boolean;
+  } | null>(null);
   // The page or forward-target command owns cancellation, independently of
   // whether React currently mounts this composer's controls.
   const setup$ = command(({ get, set }, parentSignal: AbortSignal) => {
@@ -434,7 +439,7 @@ function createVoiceActionBindings(
         if (get(internalOwner$) === owner) {
           set(capture.cancel$);
           set(internalOwner$, null);
-          set(pendingAction$, null);
+          set(invocation$, null);
         }
       },
       { once: true },
@@ -466,24 +471,21 @@ function createVoiceActionBindings(
             : action === "finish-text" || stopCapture
               ? "transcribing"
               : "starting";
-      set(pendingAction$, pending);
-      let clipId: string | undefined;
-      if (pending === "discarding") {
-        await set(discard$, signal);
-      } else if (pending === "starting") {
-        await set(start$, signal);
-      } else {
-        clipId = await set(
-          finish$,
-          pending === "uploading" ? "voice" : "text",
-          signal,
-        );
-      }
+      const invocation = { action: pending, active: true };
+      set(invocation$, invocation);
+      const operation =
+        pending === "discarding"
+          ? set(discard$, signal)
+          : pending === "starting"
+            ? set(start$, signal)
+            : set(finish$, pending === "uploading" ? "voice" : "text", signal);
+      const clipId = await operation.finally(() => {
+        if (get(invocation$) === invocation) {
+          set(invocation$, { action: pending, active: false });
+        }
+      });
       signal.throwIfAborted();
-      if (get(pendingAction$) === pending) {
-        set(pendingAction$, null);
-      }
-      return clipId;
+      return clipId ?? undefined;
     },
   );
   const root$ = state<{ readonly element: HTMLElement } | null>(null);
@@ -511,8 +513,8 @@ function createVoiceActionBindings(
   });
   return {
     owner$,
-    pendingAction$: computed((get) => {
-      return get(pendingAction$);
+    invocation$: computed((get) => {
+      return get(invocation$);
     }),
     setup$,
     run$,
