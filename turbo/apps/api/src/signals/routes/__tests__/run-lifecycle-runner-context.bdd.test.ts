@@ -810,6 +810,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "You are currently running inside: Web",
         "Web email is draft-only",
         "okou mail link --help",
+        "okou mail batch-send --help",
         "Reuse draft and review URL",
         "# Restricted Explicit Content",
         "Never produce, transform or facilitate",
