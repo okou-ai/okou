@@ -69,12 +69,8 @@ public actor VoiceDraftSession {
   private var sampleCount: Int
   private var encoder: VoiceOpusEncoder?
   private var staging: Task<Void, Error>?
-  private var pendingDiscards: [UUID: Task<Void, Never>] = [:]
 
-  deinit {
-    staging?.cancel()
-    for task in pendingDiscards.values { task.cancel() }
-  }
+  deinit { staging?.cancel() }
 
   public init(
     client: VoiceInputClient, storage: VoiceDraftStorage,
@@ -246,22 +242,22 @@ public actor VoiceDraftSession {
     if record?.id == id { staging = nil }
   }
 
-  public func discardStaging(recordingID id: UUID) {
-    guard record?.id == id else { return }
-    let needsCleanup = staging != nil || (encoder?.offset ?? 0) > 0
+  private func stop() {
     staging?.cancel()
     staging = nil
     encoder = nil
-    guard needsCleanup, record?.uploadedClipID == nil else { return }
+  }
 
-    // The worker rejects late packets for a discarded recording. Local recovery
-    // files and the next recording need not wait for that acknowledgement.
-    let cleanupID = UUID()
-    let cleanup = Task {
-      defer { pendingDiscards[cleanupID] = nil }
+  /// The composer owns the discard request across recording session replacements.
+  public func discardStaging(recordingID id: UUID) -> Task<Void, Never>? {
+    guard record?.id == id else { return nil }
+    let needsCleanup = staging != nil || (encoder?.offset ?? 0) > 0
+    stop()
+    guard needsCleanup, record?.uploadedClipID == nil else { return nil }
+    // The worker expires staged packets if cleanup is interrupted.
+    return Task { [client] in
       _ = try? await client.uploadPackets(id: id, offset: 0, packets: [], discard: true)
     }
-    pendingDiscards[cleanupID] = cleanup
   }
 
   private func finishUpload(_ id: UUID) async throws -> String? {
@@ -325,11 +321,12 @@ public actor VoiceDraftSession {
     return id
   }
 
-  public func discard() throws {
-    if let id = record?.id { discardStaging(recordingID: id) }
+  public func discard() throws -> Task<Void, Never>? {
     try storage.remove()
+    let cleanup = record.flatMap { discardStaging(recordingID: $0.id) }
     record = nil
     sampleCount = 0
+    return cleanup
   }
 
   private func save(_ value: Record) throws {

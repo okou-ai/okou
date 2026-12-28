@@ -162,7 +162,6 @@ final class VoiceDraftJourneyTests: XCTestCase {
     let service = VoiceComposerFixture()
     let staged = expectation(description: "The first audio batch reached the server")
     let gate = VoiceResponseGate(started: expectation(description: "Discard reached the server"))
-    defer { gate.release() }
     service.state.value.withLock {
       $0.staged = staged
       $0.discardGate = gate
@@ -172,8 +171,13 @@ final class VoiceDraftJourneyTests: XCTestCase {
     session.capture.speak(seconds: 6)
     await fulfillment(of: [staged], timeout: 4)
     let discard = Task { await session.voice.discard() }
+    addTeardownBlock {
+      gate.release()
+      discard.cancel()
+      await discard.value
+    }
     await fulfillment(of: [gate.started], timeout: 3)
-    try await eventually { session.voice.phase == .idle }
+    try await waitForBusinessResult(watching: session.draft) { session.voice.phase == .idle }
     await discard.value
     await session.voice.start()
     XCTAssertEqual(session.voice.phase, .recording)
