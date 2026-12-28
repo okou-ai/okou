@@ -3,10 +3,11 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferHttpException
 import io.sentry.Breadcrumb
-import io.sentry.JsonSerializer
+import io.sentry.Hint
 import io.sentry.SentryEvent
-import io.sentry.SentryOptions
 import io.sentry.SpanContext
+import io.sentry.android.core.SentryAndroidOptions
+import io.sentry.protocol.App
 import io.sentry.protocol.Device
 import io.sentry.protocol.Mechanism
 import io.sentry.protocol.Message
@@ -22,6 +23,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CrashReportingTest {
+    @Test
+    fun automaticCollectionIsLimitedToLifecycleAndWarningBreadcrumbs() {
+        val options = diagnostics()
+        assertFalse(options.isTracingEnabled)
+        assertFalse(options.isEnableAutoSessionTracking)
+        assertFalse(options.isEnableScreenTracking)
+        assertFalse(options.isEnableUserInteractionBreadcrumbs)
+        assertFalse(options.isEnableNetworkEventBreadcrumbs)
+        assertFalse(options.isEnableSystemEventBreadcrumbs)
+        assertTrue(options.isEnableActivityLifecycleBreadcrumbs)
+        assertTrue(options.isEnableAppLifecycleBreadcrumbs)
+        assertTrue(options.isEnableAppComponentBreadcrumbs)
+        assertTrue(options.isEnableAnrWarningBreadcrumbs)
+        assertEquals(12, options.maxBreadcrumbs)
+    }
+
     @Test
     fun crashReportKeepsDeviceModelWithoutExposingInstallationId() {
         val installationId = "test-installation-id"
@@ -123,6 +140,12 @@ class CrashReportingTest {
     @Test
     fun restoredHistoryKeepsOnlyTheLatestTwelveTransitions() {
         val event = SentryEvent()
+        event.contexts.setApp(
+            App().apply {
+                appVersion = "1.2.3"
+                viewNames = listOf("private-screen")
+            },
+        )
         event.breadcrumbs =
             (0L..12L).map { time ->
                 Breadcrumb(time).apply {
@@ -131,7 +154,9 @@ class CrashReportingTest {
                 }
             }
 
-        report(event)
+        val report = report(event)
+        assertTrue(report.contains("1.2.3"))
+        assertFalse(report.contains("private-screen"))
         assertEquals((1L..12L).toList(), event.breadcrumbs?.map { it.timestamp.time })
     }
 
@@ -143,10 +168,11 @@ class CrashReportingTest {
                 setData("state", "resumed")
                 setData("screen", "private-screen")
             }
-        val captured = checkNotNull(CrashReporting.sanitizeBreadcrumb(resumed))
+        val beforeBreadcrumb = checkNotNull(diagnostics().beforeBreadcrumb)
+        val captured = checkNotNull(beforeBreadcrumb.execute(resumed, Hint()))
         assertNull(captured.message)
         assertNull(captured.getData("screen"))
-        assertNull(CrashReporting.sanitizeBreadcrumb(Breadcrumb.info("private-log")))
+        assertNull(beforeBreadcrumb.execute(Breadcrumb.info("private-log"), Hint()))
 
         val event = SentryEvent()
         event.breadcrumbs =
@@ -181,10 +207,14 @@ class CrashReportingTest {
         assertEquals(4, event.breadcrumbs?.size)
     }
 
+    private fun diagnostics(onMainThread: Boolean = true) =
+        SentryAndroidOptions().apply { CrashReporting.configureDiagnostics(this) { onMainThread } }
+
     private fun report(event: SentryEvent, onMainThread: Boolean = true): String {
+        val options = diagnostics(onMainThread)
+        val sanitized = checkNotNull(options.beforeSend?.execute(event, Hint()))
         val output = StringWriter()
-        JsonSerializer(SentryOptions())
-            .serialize(CrashReporting.sanitize(event, onMainThread), output)
+        options.serializer.serialize(sanitized, output)
         return output.toString()
     }
 }

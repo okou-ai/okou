@@ -1697,8 +1697,9 @@ raw thread names and request details are stripped.
 
 Reports keep up to 12 recent app and Activity lifecycle transitions, low-memory
 warnings and ANR warnings. Only fixed states and warning types accompany their
-timestamps. Screen names, warning descriptions, IDs and arbitrary breadcrumb
-data are excluded. Automatic sessions and performance tracing stay disabled.
+timestamps. Screen tracking, interaction breadcrumbs, automatic sessions and
+performance tracing are disabled. Reports also strip screen names restored
+from a previous launch, warning descriptions, IDs and arbitrary breadcrumb data.
 
 Provision the Android project `android` in the `okou` Sentry organization and
 set the repository variable `SENTRY_DSN_ANDROID` to its public DSN. The production
