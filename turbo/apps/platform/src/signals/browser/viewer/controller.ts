@@ -128,6 +128,8 @@ interface PageCrash {
   readonly owner: SelectionOwner;
   readonly intent: object;
   readonly observation: CrashObservation;
+  reportTermination(termination: Termination | undefined): void;
+  stopTrackingTermination(): void;
 }
 interface CaptureChange {
   readonly settings: CaptureSettings;
@@ -755,7 +757,6 @@ interface ControllerAtoms {
   readonly bootstrapping$: State<boolean>;
   readonly chosenOnce$: State<boolean>;
   readonly crashedSelection$: State<PageCrash | null>;
-  readonly pendingTermination$: State<string | null>;
   readonly retirements$: State<ReadonlyMap<string, Retirement>>;
   readonly displaySize$: State<DisplaySize | null>;
   readonly captureSize$: State<DisplaySize | null>;
@@ -3137,7 +3138,6 @@ function createProtocolEventDispatch(
     | "framePresented$"
     | "framesState$"
     | "model"
-    | "pendingTermination$"
     | "reportedCrash$"
     | "retirements$"
     | "selection"
@@ -3236,7 +3236,6 @@ function createCrashedEvent(
     | "crashed$"
     | "crashedSelection$"
     | "model"
-    | "pendingTermination$"
     | "reportedCrash$"
     | "selection"
   >,
@@ -3244,25 +3243,6 @@ function createCrashedEvent(
 ) {
   const { model, selection, clientState$, connection, crashedSelection$ } =
     context;
-  const { pendingTermination$ } = context;
-  const reportTermination$ = command(
-    ({ get, set }, termination: Termination | undefined) => {
-      const id = get(pendingTermination$);
-      if (!termination || !id) {
-        return;
-      }
-      set(pendingTermination$, null);
-      recordClientTelemetry(
-        startClientTelemetryMeasurement(),
-        {
-          event_name: "browser.target.termination",
-          crash_id: id,
-          ...termination,
-        },
-        "error",
-      );
-    },
-  );
   return command(({ get, set }, event: CdpEvent, source: CdpClient) => {
     if (
       event.method !== "Target.targetCrashed" &&
@@ -3283,7 +3263,7 @@ function createCrashedEvent(
       // Inspector can arrive first and retire the session before this event.
       const crash = get(context.crashed$);
       if (crash && event.params.targetId === crash.owner.targetId) {
-        set(reportTermination$, readTermination(event.params));
+        crash.reportTermination(readTermination(event.params));
       } else if (owner && control && event.params.targetId === owner.targetId) {
         // Target IDs do not identify a session incarnation. Ask the current
         // Inspector to re-announce its own crash state; a healthy successor stays live.
@@ -3311,13 +3291,33 @@ function createCrashedEvent(
       primaryWindowId: connection.windowId,
       established: !!selected && get(selected.readiness.established$),
     };
-    // A re-announcement on a different connection cannot supply the original exit.
-    set(pendingTermination$, previous ? null : observation.id);
-    set(crashedSelection$, {
+    // Only the original connection can supply the exit. Keep the crash
+    // identity stable while Reload prepares, even if evidence arrives late.
+    let acceptsTermination = !previous;
+    const crash: PageCrash = {
       owner,
       intent: get(model.intent$).selection,
       observation,
-    });
+      reportTermination(evidence) {
+        if (!acceptsTermination || !evidence) {
+          return;
+        }
+        acceptsTermination = false;
+        recordClientTelemetry(
+          startClientTelemetryMeasurement(),
+          {
+            event_name: "browser.target.termination",
+            crash_id: observation.id,
+            ...evidence,
+          },
+          "error",
+        );
+      },
+      stopTrackingTermination() {
+        acceptsTermination = false;
+      },
+    };
+    set(crashedSelection$, crash);
     // Crash is not detach evidence. Original input/capture receipts retain
     // their normal retirement fence, independently of this recovery observation.
     set(get(links$).retireCurrent$, "target-replaced", false, true);
@@ -3325,7 +3325,7 @@ function createCrashedEvent(
       type: "failed",
       error: crashError(observation),
     });
-    set(reportTermination$, termination);
+    crash.reportTermination(termination);
   });
 }
 
@@ -3573,7 +3573,6 @@ function createEventsGraph(
     | "framePresented$"
     | "framesState$"
     | "model"
-    | "pendingTermination$"
     | "readinessFailure$"
     | "reportedCrash$"
     | "retirements$"
@@ -4342,7 +4341,6 @@ type NavigationContext = ControllerContext<
   | "crashedSelection$"
   | "directory$"
   | "model"
-  | "pendingTermination$"
   | "resetReloadReceipt$"
   | "resetSelection$"
   | "selectionChanged$"
@@ -4443,7 +4441,7 @@ function createReloadRequest(
       // cannot revive a retained crashed renderer, and must not replay navigation.
       waiting = receipt;
       // Once sent, a Target notification can already belong to the new renderer.
-      set(context.pendingTermination$, null);
+      crash.stopTrackingTermination();
       const result = await client.exchange(
         "Page.reload",
         undefined,
@@ -5363,7 +5361,6 @@ export function createBrowserController(
     bootstrapping$: state(true),
     chosenOnce$: state(false),
     crashedSelection$: state(null),
-    pendingTermination$: state(null),
     retirements$: state(new Map()),
     displaySize$: state(null),
     captureSize$: state(null),

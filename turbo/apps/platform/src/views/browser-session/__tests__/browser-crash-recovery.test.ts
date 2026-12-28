@@ -842,3 +842,27 @@ test("browser-page-crash-031 Reload after an endpoint refresh links to the origi
     { "okou.browser.crash_id": id, "okou.browser.error_code": 5 },
   ]);
 });
+
+test("browser-page-crash-032 Late exit evidence during Reload preparation is recorded once without interrupting recovery", async () => {
+  const cdp = await twoTabs();
+  cdp.crash(first, "session");
+  await screen.findByText("Browser view unavailable");
+  const attachment = cdp.holdNext("Target.attachToTarget", first);
+  click(reload());
+  await attachment.received;
+
+  const exit = { targetId: first, status: "crashed", errorCode: 5 };
+  cdp.event("Target.targetCrashed", exit);
+  cdp.event("Target.targetCrashed", exit);
+  await attachment.release();
+  await expectStreamingAt(crashedTabUrl);
+
+  expect(reloadOutcomes()).toStrictEqual(["started", "success"]);
+  const [attempt] = events("browser.crash.reload");
+  expect(events("browser.target.termination")).toMatchObject([
+    {
+      "okou.browser.crash_id": attempt?.["okou.browser.crash_id"],
+      "okou.browser.error_code": 5,
+    },
+  ]);
+});
