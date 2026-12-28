@@ -163,11 +163,13 @@ links inline with their label and destination and open them without a sheet.
 
 **Android** shows `Read-only access · Automation runs off`, then the active
 count and local expiry after approval. Offer `Change` to edit the selection.
-Ask `Revoke banking access?` before `Revoke access`. During a check or after
-a failed check, keep the summary visible and disable continuation and
-revocation, including any open confirmation. Allow cancellation. A changed
-grant closes the old confirmation. An unchanged grant still requires a tap.
-Clear preselected accounts and return to selection on revocation or expiry.
+Ask `Revoke banking access?` before `Revoke access`. Keep confirmed actions
+available during ordinary refresh. When access changes or the chat resyncs,
+keep the summary visible but disable `Continue` and `Revoke access` until the
+grant is verified, even after a failed check. Apply this to open confirmations
+and keep `Cancel` available. A changed grant closes the old confirmation.
+An unchanged grant still requires a tap. Clear preselected accounts and
+return to selection on revocation or expiry.
 
 **iOS** offers the card on App Store builds. Show `Purpose`, `Needs repair`
 with `Repair`, `Accounts` and `View on Web`. When access matches, make the
