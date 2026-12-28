@@ -41,6 +41,13 @@ internal class ConnectorAccountRenameRetryTest : ConnectorModelTestFixture() {
             }
         }
 
+    private fun ConnectorModel.submitDraft(editor: ConnectorRenameEditor) {
+        val form =
+            editor.draft.form(name = null, enabled = true, maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT)
+        assertTrue(form.canSave)
+        submitRename(editor, form, "Account")
+    }
+
     @Test
     fun rateLimitKeepsOnePendingSaveAndRetriesOnlyTheSubmittedName() =
         withCalendar { fixture, model ->
@@ -54,11 +61,11 @@ internal class ConnectorAccountRenameRetryTest : ConnectorModelTestFixture() {
             model.openRename(id, "Account")
             val editor = checkNotNull(model.renameEditor)
             editor.draft.input.setTextAndPlaceCursorAtEnd(" Work ")
-            model.submitRename(editor, " Work ")
+            model.submitDraft(editor)
             runCurrent()
             assertTrue(model.uiState.value.action?.busy == true)
             editor.draft.input.setTextAndPlaceCursorAtEnd("Later")
-            model.submitRename(editor, "Later")
+            model.submitDraft(editor)
 
             val saved = model.uiState.first { it.action?.busy != true }
             assertEquals(listOf(0L to "Work", 9_000L to "Work"), attempts)
@@ -124,7 +131,7 @@ internal class ConnectorAccountRenameRetryTest : ConnectorModelTestFixture() {
         val editor = checkNotNull(model.renameEditor)
         editor.draft.input.setTextAndPlaceCursorAtEnd("Work")
         fixture.rejectConnection = true
-        model.submitRename(editor, "Work")
+        model.submitDraft(editor)
         runCurrent()
         assertTrue(model.uiState.value.action?.busy == true)
         fixture.rejectConnection = false
