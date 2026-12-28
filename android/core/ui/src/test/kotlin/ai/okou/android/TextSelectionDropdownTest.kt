@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.lifecycle.Lifecycle
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -84,6 +85,28 @@ class TextSelectionDropdownTest : CoreUiActivityFixture() {
         checkMenu(dark = true)
         compose.runOnIdle { night = Configuration.UI_MODE_NIGHT_NO }
         checkMenu(dark = false)
+    }
+
+    @Test
+    fun menuClosesWhenTheSourcePagePausesAndStaysClosedOnReturn() = compose.withKeyboardInput {
+        var pageState by mutableStateOf(Lifecycle.State.RESUMED)
+        compose.setContent {
+            OkouTheme {
+                ScopedEntryLifecycleOwner(pageState) {
+                    SelectionContainer { Text("Page text") }
+                }
+            }
+        }
+        val text = compose.onNodeWithText("Page text")
+        openMenu(text, android.R.string.selectAll)
+
+        compose.runOnIdle { pageState = Lifecycle.State.STARTED }
+        text.assertIsDisplayed()
+        compose.onNode(isPopup()).assertDoesNotExist()
+
+        compose.runOnIdle { pageState = Lifecycle.State.RESUMED }
+        compose.onNode(isPopup()).assertDoesNotExist()
+        openMenu(text, android.R.string.selectAll).performKeyInput { pressKey(Key.Escape) }
     }
 
     @Test

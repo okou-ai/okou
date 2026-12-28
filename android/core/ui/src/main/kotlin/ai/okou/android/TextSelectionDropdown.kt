@@ -27,6 +27,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CompletableDeferred
 
 /** Host the popup in the same window as the selection, including sheets and secure dialogs. */
@@ -45,9 +48,10 @@ private class TextDropdownHost {
     // Resolve it at the secondary click, where that provider is in scope.
     val dropdown = LocalTextContextMenuDropdownProvider.providesComputed {
         val toolbar = LocalTextContextMenuToolbarProvider.currentValue
+        val owner = LocalLifecycleOwner.currentValue
         object : TextContextMenuProvider {
             override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
-                val next = DropdownSession(dataProvider, toolbar)
+                val next = DropdownSession(dataProvider, toolbar, owner)
                 session?.close()
                 session = next
                 try {
@@ -63,6 +67,7 @@ private class TextDropdownHost {
 private class DropdownSession(
     val provider: TextContextMenuDataProvider,
     val toolbar: TextContextMenuProvider?,
+    val owner: LifecycleOwner,
 ) : TextContextMenuSession {
     val closed = CompletableDeferred<Unit>()
     val data by derivedStateOf(provider::data)
@@ -74,6 +79,15 @@ private class DropdownSession(
 
 @Composable
 private fun TextSelectionDropdown(session: DropdownSession) {
+    // A page can stay composed under the next page while the popup's window is still resumed.
+    if (
+        rememberEffectiveLifecycleState(session.owner) != Lifecycle.State.RESUMED ||
+            session.data.components.isEmpty()
+    ) {
+        SideEffect { session.close() }
+        return
+    }
+
     val theme = LocalContext.current.theme
     val items = mutableListOf<WorkspaceMenuItem>()
     val separators = mutableSetOf<Int>()
@@ -102,10 +116,6 @@ private fun TextSelectionDropdown(session: DropdownSession) {
                 return
             }
         }
-    }
-    if (items.isEmpty()) {
-        SideEffect { session.close() }
-        return
     }
 
     var pointer by remember { mutableStateOf<IntOffset?>(null) }
