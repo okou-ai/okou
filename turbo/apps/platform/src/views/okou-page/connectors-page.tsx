@@ -1,6 +1,11 @@
+import { thisMac$ } from "../../signals/desktop-computer.ts";
+import { MacViewerPrompt } from "./this-mac.tsx";
 import { ComputersDirectory } from "./computers-directory.tsx";
 
-import { standaloneDesktopId$ } from "../../signals/remote-desktop.ts";
+import {
+  closeRemotePanel$,
+  standaloneDesktopId$,
+} from "../../signals/remote-desktop.ts";
 import { terminalConnection$ } from "../../signals/remote-terminal.ts";
 import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
@@ -929,6 +934,18 @@ export function ConnectorsPage() {
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
+  const mac = useGet(thisMac$);
+  const close = useSet(closeRemotePanel$);
+  const target = terminalId ?? desktopId;
+  if (mac !== undefined && target) {
+    return (
+      <MacViewerPrompt
+        action={terminalId ? "terminal" : "desktop"}
+        connectionId={target}
+        onClose={close}
+      />
+    );
+  }
   if (terminalId) {
     return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
   }

@@ -8,6 +8,12 @@ if (
 ) {
   let composing = false;
   const checks = new Set();
+  let computer;
+  const listeners = new Set();
+  ipcRenderer.on("chat:computer", (_, state) => {
+    computer = state;
+    for (const listener of listeners) listener(state);
+  });
   window.addEventListener(
     "compositionstart",
     () => {
@@ -57,7 +63,21 @@ if (
         document.querySelector('meta[name="okou-app-version"]')?.content,
       ),
     failed: () => ipcRenderer.send("chat:failed"),
-    manageAccount: () => ipcRenderer.send("chat:account"),
+    manageAccount: () => ipcRenderer.send("chat:open", "settings"),
+    computer: {
+      open: (action, connectionId) =>
+        ipcRenderer.send("chat:open", action, connectionId),
+      subscribe: (onChange, onThread) => {
+        const thread = (_, id) => onThread(id);
+        ipcRenderer.on("chat:thread", thread);
+        listeners.add(onChange);
+        if (computer) onChange(computer);
+        return () => {
+          ipcRenderer.off("chat:thread", thread);
+          listeners.delete(onChange);
+        };
+      },
+    },
     onRefreshCheck: (check) => {
       checks.add(check);
       return () => {

@@ -64,7 +64,34 @@ function isNewVersion(html, current) {
   return !!version && !!current && version !== current;
 }
 
+// Only panel names and opaque connection IDs can cross the native pipe.
+function computerRequest(action, connectionId) {
+  if (action === "desktop" || action === "terminal") {
+    if (
+      typeof connectionId !== "string" ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(connectionId)
+    )
+      return null;
+    return { action, connectionId };
+  }
+  if (
+    connectionId !== undefined ||
+    ![
+      "permissions",
+      "chrome",
+      "logs",
+      "settings",
+      "updates",
+      "online",
+      "offline",
+    ].includes(action)
+  )
+    return null;
+  return { action };
+}
+
 module.exports = {
+  computerRequest,
   secure,
   internal,
   trustedFrame,

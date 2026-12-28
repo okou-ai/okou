@@ -1,3 +1,4 @@
+import { thisMac$ } from "./desktop-computer.ts";
 import { panelCollapsed$ } from "./chat-page/panel-location.ts";
 import { panelSearchParams$, replacePanelParams$ } from "./route.ts";
 import { command, computed, state } from "ccstate";
@@ -133,7 +134,11 @@ export const syncNodePanel$ = command(
     } else {
       set(agentPanel.close$);
     }
-    if (target.type === "terminal" && !get(panelCollapsed$)) {
+    if (
+      target.type === "terminal" &&
+      get(thisMac$) === undefined &&
+      !get(panelCollapsed$)
+    ) {
       set(nodePanel.terminal.sync$, target.connectionId, signal);
     }
   },

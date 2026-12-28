@@ -12,6 +12,7 @@ import { galleryImageId } from "./image-gallery.ts";
 import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { panelParams } from "./panel-location.ts";
 
+import { thisMac$, openMacViewer$ } from "../desktop-computer.ts";
 import type { NodeTab } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
@@ -305,7 +306,14 @@ export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
 });
 
 export const openThreadRemote$ = command(
-  ({ set }, threadId: string | undefined, target: RemoteTarget) => {
+  ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
+    if (
+      (target.type === "desktop" || target.type === "terminal") &&
+      get(thisMac$) !== undefined
+    ) {
+      set(openMacViewer$, target.type, target.connectionId);
+      return;
+    }
     set(prepareNarrowPanelScroll$);
     set(
       updatePanelParams$,
