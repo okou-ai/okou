@@ -1,4 +1,3 @@
-import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -98,7 +97,6 @@ function PwaTabUnreadIndicator() {
 }
 
 export function PwaBottomNavigation() {
-  const separate = useGet(workspaceComputers$);
   const { t } = useTranslation();
   const route = useGet(activeRoute$);
 
@@ -127,7 +125,7 @@ export function PwaBottomNavigation() {
     {
       pathname: ROUTES.computers,
       label: t(($) => {
-        return separate ? $.computers.devices : $.computers.title;
+        return $.computers.devices;
       }),
       Icon: Monitor,
       filledPath: "M2 3h20v15h-9v2h4v2H7v-2h4v-2H2Z",

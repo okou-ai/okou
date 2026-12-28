@@ -1,6 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test, vi } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import {
@@ -283,9 +282,8 @@ test.each(["startup", "delivery"])(
     await setupPage({
       context,
       path: "/?pnl_type=queue",
-      featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
     });
-    await screen.findByText("6 / 7 active in workspace");
+    await screen.findByText("6 of 7 in use");
     const previousEntries = phase === "startup" ? 0 : 1;
     await waitFor(() => {
       expect(presence).toHaveBeenCalledTimes(previousEntries);
@@ -309,7 +307,7 @@ test.each(["startup", "delivery"])(
       channel: "user-org:test-user-123:org_default:member",
       messages: [{ name: "billing:changed", data: null }],
     });
-    await screen.findByText("5 / 7 active in workspace");
+    await screen.findByText("5 of 7 in use");
     expect(attach).toHaveBeenCalledTimes(1);
     api.setQueueResponse(queue(4));
     token = "restored";
@@ -334,7 +332,7 @@ test.each(["startup", "delivery"])(
       "chat database realtime subscriptions failed",
       expect.anything(),
     );
-    await screen.findByText("4 / 7 active in workspace");
+    await screen.findByText("4 of 7 in use");
     await waitFor(() => {
       expect(screen.queryByText("Live updates paused")).toBeNull();
     });
