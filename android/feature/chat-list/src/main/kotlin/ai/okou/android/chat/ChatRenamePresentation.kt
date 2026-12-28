@@ -149,9 +149,12 @@ class ProjectCreationEditor(
                 !current.matchesBinding(selection?.connectionId, selection?.path)
         )
             return
-        if (current != null && (computers == null || computers.removed(current.connectionId))) {
-            revoked = true
-            return
+        if (current != null) {
+            if (computers == null) return
+            if (computers.removed(current.connectionId)) {
+                revoked = true
+                return
+            }
         }
         if (field.submitProjectName() != null) create(name, current)
     }

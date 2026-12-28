@@ -981,9 +981,11 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
             val editor = checkNotNull(names.projectCreation)
             val folder = ProjectFolder("studio", "/private", "/home", "Studio")
             editor.selectFolder(folder)
+            var directoryReady by mutableStateOf(false)
             var devices by mutableStateOf(listOf(studio))
             compose.setOkouContent {
                 ProjectCreationHost(chats, names, null, chats.uiState.collectAsState(), { true }) {
+                    if (!directoryReady) return@ProjectCreationHost null
                     ProjectComputers(
                         devices,
                         false,
@@ -995,6 +997,9 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 }
             }
             val create = text("Create")
+            create.assertIsNotEnabled()
+            onIdle { directoryReady = true }
+            text("/private").assertIsDisplayed()
             val submit = create.clickAction()
             onIdle {
                 devices = emptyList()

@@ -99,7 +99,8 @@ internal fun CreateProjectDialog(
     val browser = editor.browser
     val page = browser?.page
     val folder = editor.folder
-    val missing = folder != null && (computers == null || computers.removed(folder.connectionId))
+    // A restored editor can appear before the workspace has a computer directory.
+    val missing = folder != null && computers != null && computers.removed(folder.connectionId)
     if (missing) LaunchedEffect(editor, folder) { editor.revoked = true }
     val denied = missing || editor.revoked
     val busy = phase?.inProgress == true || phase == ProjectCreatePhase.Confirmed
@@ -127,7 +128,7 @@ internal fun CreateProjectDialog(
                     editor,
                     phase,
                     busy,
-                    canSubmit && !denied,
+                    canSubmit && !denied && (folder == null || computers != null),
                     { !discarding && isActive() },
                     denied,
                     computers,
