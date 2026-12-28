@@ -23,6 +23,10 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ReviewedSend } from "@okouai/api-contracts/contracts/mail";
 import {
+  GMAIL_DRAFT_UNVERIFIED_CODE,
+  GMAIL_REVIEW_STALE_CODE,
+} from "@okouai/api-contracts/validators/mail";
+import {
   mcpElicitationPayloadSchema,
   mcpElicitationFieldOptions,
   isSingleSelectEnumField,
@@ -147,8 +151,15 @@ export function gmailAttachmentMetadata(message: GmailMcpMessage) {
 
 const stale = {
   kind: "blocked",
+  code: GMAIL_REVIEW_STALE_CODE,
   message:
     "This review expired or the message changed. Refresh it before continuing.",
+} as const;
+
+const unverified = {
+  kind: "blocked",
+  code: GMAIL_DRAFT_UNVERIFIED_CODE,
+  message: "Gmail could not verify the draft. Review it in Gmail.",
 } as const;
 
 function callGmail(
@@ -438,32 +449,36 @@ function isCompleteRead(result: Record<string, unknown>) {
   );
 }
 
-function matchesReviewedDraft(
+function reviewedDraftBlock(
   args: WriteReview,
   result: Record<string, unknown>,
 ) {
   const current = safeSync(() => {
     return object({
-      id: literal(args.draftId),
-      messageId: literal(args.review.messageId),
+      id: string().min(1),
+      messageId: string().min(1),
       threadId:
         args.kind === "gmail-reviewed-trash"
-          ? literal(args.threadId)
+          ? string().min(1)
           : string().optional(),
       labelIds: array(string()).optional(),
     }).parse(decodedResult(result));
   });
-  if (
-    "error" in current ||
-    !isCompleteRead(result) ||
-    (args.kind === "gmail-reviewed-trash" &&
-      current.ok.labelIds &&
-      (!current.ok.labelIds.includes("DRAFT") ||
-        current.ok.labelIds.includes("TRASH")))
-  ) {
-    return false;
+  if ("error" in current || !isCompleteRead(result)) {
+    return args.kind === "gmail-reviewed-trash" ? unverified : stale;
   }
-  return true;
+  const { id, messageId, threadId, labelIds } = current.ok;
+  if (
+    id !== args.draftId ||
+    messageId !== args.review.messageId ||
+    (args.kind === "gmail-reviewed-trash" &&
+      (threadId !== args.threadId ||
+        (labelIds &&
+          (!labelIds.includes("DRAFT") || labelIds.includes("TRASH")))))
+  ) {
+    return stale;
+  }
+  return null;
 }
 
 const verifyReview$ = command(
@@ -527,13 +542,11 @@ const verifyReview$ = command(
       );
     }
     if (snapshot.status === "rejected" || snapshot.value.isError === true) {
-      return {
-        kind: "blocked" as const,
-        message: "Gmail could not verify the draft. Review it in Gmail.",
-      };
+      return unverified;
     }
-    if (!matchesReviewedDraft(args, snapshot.value)) {
-      return stale;
+    const block = reviewedDraftBlock(args, snapshot.value);
+    if (block) {
+      return block;
     }
     return { kind: "verified" as const, write: replay.write };
   },

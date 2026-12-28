@@ -32,6 +32,7 @@ import {
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import {
   isMailConnectorChange,
+  isLockedOutcome,
   isMailDraftReady,
   parseMailDraftChangedId,
   type MailDraftCardSignalsRegistry,
@@ -251,8 +252,7 @@ function buildBatchRow(
   snapshot: MailReviewDraft | null,
   readFailed = false,
 ): MailDraftBatchRow {
-  const locked =
-    outcome === "unknown" || outcome === "queued" || outcome === "deleted";
+  const locked = isLockedOutcome(outcome);
   return {
     mailDraftId: signals.mailDraftId,
     signals,

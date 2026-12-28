@@ -753,6 +753,48 @@ test("Per-row Send and Discard both require human confirmation; opening and canc
   expect(mailbox.discards).toStrictEqual([]);
 });
 
+test("a blocked Trash review locks only that batch row until a fresh read", async () => {
+  const id = batchMailId(1);
+  const other = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [id, batchGmailDraft(1, { gmailReview: "ready" })],
+    [other, batchGmailDraft(2)],
+  ]);
+  context.mocks.api(mailContract.trashReviewedDraft, ({ respond }) => {
+    return respond(400, {
+      error: { code: "GMAIL_REVIEW_STALE", message: "Review expired" },
+    });
+  });
+  const panel = await openPage(batchMailPath(context, [id, other]));
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+  const row = batchRow(panel, id);
+  click(await findMailButton("Expand reviewer@example.com · Proposal 1", row));
+  click(await findMailButton("Move to Trash", row));
+  click(
+    await findMailButton("Move to Trash", await screen.findByRole("dialog")),
+  );
+
+  const refresh = await findMailButton("Refresh draft", row);
+  expectSelectionBlocked(row, "Proposal 1");
+  expect(
+    within(batchRow(panel, other)).getByRole("checkbox"),
+  ).not.toHaveAttribute("aria-disabled", "true");
+  mailbox.drafts.set(
+    id,
+    batchGmailDraft(1, {
+      gmailReview: "ready",
+      gmailMessageId: "new-revision",
+      body: "Revised proposal",
+    }),
+  );
+  click(refresh);
+  await within(row).findByText("Revised proposal");
+  expect(within(row).getByRole("checkbox")).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
 test("A confirmed per-row Discard keeps naming the email it removed", async () => {
   const discardedId = batchMailId(1);
   const keptId = batchMailId(2);
