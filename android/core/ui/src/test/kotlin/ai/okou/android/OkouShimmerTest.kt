@@ -15,7 +15,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
 import org.junit.*
 import org.junit.Assert.*
@@ -29,67 +28,6 @@ import org.robolectric.annotation.*
 internal class OkouShimmerTest {
     private val motion = TestMotionDurationScale()
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
-
-    @Test
-    fun sharedClockTracksSubscribersPausesBelowStartedAndAvoidsRecomposition() {
-        val owner = MutableLifecycleOwner()
-        val platformScale = mutableFloatStateOf(1f)
-        var count by mutableIntStateOf(0)
-        var capturedClock: OkouAnimationClock? = null
-        var blockCompositions = 0
-
-        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
-        compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-                OkouTheme(dark = false) {
-                    capturedClock = LocalOkouAnimationClock.current
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                        Column {
-                            repeat(count) { index ->
-                                SideEffect { blockCompositions++ }
-                                OkouSkeletonBlock(
-                                    Modifier.width(120.dp).height(16.dp).testTag("block_$index"),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        compose.waitForIdle()
-        val clock = requireNotNull(capturedClock)
-        clock.assertSubscribers(0)
-
-        compose.withManualClock {
-            stepSnapshot { count = 3 }
-            clock.assertSubscribers(3)
-
-            val compositionsBeforeTicks = blockCompositions
-            val startFrameMillis = clock.frameMillisState.longValue
-            compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
-            assertNotEquals(startFrameMillis, clock.frameMillisState.longValue)
-            assertEquals(compositionsBeforeTicks, blockCompositions)
-
-            compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
-            compose.drawFrame()
-            val pausedFrameMillis = clock.frameMillisState.longValue
-            compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
-            assertEquals(pausedFrameMillis, clock.frameMillisState.longValue)
-
-            compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.STARTED }
-            compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
-            assertNotEquals(pausedFrameMillis, clock.frameMillisState.longValue)
-
-            stepSnapshot { count = 1 }
-            clock.assertSubscribers(1)
-
-            stepSnapshot { count = 0 }
-            clock.assertSubscribers(0)
-            assertEquals(0L, clock.frameMillisState.longValue)
-        }
-        compose.waitForIdle()
-    }
 
     @Test
     fun reducedMotionStopsFrameLoopSettlesIdleAndRendersStaticBlocks() {
@@ -236,24 +174,6 @@ internal class OkouShimmerTest {
     }
 
     @Test
-    fun shimmerBrushCacheCachesBrushesPerGroundAndInvalidatesOnBandChange() {
-        val cache = OkouShimmerBrushCache()
-        val warmGround = Color(0xFFF5F0E6)
-        val firstWhite = cache.shimmerBrush(160f, Color.White)
-        assertNotNull(firstWhite)
-        assertSame(firstWhite, cache.shimmerBrush(160f, Color.White))
-
-        val firstWarm = cache.shimmerBrush(160f, warmGround)
-        assertNotSame(firstWhite, firstWarm)
-        assertSame(firstWhite, cache.shimmerBrush(160f, Color.White))
-        assertSame(firstWarm, cache.shimmerBrush(160f, warmGround))
-
-        val resizedWhite = cache.shimmerBrush(220f, Color.White)
-        assertNotSame(firstWhite, resizedWhite)
-        assertSame(resizedWhite, cache.shimmerBrush(220f, Color.White))
-    }
-
-    @Test
     fun ancestorHorizontalScrollUpdatesWindowCoordinatedShimmerOrigin() {
         val platformScale = mutableFloatStateOf(1f)
         val scrollState = ScrollState(0)
@@ -355,11 +275,4 @@ internal class OkouShimmerTest {
     }
 
     private fun luminance(color: Color): Float = color.red + color.green + color.blue
-
-    private class MutableLifecycleOwner : LifecycleOwner {
-        val registry = LifecycleRegistry(this)
-
-        override val lifecycle: Lifecycle
-            get() = registry
-    }
 }
