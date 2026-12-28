@@ -1027,7 +1027,8 @@ wide. Every state fits the same two lines, so the cards share one height at a
 given width and an answer never moves the transcript:
 
 - The title asks the question. The second line says for what, and for how much.
-- Anything longer goes in `details`, which opens from the second line.
+- Anything longer goes in `details`, which opens from the info mark that ends the
+  second line, on hover or press.
 - `error` takes the second line's place. It never adds a third.
 - The answer, or what became of it, is the only thing on the right.
 - The button is filled when pressing it grants or commits. It is `neutral` when

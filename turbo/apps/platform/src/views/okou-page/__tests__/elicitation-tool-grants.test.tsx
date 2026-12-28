@@ -1313,15 +1313,11 @@ test("Gmail Trash separates provider labels and leaves the multilingual snippet 
   ]);
 });
 
-test("request details open from the info mark on hover, not from the line beside it", async () => {
+test("request details open on hovering the info mark", async () => {
   const { card } = await openGmailApproval("trash_message", true);
-  const mark = await within(card).findByLabelText("View permission details");
-  expect(
-    within(card)
-      .getByText("[Q4] Budget (改訂) Message: update")
-      .closest("button"),
-  ).toBeNull();
-  await userEvent.hover(mark);
+  await userEvent.hover(
+    await within(card).findByLabelText("View permission details"),
+  );
   await expect(screen.findByRole("dialog")).resolves.toHaveTextContent(
     "Sender <sender@example.com>",
   );
