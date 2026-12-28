@@ -24,7 +24,6 @@ const gpt = "gpt-5.6-luna";
 const gemini = "gemini-4-neon";
 
 async function openReplies(
-  enabled: boolean,
   replies: {
     model?: string;
     fast?: boolean;
@@ -91,7 +90,6 @@ async function openReplies(
     context,
     path: `/chats/${threadId}`,
     featureSwitches: {
-      [FeatureSwitchKey.ChatReplyModelAvatar]: enabled,
       [FeatureSwitchKey.HideChatReplyAvatar]: hideAvatar,
     },
   });
@@ -116,7 +114,6 @@ async function openChatForSend(hideAvatar: boolean) {
     context,
     path: `/chats/${threadId}`,
     featureSwitches: {
-      [FeatureSwitchKey.ChatReplyModelAvatar]: true,
       [FeatureSwitchKey.HideChatReplyAvatar]: hideAvatar,
     },
   });
@@ -161,7 +158,6 @@ async function workRow(timer: string | RegExp) {
 
 test("Hidden portraits leave each run's logo beside its work history control", async () => {
   await openReplies(
-    true,
     [{ model: "auto" }, { model: gpt, step: "Reading entries" }],
     true,
   );
@@ -180,7 +176,7 @@ test("Hidden portraits leave each run's logo beside its work history control", a
 });
 
 test("Each timer shows its own model logo and the portrait still opens My Okou", async () => {
-  await openReplies(true, [
+  await openReplies([
     { model: claude },
     { model: gemini },
     { model: gpt, duration: 57 },
@@ -206,17 +202,8 @@ test("Each timer shows its own model logo and the portrait still opens My Okou",
   ).resolves.toBeInTheDocument();
 });
 
-test("Replies retain the Okou portrait when model logos are disabled", async () => {
-  await openReplies(false, [{ model: claude }]);
-  const avatar = await replyAvatar("Answer 0");
-  expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
-  expect(
-    (await workRow("Worked for 2 sec")).querySelector("svg"),
-  ).toBeInTheDocument();
-});
-
 test("A reply without model attribution keeps its portrait beside an attributed reply", async () => {
-  await openReplies(true, [{}, { model: gpt }]);
+  await openReplies([{}, { model: gpt }]);
   const first = await replyAvatar("Answer 0");
   const attributed = await workRow("5.6 Luna worked for 2 sec");
   expect(
@@ -228,8 +215,8 @@ test("A reply without model attribution keeps its portrait beside an attributed 
   ).toBeInTheDocument();
 });
 
-test("Okou keeps its portrait when model logos are enabled", async () => {
-  await openReplies(true, [{ model: "auto" }]);
+test("Auto replies keep the Okou portrait and show the Okou timer", async () => {
+  await openReplies([{ model: "auto" }]);
   const avatar = await replyAvatar("Answer 0");
   expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
   expect(
@@ -237,56 +224,46 @@ test("Okou keeps its portrait when model logos are enabled", async () => {
   ).toBeInTheDocument();
 });
 
-test.each([
-  {
-    enabled: true,
-    active: /^Sonnet 5 working for \d/u,
-    done: /^Sonnet 5 worked for \d/u,
-  },
-  { enabled: false, active: /^Working for \d/u, done: /^Worked for \d/u },
-])(
-  "The timer follows the run model through completion with model logos enabled=$enabled",
-  async ({ enabled, active, done }) => {
-    const threadId = crypto.randomUUID();
-    const runId = crypto.randomUUID();
-    accountModels(context, [claude, gpt], gpt);
-    const service = mockChatLifecycle(context, {
-      threadId,
-      selectedModel: gpt,
-      activeRunIds: [runId],
-      chatEvents: [
-        promptEvent({
-          id: crypto.randomUUID(),
-          runId,
-          seqId: 1,
-          text: "Check the totals",
-          model: claude,
-        }),
-        assistantEvent({
-          id: crypto.randomUUID(),
-          runId,
-          seqId: 2,
-          text: "Reading entries",
-        }),
-      ],
-    });
-    await setupPage({
-      context,
-      path: `/chats/${threadId}`,
-      featureSwitches: { [FeatureSwitchKey.ChatReplyModelAvatar]: enabled },
-    });
-    const row = await workRow(active);
-    const icon = enabled
-      ? within(row).getByRole("img", { name: "Claude Sonnet 5" })
-      : row.querySelector("svg");
-    expect(icon).toBeInTheDocument();
-    service.completeRun("Totals checked");
-    await expect(screen.findByText(done)).resolves.toBeVisible();
-  },
-);
+test("The timer follows the run model through completion", async () => {
+  const threadId = crypto.randomUUID();
+  const runId = crypto.randomUUID();
+  accountModels(context, [claude, gpt], gpt);
+  const service = mockChatLifecycle(context, {
+    threadId,
+    selectedModel: gpt,
+    activeRunIds: [runId],
+    chatEvents: [
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId,
+        seqId: 1,
+        text: "Check the totals",
+        model: claude,
+      }),
+      assistantEvent({
+        id: crypto.randomUUID(),
+        runId,
+        seqId: 2,
+        text: "Reading entries",
+      }),
+    ],
+  });
+  await setupPage({
+    context,
+    path: `/chats/${threadId}`,
+  });
+  const row = await workRow(/^Sonnet 5 working for \d/u);
+  expect(
+    within(row).getByRole("img", { name: "Claude Sonnet 5" }),
+  ).toBeInTheDocument();
+  service.completeRun("Totals checked");
+  await expect(
+    screen.findByText(/^Sonnet 5 worked for \d/u),
+  ).resolves.toBeInTheDocument();
+});
 
 test("The short model name and duration stay together when expanding work history", async () => {
-  await openReplies(true, [
+  await openReplies([
     {
       model: gpt,
       fast: true,

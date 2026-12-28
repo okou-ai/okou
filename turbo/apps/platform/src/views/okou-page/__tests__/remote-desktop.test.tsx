@@ -1574,7 +1574,6 @@ test("folding a desktop releases input and restores the same viewer in view-only
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.WorkspacePanelShortcut]: true },
   });
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
@@ -2257,7 +2256,6 @@ test("a folded terminal starts only on first reveal and keeps its shell across f
   await setupPage({
     context,
     path: `/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=${connectionId}&pnl_collapsed=1`,
-    featureSwitches: { [FeatureSwitchKey.WorkspacePanelShortcut]: true },
   });
   const pane = await screen.findByTestId("chat-thread-sidebar-pane");
   await within(pane).findByText("Build Mac");

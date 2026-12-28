@@ -1,5 +1,4 @@
 import { command, computed, state } from "ccstate";
-import { workspacePanelShortcut$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import { panelRouteParams$, panelSearchParams$ } from "../route.ts";
 
@@ -44,14 +43,10 @@ export const setPanelSession$ = command(
   },
 );
 
-export const panelShortcutEnabled$ = computed((get) => {
-  return get(workspacePanelShortcut$) && !get(mobileChatViewport$);
-});
-
 export const panelCollapsed$ = computed((get) => {
   const params = get(panelRouteParams$);
   return (
-    get(panelShortcutEnabled$) &&
+    !get(mobileChatViewport$) &&
     isPanel(params.get("pnl_type")) &&
     params.get("pnl_collapsed") === "1"
   );

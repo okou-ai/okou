@@ -6944,11 +6944,7 @@ function RunWorkSectionContent({
   section,
   main,
 }: RunWorkSectionProps) {
-  const model = useLastResolved(featureSwitches$)?.[
-    FeatureSwitchKey.ChatReplyModelAvatar
-  ]
-    ? group.runModel
-    : undefined;
+  const model = group.runModel;
   const showHistory =
     (section.expanded || section.stepCount === 0) &&
     section.hiddenEvents.length > 0;

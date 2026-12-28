@@ -75,12 +75,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.WorkspacePanelShortcut]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Collapse and restore the workspace panel with Command or Ctrl + Shift + B.",
-    enabled: true,
-  },
   [FeatureSwitchKey.KeepPanelOnNavigation]: {
     maintainer: "ethan@okou.ai",
     description: "Keep the side panel open when switching chats or pages.",
@@ -145,12 +139,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description: "Let agents create inline forms and option cards in chat.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ProjectGitStatus]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show Git status under local projects and a shortcut to review changes in the chat header.",
     enabled: true,
   },
   [FeatureSwitchKey.ChatMediaQuote]: {
@@ -260,12 +248,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Lead the composer's slash menu with chat actions, and open Workflows and action settings as second-level lists.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatReplyModelAvatar]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show third-party logos on replies and model names beside the timer during and after each run.",
-    enabled: true,
   },
   [FeatureSwitchKey.HideChatReplyAvatar]: {
     maintainer: "ethan@okou.ai",

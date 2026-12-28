@@ -90,9 +90,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.NewYear, "released"],
     [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
-    [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
-    [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
-    [FeatureSwitchKey.ProjectGitStatus, "released"],
     [FeatureSwitchKey.PresentationTemplatePage, "released"],
     [FeatureSwitchKey.ImagePanelThumbnails, "released"],
     [FeatureSwitchKey.ChatForms, "released"],
@@ -357,7 +354,7 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
     );
-    expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
+    expect(metadata[FeatureSwitchKey.DeveloperOnboarding].rolloutStage).toBe(
       "released",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
