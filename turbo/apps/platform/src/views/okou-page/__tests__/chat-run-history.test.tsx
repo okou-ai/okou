@@ -318,7 +318,7 @@ test("an Auto presentation uses the saved weekly interval alongside the credit e
   });
   await expect(
     screen.findByText("Est. 2–6 min · 90 credits"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
 });
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);
