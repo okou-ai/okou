@@ -1106,7 +1106,10 @@ permissions to new directories. Invalidate host caches before acknowledging.
 The final receipt covers the root file, link or closing directory entry.
 The receiver can report `{"failed":{"code":"transfer_failed","message":"…","partial":true}}`.
 Created directories and committed children can remain after interruption.
+A failed write of the next offer does not supersede the current receipt.
 A missing commit receipt leaves the sender uncertain. Never replay writes.
+The receiver knows the local result even if it cannot deliver the final
+receipt. An interruption before the root is complete still fails the transfer.
 Record one host activity result for the operation.
 
 The CLI comparison commands are hidden. Use `okou remote __fs upload <local> <remote>`

@@ -4,11 +4,7 @@ use super::{
 };
 use crate::node::files::transfer::{LocalFile, verify_version};
 use rustix::fs::{Dir, Mode, OFlags, openat, readlinkat};
-use std::{
-    fs, io,
-    os::fd::{AsFd, BorrowedFd},
-    path::PathBuf,
-};
+use std::{fs, io, os::fd::AsFd, path::PathBuf};
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
 struct Directory {
@@ -36,8 +32,7 @@ impl Walk {
             return Ok(Some(item));
         }
         if let Some(path) = self.root.take() {
-            let parent = native::pin_destination(&path)?;
-            return Self::open(&mut self.stack, parent.as_fd(), path, String::new()).map(Some);
+            return self.open(path, String::new()).map(Some);
         }
         let Some(dir) = self.stack.last_mut() else {
             return Ok(None);
@@ -53,8 +48,7 @@ impl Walk {
             }
             check_name(name)?;
             let path = dir.path.join(name);
-            let fd = rustix::io::dup(dir.entries.fd()?)?;
-            return Self::open(&mut self.stack, fd.as_fd(), path, name.to_owned()).map(Some);
+            return self.open(path, name.to_owned()).map(Some);
         }
         let dir = self.stack.pop().ok_or(Error::NotDirectory)?;
         Ok(Some(Item {
@@ -65,12 +59,14 @@ impl Walk {
         }))
     }
 
-    fn open(
-        stack: &mut Vec<Directory>,
-        parent: BorrowedFd<'_>,
-        path: PathBuf,
-        name: String,
-    ) -> files::Result<Item> {
+    fn open(&mut self, path: PathBuf, name: String) -> files::Result<Item> {
+        let root_parent;
+        let parent = if let Some(dir) = self.stack.last() {
+            dir.entries.fd()?
+        } else {
+            root_parent = native::pin_destination(&path)?;
+            root_parent.as_fd()
+        };
         let meta = fs::symlink_metadata(&path)?;
         let leaf = path.file_name().ok_or(Error::PermissionDenied)?;
         let mut source = None;
@@ -92,10 +88,10 @@ impl Walk {
             verify_version(&meta, &opened.metadata()?)?;
             let offer = Offer::from(&meta);
             if meta.is_dir() {
-                if stack.len() >= MAX_DEPTH {
+                if self.stack.len() >= MAX_DEPTH {
                     return Err(Error::BadRequest("Directory tree exceeds depth limit"));
                 }
-                stack.push(Directory {
+                self.stack.push(Directory {
                     entries: Dir::new(opened)?,
                     path: path.clone(),
                     meta: meta.clone(),

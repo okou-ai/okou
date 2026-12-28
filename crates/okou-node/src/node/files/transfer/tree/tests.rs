@@ -59,6 +59,29 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
 }
 
 #[tokio::test]
+async fn a_lost_receipt_only_fails_the_receiver_for_an_incomplete_tree() {
+    for complete in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("target");
+        let (mut peer, io) = duplex(1024);
+        let send = async move {
+            let mut entries = vec![dir(), file("fresh")];
+            if complete {
+                entries.push(json!({"type":"leave"}));
+            }
+            frame::write_json(&mut peer, &entries).await.unwrap();
+            let _: Value = frame::read_json(&mut peer).await.unwrap();
+            peer.write_all(b"one").await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            drop(peer);
+        };
+        let (result, ()) = tokio::join!(receive::tree(io, path.clone(), None), send);
+        assert_eq!(fs::read(path.join("fresh")).unwrap(), b"one");
+        assert_eq!(result.is_ok(), complete, "{result:?}");
+    }
+}
+
+#[tokio::test]
 async fn partial_failure_exposes_the_committed_file_before_the_receipt() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();

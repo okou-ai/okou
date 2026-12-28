@@ -356,10 +356,11 @@ async fn receive(
         .await?;
         tree = next;
         receive_batch(io, pending, caches, &mut stats).await?;
-        frame::write_json(io, &stream::COMMITTED).await?;
         if tree.stack.is_empty() {
+            stream::final_receipt(io).await;
             return Ok(stats);
         }
+        frame::write_json(io, &stream::COMMITTED).await?;
     }
 }
 

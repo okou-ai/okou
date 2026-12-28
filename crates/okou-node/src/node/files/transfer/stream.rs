@@ -232,16 +232,24 @@ pub(super) async fn commit<W: AsyncWrite + Unpin>(
         early = &mut receipt => return check_receipt(phase, early),
         sent = transmit => sent?,
     };
-    // Only metadata may run ahead of the receipt. A failure cancels even
-    // a flow-controlled write of the next offer.
-    tokio::try_join!(async { check_receipt(phase, receipt.await) }, async {
-        if let Some(offer) = next_offer {
-            frame::write_json(&mut writer, &offer)
-                .await
-                .map_err(|_| TransferError::UnknownOutcome)?;
+    let Some(offer) = next_offer else {
+        return check_receipt(phase, receipt.await);
+    };
+    // A rejection cancels a blocked offer. A broken offer must still let
+    // the receiver tell us what happened to the already flushed commit.
+    let write = frame::write_json(&mut writer, &offer);
+    tokio::pin!(write);
+    tokio::select! {
+        biased;
+        reply = &mut receipt => {
+            check_receipt(phase, reply)?;
+            write.await?;
         }
-        Ok(())
-    })?;
+        sent = &mut write => {
+            check_receipt(phase, receipt.await)?;
+            sent?;
+        }
+    }
     Ok(())
 }
 
@@ -281,6 +289,13 @@ pub(super) async fn read_data(
     Ok(())
 }
 
+// The receiver knows the local outcome even if the sender has gone away.
+pub(super) async fn final_receipt(io: &mut (impl AsyncWrite + Unpin)) {
+    if let Err(error) = frame::write_json(io, &COMMITTED).await {
+        tracing::warn!(%error, "Transfer published but could not deliver its receipt");
+    }
+}
+
 pub(super) async fn receive(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     mut stage: Upload,
@@ -296,17 +311,13 @@ pub(super) async fn receive(
         }
     }
     .await;
-    let receipt = match &result {
-        Ok(()) => Receipt::Status(COMMITTED.into()),
-        Err(err) => Receipt::Failure {
+    if let Err(err) = &result {
+        let failure = Receipt::Failure {
             failed: err.details().1.into(),
-        },
-    };
-    // The receiver knows the local outcome even if the sender has gone away.
-    if let Err(error) = frame::write_json(&mut io, &receipt).await
-        && result.is_ok()
-    {
-        tracing::warn!(%error, "File published but could not deliver its receipt");
+        };
+        let _ = frame::write_json(&mut io, &failure).await;
+    } else {
+        final_receipt(&mut io).await;
     }
     Ok(result?)
 }

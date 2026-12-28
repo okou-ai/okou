@@ -309,6 +309,43 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
 }
 
 #[tokio::test]
+async fn a_broken_next_offer_cannot_mask_the_current_receipt() {
+    async fn broken_offer(reply: Option<Value>, delayed: bool) -> TransferError {
+        let (reader, mut receipts) = duplex(256);
+        let (writer, mut peer) = duplex(256);
+        let mut send = Box::pin(commit(reader, async { Ok(writer) }, Some("x".repeat(512))));
+        // Stop accepting data midway through the next offer.
+        assert!(futures_util::poll!(&mut send).is_pending());
+        assert_eq!(frame::read_json::<String>(&mut peer).await.unwrap(), COMMIT);
+        drop(peer);
+        if delayed {
+            assert!(futures_util::poll!(&mut send).is_pending());
+        }
+        if let Some(reply) = reply {
+            frame::write_json(&mut receipts, &reply).await.unwrap();
+        }
+        drop(receipts);
+        send.await.unwrap_err()
+    }
+
+    for delayed in [false, true] {
+        let failure = json!({"failed": Error::InsufficientSpace.details().1});
+        assert!(matches!(
+            broken_offer(Some(failure), delayed).await,
+            TransferError::Rejected(msg) if msg.contains("insufficient_space")
+        ));
+        assert!(matches!(
+            broken_offer(Some(json!(COMMITTED)), delayed).await,
+            TransferError::Io(_)
+        ));
+        assert!(matches!(
+            broken_offer(None, delayed).await,
+            TransferError::UnknownOutcome
+        ));
+    }
+}
+
+#[tokio::test]
 async fn every_commit_boundary_including_flush_handles_early_replies() {
     use std::{
         pin::Pin,
