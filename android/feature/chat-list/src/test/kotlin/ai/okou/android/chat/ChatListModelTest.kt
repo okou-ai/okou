@@ -576,6 +576,49 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun rejectedReadDoesNotRestoreAnUnreadActionWhoseVerificationAlreadyFinished() = runTest {
+        for (unreadConfirmed in listOf(false, true)) {
+            val service =
+                Service().apply {
+                    statusRead = { unreadIndicators() }
+                    readWrite = { _, _ -> ReadState(CHAT_DATE) }
+                    unreadWrite = { throw lostResponse() }
+                    detailRead = { ThreadDetail(if (unreadConfirmed) null else CHAT_DATE) }
+                }
+            withRefreshedModel(service, settle = true) { model ->
+                model.selectFilter(Filter.Unread)
+                service.statusRead = { EmptyIndicators }
+                runRowAction(model, Action.MarkRead, settle = true)
+                val offer = checkNotNull(model.state.rowUndo)
+                model.selectFilter(Filter.Inbox)
+
+                val verification = deferred<Indicators>()
+                val nextRead = deferred<ReadState>()
+                service.statusRead = { verification.await() }
+                service.readWrite = { _, _ -> nextRead.await() }
+                runRowAction(model, Action.MarkUnread)
+                assertTrue(model.isUnread())
+                runRowAction(model, Action.MarkRead)
+                complete(verification, EmptyIndicators, settle = true)
+                assertFalse(model.isUnread())
+                assertFalse(model.undoRowAction(offer))
+
+                reject(nextRead, httpError(400), settle = true)
+                assertEquals(Action.MarkRead, model.state.failedRowAction?.action)
+                assertFalse(model.isUnread())
+                if (unreadConfirmed) assertNull(model.state.rowUndo)
+                else {
+                    assertSame(offer, model.state.rowUndo)
+                    service.unreadWrite = { ReadState(null) }
+                    service.statusRead = { unreadIndicators() }
+                    undoRow(model, offer, settle = true)
+                    assertTrue(model.isUnread())
+                }
+            }
+        }
+    }
+
+    @Test
     fun anUnconfirmedUnreadUndoRollsBackAndAcceptsLaterReadback() {
         val unread = unreadIndicators()
         var inverseWrites = 0

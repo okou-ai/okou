@@ -2045,12 +2045,13 @@ class ChatListModel(
                     )
                 val unreadConfirmedAt = wallMillis()
                 val state = mutable.value
-                val (reconciled, settledVisible) =
-                    readMutations.reconcileIndicators(eligible, result, checkedCursors, state)
+                val (reconciled, confirmedReads) =
+                    readMutations.reconcileIndicators(eligible, result, checkedCursors)
                 resetIndicatorReadFailures()
+                // A confirmed inverse retires Undo even if a newer intent now owns the row.
                 mutable.value =
                     state
-                        .retireReversedUndo(settledVisible)
+                        .retireReversedUndo(confirmedReads)
                         .copy(
                             indicators = reconciled,
                             indicatorsPhase = ChatReadPhase.Ready,
@@ -2058,7 +2059,12 @@ class ChatListModel(
                             indicatorsSkeletonStartedAt = null,
                             indicatorsRefreshFailureOrder = null,
                             cachedUnread = null,
-                            readIntents = state.readIntents - settledVisible,
+                            readIntents =
+                                if (confirmedReads.isEmpty()) state.readIntents
+                                else
+                                    state.readIntents.filterNot { (id, intent) ->
+                                        confirmedReads[id] === intent
+                                    },
                             confirmationRevision = state.confirmationRevision + 1,
                         )
                         .pruneInvalidUndo()
