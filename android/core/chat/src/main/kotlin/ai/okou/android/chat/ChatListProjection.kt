@@ -386,14 +386,15 @@ class ChatListProjection {
         return chats.filterNot { it.threadId in observed }
     }
 
-    /** Returns whether the rows or previews need to be published with the read status. */
+    class Reconciliation(val rowsChanged: Boolean, val replayedModelEvents: Set<String>)
+
     fun reconcile(
         read: ChatListSync.Result,
         checkpoint: ChatCheckpoint,
         rows: ReplayedChats,
         completedAttempts: Map<String, OutgoingAttempt>,
         acknowledgedBeforeRead: Set<String>,
-    ): Boolean {
+    ): Reconciliation {
         val checkpointChanged = confirmedCheckpoint !== checkpoint
         val editsBefore = rowEdits
         val activityCount = outgoingActivity.size
@@ -436,7 +437,10 @@ class ChatListProjection {
                         }
                     }
                 }
-        if (unobservedModelEvents.isNotEmpty()) unobservedModelEvents.removeAll(observed)
+        val replayedModelEvents =
+            if (unobservedModelEvents.isEmpty()) emptySet()
+            else unobservedModelEvents.intersect(observed)
+        if (replayedModelEvents.isNotEmpty()) unobservedModelEvents.removeAll(replayedModelEvents)
         if (hasPendingMutations) {
             settleRowEdits(
                 observed,
@@ -451,10 +455,12 @@ class ChatListProjection {
         }
         val modelsChanged = settleModelReceipts(checkpoint, rows, observed, acknowledgedBeforeRead)
         if (checkpointChanged || modelsChanged) restore(checkpoint, rows)
-        return checkpointChanged ||
-            modelsChanged ||
-            rowEdits !== editsBefore ||
-            outgoingActivity.size != activityCount
+        val rowsChanged =
+            checkpointChanged ||
+                modelsChanged ||
+                rowEdits !== editsBefore ||
+                outgoingActivity.size != activityCount
+        return Reconciliation(rowsChanged, replayedModelEvents)
     }
 
     private fun settleModelReceipts(

@@ -528,6 +528,9 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
                 refreshList(model)
                 val reads = service.reads
                 assertEquals("other-client-model", model.confirmedChat.selectedModel)
+                assertEquals("other-client-model", model.displayedChat.selectedModel)
+                if (!queueMatchingSwitch)
+                    assertFalse(model.uiState.value.hasPendingModelSwitch(CHAT_PERSONAL))
 
                 if (timeout) reject(response, ApiFailure.Network(SocketTimeoutException()))
                 else release(response)
@@ -542,6 +545,21 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
         checkReceipt(timeout = false)
         checkReceipt(timeout = true)
         checkReceipt(timeout = true, queueMatchingSwitch = true)
+
+        // An effort picked before HTTP returns belongs to the model now visible in the list.
+        val response = gate()
+        modelEditTest({ response.await() }) { service, model ->
+            runStep { model.selectModel("first-model") }
+            service.listRead = { page(confirmedEvents(service.requests.single(), seq = 18)) }
+            refreshList(model)
+            model.editModel(checkNotNull(model.displayedChat.selectedModel), Effort.LOW)
+            assertEquals("LOW", model.displayedChat.effortOf("other-client-model"))
+
+            release(response)
+            assertEquals(listOf("first-model", "other-client-model"), service.models)
+            assertEquals("LOW", model.confirmedChat.effortOf("other-client-model"))
+            assertNull(model.edits)
+        }
     }
 
     @Test
@@ -928,7 +946,7 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
     }
 
     @Test
-    fun settlingOnAnotherModelDiscardsTheQueuedEffortAndSpeed() =
+    fun settlingOnAnotherModelDiscardsTheQueuedEffortAndSpeed() {
         withHighInFlight { service, model, high ->
             model.editModel("a", Effort.MEDIUM)
             model.editModel("a", fast = true)
@@ -944,6 +962,28 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
             assertNull(model.confirmedChat.effortOf("b"))
             assertNull(model.edits)
         }
+
+        // The switch to B can settle by replay before its HTTP response.
+        val first = gate()
+        val second = gate()
+        modelEditTest({ (if (it.model == "b") second else first).await() }) { service, model ->
+            runStep { model.selectModel("a") }
+            model.editModel("a", Effort.MEDIUM)
+            model.selectModel("b")
+            release(first)
+            val (a, b) = service.requests
+            service.listRead = { page(modelEvents(a, seq = 18) + modelEvents(b, seq = 20)) }
+            refreshList(model)
+            assertEquals("b", model.confirmedChat.selectedModel)
+
+            model.selectModel("a")
+            assertNull(model.displayedChat.effortOf("a"))
+            release(second)
+            assertEquals(listOf("a", "b", "a"), service.models)
+            assertNull(service.requests.last().reasoningEffort)
+            assertNull(model.edits)
+        }
+    }
 
     @Test
     fun rapidModelAndSettingChangesCoalesceWhileAWriteIsInFlight() {
@@ -1090,6 +1130,10 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
         get() = confirmedChat.withModelEdits(edits)
 
     private fun confirmedEvents(request: SetThreadModelRequest, seq: Long) =
+        modelEvents(request, seq) +
+            modelEvent(UUID.randomUUID().toString(), seq + 2, "other-client-model")
+
+    private fun modelEvents(request: SetThreadModelRequest, seq: Long) =
         listOf(
             modelEvent(checkNotNull(request.eventId), seq, checkNotNull(request.model)),
             chatEventWire(
@@ -1097,7 +1141,6 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
                 seq + 1,
                 kind = "service_tier_updated",
             ),
-            modelEvent(UUID.randomUUID().toString(), seq + 2, "other-client-model"),
         )
 
     private fun modelEvent(id: String, seq: Long, model: String) =

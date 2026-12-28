@@ -10,9 +10,13 @@ data class ConversationModelEdits
 internal constructor(
     internal val pending: List<ConversationModelEdit> = emptyList(),
     internal val failures: List<FeedbackReceipt<Int>> = emptyList(),
+    internal val headReplayed: Boolean = false,
 ) {
+    // The HTTP call still owns the queue head, but replay has settled its optimistic change.
+    internal val optimistic = if (headReplayed) pending.drop(1) else pending
+
     val hasPendingModelSwitch: Boolean
-        get() = pending.any { it.isModelSwitch }
+        get() = optimistic.any { it.isModelSwitch }
 
     val hasFailures: Boolean
         get() = failures.isNotEmpty()
@@ -82,43 +86,44 @@ internal data class ConversationModelEdit(
 }
 
 fun ConfirmedChat.withModelEdits(edits: ConversationModelEdits?): ConfirmedChat =
-    edits?.pending.orEmpty().fold(this) { chat, edit ->
+    edits?.optimistic.orEmpty().fold(this) { chat, edit ->
         if (edit.appliesTo(chat)) chat.withModelEdit(edit.request) else chat
     }
 
-internal fun List<ConversationModelEdit>.enqueue(
+internal fun ConversationModelEdits.enqueue(
     edit: ConversationModelEdit,
     supportedEfforts: List<SetThreadModelRequestReasoningEffort>,
 ): List<ConversationModelEdit> {
-    if (isEmpty()) return listOf(edit)
-    val inFlight = first()
-    val tail = drop(1)
+    if (pending.isEmpty()) return listOf(edit)
+    val head = pending.first()
+    val tail = pending.drop(1)
     if (edit.isModelSwitch) {
         // Carry unsent efforts until the latest switch settles. Never carry a speed change.
+        val inFlight = head.takeUnless { headReplayed }
         val switch = tail.firstOrNull { it.isModelSwitch }
-        val efforts = (switch ?: inFlight).deferredEfforts.toMutableMap()
+        val efforts = (switch ?: inFlight)?.deferredEfforts.orEmpty().toMutableMap()
         for (queued in tail) {
             val effort = queued.request.reasoningEffort ?: continue
             efforts[checkNotNull(queued.request.model)] = effort
         }
         // A newer choice or a change in catalog support also supersedes a potential retry.
-        val sourceModel = inFlight.request.model
-        val retry = if (switch == null) inFlight.request.reasoningEffort else switch.retryEffort
+        val sourceModel = inFlight?.request?.model
+        val retry = if (switch == null) inFlight?.request?.reasoningEffort else switch.retryEffort
         val retryEffort = retry?.takeIf {
             sourceModel !in efforts && (sourceModel != edit.request.model || it in supportedEfforts)
         }
         val effort = efforts.remove(edit.request.model)?.takeIf { it in supportedEfforts }
         val request = edit.request.copy(reasoningEffort = effort)
         return listOf(
-            inFlight,
+            head,
             edit.copy(request = request, deferredEfforts = efforts, retryEffort = retryEffort),
         )
     }
     // Replace effort in place, including on a return switch. A later speed choice still wins
     // unless the new effort explicitly resets it because the route no longer offers Fast.
     val previous = tail.firstOrNull { edit.replacesEffortOf(it) }
-    return buildList(size + 1) {
-        add(inFlight)
+    return buildList(pending.size + 1) {
+        add(head)
         for (queued in tail) {
             if (edit.replacesTierOf(queued)) continue
             add(if (queued === previous) queued.withEffortFrom(edit) else queued)

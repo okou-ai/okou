@@ -55,7 +55,7 @@ internal class ChatModelEditOwner(
                 serviceTierEventId = UUID.randomUUID().toString(),
             )
         val edit = ConversationModelEdit(request, expected)
-        val pending = edits.pending.enqueue(edit, switchEfforts.orEmpty())
+        val pending = edits.enqueue(edit, switchEfforts.orEmpty())
         mutable.value = state.withModelEdits(threadId, edits.copy(pending = pending))
         if (edits.pending.isEmpty()) scope.launch { saveConversationModelEdits(threadId) }
     }
@@ -140,6 +140,28 @@ internal class ChatModelEditOwner(
         }
     }
 
+    fun afterReplay(
+        queues: Map<String, ConversationModelEdits>,
+        eventIds: Set<String>,
+    ): Map<String, ConversationModelEdits> {
+        if (eventIds.isEmpty()) return queues
+        return queues.mapValues { (threadId, edits) ->
+            val head = edits.pending.firstOrNull() ?: return@mapValues edits
+            if (head.request.serviceTierEventId !in eventIds) return@mapValues edits
+            val remaining = edits.pending.drop(1).rebaseOnThread(threadId)
+            edits.copy(pending = listOf(head) + remaining, headReplayed = true)
+        }
+    }
+
+    private fun List<ConversationModelEdit>.rebaseOnThread(
+        threadId: String,
+    ): List<ConversationModelEdit> {
+        if (isEmpty()) return this
+        val chat =
+            projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
+        return chat?.let { rebaseOn(it) }.orEmpty()
+    }
+
     private fun dropSupersededConversationModelEdit(
         threadId: String,
         edit: ConversationModelEdit,
@@ -148,13 +170,12 @@ internal class ChatModelEditOwner(
         val state = mutable.value
         val edits = state.conversationModelEdits[threadId] ?: return false
         if (edits.pending.firstOrNull() !== edit) return edits.pending.isNotEmpty()
-        val chat =
-            projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
         val nextPending =
             if (coalesceTail) edits.pending.coalesceSupersededInFlight(edit)
             else edits.pending.drop(1)
-        val remaining = chat?.let { nextPending.rebaseOn(it) }.orEmpty()
-        mutable.value = state.withModelEdits(threadId, edits.copy(pending = remaining))
+        val remaining = nextPending.rebaseOnThread(threadId)
+        mutable.value =
+            state.withModelEdits(threadId, ConversationModelEdits(remaining, edits.failures))
         return remaining.isNotEmpty()
     }
 
@@ -176,9 +197,7 @@ internal class ChatModelEditOwner(
         val state = mutable.value
         val edits = checkNotNull(state.conversationModelEdits[threadId])
         val rowsChanged = failure == null && write.acknowledge()
-        val chat =
-            projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
-        val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()
+        val remaining = edits.pending.drop(1).rebaseOnThread(threadId)
         val failures =
             if (failure == null || edits.failures.firstOrNull()?.value == failure) edits.failures
             else listOf(FeedbackReceipt(failure))

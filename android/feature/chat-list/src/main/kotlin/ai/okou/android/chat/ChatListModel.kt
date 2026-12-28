@@ -1828,7 +1828,7 @@ class ChatListModel(
             else withContext(dispatcher) { replayChatList(saved.checkpoint, checkpoint, replayed) }
         requireCurrent()
         confirmed = saved
-        val projectionChanged =
+        val changes =
             projection.reconcile(
                 result,
                 saved.checkpoint,
@@ -1859,10 +1859,15 @@ class ChatListModel(
                 listRetryProgressVisible = false,
                 listRefreshFailureOrder = null,
                 rowActionFailures = remainingFailures,
+                conversationModelEdits =
+                    modelEdits.afterReplay(
+                        previousState.conversationModelEdits,
+                        changes.replayedModelEvents,
+                    ),
                 confirmationRevision = previousState.confirmationRevision + 1,
             )
         resetListReadFailures()
-        if (projectionChanged) publishRows(state) else mutable.value = state
+        if (changes.rowsChanged) publishRows(state) else mutable.value = state
         projectOwner.reconcileConfirmedDeletes()
         // Snapshot absence can also mean a creation raced the read. Verify by thread ID.
         if (result.replacedSnapshot)
