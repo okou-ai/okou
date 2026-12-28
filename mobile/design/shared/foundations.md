@@ -272,8 +272,10 @@ Android also uses the workspace accent for interactive states and text buttons.
     interactive accents and filled actions together. Keep grouped grounds and
     native status colors.
     Only `System` follows the device's light or dark setting. System bars and
-    native text selection menus match their current page, sheet or dialog.
-    Changing appearance keeps open editors and their drafts in place.
+    text selection menus match their current page, sheet or dialog. On Android,
+    secondary clicks open the themed action menu at the pointer. Keep the
+    native floating toolbar for touch and for selections with Android smart
+    actions. Changing appearance keeps open editors and their drafts in place.
   - Use Web `brand-text` as `Primary` for focused field labels and borders,
     checked form boxes, selected radios, search carets and linear progress.
     Use `OnPrimary` (page color) for the check. Text buttons use this accent

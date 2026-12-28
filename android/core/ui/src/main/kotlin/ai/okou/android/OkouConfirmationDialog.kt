@@ -98,7 +98,7 @@ fun OkouConfirmationDialog(
                             color = Color.Transparent,
                             contentColor = colors.onSurfaceVariant,
                         ) {
-                            ProvideTextStyle(bodyStyle, content)
+                            ProvideTextStyle(bodyStyle) { ProvideTextSelectionDropdown(content) }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             actionStatus?.invoke()
