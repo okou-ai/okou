@@ -5971,12 +5971,18 @@
     },
     "paidTools": {
       "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
+      "descriptionWithNativeFallback": "这些工具会在需要时自动消耗内置积分。关闭后不再使用 Okou 托管工具；支持的个人订阅仍可使用其自带能力。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
+      "imageGenerationDescription": "使用 Okou 积分生成图片。关闭后，支持的个人订阅会改用自带生图工具。",
       "imageModel": {
         "flux": "产品摄影、材质细节与商业视觉",
         "gptImage": "复杂构图、精细排版与指令还原",
         "label": "模型",
+        "modelNative": "模型自带",
+        "modelNativeDescription": "改用订阅自带生图 · 全局生效",
         "nanoBanana": "日常创作、多图参考与局部修改",
+        "off": "关闭",
+        "offDescription": "关闭 Okou 生图 · 全局生效",
         "qwen": "中文文字、海报与图文设计",
         "recraft": "生成可编辑的 SVG 图标和矢量插画",
         "saveError": "图片模型没有保存成功。",

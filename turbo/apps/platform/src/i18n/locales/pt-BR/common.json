@@ -6056,12 +6056,18 @@
     },
     "paidTools": {
       "description": "Estas ferramentas consomem créditos integrados, e o Okou as usa automaticamente enquanto trabalha nas suas tarefas. Desative uma ferramenta para que o Okou não a use.",
+      "descriptionWithNativeFallback": "Estas ferramentas consomem créditos integrados automaticamente quando necessário. Desative uma para parar de usar a ferramenta do Okou; assinaturas compatíveis ainda podem usar a própria.",
       "disabledForCreation": "{{tool}} está desativado para você",
+      "imageGenerationDescription": "Gere imagens com créditos do Okou. Quando desativado, assinaturas compatíveis usam sua própria ferramenta de imagem.",
       "imageModel": {
         "flux": "Fotos de produtos e texturas detalhadas",
         "gptImage": "Layouts complexos e instruções precisas",
         "label": "Modelo",
+        "modelNative": "Nativo do modelo",
+        "modelNativeDescription": "Usa a ferramenta de imagem da sua assinatura · Vale para todos os chats",
         "nanoBanana": "Imagens de referência e retoques locais",
+        "off": "Desativado",
+        "offDescription": "Desativa a geração de imagens do Okou · Vale para todos os chats",
         "qwen": "Textos em chinês, cartazes e gráficos",
         "recraft": "Ícones e ilustrações SVG editáveis",
         "saveError": "Seu modelo de imagem não foi salvo.",

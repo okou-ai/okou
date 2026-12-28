@@ -5971,12 +5971,18 @@
     },
     "paidTools": {
       "description": "これらのツールは組み込みクレジットを消費し、Okou はタスクの実行中に必要に応じて自動で使用します。オフにしたツールは使用されません。",
+      "descriptionWithNativeFallback": "これらのツールは必要に応じて組み込みクレジットを自動で使用します。オフにすると Okou のツールは使われませんが、対応するサブスクリプションでは独自のツールを使用できます。",
       "disabledForCreation": "{{tool}}はあなたの設定でオフです",
+      "imageGenerationDescription": "Okou クレジットで画像を生成します。オフにすると、対応するサブスクリプションでは独自の画像ツールを使用します。",
       "imageModel": {
         "flux": "素材の質感を生かした商品写真や広告",
         "gptImage": "複雑な構図や細かなレイアウトの指定",
         "label": "モデル",
+        "modelNative": "モデル標準",
+        "modelNativeDescription": "サブスクリプションの標準画像ツールを使用 · すべてのチャットに適用",
         "nanoBanana": "日常の画像作成、複数画像の参照、部分修正",
+        "off": "オフ",
+        "offDescription": "Okou の画像生成をオフ · すべてのチャットに適用",
         "qwen": "中国語の文字入りポスターやグラフィック",
         "recraft": "編集可能な SVG アイコンやベクターイラスト",
         "saveError": "画像モデルを保存できませんでした。",

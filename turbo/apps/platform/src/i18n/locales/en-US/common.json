@@ -6000,12 +6000,18 @@
     },
     "paidTools": {
       "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
+      "descriptionWithNativeFallback": "These tools use built-in credits automatically when needed. Turn one off to stop using Okou's tool; supported subscriptions may still use their own.",
       "disabledForCreation": "{{tool}} is off for you",
+      "imageGenerationDescription": "Generate images with Okou credits. When off, supported subscriptions use their own image tool.",
       "imageModel": {
         "flux": "Product photos and detailed textures",
         "gptImage": "Complex layouts and detailed prompts",
         "label": "Model",
+        "modelNative": "Model native",
+        "modelNativeDescription": "Use your subscription's image tool · Applies to all chats",
         "nanoBanana": "Reference photos and targeted edits",
+        "off": "Off",
+        "offDescription": "Turn off Okou image generation · Applies to all chats",
         "qwen": "Chinese text, posters and graphics",
         "recraft": "Editable SVG icons and illustrations",
         "saveError": "Your image model was not saved.",
