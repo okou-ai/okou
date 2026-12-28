@@ -1,5 +1,5 @@
-//! An ordinary cursor identifies the directory structure and last key consumed.
-//! A snapshot cursor additionally identifies one live, immutable window.
+//! The cursor identifies the directory structure and last key consumed.
+//! Within an unstamped Android window it also pins the scan used for paging.
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -213,7 +213,9 @@ impl Page {
                 .get(path)
                 .filter(|s| s.id == Some(id) && key.as_ref() == Some(&s.key))
                 .ok_or(Error::Conflict(Conflict::StaleCursor))?;
-            return Ok(self.select(path, &cached.window)?.into_json(cached.id));
+            return Ok(self
+                .select(path, &cached.window, key.as_ref())?
+                .into_json(cached.id));
         }
         let candidate = self.cursor.and_then(|_| cache.get(path)).filter(|s| {
             s.id.is_none()
@@ -231,10 +233,12 @@ impl Page {
         if let Some(cached) = candidate
             && key.as_ref() == Some(&cached.key)
         {
-            return Ok(self.select(path, &cached.window)?.into_json(cached.id));
+            return Ok(self
+                .select(path, &cached.window, key.as_ref())?
+                .into_json(None));
         }
         // Duplicate names occupy keys but cannot supply a subsequent page.
-        let page = self.select(path, &window)?;
+        let page = self.select(path, &window, key.as_ref())?;
         if let Some(key) = key
             && page.more_in_window
         {
@@ -252,11 +256,22 @@ impl Page {
         Ok(page.into_json(None))
     }
 
-    fn select<'a>(&self, path: &str, window: &'a Window) -> Result<Selection<'a>> {
+    fn select<'a>(
+        &self,
+        path: &str,
+        window: &'a Window,
+        key: Option<&ListingKey>,
+    ) -> Result<Selection<'a>> {
         use std::ops::Bound::{Excluded, Unbounded};
         let mut digest = Sha256::new();
         digest.update(path);
         digest.update([0]);
+        // A rescan at the window boundary must still refer to the same
+        // directory, even if its replacement has exactly the same names.
+        if let Some(ListingKey::Directory(directory)) = key {
+            digest.update(directory);
+            digest.update([0]);
+        }
         digest.update(window.structure.to_be_bytes());
         let token = |key: &str, partial: bool| -> [u8; 32] {
             digest
@@ -313,16 +328,16 @@ struct Selection<'a> {
 
 impl Selection<'_> {
     fn into_json(self, id: Option<Uuid>) -> Value {
-        let mut result = serde_json::Map::new();
-        result.insert("entries".into(), json!(self.entries));
-        result.insert("incomplete".into(), self.incomplete.into());
-        if self.more_in_window
-            && let (Some(id), Some(next)) = (id, &self.next)
-        {
-            result.insert("snapshotCursor".into(), format!("{id}.{next}").into());
-        }
-        result.insert("nextCursor".into(), self.next.into());
-        Value::Object(result)
+        // At a window boundary the next page must rescan the directory.
+        let next = match (self.next, id) {
+            (Some(next), Some(id)) if self.more_in_window => Some(format!("{id}.{next}")),
+            (next, _) => next,
+        };
+        json!({
+            "entries": self.entries,
+            "nextCursor": next,
+            "incomplete": self.incomplete,
+        })
     }
 }
 
@@ -374,16 +389,47 @@ mod tests {
                     assert_eq!(row["name"], format!("{returned:05}"));
                     returned += 1;
                 }
-                let Some(next) = reply["snapshotCursor"]
-                    .as_str()
-                    .or(reply["nextCursor"].as_str())
-                else {
+                let Some(next) = reply["nextCursor"].as_str() else {
                     break;
                 };
                 cursor = format!("&cursor={next}");
             }
             assert_eq!((returned, scans), (count, expected_scans));
         }
+    }
+
+    #[test]
+    fn next_window_rechecks_directory_identity_and_already_returned_rows() {
+        let cache = DirectoryPages::default();
+        let read = |cursor: &str, directory: &str, first_kind: Kind| {
+            let uri = format!("/v1/fs/entries?limit=200{cursor}").parse().unwrap();
+            let page = Page::parse(&uri).unwrap();
+            page.read("/phone", &cache, |_, window| {
+                if !page.is_snapshot() {
+                    let mut first = file("/phone", "00000".into());
+                    first.kind = first_kind;
+                    window.push(&page, first);
+                    for i in 1..=WINDOW_ROWS {
+                        window.push(&page, file("/phone", format!("{i:05}")));
+                    }
+                }
+                Ok(Some(ListingKey::Directory(directory.into())))
+            })
+        };
+        let mut cursor = String::new();
+        for _ in (0..WINDOW_ROWS).step_by(200) {
+            let page = read(&cursor, "original", Kind::File).unwrap();
+            cursor = format!("&cursor={}", page["nextCursor"].as_str().unwrap());
+        }
+        for (directory, kind) in [("replacement", Kind::File), ("original", Kind::Directory)] {
+            assert!(matches!(
+                read(&cursor, directory, kind),
+                Err(Error::Conflict(Conflict::StaleCursor))
+            ));
+        }
+        let last = read(&cursor, "original", Kind::File).unwrap();
+        assert_eq!(last["entries"][0]["name"], format!("{WINDOW_ROWS:05}"));
+        assert_eq!(last["nextCursor"], Value::Null);
     }
 
     #[test]
@@ -406,9 +452,7 @@ mod tests {
         let last = first("/done", &["a", "b", "b"]);
         assert_eq!(last["incomplete"], true);
         assert_eq!(last["nextCursor"], Value::Null);
-        assert!(last.get("snapshotCursor").is_none());
-
-        let cursor = live["snapshotCursor"].as_str().unwrap();
+        let cursor = live["nextCursor"].as_str().unwrap();
         let next =
             Page::parse(&format!("/v1/fs/entries?cursor={cursor}").parse().unwrap()).unwrap();
         let reply = next
@@ -439,15 +483,17 @@ mod tests {
                 }))
             })
         };
-        let first = |path, field: &str| {
+        let first = |path| {
             format!(
                 "&cursor={}",
-                read(path, "", false).unwrap()[field].as_str().unwrap()
+                read(path, "", false).unwrap()["nextCursor"]
+                    .as_str()
+                    .unwrap()
             )
         };
-        let left = first("/left", "nextCursor");
-        let phone = first("/phone", "snapshotCursor");
-        let right = first("/right", "nextCursor");
+        let left = first("/left");
+        let phone = first("/phone");
+        let right = first("/right");
         for (path, token) in [("/left", &left), ("/phone", &phone), ("/right", &right)] {
             assert_eq!(
                 read(path, token, true).unwrap()["entries"][0]["path"],
@@ -464,7 +510,7 @@ mod tests {
             read("/phone", &phone, false),
             Err(Error::Conflict(Conflict::StaleCursor))
         ));
-        let phone = first("/phone", "snapshotCursor");
+        let phone = first("/phone");
         cache.remember(Snapshot {
             path: "/large".into(),
             key: ListingKey::Stamp("full".into()),

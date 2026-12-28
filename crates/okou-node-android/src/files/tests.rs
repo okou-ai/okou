@@ -678,7 +678,7 @@ async fn cached_entries_still_require_provider_approval_for_each_page() {
 }
 
 #[tokio::test]
-async fn unstamped_snapshots_are_opt_in_and_bound_to_one_authorized_scan() {
+async fn unstamped_next_cursor_is_bound_to_one_authorized_scan() {
     let mut docs = Arc::new(Documents::default());
     let route = "GET /v1/fs/entries?path=/f1&limit=1";
     let first = format!("{route} HTTP/1.1\r\n\r\n");
@@ -693,28 +693,29 @@ async fn unstamped_snapshots_are_opt_in_and_bound_to_one_authorized_scan() {
     let body = |reply: &str| {
         serde_json::from_str::<Value>(reply.split_once("\r\n\r\n").unwrap().1).unwrap()
     };
-    docs.batches.lock().unwrap().push_back(original.clone());
-    let page = body(&exchange(&docs, &first, u64::MAX).await);
-    assert_eq!(page["entries"], json!([a]));
-    let next = |field: &str| {
+    let next = |page: &Value| {
         format!(
             "{route}&cursor={} HTTP/1.1\r\n\r\n",
-            page[field].as_str().unwrap()
+            page["nextCursor"].as_str().unwrap()
         )
     };
-    let snapshot = next("snapshotCursor");
-    let live = next("nextCursor");
     for changed in [
         json!([a, b, row("c", "file")]),
         json!([a]),
         json!([a, row("c", "file")]),
         json!([a, row("b", "directory")]),
     ] {
-        docs.batches
-            .lock()
-            .unwrap()
-            .extend([batch(json!([]), "folder"), batch(changed, "folder")]);
-        let saved = body(&exchange(&docs, &snapshot, u64::MAX).await);
+        docs.batches.lock().unwrap().extend([
+            original.clone(),
+            batch(json!([]), "folder"),
+            batch(changed.clone(), "folder"),
+        ]);
+        let page = body(&exchange(&docs, &first, u64::MAX).await);
+        assert_eq!(
+            page,
+            json!({"entries":[a],"nextCursor":page["nextCursor"],"incomplete":false})
+        );
+        let saved = body(&exchange(&docs, &next(&page), u64::MAX).await);
         assert_eq!(
             saved,
             json!({"entries":[b],"nextCursor":null,"incomplete":false})
@@ -723,54 +724,47 @@ async fn unstamped_snapshots_are_opt_in_and_bound_to_one_authorized_scan() {
             docs.request.lock().unwrap().as_ref().unwrap()["snapshot"],
             true
         );
-        let stale = exchange(&docs, &live, u64::MAX).await;
-        assert!(stale.starts_with("HTTP/1.1 409"));
-        assert_eq!(body(&stale)["error"]["reason"], "stale_cursor");
+        let refresh = "GET /v1/fs/entries?path=/f1 HTTP/1.1\r\n\r\n";
         assert_eq!(
-            docs.request.lock().unwrap().as_ref().unwrap()["snapshot"],
-            false
+            body(&exchange(&docs, refresh, u64::MAX).await)["entries"],
+            changed
         );
     }
     // A different directory at the same path and a new scan of the same
     // directory must both reject the previous snapshot, even with equal names.
     docs.batches.lock().unwrap().extend([
+        original.clone(),
         batch(json!([]), "other"),
         original,
         batch(json!([]), "folder"),
     ]);
-    assert!(
-        exchange(&docs, &snapshot, u64::MAX)
-            .await
-            .starts_with("HTTP/1.1 409")
-    );
+    let page = body(&exchange(&docs, &first, u64::MAX).await);
+    let stale = exchange(&docs, &next(&page), u64::MAX).await;
+    assert!(stale.starts_with("HTTP/1.1 409"));
+    assert_eq!(body(&stale)["error"]["reason"], "stale_cursor");
     let fresh = body(&exchange(&docs, &first, u64::MAX).await);
-    assert_ne!(fresh["snapshotCursor"], page["snapshotCursor"]);
     assert!(
-        exchange(&docs, &snapshot, u64::MAX)
+        exchange(&docs, &next(&page), u64::MAX)
             .await
             .starts_with("HTTP/1.1 409")
-    );
-    let current = format!(
-        "{route}&cursor={} HTTP/1.1\r\n\r\n",
-        fresh["snapshotCursor"].as_str().unwrap()
     );
     Arc::get_mut(&mut docs).unwrap().status = StatusCode::FORBIDDEN;
-    let denied = exchange(&docs, &current, u64::MAX).await;
+    let denied = exchange(&docs, &next(&fresh), u64::MAX).await;
     assert!(denied.starts_with("HTTP/1.1 403"));
     assert!(!denied.contains("/f1/b"));
 }
 
 #[tokio::test]
-async fn provider_pages_validate_all_batches_and_only_reject_structural_changes() {
+async fn provider_pages_check_late_duplicates_and_validate_structure_on_rescan() {
     let docs = Arc::new(Documents::default());
     let row = |name: &str, size: u64, modified: i64| {
         json!({"name":name, "path":format!("/f1/{name}"), "kind":"file",
             "readOnly":false, "size":size, "modifiedAt":modified})
     };
-    let batches = |size, time, last: &str| {
+    let batches = |size, time, last: &str, directory: Option<&str>| {
         *docs.batches.lock().unwrap() = [
             json!({"entries":[row("a",1,1),row("b",size,time)],"more":true,"incomplete":false}),
-            json!({"entries":[row(last,1,1),row("a",2,2)],"incomplete":false,"directory":"folder"}),
+            json!({"entries":[row(last,1,1),row("a",2,2)],"incomplete":false,"directory":directory}),
         ]
         .into();
     };
@@ -788,7 +782,7 @@ async fn provider_pages_validate_all_batches_and_only_reject_structural_changes(
         partial,
         json!({"entries":[],"nextCursor":null,"incomplete":true})
     );
-    batches(0, 0, "c");
+    batches(0, 0, "c", Some("folder"));
     let first = body(&exchange(&docs, &format!("{route} HTTP/1.1\r\n\r\n"), u64::MAX).await);
     assert_eq!(first["entries"][0]["name"], "b");
     assert_eq!(first["incomplete"], true);
@@ -796,26 +790,29 @@ async fn provider_pages_validate_all_batches_and_only_reject_structural_changes(
         .lock()
         .unwrap()
         .push_back(json!({"entries":[],"incomplete":false,"directory":"folder"}));
-    let snapshot = format!(
+    let next = format!(
         "{route}&cursor={} HTTP/1.1\r\n\r\n",
-        first["snapshotCursor"].as_str().unwrap()
+        first["nextCursor"].as_str().unwrap()
     );
-    let saved = body(&exchange(&docs, &snapshot, u64::MAX).await);
+    let saved = body(&exchange(&docs, &next, u64::MAX).await);
     assert_eq!(saved["entries"][0]["name"], "c");
     assert_eq!(saved["incomplete"], true);
     assert_eq!(saved["nextCursor"], Value::Null);
+    // Listings without a directory identity must still scan each page.
+    batches(0, 0, "c", None);
+    let first = body(&exchange(&docs, &format!("{route} HTTP/1.1\r\n\r\n"), u64::MAX).await);
     let next = format!(
         "{route}&cursor={} HTTP/1.1\r\n\r\n",
         first["nextCursor"].as_str().unwrap()
     );
     for (size, time) in [(1, 0), (0, 1)] {
-        batches(size, time, "c");
+        batches(size, time, "c", None);
         let second = body(&exchange(&docs, &next, u64::MAX).await);
         assert_eq!(second["entries"][0]["name"], "c");
         assert_eq!(second["incomplete"], true);
         assert_eq!(second["nextCursor"], Value::Null);
     }
-    batches(0, 0, "renamed");
+    batches(0, 0, "renamed", None);
     assert!(
         exchange(&docs, &next, u64::MAX)
             .await

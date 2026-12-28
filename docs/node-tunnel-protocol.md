@@ -752,27 +752,25 @@ ownership.
   comes from the scan, without a stat per child. Use each returned path verbatim, including for same-named
   Android mounts. On native hosts each page requires both read and search
   (execute) permission on the directory so the returned paths work with `stat`.
-  - `limit` defaults to 100 and accepts 1 through 200. Pass an opaque
+  - `limit` defaults to 100 and accepts 1 through 200. Pass the opaque
     `nextCursor` as `cursor` with the same path on the next request. A
-    malformed cursor returns `400`. A change to names or entry types, or
-    using another path, returns `409`. Restart at the first page in that case.
-    Changing a file's size or modification time alone does not restart paging.
-  - Every page checks live access. A request without a cursor starts a new
-    scan. For `nextCursor`, a host can reuse a sorted window for up to 15
-    seconds after checking the local directory identity and change times.
-    Without a reliable change stamp, `nextCursor` requires a fresh scan.
+    malformed cursor returns `400`. Every page checks live access. Revoked
+    access returns `403`. Omit `cursor` to start a fresh scan.
+  - A host can reuse a sorted window for up to 15 seconds after checking
+    the local directory identity and change times. Native directories without
+    a reliable change stamp and the Android virtual root rescan on each page.
     Metadata reflects the scan. Use `stat` for current details.
-  - On Android without a reliable change stamp, a page can also offer
-    `snapshotCursor`. Pass it as `cursor` **instead of** `nextCursor` to
-    continue the same scan without rereading the children. This can include
-    deleted names and earlier names or types, and omit new entries. The
-    snapshot lasts at most 15 seconds from the scan. Expiry, eviction,
-    replacement or a different directory identity returns `409 stale_cursor`.
-    Restart without a cursor to see current contents.
-  - When a page has only `nextCursor`, use it to continue. At a window
-    boundary the host rescans, checks the full directory structure and
-    resumes after the last key. A structural change returns `409 stale_cursor`
-    even if earlier pages used a snapshot.
+  - For Android folders without a reliable change stamp, `nextCursor`
+    automatically continues the same snapshot within a window. It can omit
+    new entries and show deleted entries, previous names or previous types.
+    The snapshot lasts up to 15 seconds from the scan. Reading a page does
+    not extend its lifetime. Expiry, eviction, replacement or a different
+    directory identity returns `409 stale_cursor`.
+  - At a window boundary the host rescans the full directory before resuming
+    after the last key. A different path or a change to names or entry types
+    detected on any rescan returns `409 stale_cursor`. Restart without a
+    cursor in that case. Changes to file size or modification time alone
+    do not invalidate the cursor.
   - `nextCursor: null` ends pagination. Only `incomplete: false` on a
     finished scan means all entries were returned. A scan can omit
     unrepresentable or ambiguous names. Native hosts also omit paths that
