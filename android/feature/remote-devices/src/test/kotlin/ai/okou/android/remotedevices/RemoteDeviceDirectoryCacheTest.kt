@@ -160,82 +160,6 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
-    fun invalidationDuringBackoffKeepsDirectoryRetrySchedule() =
-        assertDirectoryRetrySchedule(listOf(device)) { h -> invalidateDevices(h) }
-
-    @Test
-    fun confirmedRenameDuringBackoffKeepsDirectoryRetrySchedule() =
-        assertDirectoryRetrySchedule(listOf(device.copy(displayName = "Studio Pro"))) { h ->
-            h.service.renameHandler = { _, _ -> "Studio Pro" }
-            assertEquals(RemoteDeviceMutationResult.Succeeded, renameAndRun(h, device.id, "Pro"))
-        }
-
-    @Test
-    fun deletingFromInvalidatedDirectoryKeepsRetrySchedule() =
-        assertDirectoryRetrySchedule(emptyList()) { h ->
-            assertEquals(RemoteDeviceMutationResult.Succeeded, deleteAndRun(h, device.id))
-        }
-
-    private fun assertDirectoryRetrySchedule(
-        expectedDevices: List<RemoteDeviceItem>,
-        change: suspend TestScope.(Harness) -> Unit,
-    ) = runHarness { h ->
-        openWith(h, device)
-        val attempts = mutableListOf<Long>()
-        h.service.listDevicesHandler = {
-            attempts += currentTime
-            throw httpError(429, retryAfter = 9)
-        }
-        invalidateDevices(h)
-        advanceTimeBy(1_000)
-        change(h)
-        assertEquals(expectedDevices, h.ui.devices)
-
-        advanceUntilIdle()
-        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
-        assertEquals(expectedDevices, h.ui.devices)
-        assertEquals(RemoteDeviceReadFailure.Transient, h.ui.directoryFailure)
-        assertFalse(h.ui.directoryRefreshing)
-    }
-
-    @Test
-    fun renameSupersedesInFlightReadBeforeItCanRestoreTheOldName() = runHarness { h ->
-        openWith(h, device)
-        val stale = CompletableDeferred<List<RemoteDeviceItem>>()
-        val replacement = CompletableDeferred<List<RemoteDeviceItem>>()
-        h.service.listDevicesHandler = { withContext(NonCancellable) { stale.await() } }
-        invalidateDevices(h)
-
-        h.service.listDevicesHandler = { replacement.await() }
-        val result = renameAndRun(h, device.id, "Studio Pro")
-        runStep { stale.complete(listOf(device)) }
-        assertEquals(RemoteDeviceMutationResult.Succeeded, result)
-        assertEquals(3, h.service.listCalls)
-        assertEquals("Studio Pro", h.ui.deviceById(device.id)?.displayName)
-        assertTrue(h.ui.directoryRefreshing)
-
-        runStep { replacement.complete(listOf(device.copy(displayName = "Work Mac"))) }
-        assertEquals("Work Mac", h.ui.deviceById(device.id)?.displayName)
-        assertFalse(h.ui.directoryRefreshing)
-    }
-
-    @Test
-    fun reopeningAfterRenameDoesNotInheritThePreviousRetry() = runHarness { h ->
-        openWith(h, device)
-        h.service.listDevicesHandler = { throw httpError(429, retryAfter = 9) }
-        invalidateDevices(h)
-        advanceTimeBy(1_000)
-        assertEquals(RemoteDeviceMutationResult.Succeeded, renameAndRun(h, device.id, "Studio Pro"))
-        runStep { h.model.setOpen(open = false) }
-
-        val current = device.copy(displayName = "Work Mac")
-        openWith(h, current)
-        assertEquals(listOf(current), h.ui.devices)
-        advanceUntilIdle()
-        assertEquals(3, h.service.listCalls)
-    }
-
-    @Test
     fun midReadInvalidationKeepsDirectoryUnconfirmedThroughTrailingReadCloseAndDelete() =
         runHarness { h ->
             val owned = ownedDevice(id = "dev-a", displayName = "Mac A")
@@ -650,5 +574,86 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     private fun TestScope.bounceForeground(h: Harness) {
         h.model.foregroundChanged(false)
         runStep { h.model.foregroundChanged(true) }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class RemoteDeviceDirectoryRetryTest : RemoteDeviceDirectoryFixture() {
+    private val device = ownedDevice()
+
+    @Test
+    fun invalidationDuringBackoffKeepsDirectoryRetrySchedule() =
+        assertDirectoryRetrySchedule(listOf(device)) { h -> invalidateDevices(h) }
+
+    @Test
+    fun confirmedRenameDuringBackoffKeepsDirectoryRetrySchedule() =
+        assertDirectoryRetrySchedule(listOf(device.copy(displayName = "Studio Pro"))) { h ->
+            h.service.renameHandler = { _, _ -> "Studio Pro" }
+            assertEquals(RemoteDeviceMutationResult.Succeeded, renameAndRun(h, device.id, "Pro"))
+        }
+
+    @Test
+    fun deletingFromInvalidatedDirectoryKeepsRetrySchedule() =
+        assertDirectoryRetrySchedule(emptyList()) { h ->
+            assertEquals(RemoteDeviceMutationResult.Succeeded, deleteAndRun(h, device.id))
+        }
+
+    private fun assertDirectoryRetrySchedule(
+        expectedDevices: List<RemoteDeviceItem>,
+        change: suspend TestScope.(Harness) -> Unit,
+    ) = runHarness { h ->
+        openWith(h, device)
+        val attempts = mutableListOf<Long>()
+        h.service.listDevicesHandler = {
+            attempts += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        invalidateDevices(h)
+        advanceTimeBy(1_000)
+        change(h)
+        assertEquals(expectedDevices, h.ui.devices)
+
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+        assertEquals(expectedDevices, h.ui.devices)
+        assertEquals(RemoteDeviceReadFailure.Transient, h.ui.directoryFailure)
+        assertFalse(h.ui.directoryRefreshing)
+    }
+
+    @Test
+    fun renameSupersedesInFlightReadBeforeItCanRestoreTheOldName() = runHarness { h ->
+        openWith(h, device)
+        val stale = CompletableDeferred<List<RemoteDeviceItem>>()
+        val replacement = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { withContext(NonCancellable) { stale.await() } }
+        invalidateDevices(h)
+
+        h.service.listDevicesHandler = { replacement.await() }
+        val result = renameAndRun(h, device.id, "Studio Pro")
+        runStep { stale.complete(listOf(device)) }
+        assertEquals(RemoteDeviceMutationResult.Succeeded, result)
+        assertEquals(3, h.service.listCalls)
+        assertEquals("Studio Pro", h.ui.deviceById(device.id)?.displayName)
+        assertTrue(h.ui.directoryRefreshing)
+
+        runStep { replacement.complete(listOf(device.copy(displayName = "Work Mac"))) }
+        assertEquals("Work Mac", h.ui.deviceById(device.id)?.displayName)
+        assertFalse(h.ui.directoryRefreshing)
+    }
+
+    @Test
+    fun reopeningAfterRenameDoesNotInheritThePreviousRetry() = runHarness { h ->
+        openWith(h, device)
+        h.service.listDevicesHandler = { throw httpError(429, retryAfter = 9) }
+        invalidateDevices(h)
+        advanceTimeBy(1_000)
+        assertEquals(RemoteDeviceMutationResult.Succeeded, renameAndRun(h, device.id, "Studio Pro"))
+        runStep { h.model.setOpen(open = false) }
+
+        val current = device.copy(displayName = "Work Mac")
+        openWith(h, current)
+        assertEquals(listOf(current), h.ui.devices)
+        advanceUntilIdle()
+        assertEquals(3, h.service.listCalls)
     }
 }
