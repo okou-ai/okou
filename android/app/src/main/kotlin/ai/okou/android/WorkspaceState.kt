@@ -169,7 +169,7 @@ internal data class WorkspaceModels(
     val chats: ChatListModel? = dependencies.chats
     val cachedStartupChats: ChatListModel? = dependencies.cachedStartupChats
     val history: ConversationHistoryModel? = dependencies.history
-    val authorizedHistory = history.takeIf { chats != null }
+    val authorizedHistory = dependencies.authorizedHistory
     val composer: ChatComposerModel? = dependencies.composer
     val controls: RunControlsModel? = dependencies.controls
     val projectExpansion: ProjectExpansionModel? = dependencies.projectExpansion

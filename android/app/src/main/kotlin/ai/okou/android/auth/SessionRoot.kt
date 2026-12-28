@@ -188,22 +188,13 @@ internal fun SessionRoot(
         }
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        val ready = state.ready
-        val opened = state.opening as? OpeningWorkspace.Authorized
-        val cached = state.opening as? OpeningWorkspace.Cached
-        val entries = state.ready?.entries ?: state.opening.entryModels()
-        val identity = ready?.identity ?: state.opening?.identity
+        val models = state.workspaceModels()
         val switchFailureId = notificationSwitchFailureId?.takeUnless {
             state.signingOut ||
                 state.stage == SessionStage.SignIn ||
                 state.stage == SessionStage.UpdateRequired ||
                 state.stage == SessionStage.AccessRemoved
         }
-        val activeComposer =
-            ready?.composer
-                ?: opened?.composer
-                ?: cached?.draftComposer
-                ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
         val clearPendingCamera =
             state.signingOut ||
                 state.workspaceSwitch?.failed == false ||
@@ -216,11 +207,10 @@ internal fun SessionRoot(
                 }
         val cameraCapture =
             rememberChatCameraCapture(
-                activeWorkspaceKey = identity?.workspaceStorageKey(),
-                composer = activeComposer,
+                activeWorkspaceKey = models?.identity?.workspaceStorageKey(),
+                composer = models?.composer,
                 clearPending = clearPendingCamera,
             )
-        val workspace = state.memberships.firstOrNull { it.id == identity?.workspaceId }
         val switchWorkspace: (String) -> Unit = { id ->
             switchTarget = id
             chooseWorkspace(id)
@@ -231,11 +221,15 @@ internal fun SessionRoot(
         }
         val createNewWorkspace: () -> Unit = {
             switchTarget =
-                identity?.workspaceId?.let { "$CREATE_WORKSPACE_TARGET:$it" }
+                models?.identity?.workspaceId?.let { "$CREATE_WORKSPACE_TARGET:$it" }
                     ?: CREATE_WORKSPACE_TARGET
             createWorkspace()
         }
-        if (identity != null) {
+        if (models != null) {
+            val identity = models.identity
+            val workspace = state.memberships.firstOrNull { it.id == identity.workspaceId }
+            val ready = state.ready
+            val entries = models.entries
             key(
                 identity.apiOrigin,
                 identity.userId,
@@ -244,9 +238,9 @@ internal fun SessionRoot(
                 state.generation,
             ) {
                 val presentation = rememberPageStateHolder()
-                val actionCards = ready?.actionCards ?: opened?.actionCards
+                val actionCards = models.actionCards
                 val workspaceContent: @Composable () -> Unit = {
-                    if (ready != null) WorkspaceRealtimeLifecycle(ready.updates)
+                    models.updates?.let { WorkspaceRealtimeLifecycle(it) }
                     val snackbar = remember { SnackbarHostState() }
                     val settingsReturn =
                         WorkspaceSettingsReturn(
@@ -273,9 +267,9 @@ internal fun SessionRoot(
                                 )
                             }
                         } else null
-                    val settingsModel = ready?.settings ?: entries?.settings
+                    val settingsModel = entries?.settings
                     val preferences =
-                        ready?.preferences?.uiState?.collectAsStateWithLifecycle()?.value
+                        models.memberPreferences?.uiState?.collectAsStateWithLifecycle()?.value
                     val confirmedTimezone =
                         preferences?.confirmed?.timezone
                             ?: state.cachedPreferences?.timezone
@@ -315,35 +309,7 @@ internal fun SessionRoot(
                             account?.takeIf { it.userId == identity.userId },
                     ) {
                         OkouApp(
-                            models =
-                                OkouAppModels(
-                                    chats = ready?.chats ?: opened?.chats,
-                                    cachedStartupChats = cached?.chats,
-                                    history = ready?.history ?: opened?.history ?: cached?.history,
-                                    composer = activeComposer,
-                                    controls = ready?.controls,
-                                    projectExpansion =
-                                        ready?.projectExpansion
-                                            ?: opened?.projectExpansion
-                                            ?: cached?.projectExpansion,
-                                    recovery = ready?.recovery,
-                                    sharing = ready?.sharing,
-                                    artifacts = entries?.artifacts,
-                                    chatArtifacts = entries?.chatArtifacts,
-                                    workspaceSearch = entries?.search,
-                                    connectors = entries?.connectors,
-                                    computers = entries?.computers,
-                                    workflows = entries?.workflows,
-                                    defaultModel = ready?.settings?.defaultModel,
-                                    memberPreferences = ready?.preferences,
-                                    forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
-                                    namePresentation =
-                                        ready?.namePresentation
-                                            ?: opened?.namePresentation
-                                            ?: cached?.namePresentation
-                                            ?: (state.opening as? OpeningWorkspace.CheckingAccess)
-                                                ?.namePresentation,
-                                ),
+                            models = models,
                             host =
                                 OkouAppHost(
                                     settingsContent = {
@@ -358,7 +324,7 @@ internal fun SessionRoot(
                                             viewport,
                                             scroll,
                                             state,
-                                            identity.workspaceId,
+                                            models,
                                             workspace,
                                             confirmedTimezone,
                                             open,
@@ -399,18 +365,17 @@ internal fun SessionRoot(
                                     },
                                     startupRecovery = startupRecovery,
                                     settingsProgress = { destination ->
-                                        (ready?.settings ?: entries?.settings)?.let {
+                                        settingsModel?.let {
                                             WorkspaceSettingsProgress(destination, it)
                                         }
                                     },
                                     settingsActions = { destination ->
-                                        val settings = ready?.settings ?: entries?.settings
                                         if (
                                             destination == SettingsDestination.FeatureSwitches &&
-                                                settings != null
+                                                settingsModel != null
                                         ) {
                                             ai.okou.android.settings.FeatureSwitchToolbar(
-                                                settings.featureSwitches,
+                                                settingsModel.featureSwitches,
                                                 ready?.organization?.name
                                                     ?: workspace?.name.orEmpty(),
                                                 enabled = ready != null,
@@ -485,12 +450,12 @@ internal fun SessionRoot(
                         rememberAuthenticatedWebOpener(
                             sessionScope = state.webSessionScope,
                             themeMode = {
-                                (ready?.preferences?.uiState?.value?.theme
+                                (models.memberPreferences?.uiState?.value?.theme
                                         ?: state.cachedPreferences?.theme)
                                     ?.toUiThemeMode() ?: OkouThemeMode.SYSTEM
                             },
                             colorPalette = {
-                                (ready?.preferences?.uiState?.value?.colorTheme
+                                (models.memberPreferences?.uiState?.value?.colorTheme
                                         ?: state.cachedPreferences?.colorTheme)
                                     ?.toUiColorPalette() ?: OkouColorPalette.DEFAULT
                             },
@@ -505,8 +470,7 @@ internal fun SessionRoot(
                     CompositionLocalProvider(
                         LocalWorkspaceFeedbackRequest provides switchFailure,
                         LocalConversationMathRenderer provides mathRenderer,
-                        LocalConversationCardModelsPending provides
-                            (ready == null && cached != null),
+                        LocalConversationCardModelsPending provides models.cardModelsPending,
                         LocalConversationActionCards provides actionCards,
                         LocalConversationBuiltInCards provides actionCards?.builtInCards,
                         LocalAuthenticatedWebOpener provides authenticatedWebOpener,
@@ -516,7 +480,7 @@ internal fun SessionRoot(
                 }
             }
         }
-        if (state.signingOut || identity == null) {
+        if (state.signingOut || models == null) {
             if (state.stage == SessionStage.SignIn && !state.signingOut) {
                 SignInScreen()
             } else {
@@ -530,7 +494,7 @@ internal fun SessionRoot(
                 )
             }
         }
-        if (identity == null && switchFailureId != null) {
+        if (models == null && switchFailureId != null) {
             val snackbar = remember { SnackbarHostState() }
             PaneFeedbackFailure(
                 snackbar,
@@ -623,7 +587,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
     viewportHeight: Dp,
     scroll: ScrollState,
     state: SessionUiState,
-    workspaceId: String,
+    models: OkouAppModels,
     workspace: WorkspaceMembership?,
     confirmedTimezone: String,
     open: (SettingsDestination) -> Unit,
@@ -643,7 +607,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
     returnFocus: WorkspaceSettingsReturn,
 ) {
     val ready = state.ready
-    val entries = state.ready?.entries ?: state.opening.entryModels()
+    val entries = models.entries
     val settings = entries?.settings
     val settingsState = settings?.uiState?.collectAsStateWithLifecycle()?.value
     val creditState = settings?.creditBalance?.state?.collectAsStateWithLifecycle()?.value
@@ -675,7 +639,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
             !state.working &&
             state.opening !is OpeningWorkspace.Authorized
     if (interactive && settings != null) {
-        WorkspaceSettingsFeedback(settings, ready?.preferences, snackbar, destination)
+        WorkspaceSettingsFeedback(settings, models.memberPreferences, snackbar, destination)
     }
     val focusManager = LocalFocusManager.current
     val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }
@@ -930,7 +894,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
             if (showDeveloperOptions) {
                 DeveloperOptionsPage(
                     snackbar,
-                    preferences = ready?.preferences,
+                    preferences = models.memberPreferences,
                     pushDiagnostics = pushDiagnostics,
                     featureSwitches = {
                         SettingsGroup {
@@ -967,14 +931,14 @@ private fun ColumnScope.WorkspaceSettingsContent(
             ProactiveSettingsPage(
                 workspaceName,
                 proactive,
-                ready?.preferences,
+                models.memberPreferences,
                 actionsEnabled,
                 startupReadFailed,
             )
         SettingsDestination.Overview,
         SettingsDestination.Instructions -> {
             val instructionsOpen = destination == SettingsDestination.Instructions
-            val preferenceModel = ready?.preferences
+            val preferenceModel = models.memberPreferences
             SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
                 SettingsScreen(
                     profile = { SettingsProfileCard(account) },
@@ -992,7 +956,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
                     },
                     workspace = {
                         WorkspaceSettings(
-                            workspaceId,
+                            models.identity.workspaceId,
                             workspace,
                             state,
                             switchWorkspace,
@@ -1020,7 +984,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
                     },
                     models = {
                         DefaultModelSetting(
-                            ready?.settings?.defaultModel,
+                            models.defaultModel,
                             snackbar,
                             onFeedbackInOverlay,
                             fallbackFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),

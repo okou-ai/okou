@@ -111,11 +111,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
         onWorkspaceApplied: (() -> Unit)? = null,
         sessionStage: SessionStage = SessionStage.Ready,
     ): RenderModels {
+        val shellIdentity =
+            WorkspaceIdentity("https://api.okou.ai", "shell-user", "shell-session", "shell-org")
         // Before setContent there is no Compose root for runOnIdle to wait for.
         val models = compose.runOnUiThread {
             val app = compose.activity.application as TestOkouApplication
-            val shellIdentity =
-                WorkspaceIdentity("https://api.okou.ai", "shell-user", "shell-session", "shell-org")
             val (chats, history) =
                 owners.workspaceChats(
                     chatService,
@@ -258,8 +258,9 @@ internal class OkouAppTest : ActivityComposeFixture() {
                             OkouApp(
                                 models =
                                     OkouAppModels(
+                                        identity = shellIdentity,
                                         chats = models.chats,
-                                        history = models.history,
+                                        authorizedHistory = models.history,
                                         composer = models.composer,
                                         controls = models.controls,
                                         defaultModel = defaultModel,
