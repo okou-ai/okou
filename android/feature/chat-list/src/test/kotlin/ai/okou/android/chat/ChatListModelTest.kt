@@ -11,6 +11,7 @@ import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
 import ai.okou.android.chat.ProjectCreatePhase as CreatePhase
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import java.net.ConnectException
@@ -1810,6 +1811,45 @@ internal class ChatListProjectMembershipModelTest : ChatListTestFixture() {
             assertEquals(listOf(CHAT_PROJECT), rolledBack.projectIds)
             assertEquals(CHAT_PROJECT, rolledBack.thread(CHAT_PERSONAL).projectId)
             assertEquals(CHAT_PROJECT, rolledBack.projectList.deleteFeedback.single().projectId)
+        }
+    }
+}
+
+internal class ChatListProjectNameTest : ChatListTestFixture() {
+    private val nameAtLimit = "a".repeat(119) + "🚀"
+
+    @Test
+    fun folderSuggestionKeepsTheLastWholeCodePointAndPlacesTheCursorAfterIt() {
+        val editor = ProjectCreationEditor(restoreFocus = false)
+        editor.selectFolder(ProjectFolder("host", "/home/${nameAtLimit}more", "/home", "Studio"))
+        assertEquals(nameAtLimit, editor.field.submitProjectName())
+        assertEquals(TextRange(nameAtLimit.length), editor.field.input.selection)
+        assertEquals(editor.field.input.selection, editor.field.focusedSelection)
+
+        val overlong = WorkspaceNameField(nameAtLimit + "x")
+        assertNull(overlong.submitProjectName())
+        assertEquals(nameAtLimit + "x", overlong.overlongSubmission)
+    }
+
+    @Test
+    fun creationChecksCodePointsAfterTrimmingTheName() {
+        catchUpModelTest({
+            createProjectWrite = { confirmedProject(it.name, it.id) }
+        }) { _, model ->
+            settleAfter { model.createProject(nameAtLimit + "x") }
+            assertNull(model.state.projectList.creation)
+            settleAfter { model.createProject("\uFEFF$nameAtLimit ") }
+            assertEquals(nameAtLimit, model.singleProject.name)
+        }
+    }
+
+    @Test
+    fun renameChecksCodePointsAfterTrimmingTheName() {
+        refreshedModelTest(HeldProjectRenameService(), settle = true) { service, model ->
+            assertNull(renameProject(model, nameAtLimit + "x"))
+            assertEquals(nameAtLimit, renameProject(model, " $nameAtLimit ")?.name)
+            release(service.response, settle = true)
+            assertEquals(nameAtLimit, model.singleProject.name)
         }
     }
 }

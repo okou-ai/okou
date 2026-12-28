@@ -391,7 +391,7 @@ deletion behavior.
     (`Outside projects`, `New project`, then active Projects in order). `New project`
     opens the [Inbox project form](inbox.md#project-management) with the same optional
     computer folder picker. Keep the name bounded at `256` UTF-16 code units
-    during editing and require 1–120 after trimming. Show
+    during editing. Apply the Inbox name limit after trimming. Show
     `The project will be created when you send your first message.`
     Confirm with `Use this name` or, with a folder, `Use this project`.
     Save the selection with the local draft. Reopening restores both fields,
@@ -910,6 +910,8 @@ syncs.
     per-chat model saves, mixed cross-device drafts (including retired video
     templates around quotes), system share into empty vs. non-empty drafts,
     and Automation `Queue` badge/panel skip.
+  - Verify that `Send to` preserves a new Project name ending in an emoji at
+    the limit when reopening the draft.
   - Verify the `Fork chat` adaptive panel and that `Open` leads to the latest
     chat after two quick forks. Leaving the source dismisses the notice.
   - After an unconfirmed stop, check status while the run is active, after a
