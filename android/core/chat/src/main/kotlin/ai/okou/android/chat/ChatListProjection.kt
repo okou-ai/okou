@@ -386,7 +386,48 @@ class ChatListProjection {
         return chats.filterNot { it.threadId in observed }
     }
 
-    class Reconciliation(val rowsChanged: Boolean, val replayedModelEvents: Set<String>)
+    class Reconciliation
+    internal constructor(
+        val rowsChanged: Boolean,
+        val replayedModelEvents: Set<String>,
+        private val previousSeq: Long,
+        private val read: ChatListSync.Result,
+        private val saved: ChatCheckpoint,
+    ) {
+        /** A final row alone cannot distinguish A from a trip through B and back to A. */
+        fun forEachModelSelection(
+            threadId: String,
+            afterEventId: String?,
+            accept: (String?) -> Unit,
+        ) {
+            var confirmed = afterEventId == null || afterEventId in read.eventIdsBeforeRebase
+            fun visit(checkpoint: ChatCheckpoint, since: Long) {
+                if (checkpoint.cursor.seqId <= since) return
+                if (checkpoint.snapshotCursor.seqId > since) {
+                    if (checkpoint.snapshotCursor.eventId == afterEventId) confirmed = true
+                    if (confirmed)
+                        checkpoint.archive.chatThreads
+                            .firstOrNull { it.id == threadId }
+                            ?.let { accept(it.selectedModel) }
+                }
+                val start = checkpoint.events.indexOfLast { it.cursor().seqId <= since } + 1
+                for (i in start until checkpoint.events.size) {
+                    val event = checkpoint.events[i] as? ChatEventsEventsItemVariant1 ?: continue
+                    if (!confirmed) {
+                        if (event.id == afterEventId) confirmed = true
+                    } else if (
+                        event.chatThreadId == threadId &&
+                            event.kind == ChatEventsEventsItemVariant1Kind.MODEL_SELECTION_UPDATED
+                    ) {
+                        accept(event.selectedModel)
+                    }
+                }
+            }
+            visit(read.checkpoint, previousSeq)
+            // Cache persistence can return a newer checkpoint than the network read.
+            if (saved !== read.checkpoint) visit(saved, read.checkpoint.cursor.seqId)
+        }
+    }
 
     fun reconcile(
         read: ChatListSync.Result,
@@ -395,6 +436,7 @@ class ChatListProjection {
         completedAttempts: Map<String, OutgoingAttempt>,
         acknowledgedBeforeRead: Set<String>,
     ): Reconciliation {
+        val previousSeq = confirmedCheckpoint?.cursor?.seqId ?: 0L
         val checkpointChanged = confirmedCheckpoint !== checkpoint
         val editsBefore = rowEdits
         val activityCount = outgoingActivity.size
@@ -460,7 +502,7 @@ class ChatListProjection {
                 modelsChanged ||
                 rowEdits !== editsBefore ||
                 outgoingActivity.size != activityCount
-        return Reconciliation(rowsChanged, replayedModelEvents)
+        return Reconciliation(rowsChanged, replayedModelEvents, previousSeq, read, checkpoint)
     }
 
     private fun settleModelReceipts(

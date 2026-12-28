@@ -1860,10 +1860,7 @@ class ChatListModel(
                 listRefreshFailureOrder = null,
                 rowActionFailures = remainingFailures,
                 conversationModelEdits =
-                    modelEdits.afterReplay(
-                        previousState.conversationModelEdits,
-                        changes.replayedModelEvents,
-                    ),
+                    modelEdits.afterReplay(previousState.conversationModelEdits, changes),
                 confirmationRevision = previousState.confirmationRevision + 1,
             )
         resetListReadFailures()

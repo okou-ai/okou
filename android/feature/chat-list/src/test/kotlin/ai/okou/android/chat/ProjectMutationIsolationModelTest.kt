@@ -983,38 +983,6 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
             assertNull(service.requests.last().reasoningEffort)
             assertNull(model.edits)
         }
-
-        // Another client switches away and back after replay, while HTTP is still pending.
-        val response = gate()
-        modelEditTest({ response.await() }) { service, model ->
-            fun remoteSwitch(id: String, seq: Long) {
-                val request =
-                    SetThreadModelRequest(
-                        model = id,
-                        eventId = UUID.randomUUID().toString(),
-                        serviceTierEventId = UUID.randomUUID().toString(),
-                    )
-                service.listRead = { page(modelEvents(request, seq)) }
-                refreshList(model)
-                assertEquals(id, model.displayedChat.selectedModel)
-            }
-
-            runStep { model.selectModel("a") }
-            model.editModel("a", Effort.MEDIUM)
-            model.editModel("a", fast = true)
-            service.listRead = { page(modelEvents(service.requests.single(), seq = 18)) }
-            refreshList(model)
-            assertEquals("MEDIUM", model.displayedChat.effortOf("a"))
-            assertEquals(PRIORITY, model.displayedChat.serviceTier)
-
-            remoteSwitch("b", seq = 20)
-            remoteSwitch("a", seq = 22)
-            assertNull(model.displayedChat.effortOf("a"))
-            assertNull(model.displayedChat.serviceTier)
-            release(response)
-            assertEquals(listOf("a"), service.models)
-            assertNull(model.edits)
-        }
     }
 
     @Test

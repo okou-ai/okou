@@ -3,169 +3,186 @@ package ai.okou.android.chat
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
+import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier as Tier
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort as Effort
+import java.util.UUID
 
 @ConsistentCopyVisibility
 data class ConversationModelEdits
 internal constructor(
     internal val pending: List<ConversationModelEdit> = emptyList(),
     internal val failures: List<FeedbackReceipt<Int>> = emptyList(),
-    internal val headReplayed: Boolean = false,
+    internal val inFlight: ModelSubmission? = null,
+    internal val deferredEfforts: Map<String, Effort> = emptyMap(),
 ) {
-    // The HTTP call still owns the queue head, but replay has settled its optimistic change.
-    internal val optimistic = if (headReplayed) pending.drop(1) else pending
+    internal val sending
+        get() = inFlight as? ModelSubmission.Sending
 
     val hasPendingModelSwitch: Boolean
-        get() = optimistic.any { it.isModelSwitch }
+        get() = sending?.edit?.isModelSwitch == true || pending.any { it.isModelSwitch }
 
     val hasFailures: Boolean
         get() = failures.isNotEmpty()
+
+    internal fun enqueue(
+        edit: ConversationModelEdit,
+        supportedEfforts: List<Effort>,
+    ): ConversationModelEdits {
+        if (inFlight == null) return copy(inFlight = ModelSubmission.Sending(edit))
+        if (!edit.isModelSwitch) return copy(pending = pending.mergeSetting(edit))
+
+        // Only the last switch survives. Keep displaced efforts for this chat until it settles.
+        val efforts = deferredEfforts.toMutableMap()
+        for (queued in pending) {
+            val effort = queued.effort ?: continue
+            efforts[checkNotNull(queued.model)] = effort
+        }
+        // Once superseded or no longer offered, the older effort cannot return on a 429.
+        val active = sending
+        val flight =
+            if (
+                active?.retryEffort != null &&
+                    (active.edit.model in efforts ||
+                        (active.edit.model == edit.model &&
+                            active.retryEffort !in supportedEfforts))
+            )
+                active.copy(retryEffort = null)
+            else inFlight
+        val restored = efforts.remove(edit.model)?.takeIf { it in supportedEfforts }
+        return copy(
+            inFlight = flight,
+            pending = listOf(edit.copy(effort = restored)),
+            deferredEfforts = efforts,
+        )
+    }
+
+    /** Only a superseded attempt known not to have run may return to the unsent choices. */
+    internal fun recoverUnsent(): ConversationModelEdits {
+        val flight = checkNotNull(sending)
+        val previous = flight.edit
+        val replacement = pending.firstOrNull { it.replacesEffortOf(previous) }
+        val switch = pending.firstOrNull()?.takeIf { it.isModelSwitch }
+        if (switch != null) {
+            val retry = flight.retryEffort ?: return this
+            if (replacement != null) return this
+            val model = checkNotNull(previous.model)
+            return if (switch.model == model)
+                copy(pending = listOf(switch.copy(effort = retry)) + pending.drop(1))
+            else copy(deferredEfforts = deferredEfforts + (model to retry))
+        }
+        if (replacement == null) return this
+        // A return must select the model before a dependent speed change. For an ordinary
+        // effort edit a newer explicit speed already superseded the earlier speed.
+        if (!previous.isModelSwitch && pending.any { it.setsSpeedFor(previous.model) }) return this
+        return copy(
+            pending = listOf(previous.withEffortFrom(replacement)) + (pending - replacement),
+        )
+    }
+
+    internal fun settle(
+        remaining: List<ConversationModelEdit>,
+        waitingForHttp: Boolean,
+        failures: List<FeedbackReceipt<Int>> = this.failures,
+    ): ConversationModelEdits {
+        val next = remaining.firstOrNull()
+        return ConversationModelEdits(
+            inFlight =
+                if (waitingForHttp) ModelSubmission.Replayed
+                else next?.let { ModelSubmission.Sending(it) },
+            pending = if (waitingForHttp) remaining else remaining.drop(1),
+            deferredEfforts = if (next?.isModelSwitch == true) deferredEfforts else emptyMap(),
+            failures = failures,
+        )
+    }
 }
 
-internal data class ConversationModelEdit(
-    val request: SetThreadModelRequest,
-    val expectedModel: String?,
-    val deferredEfforts: Map<String, SetThreadModelRequestReasoningEffort> = emptyMap(),
-    // While queued, this is the preceding write's effort, eligible only if it never executed.
-    val retryEffort: SetThreadModelRequestReasoningEffort? = null,
-) {
-    fun appliesTo(chat: ConfirmedChat): Boolean =
-        expectedModel == null ||
-            chat.selectedModel == expectedModel ||
-            chat.selectedModel == request.model
+internal sealed interface ModelSubmission {
+    data class Sending(
+        val edit: ConversationModelEdit,
+        val request: SetThreadModelRequest =
+            edit.patch.copy(
+                eventId = UUID.randomUUID().toString(),
+                serviceTierEventId = UUID.randomUUID().toString(),
+            ),
+        val retryEffort: Effort? = edit.effort,
+    ) : ModelSubmission
 
+    /** The list has confirmed the edit. Only the HTTP call still owns the slot. */
+    data object Replayed : ModelSubmission
+}
+
+/** A user choice. An omitted speed preserves the tier, including an existing Ultrafast. */
+internal data class ConversationModelEdit(
+    val model: String?,
+    val expectedModel: String?,
+    val effort: Effort? = null,
+    val fast: Boolean? = null,
+) {
     val isModelSwitch: Boolean
         get() = expectedModel == null
 
-    private val isEffortEdit: Boolean
-        get() = expectedModel != null && request.reasoningEffort != null
+    fun appliesTo(selectedModel: String?): Boolean =
+        isModelSwitch || selectedModel == expectedModel || selectedModel == model
 
-    private val isTierEdit: Boolean
-        get() =
-            expectedModel != null &&
-                request.reasoningEffort == null &&
-                request.codexServiceTier is CanonicalOptional.Present
+    fun applyTo(chat: ConfirmedChat): ConfirmedChat =
+        if (appliesTo(chat.selectedModel)) chat.withModelEdit(patch) else chat
 
-    fun replacesEffortOf(queued: ConversationModelEdit): Boolean =
-        isEffortEdit &&
-            queued.request.reasoningEffort != null &&
-            sameConversationModel(request.model, queued.request.model)
-
-    fun setsTierFor(model: String?): Boolean =
-        request.codexServiceTier is CanonicalOptional.Present &&
-            sameConversationModel(request.model, model)
-
-    fun replacesTierOf(queued: ConversationModelEdit): Boolean =
-        queued.isTierEdit && setsTierFor(queued.request.model)
-
-    fun withEffortFrom(next: ConversationModelEdit): ConversationModelEdit =
-        copy(
-            request =
-                if (next.request.codexServiceTier is CanonicalOptional.Present) next.request
-                else next.request.copy(codexServiceTier = request.codexServiceTier),
+    val patch =
+        SetThreadModelRequest(
+            model = model,
+            reasoningEffort = effort,
+            codexServiceTier =
+                if (fast == null) CanonicalOptional.Absent
+                else CanonicalOptional.Present(Tier.FAST.takeIf { fast }),
         )
 
-    fun isSupersededBy(tail: List<ConversationModelEdit>): Boolean = tail.any {
-        it.isModelSwitch || it.replacesEffortOf(this) || it.replacesTierOf(this)
-    }
+    fun replacesEffortOf(queued: ConversationModelEdit): Boolean =
+        !isModelSwitch &&
+            effort != null &&
+            queued.effort != null &&
+            sameConversationModel(model, queued.model)
 
-    fun matchesConfirmed(chat: ConfirmedChat): Boolean {
-        if (!sameConversationModel(request.model, chat.selectedModel)) return false
-        val effort = request.reasoningEffort
-        if (effort != null && chat.modelSettings?.get(request.model)?.effort?.name != effort.name) {
-            return false
-        }
-        val tier = request.codexServiceTier
-        if (
-            tier is CanonicalOptional.Present && tier.value.toChatServiceTier() != chat.serviceTier
-        ) {
-            return false
-        }
-        return true
+    fun setsSpeedFor(target: String?): Boolean =
+        fast != null && sameConversationModel(model, target)
+
+    fun replacesSpeedOf(queued: ConversationModelEdit): Boolean =
+        !queued.isModelSwitch && queued.effort == null && setsSpeedFor(queued.model)
+
+    fun withEffortFrom(next: ConversationModelEdit) =
+        copy(effort = next.effort, fast = next.fast ?: fast)
+
+    fun isSupersededBy(later: List<ConversationModelEdit>): Boolean = later.any {
+        it.isModelSwitch || it.replacesEffortOf(this) || it.replacesSpeedOf(this)
     }
 }
 
-fun ConfirmedChat.withModelEdits(edits: ConversationModelEdits?): ConfirmedChat =
-    edits?.optimistic.orEmpty().fold(this) { chat, edit ->
-        if (edit.appliesTo(chat)) chat.withModelEdit(edit.request) else chat
-    }
-
-internal fun ConversationModelEdits.enqueue(
+private fun List<ConversationModelEdit>.mergeSetting(
     edit: ConversationModelEdit,
-    supportedEfforts: List<SetThreadModelRequestReasoningEffort>,
 ): List<ConversationModelEdit> {
-    if (pending.isEmpty()) return listOf(edit)
-    val head = pending.first()
-    val tail = pending.drop(1)
-    if (edit.isModelSwitch) {
-        // Carry unsent efforts until the latest switch settles. Never carry a speed change.
-        val inFlight = head.takeUnless { headReplayed }
-        val switch = tail.firstOrNull { it.isModelSwitch }
-        val efforts = (switch ?: inFlight)?.deferredEfforts.orEmpty().toMutableMap()
-        for (queued in tail) {
-            val effort = queued.request.reasoningEffort ?: continue
-            efforts[checkNotNull(queued.request.model)] = effort
-        }
-        // A newer choice or a change in catalog support also supersedes a potential retry.
-        val sourceModel = inFlight?.request?.model
-        val retry = if (switch == null) inFlight?.request?.reasoningEffort else switch.retryEffort
-        val retryEffort = retry?.takeIf {
-            sourceModel !in efforts && (sourceModel != edit.request.model || it in supportedEfforts)
-        }
-        val effort = efforts.remove(edit.request.model)?.takeIf { it in supportedEfforts }
-        val request = edit.request.copy(reasoningEffort = effort)
-        return listOf(
-            head,
-            edit.copy(request = request, deferredEfforts = efforts, retryEffort = retryEffort),
-        )
-    }
-    // Replace effort in place, including on a return switch. A later speed choice still wins
-    // unless the new effort explicitly resets it because the route no longer offers Fast.
-    val previous = tail.firstOrNull { edit.replacesEffortOf(it) }
-    return buildList(pending.size + 1) {
-        add(head)
-        for (queued in tail) {
-            if (edit.replacesTierOf(queued)) continue
+    val previous = firstOrNull { edit.replacesEffortOf(it) }
+    return buildList {
+        for (queued in this@mergeSetting) {
+            if (edit.replacesSpeedOf(queued)) continue
             add(if (queued === previous) queued.withEffortFrom(edit) else queued)
         }
         if (previous == null) add(edit)
     }
 }
 
-internal fun List<ConversationModelEdit>.coalesceSupersededInFlight(
-    edit: ConversationModelEdit,
-): List<ConversationModelEdit> {
-    val tail = drop(1)
-    val switch = tail.firstOrNull { it.isModelSwitch }
-    val replacement = tail.firstOrNull { it.replacesEffortOf(edit) }
-    if (switch != null) {
-        // Superseded means the service never ran the attempt. Keep the new switch's event IDs
-        // and Standard speed, and defer the effort if the user is still on another model.
-        val effort = switch.retryEffort ?: return tail
-        if (replacement != null) return tail
-        val model = checkNotNull(edit.request.model)
-        val next =
-            if (switch.request.model == model) {
-                switch.copy(request = switch.request.copy(reasoningEffort = effort))
-            } else {
-                switch.copy(deferredEfforts = switch.deferredEfforts + (model to effort))
-            }
-        return tail.map { if (it === switch) next else it }
-    }
-    if (replacement == null) return tail
-    // A return switch must still select the model before any dependent speed change.
-    // An ordinary effort edit can leave a newer speed choice in place.
-    if (!edit.isModelSwitch && tail.any { it.setsTierFor(edit.request.model) }) return tail
-    return listOf(edit.withEffortFrom(replacement)) + (tail - replacement)
+fun ConfirmedChat.withModelEdits(edits: ConversationModelEdits?): ConfirmedChat {
+    if (edits == null) return this
+    val active = edits.sending?.edit?.applyTo(this) ?: this
+    return edits.pending.fold(active) { chat, edit -> edit.applyTo(chat) }
 }
 
 internal fun List<ConversationModelEdit>.rebaseOn(
-    confirmed: ConfirmedChat,
+    selectedModel: String?,
 ): List<ConversationModelEdit> {
-    var chat = confirmed
+    if (isEmpty()) return this
+    var model = selectedModel
     return filter { edit ->
-        val applies = edit.appliesTo(chat)
-        if (applies) chat = chat.withModelEdit(edit.request)
+        val applies = edit.appliesTo(model)
+        if (applies) model = edit.model
         applies
     }
 }
