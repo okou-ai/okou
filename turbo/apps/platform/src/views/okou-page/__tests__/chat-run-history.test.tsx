@@ -29,9 +29,8 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { setupSentryLogger } from "../../../lib/sentry.ts";
 import { mockNow, now } from "../../../lib/time.ts";
-import { initSentry } from "../../../lib/sentry.ts";
+import { initSentry, setupSentryLogger } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 import {
