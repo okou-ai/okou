@@ -4,6 +4,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   composerVoiceOnly$,
   featureSwitches$,
+  presentationColorThemeSync$,
 } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
@@ -1966,6 +1967,7 @@ function PresentationRail({
     useLastResolved(featureSwitches$)?.[
       FeatureSwitchKey.PresentationColorSwatches
     ];
+  const syncTheme = useGet(presentationColorThemeSync$);
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
@@ -2030,7 +2032,7 @@ function PresentationRail({
               },
             });
           };
-          if (hasPresentationTemplateThemes(item)) {
+          if (syncTheme && hasPresentationTemplateThemes(item)) {
             return (
               <ThemedPresentationTemplateCard
                 key={item.slug}
@@ -2049,6 +2051,17 @@ function PresentationRail({
               key={item.slug}
               title={item.title}
               page={page}
+              captionAction={
+                showSwatches && hasPresentationTemplateThemes(item) ? (
+                  <PresentationColorSwatches
+                    item={item}
+                    theme={findPresentationTemplateTheme(
+                      defaultPresentationTemplateThemeId(item),
+                    )}
+                    onPreview={onPreview}
+                  />
+                ) : undefined
+              }
               previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"

@@ -45,6 +45,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.PresentationColorSwatches,
+    FeatureSwitchKey.PresentationColorThemeSync,
     FeatureSwitchKey.NewYear,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopOnboarding,

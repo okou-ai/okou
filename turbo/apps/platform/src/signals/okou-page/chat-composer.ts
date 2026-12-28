@@ -7,6 +7,7 @@ import type {
 import { createDocumentTemplateSignals } from "./document-template-preview.ts";
 import { command, computed, state } from "ccstate";
 import { record, string } from "zod";
+import { presentationColorThemeSync$ } from "../external/feature-switch.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import { jsonParseOr, onRef } from "../utils.ts";
 import {
@@ -255,31 +256,40 @@ function readPresentationTemplateThemes(
   return parsed.success ? parsed.data : EMPTY_PRESENTATION_TEMPLATE_THEMES;
 }
 
-const presentationTemplateThemeIdBySlug$ = computed((get) => {
-  return readPresentationTemplateThemes(
-    get(presentationTemplateThemesStorage.get$),
-  );
-});
-
-const setPresentationTemplateTheme$ = command(
-  ({ get, set }, slug: string, themeId: string) => {
-    const current = readPresentationTemplateThemes(
-      set(presentationTemplateThemesStorage.readFresh$),
-    );
-    if (
-      current[slug] === themeId &&
-      get(presentationTemplateThemeIdBySlug$)[slug] === themeId
-    ) {
-      return;
-    }
-    set(
-      presentationTemplateThemesStorage.set$,
-      JSON.stringify({ ...current, [slug]: themeId }),
-    );
-  },
-);
-
 function createPresentationTemplateThemeSignals() {
+  const sessionThemes$ = state<Readonly<Record<string, string>>>({});
+  const presentationTemplateThemeIdBySlug$ = computed((get) => {
+    if (!get(presentationColorThemeSync$)) {
+      return get(sessionThemes$);
+    }
+    return readPresentationTemplateThemes(
+      get(presentationTemplateThemesStorage.get$),
+    );
+  });
+  const setPresentationTemplateTheme$ = command(
+    ({ get, set }, slug: string, themeId: string) => {
+      if (!get(presentationColorThemeSync$)) {
+        if (get(sessionThemes$)[slug] === themeId) {
+          return;
+        }
+        set(sessionThemes$, { ...get(sessionThemes$), [slug]: themeId });
+        return;
+      }
+      const current = readPresentationTemplateThemes(
+        set(presentationTemplateThemesStorage.readFresh$),
+      );
+      if (
+        current[slug] === themeId &&
+        get(presentationTemplateThemeIdBySlug$)[slug] === themeId
+      ) {
+        return;
+      }
+      set(
+        presentationTemplateThemesStorage.set$,
+        JSON.stringify({ ...current, [slug]: themeId }),
+      );
+    },
+  );
   return {
     presentationTemplateThemeIdBySlug$,
     setPresentationTemplateTheme$,

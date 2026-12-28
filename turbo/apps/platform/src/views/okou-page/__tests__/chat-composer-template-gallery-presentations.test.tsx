@@ -155,6 +155,7 @@ test.each([false, true])(
       host: "app.okou.ai",
       featureSwitches: {
         [FeatureSwitchKey.PresentationColorSwatches]: true,
+        [FeatureSwitchKey.PresentationColorThemeSync]: true,
         [FeatureSwitchKey.PresentationTemplatePage]: page,
       },
     });
@@ -226,6 +227,7 @@ test.each([false, true])(
     serveDeck(context, "<section data-slide>Revenue</section>");
     const featureSwitches = {
       [FeatureSwitchKey.PresentationColorSwatches]: true,
+      [FeatureSwitchKey.PresentationColorThemeSync]: true,
       [FeatureSwitchKey.PresentationTemplatePage]: page,
     };
     await setupPage({
@@ -282,6 +284,50 @@ test.each([false, true])(
     expect(parts).toContainEqual(presentationPart("color-system:ocean-deep"));
   },
 );
+
+test("when presentationColorThemeSync is disabled, confirmed theme does not mutate card swatch, cover, or persist across reload", async () => {
+  serveDeck(context, "<section data-slide>Revenue</section>");
+  const featureSwitches = {
+    [FeatureSwitchKey.PresentationColorSwatches]: true,
+    [FeatureSwitchKey.PresentationColorThemeSync]: false,
+  };
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches,
+  });
+  click(await findAction("button", "Presentation"));
+  const card = await findAction("button", deck.title);
+  const colors = await findAction("button", "Color Play · " + deck.title);
+  const initialSwatches = swatchColors(colors);
+  const initialCover = card.querySelector("img")?.getAttribute("src");
+
+  click(colors);
+  const preview = await screen.findByRole("dialog");
+  click(await findAction("button", "Deep dive", preview));
+  click(getAction("button", "Use this template", preview));
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  expect(swatchColors(colors)).toStrictEqual(initialSwatches);
+  expect(card.querySelector("img")?.getAttribute("src")).toBe(initialCover);
+
+  cleanup();
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches,
+  });
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Color Play · " + deck.title));
+  const reopened = await screen.findByRole("dialog");
+  await expect(
+    findAction("button", "Deep dive", reopened),
+  ).resolves.toHaveAttribute("aria-pressed", "false");
+});
 
 test("presentation tabs filter the available designs and keep import in All", async () => {
   await setupPage({
