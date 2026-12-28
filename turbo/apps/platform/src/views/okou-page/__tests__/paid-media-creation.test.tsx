@@ -1,5 +1,6 @@
 import { isImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
@@ -106,6 +107,40 @@ test("Image mode sends on the first attempt and leaves image generation off", as
   await expect(
     within(settings).findByRole("switch", { name: "Image generation" }),
   ).resolves.not.toBeChecked();
+});
+
+test("Image mode keeps the size picker when image generation is off", async () => {
+  preferences();
+  const chat = createTemplateGalleryHelpers(context).mockTemplateChat();
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ComposerImageCategories]: true },
+  });
+  click(await findFastControl("button", "Image"));
+  await findImagePicker("Off");
+
+  click(await findFastControl("button", "Image size · Auto size"));
+  const picker = within(
+    await screen.findByRole("dialog", { name: "Image size" }),
+  );
+  click(picker.getByLabelText("X"));
+  click(picker.getByLabelText("Header 1500 × 500"));
+  await findFastControl("button", "Image size · X · 1500 × 500");
+
+  const prompt = "Design a launch header.";
+  await fill(await findComposerEditor(), prompt);
+  click(await findFastControl("button", "Send"));
+
+  await waitFor(() => {
+    expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
+  });
+  const parts = chat.sentMessages[0]?.parts;
+  expect(parts).toContainEqual({
+    type: "additional_info",
+    text: expect.stringContaining("1500x500 px (X header)"),
+  });
+  expect(parts?.find(isImageModelContext)).toBeUndefined();
 });
 
 test("An image prompt reaches the new conversation after the disabled tool is enabled in the composer", async () => {
