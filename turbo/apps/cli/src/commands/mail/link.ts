@@ -51,6 +51,7 @@ Notes:
   - Outlook: use outlook-mail (OUTLOOK_MAIL_TOKEN), never microsoft-365. Send X-Okou-Connector-Intent: outlook-mail and Prefer: IdType="ImmutableId" on every Graph v1.0 request. Create via /me/messages or createReply/createReplyAll, then PATCH the same draft. Use HTML paragraphs. Attachments under 3 MB use /attachments, larger ones use upload sessions. Never import Gmail signatures.
   - Web chat users send their own email. Never send directly, including via batch requests. A 202 response does not prove delivery.
   - Links an existing provider draft; it does not create, update, or send email
+  - For multiple drafts, prepare all drafts first and use okou mail batch-send --help for one review card instead of separate links
   - Return the exact review URL, tell the user the draft remains editable, and end the turn so the user can review and send it
   - For the standard web email handoff, do not add a mail callback prompt
 ${callbackPromptNotes}  - Revise the same provider draft in place and reuse its link instead of creating a second draft
