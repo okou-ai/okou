@@ -31,6 +31,7 @@ async function openReplies(
     step?: string;
     duration?: number;
   }[],
+  hideAvatar = false,
 ) {
   const threadId = crypto.randomUUID();
   const { rows } = accountModels(context, [claude, gpt], gpt);
@@ -89,7 +90,10 @@ async function openReplies(
   await setupPage({
     context,
     path: `/chats/${threadId}`,
-    featureSwitches: { [FeatureSwitchKey.ChatReplyModelAvatar]: enabled },
+    featureSwitches: {
+      [FeatureSwitchKey.ChatReplyModelAvatar]: enabled,
+      [FeatureSwitchKey.HideChatReplyAvatar]: hideAvatar,
+    },
   });
 }
 
@@ -154,6 +158,26 @@ async function workRow(timer: string | RegExp) {
   const label = await screen.findByText(timer);
   return label.closest<HTMLElement>("[data-chat-run-work]")!;
 }
+
+test("Hidden portraits leave each run's logo beside its work history control", async () => {
+  await openReplies(
+    true,
+    [{ model: "auto" }, { model: gpt, step: "Reading entries" }],
+    true,
+  );
+  const okou = await workRow("Okou worked for 2 sec");
+  const mark = within(okou).getByRole("img", { name: "Okou" });
+  expect(mark.querySelector("img")?.src).toContain("/okou-logo-mark-dark-");
+  const gptRow = await workRow("5.6 Luna worked for 2 sec");
+  const logo = within(gptRow).getByRole("img", { name: "GPT 5.6 Luna" });
+  expect(logo.querySelector("img")?.src).toContain("/openai-");
+  const toggle = await findFastControl("button", "Expand work history", gptRow);
+  expect(toggle).not.toContainElement(logo);
+  click(toggle);
+  await expect(
+    screen.findByText("Reading entries"),
+  ).resolves.toBeInTheDocument();
+});
 
 test("Each timer shows its own model logo and the portrait still opens My Okou", async () => {
   await openReplies(true, [
