@@ -236,6 +236,7 @@ function clearMockedAuth() {
   mockedClerk.on = defaultClerkStatusOn;
   mockedClerk.off = defaultClerkStatusOff;
   mockedClerk.openUserProfile.mockReset();
+  mockedClerk.client.reload.mockReset();
   mockedClerk.openSignIn.mockReset();
   mockedClerk.openSignIn.mockResolvedValue(undefined);
   mockedClerk.signOut.mockReset();
@@ -522,6 +523,17 @@ export const mockedClerk = {
   sessionTouch,
   clientSignInCreate,
   client: {
+    reload: vi.fn<
+      () => Promise<{
+        lastActiveSessionId: string | null;
+        signedInSessions: readonly {
+          id: string;
+          status: string;
+          lastActiveOrganizationId: string | null;
+          user: { id: string };
+        }[];
+      }>
+    >(),
     get sessions() {
       return internalMockedClientSessions;
     },
