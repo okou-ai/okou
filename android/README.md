@@ -1076,8 +1076,10 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   Its canonical service uses the workspace's authorized API and signed transfer
   clients. The app caches previews after upload and refreshes lists after the
   server accepts a message.
-- `:feature:conversation` renders the timeline and schedules automatic mark-read
-  requests.
+- `:feature:conversation` renders the timeline, schedules automatic mark-read
+  requests and searches messages with the workspace API client. It supplies
+  highlights in the readable excerpt and the original range for navigation.
+  `:app` combines those hits with results from other features.
 - `:feature:chat-list` owns chat and project list requests and reconciles read
   receipts with unread indicators. The workspace supplies its API and signed transfer
   clients. History shares the list's read writer and the `:core:chat` archive download

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.*
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -45,6 +46,58 @@ class CanonicalConversationServiceTest {
             assertEquals(page.rows, batch.events.getValue(CHAT_PERSONAL))
             assertEquals(HistoryCursor(HISTORY_LAST_EVENT, 37), page.cursor)
             assertTrue(page.hasMore)
+        }
+
+    @Test
+    fun messageSearchRejectsOtherThreadsAndKeepsValidUtf16RangesOnLiteralUserText() =
+        conversationTest { service ->
+            val message =
+                """{"chatThreadId":"$CHAT_PERSONAL","role":"user","content":"📣 **发布**","createdAt":"1970-01-01T00:00:00.123Z","seqId":23,"runId":null}"""
+            enqueueJson(
+                """
+                {"results":[
+                  {"chatThreadId":"$CHAT_IN_PROJECT","matchedMessage":$message,"matchedRanges":[{"start":5,"end":7}]},
+                  {"chatThreadId":"$CHAT_PERSONAL","matchedMessage":$message,"matchedRanges":[
+                    {"start":-1,"end":2},{"start":3,"end":3},{"start":5,"end":7},
+                    {"start":8,"end":7},{"start":8,"end":10},{"start":4294967301,"end":4294967303}
+                  ]}
+                ]}
+                """
+                    .trimIndent(),
+            )
+
+            val hits = service.searchMessages("发布")
+
+            assertEquals(
+                listOf(
+                    SearchMessageHit(CHAT_PERSONAL, 23, "📣 **发布**", listOf(5..6), sentAt = 123L),
+                ),
+                hits,
+            )
+        }
+
+    @Test
+    fun messageSearchHighlightsThePreviewButJumpsToTheVisibleOccurrenceInSource() =
+        conversationTest { service ->
+            val html = "<p id='Roadmap'>Roadmap</p>"
+            val source = "```html-preview\n$html\n```"
+            val matches = Regex("Roadmap").findAll(source).map { it.range }.toList()
+            val ranges =
+                matches.joinToString(",") { """{"start":${it.first},"end":${it.last + 1}}""" }
+            val response =
+                """
+                {"results":[{"chatThreadId":"$CHAT_PERSONAL","matchedMessage":{
+                  "chatThreadId":"$CHAT_PERSONAL","role":"assistant","content":${JsonPrimitive(source)},
+                  "createdAt":"$CHAT_DATE","seqId":23,"runId":"$HISTORY_RUN"
+                },"matchedRanges":[$ranges]}]}
+                """
+                    .trimIndent()
+            enqueueJson(response)
+
+            val preview = service.searchMessages("Roadmap").single()
+            assertEquals("Roadmap", preview.content)
+            assertEquals(listOf(0..6), preview.ranges)
+            assertEquals(matches.last(), preview.sourceRange)
         }
 
     @Test

@@ -65,16 +65,6 @@ internal enum class WorkspaceSearchType {
     fun includes(type: WorkspaceSearchType) = this == All || this == type
 }
 
-data class SearchMessageHit(
-    val threadId: String,
-    val seqId: Long,
-    val content: String,
-    val ranges: List<IntRange>,
-    // Navigation uses the indexed source, while ranges describe the readable excerpt.
-    internal val sourceRange: IntRange? = ranges.minByOrNull { it.first },
-    val sentAt: Long? = null,
-)
-
 data class SearchWorkflowHit(
     val id: String,
     val name: String,
