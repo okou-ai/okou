@@ -865,18 +865,12 @@ test("Git recovers in place when the first connection fails and the host comes b
     connectionId: CONNECTION_ID,
     path: HOME + "/dev/site",
   };
-  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
-    return respond(500, {
-      error: { code: "INTERNAL_SERVER_ERROR", message: "Unable to connect" },
-    });
-  });
-  await projectEditor(context, [local], {
-    path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
-  });
-  await screen.findByText("Could not read changes");
-
+  let available = false;
   mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
+    controlAvailable() {
+      return available;
+    },
     fs({ path }) {
       if (path === "/v1/fs/git/status") {
         return { status: 200, body: { branch: "main", oid: null, files: [] } };
@@ -884,6 +878,12 @@ test("Git recovers in place when the first connection fails and the host comes b
       return { status: 404, body: { error: { code: "not_found" } } };
     },
   });
+  await projectEditor(context, [local], {
+    path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
+  });
+  await screen.findByText("Could not read changes");
+
+  available = true;
   context.mocks.ably.trigger("computerUseHostsChanged");
   await screen.findByText("Edits in this folder will appear here.");
   expect(screen.queryByText("Could not read changes")).toBeNull();

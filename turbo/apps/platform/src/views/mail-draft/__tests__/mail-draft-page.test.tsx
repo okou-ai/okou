@@ -628,13 +628,16 @@ test("Gmail drops the old preview when a connector refresh replaces the message 
   });
   const server = mockDraft(draft);
   const requests: unknown[] = [];
-  context.mocks.http.post(
-    /\/gmail-attachments\/content$/u,
-    async ({ request }) => {
-      requests.push(await request.json());
-      return new HttpResponse(new Blob(["PDF"]), {
-        headers: { "Content-Type": "application/pdf" },
-      });
+  context.mocks.api(
+    mailContract.getReviewedGmailAttachment,
+    ({ params, body, respond }) => {
+      if (params.mailDraftId !== DRAFT_ID) {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Mail draft not found" },
+        });
+      }
+      requests.push(body);
+      return respond(200, new Blob(["PDF"], { type: "application/pdf" }));
     },
   );
 

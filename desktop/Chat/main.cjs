@@ -10,6 +10,7 @@ const {
 const path = require("node:path");
 const readline = require("node:readline");
 const {
+  computerRequest,
   secure,
   internal,
   trustedFrame,
@@ -297,10 +298,33 @@ async function openChat(config, lines) {
     wantsWindow = false;
     win.hide();
   });
+  let computer;
+  const sendComputer = () => {
+    if (ready && !exiting && computer && internal(contents.getURL(), origin)) {
+      contents.send("chat:computer", computer);
+    }
+  };
   lines.on("line", (line) => {
     if (line === "show") {
       wantsWindow = true;
       show();
+      return;
+    }
+    try {
+      const update = JSON.parse(line);
+      if (update.computer) {
+        computer = update.computer;
+        sendComputer();
+      } else if (
+        ready &&
+        !exiting &&
+        internal(contents.getURL(), origin) &&
+        update.threadId
+      ) {
+        contents.send("chat:thread", update.threadId);
+      }
+    } catch {
+      fail();
     }
   });
   contents.on("render-process-gone", fail);
@@ -320,6 +344,7 @@ async function openChat(config, lines) {
       return false;
     }
     ready = true;
+    sendComputer();
     refresh.setVersion(version);
     if (signInOrigin) {
       signInOrigin = null;
@@ -332,12 +357,10 @@ async function openChat(config, lines) {
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();
   });
-  ipcMain.on("chat:account", (event) => {
-    if (trusted(event) && ready) {
-      void dialog.showMessageBox(win, {
-        message: "Manage your account and workspace in Okou Desktop.",
-      });
-    }
+  ipcMain.on("chat:open", (event, action, connectionId) => {
+    if (exiting || !ready || !trusted(event)) return;
+    const request = computerRequest(action, connectionId);
+    if (request) process.stdout.write(JSON.stringify(request) + "\n");
   });
   const transfer = config.transfer;
   delete config.transfer;

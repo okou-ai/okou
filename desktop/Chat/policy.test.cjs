@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
+  computerRequest,
   trustedFrame,
   previewAPI,
   canNavigate,
@@ -104,5 +105,30 @@ test("the public API must serve the same preview over HTTPS", () => {
     "http://pr-7-api.omby.ai/api/auth/me",
   ]) {
     assert.equal(previewAPI(app, target, true), false);
+  }
+});
+
+test("computer requests accept panel names or a single typed viewer target", () => {
+  const id = "95460738-d1e0-443c-935b-47bdeedb4926";
+  for (const action of ["desktop", "terminal"]) {
+    assert.deepEqual(computerRequest(action, id), { action, connectionId: id });
+    for (const invalid of [undefined, [id], {}, id + "\n", id + "/other", ""]) {
+      assert.equal(computerRequest(action, invalid), null);
+    }
+  }
+  for (const action of [
+    "permissions",
+    "chrome",
+    "logs",
+    "settings",
+    "updates",
+    "online",
+    "offline",
+  ]) {
+    assert.deepEqual(computerRequest(action), { action });
+    assert.equal(computerRequest(action, id), null);
+  }
+  for (const action of ["show\nfailed", "signOut", "exec", {}, ["chrome"]]) {
+    assert.equal(computerRequest(action), null);
   }
 });

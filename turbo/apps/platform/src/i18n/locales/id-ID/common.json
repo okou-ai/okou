@@ -6459,6 +6459,32 @@
       "privateState": "Hanya Anda yang dapat melihat dan menggunakannya"
     }
   },
+  "thisMac": {
+    "chrome": "Ekstensi Chrome",
+    "chromeHint": "Gunakan Chrome di latar belakang",
+    "connected": "Terhubung",
+    "connecting": "Menghubungkan…",
+    "description": "Okou menjalankan tugas di cloud. Hubungkan perangkat agar Okou dapat menggunakan aplikasi dan file di dalamnya.",
+    "disabled": "Dinonaktifkan",
+    "disconnecting": "Memutus koneksi…",
+    "error": "Kesalahan koneksi",
+    "goOffline": "Beralih ke offline",
+    "goOnline": "Beralih ke online",
+    "granted": "Kedua izin diberikan",
+    "install": "Instal…",
+    "logs": "Log",
+    "manage": "Kelola",
+    "needsSetup": "Perlu disiapkan",
+    "openDesktop": "Buka desktop jarak jauh",
+    "openTerminal": "Buka terminal",
+    "others": "Perangkat saya yang lain",
+    "permissionHint": "Izinkan perekaman layar dan aksesibilitas",
+    "setUp": "Siapkan",
+    "setUpChrome": "Siapkan Chrome",
+    "title": "Mac ini",
+    "updates": "Periksa pembaruan…",
+    "version": "v{{version}}"
+  },
   "usage": {
     "displayNames": {
       "avatar": "Avatar",

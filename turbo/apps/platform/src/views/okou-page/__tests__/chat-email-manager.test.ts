@@ -385,24 +385,20 @@ test("an unfinished mail list read belongs to the panel across page navigation a
     await release.promise;
     return respond(200, { mails: [] });
   });
-  try {
-    await manage();
-    await started.promise;
-    const emails = list();
-    click(await findFastControl("link", "Workflows"));
-    await screen.findByRole("heading", { name: "Workflows" });
-    expect(emails).toBeInTheDocument();
-    expect(reads).toBe(1);
+  await manage();
+  await started.promise;
+  const emails = list();
+  click(await findFastControl("link", "Workflows"));
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(emails).toBeInTheDocument();
+  expect(reads).toBe(1);
 
-    click(await findFastControl("button", "Close emails", emails));
-    await waitFor(() => {
-      expect(emails).not.toBeInTheDocument();
-    });
-    expect(location.pathname).toBe("/workflows");
-    expect(location.search).toBe("");
-  } finally {
-    release.resolve();
-  }
+  click(await findFastControl("button", "Close emails", emails));
+  await waitFor(() => {
+    expect(emails).not.toBeInTheDocument();
+  });
+  expect(location.pathname).toBe("/workflows");
+  expect(location.search).toBe("");
 });
 
 test("changing workspace retires a pending panel read before the new document loads", async () => {
@@ -417,21 +413,17 @@ test("changing workspace retires a pending panel read before the new document lo
     await release.promise;
     return respond(200, { mails: [] });
   });
-  try {
-    await manage();
-    await started.promise;
-    const emails = list();
-    sdk.organization({
-      activeOrg: { id: "org_next", name: "Next" },
-      memberships: [{ id: "org_next" }],
-    });
-    sdk.stateChanged();
-    await waitFor(() => {
-      expect(emails).not.toBeInTheDocument();
-    });
-  } finally {
-    release.resolve();
-  }
+  await manage();
+  await started.promise;
+  const emails = list();
+  sdk.organization({
+    activeOrg: { id: "org_next", name: "Next" },
+    memberships: [{ id: "org_next" }],
+  });
+  sdk.stateChanged();
+  await waitFor(() => {
+    expect(emails).not.toBeInTheDocument();
+  });
 });
 
 test("a confirmed multi-draft deletion finishes in order after closing the list", async () => {

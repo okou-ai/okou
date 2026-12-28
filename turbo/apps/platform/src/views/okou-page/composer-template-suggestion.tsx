@@ -2,7 +2,7 @@ import { TemplateCard, type TemplatePreviewEvents } from "./template-card.tsx";
 import { TEMPLATE_TILE_NAME } from "./template-tile.ts";
 import type { ReactNode } from "react";
 import { Eye } from "lucide-react";
-import { Button, cn, IconButton } from "@okouai/ui";
+import { Button, cn, DeferredIconButton } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
 /**
@@ -83,7 +83,7 @@ export function ComposerTemplateSuggestion({
           })}
         </Button>
       ) : onPreview ? (
-        <IconButton
+        <DeferredIconButton
           aria-label={t(
             ($) => {
               return $.chat.templates.previewTemplate;
@@ -91,12 +91,11 @@ export function ComposerTemplateSuggestion({
             { title },
           )}
           aria-haspopup="dialog"
-          showTooltip
           className={cn(CORNER_CONTROL, cornerTone(previewTone))}
           onClick={onPreview}
         >
           <Eye size={18} aria-hidden />
-        </IconButton>
+        </DeferredIconButton>
       ) : null}
     </div>
   );

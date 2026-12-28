@@ -192,11 +192,11 @@ test.each([
 ])(
   "sends a media-only quote of $title once without requiring a note",
   async ({ title, url, image }) => {
-    const submitted: (UserMessageDocument | undefined)[] = [];
+    const sent = context.mocks.deferred<UserMessageDocument | undefined>();
     await installMediaConversation({
       markdown: `![${title}](${url})`,
       onSendRequest({ userMessage }) {
-        submitted.push(userMessage);
+        sent.resolve(userMessage);
       },
     });
     await findComposerEditor();
@@ -204,14 +204,19 @@ test.each([
     click(await findAction("button", "Quote " + title));
     click(await findEnabledButton("Send"));
 
-    await waitFor(() => {
-      expect(quotedMediaTray()).toBeNull();
-      expect(submitted).toHaveLength(1);
-    });
-    expect(submitted[0]?.parts).toContainEqual({
+    const submitted = await sent.promise;
+    expect(submitted?.parts).toContainEqual({
       type: "feedback",
       quote: `${image ? "!" : ""}[${title}](<${url}>)`,
       note: [],
+    });
+    await waitFor(() => {
+      const quotes = document.querySelectorAll<HTMLElement>(
+        "[data-structured-feedback-media]",
+      );
+      expect(quotes).toHaveLength(1);
+      expect(getAction("link", title, quotes[0])).toHaveAttribute("href", url);
+      expect(quotedMediaTray()).toBeNull();
     });
   },
 );

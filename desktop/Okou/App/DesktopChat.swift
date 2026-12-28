@@ -22,6 +22,40 @@ final class DesktopChat {
   private var owner: DesktopSessionIdentity?
   private var ready = false
 
+  struct Computer: Encodable, Equatable {
+    let name: String
+    let version: String
+    let connectionId: String?
+    let status: String
+    let permissionsReady: Bool
+    let chromeAvailable: Bool
+    let chromeProfiles: Int
+    let computersAvailable: Bool
+    let canCheckForUpdates: Bool
+    let busy: Bool
+    let access: String?
+  }
+
+  private var lastComputer: Computer?
+
+  func update(_ computer: Computer) {
+    guard ready, let input, lastComputer != computer else { return }
+    do {
+      let data = try JSONEncoder().encode(["computer": computer])
+      try input.write(contentsOf: data + Data([10]))
+      lastComputer = computer
+    } catch {
+      // EOF on the event pipe also retires a failed helper.
+    }
+  }
+
+  func showThread(_ id: String) {
+    guard ready, let input, UUID(uuidString: id) != nil,
+      let data = try? JSONEncoder().encode(["threadId": id])
+    else { return }
+    try? input.write(contentsOf: data + Data("\nshow\n".utf8))
+  }
+
   private struct Handoff: Encodable {
     let previewCredential: String?
     let usePreviewGateway: Bool
@@ -59,6 +93,7 @@ final class DesktopChat {
 
   func open(
     identity: DesktopSessionIdentity, destination: URL, source: ClerkSessionSource,
+    onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
   ) {
     @MainActor func stillSignedIn() -> Bool {
@@ -133,7 +168,8 @@ final class DesktopChat {
             stop()
             onFailure()
             return
-          default: continue
+          default:
+            if ready, let request = DesktopChatRequest.parse(line) { onRequest(request) }
           }
         }
       } catch {
@@ -146,6 +182,7 @@ final class DesktopChat {
   }
 
   func stop() {
+    lastComputer = nil
     owner = nil
     ready = false
     timeout?.cancel()

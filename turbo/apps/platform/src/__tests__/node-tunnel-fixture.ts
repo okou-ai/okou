@@ -46,6 +46,7 @@ interface NodeFsResponse {
 interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
+  readonly controlAvailable?: () => boolean;
   readonly diagnostics?: LiveRunDiagnostics;
   readonly onDiagnosticsOpen?: (
     send: (frame: LiveRunDiagnostics) => void,
@@ -120,6 +121,14 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         }
         if (query.service !== "control") {
           throw new Error("Expected a Control ticket");
+        }
+        if (options.controlAvailable?.() === false) {
+          return respond(500, {
+            error: {
+              code: "INTERNAL_SERVER_ERROR",
+              message: "Unable to connect",
+            },
+          });
         }
         const ticket = `node-ticket-${tickets.size + 1}`;
         const ticketExp =

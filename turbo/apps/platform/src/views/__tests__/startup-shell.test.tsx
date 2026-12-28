@@ -14,11 +14,23 @@ import { prepareSignedOutDocument } from "./entrypoint-fixture.ts";
 
 const context = testContext();
 
-function openShell(host: string) {
+function openShell(
+  host: string,
+  desktop = false,
+  logger: Pick<Console, "error"> = console,
+) {
   const page = new DOMParser().parseFromString(
     html
       .replaceAll("%VITE_CLERK_PUBLISHABLE_KEY_PROD%", "fixture-production")
-      .replaceAll("%VITE_CLERK_PUBLISHABLE_KEY_PREVIEW%", "fixture-preview"),
+      .replaceAll("%VITE_CLERK_PUBLISHABLE_KEY_PREVIEW%", "fixture-preview")
+      .replaceAll(
+        "__OKOU_CLERK_INSTANCE_PROD__",
+        "https://identity.example.test/core.js",
+      )
+      .replaceAll(
+        "__OKOU_CLERK_INSTANCE_PREVIEW__",
+        "https://preview.example.test/core.js",
+      ),
     "text/html",
   );
   const core = page.querySelector<HTMLScriptElement>("#okou-clerk-core-script");
@@ -37,18 +49,33 @@ function openShell(host: string) {
   };
   const shell: Pick<Window, "__okouClerkBootstrap" | "__okouClerkRouter"> & {
     Clerk: typeof provider;
+    okouDesktop?: { failed: () => void };
   } = { Clerk: provider };
-  const run = new Function("location", "document", "window", source) as (
+  if (desktop) {
+    shell.okouDesktop = { failed: vi.fn<() => void>() };
+  }
+  const run = new Function(
+    "location",
+    "document",
+    "window",
+    "console",
+    source,
+  ) as (
     location: URL,
     document: Document,
     window: typeof shell,
+    console: Pick<Console, "error">,
   ) => void;
-  run(new URL("/agents", "https://" + host), page, shell);
+  run(new URL("/agents", "https://" + host), page, shell, logger);
   const runtime = shell.__okouClerkBootstrap?.runtime;
   if (!runtime) {
     throw new Error("Shell did not publish the identity runtime");
   }
-  return { core, shell, runtime, loadGate, provider };
+  // Keep subsequent script insertions inert. Each test delivers the browser
+  // load or error event instead of making an external request.
+  const scripts = page.createDocumentFragment();
+  scripts.appendChild(core);
+  return { scripts, core, shell, runtime, loadGate, provider };
 }
 
 function control(role: "button" | "link", name: string): HTMLElement {
@@ -189,6 +216,74 @@ test("clerk-bootstrap-001 Agents requests the production identity resource with 
     }),
   );
   loadGate.resolve();
+});
+
+test.each([
+  [
+    "app.okou.ai",
+    "https://identity.example.test/core.js",
+    "fixture-production",
+  ],
+  [
+    "pr-1-app.omby.ai",
+    "https://preview.example.test/core.js",
+    "fixture-preview",
+  ],
+])(
+  "Desktop on %s loads Clerk once from its own instance if the CDN fails",
+  async (host, src, key) => {
+    const { scripts, core, shell, runtime, loadGate, provider } = openShell(
+      host,
+      true,
+    );
+    core.dispatchEvent(new Event("error"));
+    const fallback = scripts.querySelector<HTMLScriptElement>(
+      "#okou-clerk-core-script",
+    );
+    expect(fallback?.src).toBe(src);
+    expect(fallback?.dataset.clerkPublishableKey).toBe(key);
+    expect(fallback?.crossOrigin).toBe("anonymous");
+    expect(provider.load).not.toHaveBeenCalled();
+    fallback?.dispatchEvent(new Event("load"));
+    const identity = await runtime;
+    expect(provider.load).toHaveBeenCalledTimes(1);
+    expect(shell.okouDesktop?.failed).not.toHaveBeenCalled();
+    loadGate.resolve();
+    await identity.loaded;
+  },
+);
+
+test("Desktop reports failure to the native owner when both script sources fail", async () => {
+  const logger = { error: vi.fn<Console["error"]>() };
+  const { scripts, core, shell, runtime, provider } = openShell(
+    "app.okou.ai",
+    true,
+    logger,
+  );
+  core.dispatchEvent(new Event("error"));
+  scripts
+    .querySelector("#okou-clerk-core-script")
+    ?.dispatchEvent(new Event("error"));
+  await expect(runtime).rejects.toThrow("Clerk core resource is unavailable");
+  expect(scripts.querySelector("#okou-clerk-core-script")).toBeNull();
+  expect(logger.error).toHaveBeenCalledWith(
+    "Clerk core bootstrap failed",
+    expect.any(Error),
+  );
+  expect(shell.okouDesktop?.failed).toHaveBeenCalledTimes(1);
+  expect(provider.load).not.toHaveBeenCalled();
+});
+
+test("A regular browser keeps the existing single Clerk script request", async () => {
+  const logger = { error: vi.fn<Console["error"]>() };
+  const { scripts, core, runtime } = openShell("app.okou.ai", false, logger);
+  core.dispatchEvent(new Event("error"));
+  await expect(runtime).rejects.toThrow("Clerk core resource is unavailable");
+  expect(scripts.querySelector("#okou-clerk-core-script")).toBeNull();
+  expect(logger.error).toHaveBeenCalledWith(
+    "Clerk core bootstrap failed",
+    expect.any(Error),
+  );
 });
 
 test("clerk-bootstrap-004 Shell publishes the same pending load that belongs to the loaded SDK", async () => {

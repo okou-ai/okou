@@ -738,6 +738,75 @@ describe("Bound connector OAuth completion", () => {
     ).resolves.toBeUndefined();
   });
 
+  it.each([
+    {
+      failure: "a code rejection in HTTP 200",
+      response: HttpResponse.json({
+        error: "bad_verification_code",
+        error_description: "private provider detail",
+      }),
+    },
+    {
+      failure: "an HTTP 522 timeout",
+      response: HttpResponse.html("<p>private provider detail</p>", {
+        status: 522,
+      }),
+    },
+  ])(
+    "requires a fresh GitHub authorization after $failure",
+    async ({ response }) => {
+      const actor = owner();
+      const subsequentCodes = captureExchanges();
+      server.use(
+        http.post(
+          "https://github.com/login/oauth/access_token",
+          () => {
+            return response;
+          },
+          { once: true },
+        ),
+      );
+      async function start() {
+        const { attemptId, query, headers } = await webStart(actor);
+        const { ticket } = await stage(github, query);
+        return {
+          body: { kind: "return", attemptId, ticket } as const,
+          headers,
+          code: query.code,
+        };
+      }
+
+      const first = await start();
+      const rejected = await finish(actor, first.body, first.headers);
+      expect(rejected.status).toBe(200);
+      expect(rejected.body).toMatchObject({
+        status: "error",
+        message: "OAuth authorization failed. Please try again.",
+      });
+      await expect(
+        receipt(actor, first.body.attemptId, github),
+      ).resolves.toBeUndefined();
+      const listed = await accept(
+        accounts.connections({
+          headers: bdd.authenticate(actor),
+          query: github,
+        }),
+        [200],
+      );
+      expect(listed.body.connections).toStrictEqual([]);
+      expect((await finish(actor, first.body, first.headers)).status).toBe(400);
+      expect(subsequentCodes).toStrictEqual([]);
+
+      const fresh = await start();
+      const completed = await finish(actor, fresh.body, fresh.headers);
+      expect(completed.body).toMatchObject({ status: "success" });
+      expect(subsequentCodes).toStrictEqual([fresh.code]);
+      await expect(
+        receipt(actor, fresh.body.attemptId, github),
+      ).resolves.toBeDefined();
+    },
+  );
+
   it("binds the target and caps returns without replacing an earlier ticket", async () => {
     const actor = owner();
     const codes = captureExchanges();

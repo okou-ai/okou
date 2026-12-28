@@ -357,15 +357,11 @@ test("Closing a mail detail discards its late MIME preview while the chat card r
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   await readyChat();
   const details = await openMail("Open draft email: Statement");
-  try {
-    await started.promise;
-    await closeMail(details);
-    expect(mailCard("Open draft email: Statement")).toBeInTheDocument();
-    const reopened = await openMail("Open draft email: Statement");
-    await findPreview(reopened, "Open pdf preview for statement.pdf");
-  } finally {
-    release.resolve();
-  }
+  await started.promise;
+  await closeMail(details);
+  expect(mailCard("Open draft email: Statement")).toBeInTheDocument();
+  const reopened = await openMail("Open draft email: Statement");
+  await findPreview(reopened, "Open pdf preview for statement.pdf");
 });
 
 test("Open a trusted email card with safe, complete details", async () => {
