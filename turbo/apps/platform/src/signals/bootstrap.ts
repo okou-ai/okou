@@ -1,3 +1,4 @@
+import { setupDesktopComputer$ } from "./desktop-computer.ts";
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
 import { setupEmailConnectPage$ } from "./okou-page/email-connect-page.ts";
 import {
@@ -820,6 +821,7 @@ export const bootstrap$ = command(
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
     set(setupChatThreadIndicators$);
+    set(setupDesktopComputer$, signal);
     set(setupComposerWorkflows$, signal);
     set(setupLoggers$);
 

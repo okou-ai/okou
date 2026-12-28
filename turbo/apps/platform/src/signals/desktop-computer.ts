@@ -1,0 +1,65 @@
+import { command, computed, state } from "ccstate";
+import type { DesktopComputer, MacPanel } from "../lib/desktop-chat.ts";
+import { navigateToChat$ } from "./okou-page/nav.ts";
+import { invalidateRemoteDeviceDirectory$ } from "./remote-device-directory.ts";
+
+// undefined is Web (or an older Mac app), null is a verified helper awaiting
+// its first snapshot. Never fall through to a Web stream during startup.
+const native$ = state<DesktopComputer | null | undefined>(undefined);
+export const thisMac$ = computed((get) => {
+  return get(native$);
+});
+
+export const setupDesktopComputer$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    const bridge = window.okouDesktop?.computer;
+    if (!bridge) {
+      return;
+    }
+    set(native$, null);
+    const unsubscribe = bridge.subscribe(
+      (computer) => {
+        if (signal.aborted) {
+          return;
+        }
+        const previous = get(native$);
+        set(native$, computer);
+        if (previous && previous.connectionId !== computer.connectionId) {
+          set(invalidateRemoteDeviceDirectory$);
+        }
+      },
+      (threadId) => {
+        if (!signal.aborted) {
+          set(navigateToChat$, threadId);
+        }
+      },
+    );
+    signal.addEventListener("abort", unsubscribe, { once: true });
+  },
+);
+
+export function canOpenViewer(
+  mac: DesktopComputer | null | undefined,
+  connectionId: string,
+) {
+  return (
+    mac === undefined ||
+    (!!mac?.computersAvailable && mac.connectionId !== connectionId)
+  );
+}
+
+export const openMacPanel$ = command(({ get }, action: MacPanel) => {
+  const mac = get(native$);
+  if (mac && (action !== "chrome" || mac.chromeAvailable)) {
+    window.okouDesktop?.computer?.open(action);
+  }
+});
+
+export const openMacViewer$ = command(
+  ({ get }, action: "desktop" | "terminal", connectionId: string) => {
+    const mac = get(native$);
+    if (mac && canOpenViewer(mac, connectionId)) {
+      window.okouDesktop?.computer?.open(action, connectionId);
+    }
+  },
+);

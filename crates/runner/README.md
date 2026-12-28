@@ -65,6 +65,18 @@ Teardown waits for pending jobs to finish and records any delivery failures.
 Keep Thread deletion, access checks and expiry active. Disable
 `sessionRestore` separately if downloads also need to stop.
 
+### Deferred Run heartbeats
+
+During slow finalization the Runner refreshes the held slot until finalization
+ends or the refresh limit is reached. The API can update the slot and still
+return 404 after user cancellation. The Runner suppresses the warning only
+when it has observed cooperative cancellation for the same Run and receives 404.
+
+For `deferred Run heartbeat failed`, use `run_id` to check the Run timeline.
+`failure_kind=http_status` includes the HTTP `status`. A 404 alone does not
+establish lease loss. Transport failures include `failure_cause`, and
+`failure_kind=local` indicates request preparation failed.
+
 ## Direct Run Intake
 
 Official Runner ingress uses Caddy on HTTPS 443 and the process-owned

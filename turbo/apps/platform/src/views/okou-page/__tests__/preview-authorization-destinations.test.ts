@@ -29,6 +29,36 @@ test.each([
     "https://unrelated.example.test/connector/success?x-vercel-protection-bypass=stale-fixture",
     null,
   ],
+  [
+    "preview-bypass-cookie-008",
+    "https://pr-22085-api.omby.ai/api/chat/events",
+    "preview secret",
+  ],
+  [
+    "preview-bypass-cookie-009",
+    "https://pr-22086-api.omby.ai/api/chat/events",
+    null,
+  ],
+  [
+    "preview-bypass-cookie-010",
+    "https://staging-api.omby.ai/api/chat/events",
+    null,
+  ],
+  [
+    "preview-bypass-cookie-011",
+    "https://pr-22085-api.omby.ai.evil.example/api/chat/events",
+    null,
+  ],
+  [
+    "preview-bypass-cookie-012",
+    "https://pr-22085-api.omby.ai:8443/api/chat/events",
+    null,
+  ],
+  [
+    "preview-bypass-cookie-013",
+    "http://pr-22085-api.omby.ai/api/chat/events",
+    null,
+  ],
 ] as const)(
   "%s Opening the Teams authorization link sends only the credential belonging to its destination",
   async (_id, target, expected) => {

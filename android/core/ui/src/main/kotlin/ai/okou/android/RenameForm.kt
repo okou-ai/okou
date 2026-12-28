@@ -31,6 +31,7 @@ data class RenameForm(val name: String, val error: RenameFieldError?, val canSav
 class RenameDraft(
     initialName: String,
     val input: TextFieldState = TextFieldState(initialText = initialName),
+    private val normalize: (String) -> String = ::normalizedRenameName,
 ) {
     private var confirmed by mutableStateOf(initialName)
 
@@ -47,7 +48,13 @@ class RenameDraft(
 
     fun form(name: String?, enabled: Boolean, maxLength: Int?): RenameForm {
         val baseline = name ?: confirmed
-        return renameForm(if (canAdopt()) baseline else input.text, baseline, enabled, maxLength)
+        return renameForm(
+            if (canAdopt()) baseline else input.text,
+            baseline,
+            enabled,
+            maxLength,
+            normalize,
+        )
     }
 }
 
@@ -56,9 +63,10 @@ fun renameForm(
     confirmedName: String,
     enabled: Boolean,
     maxLength: Int?,
+    normalize: (String) -> String = ::normalizedRenameName,
 ): RenameForm {
-    val name = normalizedRenameName(input)
-    val changed = name != normalizedRenameName(confirmedName)
+    val name = normalize(input.toString())
+    val changed = name != normalize(confirmedName)
     val error =
         when {
             name.isEmpty() && changed -> RenameFieldError.Required

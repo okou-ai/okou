@@ -195,6 +195,7 @@ interface DownloadS3BufferOptions {
 }
 
 export interface S3DownloadFailureDiagnostics {
+  readonly backend: "native_r2" | "s3_sdk";
   readonly stage: "get_object" | "read_body";
   readonly stageDurationMs: number;
   readonly receivedBytes: number;
@@ -1024,17 +1025,14 @@ function downloadS3BufferWithClient(
 ): Computed<Promise<Buffer>> {
   return computed(async (get): Promise<Buffer> => {
     const startedAt = performance.now();
+    const binding = boundBucket(client$, bucket);
     const downloaded = await settle(
-      getObject(
-        boundBucket(client$, bucket) ?? get(client$),
-        bucket,
-        key,
-        signal,
-      ),
+      getObject(binding ?? get(client$), bucket, key, signal),
     );
     if (!downloaded.ok) {
       options.onFailure?.({
-        ...s3ErrorMetadata(downloaded.error),
+        backend: binding ? "native_r2" : "s3_sdk",
+        ...(binding ? {} : s3ErrorMetadata(downloaded.error)),
         stage: "get_object",
         stageDurationMs: Math.round(performance.now() - startedAt),
         receivedBytes: 0,
@@ -1151,6 +1149,7 @@ async function readS3ObjectBody(
   );
   if (!downloaded.ok) {
     options.onFailure?.({
+      backend: "nativeR2" in response ? "native_r2" : "s3_sdk",
       stage: "read_body",
       stageDurationMs: Math.round(performance.now() - startedAt),
       receivedBytes: totalLength,

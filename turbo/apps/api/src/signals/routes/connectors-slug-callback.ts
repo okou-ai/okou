@@ -4,10 +4,6 @@ import {
 } from "../services/connector-oauth-return.service";
 import { requestIO } from "../context/request-io";
 import { connectorSlugCallbackIosTransforms } from "@okouai/api-contracts/client-transforms/connector-slug-callback";
-import {
-  connectorCallbackResultUrl,
-  connectorNativeDirectCallbackUrl,
-} from "../services/connector-native-return";
 import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { command } from "ccstate";
 import {
@@ -36,18 +32,13 @@ import {
 } from "@okouai/connectors/auth-providers";
 import { oauthFailureDiagnostics } from "@okouai/connectors/auth-providers/oauth/error";
 
-import { setResHeader$ } from "../context/hono";
 import { pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { publishMemberSignal$ } from "../external/realtime";
 import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
-import { env, optionalEnv } from "../../lib/env";
+import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
-import {
-  claimBuiltinConnectorOAuthState$,
-  getConnectorOAuthStateStatus$,
-  type StoredBuiltinOAuthState,
-} from "../services/connector-oauth-state.service";
+import type { StoredBuiltinOAuthState } from "../services/connector-oauth-state.service";
 import { recordConnectorOAuthCompletion$ } from "../services/connector-oauth-completion.service";
 import { publishBuiltinConnectorInvalidationAfterCommit$ } from "../services/connector-client-invalidation.service";
 import {
@@ -55,10 +46,7 @@ import {
   type ConnectorActionResolver,
   type ResolvedConnectorActionMethod,
 } from "../services/connector-action-resolver.service";
-import {
-  getConnectorRuntimeConnector,
-  type ConnectorRuntimeSelection,
-} from "../services/connector-catalog-runtime.service";
+import type { ConnectorRuntimeSelection } from "../services/connector-catalog-runtime.service";
 import { currentCatalogSchema } from "../services/connector-catalog-columns";
 import {
   connectorRuntimeSlugSelectionReadPlan,
@@ -79,15 +67,13 @@ import type { RouteEntry } from "../route-entry";
 import {
   builtinOAuthFamilyByGrant,
   type BuiltinGrantKind,
-  clearConnectorOAuthCookies,
   connectorOAuthAccountIds,
-  connectorOAuthRedirectResponse,
+  recordConnectorOAuthEvent,
 } from "../../lib/connector-oauth-state";
 import { openIdRealmForOrigin } from "./connector-openid-auth-start";
 import {
   isAndroidGoogleAuthorization,
   isStravaMobileAuthorization,
-  nativeConnectorCallbackResponse,
   nativeConnectorReturn,
 } from "./connector-native-app-authorization";
 
@@ -108,8 +94,7 @@ type OAuthCallbackDiagnostics = {
     | "persist_connection"
     | "link_github_integration"
     | "record_completion"
-    | "publish_invalidation"
-    | "redirect";
+    | "publish_invalidation";
 };
 
 type CallbackBaseState = {
@@ -120,33 +105,8 @@ type CallbackBaseState = {
   readonly insertConnectionId?: string;
 };
 
-function redirectWithError(
-  origin: string,
-  connectorSlug: string,
-  message: string,
-  clearCookies = false,
-): Response {
-  const errorUrl = new URL("/connector/error", origin);
-  errorUrl.searchParams.set("connectorSlug", connectorSlug);
-  errorUrl.searchParams.set("message", message);
-
-  const response = connectorOAuthRedirectResponse(errorUrl.toString());
-  if (clearCookies) {
-    clearConnectorOAuthCookies(response);
-  }
-  return response;
-}
-
-function invalidStateRedirectResponse(
-  origin: string,
-  connectorSlug: string,
-): Response {
-  return redirectWithError(
-    origin,
-    connectorSlug,
-    "Invalid state - please try again",
-    true,
-  );
+function callbackFailure(message: string): ConnectorOauthCallbackResult {
+  return { status: "error", message };
 }
 
 function canonicalGoogleScope(scope: string): string {
@@ -173,10 +133,6 @@ function hasRequiredAndroidGoogleGrant(
     Boolean(token.outputs.refreshToken) &&
     Boolean(token.userInfo?.id)
   );
-}
-
-function appCallbackOrigin(): string {
-  return new URL(env("APP_URL")).origin;
 }
 
 async function exchangeTokenForConnector(args: {
@@ -219,75 +175,14 @@ async function exchangeTokenForConnector(args: {
   });
 }
 
-function resolveConnectorWithGrant(args: {
-  readonly snapshot: ConnectorRuntimeSelection;
-  readonly connectorSlug: ConnectorSlug;
-  readonly grantKind: BuiltinGrantKind;
-  readonly origin: string;
-}): Response | null {
-  const connector = getConnectorRuntimeConnector(
-    args.snapshot,
-    args.connectorSlug,
-  );
-  if (!connector) {
-    return redirectWithError(
-      args.origin,
-      args.connectorSlug,
-      "Unknown connector slug",
-    );
-  }
-  if (
-    ![...connector.methods.values()].some((runtimeMethod) => {
-      return runtimeMethod.method.grant.kind === args.grantKind;
-    })
-  ) {
-    const label = args.grantKind === "auth-code" ? "auth-code" : "OpenID auth";
-    return redirectWithError(
-      args.origin,
-      args.connectorSlug,
-      `${args.connectorSlug} connector does not use an ${label} grant`,
-    );
-  }
-  return null;
-}
-
-const claimStoredOAuthStateForCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly state: string;
-      readonly connectorSlug: ConnectorSlug;
-      readonly origin: string;
-    },
-    signal: AbortSignal,
-  ): Promise<
-    | { readonly ok: true; readonly storedState: StoredBuiltinOAuthState }
-    | { readonly ok: false; readonly response: Response }
-  > => {
-    const storedStateResolution = await set(
-      claimBuiltinConnectorOAuthState$,
-      { state: args.state, connectorSlug: args.connectorSlug },
-      signal,
-    );
-    if (storedStateResolution.kind !== "usable") {
-      return {
-        ok: false,
-        response: invalidStateRedirectResponse(args.origin, args.connectorSlug),
-      };
-    }
-    return { ok: true, storedState: storedStateResolution.state };
-  },
-);
-
 function resolveStoredCallbackState(args: {
-  readonly origin: string;
   readonly connectorSlug: ConnectorSlug;
   readonly storedState: StoredBuiltinOAuthState;
   readonly resolver: ConnectorActionResolver;
   readonly expectedGrantKind: BuiltinGrantKind;
 }):
   | ({ readonly ok: true } & CallbackBaseState)
-  | { readonly ok: false; readonly response: Response } {
+  | { readonly ok: false; readonly response: ConnectorOauthCallbackResult } {
   const authMethodResult = connectorAuthMethodIdSchema.safeParse(
     args.storedState.authMethod,
   );
@@ -301,11 +196,8 @@ function resolveStoredCallbackState(args: {
   if (!resolvedMethod?.ok) {
     return {
       ok: false,
-      response: redirectWithError(
-        args.origin,
-        args.connectorSlug,
+      response: callbackFailure(
         "Invalid connector auth method - please try again",
-        true,
       ),
     };
   }
@@ -373,53 +265,12 @@ const linkGithubIntegrationAfterConnectorConnect$ = command(
   },
 );
 
-function successRedirectResponse(args: {
-  readonly origin: string;
-  readonly connectorSlug: ConnectorSlug;
-  readonly username: string | null | undefined;
-}): Response {
-  const successUrl = new URL("/connector/success", args.origin);
-  successUrl.searchParams.set("connectorSlug", args.connectorSlug);
-  successUrl.searchParams.set("username", args.username ?? "");
-
-  const response = connectorOAuthRedirectResponse(successUrl.toString());
-  clearConnectorOAuthCookies(response);
-  return response;
-}
-
-function callbackResultFromRedirect(
-  response: Response,
-): ConnectorOauthCallbackResult {
-  const location = response.headers.get("location");
-  if (!location) {
-    throw new Error("Connector callback response is missing a redirect");
-  }
-  const url = new URL(location);
-  if (url.pathname === "/connector/success") {
-    return {
-      status: "success",
-      username: url.searchParams.get("username") || null,
-      nativeAppReturn: nativeConnectorReturn(response),
-    };
-  }
-  if (url.pathname === "/connector/error") {
-    return {
-      status: "error",
-      nativeAppReturn: nativeConnectorReturn(response),
-      message:
-        url.searchParams.get("message") ||
-        "OAuth authorization failed. Please try again.",
-    };
-  }
-  throw new Error(`Unexpected connector callback redirect: ${location}`);
-}
-
 const persistAndFinishBuiltinCallback$ = command(
   async (
     { set },
     args: CallbackBaseState & {
       readonly oauthAttemptId: string;
-      readonly origin: string;
+
       readonly connectorSlug: ConnectorSlug;
       readonly token: ConnectorAuthProviderGrantResult;
       readonly grantedScopes: readonly string[];
@@ -427,7 +278,7 @@ const persistAndFinishBuiltinCallback$ = command(
       readonly diagnostics?: OAuthCallbackDiagnostics;
     },
     signal: AbortSignal,
-  ): Promise<Response> => {
+  ): Promise<ConnectorOauthCallbackResult> => {
     if (args.diagnostics) {
       args.diagnostics.stage = "persist_connection";
     }
@@ -451,11 +302,8 @@ const persistAndFinishBuiltinCallback$ = command(
     );
     signal.throwIfAborted();
     if (result.status !== "connected") {
-      return redirectWithError(
-        args.origin,
-        args.connectorSlug,
+      return callbackFailure(
         connectorConnectionWriteFailureMessage(result.status),
-        true,
       );
     }
     if (result.getStartedTaskEventId) {
@@ -507,14 +355,10 @@ const persistAndFinishBuiltinCallback$ = command(
       },
       signal,
     );
-    if (args.diagnostics) {
-      args.diagnostics.stage = "redirect";
-    }
-    return successRedirectResponse({
-      origin: args.origin,
-      connectorSlug: args.connectorSlug,
-      username: result.connector.externalUsername,
-    });
+    return {
+      status: "success",
+      username: result.connector.externalUsername || null,
+    };
   },
 );
 
@@ -534,12 +378,6 @@ function storedOpenIdRealm(
     }
   }
   return openIdRealmForOrigin(new URL(expectedReturnTo).origin);
-}
-
-function hasOpenIdCallbackFields(query: ConnectorProviderQuery): boolean {
-  return Object.keys(query).some((name) => {
-    return name.startsWith("openid.");
-  });
 }
 
 function parseBuiltinGrant(
@@ -623,9 +461,8 @@ export function parseBoundBuiltinReturn(
 
 async function exchangeAndValidateCallbackGrant(
   args: {
-    readonly connectorSlug: ConnectorSlug;
     readonly grant: BuiltinGrant;
-    readonly origin: string;
+
     readonly stored: StoredBuiltinOAuthState;
     readonly resolvedState: CallbackBaseState;
   },
@@ -636,9 +473,13 @@ async function exchangeAndValidateCallbackGrant(
       readonly token: ConnectorAuthProviderGrantResult;
       readonly grantedScopes: readonly string[];
     }
-  | { readonly ok: false; readonly response: Response }
+  | { readonly ok: false; readonly response: ConnectorOauthCallbackResult }
 > {
   const { stored, resolvedState, grant } = args;
+  recordConnectorOAuthEvent({
+    phase: "exchange",
+    family: builtinOAuthFamilyByGrant[grant.grantKind],
+  });
   const token =
     grant.grantKind === "openid-auth"
       ? await verifyConnectorOpenIdAuthCallbackWithMethod(
@@ -681,11 +522,8 @@ async function exchangeAndValidateCallbackGrant(
     ) {
       return {
         ok: false,
-        response: redirectWithError(
-          args.origin,
-          args.connectorSlug,
+        response: callbackFailure(
           "Authorize all requested access to connect this account for background use.",
-          true,
         ),
       };
     }
@@ -701,11 +539,8 @@ async function exchangeAndValidateCallbackGrant(
   ) {
     return {
       ok: false,
-      response: redirectWithError(
-        args.origin,
-        args.connectorSlug,
+      response: callbackFailure(
         "Authorize all requested access to connect this account for background use.",
-        true,
       ),
     };
   }
@@ -716,37 +551,27 @@ type PreparedBuiltinCallback = {
   readonly stored: StoredBuiltinOAuthState;
 } & BuiltinGrant;
 
-type BuiltinCallback =
-  | PreparedBuiltinCallback
-  | {
-      readonly stored: StoredBuiltinOAuthState;
-      readonly grantKind: BuiltinGrantKind;
-      readonly query: ConnectorProviderQuery;
-    };
-
 const completeClaimedConnectorCallback$ = command(
   async (
     { get, set },
     args: {
-      readonly origin: string;
       readonly snapshot: ConnectorRuntimeSelection;
-      readonly callback: BuiltinCallback;
+      readonly callback: PreparedBuiltinCallback;
     },
     signal: AbortSignal,
-  ): Promise<Response> => {
+  ): Promise<ConnectorOauthCallbackResult> => {
     const { callback } = args;
     const { stored, grantKind } = callback;
     const { connectorSlug } = stored;
     const resolver = get(connectorActionResolverForSnapshot(args.snapshot));
     const resolvedState = resolveStoredCallbackState({
-      origin: args.origin,
       connectorSlug,
       storedState: stored,
       resolver,
       expectedGrantKind: grantKind,
     });
     if (!resolvedState.ok) {
-      return nativeConnectorCallbackResponse(resolvedState.response, stored);
+      return resolvedState.response;
     }
     const diagnostics: OAuthCallbackDiagnostics = {
       stage: "exchange_and_profile",
@@ -755,14 +580,9 @@ const completeClaimedConnectorCallback$ = command(
       (async () => {
         const grant = await exchangeAndValidateCallbackGrant(
           {
-            origin: args.origin,
-            connectorSlug,
             stored,
             resolvedState,
-            grant:
-              "query" in callback
-                ? parseBuiltinGrant(stored, grantKind, callback.query)
-                : callback,
+            grant: callback,
           },
           signal,
         );
@@ -774,7 +594,7 @@ const completeClaimedConnectorCallback$ = command(
           {
             ...resolvedState,
             oauthAttemptId: stored.id,
-            origin: args.origin,
+
             connectorSlug,
             token: grant.token,
             grantedScopes: grant.grantedScopes,
@@ -789,7 +609,6 @@ const completeClaimedConnectorCallback$ = command(
             L.error("OAuth callback failed", {
               connectorSlug,
               authMethodId: resolvedState.resolvedMethod.authMethodId,
-              oauthAttemptId: stored.id,
               callbackStage: diagnostics.stage,
               ...oauthFailureDiagnostics(error),
             });
@@ -797,121 +616,34 @@ const completeClaimedConnectorCallback$ = command(
         : undefined,
     );
     signal.throwIfAborted();
-    return nativeConnectorCallbackResponse(
+    return (
       callbackResponse ??
-        redirectWithError(
-          args.origin,
-          connectorSlug,
-          grantKind === "openid-auth"
-            ? "OpenID authorization failed. Please try again."
-            : "OAuth authorization failed. Please try again.",
-          true,
-        ),
-      stored,
+      callbackFailure(
+        grantKind === "openid-auth"
+          ? "OpenID authorization failed. Please try again."
+          : "OAuth authorization failed. Please try again.",
+      )
     );
   },
 );
 
-const claimLegacyCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly connectorSlug: ConnectorSlug;
-      readonly query: ConnectorProviderQuery;
-      readonly origin: string;
-      readonly grantKind: BuiltinGrantKind;
-    },
-    signal: AbortSignal,
-  ): Promise<Response | BuiltinCallback> => {
-    const { query, connectorSlug, grantKind, origin } = args;
-    const { state } = query;
-    const denial =
-      grantKind === "auth-code" && query.error
-        ? redirectWithError(
-            origin,
-            connectorSlug,
-            query.error_description || query.error,
-            true,
-          )
-        : null;
-    if (
-      grantKind === "auth-code" &&
-      !denial &&
-      !(query.code ?? query.auth_code)
-    ) {
-      if (state) {
-        const status = await set(
-          getConnectorOAuthStateStatus$,
-          { state, target: { kind: "builtin", connectorSlug } },
-          signal,
-        );
-        signal.throwIfAborted();
-        if (status.kind !== "usable") {
-          return invalidStateRedirectResponse(origin, connectorSlug);
-        }
-      }
-      return redirectWithError(
-        origin,
-        connectorSlug,
-        "Missing authorization code",
-        true,
-      );
-    }
-    if (!state) {
-      return (
-        denial ??
-        redirectWithError(
-          origin,
-          connectorSlug,
-          "Missing state parameter",
-          true,
-        )
-      );
-    }
-    const claimed = await set(
-      claimStoredOAuthStateForCallback$,
-      { connectorSlug, origin, state },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!claimed.ok) {
-      return claimed.response;
-    }
-    const stored = claimed.storedState;
-    return denial
-      ? nativeConnectorCallbackResponse(denial, stored)
-      : { stored, grantKind, query };
-  },
-);
-
-const runBuiltinCallback$ = command(
+export const finishBoundBuiltin$ = command(
   async (
     { get, set },
-    input:
-      | {
-          readonly connectorSlug: ConnectorSlug;
-          readonly query: ConnectorProviderQuery;
-        }
-      | PreparedBuiltinCallback,
+    callback: PreparedBuiltinCallback,
     signal: AbortSignal,
   ) => {
-    const origin = appCallbackOrigin();
-    const connectorSlug =
-      "stored" in input ? input.stored.connectorSlug : input.connectorSlug;
-    const grantKind =
-      "grantKind" in input
-        ? input.grantKind
-        : hasOpenIdCallbackFields(input.query)
-          ? "openid-auth"
-          : "auth-code";
-    const state = "stored" in input ? input.stored.state : input.query.state;
+    const {
+      stored: { connectorSlug, state },
+      grantKind,
+    } = callback;
     // Combined Slack grants must validate workspace and member identity in the
     // integration callback before either connection can be created.
     if (
       grantKind === "auth-code" &&
-      state?.startsWith(SLACK_CONNECTOR_OAUTH_STATE_PREFIX)
+      state.startsWith(SLACK_CONNECTOR_OAUTH_STATE_PREFIX)
     ) {
-      return invalidStateRedirectResponse(origin, connectorSlug);
+      return callbackFailure("Invalid state - please try again");
     }
     const catalogDb = get(db$);
     const catalogPlan = connectorRuntimeSlugSelectionReadPlan({
@@ -927,83 +659,29 @@ const runBuiltinCallback$ = command(
     );
     signal.throwIfAborted();
 
-    const grantError = resolveConnectorWithGrant({
-      origin,
-      connectorSlug,
-      grantKind,
-      snapshot,
-    });
-    if (grantError) {
-      return grantError;
-    }
-    const callback =
-      "stored" in input
-        ? input
-        : await set(
-            claimLegacyCallback$,
-            { connectorSlug, query: input.query, grantKind, origin },
-            signal,
-          );
-    if (callback instanceof Response) {
-      return callback;
-    }
-    return await set(
+    const result = await set(
       completeClaimedConnectorCallback$,
-      { origin, snapshot, callback },
+      { snapshot, callback },
       signal,
     );
-  },
-);
-
-export const finishBoundBuiltin$ = command(
-  async ({ set }, callback: PreparedBuiltinCallback, signal: AbortSignal) => {
-    const response = await set(runBuiltinCallback$, callback, signal);
-    return callbackResultFromRedirect(response);
+    return {
+      ...result,
+      nativeAppReturn: nativeConnectorReturn(callback.stored),
+    };
   },
 );
 
 const callbackBuiltinConnectorInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  ({ get, set }, signal: AbortSignal) => {
     const { connectorSlug } = get(
       pathParamsOf(builtinConnectorsSlugCallbackContract.callback),
     );
     const query = get(queryOf(builtinConnectorsSlugCallbackContract.callback));
-    const redirect = await set(
+    return set(
       boundConnectorRedirect$,
       { target: { kind: "builtin", connectorSlug }, query },
       signal,
     );
-    if (redirect) {
-      return redirect;
-    }
-    const response = await set(
-      runBuiltinCallback$,
-      { connectorSlug, query },
-      signal,
-    );
-    if (query.responseMode !== "json") {
-      const callbackResult = callbackResultFromRedirect(response);
-      const resultUrl =
-        connectorNativeDirectCallbackUrl(callbackResult) ??
-        connectorCallbackResultUrl(connectorSlug, callbackResult);
-      if (nativeConnectorReturn(response)) {
-        const nativeResponse = connectorOAuthRedirectResponse(resultUrl);
-        nativeResponse.headers.set("Cache-Control", "no-store");
-        nativeResponse.headers.set("Referrer-Policy", "no-referrer");
-        clearConnectorOAuthCookies(nativeResponse);
-        return nativeResponse;
-      }
-      // Provider callbacks that reach the API directly finish on the App's
-      // result page, which is the only connector result surface.
-      response.headers.set("location", resultUrl);
-      return response;
-    }
-
-    set(setResHeader$, "Cache-Control", "no-store");
-    for (const cookie of response.headers.getSetCookie()) {
-      set(setResHeader$, "Set-Cookie", cookie, { append: true });
-    }
-    return { status: 200 as const, body: callbackResultFromRedirect(response) };
   },
 );
 

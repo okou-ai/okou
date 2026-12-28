@@ -1152,7 +1152,7 @@ jobs:
       - name: Test Host Worker and preview deployment
         working-directory: turbo
         run: |
-          node --test ../.github/scripts/host-worker-preview.test.cjs
+          node --test ../.github/scripts/api-worker-preview.test.cjs ../.github/scripts/host-worker-preview.test.cjs
           pnpm vitest run --project=@okouai/host-worker
       - name: Test App Worker
         working-directory: turbo

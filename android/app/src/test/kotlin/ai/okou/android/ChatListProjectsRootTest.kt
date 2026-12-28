@@ -84,7 +84,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             if (writeSent.get()) readback.hold()
             readEvents(request)
         }
-        fixture.interceptCommandPath("/api/projects/$CHAT_PROJECT", "PATCH") {
+        fixture.interceptCommandPath("/api/projects/$CHAT_PROJECT", "PATCH") { request ->
+            check(request.jsonBody().str("name") == "\u001C")
             writeSent.set(true)
             projectJson(name = "Newer name").toJsonResponse()
         }
@@ -93,8 +94,10 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             text("Research").longPress()
             text("Rename").performClick()
             val editor = desc("Project name")
-            editor.performTextReplacement("Submitted name")
-            editor.assertTextContains("Submitted name")
+            editor.performTextReplacement("\uFEFF")
+            text("Save").assertIsNotEnabled()
+            editor.performTextReplacement("\uFEFF\u001C\uFEFF")
+            editor.assertTextContains("\uFEFF\u001C\uFEFF")
             text("Save").assertIsEnabled()
             editor.performImeAction()
             waitText("Newer name")

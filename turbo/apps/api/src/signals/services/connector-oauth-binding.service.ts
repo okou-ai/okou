@@ -1,9 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
+import {
+  CLIENT_TYPE_CLI,
+  CLIENT_TYPE_HEADER,
+  CLIENT_TYPE_IOS,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { command } from "ccstate";
 import { parse, serialize } from "hono/utils/cookie";
 import type { ConnectorOAuthBindingRequest } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { env } from "../../lib/env";
+import type { AuthTokenType } from "../../types/auth";
 import { badRequestMessage } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { cookie$, request$, setResHeader$ } from "../context/hono";
@@ -46,9 +52,43 @@ function trustedOrigin(request: Request): boolean {
   return request.headers.get("origin") === new URL(env("APP_URL")).origin;
 }
 
-export const prepareConnectorBinding$ = command(
+export function createBrowserBinding(family: ConnectorOAuthBinding["family"]) {
+  const cookie = randomBytes(32).toString("base64url");
+  return {
+    cookie,
+    binding: { family, mode: "web", proofHash: oauthProofHash(cookie) },
+  } as const;
+}
+
+// A delegated client receives only a link. The signed-in browser approves
+// this exact attempt before the provider URL can be released.
+export const delegatedConnectorBinding$ = command(
   (
     { get },
+    family: ConnectorOAuthBinding["family"],
+    tokenType: AuthTokenType,
+  ) => {
+    const client = get(request$).raw.headers.get(CLIENT_TYPE_HEADER);
+    const source =
+      client === CLIENT_TYPE_IOS
+        ? "ios"
+        : client === CLIENT_TYPE_CLI
+          ? "cli"
+          : tokenType !== "session"
+            ? "agent"
+            : undefined;
+    return source
+      ? ({
+          binding: { family, mode: "confirmation", source },
+          cookie: undefined,
+        } as const)
+      : undefined;
+  },
+);
+
+export const prepareConnectorBinding$ = command(
+  (
+    { get, set },
     args: {
       readonly completion?: ConnectorOAuthBindingRequest;
       readonly family: ConnectorOAuthBinding["family"];
@@ -59,10 +99,24 @@ export const prepareConnectorBinding$ = command(
     },
   ) => {
     const request = args.completion;
+    const auth = get(organizationAuthContext$);
     if (!request) {
-      return { ok: true, binding: undefined, cookie: undefined } as const;
+      const delegated = set(
+        delegatedConnectorBinding$,
+        args.family,
+        auth.tokenType,
+      );
+      if (!delegated) {
+        return {
+          ok: false,
+          response: badRequestMessage(
+            "Restart connector authorization in an updated client",
+          ),
+        } as const;
+      }
+      return { ok: true, ...delegated } as const;
     }
-    if (get(organizationAuthContext$).tokenType !== "session") {
+    if (auth.tokenType !== "session") {
       return {
         ok: false,
         response: badRequestMessage("Sign in to start connector authorization"),
@@ -80,16 +134,7 @@ export const prepareConnectorBinding$ = command(
           response: badRequestMessage("Invalid connector authorization origin"),
         } as const;
       }
-      const cookie = randomBytes(32).toString("base64url");
-      return {
-        ok: true,
-        cookie,
-        binding: {
-          family: args.family,
-          mode: "web",
-          proofHash: oauthProofHash(cookie),
-        },
-      } as const;
+      return { ok: true, ...createBrowserBinding(args.family) } as const;
     }
     if (
       !args.nativeCallback ||

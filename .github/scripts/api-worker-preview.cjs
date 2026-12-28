@@ -44,18 +44,19 @@ function required(name) {
 }
 
 function identities(ref) {
-  if (!/^(pr-[1-9][0-9]*|staging)$/.test(ref)) {
+  if (typeof ref !== "string" || !/^(pr-[1-9][0-9]{0,42}|staging)$/.test(ref)) {
     throw new Error("Invalid Worker preview job reference");
   }
   return {
     worker: `okou-api-preview-${ref}`,
+    origin: `https://${ref}-api.omby.ai`,
     branch: `preview/${ref}`,
   };
 }
 
-// Clients and the preview bypass are scoped to this account's exact hosts.
+// Keep the published origin and Worker name bound to one validated job reference.
 function previewOrigin(ref) {
-  return `https://${identities(ref).worker}.vm0.workers.dev`;
+  return identities(ref).origin;
 }
 
 // The shared resolver writes literal key=value records, including multiline PEMs.
@@ -631,7 +632,10 @@ async function main(mode) {
       );
       if (
         vars.OKOU_PREVIEW_JOB_REF !== ref ||
-        vars.HOSTED_SITE_API_ORIGIN !== previewOrigin(ref)
+        // Previously deployed Host Workers retain the direct API origin.
+        (vars.HOSTED_SITE_API_ORIGIN !== names.origin &&
+          vars.HOSTED_SITE_API_ORIGIN !==
+            `https://${names.worker}.vm0.workers.dev`)
       )
         throw new Error("Host Worker does not belong to this preview");
       await assertCurrentPreview();
@@ -675,7 +679,9 @@ async function main(mode) {
   const googleCertificates = googleCertificateBinding(runtime);
   if (production && googleCertificates.length !== 1)
     throw new Error("Production Worker requires Google certificate federation");
-  const url = production ? "https://api.okou.ai" : previewOrigin(ref);
+  const url = production ? "https://api.okou.ai" : names.origin;
+  if (!production && runtime.APP_URL !== `https://${ref}-app.omby.ai`)
+    throw new Error("App and API preview job references must match");
   if (runtime.OKOU_API_BACKEND_URL !== url)
     throw new Error("API runtime and Worker origin must match");
   if (

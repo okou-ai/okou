@@ -1,7 +1,8 @@
 import { createClerkClient } from "@clerk/backend";
 import {
   derivePlatformServiceOrigin,
-  okouApiWorkerPreviewJobRef,
+  okouApiPreviewJobRef,
+  okouAppPreviewJobRef,
 } from "@okouai/core/platform-service-origin";
 import { isDomainConnectReturn } from "@okouai/core/integration-routes";
 import { artifactOgHtml } from "@okouai/core/artifact-og";
@@ -158,7 +159,18 @@ function serializeJsonForScript(value) {
     .replaceAll("\u2029", "\\u2029");
 }
 
-function appApiPrefetchRequestHeaders(request, requestUrl) {
+function matchesPreviewApi(requestUrl, origin) {
+  const api = new globalThis.URL(origin);
+  const ref = okouAppPreviewJobRef(requestUrl.host);
+  return (
+    ref !== null &&
+    requestUrl.protocol === "https:" &&
+    api.protocol === "https:" &&
+    okouApiPreviewJobRef(api.host) === ref
+  );
+}
+
+function appApiPrefetchRequestHeaders(request, requestUrl, origin) {
   const headers = new Headers({
     Accept: "application/json",
     Origin: requestUrl.origin,
@@ -170,7 +182,7 @@ function appApiPrefetchRequestHeaders(request, requestUrl) {
   const bypass =
     requestUrl.searchParams.get(VERCEL_PROTECTION_BYPASS) ??
     request.headers.get(VERCEL_PROTECTION_BYPASS);
-  if (bypass !== null) {
+  if (bypass !== null && matchesPreviewApi(requestUrl, origin)) {
     headers.set(VERCEL_PROTECTION_BYPASS, bypass);
   }
   return headers;
@@ -182,6 +194,7 @@ async function fetchAppApiJson(path, origin, headers, fetcher, signal) {
     response = await fetcher(new URL(path, origin), {
       headers,
       method: "GET",
+      redirect: headers.has(VERCEL_PROTECTION_BYPASS) ? "manual" : "follow",
       signal,
     });
   } catch {
@@ -234,7 +247,7 @@ function appApiPrefetchScripts(path, body) {
 function appApiPrefetchStream(request, requestUrl, fetcher) {
   const encoder = new globalThis.TextEncoder();
   const origin = apiOrigin(requestUrl);
-  const headers = appApiPrefetchRequestHeaders(request, requestUrl);
+  const headers = appApiPrefetchRequestHeaders(request, requestUrl, origin);
   return new globalThis.ReadableStream({
     async start(controller) {
       const abortController = new globalThis.AbortController();
@@ -738,16 +751,16 @@ function fetchShellAsset(request, embeddedShell, env) {
   return Promise.resolve(embeddedResponse ?? gatewayResponse(503));
 }
 
-function metaRequestHeaders(requestUrl, origin) {
+function metaRequestOptions(requestUrl, origin) {
   const headers = new Headers({ Accept: "application/json" });
-  const api = new globalThis.URL(origin);
-  if (api.protocol === "https:" && okouApiWorkerPreviewJobRef(api.host)) {
+  const preview = matchesPreviewApi(requestUrl, origin);
+  if (preview) {
     const bypass = requestUrl.searchParams.get(VERCEL_PROTECTION_BYPASS);
     if (bypass) {
       headers.set(VERCEL_PROTECTION_BYPASS, bypass);
     }
   }
-  return headers;
+  return { headers, redirect: preview ? "manual" : "follow" };
 }
 
 function appAssetRequestHeaders(request) {
@@ -894,7 +907,7 @@ async function artifactPageResponse(
   try {
     // OG always represents anonymous visibility, regardless of the visitor's session.
     const result = await apiFetcher(url, {
-      headers: metaRequestHeaders(requestUrl, origin),
+      ...metaRequestOptions(requestUrl, origin),
       cache: "no-store",
       signal: globalThis.AbortSignal.any([
         request.signal,
@@ -1112,7 +1125,7 @@ async function handleRequest(
     let metaResponse;
     try {
       metaResponse = await fetch(metaUrl, {
-        headers: metaRequestHeaders(requestUrl, origin),
+        ...metaRequestOptions(requestUrl, origin),
         cf: { cacheEverything: true },
       });
     } catch {

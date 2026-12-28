@@ -5,6 +5,7 @@ import {
   literal,
   number,
   object,
+  partialRecord,
   string,
   uuid,
   enum as zEnum,
@@ -110,6 +111,23 @@ export const cronProjectChatEventSearchResponseSchema = object({
   orphanedThreads: number(),
 });
 
+const snapshotDownloadFailureClass = zEnum([
+  "not_found",
+  "bucket_not_found",
+  "invalid_key",
+  "access_denied",
+  "throttled",
+  "upstream",
+  "timeout",
+  "transport",
+  "local_resource",
+  "body",
+  "unknown",
+]);
+export type SnapshotDownloadFailureClass = zInfer<
+  typeof snapshotDownloadFailureClass
+>;
+
 const cronSnapshotChatEventsResponseSchema = object({
   success: literal(true),
   snapshots: number(),
@@ -119,6 +137,11 @@ const cronSnapshotChatEventsResponseSchema = object({
   deferredCandidates: number().int().nonnegative(),
   unreadableParents: number().int().nonnegative(),
   skippedUnreadableHeads: number().int().nonnegative(),
+  /** Unreadable heads by cause, without per-thread identifiers. */
+  downloadFailureCounts: partialRecord(
+    snapshotDownloadFailureClass,
+    number().int().positive(),
+  ).optional(),
   skippedUndecodableHeads: number().int().nonnegative(),
   skippedIncompleteHeads: number().int().nonnegative(),
   skippedFailedHeads: number().int().nonnegative(),

@@ -24,10 +24,10 @@ export function resolvePlatformOriginForTarget(
     return null;
   }
 
+  const desktop = globalThis.window?.okouDesktop;
   return trimTrailingSlash(
     derivePlatformServiceOrigin(origin, target, {
-      usePreviewGateway:
-        globalThis.window?.okouDesktop?.usePreviewGateway === true,
+      usePreviewGateway: !desktop || desktop.usePreviewGateway === true,
     }),
   );
 }

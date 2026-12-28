@@ -179,7 +179,7 @@ describe("createApp", () => {
       "/api/feature-switches/enabled",
       "/api/audit-events",
     ])(
-      "app-factory-034 force-upgrades App 0.1357.2 before matching %s",
+      "app-factory-034 force-upgrades App 0.1371.0 before matching %s",
       async (path) => {
         const request = setupRawAppRequest({
           context,
@@ -188,7 +188,7 @@ describe("createApp", () => {
 
         const response = await request(path, {
           method: "GET",
-          headers: { "x-client-type": "App", "x-client-version": "0.1357.2" },
+          headers: { "x-client-type": "App", "x-client-version": "0.1371.0" },
         });
 
         expect(response.status).toBe(426);

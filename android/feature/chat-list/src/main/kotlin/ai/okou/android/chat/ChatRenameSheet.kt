@@ -7,7 +7,6 @@ import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R
-import ai.okou.android.normalizedRenameName
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.InputTransformation
@@ -46,7 +45,6 @@ private fun renameForm(
     save: (String) -> RenameSubmission?,
     projectName: Boolean,
 ): RenameForm? {
-    val input = editor.field.input
     val submitted = editor.submitted
     val saving = status == RenameStatus.Saving
     val form = editor.form(confirmedName, enabled && !saving)
@@ -55,7 +53,7 @@ private fun renameForm(
         if (acknowledgement == null) {
             editor.updateConfirmedName(confirmedName, saving)
         } else if (editor.submitted == acknowledgement) {
-            if (normalizedRenameName(input.text) == acknowledgement.name) {
+            if (editor.field.normalizedName == acknowledgement.name) {
                 saved()
             } else {
                 // The newer edit can match the baseline that preceded this save.
@@ -64,15 +62,14 @@ private fun renameForm(
             }
         }
     }
-    if (acknowledgement != null && normalizedRenameName(input.text) == acknowledgement.name)
-        return null
+    if (acknowledgement != null && editor.field.normalizedName == acknowledgement.name) return null
 
     val validation = form.error ?: if (projectName) projectNameError(editor.field) else null
     val notice =
         if (
             status == RenameStatus.Rejected &&
                 submitted != null &&
-                submitted.name != normalizedRenameName(confirmedName)
+                submitted.name != editor.field.normalize(confirmedName)
         )
             UiR.string.chat_rename_save_failed
         else null

@@ -9,10 +9,7 @@ import { createFirewallApi } from "./api-bdd-firewall";
 import type { RunnerExecutionInput } from "./chat-events-fixture";
 
 export function configureDataReceipts() {
-  mockEnv(
-    "OKOU_API_BACKEND_URL",
-    "https://okou-api-preview-staging.vm0.workers.dev",
-  );
+  mockEnv("OKOU_API_BACKEND_URL", "https://staging-api.omby.ai");
   mockEnv("OKOU_DATA_ROUTER_URL", "https://router.example.test/mcp");
   mockEnv("OKOU_DATA_TOKEN", randomBytes(32).toString("base64url"));
 }

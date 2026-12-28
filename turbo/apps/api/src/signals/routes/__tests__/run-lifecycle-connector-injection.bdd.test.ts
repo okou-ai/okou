@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -7,7 +8,6 @@ import {
   builtinConnectorManualGrantContract,
   builtinConnectorOauthStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
@@ -38,7 +38,6 @@ import { chatEventsRoutes } from "../chat-events";
 import { codexDeviceAuthRoutes } from "../model-provider-device-auth";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { runnersRoutes } from "../runners";
@@ -91,7 +90,6 @@ const app = setupApp({
     ...chatEventsRoutes,
     ...chatConnectorAccessRoutes,
     ...builtinConnectorsRoutes,
-    ...builtinConnectorsSlugCallbackRoutes,
     ...connectorAccountRoutes,
     ...codexDeviceAuthRoutes,
     ...meModelProvidersUpsertRoutes,
@@ -109,7 +107,6 @@ const chatEventsApi = app(chatEventsContract);
 const accessApi = app(chatConnectorAccessContract);
 const builtinManualGrantApi = app(builtinConnectorManualGrantContract);
 const oauthStartApi = app(builtinConnectorOauthStartContract);
-const oauthCallbackApi = app(builtinConnectorsSlugCallbackContract);
 const connectorAccountsApi = app(connectorAccountsContract);
 const codexDeviceAuthApi = app(codexDeviceAuthContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
@@ -175,10 +172,13 @@ async function connectOAuthAccount(
   connectorSlug: "x" | "slack",
 ): Promise<string> {
   const started = await accept(
-    oauthStartApi.start({
-      headers: signIn(actor),
-      params: { connectorSlug },
-      body: { authMethod: "oauth", account: { intent: "add" } },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return oauthStartApi.start({
+        extraHeaders,
+        headers: signIn(actor),
+        params: { connectorSlug },
+        body: { completion, authMethod: "oauth", account: { intent: "add" } },
+      });
     }),
     [200],
   );
@@ -191,15 +191,14 @@ async function connectOAuthAccount(
     );
   }
   const completed = await accept(
-    oauthCallbackApi.callback({
-      headers: {},
-      params: { connectorSlug },
-      query: {
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: connectorSlug },
+      {
         code: `oauth-code-${randomUUID()}`,
         state,
-        responseMode: "json",
       },
-    }),
+    ),
     [200],
   );
   if (completed.body.status !== "success") {

@@ -13,10 +13,11 @@ struct AppConfiguration {
     var webOrigin = bundle.object(forInfoDictionaryKey: "WebBaseURL") as? String
     #if DEBUG || STAGING
       // PR QA uses the same Clerk TEST instance, and only fixed preview hosts.
-      if let number = environment["OKOU_PREVIEW_PR_NUMBER"],
-        number.wholeMatch(of: #/[1-9][0-9]*/#) != nil
-      {
-        apiOrigin = "https://okou-api-preview-pr-\(number).vm0.workers.dev"
+      if let number = environment["OKOU_PREVIEW_PR_NUMBER"] {
+        guard number.wholeMatch(of: #/[1-9][0-9]{0,42}/#) != nil else {
+          throw ConfigurationError.invalidOrigins
+        }
+        apiOrigin = "https://pr-\(number)-api.omby.ai"
         webOrigin = "https://pr-\(number)-app.omby.ai"
       }
     #endif

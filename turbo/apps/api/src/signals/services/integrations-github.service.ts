@@ -245,6 +245,7 @@ export const getGithubInstallation$ = command(
         ? ((await set(
             startGithubUserOAuth$,
             {
+              tokenType: auth.tokenType,
               userId: auth.userId,
               orgId: auth.orgId,
               origin: callbackOrigin,

@@ -6,11 +6,22 @@ uses Clerk's native macOS SDK.
 
 ## Open Okou
 
-The Status page opens the configured Web app in the default browser. With
-`desktopWebChat` enabled for the verified workspace, the same button launches
-one sandboxed Electron window on demand. The menu item still opens the native
-window. Closing chat leaves the host running. Switch accounts and workspaces
-in Desktop. The Web window cannot control the native host.
+With `desktopWebChat` enabled for the verified workspace, foreground launch,
+Dock reopen and **Open Okou** go straight to one sandboxed chat window.
+Closing chat leaves the host running. Sign-in, workspace changes, required
+updates and startup recovery stay native. With the switch off, Desktop keeps
+its native Status page and opens the configured Web app in the default browser.
+
+The **This Mac** indicator links to the device directory. It shows this Mac
+even before registration. Set up **Computer use** there when you want to
+host sessions. **Chrome extension** has its own installer and profile controls
+when `okouChromeExtension` is enabled and this Mac is online. Neither setup
+blocks chat. Use the existing Web controls for models and projects.
+
+Only the verified main frame can request a native panel or a viewer by
+connection ID. Swift checks the current workspace, switches and inventory.
+Host power changes require native confirmation. Chat receives display state
+over the private pipe. It never receives native session credentials.
 
 The helper uses an in-memory partition and redeems a single-use Clerk transfer
 over a private pipe. Never log the transfer URL. Command-R refreshes the Web
@@ -22,7 +33,7 @@ and refresh policy. The packaged smoke test starts the sandbox offline.
 
 ## First Mac setup
 
-The `desktopOnboarding` Lab switch adds two optional panels between Account
+With native Status, `desktopOnboarding` adds two optional panels between Account
 and Permissions during first setup. It defaults on in staff workspaces and
 off elsewhere. The normal sign-in, workspace picker and permission controls
 remain available without the switch. Macs that have already shown their
@@ -37,9 +48,7 @@ connection guide keep the regular Status view.
   across a macOS permission restart. When online, Desktop reuses a project for
   the same Mac and path or creates one with that binding. This links a folder
   rather than uploading its contents. **Open Okou** opens its project composer,
-  or Home without a folder. The button uses the browser by default and the
-  signed-in chat window when `desktopWebChat` is enabled. A pending import
-  stays available until the window is ready. The user sends the first message.
+  or Home without a folder. The user sends the first message.
 
 ## Native remote desktop
 
@@ -55,6 +64,14 @@ The `desktopComputers` Lab switch enables the viewer by default in staff
 workspaces. After changing the switch, bring Desktop back to the foreground
 to refresh it. Turning it off closes the viewer and hides the tab and its
 menu shortcut. Hosting on this Mac is independent of the switch.
+
+In the chat window the device name opens Dashboard. **Terminal** and
+**Desktop** open a separate native window. A link asks you to open the
+session before connecting. Switching viewers asks before disconnecting the
+current one. Returning to chat keeps it connected. Closing the viewer
+disconnects it and leaves shell tasks running.
+
+### Native Status navigation
 
 The View menu numbers shortcuts in toolbar order. With Computers visible,
 ⌘1–⌘4 open Status, Computers, Logs and Settings. With Computers hidden,
@@ -139,10 +156,9 @@ clipboard until you click **Copy to this Mac**.
 For protected PR previews, the development app accepts the test environment's
 `OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the
 configured preview host. Never bundle the value or pass it in arguments.
-For a preview with an active public API route, set
-`OKOU_PREVIEW_API_GATEWAY_FOR` to the exact App hostname at launch. Okou Dev
-then derives the matching public API for both the native client and chat window.
-Other previews keep the direct Worker URL. The setting cannot specify an upstream.
+Okou Dev automatically pairs each PR or staging App with its matching
+`-api.omby.ai` endpoint in both the native client and the chat window.
+Earlier Desktop builds can still use their matching direct Worker URL.
 
 ## Okou Chrome Extension
 
@@ -503,6 +519,12 @@ not restore or migrate Electron's browser or native login credentials. Subsequen
 native launches and upgrades retain the new native session. The native application
 reads `desktop-preferences.json` and preserves the existing
 `computerUseInstallationId`, `keepAwakeEnabled`, and unrelated settings.
+
+For a fresh sign-in on a shared test Mac, launch the development app with
+`OKOU_DESKTOP_PREVIEW_PROFILE` set to a new UUID. A Clerk test build uses this
+UUID for a separate Keychain service, preferences directory, installation ID
+and instance lock. Reuse the UUID to reopen that test profile with the same
+build. Omit it for the usual development profile. Release builds ignore it.
 
 The legacy `RELEASES.json` endpoint pins the retained signed Native 0.52.2
 migration ZIP. Installed Electron/Squirrel clients replace the entire `.app`

@@ -1,6 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { http, HttpResponse } from "msw";
@@ -53,9 +50,6 @@ const completion = setupApp({
 })(connectorOAuthCompletionContract);
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
-);
-const switches = setupApp({ context, routes: featureSwitchesRoutes })(
-  featureSwitchesContract,
 );
 const builtin = setupApp({ context, routes: builtinConnectorsRoutes, baseUrl })(
   builtinConnectorOauthStartContract,
@@ -222,23 +216,9 @@ function captureExchanges(challenges: string[] = []) {
   return codes;
 }
 
-async function enableConfirmation(actor: ApiTestUser) {
-  const headers = bdd.authenticate(actor);
-  await accept(
-    switches.update({
-      headers,
-      body: {
-        switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
-      },
-    }),
-    [200],
-  );
-  return headers;
-}
-
 test("a CLI attempt exposes only a confirmation link and expires without a new deadline", async () => {
   const actor = owner();
-  const headers = await enableConfirmation(actor);
+  const headers = bdd.authenticate(actor);
   const request = {
     params: { connectorSlug: "github" as const },
     headers,
@@ -274,7 +254,7 @@ test("a CLI attempt exposes only a confirmation link and expires without a new d
 
 test("automatic confirmation only identifies an account when reconnecting", async () => {
   const actor = owner();
-  const headers = await enableConfirmation(actor);
+  const headers = bdd.authenticate(actor);
   const fixture = automaticMcpCatalogFixture("oauth");
   const provider = mockAutomaticMcpOAuthProvider(context, {
     registration: "cimd",
@@ -351,7 +331,7 @@ test.each(["custom", "custom-automatic"] as const)(
   "%s keeps the reserved account ID through browser confirmation and completion",
   async (family) => {
     const actor = owner();
-    const headers = await enableConfirmation(actor);
+    const headers = bdd.authenticate(actor);
     const { id, issuer } = await customFixture(actor, family);
     const params = { id };
     const account = { intent: "add" } as const;
@@ -406,40 +386,45 @@ test.each(["custom", "custom-automatic"] as const)(
   },
 );
 
-test("only an unbound pre-upgrade attempt may use the original callback", async () => {
-  const actor = owner();
-  const { body } = await accept(
-    builtin.start({
-      headers: bdd.authenticate(actor),
-      params: { connectorSlug: "github" },
-      body: { authMethod: "oauth", account: { intent: "add" } },
-    }),
-    [200],
-  );
-  const legacy = await accept(
-    completion.submitReturn({
-      body: {
-        target: github,
-        query: { state: stateOf(body.authorizationUrl), code: randomUUID() },
-      },
-    }),
-    [409],
-  );
-  expect(legacy.headers.get("cache-control")).toBe("no-store");
-  await accept(
-    completion.submitReturn({
-      body: {
-        target: github,
-        query: { state: randomUUID(), code: randomUUID() },
-      },
-    }),
-    [400],
-  );
-});
+test.each<Record<string, string>>([
+  {},
+  { "x-client-type": "App", "x-client-version": "invalid" },
+  { "x-client-type": "Android", "x-client-version": "invalid" },
+])(
+  "requires a binding regardless of client version %j",
+  async (extraHeaders) => {
+    const actor = owner();
+    await accept(
+      builtin.start({
+        headers: bdd.authenticate(actor),
+        extraHeaders,
+        params: { connectorSlug: "github" },
+        body: { authMethod: "oauth", account: { intent: "add" } },
+      }),
+      [400],
+    );
+    mockGitHubConnectorOAuth();
+    const attempt = await webStart(actor);
+    const staged = await stage(github, attempt.query);
+    const body = {
+      kind: "return" as const,
+      attemptId: staged.attemptId,
+      ticket: staged.ticket,
+    };
+    expect(
+      (await finish(actor, body, { origin, ...extraHeaders })).status,
+    ).toBe(400);
+    const headers = { ...attempt.headers, ...extraHeaders };
+    expect((await finish(null, body, headers)).status).toBe(401);
+    expect((await finish(actor, body, headers)).body).toMatchObject({
+      status: "success",
+    });
+  },
+);
 
 test("pinned iOS uses browser Strava parameters for ten minutes while native clients retain the app flow", async () => {
   const actor = owner();
-  const headers = await enableConfirmation(actor);
+  const headers = bdd.authenticate(actor);
   mockOptionalEnv("STRAVA_OAUTH_CLIENT_ID", "test-client");
   mockOptionalEnv("STRAVA_OAUTH_CLIENT_SECRET", "test-secret");
   const params = { connectorSlug: "strava" } as const;
@@ -533,7 +518,7 @@ test.each(["success", "error"] as const)(
     const actor = owner();
     const other = bdd.user();
     const codes = captureExchanges([]);
-    const headers = await enableConfirmation(actor);
+    const headers = bdd.authenticate(actor);
     const params = { connectorSlug: "github" } as const;
     const account = { intent: "add" } as const;
     const started = await accept(
@@ -752,6 +737,75 @@ describe("Bound connector OAuth completion", () => {
       receipt(actor, other.attemptId, github),
     ).resolves.toBeUndefined();
   });
+
+  it.each([
+    {
+      failure: "a code rejection in HTTP 200",
+      response: HttpResponse.json({
+        error: "bad_verification_code",
+        error_description: "private provider detail",
+      }),
+    },
+    {
+      failure: "an HTTP 522 timeout",
+      response: HttpResponse.html("<p>private provider detail</p>", {
+        status: 522,
+      }),
+    },
+  ])(
+    "requires a fresh GitHub authorization after $failure",
+    async ({ response }) => {
+      const actor = owner();
+      const subsequentCodes = captureExchanges();
+      server.use(
+        http.post(
+          "https://github.com/login/oauth/access_token",
+          () => {
+            return response;
+          },
+          { once: true },
+        ),
+      );
+      async function start() {
+        const { attemptId, query, headers } = await webStart(actor);
+        const { ticket } = await stage(github, query);
+        return {
+          body: { kind: "return", attemptId, ticket } as const,
+          headers,
+          code: query.code,
+        };
+      }
+
+      const first = await start();
+      const rejected = await finish(actor, first.body, first.headers);
+      expect(rejected.status).toBe(200);
+      expect(rejected.body).toMatchObject({
+        status: "error",
+        message: "OAuth authorization failed. Please try again.",
+      });
+      await expect(
+        receipt(actor, first.body.attemptId, github),
+      ).resolves.toBeUndefined();
+      const listed = await accept(
+        accounts.connections({
+          headers: bdd.authenticate(actor),
+          query: github,
+        }),
+        [200],
+      );
+      expect(listed.body.connections).toStrictEqual([]);
+      expect((await finish(actor, first.body, first.headers)).status).toBe(400);
+      expect(subsequentCodes).toStrictEqual([]);
+
+      const fresh = await start();
+      const completed = await finish(actor, fresh.body, fresh.headers);
+      expect(completed.body).toMatchObject({ status: "success" });
+      expect(subsequentCodes).toStrictEqual([fresh.code]);
+      await expect(
+        receipt(actor, fresh.body.attemptId, github),
+      ).resolves.toBeDefined();
+    },
+  );
 
   it("binds the target and caps returns without replacing an earlier ticket", async () => {
     const actor = owner();

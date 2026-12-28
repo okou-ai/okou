@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.118.1](https://github.com/okou-ai/okou/compare/api-v3.118.0...api-v3.118.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **api:** keep throttled Link spend creation unconfirmed ([#60459](https://github.com/okou-ai/okou/issues/60459)) ([7508391](https://github.com/okou-ai/okou/commit/7508391af49d3171d1e37c207f59e35d271d01d9))
+* **wechat:** retain provider error messages for delivery diagnostics ([#60460](https://github.com/okou-ai/okou/issues/60460)) ([127b20c](https://github.com/okou-ai/okou/commit/127b20c47a900fc51c67e7f9efc8c76a097a01ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1043.0
+    * @okouai/db bumped to 3.53.18
+    * @okouai/pi-agent-runtime bumped to 1.59.74
+
 ## [3.118.0](https://github.com/okou-ai/okou/compare/api-v3.117.0...api-v3.118.0) (2026-12-28)
 
 

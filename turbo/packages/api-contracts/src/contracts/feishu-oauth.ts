@@ -7,7 +7,6 @@ const c = initContract();
 const jsonErrorSchema = object({ error: string() });
 
 export const feishuOauthConnectQuerySchema = object({
-  callbackTarget: literal("app").optional(),
   state: string().optional(),
 });
 

@@ -3,8 +3,17 @@ import { number, object, string } from "zod";
 import type { ConnectorAuthCodeGrantConfig } from "@okouai/connectors/connector-config";
 import { OAuthOperationError, throwOAuthError } from "../../oauth/error";
 import { effectiveOAuthScopes } from "../../oauth/scope";
+import { ProviderResponseError } from "../../provider-error";
+import { parseProviderTokenResponse } from "../../token-response";
 
 const GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token";
+const GITHUB_TOKEN_FAILURE = "GitHub authorization failed. Please start again.";
+const tokenSchema = object({
+  access_token: string().optional(),
+  scope: string().optional(),
+  error: string().optional(),
+  error_description: string().optional(),
+});
 
 const GITHUB_AUTHORIZATION_URL = "https://github.com/login/oauth/authorize";
 
@@ -80,19 +89,16 @@ export async function exchangeGitHubCode(
       await throwOAuthError("GitHub", "exchange", response);
     }
 
-    const data = object({
-      access_token: string().optional(),
-      scope: string().optional(),
-      error: string().optional(),
-      error_description: string().optional(),
-    }).parse(await response.json());
-
-    if (data.error) {
-      throw new Error(data.error_description || data.error);
-    }
-
-    if (!data.access_token) {
-      throw new Error("No access token in GitHub response");
+    const data = await parseProviderTokenResponse(
+      response,
+      tokenSchema,
+      GITHUB_TOKEN_FAILURE,
+    );
+    if (data.error || !data.access_token) {
+      throw new ProviderResponseError(GITHUB_TOKEN_FAILURE, {
+        stage: "token",
+        reason: data.error ? "provider_error" : "missing_access_token",
+      });
     }
 
     return {

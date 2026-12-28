@@ -27,9 +27,21 @@ export function okouAppPreviewJobRef(hostname: string): string | null {
 
 export function okouApiWorkerPreviewJobRef(hostname: string): string | null {
   return (
-    /^okou-api-preview-(staging|pr-[1-9][0-9]*)\.vm0\.workers\.dev$/iu.exec(
-      hostname,
+    /^okou-api-preview-(staging|pr-[1-9][0-9]{0,42})\.vm0\.workers\.dev$/u.exec(
+      hostname.toLowerCase(),
     )?.[1] ?? null
+  );
+}
+
+// The gateway and the direct Worker must encode the very same job reference.
+// The API Worker label has 20 fixed characters before the PR digits.
+export function okouApiPreviewJobRef(hostname: string): string | null {
+  return (
+    okouApiWorkerPreviewJobRef(hostname) ??
+    /^(staging|pr-[1-9][0-9]{0,42})-api\.omby\.ai$/u.exec(
+      hostname.toLowerCase(),
+    )?.[1] ??
+    null
   );
 }
 
@@ -73,13 +85,13 @@ function rewritePreviewServiceHostname(
   hostname: string,
   target: PlatformService,
 ): string {
-  const ref =
-    okouAppPreviewJobRef(hostname) ?? okouApiWorkerPreviewJobRef(hostname);
+  const ref = okouAppPreviewJobRef(hostname) ?? okouApiPreviewJobRef(hostname);
   if (!ref) {
     return rewritePlatformHostname(hostname, target);
   }
-  if (target === "api") {
-    return `okou-api-preview-${ref}.vm0.workers.dev`;
+  // Keep explicit legacy origins stable for clients already using them.
+  if (target === "api" && okouApiWorkerPreviewJobRef(hostname)) {
+    return hostname;
   }
   if (target === "app" && okouAppWorkerPreviewJobRef(hostname)) {
     return hostname;
@@ -93,16 +105,17 @@ export function derivePlatformServiceOrigin(
   options?: { usePreviewGateway?: boolean },
 ): string {
   const url = new URL(currentOrigin);
-  // An opted-in Desktop preview can only use its own public API peer.
+  // Earlier Desktop builds only authorize the direct Worker for their own App.
   if (
     target === "api" &&
-    options?.usePreviewGateway &&
-    url.protocol === "https:" &&
-    !url.port
+    (options?.usePreviewGateway === false ||
+      url.protocol !== "https:" ||
+      url.port)
   ) {
     const ref = okouAppPreviewJobRef(url.hostname);
     if (ref) {
-      return `https://${ref}-api.${OKOU_PREVIEW_DOMAIN}`;
+      url.hostname = `okou-api-preview-${ref}.vm0.workers.dev`;
+      return url.origin;
     }
   }
   url.hostname = isOkouProductionHostname(url.hostname)

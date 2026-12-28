@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { builtinConnectorAutomaticContract } from "@okouai/api-contracts/contracts/connectors";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -62,10 +63,17 @@ async function start(
     baseUrl: "https://api.okou.ai",
   })(builtinConnectorAutomaticContract);
   const started = await accept(
-    automatic.start({
-      headers: { authorization: "Bearer clerk-session" },
-      params: { connectorSlug: catalog.slug },
-      body: { authMethod: "smart-connect", account: { intent: "add" } },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return automatic.start({
+        extraHeaders,
+        headers: { authorization: "Bearer clerk-session" },
+        params: { connectorSlug: catalog.slug },
+        body: {
+          completion,
+          authMethod: "smart-connect",
+          account: { intent: "add" },
+        },
+      });
     }),
     [200],
   );
@@ -82,14 +90,15 @@ async function start(
     );
   }
   const connected = await accept(
-    automatic.callback({
-      query: {
+    completeOAuth(
+      context,
+      { kind: "automatic" },
+      {
         code: "synthetic-provider-consent",
         iss: provider.issuer,
         state,
-        responseMode: "json",
       },
-    }),
+    ),
     [200],
   );
   expect(connected.body).toMatchObject({ status: "success" });

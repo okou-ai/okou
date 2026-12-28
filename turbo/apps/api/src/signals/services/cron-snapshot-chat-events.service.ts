@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
+import type { SnapshotDownloadFailureClass } from "@okouai/api-contracts/contracts/cron";
 import { command, computed, type Computed } from "ccstate";
 import {
   and,
@@ -80,25 +81,13 @@ import {
 
 const log = logger("api:cron:snapshot-chat-events");
 
-interface ChatEventSnapshotStats {
-  readonly snapshots: number;
-  readonly archivedEvents: number;
+interface ChatEventSnapshotStats extends SnapshotCandidateOutcomeStats {
   readonly selectedCandidates: number;
   readonly processedCandidates: number;
   readonly deferredCandidates: number;
-  readonly unreadableParents: number;
-  readonly skippedUnreadableHeads: number;
-  readonly skippedUndecodableHeads: number;
-  readonly skippedIncompleteHeads: number;
-  readonly skippedFailedHeads: number;
-  readonly skippedTimedOutHeads: number;
   readonly oldestCandidateAgeMs: number;
   readonly scanCursorAdvanced: boolean;
   readonly scanWrapped: boolean;
-  readonly duplicateEventIdConflictThreads: number;
-  readonly duplicateEventIdConflicts: number;
-  readonly duplicateEventIdsRemapped: number;
-  readonly duplicateEventReferencesRemapped: number;
   readonly r2ObjectsScanned: number;
   readonly r2ObjectsMeasured: number;
   readonly r2ObjectsDeleted: number;
@@ -268,26 +257,16 @@ interface SnapshotSource {
   readonly schemaVersion: number;
 }
 
-type SnapshotSkipReason = "unreadable" | "undecodable" | "incomplete";
 type SnapshotDecodeFailureClass =
   "checksum" | "gzip" | "raw_row" | "projection" | "prefix" | "terminal";
-
-type SnapshotDownloadFailureClass =
-  | "not_found"
-  | "access_denied"
-  | "throttled"
-  | "upstream"
-  | "timeout"
-  | "transport"
-  | "local_resource"
-  | "body"
-  | "unknown";
 
 type SnapshotLocalResourceErrorCode = "EBUSY" | "EMFILE";
 
 interface SnapshotDownloadFailure {
   readonly failureClass: SnapshotDownloadFailureClass;
-  readonly failureCode?: SnapshotLocalResourceErrorCode;
+  readonly failureCode?:
+    SnapshotLocalResourceErrorCode | keyof typeof R2_GET_FAILURE_CLASSES;
+  readonly downloadBackend?: S3DownloadFailureDiagnostics["backend"];
   readonly downloadStage?: S3DownloadFailureDiagnostics["stage"];
   readonly providerStatus?: number;
   /** SDK attempts include the initial request; retries exclude it. */
@@ -471,6 +450,48 @@ async function decodeSnapshotPrefix(
   };
 }
 
+// Workers return null for a missing key. Other R2 failures can be plain
+// Errors ending in a v4 code (https://developers.cloudflare.com/r2/api/error-codes/).
+const R2_GET_FAILURE_CLASSES = {
+  "10001": "upstream",
+  "10002": "access_denied",
+  "10003": "access_denied",
+  "10006": "bucket_not_found",
+  "10020": "invalid_key",
+  "10042": "access_denied",
+  "10043": "upstream",
+  "10054": "transport",
+  "10058": "throttled",
+} as const satisfies Record<string, SnapshotDownloadFailureClass>;
+
+function isR2GetFailureCode(
+  code: string,
+): code is keyof typeof R2_GET_FAILURE_CLASSES {
+  return Object.hasOwn(R2_GET_FAILURE_CLASSES, code);
+}
+
+function nativeR2GetFailure(
+  error: unknown,
+): SnapshotDownloadFailure | undefined {
+  if (!(error instanceof Error) || typeof error.message !== "string") {
+    return undefined;
+  }
+  if (
+    error.message === "Network connection lost." ||
+    error.message === "Network connection lost"
+  ) {
+    return { failureClass: "transport" };
+  }
+  if (!error.message.startsWith("get: ")) {
+    return undefined;
+  }
+  const code = / \((\d{5})\)$/u.exec(error.message.slice(-8))?.[1];
+  if (code !== undefined && isR2GetFailureCode(code)) {
+    return { failureClass: R2_GET_FAILURE_CLASSES[code], failureCode: code };
+  }
+  return undefined;
+}
+
 const DOWNLOAD_ERROR_NAME_CLASSES: Readonly<
   Partial<Record<string, SnapshotDownloadFailureClass>>
 > = Object.freeze({
@@ -545,6 +566,12 @@ function snapshotDownloadFailureClass(
   const statusClass = providerStatusFailureClass(providerStatus);
   const name = errorStringProperty(error, "name");
   const code = errorStringProperty(error, "code");
+  if (
+    name === "NoSuchBucket" &&
+    (providerStatus === 404 || providerStatus === undefined)
+  ) {
+    return "bucket_not_found";
+  }
   const nameClass =
     name !== undefined && Object.hasOwn(DOWNLOAD_ERROR_NAME_CLASSES, name)
       ? DOWNLOAD_ERROR_NAME_CLASSES[name]
@@ -608,27 +635,50 @@ function snapshotLocalResourceErrorCode(
   return undefined;
 }
 
+function boundedProviderInteger(
+  value: number | undefined,
+  min: number,
+  max: number,
+): number | undefined {
+  return value !== undefined &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+    ? value
+    : undefined;
+}
+
 function snapshotDownloadFailure(
   error: unknown,
   diagnostics: S3DownloadFailureDiagnostics | undefined,
 ): SnapshotDownloadFailure {
-  const status = diagnostics?.providerStatus;
-  const attempts = diagnostics?.providerAttempts;
-  const providerStatus =
-    status !== undefined &&
-    Number.isInteger(status) &&
-    status >= 100 &&
-    status <= 599
-      ? status
-      : undefined;
+  const source =
+    diagnostics === undefined
+      ? {}
+      : {
+          downloadBackend: diagnostics.backend,
+          downloadStage: diagnostics.stage,
+        };
+  if (
+    diagnostics?.backend === "native_r2" &&
+    diagnostics.stage === "get_object"
+  ) {
+    const nativeFailure = nativeR2GetFailure(error);
+    if (nativeFailure) {
+      return { ...source, ...nativeFailure };
+    }
+  }
+  const providerStatus = boundedProviderInteger(
+    diagnostics?.providerStatus,
+    100,
+    599,
+  );
   // Bound diagnostic cardinality without inventing an exact count for outliers.
-  const providerAttempts =
-    attempts !== undefined &&
-    Number.isInteger(attempts) &&
-    attempts >= 1 &&
-    attempts <= 100
-      ? attempts
-      : undefined;
+  const providerAttempts = boundedProviderInteger(
+    diagnostics?.providerAttempts,
+    1,
+    100,
+  );
   const failureClass = snapshotDownloadFailureClass(
     error,
     diagnostics?.stage,
@@ -641,7 +691,7 @@ function snapshotDownloadFailure(
   return {
     failureClass: failureCode === undefined ? failureClass : "local_resource",
     ...(failureCode === undefined ? {} : { failureCode }),
-    ...(diagnostics === undefined ? {} : { downloadStage: diagnostics.stage }),
+    ...source,
     ...(providerStatus === undefined ? {} : { providerStatus }),
     ...(providerAttempts === undefined
       ? {}
@@ -762,7 +812,7 @@ const publishSnapshotVersion$ = command(async function publishSnapshotVersion(
 
 interface ArchivedThread {
   readonly archivedEvents: number | null;
-  readonly skippedHead: SnapshotSkipReason | null;
+  readonly skippedHead: SnapshotSkippedResolution | null;
   readonly normalization: DuplicateEventIdNormalizationStats;
 }
 
@@ -794,7 +844,7 @@ function skippedArchivedThread(
   });
   return {
     archivedEvents: null,
-    skippedHead: resolution.reason,
+    skippedHead: resolution,
     normalization: NO_DUPLICATE_EVENT_ID_NORMALIZATION,
   };
 }
@@ -1676,6 +1726,9 @@ interface SnapshotCandidateOutcomeStats {
   readonly archivedEvents: number;
   readonly unreadableParents: number;
   readonly skippedUnreadableHeads: number;
+  readonly downloadFailureCounts: Partial<
+    Record<SnapshotDownloadFailureClass, number>
+  >;
   readonly skippedUndecodableHeads: number;
   readonly skippedIncompleteHeads: number;
   readonly skippedFailedHeads: number;
@@ -1794,11 +1847,15 @@ async function processSnapshotCandidates(
 function summarizeSnapshotCandidateOutcomes(
   outcomes: readonly SnapshotCandidateOutcome[],
 ): SnapshotCandidateOutcomeStats {
+  const downloadFailureCounts: Partial<
+    Record<SnapshotDownloadFailureClass, number>
+  > = {};
   const stats = {
     snapshots: 0,
     archivedEvents: 0,
     unreadableParents: 0,
     skippedUnreadableHeads: 0,
+    downloadFailureCounts,
     skippedUndecodableHeads: 0,
     skippedIncompleteHeads: 0,
     skippedFailedHeads: 0,
@@ -1818,13 +1875,16 @@ function summarizeSnapshotCandidateOutcomes(
       continue;
     }
     const archived = outcome.archived;
-    if (archived.skippedHead === "unreadable") {
+    if (archived.skippedHead?.reason === "unreadable") {
+      const { failureClass } = archived.skippedHead.downloadFailure;
+      downloadFailureCounts[failureClass] =
+        (downloadFailureCounts[failureClass] ?? 0) + 1;
       stats.skippedUnreadableHeads += 1;
       stats.unreadableParents += 1;
-    } else if (archived.skippedHead === "undecodable") {
+    } else if (archived.skippedHead?.reason === "undecodable") {
       stats.skippedUndecodableHeads += 1;
       stats.unreadableParents += 1;
-    } else if (archived.skippedHead === "incomplete") {
+    } else if (archived.skippedHead?.reason === "incomplete") {
       stats.skippedIncompleteHeads += 1;
     }
     if (archived.archivedEvents !== null) {

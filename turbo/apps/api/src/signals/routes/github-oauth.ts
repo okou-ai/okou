@@ -777,6 +777,7 @@ const connectGithubUserOauth$ = command(
     const authorizationUrl = await set(
       startGithubUserOAuth$,
       {
+        tokenType: auth.tokenType,
         userId: auth.userId,
         orgId,
         origin,
