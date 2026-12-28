@@ -432,7 +432,6 @@
         "text": "文字",
         "video": "影片"
       },
-      "slideTitle": "第 {{number}} 頁",
       "unavailable": "無法預覽 {{kind}}。",
       "videoLabel": "{{filename}} 的影片預覽"
     },

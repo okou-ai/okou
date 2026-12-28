@@ -434,7 +434,6 @@
         "text": "testo",
         "video": "video"
       },
-      "slideTitle": "Diapositiva {{number}}",
       "unavailable": "{{kind}} anteprima non disponibile.",
       "videoLabel": "Anteprima video per {{filename}}"
     },

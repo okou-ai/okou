@@ -432,7 +432,6 @@
         "text": "मूलपाठ",
         "video": "वीडियो"
       },
-      "slideTitle": "स्लाइड {{number}}",
       "unavailable": "{{kind}} पूर्वावलोकन अनुपलब्ध है.",
       "videoLabel": "{{filename}} के लिए वीडियो पूर्वावलोकन"
     },

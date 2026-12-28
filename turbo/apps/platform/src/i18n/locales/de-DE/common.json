@@ -432,7 +432,6 @@
         "text": "Text",
         "video": "Video"
       },
-      "slideTitle": "Folie {{number}}",
       "unavailable": "{{kind}}-Vorschau nicht verfügbar.",
       "videoLabel": "Videovorschau für {{filename}}"
     },
