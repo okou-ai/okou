@@ -129,8 +129,9 @@ other workflows, unidentified recaps and prior runs.
   Keep a tapped attachment in its original gallery. Apply [reply actions](conversation.md#reply-actions)
   after the last visible block.
 - Find and Copy use readable saved text, steps and outputs without diagrams
-  or private identifiers. Copy cards and confirmation in order. Share reply
-  includes the prompt. In [conversation sharing](sharing.md#conversation-sharing)
+  or private identifiers. `Copy reply` and the [Share reply preview](sharing.md#single-reply)
+  preserve the order of the cards and confirmation.
+  In [conversation sharing](sharing.md#conversation-sharing)
   select each recap and confirmation separately without moving the current
   reply or interrupting follow-ups. Leave incomplete summaries and user
   examples as ordinary messages.

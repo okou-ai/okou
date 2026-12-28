@@ -347,7 +347,8 @@ actions. Omit it during share selection. Use `16`-unit icons and the
 [compact touch targets](../shared/foundations.md#spacing-shape-and-accessibility)
 and [toolbar colors](../shared/foundations.md#color-exceptions). Copy the
 rendered reply. Change `copy` to `check` for the [confirmation interval](../shared/motion.md#shared-rhythmic-timings-and-clocks).
-Share the saved reply and preceding prompt.
+A [share link for a reply](sharing.md#single-reply) includes the saved reply
+and any eligible prompts that led to it.
 
 **Android** orders `Copy reply`, `Share reply`, `Good response`, `Bad response`,
 `More reply actions` (`⋮`) and [Credit usage](#credit-usage). Omit the row
@@ -362,15 +363,15 @@ focus to the initiating action.
   [Options text](conversation-approvals.md#options-preview-and-confirmation).
   Honor the latest copy action. Use `Reply copied` through Android 12L, system
   feedback from Android 13 and `Couldn’t copy reply.` on failure.
-- Share opens the fixed-selection [preview](sharing.md#conversation-sharing).
+- `Share reply` opens the fixed-selection preview.
 - Offer [Fork from here](#fork-from-here) and `View run logs` in More when
   eligible. Hide an empty menu. Open [logs externally](../shared/layout-and-navigation.md#external-links)
   only for a known run with [debug access](../platform/android/developer-options.md) enabled.
 
-**iOS** presents `Copy response`, `Share response` and Credit usage. The
-`share-2` menu offers `Copy link for the workspace`, `Copy public link` and
-`Share text…` via the system sheet. Show inline progress while creating a
-link and a check after copying.
+**iOS** presents `Copy response`, `Share response` and Credit usage. In the
+`share-2` menu, `Share text…` opens the system share sheet with only the
+reply text. Show inline progress while creating a workspace or public link
+and a check after copying.
 
 ### Fork from here
 
@@ -447,7 +448,8 @@ Combine built-in defaults and presets under `Okou`.
   interruption and return. Verify original images stay private.
 - Compare a historical failure with the latest one. Keep the user's draft
   when continuing or changing models.
-- Select and copy mixed content, then quote or fork it. Verify focus returns
-  after sharing or leaving a panel.
+- Select and copy mixed content, then quote or fork it. On iOS check which
+  messages a share link includes and what `Share text…` sends to the system
+  sheet. Check focus on return.
 - Check feedback cancellation and failed saves, private ratings and a zero
   credit total in light and dark themes.
