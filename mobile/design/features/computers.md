@@ -442,10 +442,11 @@ probes.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not.
 - **Android:** Surfaces workspace duration limit rejections
-  (`Choose a shorter access duration.`, refreshing permitted durations
-  immediately), pending revocation
+  (`Choose a shorter access duration.`), pending revocation
   (`Still closing previous access. Try again shortly.`), and save failures
   (`Couldn’t save the access policy change.`) via one pane Snackbar.
+  Show the duration warning immediately. The permitted choices update
+  when the directory [refreshes](../shared/state-and-feedback.md#automatic-retries).
 - **iOS:** Surfaces write errors inline in destructive red inside the access
   sheet or detail form, and updates live remaining-time labels every second.
 
@@ -543,6 +544,8 @@ iOS, outdated computers surface the Help card message
 - On Android, go back from the duration review with both Back and
   `Choose a different duration`. Check the originating row with a keyboard
   and verify that touch leaves it unfocused. Neither action grants access.
+  If the workspace rejects a duration, check the warning and the updated
+  choices after refresh.
 - In a two-pane layout, open access with search still focused behind the
   dialog. Cancel and verify that focus returns to the access row. Then move
   focus to search while access is being saved and verify it stays there when

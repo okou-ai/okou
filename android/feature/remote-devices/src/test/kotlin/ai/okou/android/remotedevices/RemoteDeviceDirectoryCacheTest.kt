@@ -621,6 +621,40 @@ internal class RemoteDeviceDirectoryRetryTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
+    fun accessLimitShowsFeedbackImmediatelyAndRefreshesDurationsOnScheduledRetry() =
+        runHarness { h ->
+            openWith(h, device)
+            val attempts = mutableListOf<Long>()
+            h.service.listDevicesHandler = {
+                attempts += currentTime
+                if (attempts.size == 1) throw httpError(429, retryAfter = 9)
+                listOf(device.copy(accessDurations = listOf("1h")))
+            }
+            h.model.foregroundChanged(false)
+            runStep { h.model.foregroundChanged(true) }
+            advanceTimeBy(1_000)
+            assertNotNull(h.ui.directoryConfirmedAt)
+
+            h.service.setServiceAccessHandler = { _, _, _ ->
+                throw httpError(403, "COMPUTER_ACCESS_LIMIT")
+            }
+            val grant = RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.ALWAYS)
+            runStep { h.model.changePolicy(device.id, grant) }
+            assertEquals(
+                RemoteDeviceFeedbackKind.AccessLimit,
+                h.ui.detailFeedback.single().value.kind,
+            )
+            assertNull(h.ui.directoryConfirmedAt)
+
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L), attempts)
+            assertEquals(
+                listOf(RemoteDeviceDuration.HOUR_1),
+                h.ui.deviceById(device.id)?.availableDurations,
+            )
+        }
+
+    @Test
     fun renameSupersedesInFlightReadBeforeItCanRestoreTheOldName() = runHarness { h ->
         openWith(h, device)
         val stale = CompletableDeferred<List<RemoteDeviceItem>>()
