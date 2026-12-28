@@ -2107,11 +2107,6 @@ internal class ChatComposerOwner(
                 try {
                     val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
                     val pending = checkNotNull(entry.pending)
-                    // A replacement job inherits the remaining server delay.
-                    pending.retryAt?.let {
-                        awaitContinuousForegroundRetry(0, it, op.connection.foreground)
-                        requireCurrent(op)
-                    }
                     if (op.key.startsWith(SuggestionDraftPrefix))
                         deliverSuggestion(op, pending, custom = entry.suggestionOption == "custom")
                     else if (pending.firstInput != null) deliverFirstInput(op)
@@ -2127,6 +2122,9 @@ internal class ChatComposerOwner(
     }
 
     private class DeliveryRetry(val afterSeconds: Long? = null)
+
+    private fun pendingInput(op: Operation) =
+        checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
 
     private suspend fun awaitDeliveryForeground(op: Operation) {
         if (op.connection.foreground.value) return
@@ -2155,17 +2153,22 @@ internal class ChatComposerOwner(
         op: Operation,
         attempt: (PendingText) -> DeliveryRetry?,
     ) {
+        // Restore local recency on handoff. Only the network request inherits the server delay.
+        val initial = pendingInput(op)
+        showExistingChatActivity(op, initial)
+        if (initial.retryAt != null) {
+            awaitContinuousForegroundRetry(0, initial.retryAt, op.connection.foreground)
+        } else if (initial.stage != TextStage.Prepared) {
+            awaitDeliveryForeground(op)
+        }
         while (true) {
             requireCurrent(op)
-            val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
-            // A newly attached connection can resume an already dispatched input.
-            if (pending.stage != TextStage.Prepared) awaitDeliveryForeground(op)
+            val pending = pendingInput(op)
             val retry = attempt(pending) ?: return
             val retryAt = store.sendClock.retryAfterDeadline(retry.afterSeconds)
             if (pending.resumesWithConnection && retryAt != null && retryAt.hasNotPassedNow()) {
                 // The attempt may have advanced the stage or restricted the input to readback.
-                val latest = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
-                updatePending(op.key, latest.copy(retryAt = retryAt))
+                updatePending(op.key, pendingInput(op).copy(retryAt = retryAt))
             }
             op.retryIndex =
                 awaitContinuousForegroundRetry(op.retryIndex, retryAt, op.connection.foreground)
@@ -2181,7 +2184,6 @@ internal class ChatComposerOwner(
     private suspend fun deliverSuggestion(op: Operation, initial: PendingText, custom: Boolean) {
         op.inputMayHaveBeenSent = initial.stage == TextStage.Sending
         val service = op.connection.service
-        showExistingChatActivity(op, initial)
         retryDelivery(op) { pending ->
             val checking = op.inputMayHaveBeenSent
             var reading = checking
@@ -2393,8 +2395,6 @@ internal class ChatComposerOwner(
     }
 
     private suspend fun deliverAutomatically(op: Operation) {
-        val first = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
-        showExistingChatActivity(op, first)
         retryDelivery(op) { pending ->
             var posting = false
             try {
@@ -2426,7 +2426,6 @@ internal class ChatComposerOwner(
                     report(op.connection, error)
                     return@retryDelivery null
                 }
-                val latest = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
                 if (
                     error is ApiFailure.Http &&
                         error.status < 500 &&
@@ -2434,7 +2433,7 @@ internal class ChatComposerOwner(
                 ) {
                     settle(
                         op,
-                        latest,
+                        pendingInput(op),
                         TextDisposition.Rejected,
                         retainRejectedSend = posting,
                     )

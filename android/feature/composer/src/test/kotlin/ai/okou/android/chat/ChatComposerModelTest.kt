@@ -32,6 +32,7 @@ import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
@@ -352,6 +353,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
         wallMillis: () -> Long = System::currentTimeMillis,
         authorized: () -> Boolean = { true },
         onFailure: (Exception) -> Unit = {},
+        sendActions: ComposerSendActions? = null,
         action:
             suspend TestScope.(
                 Service,
@@ -384,6 +386,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
                             authorized,
                             onFailure,
                             {},
+                            sendActions = sendActions,
                             foreground = foreground,
                         )
                     }
@@ -1731,6 +1734,52 @@ internal class ChatComposerDraftRefreshTest : ChatComposerModelTestFixture() {
 }
 
 internal class ChatComposerForegroundDeliveryTest : ChatComposerModelTestFixture() {
+    @Test
+    fun handingOffAnExistingSendRestoresRecencyBeforeTheServerDeadline() {
+        val chats =
+            ChatReplayFixture.projection(
+                testConfirmedChat(),
+                testConfirmedChat(CHAT_IN_PROJECT, sortAt = ChatReplayFixture.time(1)),
+            )
+        val actions =
+            ComposerSendActions(
+                showOutgoingActivity = { thread, event -> chats.showOutgoing(event, thread) },
+                acknowledgeOutgoingActivity = { chats.completeOutgoing(it) },
+                refreshAfterSendFailure = { _, _ -> },
+                invalidateProjectMetadata = {},
+                retainChat = {},
+                restoreChats = {},
+                missingAcceptedChats = emptyFlow(),
+            )
+        check(sendActions = actions) { service, store, create ->
+            service.failFirstWrite({ httpError(503, retryAfter = 9) })
+            service.read = { thread, event -> InputObservation(thread, event, Disposition.Queued) }
+            val owner = ViewModelStore()
+            val next =
+                try {
+                    val original = createComposer(owner, service, store)
+                    runStep { original.open(existing) }
+                    editAndSend(original, existing, "Original")
+                    advanceAndRun(1_000)
+                    foreground.value = false
+                    create(false, identity)
+                } finally {
+                    owner.clear()
+                }
+            advanceAndRun(4_000)
+            runStep { foreground.value = true }
+            assertEquals(CHAT_PERSONAL, chats.rows().threads.first().id)
+
+            val other = ComposerTarget(CHAT_IN_PROJECT)
+            runStep { next.open(other) }
+            editAndSend(next, other, "Newer")
+            assertEquals(CHAT_IN_PROJECT, chats.rows().threads.first().id)
+            assertAtBoundary(4_000, 0, 1) { service.observations.size }
+            assertEquals(Disposition.Queued, next.entry(existing).receipt?.disposition)
+            assertEquals(CHAT_IN_PROJECT, chats.rows().threads.first().id)
+        }
+    }
+
     @Test
     fun replacingTheConnectionWhilePausedKeepsTheFirstInputServerDeadline() {
         val elapsed = TestTimeSource()
