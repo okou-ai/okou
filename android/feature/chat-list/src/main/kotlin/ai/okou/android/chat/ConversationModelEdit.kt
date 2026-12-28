@@ -22,6 +22,8 @@ internal data class ConversationModelEdit(
     val request: SetThreadModelRequest,
     val expectedModel: String?,
     val deferredEfforts: Map<String, SetThreadModelRequestReasoningEffort> = emptyMap(),
+    // While queued, this is the preceding write's effort, eligible only if it never executed.
+    val retryEffort: SetThreadModelRequestReasoningEffort? = null,
 ) {
     fun appliesTo(chat: ConfirmedChat): Boolean =
         expectedModel == null ||
@@ -92,18 +94,25 @@ internal fun List<ConversationModelEdit>.enqueue(
     val inFlight = first()
     val tail = drop(1)
     if (edit.isModelSwitch) {
-        // Carry only unsent efforts until the latest switch settles. Never carry a speed change
-        // or replay the in-flight request, whose outcome is still unknown.
+        // Carry unsent efforts until the latest switch settles. Never carry a speed change.
         val switch = tail.firstOrNull { it.isModelSwitch }
         val efforts = (switch ?: inFlight).deferredEfforts.toMutableMap()
         for (queued in tail) {
             val effort = queued.request.reasoningEffort ?: continue
             efforts[checkNotNull(queued.request.model)] = effort
         }
-        // The catalog can change while saving. An unsupported effort rejects the whole switch.
+        // A newer choice or a change in catalog support also supersedes a potential retry.
+        val sourceModel = inFlight.request.model
+        val retry = if (switch == null) inFlight.request.reasoningEffort else switch.retryEffort
+        val retryEffort = retry?.takeIf {
+            sourceModel !in efforts && (sourceModel != edit.request.model || it in supportedEfforts)
+        }
         val effort = efforts.remove(edit.request.model)?.takeIf { it in supportedEfforts }
         val request = edit.request.copy(reasoningEffort = effort)
-        return listOf(inFlight, edit.copy(request = request, deferredEfforts = efforts))
+        return listOf(
+            inFlight,
+            edit.copy(request = request, deferredEfforts = efforts, retryEffort = retryEffort),
+        )
     }
     // Replace effort in place, including on a return switch. A later speed choice still wins
     // unless the new effort explicitly resets it because the route no longer offers Fast.
@@ -122,8 +131,23 @@ internal fun List<ConversationModelEdit>.coalesceSupersededInFlight(
     edit: ConversationModelEdit,
 ): List<ConversationModelEdit> {
     val tail = drop(1)
+    val switch = tail.firstOrNull { it.isModelSwitch }
+    if (switch != null) {
+        // Superseded means the service never ran the attempt. Keep the new switch's event IDs
+        // and Standard speed, and defer the effort if the user is still on another model.
+        val effort = switch.retryEffort ?: return tail
+        if (tail.any { it.replacesEffortOf(edit) }) return tail
+        val model = checkNotNull(edit.request.model)
+        val next =
+            if (switch.request.model == model) {
+                switch.copy(request = switch.request.copy(reasoningEffort = effort))
+            } else {
+                switch.copy(deferredEfforts = switch.deferredEfforts + (model to effort))
+            }
+        return tail.map { if (it === switch) next else it }
+    }
     // Only carry the unexecuted write's speed if no newer choice has set it.
-    if (tail.any { it.isModelSwitch || it.setsTierFor(edit.request.model) }) return tail
+    if (tail.any { it.setsTierFor(edit.request.model) }) return tail
     return tail.map { if (it.replacesEffortOf(edit)) edit.withEffortFrom(it) else it }
 }
 

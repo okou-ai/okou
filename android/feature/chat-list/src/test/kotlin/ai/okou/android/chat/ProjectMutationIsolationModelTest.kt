@@ -802,6 +802,72 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
     }
 
     @Test
+    fun aThrottledReturnKeepsItsEffortAcrossAnotherRoundTrip() {
+        fun checkReturn(beforeThrottle: Boolean) {
+            val high = gate()
+            val medium = gate()
+            val holdC = gate()
+            modelEditTest({ request ->
+                if (request.reasoningEffort == Effort.HIGH) high.await()
+                if (request.reasoningEffort == Effort.MEDIUM && !medium.isCompleted) {
+                    medium.await()
+                    httpFail(429, 10L)
+                }
+                if (request.model == "c") holdC.await()
+            }) { service, model ->
+                runStep { model.selectModel("a") }
+                service.requests.clear()
+                runStep { model.editModel("a", Effort.HIGH) }
+                model.editModel("a", Effort.MEDIUM)
+                model.selectModel("b")
+                model.selectModel("a")
+                release(high)
+                val firstReturn = service.requests.last()
+                assertEquals(Effort.MEDIUM, firstReturn.reasoningEffort)
+
+                model.selectModel("c")
+                if (!beforeThrottle) release(medium)
+                model.selectModel("a")
+                assertEquals("MEDIUM", model.displayedChat.effortOf("a"))
+                if (beforeThrottle) release(medium)
+                release(holdC)
+
+                val expected =
+                    if (beforeThrottle) listOf("a", "a", "a") else listOf("a", "a", "c", "a")
+                assertEquals(expected, service.models)
+                val lastReturn = service.requests.last()
+                assertNotEquals(firstReturn.eventId, lastReturn.eventId)
+                assertEquals(Effort.MEDIUM, lastReturn.reasoningEffort)
+                assertEquals(Present(null), lastReturn.codexServiceTier)
+                assertEquals("MEDIUM", model.confirmedChat.effortOf("a"))
+                assertNull(model.edits)
+            }
+        }
+
+        checkReturn(beforeThrottle = true)
+        checkReturn(beforeThrottle = false)
+    }
+
+    @Test
+    fun returningDuringBackoffDoesNotRetryAnUnsupportedEffort() {
+        modelEditTest({ request ->
+            if (request.reasoningEffort == Effort.MEDIUM) httpFail(429, 10L)
+        }) { service, model ->
+            runStep { model.selectModel("a") }
+            runStep { model.editModel("a", Effort.HIGH) }
+            service.requests.clear()
+            runStep { model.editModel("a", Effort.MEDIUM) }
+
+            model.selectModel("b")
+            runStep { model.selectModel("a", supportedEfforts = listOf(Effort.HIGH)) }
+
+            assertEquals(Effort.MEDIUM, service.requests.single().reasoningEffort)
+            assertEquals("HIGH", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+    }
+
+    @Test
     fun settlingOnAnotherModelDiscardsTheQueuedEffortAndSpeed() =
         withQueuedMedium { service, model, high ->
             model.editModel("a", fast = true)
