@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.statusandfeedback.OkouLiveWaveform
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.okouBrandColorScheme
@@ -430,10 +429,8 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     )
                 VoiceTimer(capture.seconds, large = !compact)
                 if (available > 148.dp * density.fontScale) {
-                    OkouLiveWaveform(
-                        capture.levels,
-                        capture.lastSampleNanos,
-                        VoiceLevelMillis,
+                    RecordingWaveform(
+                        capture.waveform,
                         Modifier.fillMaxWidth(.84f)
                             .weight(1f, fill = false)
                             .height(if (compact) 40.dp else 88.dp),

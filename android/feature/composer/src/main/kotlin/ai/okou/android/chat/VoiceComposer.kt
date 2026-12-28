@@ -143,15 +143,13 @@ internal fun VoiceInput.tray(): VoiceTray? {
         capture != null ->
             if (capture.holding) null
             else
-                VoiceTray(
-                    VoiceTrayPhase.Recording,
-                    capture.levels,
-                    capture.lastSampleNanos,
+                VoiceTray.Recording(
+                    capture.waveform,
                     canSend = capture.mode == VoiceMode.Message,
                     canTranscribe = canTranscribe,
                 )
-        converting -> VoiceTray(VoiceTrayPhase.Converting)
-        sending -> VoiceTray(VoiceTrayPhase.Sending)
+        converting -> VoiceTray.Converting
+        sending -> VoiceTray.Sending
         else -> null
     }
 }

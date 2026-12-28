@@ -11,6 +11,9 @@ import ai.okou.android.chat.ComposerTextController as TextController
 import ai.okou.android.feature.composer.R
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.text.TextRange
 import java.io.File
 import kotlinx.coroutines.*
@@ -123,6 +126,47 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class VoiceInputTest : VoiceInputTestFixture() {
+    @Test
+    fun tapSamplesRefreshOnlyTheWaveformAndSurviveDiscardDuringExit() = check { _, _, create ->
+        val model = openModel(create)
+        val voiceOnly = mutableStateOf(false)
+        val release = CompletableDeferred<Unit>()
+        val voice =
+            voiceInput(
+                model,
+                record = {
+                    release.await()
+                    VoiceResult(wave, VoiceAction.Draft)
+                },
+                voiceOnly = { voiceOnly.value },
+            )
+        startVoice(voice)
+        val capture = checkNotNull(voice.capture)
+        val shown = voice.tray() as VoiceTray.Recording
+        val changed = mutableSetOf<String>()
+        val observer = SnapshotStateObserver { it() }
+        observer.start()
+        try {
+            observer.observeReads("tray", { changed.add(it) }) { voice.tray() }
+            observer.observeReads("waveform", { changed.add(it) }) { shown.waveform.samples }
+            Snapshot.withMutableSnapshot { capture.waveform.append(0.25f, 60_000_000L) }
+            assertEquals(setOf("waveform"), changed)
+            Snapshot.withMutableSnapshot { voiceOnly.value = true }
+            assertTrue("tray" in changed)
+            assertFalse((voice.tray() as VoiceTray.Recording).canTranscribe)
+        } finally {
+            observer.stop()
+        }
+        capture.waveform.append(0.75f, 120_000_000L)
+        capture.discard()
+        completeAndRun(release)
+        assertNull(voice.tray())
+        assertTrue(model.attachments().isEmpty())
+        val last = shown.waveform.samples
+        assertEquals(listOf(0.25f, 0.75f), last.levels)
+        assertEquals(120_000_000L, last.lastSampleNanos)
+    }
+
     @Test
     fun webVoiceDraftWithFilesBeforeTheBodySurvivesEditingAndFirstSend() =
         check { service, _, create ->
@@ -256,8 +300,10 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                     record = { release.await() },
                 )
             startVoice(voice, holding = true)
+            assertNull(voice.tray())
             assertFalse(editor.keyboardRequested)
             runStep { release.complete(VoiceResult(wave, VoiceAction.Text)) }
+            assertEquals(VoiceTray.Converting, voice.tray())
             assertAllTrue(voice.converting, editor.keyboardRequested)
             editor.keyboardRequested = false
             settleAfter { transcript.complete("Hello") }
@@ -711,6 +757,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             val voice = voiceInput(model, project, editor, record = waveRecord(VoiceAction.Send))
             startVoice(voice, holding = true)
             assertTrue(voice.sending)
+            assertEquals(VoiceTray.Sending, voice.tray())
 
             // The workspace keeps this editor mounted while moving the shared draft back Home.
             assertTrue(model.recoverDeletedProjectDraft(project) { it == CHAT_PROJECT })

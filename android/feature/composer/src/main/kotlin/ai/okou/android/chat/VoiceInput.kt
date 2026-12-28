@@ -5,7 +5,6 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.feature.composer.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
@@ -27,6 +26,21 @@ internal enum class VoiceMode {
 internal fun ComposerEntry.voiceKey(draftKey: String): String =
     if (draftKey == "new:" && pending != null) "thread:${pending.threadId}" else draftKey
 
+/** A tray can outlive its capture during exit. Retain only the bounded waveform. */
+class VoiceWaveform(levels: List<Float> = emptyList()) {
+    internal data class Samples(val levels: List<Float>, val lastSampleNanos: Long)
+
+    internal var samples by mutableStateOf(Samples(levels, System.nanoTime()))
+        private set
+
+    internal fun append(level: Float, sampleNanos: Long) {
+        samples = Samples(samples.levels.takeLast(MaxVoiceLevels - 1) + level, sampleNanos)
+    }
+}
+
+/** Enough bars for the tray of an expanded tablet window. */
+private const val MaxVoiceLevels = 240
+
 internal class VoiceCapture(
     val holding: Boolean,
     val mode: VoiceMode = VoiceMode.Message,
@@ -37,12 +51,7 @@ internal class VoiceCapture(
 
     val recorder = VoiceRecorder(dictationOnly = mode == VoiceMode.Dictation)
     var seconds by mutableIntStateOf(0)
-    var levels by mutableStateOf(emptyList<Float>())
-        private set
-
-    /** When the newest of [levels] arrived, on the frame clock. */
-    var lastSampleNanos by mutableLongStateOf(System.nanoTime())
-        private set
+    val waveform = VoiceWaveform()
 
     var action by mutableStateOf(releaseAction(VoiceAction.Draft))
     var targets: VoiceTargets? = null
@@ -66,8 +75,7 @@ internal class VoiceCapture(
     suspend fun record(): VoiceResult? =
         recorder.record(upload) { elapsed, level ->
             seconds = elapsed
-            levels = levels.takeLast(MaxVoiceLevels - 1) + level
-            lastSampleNanos = System.nanoTime()
+            waveform.append(level, System.nanoTime())
         }
 
     fun finish(action: VoiceAction = VoiceAction.Draft) {
@@ -85,9 +93,6 @@ internal class VoiceCapture(
         finish()
     }
 }
-
-/** Enough bars for the tray of an expanded tablet window. */
-private const val MaxVoiceLevels = 240
 
 private data class VoiceEditorSnapshot(
     val blockId: String?,
