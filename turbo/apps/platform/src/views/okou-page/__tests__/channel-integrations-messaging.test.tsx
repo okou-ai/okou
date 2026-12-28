@@ -105,6 +105,42 @@ test("agentphone-connect-page-001 A malformed local proof explains why linking c
   ).not.toBeInTheDocument();
 });
 
+test.each(["sms", "imessage", "whatsapp"])(
+  "The first %s connection shows the requested number before a single confirmation",
+  async (channel) => {
+    const requests: string[] = [];
+    const whatsapp = channel === "whatsapp";
+    context.mocks.api(
+      whatsapp
+        ? integrationsWhatsappContract.getConnectStatus
+        : phoneApi.getConnectStatus,
+      ({ respond }) => {
+        return respond(200, { kind: "connect" });
+      },
+    );
+    context.mocks.api(
+      whatsapp
+        ? integrationsWhatsappContract.connectWhatsapp
+        : phoneApi.connectAgentPhone,
+      ({ body, respond }) => {
+        requests.push(body.phoneHandle);
+        return respond(200, { phoneHandle: body.phoneHandle });
+      },
+    );
+    await openAgentPhonePage(
+      (whatsapp ? whatsAppPath : phonePath) + signedAgentPhoneQuery(channel),
+    );
+    await screen.findByText("Is this your phone number?");
+    expect(screen.getByText(agentPhoneRequested)).toBeVisible();
+    expect(requests).toStrictEqual([]);
+    click(screen.getByText("Connect", { selector: "button" }));
+    await screen.findByRole("heading", {
+      name: whatsapp ? "WhatsApp connected" : "Phone number connected",
+    });
+    expect(requests).toStrictEqual([agentPhoneRequested]);
+  },
+);
+
 test("agentphone-connect-page-003 The signed recipient recognizes the number already linked", async () => {
   linkedAgentPhone(agentPhoneRequested);
   await openAgentPhonePage(phonePath + signedAgentPhoneQuery());
@@ -910,6 +946,24 @@ test("telegram-settings-005 A different linked identity shows both accounts and 
   );
 });
 
+test.each([
+  ["tgUserName=river&tgDisplayName=River+Li", "@river"],
+  ["tgDisplayName=River+Li", "River Li"],
+])(
+  "Telegram identifies the requested account as %s before connecting",
+  async (query, label) => {
+    botState(context);
+    await openTelegram(
+      context,
+      telegramPath + signedQuery.replace("?", "?" + query + "&"),
+    );
+    await screen.findByText("Is this your account?");
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByText("99001")).toBeVisible();
+    expect(screen.getByText("Connect", { selector: "button" })).toBeEnabled();
+  },
+);
+
 test("telegram-settings-006 The signed link survives a pending save and is consumed only after successful binding", async () => {
   botState(context);
   const gate = createDeferredPromise<void>(context.signal),
@@ -924,6 +978,8 @@ test("telegram-settings-006 The signed link survives a pending save and is consu
     return respond(200, { telegramUserId: id, botUsername: "support_bot" });
   });
   await openTelegram(context, telegramPath + signedQuery);
+  await screen.findByText("99001");
+  expect(requests).toStrictEqual([]);
   click(await screen.findByText("Connect"));
   await received.promise;
   expect(location.search).toContain("sig=");

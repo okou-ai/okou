@@ -3702,6 +3702,8 @@
       "common": {
         "backToSettings": "Volver a los ajustes",
         "checkingTitle": "Comprobando el estado de la cuenta...",
+        "confirmAccount": "¿Es esta tu cuenta?",
+        "confirmPhone": "¿Es este tu número de teléfono?",
         "connectionFailed": "Fallo de conexión",
         "invalidBotConnectLink": "Este enlace de conexión no es válido o ha caducado. Vuelve a {{provider}} y envía un mensaje al bot para obtener un nuevo enlace.",
         "invalidLink": "Enlace inválido",

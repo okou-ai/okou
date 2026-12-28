@@ -44,6 +44,35 @@ export function CenterText({
   );
 }
 
+export function ConnectIdentity({
+  identity,
+  accountId,
+  phoneNumber = false,
+}: {
+  identity: string;
+  accountId?: string;
+  phoneNumber?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="w-full space-y-1 text-center text-sm">
+      <p className="text-muted-foreground">
+        {t(($) => {
+          return phoneNumber
+            ? $.connectors.providerConnect.common.confirmPhone
+            : $.connectors.providerConnect.common.confirmAccount;
+        })}
+      </p>
+      <bdi className="block break-all text-base font-semibold text-foreground">
+        {identity}
+      </bdi>
+      {accountId ? (
+        <bdi className="block break-all text-muted-foreground">{accountId}</bdi>
+      ) : null}
+    </div>
+  );
+}
+
 export function ConnectBackLink({
   pathname,
   label,

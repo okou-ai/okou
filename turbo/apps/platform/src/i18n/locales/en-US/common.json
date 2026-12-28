@@ -3656,6 +3656,8 @@
       "common": {
         "backToSettings": "Back to settings",
         "checkingTitle": "Checking account status...",
+        "confirmAccount": "Is this your account?",
+        "confirmPhone": "Is this your phone number?",
         "connectionFailed": "Connection failed",
         "invalidBotConnectLink": "This connection link is invalid or has expired. Return to {{provider}} and message the bot for a new link.",
         "invalidLink": "Invalid link",

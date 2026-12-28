@@ -3634,6 +3634,8 @@
       "common": {
         "backToSettings": "Kembali ke setelan",
         "checkingTitle": "Memeriksa status akun...",
+        "confirmAccount": "Apakah ini akun Anda?",
+        "confirmPhone": "Apakah ini nomor telepon Anda?",
         "connectionFailed": "Koneksi gagal",
         "invalidBotConnectLink": "Tautan koneksi ini tidak valid atau sudah kedaluwarsa. Kembali ke {{provider}} dan kirim pesan ke bot untuk mendapatkan tautan baru.",
         "invalidLink": "Tautan tidak valid",

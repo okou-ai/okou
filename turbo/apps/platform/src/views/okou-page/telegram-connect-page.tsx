@@ -14,13 +14,17 @@ import {
   connectTelegramAccount$,
   telegramConnectLinkStatus$,
 } from "../../signals/okou-page/telegram-connect-signals.ts";
-import { parseTelegramConnectParams } from "../../signals/okou-page/telegram-connect-params.ts";
+import {
+  parseTelegramConnectParams,
+  type TelegramConnectParams,
+} from "../../signals/okou-page/telegram-connect-params.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { telegramReadinessErrorMessage } from "../../signals/okou-page/telegram-authorization.ts";
 import {
   CenterText,
+  ConnectIdentity,
   ConnectErrorAlert,
   ConnectStatusMark,
   ConnectSubmitButton,
@@ -186,12 +190,12 @@ function TelegramSetupRequired({ isAdmin }: { isAdmin: boolean }) {
 
 function TelegramConnectForm({
   connection,
-  signed,
+  signature,
   botUsername,
   onConnect,
 }: {
   connection: TelegramConnection;
-  signed: boolean;
+  signature: TelegramConnectParams["connectSignature"];
   botUsername: string | undefined | null;
   onConnect: () => void;
 }) {
@@ -206,6 +210,9 @@ function TelegramConnectForm({
           }),
         )
       : null;
+  const name = signature?.telegramUsername
+    ? `@${signature.telegramUsername}`
+    : signature?.telegramDisplayName;
   const interrupted = connection.state === "hasData" && !connection.data;
   return (
     <PageShell>
@@ -218,6 +225,12 @@ function TelegramConnectForm({
           return $.connectors.providerConnect.telegram.connectDescription;
         })}
       />
+      {signature ? (
+        <ConnectIdentity
+          identity={name ?? signature.telegramUserId}
+          accountId={name ? signature.telegramUserId : undefined}
+        />
+      ) : null}
       <ConnectErrorAlert error={error} />
       {interrupted ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -230,7 +243,7 @@ function TelegramConnectForm({
         connecting={connecting}
         onConnect={onConnect}
         label={
-          signed
+          signature
             ? undefined
             : t(($) => {
                 return $.connectors.providerConnect.telegram.continue;
@@ -349,7 +362,7 @@ export function TelegramConnectPage() {
   return (
     <TelegramConnectForm
       connection={connection}
-      signed={Boolean(parsed.params.connectSignature)}
+      signature={parsed.params.connectSignature}
       botUsername={status.installation?.botUsername ?? bot?.username}
       onConnect={() => {
         detach(connect(signal), Reason.DomCallback);
