@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.120.1](https://github.com/okou-ai/okou/compare/api-v3.120.0...api-v3.120.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **mail:** expose batch-send in cli help and web prompts ([#60533](https://github.com/okou-ai/okou/issues/60533)) ([16e7cf8](https://github.com/okou-ai/okou/commit/16e7cf8378287719d557c449c59a31f7c7352694))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1047.1
+    * @okouai/db bumped to 3.53.23
+    * @okouai/pi-agent-runtime bumped to 1.59.79
+
 ## [3.120.0](https://github.com/okou-ai/okou/compare/api-v3.119.2...api-v3.120.0) (2026-12-28)
 
 

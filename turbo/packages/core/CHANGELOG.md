@@ -17,6 +17,14 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1047.1](https://github.com/okou-ai/okou/compare/core-v8.1047.0...core-v8.1047.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **app:** restore hosted site access after switching accounts ([#59793](https://github.com/okou-ai/okou/issues/59793)) ([0bc7747](https://github.com/okou-ai/okou/commit/0bc7747fe9da0e6a4cb0ac32266c5e3596a93c06))
+* **core:** distinguish tunnel handshake closure from caller cancellation ([#60466](https://github.com/okou-ai/okou/issues/60466)) ([664e705](https://github.com/okou-ai/okou/commit/664e7051bebeab9dd762dd54547cf86b92205bef))
+
 ## [8.1047.0](https://github.com/okou-ai/okou/compare/core-v8.1046.0...core-v8.1047.0) (2026-12-28)
 
 
