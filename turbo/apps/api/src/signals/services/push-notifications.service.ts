@@ -287,13 +287,13 @@ function iosUnreadBadge(userId: string) {
     notificationStateRevision,
     revision,
   } = iosPushRegistrations;
-  const cutoff = sql`CASE WHEN ${badgeClearedRevision} = ${revision} THEN ${badgeClearedAt} END`;
+  const cutoff = sql`CASE WHEN ${eq(badgeClearedRevision, revision)} THEN ${badgeClearedAt} END`;
   const unread = new QueryBuilder()
     .select({ badge: iosBadgeCount(cutoff) })
     .from(chatThreads)
     .leftJoin(projects, threadProjectJoin())
     .where(unreadIosNotificationThreadCondition(userId));
-  return sql`CASE WHEN ${notificationStateRevision} = ${revision} THEN (${unread}) END`.mapWith(
+  return sql`CASE WHEN ${eq(notificationStateRevision, revision)} THEN (${unread}) END`.mapWith(
     nullableDriverValueDecoder(pgIntegerDecoder),
   );
 }

@@ -9,6 +9,7 @@ import {
   eq,
   gt,
   isNotNull,
+  isNull,
   lte,
   or,
   sql,
@@ -188,7 +189,7 @@ const takeCompletionPush$ = command(
           eq(chatThreads.hidden, false),
           eq(chatThreads.archived, false),
           eq(chatThreads.muted, false),
-          or(sql`${outputId} IS NULL`, isNotNull(chatEvents.id)),
+          or(isNull(outputId), isNotNull(chatEvents.id)),
         ),
       );
     signal.throwIfAborted();

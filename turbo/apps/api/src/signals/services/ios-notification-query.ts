@@ -4,7 +4,6 @@ import {
   eq,
   gte,
   isNull,
-  or,
   sql,
   type SQL,
   type SQLWrapper,
@@ -14,14 +13,12 @@ import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { projectAllowsUnread, unreadWindowStart } from "./chat-thread-unread";
 
 // Both read and badge cursors are acknowledged at millisecond precision.
-function afterCursor(cursor: SQLWrapper) {
-  return or(
-    isNull(cursor),
-    gte(
-      chatThreads.lastTerminalAt,
-      sql`date_trunc('milliseconds', ${cursor}) + interval '1 millisecond'`,
-    ),
+function afterCursor(cursor: SQLWrapper): SQL {
+  const later = gte(
+    chatThreads.lastTerminalAt,
+    sql`date_trunc('milliseconds', ${cursor}) + interval '1 millisecond'`,
   );
+  return sql`(${isNull(cursor)} or ${later})`;
 }
 
 /** Count every eligible thread in the indicator window across all workspaces. */
