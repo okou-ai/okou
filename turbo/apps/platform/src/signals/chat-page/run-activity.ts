@@ -20,7 +20,6 @@ import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-i
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
-import { computers$ } from "../computer-signals.ts";
 import type { ThinkingIndicators } from "./chat-panel-signals.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 
@@ -275,13 +274,11 @@ function createActivityPanel(
       if (!ids?.length) {
         return [];
       }
-      const computers = await get(computers$);
       return (await get(remoteDeviceDirectory$)).flatMap((device) => {
         const connection = device.connections.find((c) => {
           return ids.includes(c.id);
         });
-        const computer = connection && computers.get(connection.id);
-        return computer ? [computer] : [];
+        return connection ? [{ device, connection }] : [];
       });
     });
     return {

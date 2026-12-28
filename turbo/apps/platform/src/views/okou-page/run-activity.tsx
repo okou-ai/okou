@@ -27,13 +27,16 @@ import {
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { LiveUpdatesPaused, Subagents } from "./agent-context.tsx";
-import { ComputerIdentity } from "./computer-identity.tsx";
+import { now } from "../../lib/time.ts";
+import { NodeShortcut } from "./composer-remote-devices.tsx";
 
 type Props = { readonly thread: ChatPanelSignals };
 
 export function RunActivity({ thread }: Props) {
   const run = useLastResolved(thread.agentActivity.current$);
-  return run ? <ActivityPanel key={run.runId} run={run} /> : null;
+  return run ? (
+    <ActivityPanel key={run.runId} run={run} threadId={thread.threadId} />
+  ) : null;
 }
 
 type Activity = NonNullable<
@@ -90,13 +93,20 @@ function ConnectorButton({ kind, connector }: ActivityConnector) {
   );
 }
 
-function ActivityPanel({ run }: { readonly run: Activity }) {
+function ActivityPanel({
+  run,
+  threadId,
+}: {
+  readonly run: Activity;
+  readonly threadId: string;
+}) {
   const { t } = useTranslation();
   const tasks = useGet(run.panel$)?.tasks ?? [];
   const agents = useGet(run.subagents$) ?? [];
   const devices = useLastResolved(run.devices$) ?? [];
   const connectors = useLastResolved(run.connectors$) ?? [];
   const paused = useGet(run.paused$);
+  const time = now();
   if (!(
     paused ||
     tasks.length ||
@@ -156,11 +166,17 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
                   return $.agentContext.activity.computers;
                 })}
               </h3>
-              <ul className="grid gap-2">
-                {devices.map((computer) => {
+              <ul className="-my-1.5 grid grid-cols-1 gap-0.5">
+                {devices.map(({ device, connection }) => {
                   return (
-                    <li key={computer.connectionId}>
-                      <ComputerIdentity computer={computer} />
+                    <li key={connection.id}>
+                      <NodeShortcut
+                        compact
+                        device={device}
+                        connection={connection}
+                        threadId={threadId}
+                        time={time}
+                      />
                     </li>
                   );
                 })}

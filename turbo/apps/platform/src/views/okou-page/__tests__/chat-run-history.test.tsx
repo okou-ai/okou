@@ -7,9 +7,9 @@ import {
 } from "./connector-page-test-helpers.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
-  computerUseHostSchema,
-  computerUseHostsContract,
-} from "@okouai/api-contracts/contracts/computer-use";
+  createRemoteDeviceApprovalHelpers,
+  deviceId as computer,
+} from "./remote-device-approval-test-helpers.ts";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
   billingPlanCapabilities,
@@ -1367,7 +1367,6 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [custom] });
   });
-  const computer = crypto.randomUUID();
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [computer, crypto.randomUUID()].map((id) => {
@@ -1386,6 +1385,12 @@ test("the activity panel shows the plan, connectors and computers beside the thi
           accessExpiresAt: null,
           connections: [
             {
+              id: crypto.randomUUID(),
+              kind: "desktop" as const,
+              displayName: "Unused connection",
+              lastSeenAt: null,
+            },
+            {
               id,
               kind: "desktop" as const,
               displayName,
@@ -1403,26 +1408,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
     ],
     activeRunIds: [run],
   });
-  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
-    return params.hostId === computer
-      ? respond(
-          200,
-          computerUseHostSchema.parse({
-            id: computer,
-            displayName: "Build Mac",
-            status: "online",
-            lastSeenAt: "2026-08-01T10:00:00Z",
-            createdAt: "2026-08-01T10:00:00Z",
-            appVersion: "1.10.0",
-            osVersion: "macOS 15",
-            supportedCapabilities: [],
-            permissions: { accessibility: true, screenRecording: true },
-          }),
-        )
-      : respond(404, {
-          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
-        });
-  });
+  createRemoteDeviceApprovalHelpers(context).mockResourceHost();
   let label = "Collect launch data";
   context.mocks.api(
     chatThreadActivitySummaryContract.readActivity,
@@ -1478,7 +1464,6 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   });
   const slack = await findEnabledButton("Manage Slack accounts", activity);
   const acme = await findEnabledButton("Manage Acme Search accounts", activity);
-  expect(queryAllByRoleFast("button", activity)).toStrictEqual([slack, acme]);
   expect(rail.queryByText("Slack")).toBeNull();
   expect(rail.queryByText("Acme Search")).toBeNull();
   const user = userEvent.setup();
@@ -1486,20 +1471,105 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   await expect(screen.findByText("Slack")).resolves.toBeVisible();
   await user.unhover(slack);
   await rail.findByText("Build Mac");
-  await rail.findByText("Shared");
-  await rail.findByText("Online");
+  const device = await findEnabledButton("Build Mac · Online", activity);
+  expect(rail.getByText("Off")).toBeInTheDocument();
+  const scope = await findEnabledButton(
+    "Build Mac · Sharing scope · Entire organization",
+    activity,
+  );
+  expect(queryAllByRoleFast("button", activity)).toStrictEqual([
+    slack,
+    acme,
+    device,
+    scope,
+  ]);
+  await user.click(scope);
+  await screen.findByText("Entire organization");
+  expect(location.search).toBe("");
+  await user.keyboard("{Escape}");
   expect(rail.queryByText("Other Mac")).toBeNull();
   expect(rail.getByText("Collect launch data")).toBeVisible();
   label = "Review source data";
   changeThreadActivity(RUN_THREAD_ID);
   await rail.findByText("Review source data");
   expect(rail.queryByText("Collect launch data")).toBeNull();
+  await user.click(device);
+  await screen.findByRole("region", { name: "Build Mac" });
+  expect(location.pathname).toBe(RUN_PATH);
+  const params = new URLSearchParams(location.search);
+  expect(params.get("pnl_type")).toBe("dashboard");
+  expect(params.get("pnl_connectionId")).toBe(computer);
+  expect(params.get("pnl_threadId")).toBe(RUN_THREAD_ID);
   service.completeRun();
   await waitFor(() => {
     expect(
       screen.queryByRole("complementary", { name: "Run activity" }),
     ).toBeNull();
   });
+});
+
+test("side chat activity distinguishes an offline computer from a shared device and opens the shared dashboard", async () => {
+  const run = crypto.randomUUID();
+  const shared = crypto.randomUUID();
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [computer, shared].map((id) => {
+        const displayName = id === computer ? "Build Mac" : "Studio Mac";
+        return {
+          id,
+          displayName,
+          ownerAccess: id === computer,
+          sharedWithMe: id === shared,
+          accessAllowed: true,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id,
+              kind: "desktop" as const,
+              displayName,
+              lastSeenAt: null,
+              supportsTerminal: true,
+            },
+          ],
+        };
+      }),
+    });
+  });
+  mockLiveDiagnostics(run, {
+    panel: { connectors: [], connections: [computer, shared] },
+  });
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [input(run, 1, "Check builds"), output(run, 2, "Testing")],
+    activeRunIds: [run],
+  });
+  const goOffline =
+    createRemoteDeviceApprovalHelpers(context).mockResourceHost();
+  const path = `/artifacts?pnl_type=chat&pnl_threadId=${RUN_THREAD_ID}`;
+  await setupPage({
+    context,
+    path,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+  });
+  const activity = await screen.findByRole("complementary", {
+    name: "Run activity",
+  });
+  await findEnabledButton("Build Mac · Online", activity);
+  goOffline();
+  click(await findEnabledButton("Build Mac · Offline", activity));
+  await screen.findByRole("dialog", { name: "Build Mac" });
+  expect(location.pathname + location.search).toBe(path);
+  const user = userEvent.setup({ delay: null });
+  await user.keyboard("{Escape}");
+  expect(within(activity).getByText("Shared with me")).toBeInTheDocument();
+  const device = await findEnabledButton("Studio Mac", activity);
+  device.focus();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("region", { name: "Studio Mac" });
+  expect(location.pathname).toBe("/artifacts");
+  expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
+    shared,
+  );
 });
 
 test.each([RUN_PATH, `/artifacts?pnl_type=chat&pnl_threadId=${RUN_THREAD_ID}`])(
