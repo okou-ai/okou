@@ -633,9 +633,9 @@ def run(
     sdk = Path(os.environ["ANDROID_HOME"])
     adb = sdk / "platform-tools" / "adb"
 
-    def adb_command(*args, check=True, timeout=15, text=True):
+    def adb_command(*args, check=True, timeout=15, text=True, errors=None):
         result = subprocess.run(
-            [adb, *args], capture_output=True, text=text, timeout=timeout,
+            [adb, *args], capture_output=True, text=text, errors=errors, timeout=timeout,
         )
         if check and result.returncode:
             raise RuntimeError(f"adb {' '.join(args)} failed: {result.stdout}{result.stderr}")
@@ -692,6 +692,8 @@ def run(
         if args[:2] != ("logcat", "-d"):
             return adb_command("-t", transport, *args, check=check, **options)
 
+        # A truncated character must not hide the exit status of an interrupted dump.
+        options["errors"] = "replace"
         # ADB returns 255 when the shell stream ends without an exit status.
         # A reconnected emulator can have a new transport even on the same boot.
         result = adb_command("-t", transport, *args, check=False, **options)

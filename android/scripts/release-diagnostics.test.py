@@ -710,6 +710,7 @@ else:
 
     def test_interrupted_art_dump_stays_on_the_original_boot(self):
         run = runpy.run_path(str(SCRIPTS / "release-smoke.py"))["run"]
+        real_run, real_popen = subprocess.run, subprocess.Popen
         boot_id = "f2758ed9-e92a-428a-b842-3e88006fc801"
         for fault, failure in (
             ("empty", None),
@@ -726,7 +727,7 @@ else:
                 writes = []
                 flags = marker = ""
 
-                def command(argv, **_options):
+                def command(argv, **options):
                     nonlocal flags, marker
                     args = argv[1:]
                     transport = "42" if dumps and fault != "same transport" else "41"
@@ -762,10 +763,17 @@ else:
                             "--comments=app-name:ai.okou.android,app-version-name:0.36.0\n"
                         )
                         if len(dumps) == 1 or fault == "disconnect again":
-                            if fault == "empty":
+                            if fault == "partial":
+                                # Let subprocess decode a stream cut in the middle of a UTF-8 character.
+                                script = (
+                                    "import sys\n"
+                                    "sys.stdout.buffer.write(b'old entry\\n' * 222 + b'\\xe6')\n"
+                                    "sys.exit(255)"
+                                )
+                                with mock.patch.object(subprocess, "Popen", real_popen):
+                                    return real_run([sys.executable, "-c", script], **options)
+                            if fault != "stale retry and cleanup timeout":
                                 output = ""
-                            elif fault != "stale retry and cleanup timeout":
-                                output = "old artd entry\n" * 223
                             return subprocess.CompletedProcess(argv, 255, output, "")
                         if fault == "stale retry and cleanup timeout":
                             output = output.replace(marker, "old")
