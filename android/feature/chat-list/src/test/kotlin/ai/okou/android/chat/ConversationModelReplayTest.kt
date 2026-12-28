@@ -18,13 +18,14 @@ import org.junit.Test
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ConversationModelReplayTest : ChatListTestFixture() {
     private val response = gate()
+    private var holdResponse = true
     private val requests = mutableListOf<SetThreadModelRequest>()
     private val service =
         object : Service() {
             override suspend fun setThreadModel(threadId: String, request: SetThreadModelRequest) {
                 assertEquals(CHAT_PERSONAL, threadId)
                 requests += request
-                response.await()
+                if (holdResponse) response.await()
             }
         }
 
@@ -159,6 +160,43 @@ internal class ConversationModelReplayTest : ChatListTestFixture() {
     @Test
     fun remoteRoundTripRetiresInterveningSettingsEvenWhenTheWriteIsRejected() =
         checkInterveningModel(separate = false, rejected = true)
+
+    private fun checkEarlierSwitches(split: Boolean) =
+        refreshedModelTest(service) { _, model ->
+            holdResponse = false
+            runStep { model.selectConversationModel(CHAT_PERSONAL, "b", Effort.entries) }
+            runStep { model.selectConversationModel(CHAT_PERSONAL, "a", Effort.entries) }
+            val (b, a) = requests
+            assertEquals("a", model.confirmedChat.selectedModel)
+
+            holdResponse = true
+            runStep { model.saveConversationModel(CHAT_PERSONAL, "a", Effort.LOW, null) }
+            model.chooseSettings()
+            val earlier = events(18, "b", b)
+            val latest = events(20, "a", a)
+            if (split) {
+                service.listRead = { page(earlier) }
+                refreshList(model)
+                assertEquals(PRIORITY, model.displayedChat.serviceTier)
+            }
+            service.listRead = { page(if (split) latest else earlier + latest) }
+            refreshList(model)
+            assertEquals("MEDIUM", model.displayedChat.modelSettings?.get("a")?.effort?.name)
+            assertEquals(PRIORITY, model.displayedChat.serviceTier)
+            assertEquals(3, requests.size)
+
+            runStep { response.complete(Unit) }
+            assertEquals(Effort.MEDIUM, requests[3].reasoningEffort)
+            assertEquals(Present(FAST), requests[4].codexServiceTier)
+            assertEquals("MEDIUM", model.confirmedChat.modelSettings?.get("a")?.effort?.name)
+            assertEquals(PRIORITY, model.confirmedChat.serviceTier)
+            assertTrue(model.uiState.value.conversationModelEdits.isEmpty())
+        }
+
+    @Test fun earlierSwitchesInOneRefreshKeepNewerSettings() = checkEarlierSwitches(split = false)
+
+    @Test
+    fun partialReplayOfEarlierSwitchesKeepsNewerSettings() = checkEarlierSwitches(split = true)
 
     private fun checkSnapshot(selected: String) =
         refreshedModelTest(service) { _, model ->

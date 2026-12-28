@@ -390,6 +390,7 @@ class ChatListProjection {
     internal constructor(
         val rowsChanged: Boolean,
         val replayedModelEvents: Set<String>,
+        private val lastAcknowledgedSelection: Map<String, String>,
         private val previousSeq: Long,
         private val read: ChatListSync.Result,
         private val saved: ChatCheckpoint,
@@ -397,9 +398,10 @@ class ChatListProjection {
         /** A final row alone cannot distinguish A from a trip through B and back to A. */
         fun forEachModelSelection(
             threadId: String,
-            afterEventId: String?,
+            switchReceipt: String?,
             accept: (String?) -> Unit,
         ) {
+            val afterEventId = switchReceipt ?: lastAcknowledgedSelection[threadId]
             var confirmed = afterEventId == null || afterEventId in read.eventIdsBeforeRebase
             fun visit(checkpoint: ChatCheckpoint, since: Long) {
                 if (checkpoint.cursor.seqId <= since) return
@@ -495,14 +497,29 @@ class ChatListProjection {
                 if (attempt.threadId in settledThreads) outgoingActivity.remove(id)
             }
         }
-        val modelsChanged = settleModelReceipts(checkpoint, rows, observed, acknowledgedBeforeRead)
+        val lastAcknowledgedSelection = mutableMapOf<String, String>()
+        val modelsChanged =
+            settleModelReceipts(
+                checkpoint,
+                rows,
+                observed,
+                acknowledgedBeforeRead,
+                lastAcknowledgedSelection,
+            )
         if (checkpointChanged || modelsChanged) restore(checkpoint, rows)
         val rowsChanged =
             checkpointChanged ||
                 modelsChanged ||
                 rowEdits !== editsBefore ||
                 outgoingActivity.size != activityCount
-        return Reconciliation(rowsChanged, replayedModelEvents, previousSeq, read, checkpoint)
+        return Reconciliation(
+            rowsChanged,
+            replayedModelEvents,
+            lastAcknowledgedSelection,
+            previousSeq,
+            read,
+            checkpoint,
+        )
     }
 
     private fun settleModelReceipts(
@@ -510,6 +527,7 @@ class ChatListProjection {
         rows: ReplayedChats,
         observed: Set<String>,
         acknowledgedBeforeRead: Set<String>,
+        lastAcknowledgedSelection: MutableMap<String, String>,
     ): Boolean {
         if (acknowledgedModels.isEmpty()) return false
         val byId = findChatsByIds(rows.threads, acknowledgedModels.keys)
@@ -531,6 +549,13 @@ class ChatListProjection {
                         eventId in acknowledgedBeforeRead &&
                             checkpoint.snapshotCursor.seqId > receipt.cursorBeforeWrite
                 }
+            // The picker already showed the last HTTP success. Older events cannot
+            // invalidate choices made on that model, even if replay is still catching up.
+            val last = entry.value.last().lastEventId
+            lastAcknowledgedSelection[entry.key] =
+                if (settledThrough == entry.value.lastIndex && last !in observed)
+                    checkNotNull(checkpoint.snapshotCursor.eventId)
+                else last
             if (settledThrough < 0) continue
             val remaining = entry.value.drop(settledThrough + 1)
             if (remaining.isEmpty()) iterator.remove() else entry.setValue(remaining)
