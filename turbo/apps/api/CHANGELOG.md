@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.119.2](https://github.com/okou-ai/okou/compare/api-v3.119.1...api-v3.119.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **api:** recover google drive chat uploads after lost responses ([#60517](https://github.com/okou-ai/okou/issues/60517)) ([7a7d4de](https://github.com/okou-ai/okou/commit/7a7d4ded65a7b237068835f8f89c7453673c1c75))
+* **node:** refresh stale run diagnostics publications once ([#60489](https://github.com/okou-ai/okou/issues/60489)) ([6e0c406](https://github.com/okou-ai/okou/commit/6e0c4062c2101a9eab2b9a8ec20531dc4abff619))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.115.0
+    * @okouai/core bumped to 8.1046.0
+    * @okouai/db bumped to 3.53.21
+    * @okouai/pi-agent-runtime bumped to 1.59.77
+
 ## [3.119.1](https://github.com/okou-ai/okou/compare/api-v3.119.0...api-v3.119.1) (2026-12-28)
 
 

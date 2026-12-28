@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1376.0](https://github.com/okou-ai/okou/compare/app-v0.1375.0...app-v0.1376.0) (2026-12-28)
+
+
+### Features
+
+* **app:** move the holiday studio entry into the greeting line ([#60524](https://github.com/okou-ai/okou/issues/60524)) ([fec5b04](https://github.com/okou-ai/okou/commit/fec5b049dbe178607bfea71118f828070720def2))
+* **core:** enable presentation template page for everyone ([#60526](https://github.com/okou-ai/okou/issues/60526)) ([8e90059](https://github.com/okou-ai/okou/commit/8e9005948f71d0cb3ce39034ad38b156c98ed485))
+
+
+### Bug Fixes
+
+* **api:** recover google drive chat uploads after lost responses ([#60517](https://github.com/okou-ai/okou/issues/60517)) ([7a7d4de](https://github.com/okou-ai/okou/commit/7a7d4ded65a7b237068835f8f89c7453673c1c75))
+* **app:** correct stale state in mail, chat, projects and models ([#60507](https://github.com/okou-ai/okou/issues/60507)) ([ee315ba](https://github.com/okou-ai/okou/commit/ee315ba01f0a99102b000e4c5e069c75dcaba05a))
+* **app:** keep the agent session menu open and remove the extra status bar ([#60547](https://github.com/okou-ai/okou/issues/60547)) ([805148d](https://github.com/okou-ai/okou/commit/805148d95bba915c0b59b928051a5b7efc666d8d))
+* **app:** match the avatar hover to the artwork corners ([#60542](https://github.com/okou-ai/okou/issues/60542)) ([9ed252a](https://github.com/okou-ai/okou/commit/9ed252a8ff19fbce87bd22ab91972a650734657e))
+* **app:** prevent stale gmail previews, stalled git panels and blocked mac refreshes ([#60504](https://github.com/okou-ai/okou/issues/60504)) ([81f32dd](https://github.com/okou-ai/okou/commit/81f32dd662157f4eb035480e8625c082ee5a9444))
+* **node:** refresh stale run diagnostics publications once ([#60489](https://github.com/okou-ai/okou/issues/60489)) ([6e0c406](https://github.com/okou-ai/okou/commit/6e0c4062c2101a9eab2b9a8ec20531dc4abff619))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.115.0
+    * @okouai/core bumped to 8.1046.0
+    * @okouai/ui bumped to 1.38.13
+
 ## [0.1375.0](https://github.com/okou-ai/okou/compare/app-v0.1374.0...app-v0.1375.0) (2026-12-28)
 
 

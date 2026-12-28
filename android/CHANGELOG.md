@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.224.3](https://github.com/okou-ai/okou/compare/android-v0.224.2...android-v0.224.3) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.224.2](https://github.com/okou-ai/okou/compare/android-v0.224.1...android-v0.224.2) (2026-12-28)
 
 
