@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { androidPushRegistrationsContract } from "@okouai/api-contracts/contracts/android-push-registrations";
-import { http, HttpResponse } from "msw";
+import { http, type HttpHandler, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import {
   captureCompletionPushes,
@@ -17,11 +17,13 @@ import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
 import { androidPushRegistrationsRoutes } from "../android-push-registrations";
+import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import {
   createChatEventsFixture,
   type EntitledChatActor,
 } from "./helpers/chat-events-fixture";
 import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
+import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
 import { publicRunOwner } from "./helpers/public-run-owner";
 
 const GOOGLE_IMPERSONATION_URL =
@@ -108,7 +110,7 @@ async function registerAndroidDevice(
   return binding;
 }
 
-function setupGoogleFcmMocks() {
+function setupGoogleFcmMocks(apnsProvider?: HttpHandler) {
   const project = "android-fcm-test";
   // The stored access token is keyed by service account.
   const fcmAccount = `fcm-${randomUUID().slice(0, 8)}@${project}.iam.gserviceaccount.com`;
@@ -141,6 +143,7 @@ function setupGoogleFcmMocks() {
   });
 
   const host = workerHost({
+    apnsProvider,
     gcpMtls: {
       async fetch(url, init) {
         expect(url).toBe("https://sts.mtls.googleapis.com/v1/token");
@@ -383,6 +386,47 @@ describe("Android FCM push delivery", () => {
       });
     },
   );
+
+  it("sends only a cleared iOS badge when the thread is muted during the membership check", async () => {
+    const apns = createApnsFixture(context);
+    const fcm = setupGoogleFcmMocks(apns.handler);
+    const { actor, launchRun, requestCompletion, deliver } = setupActor(
+      member,
+      fcm.host,
+    );
+    const web = createChatCallbacksApi(context);
+    web.enableVapid();
+    await web.registerPushSubscription(actor);
+    await registerAndroidDevice(actor);
+    await registerIosPush(context, actor);
+    const run = await launchRun("Mute while verifying access");
+    authenticateAndroidSession(actor.userId, actor.orgId);
+    await requestCompletion(run, { exitCode: 0 });
+
+    const checking = createDeferredPromise<void>(context.signal);
+    const resume = createDeferredPromise<void>(context.signal);
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementation(
+      async () => {
+        if (!checking.settled()) {
+          checking.resolve();
+        }
+        await resume.promise;
+        return { data: [{ publicUserData: { userId: actor.userId } }] };
+      },
+    );
+    const delivery = deliver();
+    await checking.promise;
+    await chat.requestSetThreadMuted(actor, run.threadId, true, [204]);
+    resume.resolve();
+    await delivery;
+    expect({
+      android: fcm.fcmRequests.length,
+      ios: apns.requests.map((request) => {
+        return request.payload;
+      }),
+      web: context.mocks.webpush.sendNotification.mock.calls.length,
+    }).toStrictEqual({ android: 0, ios: [{ aps: { badge: 0 } }], web: 0 });
+  });
 
   it(
     "android-push-delivery-002 gates muted threads, revoked sessions, removed org members, and in-flight sign-outs without disabling multi-workspace registrations",

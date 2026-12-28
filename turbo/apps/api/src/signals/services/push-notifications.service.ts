@@ -15,6 +15,7 @@ import {
 } from "./native-push-session.service";
 import webpush, { WebPushError } from "web-push";
 import { and, eq, exists, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { projects } from "@okouai/db/schema/project";
 import { pushSubscriptions } from "@okouai/db/schema/push-subscription";
@@ -40,17 +41,20 @@ interface PushNotification {
   readonly url: string;
 }
 
-interface PushDelivery {
+interface PushThread {
   readonly userId: string;
   readonly orgId: string;
   readonly threadId: string;
+}
+
+interface PushDelivery extends PushThread {
   readonly runId: string;
   readonly status: "completed" | "failed";
   readonly notification: PushNotification;
 }
 
 interface NativePushDelivery {
-  readonly orgId?: string;
+  readonly thread?: PushThread;
   readonly runId?: string;
   readonly notificationId: string;
   readonly payload: string;
@@ -62,7 +66,7 @@ function nativeRunNotification(
 ): NativePushDelivery {
   const notificationId = `${args.runId}:${args.status}`;
   return {
-    orgId: args.orgId,
+    thread: args,
     runId: args.runId,
     notificationId,
     payload: JSON.stringify({
@@ -90,11 +94,9 @@ function nativeRunNotification(
   };
 }
 
-interface AndroidPushDelivery {
-  readonly orgId: string;
+interface AndroidPushDelivery extends NativePushDelivery {
+  readonly thread: PushThread;
   readonly runId: string;
-  readonly notificationId: string;
-  readonly payload: string;
 }
 
 /**
@@ -118,7 +120,7 @@ function truncateWellFormed(value: string, maxUnits: number): string {
 function androidRunNotification(args: PushDelivery): AndroidPushDelivery {
   const notificationId = `${args.runId}:${args.status}`;
   return {
-    orgId: args.orgId,
+    thread: args,
     runId: args.runId,
     notificationId,
     payload: JSON.stringify({
@@ -146,13 +148,32 @@ function notificationUrl(pathOrUrl: string) {
   return `${env("APP_URL")}${path}`;
 }
 
+function pushThreadCondition(thread: PushThread) {
+  return and(
+    eq(chatThreads.id, thread.threadId),
+    eq(chatThreads.orgId, thread.orgId),
+    eq(chatThreads.userId, thread.userId),
+    eq(chatThreads.muted, false),
+    eq(chatThreads.hidden, false),
+    eq(chatThreads.archived, false),
+  );
+}
+
+// A mute or archive can commit during remote access checks. Read the thread
+// and the actual recipient in the same statement just before sending.
+function threadAllowsPush(thread: PushThread) {
+  return exists(
+    new QueryBuilder()
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
+      .where(pushThreadCondition(thread)),
+  );
+}
+
 const loadUserPushTargets$ = command(
   async (
     { get },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly threadId: string;
+    args: PushThread & {
       readonly webConfigured: boolean;
       readonly apnsConfigured: boolean;
       readonly fcmConfigured: boolean;
@@ -160,7 +181,6 @@ const loadUserPushTargets$ = command(
     signal: AbortSignal,
   ) => {
     const db = get(db$);
-    // Read at delivery time, not Run admission: the user may mute a running chat.
     const webSubscribed = args.webConfigured
       ? exists(
           db
@@ -170,23 +190,12 @@ const loadUserPushTargets$ = command(
         )
       : sql`false`;
     const [thread] = await db
-      .select({
-        webSubscribed: webSubscribed.mapWith(pgBooleanDecoder),
-        muted: chatThreads.muted,
-        hidden: chatThreads.hidden,
-        archived: chatThreads.archived,
-      })
+      .select({ webSubscribed: webSubscribed.mapWith(pgBooleanDecoder) })
       .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, args.threadId),
-          eq(chatThreads.orgId, args.orgId),
-          eq(chatThreads.userId, args.userId),
-        ),
-      )
+      .where(pushThreadCondition(args))
       .limit(1);
     signal.throwIfAborted();
-    if (!thread || thread.muted || thread.hidden || thread.archived) {
+    if (!thread) {
       return undefined;
     }
 
@@ -222,11 +231,7 @@ const loadUserPushTargets$ = command(
 const sendWebPushTargets$ = command(
   async (
     { get, set },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly status: PushDelivery["status"];
-      readonly notification: PushNotification;
+    args: PushDelivery & {
       readonly publicKey: string;
       readonly privateKey: string;
     },
@@ -257,7 +262,9 @@ const sendWebPushTargets$ = command(
     const subscriptions = await get(db$)
       .select()
       .from(pushSubscriptions)
-      .where(eq(pushSubscriptions.userId, args.userId));
+      .where(
+        and(eq(pushSubscriptions.userId, args.userId), threadAllowsPush(args)),
+      );
     signal.throwIfAborted();
     await Promise.all(
       subscriptions.map((subscription) => {
@@ -412,20 +419,7 @@ export const sendUserPushNotifications$ = command(
           })
         : []),
       ...(publicKey && privateKey && targets.webSubscribed
-        ? [
-            set(
-              sendWebPushTargets$,
-              {
-                userId: args.userId,
-                orgId: args.orgId,
-                status: args.status,
-                notification: args.notification,
-                publicKey,
-                privateKey,
-              },
-              signal,
-            ),
-          ]
+        ? [set(sendWebPushTargets$, { ...args, publicKey, privateKey }, signal)]
         : []),
     ]);
     signal.throwIfAborted();
@@ -510,12 +504,14 @@ type NativePushProviderDelivery =
       readonly fields: Record<string, unknown>;
     };
 
-const isCurrentNativePushRegistration$ = command(
+const canDeliverNativePush$ = command(
   async (
     { get },
     target: NativePushTarget,
     signal: AbortSignal,
   ): Promise<boolean> => {
+    // Badge-only updates span all threads and must still clear a muted chat.
+    const eligible = target.args.thread && threadAllowsPush(target.args.thread);
     if (target.platform === "iOS") {
       const [current] = await get(db$)
         .select({
@@ -531,6 +527,7 @@ const isCurrentNativePushRegistration$ = command(
             ),
             eq(iosPushRegistrations.revision, target.subscription.revision),
             eq(iosPushRegistrations.enabled, true),
+            eligible,
           ),
         );
       signal.throwIfAborted();
@@ -553,6 +550,7 @@ const isCurrentNativePushRegistration$ = command(
           ),
           eq(androidPushRegistrations.revision, target.subscription.revision),
           eq(androidPushRegistrations.enabled, true),
+          eligible,
         ),
       );
     signal.throwIfAborted();
@@ -626,7 +624,7 @@ const deliverNativePushRegistration$ = command(
         {
           userId: subscription.userId,
           sessionId: subscription.sessionId,
-          orgId: args.orgId,
+          orgId: args.thread?.orgId,
         },
         signal,
       ),
@@ -644,7 +642,7 @@ const deliverNativePushRegistration$ = command(
     }
     if (
       !activeSession.value ||
-      !(await set(isCurrentNativePushRegistration$, target, signal))
+      !(await set(canDeliverNativePush$, target, signal))
     ) {
       return;
     }
