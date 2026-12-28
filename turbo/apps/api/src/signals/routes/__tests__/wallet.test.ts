@@ -1547,7 +1547,7 @@ describe("Link wallet Run flows", () => {
   );
 
   it(
-    "wallet-027 recovers a lost creation response with the same provider idempotency key and the same intent",
+    "wallet-027 recovers from a lost creation response and duplicate throttling with the same provider idempotency key and the same intent",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
@@ -1565,6 +1565,12 @@ describe("Link wallet Run flows", () => {
             receivedBodies.push(body);
             if (receivedBodies.length === 1) {
               return HttpResponse.error();
+            }
+            if (receivedBodies.length === 2) {
+              return HttpResponse.json(
+                { error: { code: "spend_request_rate_limited" } },
+                { status: 429 },
+              );
             }
             return HttpResponse.json(
               {
@@ -1585,17 +1591,36 @@ describe("Link wallet Run flows", () => {
         clients.wallet.createSpend({ headers: member.runHeaders, body: input }),
         [502],
       );
+      const throttled = await accept(
+        clients.wallet.createSpend({ headers: member.runHeaders, body: input }),
+        [409],
+      );
+      expect(throttled.body.error.code).toBe("WALLET_CREATION_UNCERTAIN");
+      expect(throttled.body.error.message).toContain("wallet spend list");
+      expect(throttled.body.error.message).toContain(
+        "do not create a replacement",
+      );
+      const history = await accept(
+        clients.wallet.listSpends({ headers: member.runHeaders, query: {} }),
+        [200],
+      );
+      expect(history.body.data).toMatchObject([{ status: "creating" }]);
+      expect(receivedBodies).toHaveLength(2);
+
       const recovered = await accept(
         clients.wallet.createSpend({ headers: member.runHeaders, body: input }),
         [200],
       );
-      expect(recovered.body.intentId).toBe(input.intentId);
-      expect(receivedBodies).toHaveLength(2);
-      const expectedKey = `okou_wallet_${recovered.body.id}`;
-      expect(receivedBodies[0]?.request_approval).toBeTruthy();
-      expect(receivedBodies[1]?.request_approval).toBeTruthy();
-      expect(receivedBodies[0]?.idempotency_key).toBe(expectedKey);
-      expect(receivedBodies[1]?.idempotency_key).toBe(expectedKey);
+      expect(recovered.body).toMatchObject({
+        id: history.body.data[0]!.id,
+        intentId: input.intentId,
+        status: "pending_approval",
+      });
+      const expected = {
+        request_approval: true,
+        idempotency_key: `okou_wallet_${recovered.body.id}`,
+      };
+      expect(receivedBodies).toMatchObject([expected, expected, expected]);
     },
   );
 
