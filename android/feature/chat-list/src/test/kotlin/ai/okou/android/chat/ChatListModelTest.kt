@@ -1832,6 +1832,30 @@ internal class ChatListProjectNameTest : ChatListTestFixture() {
     }
 
     @Test
+    fun creationKeepsControlSeparatorsAndTrimsByteOrderMarks() {
+        catchUpModelTest({
+            createProjectWrite = { confirmedProject(it.name, it.id) }
+        }) { _, model ->
+            settleAfter { model.createProject("\uFEFF") }
+            assertNull(model.state.projectList.creation)
+            settleAfter { model.createProject("\uFEFF\u001C\uFEFF") }
+            assertEquals("\u001C", model.singleProject.name)
+        }
+    }
+
+    @Test
+    fun renameUsesProjectWhitespaceForSubmissionAndChangeDetection() {
+        val input = "\uFEFF\u001C\uFEFF"
+        refreshedModelTest(HeldProjectRenameService(), settle = true) { service, model ->
+            assertNull(renameProject(model, "\uFEFF"))
+            assertEquals("\u001C", renameProject(model, input)?.name)
+            release(service.response, settle = true)
+            assertEquals("\u001C", model.singleProject.name)
+            assertNull(renameProject(model, input))
+        }
+    }
+
+    @Test
     fun creationChecksCodePointsAfterTrimmingTheName() {
         catchUpModelTest({
             createProjectWrite = { confirmedProject(it.name, it.id) }

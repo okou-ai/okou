@@ -501,7 +501,8 @@ silent while preserving in-memory state.
     `Chats`, expands the new Project, scrolls to it and restores keyboard focus
     to its header. On iOS the new Project joins the list expanded.
 - **Rename** trims input, requires a nonblank name and applies the same length
-  limit to Projects only. Android keeps the single-field
+  limit to Projects only. On Android, renaming a Project uses the same
+  ECMAScript whitespace rules as creation. Android keeps the single-field
   [dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) for
   `Rename project` and the [nested page](#manage-chat) for `Rename chat`. Done
   submits. Show `Saving…` and keep edits on failure. iOS uses a native alert
@@ -580,6 +581,7 @@ actions on the same object and rolling back failed unconfirmed projections.
   archive/delete, `Move to project`, and Delete chat confirmation.
 - On Android, verify a Project name ending in an emoji at the limit survives
   folder selection, creation, rename and reload alongside other Projects.
+  Check that creation and rename trim `U+FEFF` and preserve `U+001C`–`U+001F`.
 - After a subfolder fails to open, edit the path and cancel. Check that the
   parent stays unselectable and retry opens the failed subfolder.
 - On Android, switch between touch and keyboard while a row menu, Manage chat,
