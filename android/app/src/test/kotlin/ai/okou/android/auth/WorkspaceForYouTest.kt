@@ -68,7 +68,7 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
     @Test
     fun onlyConfirmedSourceEditsRefreshTheWorkspaceFeed(): Unit =
         ChatListApiFixture().use { api ->
-            val sources = ProactiveSettingsApiFixture(api)
+            val sources = api.installProactiveSettings()
             val feed = Feed(api.service.forYou)
             check(
                 memberAuth(),
