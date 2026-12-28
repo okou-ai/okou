@@ -1688,6 +1688,10 @@ API origins and builds without a key skip reporting.
 
 ### Crash reporting
 
+The Play and website builds strip the Sentry installation ID from both the
+user and device fields of crash and ANR reports before sending them. Reports
+retain the device model, OS, release, build and stack frames for diagnosis.
+
 Provision the Android project `android` in the `okou` Sentry organization and
 set the repository variable `SENTRY_DSN_ANDROID` to its public DSN. The production
 `SENTRY_AUTH_TOKEN` must have mapping upload access to that project. The signed
