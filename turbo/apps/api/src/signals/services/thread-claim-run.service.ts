@@ -15,7 +15,7 @@ import { hasChatLaunchTail } from "../external/chat-launch";
 import { chatTitleMutation, provisionalChatTitle } from "./chat-title.service";
 import { estimateInput } from "./run-estimate.service";
 import { requestIO } from "../context/request-io";
-import { captureTemplateUsage$ } from "./template-usage-telemetry";
+import { captureTemplateUsage } from "./template-usage-telemetry";
 import { writeDb$ } from "../external/db";
 import { dispatchCompleteSideEffects$ } from "./agent-run-lifecycle.service";
 import { finalizeClaimedRunUserMessage$ } from "./chat-run-event.service";
@@ -665,7 +665,6 @@ type ClaimLaunchRecord =
       readonly kind: "prompt";
       readonly context: QueuedPromptLaunchContext;
       readonly templates: readonly LiveGenerationTemplate[];
-      readonly featureSwitchContext: BootstrapFeatureSwitchContext;
     }
   | {
       readonly kind: "automation";
@@ -1176,7 +1175,6 @@ export function createThreadClaimRunObjects(
         launchRecord: {
           kind: "prompt",
           templates: templates.selections,
-          featureSwitchContext: features,
           context: {
             userId: head.userId,
             orgId: args.orgId,
@@ -2384,8 +2382,7 @@ export function createThreadClaimRunObjects(
         const record = context.launchRecord;
         if (record.kind === "prompt" && record.templates.length > 0) {
           requestIO().telemetry(
-            set(
-              captureTemplateUsage$,
+            captureTemplateUsage(
               {
                 userId: context.head.userId,
                 orgId: context.head.orgId,
@@ -2393,7 +2390,6 @@ export function createThreadClaimRunObjects(
                 runId: result.admittedLaunch.run.id,
                 sourceEventId: context.head.id,
                 dispatchPath: "queued-claim",
-                featureSwitchContext: record.featureSwitchContext,
                 templates: record.templates,
               },
               signal,
