@@ -49,21 +49,21 @@ and limit iOS retry to reading. A read retry never repeats a send or discard.
 
 ## Single-draft review
 
-Show the provider and sender, nonempty recipient fields, subject, status,
-selectable message and available attachments. End with
-[Open in Gmail or Open in Outlook](../shared/layout-and-navigation.md#external-links)
-when available. Keep sent email read-only with its provider link.
+Show the recipients, subject, selectable message and available attachments.
+Keep sent email read-only. End both views with the [provider link](../shared/layout-and-navigation.md#external-links)
+when available (`Open in Gmail` or `Open in Outlook`).
 
-- **Android** uses inset groups with wrapping values for `From`, `To`, `Cc`,
-  `Bcc`, `Subject` and `Status`. Put delivery status first, followed by
-  fields and `Message`. Use `Sent email` for a sent message. Preserve visible
-  links, lists, quotes and table rows in formatted mail. Leave remote images
-  inactive. Open phone links in the dialer and leave unsafe links as text.
-  Report failed launches in the panel.
-- **iOS** uses selectable plain text. Ordinary drafts open an `Email` sheet
-  with grouped fields. Reviewed Gmail opens a full-height `Draft` sheet
-  (`Email` once sent) with the subject as heading, then sender and recipient
-  lines above the message.
+- **Android** shows delivery status first, then inset groups with wrapping
+  fields and `Message`. Pair the sender and provider in `From`. Show nonempty
+  `To`, `Cc` and `Bcc` fields, then `Subject` and `Status`.
+  Use `Sent email` for a sent message. Preserve visible links, lists, quotes
+  and table rows in formatted mail. Leave remote images inactive. Open phone
+  links in the dialer and leave unsafe links as text. Report failed launches
+  in the panel.
+- **iOS** uses plain text. The ordinary `Email` sheet groups `To`, optional
+  `Cc`, `Subject` and `Status` above `Message`. Reviewed Gmail opens a
+  full-height `Draft` sheet (`Email` once sent) with the subject as heading,
+  then `From` and nonempty `To`, `Cc` and `Bcc` lines above the message.
 
 ### Quoting and images on Android
 
@@ -78,8 +78,8 @@ copied and quoted text. A replaced draft must show its own images.
 
 ### Attachments
 
-On iOS show a noninteractive `1 file` or `N files` count for ordinary drafts.
-Reviewed Gmail lists filenames with `File details unavailable` for unknown
+On iOS the ordinary `Email` sheet shows a noninteractive `1 file` or `N files`
+count. Reviewed Gmail lists filenames with `File details unavailable` for unknown
 name and type. Omit an empty list. Distinguish `Attachment list unavailable.`
 from no files and direct users to `Open Gmail to check or download attachments.`
 
@@ -108,8 +108,9 @@ Ask `Discard this draft?` for ordinary drafts. Use
 
 - **Android** uses tonal destructive actions. `Reconnect` opens the connector
   panel and returns to the refreshed draft after successful reconnection.
-- **iOS** uses system confirmation for ordinary drafts. For reviewed Gmail,
-  replace the actions inline with `Send this email?`, `Send` and `Cancel`.
+- **iOS** asks `Send this email?` in a system dialog with the recipients for
+  ordinary drafts. For reviewed Gmail, replace the actions inline with the
+  same question, `Send` and `Cancel`.
   Stack actions at large text sizes. Cancelling returns to the same draft.
   Closing or changing the message clears confirmation. When reconnection
   is required, show `Reconnect your mail account on the web to send this draft.`
@@ -143,6 +144,8 @@ it stops qualifying. Recovery requires a fresh choice.
 - **iOS** uses a full-height sheet with `All`, `Draft` and `Sent` segments.
   Load 20 rows at a time while scrolling. Offer `Expand all` or `Collapse all`.
   Each `Email details` disclosure opens inline with individual actions.
+  Show the provider, sender, recipient fields including nonempty `Cc` and
+  `Bcc`, and available attachment filenames.
   Offer retry for a failed summary. For a missing draft show
   `Email draft unavailable. It was sent or deleted elsewhere.`
 
@@ -243,8 +246,8 @@ regardless of the number of affected recipients. Omit zero counts.
 
 ## Verification
 
-- Open a draft from a card and a batch. Check recipients, selectable body,
-  provider link and reachable actions with large text. On Android, check
+- Open a draft from a card and a batch. Compare recipient fields, selectable
+  body, provider link and reachable actions with large text. On Android, check
   the screen reader label for a slow image and the visible error if it fails.
 - Retry a Gmail timeout and distinguish unavailable mail from a failed read.
 - After a failed Gmail review check on Android, verify the footer message,

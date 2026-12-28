@@ -89,11 +89,14 @@ Back, VoiceOver escape or a tap outside closes an empty editor. With text
 present an outside tap preserves the note and on iOS lowers the keyboard.
 
 - **Android** shows a destination chip for an existing chat. Preserve the
-  note and attachments on refresh. If the destination changes, require fresh
-  confirmation for attachments. Allow editing while checking access but
-  disable `Send`. On a lookup error keep the draft and retry on refresh or
-  reopen. Only confirmed deletion redirects the first send to a new chat on
-  that tap. [Project targets](composer.md#project-target) require reselection.
+  note and attachments on refresh. If a refresh changes the destination or
+  the suggestion’s context before submission, require a new tap on `Send`.
+  Dismiss any open confirmation to skip failed uploads and ask again before
+  sending without those files.
+  Allow editing while checking access but disable `Send`. On a lookup error
+  keep the draft and retry on refresh or reopen. Only confirmed deletion
+  redirects the first send to a new chat on that tap.
+  [Project targets](composer.md#project-target) require reselection.
 - **Android** requires a note or mention even with uploads. Collapsing keeps
   the draft. `Add to chat` offers camera, photos, files and `Clear draft`.
   Holding voice shows `Release to transcribe` without slide targets.
@@ -167,8 +170,9 @@ standalone panels at `40%` of available height and allow pull-to-refresh on iOS.
   text, reduced motion and a short window above the keyboard.
 - Compare draft preparation with immediate send. Verify consent, the
   original destination and a single submission.
-- Check custom direction files, dictation, collapse, access failure and
-  recovery after an unsuccessful send.
+- Check custom direction files, dictation, collapse and recovery after an
+  access or send failure. On Android, a changed suggestion must prompt
+  again before sending without failed uploads.
 - Dismiss a suggestion, enable an automation and acknowledge expiring
   credits. A failed action keeps the card usable.
 - Compare initial failure, a failed refresh with cards and the caught-up state.
