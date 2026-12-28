@@ -29,6 +29,7 @@ import {
   cronRetainChatEventsContract,
   cronRunEstimatesContract,
   cronSnapshotChatEventsContract,
+  cronSteerRunTimeBudgetContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
@@ -122,6 +123,7 @@ import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billin
 import { cronRetainChatEventsRoutes } from "../cron-retain-chat-events";
 import { cronRunEstimatesRoutes } from "../cron-run-estimates";
 import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
+import { cronSteerRunTimeBudgetRoutes } from "../cron-steer-run-time-budget";
 import { feedRoutes } from "../feed";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
@@ -6605,14 +6607,15 @@ describe("Nightly Learning", () => {
   );
 });
 
-describe("Run credit budget", () => {
+describe("Run credit budget and pending inputs", () => {
   const context = testContext();
   const fixture = createChatEventsFixture(context);
+  const usage = setupApp({
+    context,
+    routes: cronProcessUsageEventsRoutes,
+  })(cronProcessUsageEventsContract);
 
-  async function prepare(
-    plan: "Free" | "Pro" | "Team",
-    settle: () => Promise<void>,
-  ) {
+  async function prepare(plan: "Free" | "Pro" | "Team") {
     const actor = fixture.bdd.user();
     if (!actor.orgId) {
       throw new Error("Expected the actor's workspace");
@@ -6657,7 +6660,12 @@ describe("Run credit budget", () => {
           sandboxHeaders,
           [200],
         );
-        await settle();
+        await accept(
+          usage.process({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
         const { input } = await fixture.api.nextSteerableInput(
           execution.sandboxToken,
           run.runId,
@@ -6667,51 +6675,107 @@ describe("Run credit budget", () => {
       return { run, execution, sandboxHeaders, spend };
     }
 
-    return { start, balance };
+    return { actor, start, balance };
   }
 
-  it("steers Pro and Team runs at 500 credits even when half the starting balance is higher", async () => {
-    // The settlement cron can charge pending usage in any workspace.
-    const cron = (
-      await setupApp({
-        context,
-        routes: cronProcessUsageEventsRoutes,
-        isolatePg: true,
-      })
-    )(cronProcessUsageEventsContract);
-    const settle = async () => {
-      await accept(
-        cron.process({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
-    };
-    for (const plan of ["Pro", "Team"] as const) {
-      const { start, balance } = await prepare(plan, settle);
-      const run = await start("Review a report");
-      await expect(run.spend(balance - 501)).resolves.toBeNull();
-      const warning = await run.spend(1);
-      expect(warning?.prompt).toContain("Available credits are running low");
-    }
-  });
+  it(
+    "chat-events-budget-steer-001 retries missed input wakes and warns only active Runs",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      // The sweep can append warnings and reannounce pending inputs in any workspace.
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronSteerRunTimeBudgetRoutes,
+          isolatePg: true,
+        })
+      )(cronSteerRunTimeBudgetContract);
+      async function sweep() {
+        context.mocks.runnerControl.mockClear();
+        const result = await accept(
+          cron.steer({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+        return result.body;
+      }
 
-  it("steers once at half the starting balance and recalculates on the next run", async () => {
-    const cron = (
-      await setupApp({
-        context,
-        routes: cronProcessUsageEventsRoutes,
-        isolatePg: true,
-      })
-    )(cronProcessUsageEventsContract);
-    const { start } = await prepare("Free", async () => {
-      await accept(
-        cron.process({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
+      const { actor, start } = await prepare("Free");
+      const completed = await start("Finish before the sweep");
+      await fixture.completeChatRunOk(
+        completed.run.runId,
+        completed.sandboxHeaders,
       );
+      const { run, execution } = await start("Stay active through the sweep");
+      const notice = ["active-input", { runIds: [run.runId] }];
+      const eventIds = [randomUUID(), randomUUID()];
+      for (const clientEventId of eventIds) {
+        context.mocks.runnerControl.mockClear();
+        context.mocks.runnerControl
+          .mockReturnValueOnce(new HttpResponse(null, { status: 503 }))
+          .mockReturnValueOnce(new HttpResponse(null, { status: 503 }));
+        await fixture.chat.requestSendEvent(
+          actor,
+          { threadId: run.threadId, prompt: "Queued update", clientEventId },
+          [201],
+        );
+        expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+          notice,
+          notice,
+        ]);
+      }
+
+      // No reconnect, heartbeat, new input or time warning can rescue these wakes.
+      await expect(sweep()).resolves.toStrictEqual({ scanned: 0, steered: 0 });
+      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([notice]);
+      for (const eventId of eventIds) {
+        const { input } = await fixture.api.nextSteerableInput(
+          execution.sandboxToken,
+          run.runId,
+        );
+        expect(input?.eventId).toBe(eventId);
+        await fixture.api.declareSteeredInput(
+          execution.sandboxToken,
+          run.runId,
+          eventId,
+        );
+      }
+      await sweep();
+      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([]);
+
+      await expect(
+        withMockNowForTest(now() + 116 * 60_000, sweep),
+      ).resolves.toStrictEqual({
+        scanned: 1,
+        steered: 1,
+      });
+      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([notice]);
+      const outcome = await fixture.api.readThreadRunOutcome(
+        actor,
+        completed.run.threadId,
+        completed.run.runId,
+      );
+      expect(outcome.status).toBe("completed");
+      async function warnings(threadId: string) {
+        const { events } = await fixture.chat.listThreadEvents(actor, threadId);
+        return events.filter((event) => {
+          return event.eventType === "input.budget";
+        });
+      }
+      await expect(warnings(run.threadId)).resolves.toHaveLength(1);
+      await expect(warnings(completed.run.threadId)).resolves.toStrictEqual([]);
+    },
+  );
+
+  it("steers once at half the starting balance or 500 credits and recalculates for each Run", async () => {
+    // The settlement cron can charge pending usage in any workspace.
+    await setupApp({
+      context,
+      routes: cronProcessUsageEventsRoutes,
+      isolatePg: true,
     });
+    const { start } = await prepare("Free");
     const first = await start("Research a portfolio");
     await expect(first.spend(499)).resolves.toBeNull();
     context.mocks.runnerControl.mockClear();
@@ -6741,5 +6805,13 @@ describe("Run credit budget", () => {
     expect((await second.spend(1))?.prompt).toContain(
       "Available credits are running low",
     );
+
+    for (const plan of ["Pro", "Team"] as const) {
+      const { start, balance } = await prepare(plan);
+      const run = await start("Review a report");
+      await expect(run.spend(balance - 501)).resolves.toBeNull();
+      const warning = await run.spend(1);
+      expect(warning?.prompt).toContain("Available credits are running low");
+    }
   });
 });

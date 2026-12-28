@@ -3,10 +3,7 @@ import { server } from "../../../mocks/server";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { randomUUID } from "node:crypto";
-import {
-  cronCleanupBackgroundJobsContract,
-  cronSteerRunTimeBudgetContract,
-} from "@okouai/api-contracts/contracts/cron";
+import { cronCleanupBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
 import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import {
@@ -19,7 +16,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { createBddApi } from "./helpers/api-bdd";
-import { cronSteerRunTimeBudgetRoutes } from "../cron-steer-run-time-budget";
 import { cronCleanupBackgroundJobsRoutes } from "../cron-cleanup-background-jobs";
 import { gmailRunAttachmentRoutes } from "../gmail-run-attachments";
 import { runnersRoutes } from "../runners";
@@ -39,7 +35,6 @@ const app = setupApp({
     ...webFileUrlRoutes,
     ...runnersRoutes,
     ...cronCleanupBackgroundJobsRoutes,
-    ...cronSteerRunTimeBudgetRoutes,
   ],
 });
 const files = app(webFilesContract);
@@ -568,8 +563,12 @@ test("one approved card queues an isolated file input, even when the original ru
       body: { ...body, authorizedConnectionId: oauth.connectionId },
     });
   };
+  context.mocks.runnerControl.mockClear();
   await accept(approved(), [201]);
   await accept(approved(), [201]);
+  expect(context.mocks.runnerControl).toHaveBeenCalledWith("active-input", {
+    runIds: [runId],
+  });
   expect(calls).toStrictEqual(["message", "invoice", "items"]);
   const inputId = gmailAttachmentInputId(threadId, reply.id);
   const queued = await fixture.chat.listThreadEvents(actor, threadId);
@@ -605,17 +604,6 @@ test("one approved card queues an isolated file input, even when the original ru
     }),
     [404],
   );
-  // The minute sweep may repeat the wake but cannot steer a file-only head.
-  context.mocks.runnerControl.mockClear();
-  await accept(
-    app(cronSteerRunTimeBudgetContract).steer({
-      headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-    }),
-    [200],
-  );
-  expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
-    ["active-input", { runIds: [runId] }],
-  ]);
   const poll = await accept(
     steer.next({ headers: original.sandboxHeaders, params: { runId } }),
     [200],

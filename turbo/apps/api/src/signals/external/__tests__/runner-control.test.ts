@@ -297,6 +297,82 @@ test("repeats an ambiguous idempotent delivery once and counts a persistent fail
   expect(bodies).toStrictEqual([expected, expected]);
 });
 
+const inputPath =
+  "https://:host.okou.app/runners/:id/control/runs/active-input";
+
+function sweepInputs(
+  runs: ReturnType<typeof recipients>,
+  minute: number,
+  deadline: AbortSignal,
+) {
+  return withNowScopeForTest(
+    async () => {
+      return await sendRunnerControl(
+        runs,
+        { path: "runs/active-input" },
+        context.signal,
+      );
+    },
+    {
+      value: minute * 60_000,
+      startDeadline: () => {
+        return deadline;
+      },
+    },
+  );
+}
+
+test("wakes a healthy Runner before retries exhaust the input sweep deadline", async () => {
+  const deadline = new AbortController();
+  const healthy = runner();
+  const runs = [...recipients(1), ...recipients(1), ...recipients(1, healthy)];
+  const attempted = new Set<string>();
+  server.use(
+    http.post(inputPath, ({ params, request }) => {
+      // Model a deadline that expires during retries of the first two owners.
+      if (attempted.has(request.url)) {
+        deadline.abort();
+      }
+      attempted.add(request.url);
+      return params.id === healthy.runnerId
+        ? HttpResponse.json({ unresolvedRunIds: [] })
+        : HttpResponse.error();
+    }),
+  );
+
+  const result = await sweepInputs(runs, 0, deadline.signal);
+  expect(attempted.size).toBe(3);
+  expect(result).toMatchObject({ batches: 3, unresolved: 2 });
+});
+
+test("the next minute reaches a healthy Runner skipped when initial requests consumed the entire budget", async () => {
+  const healthy = runner();
+  const runs = [runner(), runner(), runner(), runner(), healthy].flatMap(
+    (owner) => {
+      return recipients(1, owner);
+    },
+  );
+  const results = [];
+  for (const minute of [0, 1]) {
+    const deadline = new AbortController();
+    let timeouts = 0;
+    server.use(
+      http.post(inputPath, ({ params }) => {
+        if (params.id === healthy.runnerId) {
+          return HttpResponse.json({ unresolvedRunIds: [] });
+        }
+        timeouts++;
+        if (timeouts === 4) {
+          deadline.abort();
+        }
+        return HttpResponse.error();
+      }),
+    );
+    results.push(await sweepInputs(runs, minute, deadline.signal));
+  }
+  expect(results).toMatchObject([{ unresolved: 5 }, { unresolved: 4 }]);
+});
+
 test("a shared deadline leaves queued batches unresolved and caller cancellation still propagates", async () => {
   const deadline = new AbortController();
   const runs = recipients(2 * RUNNER_CONTROL_MAX_RUNS + 1);

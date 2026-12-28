@@ -34,7 +34,7 @@ export function runnerControlHttp(mocks: ApiTestMocks) {
     return http.post(`*/control/runs/${action}`, async ({ request }) => {
       const owner = processes.get(request.url.slice(0, -action.length));
       if (!owner) {
-        return;
+        return new HttpResponse(null, { status: 404 });
       }
       if (
         request.headers.get("authorization") !==

@@ -23,10 +23,12 @@ import {
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { mapConcurrent } from "../../lib/map-concurrent";
-import { deadlineAfter } from "../../lib/time";
+import { deadlineAfter, now } from "../../lib/time";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 
 const L = logger("RunnerControl");
+// Leave room for the Worker's other outbound connections.
+const MAX_CONCURRENT_BATCHES = 2;
 
 export interface RunnerControlTarget {
   readonly hostname: string;
@@ -256,33 +258,45 @@ export async function sendRunnerControl(
   const { batches, unassigned, invalid } = groupControlRuns(runs, action);
   const deadline = AbortSignal.any([signal, deadlineAfter(2000)]);
   let requests = 0;
-  // Leave room for the Worker's other outbound connections.
-  const residuals = await mapConcurrent(
-    batches,
-    2,
-    async ({ target, runIds, action: part }) => {
-      let pending = runIds;
-      for (let attempt = 0; attempt < 2 && !deadline.aborted; attempt++) {
-        requests++;
-        const sent = await settleIncludingAbort(
-          sendBatch(target, pending, part, deadline),
-        );
-        signal.throwIfAborted();
-        // A lost reply is safe to repeat only for the identical, idempotent scope.
-        if (sent.ok) {
-          pending = sent.value.unresolved;
-          if (!sent.value.retry || pending.length === 0) {
-            break;
-          }
-        }
+  let unresolved = invalid;
+  let pending = batches;
+  // A stable page of pending inputs can outlast a partial outage. Rotate the
+  // first pair each minute so the same slow owners cannot block every sweep.
+  if (
+    action.path === "runs/active-input" &&
+    batches.length > MAX_CONCURRENT_BATCHES
+  ) {
+    const minute = Math.floor(now() / 60_000);
+    const start = (minute * MAX_CONCURRENT_BATCHES) % batches.length;
+    pending = batches.slice(start).concat(batches.slice(0, start));
+  }
+  // Spend the shared budget on first attempts before retrying failed batches.
+  for (let attempt = 0; attempt < 2 && pending.length > 0; attempt++) {
+    const retries: ControlBatch[] = [];
+    await mapConcurrent(pending, MAX_CONCURRENT_BATCHES, async (batch) => {
+      if (deadline.aborted) {
+        unresolved += batch.runIds.length;
+        return;
       }
-      return pending.length;
-    },
-  );
+      requests++;
+      const sent = await settleIncludingAbort(
+        sendBatch(batch.target, batch.runIds, batch.action, deadline),
+      );
+      signal.throwIfAborted();
+      const remaining = sent.ok ? sent.value.unresolved : batch.runIds;
+      if (
+        attempt === 0 &&
+        remaining.length > 0 &&
+        (!sent.ok || sent.value.retry)
+      ) {
+        retries.push({ ...batch, runIds: remaining });
+      } else {
+        unresolved += remaining.length;
+      }
+    });
+    pending = retries;
+  }
   signal.throwIfAborted();
-  const unresolved = residuals.reduce((total, count) => {
-    return total + count;
-  }, invalid);
   const result = {
     batches: batches.length,
     requests,

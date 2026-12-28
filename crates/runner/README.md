@@ -165,10 +165,11 @@ fail before any effect. A 409 indicates a generation mismatch and a 503
 indicates unavailable admission.
 
 The API groups identical parameters per process within one operation. Each
-action sends up to two batches concurrently and allows one retry within a
-two-second HTTP budget. A changed generation never redirects work to a new
-owner. Inspect the API's `Runner control delivery incomplete` warnings for
-residual failures. HTTP admission does not confirm execution.
+action sends up to two batches concurrently. First attempts take priority
+over a single retry within the same two-second HTTP budget. A changed
+generation never redirects work to a new owner. Inspect the API's
+`Runner control delivery incomplete` warnings for residual failures.
+HTTP admission does not confirm execution.
 
 - Cancellation uses the owner captured at the committed transition, even when
   it released the active slot. The Runner still checks cancellation every 30 s.
@@ -177,7 +178,9 @@ residual failures. HTTP admission does not confirm execution.
 - Input notifications carry only Run IDs. Startup, steering follow-up and the
   existing minute job recover missed wakes. The job revisits unrevoked prompts
   and Run-specific reminders, including those outside the time warning window.
-  A reader can decline to steer the queue head even after repeated wakes.
+  Each minute it starts with a different pair of batches so slow owners cannot
+  repeatedly block the same recipients. A reader can decline to steer the
+  queue head even after repeated wakes.
 - Connector wakes carry only the targets selected for that user or workspace.
   The registered sync worker performs the refresh. Persistent delivery failure
   can leave its view stale.
