@@ -877,29 +877,6 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
-    fun presetWaitsForForegroundBetweenRetriedChatCreationAndSending() =
-        checkAt10s { service, _, model ->
-            val create = service.create
-            val created = service.gate()
-            service.create = { request ->
-                if (service.creates.size == 1) throw networkError()
-                created.await()
-                create(request)
-            }
-            val result = async { model.sendPreset() }
-            runCurrent()
-            val original = service.creates.single()
-            advanceAndRun(3_000)
-            assertEquals(listOf(original, original), service.creates)
-            runStep { foreground.value = false }
-            runStep { created.complete(Unit) }
-            assertTrue(service.requests.isEmpty())
-            runStep { foreground.value = true }
-            assertEquals(original.clientThreadId, service.requests.single().threadId)
-            assertEquals(Disposition.Accepted, result.await()?.disposition)
-        }
-
-    @Test
     fun presetRetriesAfterCheckingStatusAndUsesReadReceiptOnLostResponse() {
         checkAt10s { service, _, model ->
             service.failFirstWrite({ httpError(503, retryAfter = 7) }) {
@@ -1750,6 +1727,80 @@ internal class ChatComposerDraftRefreshTest : ChatComposerModelTestFixture() {
         }
 }
 
+internal class ChatComposerForegroundDeliveryTest : ChatComposerModelTestFixture() {
+    @Test
+    fun existingChatWaitsForForegroundAndAcceptsAnInFlightReplayInBackground() =
+        checkOpened { service, _, model ->
+            val receipt = service.gate()
+            service.write = { request ->
+                if (service.requests.size == 1) throw networkError()
+                receipt.await()
+                AcceptedInput(checkNotNull(request.threadId))
+            }
+            editAndSend(model, existing, "Original")
+            val original = service.requests.single()
+            model.edit(existing, "Later draft")
+            advanceAndRun(1_000)
+            runStep { foreground.value = false }
+            advanceAndRun(11_000)
+            assertTrue(service.observations.isEmpty())
+            assertEquals(listOf(original), service.requests)
+            assertTrue(model.messages().single().sending)
+
+            runStep { foreground.value = true }
+            assertEquals(listOf(original.threadId to original.clientEventId), service.observations)
+            assertEquals(listOf(original, original), service.requests)
+            runStep { foreground.value = false }
+            runStep { receipt.complete(Unit) }
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertNull(model.entry().pending)
+            assertEquals("Later draft", model.entry().text)
+            runStep { foreground.value = true }
+            assertEquals(listOf(original, original), service.requests)
+        }
+
+    @Test
+    fun losingAccessWhilePausedPreventsStatusAndReplayOnReturn() {
+        var authorized = true
+        check(authorized = { authorized }) { service, _, create ->
+            val model = openModel(create)
+            service.write = { throw networkError() }
+            editAndSend(model, existing, "Original")
+            val original = service.requests.single()
+            runStep { foreground.value = false }
+            advanceAndRun(3_000)
+            authorized = false
+            runStep { foreground.value = true }
+            assertTrue(service.observations.isEmpty())
+            assertEquals(listOf(original), service.requests)
+        }
+    }
+
+    @Test
+    fun presetWaitsForForegroundBetweenRetriedChatCreationAndSending() =
+        check(wallMillis = { 10_000L }) { service, _, createModel ->
+            val model = createModel(false, identity)
+            val create = service.create
+            val created = service.gate()
+            service.create = { request ->
+                if (service.creates.size == 1) throw networkError()
+                created.await()
+                create(request)
+            }
+            val result = async { model.sendPreset() }
+            runCurrent()
+            val original = service.creates.single()
+            advanceAndRun(3_000)
+            assertEquals(listOf(original, original), service.creates)
+            runStep { foreground.value = false }
+            runStep { created.complete(Unit) }
+            assertTrue(service.requests.isEmpty())
+            runStep { foreground.value = true }
+            assertEquals(original.clientThreadId, service.requests.single().threadId)
+            assertEquals(Disposition.Accepted, result.await()?.disposition)
+        }
+}
+
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     @Test
     fun replacingAnOversizedAttachmentPreservesItsSlotAndUploadedSibling() =
@@ -2033,54 +2084,6 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         assertTrue(service.requests.isEmpty())
         assertEquals(whitespace, store.journal().drafts[existing.key]!!.text)
         assertEquals("", service.draftText())
-    }
-
-    @Test
-    fun existingChatWaitsForForegroundAndAcceptsAnInFlightReplayInBackground() =
-        checkOpened { service, _, model ->
-            val receipt = service.gate()
-            service.write = { request ->
-                if (service.requests.size == 1) throw networkError()
-                receipt.await()
-                AcceptedInput(checkNotNull(request.threadId))
-            }
-            editAndSend(model, existing, "Original")
-            val original = service.requests.single()
-            model.edit(existing, "Later draft")
-            advanceAndRun(1_000)
-            runStep { foreground.value = false }
-            advanceAndRun(11_000)
-            assertTrue(service.observations.isEmpty())
-            assertEquals(listOf(original), service.requests)
-            assertTrue(model.messages().single().sending)
-
-            runStep { foreground.value = true }
-            assertEquals(listOf(original.threadId to original.clientEventId), service.observations)
-            assertEquals(listOf(original, original), service.requests)
-            runStep { foreground.value = false }
-            runStep { receipt.complete(Unit) }
-            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
-            assertNull(model.entry().pending)
-            assertEquals("Later draft", model.entry().text)
-            runStep { foreground.value = true }
-            assertEquals(listOf(original, original), service.requests)
-        }
-
-    @Test
-    fun losingAccessWhilePausedPreventsStatusAndReplayOnReturn() {
-        var authorized = true
-        check(authorized = { authorized }) { service, _, create ->
-            val model = openModel(create)
-            service.write = { throw networkError() }
-            editAndSend(model, existing, "Original")
-            val original = service.requests.single()
-            runStep { foreground.value = false }
-            advanceAndRun(3_000)
-            authorized = false
-            runStep { foreground.value = true }
-            assertTrue(service.observations.isEmpty())
-            assertEquals(listOf(original), service.requests)
-        }
     }
 
     @Test
