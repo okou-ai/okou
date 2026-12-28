@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.118.0](https://github.com/okou-ai/okou/compare/api-v3.117.0...api-v3.118.0) (2026-12-28)
+
+
+### Features
+
+* open local coding agents from the device panel ([#60333](https://github.com/okou-ai/okou/issues/60333)) ([8e37dba](https://github.com/okou-ai/okou/commit/8e37dba992b3cd4fcf68e9ee0478399b7d7dc1f5))
+
+
+### Refactoring
+
+* **api:** remove expired workflow schedule compatibility ([#60394](https://github.com/okou-ai/okou/issues/60394)) ([20a584f](https://github.com/okou-ai/okou/commit/20a584f90ba61a614b20322eedc8014ac0d020d5))
+* **platform:** simplify artifact reads, sharing and import sessions ([#60327](https://github.com/okou-ai/okou/issues/60327)) ([e42da46](https://github.com/okou-ai/okou/commit/e42da466f4f1be5d6d075ef0e72284014570ecb9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.0
+    * @okouai/core bumped to 8.1042.0
+    * @okouai/db bumped to 3.53.17
+    * @okouai/pi-agent-runtime bumped to 1.59.73
+
 ## [3.117.0](https://github.com/okou-ai/okou/compare/api-v3.116.1...api-v3.117.0) (2026-12-27)
 
 
