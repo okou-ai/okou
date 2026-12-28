@@ -140,9 +140,9 @@ test("opening a template preview stops active hover clips and reopens with the s
 });
 
 function swatchColors(button: HTMLElement): string[] {
-  return Array.from(button.querySelectorAll("span"), (dot) => {
-    return dot.style.backgroundColor;
-  });
+  return Array.from(button.querySelectorAll("span"), (span) => {
+    return span.style.backgroundColor;
+  }).filter(Boolean);
 }
 
 test.each([false, true])(
@@ -170,6 +170,18 @@ test.each([false, true])(
     );
     const initialSwatches = swatchColors(colors);
     const otherInitialSwatches = swatchColors(otherColors);
+    expect(initialSwatches).toStrictEqual([
+      "#FFFFFF",
+      "#1A1726",
+      "#7257E6",
+      "#FF6B4A",
+      "#AEE63E",
+    ]);
+    expect(otherInitialSwatches).toStrictEqual([
+      "#FFFFFF",
+      "#16243B",
+      "#2F5BD0",
+    ]);
     const initialCover = card.querySelector("img")?.getAttribute("src");
     const otherInitialCover = otherCard
       .querySelector("img")
@@ -188,9 +200,17 @@ test.each([false, true])(
     expect(card.querySelector("img")?.getAttribute("src")).toBe(initialCover);
 
     click(getAction("tab", "Color Play"));
+    expect(
+      swatchColors(await findAction("button", "Color Play · Midnight stage")),
+    ).toStrictEqual(["#121316", "#F2F2F0", "#C6FF4A"]);
+    expect(
+      swatchColors(await findAction("button", "Color Play · Neon browser")),
+    ).toStrictEqual(["#111016", "#F4F2FA", "#3D7BFF", "#FF3D9A", "#C6FF4A"]);
     click(await findAction("button", "Color Play · " + deck.title));
     const reopened = await screen.findByRole("dialog");
-    click(await findAction("button", "Deep dive", reopened));
+    const deepDiveOption = await findAction("button", "Deep dive", reopened);
+    const expectedDeepDiveSwatch = swatchColors(deepDiveOption);
+    click(deepDiveOption);
     click(getAction("button", "Use this template", reopened));
     await waitFor(() => {
       expect(editor).toHaveTextContent(deck.title);
@@ -200,10 +220,11 @@ test.each([false, true])(
       "button",
       "Color Play · " + deck.title,
     );
+    expect(swatchColors(updatedColors)).toStrictEqual(expectedDeepDiveSwatch);
     expect(swatchColors(updatedColors)).toStrictEqual([
+      "#0E2A33",
+      "#EAF6F4",
       "#38C7B4",
-      "#5A93A8",
-      "#1F4A52",
     ]);
     expect(updatedCard.querySelector("img")?.getAttribute("src")).toContain(
       "-ocean-deep-",
@@ -262,9 +283,9 @@ test.each([false, true])(
       "Color Play · " + deck.title,
     );
     expect(swatchColors(restoredColors)).toStrictEqual([
+      "#0E2A33",
+      "#EAF6F4",
       "#38C7B4",
-      "#5A93A8",
-      "#1F4A52",
     ]);
     expect(restoredCard.querySelector("img")?.getAttribute("src")).toContain(
       "-ocean-deep-",
