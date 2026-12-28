@@ -116,12 +116,33 @@ internal class ConnectorAccountRenameRetryTest : ConnectorModelTestFixture() {
         assertEquals("工作日历", failed.account(CONNECTOR_CALENDAR, id).displayName)
     }
 
-    private fun TestScope.startOfflineRename(fixture: ConnectorApiFixture, model: ConnectorModel) {
+    private fun TestScope.startOfflineRename(
+        fixture: ConnectorApiFixture,
+        model: ConnectorModel,
+    ): ConnectorRenameEditor {
+        model.openRename(id, "Account")
+        val editor = checkNotNull(model.renameEditor)
+        editor.draft.input.setTextAndPlaceCursorAtEnd("Work")
         fixture.rejectConnection = true
-        assertTrue(model.rename(id, "Work"))
+        model.submitRename(editor, "Work")
         runCurrent()
         assertTrue(model.uiState.value.action?.busy == true)
         fixture.rejectConnection = false
+        return editor
+    }
+
+    private suspend fun TestScope.withRetryTokenHeld(
+        fixture: ConnectorApiFixture,
+        block: suspend () -> Unit,
+    ) {
+        val token = SuspendGate()
+        fixture.onToken = token::hold
+        completeOnExit(token.release) {
+            advanceUntilIdle()
+            assertTrue(token.started.isCompleted)
+            fixture.onToken = null
+            block()
+        }
     }
 
     @Test
@@ -135,6 +156,41 @@ internal class ConnectorAccountRenameRetryTest : ConnectorModelTestFixture() {
             assertEquals(1, fixture.renameRequests.get())
             assertEquals("Work", saved.account(CONNECTOR_CALENDAR, id).displayName)
         }
+
+    @Test
+    fun reentryKeepsThePendingSaveWhenTheSameAccountIsConfirmedBeforeDispatch() =
+        withCalendar { fixture, model ->
+            startOfflineRename(fixture, model)
+            model.pause()
+            model.reopen()
+            runCurrent()
+            assertNull(model.uiState.value.accounts.data)
+            assertTrue(model.uiState.value.action?.busy == true)
+
+            withRetryTokenHeld(fixture) {
+                model.resume()
+                model.uiState.first { it.accounts.data != null }
+            }
+            val saved = model.uiState.first { it.action?.busy != true }
+            assertEquals(ConnectorResult.Renamed, saved.action?.result)
+            assertEquals("Work", saved.account(CONNECTOR_CALENDAR, id).displayName)
+            assertEquals(1, fixture.renameRequests.get())
+        }
+
+    @Test
+    fun cachedAccountsAloneCannotAuthorizeARetryAfterReentry() = withCalendar { fixture, model ->
+        val editor = startOfflineRename(fixture, model)
+        editor.draft.input.setTextAndPlaceCursorAtEnd("Later")
+        model.pause()
+        model.reopen()
+        val failed = model.uiState.first { it.action?.busy != true }
+        assertNull(failed.accounts.data)
+        assertTrue(failed.selectedAccountContent.orEmpty().any { it.id == id })
+        assertEquals(ConnectorProblem.Failed, failed.action?.problem)
+        assertSame(editor, model.renameEditor)
+        assertEquals("Later", editor.draft.input.text.toString())
+        assertEquals(0, fixture.renameRequests.get())
+    }
 
     @Test
     fun changingSelectionReleasesTheActionBeforeTheRetryDeadline() =
@@ -153,13 +209,8 @@ internal class ConnectorAccountRenameRetryTest : ConnectorModelTestFixture() {
     @Test
     fun aRemovedAccountCannotBeRenamedEvenIfTheRetryIsAlreadyFetchingCredentials() =
         withCalendar { fixture, model ->
-            val token = SuspendGate()
             startOfflineRename(fixture, model)
-            fixture.onToken = token::hold
-            completeOnExit(token.release) {
-                advanceUntilIdle()
-                assertTrue(token.started.isCompleted)
-                fixture.onToken = null
+            withRetryTokenHeld(fixture) {
                 fixture.removeAccount(id)
                 model.invalidateTarget(calendarTarget)
                 model.uiState.first {

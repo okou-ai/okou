@@ -1037,11 +1037,13 @@ class ConnectorModel(
         if (!form.canSave) return false
         val target = ConnectorAccountTarget(selected, id)
         val editor = renameEditor
-        fun canRename(current: ConnectorUiState) =
-            authorized() &&
-                renameEditor === editor &&
-                current.detail.failure != ConnectorReadFailure.Unavailable &&
-                current.currentAccount(id) == target
+        // Reentry can temporarily clear the scoped list without retiring the account.
+        fun retired(current: ConnectorUiState) =
+            !authorized() ||
+                renameEditor !== editor ||
+                current.target != selected ||
+                current.detail.failure == ConnectorReadFailure.Unavailable ||
+                (current.accounts.isConfirmed && current.currentAccount(id) == null)
 
         return authorization.change(
             target,
@@ -1059,11 +1061,13 @@ class ConnectorModel(
             val saved =
                 retryUnexecutedWrite(
                     canWrite = authorized,
-                    awaitRetired = { mutableState.first { !canRename(it) } },
+                    awaitRetired = { mutableState.first(::retired) },
                 ) {
                     service.rename(selected, id, form.name) {
-                        if (!canRename(mutableState.value))
-                            throw CancellationException("Rename target retired")
+                        val current = mutableState.value
+                        if (retired(current)) throw CancellationException("Rename target retired")
+                        // Without confirmation at dispatch, report a save failure to the editor.
+                        check(current.accounts.data != null) { "Unconfirmed rename account" }
                     }
                 }
             replaceAccount(target, id) { it.copy(displayName = saved) }
