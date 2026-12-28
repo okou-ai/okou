@@ -1,6 +1,4 @@
 import { command } from "ccstate";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 
 import {
   hasHtmlPreviewNodes,
@@ -163,11 +161,7 @@ export const downloadMarkdownArtifact$ = command(
     const resolveResource: ResourceResolver = (url, resourceSignal) => {
       return set(requiredAttachmentSource$, url, resourceSignal);
     };
-    const htmlPreview =
-      input.format === "pdf" &&
-      (await get(featureSwitches$))[FeatureSwitchKey.MarkdownHtmlPreview] &&
-      "report";
-    signal.throwIfAborted();
+    const htmlPreview = input.format === "pdf" ? "report" : false;
     const tree = parseMessagePdfTree(source, htmlPreview);
     const cssTreeRuntime = hasHtmlPreviewNodes(tree)
       ? get(cssTreeRuntime$)

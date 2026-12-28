@@ -44,7 +44,6 @@ export enum FeatureSwitchKey {
   GoogleOAuthRemediation = "_googleOAuthRemediation",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
-  MarkdownHtmlPreview = "markdownHtmlPreview",
   FeishuIntegration = "_feishuIntegration",
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",

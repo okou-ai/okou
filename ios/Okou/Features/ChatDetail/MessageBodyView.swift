@@ -16,19 +16,16 @@ struct MessageActionContext: Hashable, Sendable {
 
   let threadID: String
   let isStreaming: Bool
-  let htmlPreviewEnabled: Bool
   let mediaGalleryEnabled: Bool
   let attachmentEventID: String?
   let separatesQuestions: Bool
 
   init(
-    threadID: String, isStreaming: Bool = false, htmlPreviewEnabled: Bool = false,
-    mediaGalleryEnabled: Bool = false, attachmentEventID: String? = nil,
-    separatesQuestions: Bool = false
+    threadID: String, isStreaming: Bool = false, mediaGalleryEnabled: Bool = false,
+    attachmentEventID: String? = nil, separatesQuestions: Bool = false
   ) {
     self.threadID = threadID
     self.isStreaming = isStreaming
-    self.htmlPreviewEnabled = htmlPreviewEnabled
     self.mediaGalleryEnabled = mediaGalleryEnabled
     self.attachmentEventID = attachmentEventID
     self.separatesQuestions = separatesQuestions
@@ -119,7 +116,7 @@ struct MessageBodyView: View, Equatable {
         MessageRenderUnitView(
           unit: plan.root, message: self, resources: plan.resources,
           measurement: plan.hasIndependentUnits ? unitMeasurement : nil)
-      } else if request.context.action?.htmlPreviewEnabled == true {
+      } else if request.context.action != nil && text.contains("html-preview") {
         MessageHTMLPlaceholder()
       } else if request.context.action?.isStreaming == true {
         OkouThinkingMark().padding(.leading, leadingProseInset)

@@ -534,7 +534,6 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         hub.searchKeyword,
         activeHubSearch.type,
         hub.searchArtifactsAvailable,
-        htmlPreviewEnabled = models.htmlPreviewEnabled,
         visible = hub.searchActive && !hub.phoneHubDetailVisible,
     )
 }

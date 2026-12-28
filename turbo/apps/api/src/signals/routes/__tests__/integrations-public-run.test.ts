@@ -1436,11 +1436,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await slackInbox();
-      inbox.owner.ownsFeatureSwitches();
-      await createAuthDeviceSupportApi(context).updateFeatureSwitches(
-        inbox.owner.actor,
-        { [FeatureSwitchKey.MarkdownHtmlPreview]: true },
-      );
       const root = inbox.mention("Write a plain text status update");
       const execution = await inbox.receive(root);
       expect(execution.appendSystemPrompt).not.toContain("html-preview");

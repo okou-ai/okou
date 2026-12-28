@@ -155,7 +155,6 @@ internal data class WorkspaceModels(
     val feedbackInOverlay: Boolean,
     val workflowTimezone: String,
     val debugRunLinksEnabled: Boolean,
-    val htmlPreviewEnabled: Boolean,
     val chatFormsEnabled: Boolean,
     val mediaGalleryEnabled: Boolean = false,
     val showReplyAvatars: Boolean = true,

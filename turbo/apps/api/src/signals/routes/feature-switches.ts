@@ -56,8 +56,21 @@ function featureSwitchResponseBody(params: {
     userId,
     overrides: switches,
   });
-  if (usesRegisteredSwitchesOnly(clientType)) {
+  if (clientType === CLIENT_TYPE_APP || clientType === CLIENT_TYPE_CLI) {
     return { switches, effectiveSwitches };
+  }
+  if (clientType === CLIENT_TYPE_ANDROID) {
+    return {
+      switches,
+      effectiveSwitches: {
+        ...effectiveSwitches,
+        // Surface: old app -> API. Pre-cleanup Android builds merge this key
+        // from effectiveSwitches after Lab updates and treat absence as off.
+        // Remove after replacement Android builds are live and the Android
+        // floor excludes pre-cleanup readers.
+        markdownHtmlPreview: true,
+      },
+    };
   }
   return {
     switches,
@@ -68,6 +81,10 @@ function featureSwitchResponseBody(params: {
       remoteDevices: true,
       mailBatchSend: true,
       mailBounceStatus: true,
+      // Surface: old app -> API. Pre-cleanup iOS and unidentified builds read
+      // markdownHtmlPreview from effectiveSwitches. Remove after replacement
+      // builds are live and enforced client floors exclude older readers.
+      markdownHtmlPreview: true,
       // Installed iOS apps also refresh their effective settings from this response.
       // Remove once supported builds show batch approvals and Computers directly.
       ...(clientType === CLIENT_TYPE_IOS
@@ -113,6 +130,13 @@ const enabledFeatureSwitchesResponse$ = command(
       return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
+    if (clientType !== CLIENT_TYPE_CLI) {
+      // Surface: old app -> API. Pre-cleanup Web, Android, iOS, and
+      // unidentified builds treat a missing markdownHtmlPreview entry as
+      // disabled. Remove after replacement builds are live and enforced
+      // client floors exclude older readers.
+      enabled.push("markdownHtmlPreview");
+    }
     if (!usesRegisteredSwitchesOnly(clientType)) {
       enabled.push("mailBatchSend", "mailBounceStatus");
       if (clientType === CLIENT_TYPE_IOS) {

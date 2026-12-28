@@ -225,7 +225,6 @@ fun ConversationRoute(
     shareReplyId: String? = null,
     remoteAccessVerified: Boolean = true,
     debugRunLinksEnabled: Boolean = false,
-    htmlPreviewEnabled: Boolean = false,
     chatFormsEnabled: Boolean = false,
     showReplyAvatars: Boolean = true,
     overlayDismissEpoch: Int = 0,
@@ -375,7 +374,6 @@ fun ConversationRoute(
                     threadId,
                     actionOrgId,
                     actionUserId,
-                    htmlPreviewEnabled,
                     chatFormsEnabled,
                     confirmedThread,
                 ) {
@@ -383,7 +381,6 @@ fun ConversationRoute(
                         threadId = threadId,
                         orgId = actionOrgId,
                         userId = actionUserId,
-                        htmlPreviewEnabled = htmlPreviewEnabled,
                         chatFormsEnabled = chatFormsEnabled,
                         confirmedThread = confirmedThread,
                     )
@@ -1275,7 +1272,6 @@ fun ConversationRoute(
                 val currentCanInvoke by rememberUpdatedState(canInvokeReplyAction)
                 val replyActionBar =
                     remember(
-                        htmlPreviewEnabled,
                         threadId,
                         chatFormsEnabled,
                         visibleArtifacts,
@@ -1286,7 +1282,6 @@ fun ConversationRoute(
                         interactive,
                     ) {
                         ReplyActionBarHost(
-                            htmlPreviewEnabled = htmlPreviewEnabled,
                             optionsText = {
                                 currentBuiltInCards
                                     ?.optionsActions
@@ -1404,20 +1399,18 @@ fun ConversationRoute(
                     if (liveAvatarRow != null && !reducedMotion)
                         rememberReplyAvatarPlayback(position)
                     else null
+                val context = LocalContext.current
                 val htmlViewport =
-                    if (htmlPreviewEnabled) {
-                        val context = LocalContext.current
-                        remember(
-                            position,
-                            context,
-                            actionOrgId,
-                            actionUserId,
-                            density,
-                            MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            ConversationHtmlViewport(position) { startChatWebView(context) }
-                        }
-                    } else null
+                    remember(
+                        position,
+                        context,
+                        actionOrgId,
+                        actionUserId,
+                        density,
+                        MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        ConversationHtmlViewport(position) { startChatWebView(context) }
+                    }
                 val tableWidthCache = remember(model, threadId) { MarkdownTableWidthCache() }
                 DisposableEffect(tableWidthCache) { onDispose { tableWidthCache.clear() } }
                 val tableTextMeasurer = rememberTextMeasurer()
@@ -2400,7 +2393,6 @@ private fun MessageTopSpacer(
 }
 
 private class ReplyActionBarHost(
-    private val htmlPreviewEnabled: Boolean,
     private val optionsText: () -> OptionsText?,
     private val artifacts: ConversationArtifactPresentation?,
     private val onCopyFeedback: (CopyFeedbackNotice) -> Unit,
@@ -2416,7 +2408,6 @@ private class ReplyActionBarHost(
     fun Content(actions: ResolvedTurnActions, usageOpened: Boolean, topGap: Dp) {
         ConversationReplyActions(
             actions = actions,
-            htmlPreviewEnabled = htmlPreviewEnabled,
             optionsText = optionsText,
             artifacts = artifacts,
             onCopyFeedback = onCopyFeedback,

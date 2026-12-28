@@ -9,7 +9,6 @@ import org.commonmark.node.Text
 internal fun workspaceSearchMessageExcerpt(
     source: String,
     ranges: List<IntRange>,
-    htmlPreviewEnabled: Boolean = false,
 ): SearchMessageExcerpt {
     val document = parseSearchMarkdown(source)
     val recap = readWorkflowRecap(source)
@@ -32,7 +31,7 @@ internal fun workspaceSearchMessageExcerpt(
         source,
         ranges,
         document,
-        htmlPreview = htmlPreviewEnabled,
+        htmlPreview = true,
     )
 }
 

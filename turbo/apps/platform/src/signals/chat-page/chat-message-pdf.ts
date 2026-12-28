@@ -5,7 +5,6 @@ import {
   hasHtmlPreviewNodes,
   markdownImageSources,
 } from "../../lib/message-pdf/assets.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { accept } from "../../lib/accept.ts";
@@ -15,7 +14,6 @@ import { createObjectUrlResource } from "../object-url-resource.ts";
 import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { eventBodyPlan } from "./parse-body-blocks.ts";
 import { onRef, throwIfAbort } from "../utils.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { hasMermaidNodes, mermaidRuntime$ } from "../mermaid-diagram.ts";
 import { cssTreeRuntime$ } from "../markdown-html-preview.ts";
 
@@ -112,17 +110,12 @@ const generatePdfContent$ = command(
     const sources = input.contents.map((content) => {
       return eventBodyPlan(content).treeSource;
     });
-    const features = await get(featureSwitches$);
-    signal.throwIfAborted();
     const mermaidRuntime = input.trees.some(hasMermaidNodes)
       ? get(mermaidRuntime$)
       : undefined;
-    const htmlPreview =
-      features[FeatureSwitchKey.MarkdownHtmlPreview] && "chat";
     const pdfCssTreeRuntime =
       cssTreeRuntime ??
-      (htmlPreview &&
-      sources.some((source) => {
+      (sources.some((source) => {
         return source.includes("html-preview");
       })
         ? get(cssTreeRuntime$)
@@ -132,7 +125,7 @@ const generatePdfContent$ = command(
       {
         imageUrls,
         fileCards,
-        htmlPreview,
+        htmlPreview: "chat",
         mermaidRuntime,
         cssTreeRuntime: pdfCssTreeRuntime,
       },

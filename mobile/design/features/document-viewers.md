@@ -14,9 +14,9 @@ shared selectable conversation Markdown reader
 
 - **Android:**
   - Renders headings, GFM, inline HTML, math, native tables, code cards with
-    Full Code, Mermaid diagrams, and static `html-preview` when enabled for
-    workspace documents—deferring HTML rendering until active/settled and
-    falling back to code cards in local attachments or when disabled.
+    Full Code, Mermaid diagrams, and static `html-preview` for workspace
+    documents—deferring HTML rendering until active/settled and falling back to
+    code cards in local attachments or when rendering is unavailable.
   - Keeps document links inline (never message/action cards); opens inline media
     galleries, Full Code, diagrams, and linked artifacts in a single terminal
     overlay level (replacing in place on chained artifact links rather than

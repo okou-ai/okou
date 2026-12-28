@@ -255,12 +255,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.MarkdownHtmlPreview]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Render static HTML, CSS, and SVG blocks in chat replies and Markdown reports, including PDF exports.",
-    enabled: true,
-  },
   [FeatureSwitchKey.FullBleedPresentationPreview]: {
     maintainer: "bingjie@okou.ai",
     description:
