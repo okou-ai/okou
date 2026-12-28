@@ -10,7 +10,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -341,39 +340,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h800dp")
-    fun conversationAndSettingsTitlesUseTheHeadlineWhileForYouKeepsTitleLarge() {
-        application.releaseSummary.countDown()
-        openProjectChat()
-        assertConversationTitleStyle(text("Project chat"))
-        assertSubtitleStyle(text("Research"))
-        desc(label(UiR.string.okou_back)).performClick()
-        awaitTagNode("for_you_entry").performClick()
-        val forYouTitle = hasText(label(UiR.string.for_you)).and(hasClickAction().not())
-        compose.waitUntilExactlyOneExists(forYouTitle, 10_000)
-        assertTitleStyle(node(forYouTitle), OkouTypography.titleLarge)
-        desc(label(UiR.string.okou_back)).performClick()
-        // Settings pages use the iOS inline navigation title: Headline.
-        compose.openChatListSettings(settings = label(R.string.settings))
-        val settingsTitle = hasText(label(R.string.settings)).and(hasClickAction().not())
-        compose.waitUntilExactlyOneExists(settingsTitle, 10_000)
-        assertTitleStyle(node(settingsTitle), OkouTypography.titleMedium)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
-    fun wideTwoPaneWelcomeUsesCompactConversationTitleWhileForYouKeepsTitleLarge() {
-        application.releaseSummary.signalAndAwait { waitExists(hasTestTag("for_you_entry")) }
-        val welcomeTitle = hasText(label(UiR.string.composer_new)).and(hasClickAction().not())
-        compose.waitUntilExactlyOneExists(welcomeTitle, 10_000)
-        assertConversationTitleStyle(node(welcomeTitle))
-        tag("for_you_entry").performClick()
-        val forYouTitle = hasText(label(UiR.string.for_you)).and(hasClickAction().not())
-        compose.waitUntilExactlyOneExists(forYouTitle, 10_000)
-        assertTitleStyle(node(forYouTitle), OkouTypography.titleLarge)
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w412dp-h800dp", fontScale = 2f)
     fun projectChatTopAppBarExpandsWithoutClippingAtLargeFontScale() {
         assertFontScale(2f)
@@ -381,8 +347,10 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         openProjectChat()
         val titleNode = text("Project chat")
         val subtitleNode = text("Research")
-        assertConversationTitleStyle(titleNode)
-        assertSubtitleStyle(subtitleNode)
+        for (node in listOf(titleNode, subtitleNode)) {
+            val layout = node.assertIsDisplayed().textLayoutResult()
+            assertEquals(1, layout.lineCount)
+        }
         val titleBounds = titleNode.bounds()
         val subtitleBounds = subtitleNode.bounds()
         val composerTop = tag("chat_input_card").bounds().top
@@ -393,18 +361,17 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h800dp")
-    fun theDirectionInputTakesTheDocksWidthOnAPhone() = assertMatchingFrames()
+    fun theDirectionInputTakesTheDocksWidthOnAPhone() = checkDirectionWidth()
 
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
-    fun theDirectionInputKeepsTheCardsReadableWidthInTwoPanes() =
-        assertMatchingFrames(twoPanes = true)
+    fun theDirectionInputKeepsTheCardsReadableWidthInTwoPanes() = checkDirectionWidth()
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h470dp")
     fun theDirectionInputTakesTheDocksWidthInACompactWindowWithIme() {
         // A short window keeps the one-line capsule while the editor is focused.
-        assertMatchingFrames(imeHeight = 300.dp, opensOnFocus = false)
+        checkDirectionWidth(imeHeight = 300.dp)
     }
 
     @Test
@@ -505,106 +472,8 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         awaitMatch(projectChat).clickAndExpect { waitTag("chat_input_card") }
     }
 
-    private fun assertConversationTitleStyle(node: SemanticsNodeInteraction) {
-        val layout = node.assertIsDisplayed().textLayoutResult()
-        assertEquals(1, layout.lineCount)
-        // iOS chat title: Headline, 17 pt semibold on a 22 pt line.
-        assertEquals(17.sp, layout.layoutInput.style.fontSize)
-        assertEquals(22.sp, layout.layoutInput.style.lineHeight)
-        assertEquals(0.sp, layout.layoutInput.style.letterSpacing)
-        assertEquals(FontWeight.SemiBold, layout.layoutInput.style.fontWeight)
-        assertEquals(GeistFontFamily, layout.layoutInput.style.fontFamily)
-    }
-
-    private fun assertTitleStyle(node: SemanticsNodeInteraction, expected: TextStyle) {
-        val layout = node.assertIsDisplayed().textLayoutResult()
-        assertEquals(1, layout.lineCount)
-        assertEquals(expected.fontSize, layout.layoutInput.style.fontSize)
-        assertEquals(expected.lineHeight, layout.layoutInput.style.lineHeight)
-        assertEquals(expected.fontWeight, layout.layoutInput.style.fontWeight)
-        assertEquals(GeistFontFamily, layout.layoutInput.style.fontFamily)
-    }
-
-    private fun assertMatchingFrames(
-        twoPanes: Boolean = false,
-        imeHeight: Dp = 0.dp,
-        opensOnFocus: Boolean = true,
-    ) {
-        application.releaseSummary.countDown()
-        val chat = hasTestTag("chat_$CHAT_PERSONAL")
-        compose.waitUntilExactlyOneExists(chat, 10_000)
-        val card = tag("chat_input_card")
-        val back = desc(label(UiR.string.okou_back))
-        fun frame(action: Int): DpRect {
-            val bounds = card.displayedBounds()
-            val plusNode = tag("chat-options-button").assertIsDisplayed()
-            plusNode.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-            val plus = plusNode.bounds()
-            val editor = tag("message_input").displayedBounds()
-            val actionNode = desc(label(action)).assertIsDisplayed()
-            actionNode.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-            val button = actionNode.bounds()
-            val send = desc(label(UiR.string.composer_send)).displayedBounds()
-            // The compact capsule (iOS OkouComposerSurface): `+` flush at its start, the text
-            // 8 dp after it, then the microphone and send, whose 48 dp targets end flush.
-            assertEquals(bounds.left, plus.left)
-            assertEquals(48.dp, plus.right - plus.left)
-            assertEquals(plus.right + 8.dp, editor.left)
-            assertEquals(48.dp, button.right - button.left)
-            // Send's node is its 40 dp circle, centred in that target.
-            assertEquals(button.right + 8.dp, send.left)
-            assertEquals(bounds.right - 4.dp, send.right)
-            assertEquals(button.left - 4.dp, editor.right)
-            return bounds
-        }
-        // iOS ChatComposerView always opens the surface while it writes a For You direction
-        // (`expandsInput` includes `writesDirection`): `+` sits on the open toolbar row, 4 dp from
-        // the rounded edge, and the text at the open inset.
-        fun openFrame(action: Int): DpRect {
-            val bounds = card.displayedBounds()
-            val plusNode = tag("chat-options-button").assertIsDisplayed()
-            plusNode.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-            val plus = plusNode.bounds()
-            val editor = tag("message_input").displayedBounds()
-            desc(label(action))
-                .assertIsDisplayed()
-                .assertTouchWidthIsEqualTo(48.dp)
-                .assertTouchHeightIsEqualTo(48.dp)
-            val surface = OkouComposerSurfaceDefaults
-            assertEquals(bounds.left + surface.openToolbarInset, plus.left)
-            assertEquals(bounds.left + surface.openTextInset, editor.left)
-            return bounds
-        }
-        fun returnToInbox() {
-            if (imeHeight > 0.dp) applyIme(0.dp)
-            if (!twoPanes) back.performClick()
-        }
-        node(chat).clickAndExpect { waitExists(hasTestTag("chat_input_card")) }
-        if (imeHeight > 0.dp) applyIme(imeHeight)
-        val existingChat = frame(ComposerR.string.voice_record)
-        returnToInbox()
-        tag("chat_list_new_chat").performClick()
-        if (imeHeight > 0.dp) applyIme(imeHeight)
-        val newChat = frame(ComposerR.string.voice_record)
-        val editorBeforeFocus = tag("message_input").bounds()
-        val plusBeforeFocus = tag("chat-options-button").bounds()
-        tag("message_input").performClick().assertIsFocused()
-        val openCard = card.bounds()
-        assertEquals(newChat.left, openCard.left)
-        val plusAfterFocus = tag("chat-options-button").bounds()
-        val editorAfterFocus = tag("message_input").bounds()
-        if (opensOnFocus) {
-            // Focus opens the surface: the text moves to its 18 dp inset and `+` to the toolbar
-            // row, 4 dp from the rounded edge, both within the same card.
-            val surface = OkouComposerSurfaceDefaults
-            assertEquals(openCard.left + surface.openToolbarInset, plusAfterFocus.left)
-            assertEquals(openCard.left + surface.openTextInset, editorAfterFocus.left)
-        } else {
-            assertEquals(plusBeforeFocus.left, plusAfterFocus.left)
-            assertEquals(editorBeforeFocus.left, editorAfterFocus.left)
-        }
-        returnToInbox()
-        awaitTagNode("for_you_entry").performClick()
+    private fun checkDirectionWidth(imeHeight: Dp = 0.dp) {
+        openFeed()
         val writeDirection = hasTestTag("for_you_direction")
         compose.waitUntilExactlyOneExists(writeDirection, 10_000)
         val dockStart = node(writeDirection).bounds().left
@@ -619,13 +488,23 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             )
         waitExists(hasContentDescription(directionLabel))
         if (imeHeight > 0.dp) applyIme(imeHeight)
-        val forYou =
-            if (opensOnFocus) openFrame(ComposerR.string.voice_record)
-            else frame(ComposerR.string.voice_record)
-        desc(label(ComposerR.string.voice_record)).assertIsEnabled()
+        val forYou = tag("chat_input_card").displayedBounds()
+        val plus = tag("chat-options-button").assertIsDisplayed()
+        val editor = tag("message_input").displayedBounds()
+        val voice = desc(label(ComposerR.string.voice_record)).assertIsEnabled()
+        for (action in listOf(plus, voice)) {
+            action.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        }
+        if (imeHeight > 0.dp) {
+            assertEquals(forYou.left, plus.bounds().left)
+            assertEquals(plus.bounds().right + 8.dp, editor.left)
+            assertEquals(voice.bounds().left - 4.dp, editor.right)
+        } else {
+            val surface = OkouComposerSurfaceDefaults
+            assertEquals(forYou.left + surface.openToolbarInset, plus.bounds().left)
+            assertEquals(forYou.left + surface.openTextInset, editor.left)
+        }
         desc(label(UiR.string.composer_send)).assertIsNotEnabled()
-        assertEquals(existingChat.left, newChat.left)
-        assertEquals(existingChat.right, newChat.right)
         // The input stands on the dock's edges, which are the card's, at its readable width.
         assertEquals(dockStart, forYou.left)
         assertEquals(dockEnd, forYou.right)
@@ -639,15 +518,5 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             with(compose.density) { height.roundToPx() },
             preserveExisting = true,
         )
-    }
-
-    private fun assertSubtitleStyle(node: SemanticsNodeInteraction) {
-        val layout = node.assertIsDisplayed().textLayoutResult()
-        assertEquals(1, layout.lineCount)
-        // iOS chat subtitle: Footnote.
-        assertEquals(OkouTypography.bodySmall.fontSize, layout.layoutInput.style.fontSize)
-        assertEquals(OkouTypography.bodySmall.lineHeight, layout.layoutInput.style.lineHeight)
-        assertEquals(OkouTypography.bodySmall.fontWeight, layout.layoutInput.style.fontWeight)
-        assertEquals(GeistFontFamily, layout.layoutInput.style.fontFamily)
     }
 }

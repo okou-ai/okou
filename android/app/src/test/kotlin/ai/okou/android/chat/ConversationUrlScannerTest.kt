@@ -72,6 +72,9 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         for (url in
             listOf(
                 "https://example.com/archive.zip_backup/part",
+                "https://example.com/foo._bar_.py",
+                "https://example.com/pkg/__init__.py",
+                "https://example.com/foo*bar*baz",
                 "https://example.com/report.md_2026",
                 "https://example.com/report.md*production",
                 "https://example.com/report.md*production*",
@@ -269,7 +272,9 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
 
     @Test
     fun streamingUrlBoundaryHoldsUnterminatedTailUntilWhitespaceOrClosingWrapper() {
-        val raw = "Open https://a.okou.io/abc1234567.png"
+        val url = "https://a.okou.io/abc1234567.png"
+        val raw = "Open $url"
+        assertTrue(bareLinks("Result\u00A0$url\u3000下一步").single().terminated)
         assertFalse(hasStreamingUrlBoundary(raw, raw.length))
         assertFalse(hasStreamingUrlBoundary("$raw.", raw.length))
         for (suffix in listOf(" ", "\n", ")", "）", "】", ". Next", "。 ")) assertTrue(

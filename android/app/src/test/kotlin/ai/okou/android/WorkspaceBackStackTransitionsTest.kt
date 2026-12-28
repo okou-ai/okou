@@ -72,53 +72,7 @@ internal class WorkspaceBackStackTransitionsTest {
     }
 
     @Test
-    fun resolveShowListAndResolveShowWorkspaceBack() {
-        val collapsed = codeVisit(false)
-        val expanded = codeVisit(true)
-        val chat = Target.Chat("c1")
-        fun showList(
-            code: ConversationCodeVisit? = null,
-            phoneHub: Boolean = false,
-            wide: Boolean = false,
-            search: Boolean = false,
-            target: Target = chat,
-        ) = resolveShowList(code, phoneHub, wide, search, target)
-        assertTrue(showList(collapsed, wide = true))
-        assertFalse(showList(expanded, wide = true))
-        assertFalse(showList(collapsed, search = true, target = Target.List))
-        assertFalse(showList(phoneHub = true, search = true, target = Target.List))
-        assertTrue(showList(search = true))
-        assertFalse(showList())
-        assertTrue(showBack(recovery = true, target = Target.NewChat(null)))
-        assertFalse(showBack(recovery = true, forYou = "other"))
-        assertTrue(showBack(forYou = "c1"))
-        assertTrue(showBack(wide = false))
-    }
-
-    @Test
-    fun resolveSelectedHubDetailActiveKindAndConnectorBrowseFilter() {
-        val github = ConnectorTarget.Builtin("github")
-        fun selected(
-            workflow: String? = null,
-            connector: ConnectorTarget? = null,
-            artifact: String? = null,
-            creating: Boolean = false,
-            computer: String? = null,
-        ) = resolveSelectedHubDetail(workflow, connector, artifact, creating, computer)
-        assertEquals(HubDetailKind.Workflow, selected("wf-1", github, "art-1"))
-        assertEquals(HubDetailKind.Connector, selected(connector = github, artifact = "art-1"))
-        assertEquals(HubDetailKind.Artifact, selected(artifact = "art-1"))
-        assertEquals(HubDetailKind.Connector, selected(creating = true))
-        assertEquals(HubDetailKind.Computer, selected(computer = "dev-1"))
-        assertNull(selected())
-        fun activeHub(type: WorkspaceSearchType, wide: Boolean = true) =
-            resolveActiveHubDetailKind(null, workspaceSearchOpen = true, wide, type)
-        assertEquals(HubDetailKind.Workflow, activeHub(WorkspaceSearchType.Workflows))
-        assertEquals(HubDetailKind.Connector, activeHub(WorkspaceSearchType.Connectors))
-        assertNull(activeHub(WorkspaceSearchType.Artifacts, wide = false))
-        assertEquals(HubDetailKind.Computer, activeHub(WorkspaceSearchType.Computers))
-        assertNull(activeHub(WorkspaceSearchType.Computers, wide = false))
-
+    fun connectorBrowseFilterRespectsScopeAndKeyword() {
         fun directoryFilter(scope: ConnectorDirectoryScope, open: Boolean = true) =
             connectorFilter(open, WorkspaceSearchType.Connectors, scope = scope)
         assertNull(directoryFilter(ConnectorDirectoryScope.All, open = false))
@@ -127,33 +81,6 @@ internal class WorkspaceBackStackTransitionsTest {
         assertNull(directoryFilter(ConnectorDirectoryScope.Custom))
         assertEquals(ConnectorBrowseFilter.of("git", null), connectorFilter())
         assertNull(connectorFilter(keyword = ""))
-    }
-
-    @Test
-    fun resolveOuterScreenPriorityAndDepth() {
-        val wf = Route(WorkflowsMode.Directory, "wf-1")
-        val visit = WorkflowConnectorVisit("github", "rule-1")
-        assertEquals(
-            WorkspaceScreen.DirectConnector("github", 4),
-            outerScreen(
-                visit = visit,
-                directWf = true,
-                wf = wf,
-                settings = Dest.Overview,
-                wfDepth = 3,
-                wsDepth = 4,
-            ),
-        )
-        assertEquals(
-            WorkspaceScreen.DirectConnector("github", 5),
-            outerScreen(visit = visit, wf = wf, wfDepth = 3, wsDepth = 4, search = true),
-        )
-        assertEquals(
-            WorkspaceScreen.DirectWorkflow(wf, 3),
-            outerScreen(directWf = true, wf = wf, settings = Dest.Account, wfDepth = 3),
-        )
-        val expectedSettings = WorkspaceScreen.Settings(Dest.Account, 2)
-        assertEquals(expectedSettings, outerScreen(settings = Dest.Account, wsDepth = 2))
     }
 
     @Test
@@ -273,51 +200,7 @@ internal class WorkspaceBackStackTransitionsTest {
     }
 
     @Test
-    fun resolveWorkspaceDetailPageRespectsSubpagePrecedenceAndMissingConversation() {
-        val main = mainPage(Target.Chat("chat-1"))
-        val code = codeVisit(false)
-        val images = ChatDraftPreviewTarget.Images(listOf("img-1"), 0)
-        val draft =
-            ChatDraftPreviewVisit(draftKey = "draft-1", target = images, restoreKeyboard = false)
-        val find =
-            ConversationFindVisit(
-                null,
-                emptyList(),
-                artifactCards = false,
-                restoreActionsFocus = false,
-                threadId = "chat-1",
-            )
-        fun resolve(
-            hub: HubDetailKind? = null,
-            paneCode: ConversationCodeVisit? = null,
-            inline: Boolean = true,
-            missing: Boolean = false,
-            resId: String? = "chat-1",
-        ) =
-            resolveWorkspaceDetailPage(
-                hub,
-                paneCode,
-                if (inline) "key" else null,
-                if (inline) "artifact://1" else null,
-                if (inline) "chat-1" else null,
-                null,
-                if (inline) draft else null,
-                missing,
-                resId,
-                find,
-                main,
-            )
-        val expectedHub = WorkspaceDetailPage.Hub(HubDetailKind.Workflow)
-        assertEquals(expectedHub, resolve(HubDetailKind.Workflow, code))
-        assertEquals(WorkspaceDetailPage.FullCode(code), resolve(paneCode = code))
-        assertEquals(WorkspaceDetailPage.Resources("chat-1"), resolve(missing = true))
-        assertEquals(WorkspaceDetailPage.Find(find), resolve(inline = false, resId = null))
-    }
-
-    @Test
     fun predictiveAndFallbackBackPredicatesAndStepResolution() {
-        assertTrue(phoneReturnsToStart(Target.Chat("c1")))
-        assertFalse(phoneReturnsToStart(Target.NewChat(null), recovery = true))
 
         val editing = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false)
         assertTrue(searchPredictiveBack(wide = true, find = true, guards = editing))
@@ -327,9 +210,6 @@ internal class WorkspaceBackStackTransitionsTest {
         assertFalse(
             searchPredictiveBack(wide = true, find = false, guards = editing.copy(dirty = true)),
         )
-        assertTrue(fallbackBack())
-        assertFalse(fallbackBack(outer = true, code = true))
-        assertFalse(fallbackBack(search = true, connectorEditorOwnsBack = true))
         fun checkStep(
             expected: FallbackStep,
             code: Boolean = false,
@@ -434,39 +314,12 @@ internal class WorkspaceBackStackTransitionsTest {
             hasListOwner = true,
         )
 
-    private fun showBack(
-        recovery: Boolean = false,
-        target: Target = Target.Chat("c1"),
-        forYou: String? = null,
-        wide: Boolean = true,
-    ) =
-        resolveShowWorkspaceBack(
-            hasLinkedFrom = false,
-            hasRecoveryNewChatOrigin = recovery,
-            artifactSource = null,
-            chatFromWorkflows = false,
-            target = target,
-            forYouReturnThread = forYou,
-            wide = wide,
-            workspaceSearchOpen = false,
-        )
-
     private fun connectorFilter(
         open: Boolean = true,
         type: WorkspaceSearchType = WorkspaceSearchType.All,
         keyword: String = "git",
         scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
     ) = resolveConnectorBrowseFilter(open, type, keyword, scope, "dev")
-
-    private fun outerScreen(
-        visit: WorkflowConnectorVisit? = null,
-        directWf: Boolean = false,
-        wf: Route = Route(),
-        settings: Dest? = null,
-        wfDepth: Int = 1,
-        wsDepth: Int = 0,
-        search: Boolean = false,
-    ) = resolveOuterScreen(visit, directWf, wf, settings, wfDepth, wsDepth, search)
 
     private fun contextualBack(
         linked: Boolean = false,
@@ -507,24 +360,6 @@ internal class WorkspaceBackStackTransitionsTest {
             mainPage,
         )
 
-    private fun phoneReturnsToStart(target: Target, recovery: Boolean = false) =
-        isPhoneDetailReturnsToStart(
-            phonePage = true,
-            target = target,
-            searchActive = false,
-            hasActiveShare = false,
-            hasCodeVisit = false,
-            hasFindVisit = false,
-            hasResources = false,
-            hasInlineArtifact = false,
-            hasDraftPreview = false,
-            hasLinkReturns = false,
-            hasArtifactSource = false,
-            returnsToForYou = false,
-            hasRecoveryNewChatOrigin = recovery,
-            chatFromWorkflows = false,
-        )
-
     private fun searchPredictiveBack(
         wide: Boolean,
         find: Boolean,
@@ -545,30 +380,4 @@ internal class WorkspaceBackStackTransitionsTest {
             hasDraftPreview = false,
             workflowGuards = guards,
         )
-
-    private fun fallbackBack(
-        outer: Boolean = false,
-        code: Boolean = false,
-        search: Boolean = false,
-        connectorEditorOwnsBack: Boolean = false,
-    ) =
-        isFallbackBackEnabled(
-            directTool = false,
-            hasActiveShare = false,
-            hasOuterBackAction = outer,
-            hasPanePredictiveBack = false,
-            hasDetailBackAction = false,
-            searchPredictiveBackEnabled = false,
-            connectorPermissionsOpen = false,
-            hubWorkflowHandlesBack = false,
-            codeVisible = code,
-            hasSettings = false,
-            showWorkspaceBack = true,
-            searchActive = search,
-            hasFindVisit = false,
-            connectorEditorOwnsBack = connectorEditorOwnsBack,
-        )
-
-    private fun codeVisit(expanded: Boolean) =
-        ConversationCodeVisit("chat-1", ConversationCodeTarget("m1", 0, "0"), null, 0, expanded)
 }

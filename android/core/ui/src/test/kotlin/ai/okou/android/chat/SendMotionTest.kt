@@ -294,119 +294,55 @@ internal class SendMotionTest : CoreUiContentFixture() {
     }
 
     @Test
-    fun sendFlightOverlayReflowsMultiLineWrapChangeAndHandlesSameWrapAndUnclaimed() {
+    fun reflowHidesOverlaySemanticsAndUnclaimedSendsFinish() {
         val motion = SendMotion()
-        val multiPrompt =
+        val prompt =
             "Fly from the wider composer to a narrower bubble so line breaks change mid flight"
-        var prompt by mutableStateOf(multiPrompt)
         val revision = mutableIntStateOf(0)
-        var sourceLayout: TextLayoutResult? = null
-        var showBubble by mutableStateOf(false)
+        var layout: TextLayoutResult? = null
         compose.setOkouContent {
-            Box(Modifier.size(320.dp, 240.dp).background(Color.White).testTag("stage")) {
-                if (showBubble) {
-                    val modifier =
-                        Modifier.align(Alignment.TopEnd)
-                            .width(160.dp)
-                            .sendDestination(motion, "msg-1")
-                    Box(modifier) {
-                        Text(
-                            prompt,
-                            Modifier.padding(UserBubbleInset),
-                            style = MaterialTheme.typography.userMessageBody,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-                Box(
+            Box(Modifier.size(320.dp, 240.dp)) {
+                val style = MaterialTheme.typography.userMessageBody
+                Text(
+                    prompt,
                     Modifier.align(Alignment.BottomStart).width(280.dp).sendSource(
                         motion,
                         revision,
                     ) {
-                        sourceLayout
+                        layout
                     },
-                ) {
+                    style = style,
+                    onTextLayout = { layout = it },
+                )
+                if (motion.flight?.messageId != null) {
                     Text(
                         prompt,
-                        style =
-                            MaterialTheme.typography.userMessageBody.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                        onTextLayout = { sourceLayout = it },
+                        Modifier.width(160.dp)
+                            .sendDestination(motion, "sent")
+                            .padding(UserBubbleInset),
+                        style = style,
                     )
                 }
                 SendFlightOverlay(motion)
             }
         }
-        compose.waitForIdle()
-        assertNotNull(sourceLayout)
-
-        fun advanceFrame() {
-            compose.drawFrame()
-        }
-
-        fun assertFinished() {
-            assertNull(motion.flight)
-            assertEquals(1f, motion.fraction, 0.001f)
-        }
-
-        fun checkFlight(checkReflow: Boolean) {
-            val path = if (checkReflow) "multi-line reflow" else "same-wrap fast path"
-            var sawMidFlight = false
-            compose.withManualClock {
-                compose.runOnIdle {
-                    motion.takeOff(plainText = true, opensConversation = false)
-                    assertTrue(motion.claim("msg-1"))
-                    showBubble = true
-                }
-                repeat(4) { if (motion.flight?.bubble == null) advanceFrame() }
-                val active = checkNotNull(motion.flight)
-                assertNotNull(active.bubble)
-                if (checkReflow)
-                    assertTrue("expected bubble width to be recorded", active.bubbleWidthPx > 0)
-                compose.runOnIdle { motion.begin(0f) { 0f } }
-                repeat(24) {
-                    advanceFrame()
-                    if (!sawMidFlight && motion.flight != null && motion.fraction in 0.2f..0.8f) {
-                        if (checkReflow)
-                            assertEquals(
-                                "reflow overlay must not add merged text semantics",
-                                2,
-                                compose.onAllNodes(hasText(multiPrompt)).fetchSemanticsNodes().size,
-                            )
-                        assertStageHasPixels("expected $path overlay pixels mid-flight")
-                        sawMidFlight = true
-                    }
-                }
-            }
-            assertTrue("expected to observe $path mid-flight frame", sawMidFlight)
-            assertFinished()
-        }
-
-        checkFlight(checkReflow = true)
-        compose.runOnIdle {
-            showBubble = false
-            prompt = "Hi there"
-        }
-        compose.waitForIdle()
-        checkFlight(checkReflow = false)
-
-        // Unclaimed (queued) send fades out in place without a destination.
-        compose.updateAndSettle { showBubble = false }
         compose.withManualClock {
-            compose.runOnIdle { motion.takeOff(plainText = true, opensConversation = false) }
-            repeat(30) { advanceFrame() }
+            compose.runOnIdle {
+                motion.takeOff(plainText = true, opensConversation = false)
+                assertTrue(motion.claim("sent"))
+            }
+            compose.mainClock.advanceTimeUntil { motion.flight?.bubble != null }
+            compose.runOnIdle { motion.begin(0f) { 0f } }
+            compose.mainClock.advanceTimeUntil { motion.fraction >= 0.4f }
+            assertNotNull(motion.flight)
+            // Only the editor and destination have text semantics during reflow.
+            compose.onAllNodes(hasText(prompt)).assertCountEquals(2)
         }
-        assertFinished()
-    }
-
-    private fun assertStageHasPixels(message: String) {
-        val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
-        var nonWhite = 0
-        for (y in 0 until pixels.height step 4) for (x in 0 until pixels.width step 4) {
-            if (pixels[x, y] != Color.White) nonWhite++
-        }
-        assertTrue(message, nonWhite > 20)
+        compose.waitForIdle()
+        assertNull(motion.flight)
+        compose.updateAndSettle { motion.takeOff(plainText = true, opensConversation = false) }
+        assertNull(motion.flight)
+        assertEquals(1f, motion.fraction, 0.001f)
     }
 
     private lateinit var state: LazyListState

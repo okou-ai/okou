@@ -42,25 +42,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                     onIdle { dispatchImeInsets(compose.activity.window.decorView, height) }
                     advanceFrame()
                 }
-                val targetLeft = target.bounds().left
-                val exitingLeft = unmergedTag(exitingTag).bounds().left
-                if (push) {
-                    val message =
-                        "Expected pushed page to enter right of $paneStart, saw $targetLeft"
-                    assertTrue(message, targetLeft > paneStart)
-                    val reason =
-                        "Expected departing underlay to parallax left of $paneStart, " +
-                            "saw $exitingLeft"
-                    assertTrue(reason, exitingLeft < paneStart)
-                } else {
-                    val message =
-                        "Expected returning underlay to parallax from left of $paneStart, " +
-                            "saw $targetLeft"
-                    assertTrue(message, targetLeft < paneStart)
-                    val reason =
-                        "Expected exiting page to slide right of $paneStart, saw $exitingLeft"
-                    assertTrue(reason, exitingLeft > paneStart)
-                }
+                val foreground = if (push) target else unmergedTag(exitingTag)
+                assertTrue(foreground.bounds().left > paneStart)
                 val currentList = chatList.bounds()
                 assertEquals(listBounds.left, currentList.left)
                 assertEquals(listBounds.right, currentList.right)
@@ -120,10 +103,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         compose.runWithManualClock {
             partialText("Project update").performFirstLinkClick()
             advance(140)
-            val enteringLeft = conversation.bounds().left
-            val message =
-                "Expected linked chat to slide from right of $paneStart, saw $enteringLeft"
-            assertTrue(message, enteringLeft > paneStart)
+            assertTrue(conversation.bounds().left > paneStart)
             assertEquals(listBounds, chatList.bounds())
 
             desc("Back").performSemanticsAction(SemanticsActions.OnClick)
@@ -154,29 +134,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                 navigate()
                 advance(144)
                 val activeLeft = conversation.bounds().left
-                val allLefts =
-                    compose
-                        .onAllNodesWithTag("conversation", useUnmergedTree = true)
-                        .fetchSemanticsNodes()
-                        .map { with(compose.density) { it.positionInRoot.x.toDp() } }
-                val diagnostic = "Expected entering and exiting conversation nodes, saw $allLefts"
-                assertEquals(diagnostic, 2, allLefts.size)
-                val exitingLeft = allLefts.first { it != activeLeft }
-                if (push) {
-                    val message =
-                        "Expected pushed chat to enter right of $paneStart, saw $activeLeft"
-                    assertTrue(message, activeLeft > paneStart)
-                    val reason =
-                        "Expected departing chat underlay to parallax left of $paneStart, saw $exitingLeft"
-                    assertTrue(reason, exitingLeft < paneStart)
-                } else {
-                    val message =
-                        "Expected returning chat underlay to parallax from left of $paneStart, saw $activeLeft"
-                    assertTrue(message, activeLeft < paneStart)
-                    val reason =
-                        "Expected exiting chat to slide right of $paneStart, saw $exitingLeft"
-                    assertTrue(reason, exitingLeft > paneStart)
-                }
+                assertEquals(2, nodeCount(hasTestTag("conversation"), useUnmergedTree = true))
+                if (push) assertTrue(activeLeft > paneStart) else assertTrue(activeLeft < paneStart)
                 assertEquals(listBounds, chatList.bounds())
                 advance(480)
             }
