@@ -330,7 +330,9 @@ impl Host for ThreadHost {
     ) -> Result<host_runtime::Registration<String>, HostFailure> {
         let services = &self.node.services;
         let registered = self.node.write_transport("register", transport).await?;
-        // Earlier API versions issue tickets without sending a wake.
+        // New sandboxes can register with an API that issues tickets without waking
+        // the host. Remove eager binding and the serde default once those APIs have
+        // drained and are no longer supported rollback targets.
         if !registered.relay_on_demand {
             self.relay_requested.notify_one();
         }
