@@ -239,6 +239,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.RemoteAgentSessions]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Allow short-lived agent sessions to request and use device access outside Chat.",
+    enabled: false,
+  },
   [FeatureSwitchKey.OkouChromeExtension]: {
     maintainer: "lancy@okou.ai",
     description:

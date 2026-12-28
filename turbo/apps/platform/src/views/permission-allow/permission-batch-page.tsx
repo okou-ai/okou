@@ -1,6 +1,6 @@
 import { RemoteBatchContent } from "./remote-batch-content.tsx";
 import { useTranslation } from "react-i18next";
-import { useGet } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import {
   remoteBatchPage$,
   permissionBatchPageSignals$,
@@ -9,15 +9,21 @@ import { ProductBrandMark } from "../components/product-brand-mark.tsx";
 import { PermissionBatchContent } from "./permission-batch-content.tsx";
 
 export function PermissionBatchPage() {
-  const remote = useGet(remoteBatchPage$);
+  const remote = useLoadable(remoteBatchPage$);
   const signals = useGet(permissionBatchPageSignals$);
   const { t } = useTranslation();
   return (
     <div className="fixed inset-0 flex h-viewport flex-col items-center overflow-y-auto pt-safe-offset-8 pr-safe-offset-6 pb-safe-offset-8 pl-safe-offset-6">
       <main className="my-auto flex w-[600px] max-w-full shrink-0 flex-col items-center gap-10 rounded-[20px] border border-border bg-background px-6 py-12">
         <ProductBrandMark />
-        {remote ? (
-          <RemoteBatchContent signals={remote} />
+        {remote.state === "loading" ? (
+          <p role="status">
+            {t(($) => {
+              return $.authorization.permissionBatch.loading;
+            })}
+          </p>
+        ) : remote.state === "hasData" && remote.data ? (
+          <RemoteBatchContent signals={remote.data} />
         ) : signals ? (
           <PermissionBatchContent signals={signals} />
         ) : (

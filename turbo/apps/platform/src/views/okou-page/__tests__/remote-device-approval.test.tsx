@@ -5,6 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import cardStyles from "./remote-device-approval-fixture.css?inline";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -1037,6 +1038,44 @@ test("one remote card reviews both services and submits a single selected durati
     expect(submissions).toStrictEqual([{ ...request, expiresIn: "24h" }]);
   });
   await expect(within(review).findByRole("alert")).resolves.toBeVisible();
+});
+
+test("a threadless approval link reviews the stored devices and records one decision", async () => {
+  const { url, request } = installRemoteBatch();
+  context.mocks.api(
+    remoteDevicesContract.accessRequest,
+    ({ params, respond }) => {
+      return respond(200, {
+        actionId: params.actionId,
+        items: request.items,
+        status: "pending",
+      });
+    },
+  );
+  const decisions: unknown[] = [];
+  context.mocks.api(
+    remoteDevicesContract.decideAccess,
+    ({ params, body, respond }) => {
+      decisions.push({ id: params.actionId, body });
+      return respond(204);
+    },
+  );
+  await setupPage({
+    context,
+    path: url.pathname + "?actionId=" + request.actionId,
+    featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: true },
+  });
+  await expect(screen.findByText("Build Mac")).resolves.toBeVisible();
+  expect(screen.getByText("Check the preview")).toBeVisible();
+  click(await findFastControl("button", "Allow all 2 permissions"));
+  await waitFor(() => {
+    expect(decisions).toStrictEqual([
+      { id: request.actionId, body: { action: "approve", expiresIn: "1h" } },
+    ]);
+  });
+  await expect(screen.findByRole("status")).resolves.toHaveTextContent(
+    "Permissions allowed",
+  );
 });
 
 test("the standalone remote review groups services under one computer", async () => {

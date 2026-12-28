@@ -1,7 +1,7 @@
 import { sharedConnection } from "./remote-audience";
 import { verifyClerkComputerUseMembership } from "../external/clerk";
 import { command } from "ccstate";
-import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, or, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type {
   ComputerService,
@@ -16,7 +16,6 @@ import {
 import { db$ } from "../external/db";
 import {
   remoteDeviceAllowed,
-  remoteDeviceRunActive,
   remoteDeviceStatementTime,
   type RemoteDeviceOwner,
 } from "./remote-device-access";
@@ -92,7 +91,7 @@ export function servicePolicies(
 
 type DeadlineRequest = RemoteDeviceOwner & {
   targetHostId: string;
-  runId: string | null;
+  credentialActive: SQL | undefined;
   services: readonly RemoteService[];
   service: ComputerService;
 };
@@ -123,9 +122,7 @@ export const serviceDeadline$ = command(
           isNull(hosts.revokedAt),
           eq(hosts.connectionGeneration, generation),
           or(eq(hosts.userId, params.userId), sharedConnection(params)),
-          params.runId
-            ? remoteDeviceRunActive(params, params.runId)
-            : undefined,
+          params.credentialActive,
         ),
       )
       .limit(1);

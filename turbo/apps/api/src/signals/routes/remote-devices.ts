@@ -1,6 +1,7 @@
 import {
   requestRemoteBatch$,
   approveRemoteBatch$,
+  standaloneRequest,
 } from "../services/remote-batch-approval";
 
 import {
@@ -26,15 +27,26 @@ import {
   ownedConnection,
 } from "../services/remote-device-directory";
 import { remoteConnectionAuditSql } from "../services/audit-event-sql";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   remoteDevicesContract,
   REMOTE_UPDATE_CAPABILITY,
   type RemoteDirectoryDevice,
+  type RemoteBatchRequest,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { remoteApprovalRequests as requests } from "@okouai/db/schema/remote-approval-request";
+import {
+  remoteIdentity$,
+  agentCredential$,
+  sandboxActivity$,
+} from "../auth/remote";
+
+import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
@@ -47,6 +59,7 @@ import {
   providerUnavailable,
   notFound,
 } from "../../lib/error";
+import { issueRemoteAgentSession } from "../auth/tokens";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
@@ -61,21 +74,30 @@ import {
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
-  remoteDeviceRunActive,
   type RemoteDeviceOwner,
+  remoteDeviceStatementTime,
 } from "../services/remote-device-access";
 import { computerAccessPolicy$ } from "../services/computer-access-limit";
 
 const missing = notFound("Remote device not found");
+const flags$ = createUserFeatureSwitchContext(organizationAuthContext$);
+const standaloneEnabled$ = computed(async (get) => {
+  // Standalone credential admission already checked the live rollout.
+  return (
+    get(organizationAuthContext$).tokenType === "remote-agent" ||
+    isFeatureEnabled(FeatureSwitchKey.RemoteAgentSessions, await get(flags$))
+  );
+});
 const ownerAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
   accept: ["session"],
 } as const;
 
-const runAuth = {
+const agentAuth = {
   ...ownerAuth,
-  accept: ["agent"],
+  accept: ["agent", "remote-agent"],
+  remoteAgent: true,
   agentAccess: true,
 } as const;
 
@@ -149,43 +171,61 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const auth = get(organizationAuthContext$);
-  if (auth.tokenType !== "agent") {
-    throw new Error("Remote device discovery requires Run authentication");
+const readAgentDirectory$ = command(
+  async ({ get, set }, inspect: string | undefined, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "no-store");
+    const auth = get(remoteIdentity$);
+    const credential = get(agentCredential$);
+    if (
+      auth.tokenType !== "agent" ||
+      !credential ||
+      !auth.capabilities.includes("computer-use:write")
+    ) {
+      return [];
+    }
+    const devices = await set(
+      readRemoteDeviceDirectory$,
+      auth,
+      {
+        active: credential.active,
+        inspect,
+        includeSoftware: auth.capabilities.includes(updateAuth.agentAccess),
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    return devices.map(directoryItem);
+  },
+);
+
+const listForAgent$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (!(await get(standaloneEnabled$))) {
+    return missing;
   }
-  const capabilities = auth.capabilities ?? [];
-  const db = get(db$);
-  const active = remoteDeviceRunActive(auth, auth.runId);
-  const [run] = await db
-    .select({ chatThreadId: activeAgentRuns.chatThreadId })
-    .from(activeAgentRuns)
-    .where(and(eq(activeAgentRuns.runId, auth.runId), active))
-    .limit(1);
   signal.throwIfAborted();
-  if (!run?.chatThreadId) {
+  const devices = await set(
+    readAgentDirectory$,
+    get(queryOf(remoteDevicesContract.listForAgent)).inspect,
+    signal,
+  );
+  return { status: 200 as const, body: { devices } };
+});
+
+// Installed CLIs use the directory response to construct Chat action links.
+const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const activity = await get(sandboxActivity$);
+  signal.throwIfAborted();
+  if (!activity) {
     return notFound("Remote device discovery is unavailable for this Run");
   }
-  const devices = capabilities.includes("computer-use:write")
-    ? await set(
-        readRemoteDeviceDirectory$,
-        auth,
-        {
-          active,
-          inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect,
-          includeSoftware: capabilities.includes(updateAuth.agentAccess),
-        },
-        signal,
-      )
-    : [];
-  signal.throwIfAborted();
+  const devices = await set(
+    readAgentDirectory$,
+    get(queryOf(remoteDevicesContract.listForRun)).inspect,
+    signal,
+  );
   return {
     status: 200 as const,
-    body: {
-      chatThreadId: run.chatThreadId,
-      devices: devices.map(directoryItem),
-    },
+    body: { devices, chatThreadId: activity.threadId },
   };
 });
 
@@ -200,7 +240,7 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [row] = await set(writeDb$)
     .update(computerUseHosts)
     .set({ displayName: body.data.displayName, nameCustomized: true })
-    .where(managedConnection(owner, deviceId))
+    .where(and(ownedConnection(owner, deviceId), get(agentCredential$)?.active))
     .returning(connectionFields());
   signal.throwIfAborted();
   if (!row) {
@@ -325,71 +365,209 @@ const applyServiceChange$ = command(
   },
 );
 
+const createAgentSession$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    if (!(await get(standaloneEnabled$))) {
+      return missing;
+    }
+    signal.throwIfAborted();
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const body = await get(
+      bodyResultOf(remoteDevicesContract.createAgentSession),
+    );
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    return {
+      status: 200 as const,
+      body: issueRemoteAgentSession(
+        get(organizationAuthContext$),
+        body.data.connect,
+      ),
+    };
+  },
+);
+
+const submitRequest$ = command(
+  async ({ get, set }, request: RemoteBatchRequest, signal: AbortSignal) => {
+    const owner = get(remoteIdentity$);
+    const credential = get(agentCredential$);
+    if (
+      !credential ||
+      owner.tokenType !== "agent" ||
+      !owner.capabilities.includes("computer-use:write")
+    ) {
+      return missing;
+    }
+    const saved = await set(
+      requestRemoteBatch$,
+      owner,
+      credential.active,
+      request,
+      signal,
+    );
+    signal.throwIfAborted();
+    return saved
+      ? { status: 204 as const, body: undefined }
+      : badRequestMessage("Invalid remote approval request");
+  },
+);
+
 const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const owner = get(organizationAuthContext$);
   const body = await get(bodyResultOf(remoteDevicesContract.requestBatch));
   signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
   }
-  if (
-    owner.tokenType !== "agent" ||
-    !owner.capabilities?.includes("computer-use:write")
-  ) {
-    return missing;
-  }
-  const saved = await set(
-    requestRemoteBatch$,
-    owner,
-    owner.runId,
-    body.data,
-    signal,
-  );
+  const activity = await get(sandboxActivity$);
   signal.throwIfAborted();
-  return saved
-    ? { status: 204 as const, body: undefined }
-    : badRequestMessage("Invalid remote approval request");
+  if (activity?.threadId !== body.data.threadId) {
+    return badRequestMessage("Invalid remote approval request");
+  }
+  return set(submitRequest$, body.data, signal);
 });
 
+const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (!(await get(standaloneEnabled$))) {
+    return missing;
+  }
+  signal.throwIfAborted();
+  const body = await get(bodyResultOf(remoteDevicesContract.requestAccess));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  return set(submitRequest$, body.data, signal);
+});
+
+const accessRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (!(await get(standaloneEnabled$))) {
+    return missing;
+  }
+  signal.throwIfAborted();
+  set(setResHeader$, "Cache-Control", "no-store");
+  const { actionId } = get(pathParamsOf(remoteDevicesContract.accessRequest));
+  const [row] = await get(db$)
+    .select({
+      items: requests.payload,
+      approved: requests.approvedAt,
+      denied: requests.deniedAt,
+    })
+    .from(requests)
+    .where(
+      and(
+        standaloneRequest(get(remoteIdentity$), actionId),
+        get(agentCredential$)?.active,
+      ),
+    )
+    .limit(1);
+  signal.throwIfAborted();
+  if (!row) {
+    return missing;
+  }
+  const status = row.approved
+    ? ("approved" as const)
+    : row.denied
+      ? ("denied" as const)
+      : ("pending" as const);
+  return { status: 200 as const, body: { actionId, items: row.items, status } };
+});
+
+const approveRequest$ = command(
+  async (
+    { get, set },
+    request: RemoteBatchRequest & { expiresIn: ComputerAccessDuration },
+    signal: AbortSignal,
+  ) => {
+    const owner = get(organizationAuthContext$);
+    const denied = await set(checkReverification$, "serviceAccess");
+    signal.throwIfAborted();
+    if (denied) {
+      return denied;
+    }
+    const { durations } = await get(computerAccessPolicy$);
+    signal.throwIfAborted();
+    if (!durations.includes(request.expiresIn)) {
+      return conflict("Review the current computer access duration limit.");
+    }
+    const devices = await set(approveRemoteBatch$, owner, request, signal);
+    signal.throwIfAborted();
+    if (!devices) {
+      return conflict(
+        "Refresh the remote device permissions before approving.",
+      );
+    }
+    for (const device of devices) {
+      await set(
+        notifyDesktopHostsAccessChanged$,
+        {
+          owner: { orgId: owner.orgId, userId: device.ownerId },
+          deviceId: device.id,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
+    signal.throwIfAborted();
+    await set(publishRemoteDevicesChangedSafely$, owner);
+    signal.throwIfAborted();
+    if ("threadId" in request) {
+      await set(publishChatThreadDetailChangedSafely$, owner, request.threadId);
+    }
+    signal.throwIfAborted();
+    return { status: 204 as const, body: undefined };
+  },
+);
+
 const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const owner = get(organizationAuthContext$);
   const body = await get(bodyResultOf(remoteDevicesContract.approveBatch));
   signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
   }
-  const denied = await set(checkReverification$, "serviceAccess");
-  signal.throwIfAborted();
-  if (denied) {
-    return denied;
+  return set(approveRequest$, body.data, signal);
+});
+
+const decideAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (!(await get(standaloneEnabled$))) {
+    return missing;
   }
-  const { durations } = await get(computerAccessPolicy$);
   signal.throwIfAborted();
-  if (!durations.includes(body.data.expiresIn)) {
-    return conflict("Review the current computer access duration limit.");
-  }
-  const devices = await set(approveRemoteBatch$, owner, body.data, signal);
+  const body = await get(bodyResultOf(remoteDevicesContract.decideAccess));
   signal.throwIfAborted();
-  if (!devices) {
-    return conflict("Refresh the remote device permissions before approving.");
+  if (!body.ok) {
+    return body.response;
   }
-  for (const device of devices) {
-    await set(
-      notifyDesktopHostsAccessChanged$,
-      {
-        owner: { orgId: owner.orgId, userId: device.ownerId },
-        deviceId: device.id,
-      },
-      signal,
-    );
+  const { actionId } = get(pathParamsOf(remoteDevicesContract.decideAccess));
+  const pending = and(
+    standaloneRequest(get(organizationAuthContext$), actionId),
+    isNull(requests.approvedAt),
+    isNull(requests.deniedAt),
+  );
+  if (body.data.action === "deny") {
+    const [row] = await set(writeDb$)
+      .update(requests)
+      .set({ deniedAt: remoteDeviceStatementTime() })
+      .where(pending)
+      .returning({ id: requests.id });
     signal.throwIfAborted();
+    return row ? { status: 204 as const, body: undefined } : missing;
   }
+  const [row] = await get(db$)
+    .select({ items: requests.payload })
+    .from(requests)
+    .where(pending)
+    .limit(1);
   signal.throwIfAborted();
-  await set(publishRemoteDevicesChangedSafely$, owner);
-  signal.throwIfAborted();
-  await set(publishChatThreadDetailChangedSafely$, owner, body.data.threadId);
-  signal.throwIfAborted();
-  return { status: 204 as const, body: undefined };
+  if (!row) {
+    return missing;
+  }
+  return set(
+    approveRequest$,
+    { actionId, items: row.items, expiresIn: body.data.expiresIn },
+    signal,
+  );
 });
 
 const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -464,7 +642,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const db = set(writeDb$);
   const [deleted] = await db
     .delete(computerUseHosts)
-    .where(managedConnection(owner, deviceId))
+    .where(and(ownedConnection(owner, deviceId), get(agentCredential$)?.active))
     .returning({
       id: computerUseHosts.id,
       supportedCapabilities: computerUseHosts.supportedCapabilities,
@@ -542,7 +720,9 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [row] = await get(db$)
     .select({ host: hostAvailabilityFields })
     .from(computerUseHosts)
-    .where(managedConnection(owner, deviceId));
+    .where(
+      and(ownedConnection(owner, deviceId), get(agentCredential$)?.active),
+    );
   signal.throwIfAborted();
   if (!row) {
     return missing;
@@ -577,19 +757,6 @@ const manageAuth = {
   accept: ["session", "agent"],
   agentAccess: "computer-use:write",
 } as const;
-function managedConnection(
-  owner: RemoteDeviceOwner & { tokenType: string; runId?: string },
-  id: string,
-) {
-  return and(
-    ownedConnection(owner, id),
-    owner.tokenType === "agent"
-      ? owner.runId
-        ? remoteDeviceRunActive(owner, owner.runId)
-        : sql`false`
-      : undefined,
-  );
-}
 
 export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
@@ -606,8 +773,12 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(updateAuth, updateComputer$),
   },
   {
+    route: remoteDevicesContract.listForAgent,
+    handler: authRoute(agentAuth, listForAgent$),
+  },
+  {
     route: remoteDevicesContract.listForRun,
-    handler: authRoute(runAuth, listForRun$),
+    handler: authRoute({ ...agentAuth, accept: ["agent"] }, listForRun$),
   },
   {
     route: remoteDevicesContract.rename,
@@ -618,8 +789,34 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(ownerAuth, setSharing$),
   },
   {
+    route: remoteDevicesContract.createAgentSession,
+    handler: authRoute(
+      { ...ownerAuth, reverify: "serviceAccess" },
+      createAgentSession$,
+    ),
+  },
+  {
+    route: remoteDevicesContract.requestAccess,
+    handler: authRoute(agentAuth, requestAccess$),
+  },
+  {
+    route: remoteDevicesContract.accessRequest,
+    handler: authRoute(
+      {
+        ...agentAuth,
+        accept: ["session", "agent", "remote-agent"],
+        agentAccess: "computer-use:write",
+      },
+      accessRequest$,
+    ),
+  },
+  {
+    route: remoteDevicesContract.decideAccess,
+    handler: authRoute(ownerAuth, decideAccess$),
+  },
+  {
     route: remoteDevicesContract.requestBatch,
-    handler: authRoute(runAuth, requestBatch$),
+    handler: authRoute({ ...agentAuth, accept: ["agent"] }, requestBatch$),
   },
   {
     route: remoteDevicesContract.approveBatch,
