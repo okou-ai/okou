@@ -146,7 +146,9 @@ fun ComputerDetailHost(
     val resumed = rememberDestinationResumed()
     SideEffect {
         if (resumed) {
-            detailAnnouncements.retain(listOfNotNull(state.directoryFailureRound))
+            detailAnnouncements.retain(
+                listOfNotNull(state.directoryFailureRound, state.orgMembersFailureRound),
+            )
         }
     }
 
@@ -284,6 +286,11 @@ fun ComputerDetailHost(
                             displayedState.directoryFailure != RemoteDeviceReadFailure.Unavailable
                     }
                     ?.let { PaneReadNotice(it, R.string.computers_refresh_failed) },
+                displayedState.orgMembersFailureRound
+                    ?.takeIf {
+                        editor is ComputerEditor.Sharing && displayedState.orgMembers != null
+                    }
+                    ?.let { PaneReadNotice(it, R.string.computers_sharing_members_refresh_failed) },
             )
         val feedbackErrors:
             @Composable

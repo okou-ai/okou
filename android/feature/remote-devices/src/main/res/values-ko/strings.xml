@@ -93,6 +93,7 @@
     <string name="computers_sharing_choose_members">멤버 선택</string>
     <string name="computers_sharing_no_members">아직 다른 워크스페이스 멤버가 없습니다.</string>
     <string name="computers_sharing_members_failed">멤버를 불러오지 못했습니다</string>
+    <string name="computers_sharing_members_refresh_failed">새로고침하지 못했습니다. 마지막으로 불러온 멤버를 표시합니다.</string>
     <string name="computers_sharing_loading_members">멤버 불러오는 중</string>
     <string name="computers_rename">컴퓨터 이름 변경</string>
     <string name="computers_rename_label">컴퓨터 이름</string>

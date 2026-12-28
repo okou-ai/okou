@@ -478,8 +478,14 @@ iOS, outdated computers surface the Help card message
   - **Sharing panel:** Mixed form sheet with one grouped card of check rows for
     `Only me`, `Workspace`, and `Selected members` (expanding a multi-select
     leading-control `Checkbox` list of other workspace members loaded on open
-    with a `250ms`-delayed skeleton, or showing `Couldn’t load members`
-    on read failure). Enable `Save` only when the audience changed and is valid
+    with a `250ms`-delayed skeleton). Apply the
+    [shared read rules](../shared/state-and-feedback.md#content-reads)
+    while the panel is open. Keep valid selections as members refresh.
+    If loading fails without a list, show `Couldn’t load members` inline.
+    If refreshing a previous list fails, even when that list is empty, show
+    `Couldn’t refresh. Showing the last loaded members.` in the panel’s
+    floating feedback bar.
+    Enable `Save` only when the audience changed and is valid
     (at least one member selected for `Selected members`). Trigger
     reverification only when expanding the audience (`Only me` → members/org,
     members → org, or adding new members), never when narrowing. Before
@@ -490,7 +496,7 @@ iOS, outdated computers surface the Help card message
     the save. Keep the sheet and its edits on save failure and display the error
     (`Couldn’t save sharing changes. Your changes are kept.` or
     `Still closing previous access. Try again shortly.`) inline in the `Error`
-    status row `8dp` above the actions; restore focus to the `Sharing` row on
+    status row `8dp` above the actions. Restore focus to the `Sharing` row on
     dismiss or save.
   - **Rename dialog:** A Material dialog titled `Rename computer` with a
     single-line outlined text field. Trim ECMAScript whitespace and require
@@ -580,8 +586,9 @@ iOS, outdated computers surface the Help card message
   concurrent registrations, `OnSurfaceVariant` check failure, loss of directory
   access); verify `System usage` (`OnSurfaceVariant` failure + `Try again` +
   pause cleanup), `New chat`, rotation while editing name or sharing audience,
-  remote/manual software updates, `Sharing` expansion-only reverification,
-  `Rename computer`, `Delete computer`, and `320dp` / `200%` / light & dark /
+  remote/manual software updates, `Sharing` recovery with selections intact,
+  expansion-only reverification, `Rename computer`, `Delete computer`,
+  and `320dp` / `200%` / light & dark /
   RTL layouts (accented `Manage limit`, green online dot, centered
   identity card, stacked session buttons at large font sizes).
 - On iOS: verify Settings → Connections → `Computers` and Composer `+` →

@@ -8,6 +8,10 @@ import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Succeeded
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Members
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Organization
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Private
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -19,14 +23,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
-internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
-    private val me = member("u-me", "You")
-    private val alice = member("u-2", "Alice")
-    private val bob = member("u-3", "Bob")
-    private val carol = member("u-4", "Carol")
+internal abstract class ComputerSharingFixture : RemoteDeviceDirectoryFixture() {
+    protected val me = member("u-me", "You")
+    protected val alice = member("u-2", "Alice")
+    protected val bob = member("u-3", "Bob")
+    protected val carol = member("u-4", "Carol")
 
-    private fun member(id: String, name: String) =
+    protected fun member(id: String, name: String) =
         WorkspaceMemberSummary(
             userId = id,
             email = "$id@okou.ai",
@@ -36,7 +39,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
             isAdmin = false,
         )
 
-    private inner class SharingSession(val h: Harness, val device: RemoteDeviceItem) {
+    protected inner class SharingSession(val h: Harness, val device: RemoteDeviceItem) {
         val editor = ComputerEditor.Sharing(device.id, currentUserId = me.userId)
         private val confirmed
             get() = checkNotNull(h.ui.deviceById(device.id)?.sharing)
@@ -66,7 +69,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         }
     }
 
-    private fun TestScope.openSharing(
+    protected fun TestScope.openSharing(
         h: Harness,
         device: RemoteDeviceItem,
         members: suspend () -> List<WorkspaceMemberSummary> = { listOf(me, alice, bob) },
@@ -78,7 +81,161 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         runStep { h.model.openEditor(session.editor) }
         return session
     }
+}
 
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ComputerSharingMemberReadTest : ComputerSharingFixture() {
+    @Test
+    fun exhaustedMemberReadRecoversInPlaceOnResyncOrForegroundReturn() = runHarness { h ->
+        val session = openSharing(h, ownedDevice()) { throw httpError(500) }
+        session.select(SharingAudienceMode.Members)
+        advanceTimeBy(6_000)
+        runCurrent()
+        assertEquals(3, h.service.orgMemberCalls)
+        assertTrue(h.ui.orgMembersFailed)
+        assertNull(h.ui.orgMembers)
+
+        h.service.orgMembersHandler = { listOf(me, alice, bob) }
+        resync(h)
+        assertEquals(4, h.service.orgMemberCalls)
+        assertEquals(setOf(alice.userId, bob.userId), session.visible)
+        assertFalse(h.ui.orgMembersFailed)
+        session.toggle(alice.userId, true)
+
+        h.service.orgMembersHandler = { throw httpError(500) }
+        resync(h)
+        advanceTimeBy(6_000)
+        runCurrent()
+        assertTrue(h.ui.orgMembersFailed)
+        assertEquals(setOf(alice.userId, bob.userId), session.visible)
+        assertEquals(setOf(alice.userId), session.form.selectedIds)
+        session.assertMode(SharingAudienceMode.Members, canSave = true)
+
+        h.service.orgMembersHandler = { listOf(me, alice, carol) }
+        h.model.foregroundChanged(false)
+        runStep { h.model.foregroundChanged(true) }
+        assertEquals(8, h.service.orgMemberCalls)
+        assertEquals(setOf(alice.userId, carol.userId), session.visible)
+        assertEquals(setOf(alice.userId), session.form.selectedIds)
+        assertFalse(h.ui.orgMembersFailed)
+        assertEquals(session.editor, h.model.editor)
+    }
+
+    @Test
+    fun resyncDuringRefreshKeepsSelectionUntilTheNewMemberListArrives() = runHarness { h ->
+        val device = ownedDevice(sharing = Members(listOf(alice.userId)))
+        val session = openSharing(h, device)
+        session.toggle(bob.userId, true)
+
+        val older = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        h.service.orgMembersHandler = { older.await() }
+        resync(h)
+        val latest = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        h.service.orgMembersHandler = { latest.await() }
+        repeat(2) { resync(h) }
+        assertEquals(2, h.service.orgMemberCalls)
+
+        // Reconciling this superseded list would discard Bob from the draft.
+        runStep { older.complete(listOf(me, alice)) }
+        assertEquals(setOf(alice.userId, bob.userId), session.form.selectedIds)
+        assertTrue(h.ui.orgMembersLoading)
+
+        runStep { latest.complete(listOf(me, alice, bob, carol)) }
+        assertEquals(setOf(alice.userId, bob.userId, carol.userId), session.visible)
+        assertEquals(setOf(alice.userId, bob.userId), session.form.selectedIds)
+        assertTrue(session.form.canSave)
+        assertFalse(h.ui.orgMembersLoading)
+        assertEquals(3, h.service.orgMemberCalls)
+    }
+
+    @Test
+    fun resyncAndQuickResumeShareTheMemberRetryDeadlineAndBudget() = runHarness { h ->
+        openSharing(h, ownedDevice()) { throw httpError(429, retryAfter = 9) }
+        advanceTimeBy(1_000)
+        h.model.foregroundChanged(false)
+        resync(h)
+        runStep { h.model.foregroundChanged(true) }
+        resync(h)
+        advanceTimeBy(8_000)
+        assertEquals(1, h.service.orgMemberCalls)
+        runCurrent()
+        assertEquals(2, h.service.orgMemberCalls)
+        resync(h)
+        val lastAttempt = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        h.service.orgMembersHandler = { lastAttempt.await() }
+        advanceTimeBy(9_000)
+        assertEquals(2, h.service.orgMemberCalls)
+        runCurrent()
+        h.service.orgMembersHandler = { listOf(alice) }
+        resync(h)
+        runStep { lastAttempt.completeExceptionally(httpError(429, retryAfter = 9)) }
+        assertEquals(3, h.service.orgMemberCalls)
+        assertTrue(h.ui.orgMembersFailed)
+        assertFalse(h.ui.orgMembersLoading)
+        resync(h)
+        assertEquals(listOf(alice), h.ui.orgMembers)
+    }
+
+    @Test
+    fun leavingWorkspaceRetiresCachedMembersAndPendingRefresh() = runHarness { h ->
+        val store = ViewModelStore()
+        val factory = viewModelFactory { initializer { h.model } }
+        val model = ViewModelProvider.create(store, factory)[RemoteDeviceDirectoryModel::class]
+        openSharing(h, ownedDevice())
+        h.service.orgMembersHandler = { throw httpError(429, retryAfter = 9) }
+        resync(h)
+        assertTrue(h.ui.orgMembersLoading)
+        assertEquals(listOf(me, alice, bob), h.ui.orgMembers)
+
+        runStep { store.clear() }
+        advanceTimeBy(18_000)
+        assertNull(model.editor)
+        assertNull(h.ui.orgMembers)
+        assertFalse(h.ui.orgMembersLoading)
+        assertEquals(2, h.service.orgMemberCalls)
+    }
+
+    @Test
+    fun dismissalStopsMemberRetriesEvenAfterResyncAndResume() = runHarness { h ->
+        val session = openSharing(h, ownedDevice()) { throw httpError(429, retryAfter = 9) }
+        advanceTimeBy(1_000)
+        h.model.closeEditor(session.editor)
+        h.model.foregroundChanged(false)
+        advanceTimeBy(18_000)
+        runStep { h.model.foregroundChanged(true) }
+        resync(h)
+        assertEquals(1, h.service.orgMemberCalls)
+        assertFalse(h.ui.orgMembersLoading)
+        assertFalse(h.ui.orgMembersFailed)
+    }
+
+    @Test
+    fun pausedSharingWaitsForForegroundAndLosingTheDeviceStopsFurtherAttempts() = runHarness { h ->
+        val device = ownedDevice()
+        val session = openSharing(h, device) { throw httpError(429, retryAfter = 9) }
+        h.model.foregroundChanged(false)
+        advanceTimeBy(18_000)
+        resync(h)
+        assertEquals(1, h.service.orgMemberCalls)
+        h.service.orgMembersHandler = { listOf(alice) }
+        runStep { h.model.foregroundChanged(true) }
+        assertEquals(setOf(alice.userId), session.visible)
+
+        h.service.orgMembersHandler = { throw httpError(429, retryAfter = 9) }
+        resync(h)
+        h.service.listDevicesHandler = { listOf(sharedDevice(id = device.id)) }
+        invalidateDevices(h)
+        assertNull(h.model.editor)
+        assertNull(h.ui.orgMembers)
+        assertFalse(h.ui.orgMembersLoading)
+        advanceTimeBy(18_000)
+        resync(h)
+        assertEquals(3, h.service.orgMemberCalls)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ComputerSharingEditorTest : ComputerSharingFixture() {
     private suspend fun TestScope.remoteUpdate(
         h: Harness,
         device: RemoteDeviceItem,
@@ -189,7 +346,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         assertEquals(1, h.service.reverifyCalls)
 
         h.service.orgMembersHandler = { listOf(me, bob) }
-        runStep { h.model.loadOrgMembers(force = true) }
+        resync(h)
         runStep { prompt.complete(Unit) }
         assertTrue(h.service.sharingCalls.isEmpty())
         assertEquals(setOf(bob.userId), session.form.selectedIds)
@@ -442,7 +599,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         assertFalse(emptyDraft.canSave)
 
         h.service.orgMembersHandler = { throw httpError(403, message = "Forbidden") }
-        runStep { h.model.loadOrgMembers(force = true) }
+        resync(h)
         assertNull(h.ui.orgMembers)
         val afterDenied = session.form
         assertEquals(emptySet<String>(), afterDenied.selectedIds)
@@ -452,7 +609,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         // Restoring members and selecting Alice returns to clean; then reloading members without
         // Bob reconciles a draft that had unchecked Bob.
         h.service.orgMembersHandler = { listOf(me, alice, bob) }
-        runStep { h.model.loadOrgMembers(force = true) }
+        resync(h)
         session.toggle(alice.userId, true)
         assertNull(session.editor.draft)
 
@@ -461,7 +618,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         assertTrue(session.form.canSave)
 
         h.service.orgMembersHandler = { listOf(me, alice) }
-        runStep { h.model.loadOrgMembers(force = true) }
+        resync(h)
         assertNull(session.editor.draft)
         remoteUpdate(h, device, Organization)
         session.assertMode(SharingAudienceMode.Organization, canSave = false)
@@ -473,7 +630,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         remoteUpdate(h, device, Private)
         session.select(SharingAudienceMode.Members)
         h.service.orgMembersHandler = { throw httpError(403, message = "Forbidden") }
-        runStep { h.model.loadOrgMembers(force = true) }
+        resync(h)
         assertNull(h.ui.orgMembers)
         val afterModeSwitchAndDenied = session.form
         assertEquals(emptySet<String>(), afterModeSwitchAndDenied.selectedIds)
