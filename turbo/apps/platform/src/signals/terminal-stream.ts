@@ -323,12 +323,13 @@ export function createScreen(
       screen?.term.resize(cols, rows);
     },
     async fit(focus = false) {
-      if (!screen || document.hidden || !active()) {
+      // The selected panel can still be hidden until React commits the tab change.
+      if (!screen || document.hidden || (!focus && !active())) {
         return;
       }
       await waitForAnimationFrame(signal);
       signal.throwIfAborted();
-      if (active()) {
+      if (active() && !document.hidden) {
         screen.resize();
         if (focus && controlledId()) {
           screen.term.focus();

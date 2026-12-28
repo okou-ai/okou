@@ -54,7 +54,9 @@ vi.mock("ghostty-web", () => {
           send(this.keyboard.value);
         });
       }
-      focus() {}
+      focus() {
+        this.keyboard.focus();
+      }
       write() {}
       reset() {}
       resize() {}
@@ -2210,7 +2212,12 @@ test.each([true, false])(
     expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
       connectionId,
     );
+    const keyboard = screen.getByLabelText("Terminal input");
+    keyboard.blur();
     click(await findFastControl("tab", "Logs"));
+    await waitFor(() => {
+      expect(keyboard).toHaveFocus();
+    });
     click(await findFastControl("tab", "Logs"));
     click(await findFastControl("menuitem", "New terminal"));
     await waitFor(() => {

@@ -37,6 +37,7 @@ function initial(): View {
   return { phase: "connecting", ids: [] };
 }
 type Action = TerminalAction & { type: "create" | "attach" | "end" };
+type Focus = { type: "focus" };
 type Selection = "open" | "exit";
 interface TerminalNavigation {
   dashboard: ReturnType<typeof createResourceMonitor>;
@@ -46,7 +47,7 @@ interface TerminalNavigation {
 }
 function createTerminalSessions(sidebar?: TerminalNavigation) {
   const view$ = state<View>(initial());
-  const input = createTerminalInput<TerminalAction>();
+  const input = createTerminalInput<TerminalAction | Focus>();
   const params$ = sidebar ? panelRouteParams$ : searchParams$;
   const sessionKey = sidebar ? "pnl_sessionId" : "session";
   const sessionId$ = computed((get) => {
@@ -152,6 +153,9 @@ function createTerminalSessions(sidebar?: TerminalNavigation) {
       const { phase, id } = get(view$);
       if ((phase === "ready" && !id) || phase === "unavailable") {
         set(select$, "open");
+      } else if (id) {
+        // The mounted shell survives tab switches, but its keyboard loses focus.
+        set(input.send$, { type: "focus" });
       }
     }),
   };
@@ -214,10 +218,17 @@ function tabOrder(current: string[], next: string[]) {
 type TerminalFrame = Awaited<ReturnType<Channel["receive"]>>;
 // An unavailable reply carries no id. Correlate it and snapshots with the
 // last attach/create sent on this channel, independently of history changes.
-function shellRequests(channel: Channel, send: (packet: Request) => void) {
+function shellRequests(
+  channel: Channel,
+  send: (packet: Request) => void,
+  focus: () => Promise<void>,
+) {
   let sentId: string | undefined;
   return {
-    write(packet: Request) {
+    write(packet: Request | Focus) {
+      if (packet.type === "focus") {
+        return focus();
+      }
       if (packet.type === "attach" || packet.type === "create") {
         sentId = packet.type === "attach" ? packet.id : undefined;
       }
@@ -311,7 +322,6 @@ function createTerminalReader(
         set(input.send$, packet);
       };
       let selection: Selection | undefined = "open";
-      const requests = shellRequests(channel, send);
       const screen = createShellScreen(
         element,
         send,
@@ -320,6 +330,9 @@ function createTerminalReader(
         },
         signal,
       );
+      const requests = shellRequests(channel, send, () => {
+        return screen.fit(true);
+      });
       async function snapshot(
         message: Extract<TerminalFrame, { type: "snapshot" }>,
       ) {
