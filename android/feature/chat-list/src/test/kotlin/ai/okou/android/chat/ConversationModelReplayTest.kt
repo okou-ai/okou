@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier.FAST
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort as Effort
 import ai.okou.android.chatEventWire
+import ai.okou.android.feature.chatlist.R
 import ai.okou.android.runStep
 import kotlinx.coroutines.test.TestScope
 import org.junit.Assert.*
@@ -50,9 +51,9 @@ internal class ConversationModelReplayTest : ChatListTestFixture() {
         )
     }
 
-    private fun ChatListModel.chooseSettings() {
-        saveConversationModel(CHAT_PERSONAL, "a", Effort.MEDIUM, null)
-        saveConversationModel(CHAT_PERSONAL, "a", null, true)
+    private fun ChatListModel.chooseSettings(model: String = "a") {
+        saveConversationModel(CHAT_PERSONAL, model, Effort.MEDIUM, null)
+        saveConversationModel(CHAT_PERSONAL, model, null, true)
     }
 
     private val ChatListModel.confirmedChat
@@ -110,6 +111,54 @@ internal class ConversationModelReplayTest : ChatListTestFixture() {
     @Test
     fun receiptAndDepartureInOneRefreshRetireDependentChoices() =
         checkDeparture(receiptSeparately = false, returnSeparately = true)
+
+    private fun checkInterveningModel(separate: Boolean, rejected: Boolean = false) =
+        refreshedModelTest(service) { _, model ->
+            service.listRead = { page(events(18, "a")) }
+            refreshList(model)
+            runStep { model.saveConversationModel(CHAT_PERSONAL, "a", Effort.LOW, null) }
+
+            // While an effort is saving, the picker follows another device's switch to B.
+            publish(model, events(20, "b"))
+            assertEquals("b", model.displayedChat.selectedModel)
+            model.chooseSettings("b")
+            assertEquals("MEDIUM", model.displayedChat.modelSettings?.get("b")?.effort?.name)
+            assertEquals(PRIORITY, model.displayedChat.serviceTier)
+
+            val departure =
+                if (rejected) events(22, "c") else events(22, "a", requests.single(), low = true)
+            val back = events(24, "b", low = true)
+            if (separate) {
+                publish(model, departure)
+                assertEquals(if (rejected) "c" else "a", model.displayedChat.selectedModel)
+                publish(model, back)
+            } else publish(model, departure + back)
+
+            assertEquals("b", model.confirmedChat.selectedModel)
+            assertEquals("LOW", model.confirmedChat.modelSettings?.get("b")?.effort?.name)
+            assertNull(model.confirmedChat.serviceTier)
+            assertEquals(model.confirmedChat, model.displayedChat)
+            if (rejected) {
+                reject(response, ApiFailure.Http(400, null, null, null))
+                val edits = model.uiState.value.conversationModelEdits.getValue(CHAT_PERSONAL)
+                assertEquals(R.string.chat_model_save_failed, edits.failures.single().value)
+                model.dismissConversationModelFailure(CHAT_PERSONAL, edits.failures.single())
+            } else runStep { response.complete(Unit) }
+            assertEquals(1, requests.size)
+            assertTrue(model.uiState.value.conversationModelEdits.isEmpty())
+        }
+
+    @Test
+    fun effortReceiptRetiresSettingsForTheInterveningModel() =
+        checkInterveningModel(separate = true)
+
+    @Test
+    fun effortReceiptAndReturnTogetherRetireSettingsForTheInterveningModel() =
+        checkInterveningModel(separate = false)
+
+    @Test
+    fun remoteRoundTripRetiresInterveningSettingsEvenWhenTheWriteIsRejected() =
+        checkInterveningModel(separate = false, rejected = true)
 
     private fun checkSnapshot(selected: String) =
         refreshedModelTest(service) { _, model ->

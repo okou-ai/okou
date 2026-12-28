@@ -129,25 +129,23 @@ internal class ChatModelEditOwner(
     ): Map<String, ConversationModelEdits> {
         if (queues.isEmpty()) return queues
         return queues.mapValues { (threadId, edits) ->
-            val receipt =
-                when (val flight = edits.inFlight) {
-                    null -> return@mapValues edits
-                    ModelSubmission.Replayed -> {
-                        if (edits.pending.isEmpty()) return@mapValues edits
-                        null
-                    }
-                    is ModelSubmission.Sending -> {
-                        val id = flight.request.serviceTierEventId
-                        if (id !in changes.replayedModelEvents) return@mapValues edits
-                        id
-                    }
-                }
+            val sending = edits.sending
+            val receipt = sending?.request?.serviceTierEventId
+            val received = receipt in changes.replayedModelEvents
+            // A local switch establishes its own model. An effort or speed edit follows
+            // the list's selections even while the request is still awaiting its receipt.
+            val switchReceipt = receipt.takeIf { sending?.edit?.isModelSwitch == true }
+            if (!received && (edits.pending.isEmpty() || switchReceipt != null))
+                return@mapValues edits
+
             var pending = edits.pending
-            // A queued local switch establishes its own model for all the choices after it.
             if (pending.firstOrNull()?.isModelSwitch == false) {
-                changes.forEachModelSelection(threadId, receipt) { pending = pending.rebaseOn(it) }
+                changes.forEachModelSelection(threadId, switchReceipt) {
+                    pending = pending.rebaseOn(it)
+                }
             }
-            edits.settle(pending.rebaseOnThread(threadId), waitingForHttp = true)
+            if (sending != null && !received) edits.copy(pending = pending)
+            else edits.settle(pending.rebaseOnThread(threadId), waitingForHttp = true)
         }
     }
 
