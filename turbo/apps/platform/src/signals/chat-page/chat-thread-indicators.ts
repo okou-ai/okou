@@ -5,10 +5,15 @@ import { command, computed, state } from "ccstate";
 import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { clerkResourceVersion$ } from "../auth.ts";
+import {
+  authenticatedSessionKey,
+  authenticatedSessionKey$,
+  clerk$,
+  clerkResourceVersion$,
+} from "../auth.ts";
 
 import { rootVersion$ } from "../root-signal.ts";
-import { detach, Reason, throttleCommand } from "../utils.ts";
+import { detach, Reason, resetSignal, throttleCommand } from "../utils.ts";
 import {
   clearOptimisticReadMark$,
   optimisticReadMarks$,
@@ -17,6 +22,7 @@ import {
 } from "./optimistic-chat-thread-read-marks.ts";
 
 const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
+type RefreshSource = "push" | "recovery";
 
 const initialIndicators$ = computed(async (get) => {
   get(rootVersion$);
@@ -36,7 +42,10 @@ const initialIndicators$ = computed(async (get) => {
 });
 const refreshedIndicators$ = state<Indicators | null>(null);
 
+const resetIndicatorRecovery$ = resetSignal();
+
 export const setupChatThreadIndicators$ = command(({ set }) => {
+  set(resetIndicatorRecovery$);
   set(refreshedIndicators$, null);
 });
 
@@ -55,8 +64,44 @@ function activeIds(threads: Indicators["threads"]) {
 }
 
 const refreshChatThreadIndicators$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+  async (
+    { get, set },
+    owner: string,
+    source: RefreshSource,
+    signal: AbortSignal,
+  ): Promise<void> => {
     signal.throwIfAborted();
+    const clerk = await get(clerk$);
+    signal.throwIfAborted();
+    if (authenticatedSessionKey(clerk) !== owner) {
+      return;
+    }
+    set(resetIndicatorRecovery$);
+
+    // Keep the last good indicators until the next settled Clerk update.
+    // A newer push supersedes this one-shot recovery.
+    const waitForSessionUpdate = () => {
+      const pending = set(resetIndicatorRecovery$, signal);
+      const unsubscribe = clerk.addListener(
+        () => {
+          if (
+            pending.aborted ||
+            clerk.user === undefined ||
+            clerk.organization === undefined ||
+            clerk.session === undefined
+          ) {
+            return;
+          }
+          set(resetIndicatorRecovery$);
+          if (authenticatedSessionKey(clerk) === owner) {
+            set(scheduleIndicatorsRefresh$, "recovery", signal);
+          }
+        },
+        { skipInitialEmit: true },
+      );
+      pending.addEventListener("abort", unsubscribe, { once: true });
+    };
+
     const marks = get(optimisticReadMarks$);
     const { body } = await accept(
       get(apiClient$)(chatThreadsContract).indicators({
@@ -64,8 +109,22 @@ const refreshChatThreadIndicators$ = command(
       }),
       [200],
       signal,
+      {
+        onUnauthorized(response) {
+          if (
+            source === "push" &&
+            sessionTokenExpired(response) &&
+            authenticatedSessionKey(clerk) === owner
+          ) {
+            waitForSessionUpdate();
+          }
+        },
+      },
     );
     signal.throwIfAborted();
+    if (authenticatedSessionKey(clerk) !== owner) {
+      return;
+    }
     set(refreshedIndicators$, body);
     set(reconcileReadMarks$, marks, body.unreadAt);
   },
@@ -85,14 +144,24 @@ const chatThreadIndicatorsRefreshThrottle$ = computed((get) => {
  * cursors (`chatThreadReadCursorUpdated`). Run output does not refetch them.
  * Both topics share this throttle so bursty run/read transitions coalesce.
  */
-export const startChatThreadIndicatorsRefresh$ = command(
-  ({ get, set }, signal: AbortSignal) => {
+const scheduleIndicatorsRefresh$ = command(
+  ({ get, set }, source: RefreshSource, signal: AbortSignal): void => {
     signal.throwIfAborted();
+    const owner = get(authenticatedSessionKey$);
+    if (!owner) {
+      return;
+    }
     detach(
-      set(get(chatThreadIndicatorsRefreshThrottle$), signal),
+      set(get(chatThreadIndicatorsRefreshThrottle$), owner, source, signal),
       Reason.Daemon,
       "chat thread indicators refresh",
     );
+  },
+);
+
+export const startChatThreadIndicatorsRefresh$ = command(
+  ({ set }, signal: AbortSignal) => {
+    set(scheduleIndicatorsRefresh$, "push", signal);
   },
 );
 

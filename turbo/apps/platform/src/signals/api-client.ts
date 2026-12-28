@@ -25,10 +25,11 @@ import { resolveApiBaseForTarget } from "./api-base.ts";
 import { throwIfAbort } from "./utils.ts";
 import {
   createAuthedContractClient,
+  createExpiryReports,
   type RequestAuth,
 } from "./api-client-base.ts";
 import { authenticatedSessionKey, clerk$ } from "./auth.ts";
-import { createSessionTokenReader } from "./clerk-token.ts";
+import { sessionTokenReader$ } from "./clerk-token.ts";
 
 /**
  * Type alias for the factory function returned by `get(apiClient$)`.
@@ -72,7 +73,7 @@ const recoverableReads: readonly ClientRoute[] = Object.freeze([
 
 function createRequestAuth(
   clerkPromise: ReturnType<typeof clerk$.read>,
-  readToken: ReturnType<typeof createSessionTokenReader>,
+  readToken: ReturnType<typeof sessionTokenReader$.read>,
   options?: ApiClientOptions,
 ) {
   return async (
@@ -84,7 +85,7 @@ function createRequestAuth(
     }
     const clerk = await clerkPromise;
     signal?.throwIfAborted();
-    const owner = canRecover ? authenticatedSessionKey(clerk) : null;
+    const owner = authenticatedSessionKey(clerk);
     const readCurrentToken = () => {
       return options?.getToken
         ? options.getToken(signal)
@@ -93,6 +94,9 @@ function createRequestAuth(
     const token = await readCurrentToken();
     if (!owner || !token) {
       return { token };
+    }
+    if (!canRecover) {
+      return { token, owner };
     }
     const validate = () => {
       signal?.throwIfAborted();
@@ -103,6 +107,7 @@ function createRequestAuth(
     validate();
     return {
       token,
+      owner,
       recovery: {
         validate,
         async refresh() {
@@ -116,7 +121,10 @@ function createRequestAuth(
             if (options?.refreshToken) {
               return await options.refreshToken(owner);
             }
-            return await readToken(clerk, signal, { refreshOwner: owner });
+            return await readToken(clerk, signal, {
+              organizationId: clerk.organization?.id,
+              refreshOwner: owner,
+            });
           };
           // Recovery is optional only after an explicit expired-token 401.
           // Preserve that denial if Clerk is offline, never after cancellation.
@@ -152,10 +160,12 @@ function createRequestAuth(
  */
 export const apiClient$ = computed((get) => {
   const clerk = get(clerk$);
-  const readToken = createSessionTokenReader();
+  const readToken = get(sessionTokenReader$);
+  const trackExpiry = createExpiryReports();
   return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
     const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
     return createAuthedContractClient(contract, {
+      trackExpiry,
       recoverableReads,
       recoverableQueries,
       getAuth: createRequestAuth(clerk, readToken, options),
