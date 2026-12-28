@@ -1,9 +1,21 @@
 "use strict";
 
-function secure(url) {
-  if (!URL.canParse(url)) return false;
+function webURL(url) {
+  if (typeof url !== "string" || !URL.canParse(url)) return;
   const parsed = new URL(url);
-  return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+  if (parsed.username || parsed.password) return;
+  if (parsed.protocol === "https:" || parsed.protocol === "http:")
+    return parsed;
+}
+
+// Only the system browser can handle HTTP links from chat.
+function canOpenExternal(url, origin) {
+  const target = webURL(url);
+  return !!target && target.origin !== origin;
+}
+
+function secure(url) {
+  return webURL(url)?.protocol === "https:";
 }
 
 function internal(url, origin) {
@@ -125,6 +137,7 @@ function computerRequest(action, connectionId) {
 
 module.exports = {
   computerRequest,
+  canOpenExternal,
   secure,
   internal,
   trustedFrame,

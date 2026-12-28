@@ -1,3 +1,5 @@
+import type { DesktopMenu } from "../../../lib/desktop-menu.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
 import { HttpResponse } from "msw";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -79,6 +81,27 @@ async function openFirstPhoto() {
   click(await findNamedLink("Preview quay.png"));
   return await screen.findByTestId("artifact-sidebar");
 }
+
+test("Mac right-click on a neighboring thumbnail uses that original without changing the active preview", async () => {
+  const show = vi.fn<DesktopMenu>().mockResolvedValue(undefined);
+  desktop(undefined, show);
+  twoImageChat();
+  const sidebar = await openFirstPhoto();
+  const other = await findNamedButton("2 / 2 · harbor.png", sidebar);
+  fireEvent.contextMenu(other);
+  expect(show).toHaveBeenCalledWith(
+    ["preview", "-", "copyImage", "saveImage", "openFile", "reveal"],
+    expect.objectContaining({ name: "harbor.png" }),
+  );
+  await expect(
+    within(sidebar).findByRole("group", { name: "quay.png preview" }),
+  ).resolves.toBeVisible();
+  show.mockResolvedValueOnce({ action: "preview" });
+  fireEvent.contextMenu(other);
+  await expect(
+    within(sidebar).findByRole("group", { name: "harbor.png preview" }),
+  ).resolves.toBeVisible();
+});
 
 test("opens an uploaded photo and switches to its neighbor on browsers without URL.canParse", async () => {
   class BrowserURL extends URL {}

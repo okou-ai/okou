@@ -1,3 +1,5 @@
+import { desktopMenu } from "./desktop-menu.ts";
+import { markChatThreadRead$ } from "../../signals/chat-page/chat-thread-mark-read.ts";
 import { ProjectGitSummary } from "../projects/project-git.tsx";
 import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import {
@@ -588,6 +590,79 @@ function ChatThreadItemStateText({
   );
 }
 
+function useDesktopThreadMenu(
+  signals: SidebarChatThreadItemSignals,
+  isUnread: boolean,
+) {
+  const isHighlighted = useGet(signals.highlighted$);
+  const select = useSet(signals.select$);
+  const startInlineRename = useSet(signals.startInlineRename$);
+  const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
+  const pinned = useGet(signals.pinned$);
+  const muted = useGet(signals.muted$);
+  const archived = useGet(signals.archived$);
+  const pin = useSet(signals.togglePinned$);
+  const mute = useSet(signals.toggleMuted$);
+  const archive = useSet(signals.toggleArchived$);
+  const markUnread = useSet(signals.markUnread$);
+  const markRead = useSet(markChatThreadRead$);
+  const requestDelete = useSet(signals.requestDelete$);
+  const move = useSet(openProjectMembership$);
+  const fork = useSet(forkChatThread$);
+
+  return (event: React.MouseEvent) => {
+    const { threadId } = signals;
+    desktopMenu(
+      event,
+      [
+        {
+          side: isHighlighted
+            ? undefined
+            : () => {
+                select("panel");
+              },
+        },
+        {
+          [pinned ? "unpin" : "pin"]: () => {
+            return pin(pageSignal);
+          },
+          [isUnread ? "markRead" : "markUnread"]: muted
+            ? undefined
+            : () => {
+                return isUnread
+                  ? markRead({ threadId }, pageSignal)
+                  : markUnread(pageSignal);
+              },
+          [muted ? "unmute" : "mute"]: () => {
+            return mute(rootSignal);
+          },
+        },
+        {
+          fork: () => {
+            return fork(threadId, pageSignal, rootSignal);
+          },
+          rename: () => {
+            startInlineRename();
+          },
+          move: () => {
+            move(threadId);
+          },
+        },
+        {
+          [archived ? "unarchive" : "archive"]: () => {
+            return archive(rootSignal);
+          },
+          delete: () => {
+            requestDelete();
+          },
+        },
+      ],
+      pageSignal,
+    );
+  };
+}
+
 function ChatThreadItemLink({
   signals,
   shortcutNumber,
@@ -611,10 +686,11 @@ function ChatThreadItemLink({
   const endDrag = useSet(endProjectThreadDrag$);
   const draggable = !touch && !renaming;
   const titleReveal = useTitleReveal();
-
+  const menu = useDesktopThreadMenu(signals, isUnread);
   return (
     <Link
       {...titleReveal}
+      onContextMenu={renaming ? undefined : menu}
       pathname="/chats/:threadId"
       options={{
         pathParams: { threadId: signals.threadId },

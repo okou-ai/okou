@@ -1,6 +1,8 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
-import { expect, test } from "vitest";
-import { waitFor } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import type { DesktopMenu } from "../../../lib/desktop-menu.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
+import { waitFor, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -46,6 +48,48 @@ test("Message PDF exports include numbered footnotes and their definitions", asy
     .replace(/\s/gu, "");
   expect(text).toContain("Thesample1isready.");
   expect(text).toContain("Verifiedsampledefinition.");
+});
+
+test("Mac Export as PDF generates and saves the selected reply in one action", async () => {
+  const rendering = context.mocks.deferred<void>();
+  const browser = pdfServices(context, "Launch-plan", rendering.promise);
+  const answer = "Field launch checklist";
+  const show = vi.fn<DesktopMenu>().mockResolvedValue(undefined);
+  desktop(undefined, show);
+  await conversation(context, { chatEvents: [assistantRow(answer)] });
+  const reply = await screen.findByText(answer);
+  show.mockResolvedValueOnce({ action: "exportPDF" });
+  fireEvent.contextMenu(reply);
+  await expect(
+    findAction("button", "Generating PDF…"),
+  ).resolves.toHaveAccessibleName("Generating PDF…");
+  expect(browser.downloads).toHaveLength(0);
+  rendering.resolve();
+  await waitFor(() => {
+    expect(browser.downloads).toHaveLength(1);
+  });
+  const [saved] = browser.downloads;
+  expect(saved?.filename).toBe("Launch-plan.pdf");
+  expect((await readSavedPdf(saved!.blob!))[0]!.text).toContain(answer);
+});
+
+test("Mac export saves once without waiting for a suggested PDF name", async () => {
+  const naming = createDeferredPromise<string>(context.signal);
+  const browser = pdfServices(context, naming.promise);
+  const show = vi.fn<DesktopMenu>().mockResolvedValue({ action: "exportPDF" });
+  desktop(undefined, show);
+  await conversation(context, {
+    chatEvents: [assistantRow("Northern camp dispatch")],
+  });
+  fireEvent.contextMenu(await screen.findByText("Northern camp dispatch"));
+  const link = await downloadLink();
+  expect(browser.downloads).toHaveLength(1);
+  expect(browser.downloads[0]?.filename).toBe("okou-message.pdf");
+  naming.resolve("Dispatch");
+  await waitFor(() => {
+    expect(link.download).toBe("Dispatch.pdf");
+  });
+  expect(browser.downloads).toHaveLength(1);
 });
 
 test("chat-message-pdf-001 Enter generates a focused native link that survives two downloads until navigation", async () => {

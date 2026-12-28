@@ -283,6 +283,7 @@ export function createComposerDraftActions(
     async (
       { set },
       payload: {
+        append?: boolean;
         userMessage: UserMessageDocument | undefined;
         text: string | undefined;
         attachments: RestorableAttachment[];
@@ -290,6 +291,12 @@ export function createComposerDraftActions(
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
+      if (payload.append) {
+        set(editor.focus$);
+        if (!editor.editor.isEmpty && (payload.text || payload.userMessage)) {
+          editor.editor.commands.splitBlock();
+        }
+      }
       if (payload.userMessage) {
         set(editor.insertUserMessage$, payload.userMessage);
       } else if (payload.text) {

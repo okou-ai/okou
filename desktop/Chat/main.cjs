@@ -7,10 +7,12 @@ const {
   Menu,
   shell,
 } = require("electron");
+const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
 const readline = require("node:readline");
 const {
   computerRequest,
+  canOpenExternal,
   secure,
   internal,
   trustedFrame,
@@ -53,7 +55,7 @@ function fail() {
 
 function configureNavigation(contents, origin, allowed) {
   const openExternal = (url) => {
-    if (secure(url)) shell.openExternal(url).catch(() => {});
+    if (canOpenExternal(url, origin)) shell.openExternal(url).catch(() => {});
   };
   contents.on("will-navigate", (event) => {
     if (allowed(event.url)) return;
@@ -275,6 +277,7 @@ async function openChat(config, lines) {
   );
 
   let ready = false;
+  installContextMenu(win, origin, () => ready && !exiting, require("electron"));
   let wantsWindow = false;
   contents.on("before-input-event", (event, input) => {
     if (!ready || exiting) return;

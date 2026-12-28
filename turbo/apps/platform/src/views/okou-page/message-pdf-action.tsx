@@ -6,6 +6,7 @@ import { Download, FileType2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
+  defaultMessagePdfFilename,
   generateMessagePdf$,
   GenerateMessagePdfEvent,
   idlePdfFilename$,
@@ -13,6 +14,14 @@ import {
 } from "../../signals/chat-page/chat-message-pdf.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+
+// A native export has already been requested. Ordinary toolbar activations
+// keep the two-step generation and independent download link.
+export class ExportMessagePdfClick extends MouseEvent {
+  constructor() {
+    super("click", { bubbles: true, cancelable: true });
+  }
+}
 
 export function MessagePdfAction({
   threadId,
@@ -59,7 +68,8 @@ export function MessagePdfAction({
           operation.state === "hasData" ? (
             <a
               ref={operation.data.ref}
-              download={filename ?? "okou-message.pdf"}
+              data-desktop-action="exportPDF"
+              download={filename ?? defaultMessagePdfFilename}
               aria-label={label}
               className={buttonVariants({
                 variant: "quiet",
@@ -76,6 +86,7 @@ export function MessagePdfAction({
               size="icon-xs"
               iconSize="sm"
               pending={generating}
+              data-desktop-action={generating ? undefined : "exportPDF"}
               aria-label={label}
               onClick={(event) => {
                 const trigger = event.currentTarget;
@@ -83,7 +94,15 @@ export function MessagePdfAction({
                   new GenerateMessagePdfEvent((ownerSignal) => {
                     detach(
                       generate(
-                        { threadId, eventIds, contents, trees, trigger },
+                        {
+                          threadId,
+                          eventIds,
+                          contents,
+                          trees,
+                          trigger,
+                          downloadNow:
+                            event.nativeEvent instanceof ExportMessagePdfClick,
+                        },
                         AbortSignal.any([viewSignal, ownerSignal]),
                       ),
                       Reason.DomCallback,

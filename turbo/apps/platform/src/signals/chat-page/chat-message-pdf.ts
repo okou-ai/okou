@@ -1,3 +1,4 @@
+import { saveAttachmentBlob$ } from "../attachment-lifetime.ts";
 import { chatThreadPdfFilenameContract } from "@okouai/api-contracts/client/chat-thread-pdf-filename";
 import { command, computed, type Computed } from "ccstate";
 import type { Root } from "hast";
@@ -39,12 +40,15 @@ export const messagePdfActionRef$ = onRef(
 );
 
 interface MessagePdfInput {
+  readonly downloadNow?: boolean;
   readonly threadId: string;
   readonly eventIds: readonly string[];
   readonly contents: readonly string[];
   readonly trees: readonly Root[];
   readonly trigger: HTMLElement;
 }
+
+export const defaultMessagePdfFilename = "okou-message.pdf";
 
 export const idlePdfFilename$ = computed((): string | undefined => {
   return undefined;
@@ -138,7 +142,7 @@ const generatePdfContent$ = command(
   },
 );
 
-/** Generate bytes only; the user downloads them with a second, native click. */
+/** The toolbar prepares a reusable download link. A Mac menu export also saves immediately. */
 export const generateMessagePdf$ = command(
   async (
     { set },
@@ -152,12 +156,30 @@ export const generateMessagePdf$ = command(
       { rejection: "owner" },
       signal,
     );
-    filename.resolve(
-      set(requestPdfFilename$, input.threadId, input.eventIds, signal),
-    );
+    // A menu export uses the name available when the bytes are ready.
+    // A later suggestion still updates the toolbar link for future downloads.
+    let suggestedName: string | undefined;
+    async function suggestName() {
+      suggestedName = await set(
+        requestPdfFilename$,
+        input.threadId,
+        input.eventIds,
+        signal,
+      );
+      return suggestedName;
+    }
+    filename.resolve(suggestName());
     const blob = await set(generatePdfContent$, input, signal);
     signal.throwIfAborted();
-    const transferFocus = document.activeElement === input.trigger;
+    if (input.downloadNow) {
+      set(
+        saveAttachmentBlob$,
+        blob,
+        suggestedName ?? defaultMessagePdfFilename,
+      );
+    }
+    const transferFocus =
+      !input.downloadNow && document.activeElement === input.trigger;
     return {
       filename$: computed(() => {
         return filename.promise;

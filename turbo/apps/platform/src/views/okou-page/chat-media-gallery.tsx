@@ -1,3 +1,4 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import type { CSSProperties, ReactNode } from "react";
 import { MediaQuoteButton } from "./media-quote-button.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -298,6 +299,40 @@ function ImagePreviewActions({
   );
 }
 
+function useGalleryPreview() {
+  const open = useSet(openMarkdownArtifact$);
+  const openImage = useSet(openAttachmentLightbox$);
+  const signal = useGet(pageSignal$);
+  const menu = useDesktopFileMenu();
+  const preview = async (
+    item: ChatMedia,
+    imagePreviewMode?: ImagePreviewMode,
+  ) => {
+    if (item.card) {
+      await open({ ...item.card, imagePreviewMode }, signal);
+    } else if (item.kind === "image") {
+      await openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
+    }
+  };
+  return {
+    preview,
+    contextMenu(event: React.MouseEvent, item: ChatMedia) {
+      menu(event, {
+        url: item.url,
+        filename:
+          item.card?.signals.filename ?? attachmentFilenameFromUrl(item.url),
+        threadId: item.threadId,
+        label: item.label,
+        image: item.kind === "image",
+        preview: () => {
+          return preview(item, "sidebar");
+        },
+        shareAvailable: !!item.card,
+      });
+    },
+  };
+}
+
 function MediaPreviewLink({
   item,
   ready,
@@ -312,9 +347,7 @@ function MediaPreviewLink({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const open = useSet(openMarkdownArtifact$);
-  const openImage = useSet(openAttachmentLightbox$);
-  const signal = useGet(pageSignal$);
+  const { preview, contextMenu } = useGalleryPreview();
   const label = t(
     ($) => {
       return $.chat.attachments.previewFile;
@@ -324,21 +357,16 @@ function MediaPreviewLink({
     },
   );
   const showActions = item.kind === "image" && ready;
-  const openPreview = (imagePreviewMode?: ImagePreviewMode) => {
-    if (item.card) {
-      detach(
-        open({ ...item.card, imagePreviewMode }, signal),
-        Reason.DomCallback,
-      );
-    } else if (item.kind === "image") {
-      detach(
-        openImage({ ...galleryImageInput(item), imagePreviewMode }, signal),
-        Reason.DomCallback,
-      );
-    }
+  const openPreview = (mode?: ImagePreviewMode) => {
+    detach(preview(item, mode), Reason.DomCallback);
   };
   const link = (
     <a
+      onContextMenu={(event) => {
+        if (ready) {
+          contextMenu(event, item);
+        }
+      }}
       href={item.url}
       target="_blank"
       rel="noopener noreferrer"
@@ -747,6 +775,7 @@ export function ChatMediaGalleryView({
   };
   const select = useSet(selection.select$);
   const measureThumbnail = useSet(selection.measureThumbnail$);
+  const { contextMenu } = useGalleryPreview();
   if (items[0]?.layout) {
     return <ImageCollection gallery={gallery} />;
   }
@@ -765,6 +794,9 @@ export function ChatMediaGalleryView({
                   return (
                     <ToggleButton
                       key={media.url}
+                      onContextMenu={(event) => {
+                        contextMenu(event, media);
+                      }}
                       aria-label={`${position + 1} / ${items.length} · ${media.label}`}
                       selected={index === position}
                       onLoadCapture={({ target }) => {

@@ -6,6 +6,15 @@ if (
   process.isMainFrame &&
   process.argv.includes("--okou-origin=" + location.origin)
 ) {
+  // Only a real context click in this frame can request one native popup.
+  let contextClick;
+  window.addEventListener(
+    "contextmenu",
+    (event) => {
+      if (event.isTrusted) contextClick = new WeakRef(event);
+    },
+    true,
+  );
   let composing = false;
   const checks = new Set();
   let computer;
@@ -62,6 +71,17 @@ if (
   });
 
   contextBridge.exposeInMainWorld("okouDesktop", {
+    contextMenu: async (actions, file) => {
+      if (!contextClick?.deref()?.eventPhase) return;
+      contextClick = undefined;
+      const result = await ipcRenderer.invoke("chat:menu", actions, file);
+      if (!result?.ticket) return result;
+      const { action, ticket } = result;
+      return {
+        action,
+        deliver: (data) => ipcRenderer.invoke("chat:deliver", ticket, data),
+      };
+    },
     usePreviewGateway: process.argv.includes("--okou-preview-gateway"),
     verify: (userId, orgId) =>
       ipcRenderer.invoke(

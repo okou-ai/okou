@@ -1,3 +1,4 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import {
   useAttachmentLink,
   useOpenAttachmentPreview,
@@ -233,6 +234,8 @@ function DialogPreview({
   );
   return (
     <ArtifactPreviewContent
+      threadId={preview.threadId}
+      shareAvailable={preview.shareAvailable}
       surface="dialog"
       resource={resource}
       resourceUrl$={preview.resourceUrl$}
@@ -625,7 +628,17 @@ export function FileAttachmentChip({
   const link = useAttachmentLink(
     canPreview ? null : { filename, url, contentType },
   );
+  const menu = useDesktopFileMenu();
   const props = {
+    onContextMenu: (event: React.MouseEvent) => {
+      menu(event, {
+        url,
+        filename,
+        threadId,
+        shareAvailable: canPreview && shareAvailable !== false,
+        preview: canPreview ? activate : undefined,
+      });
+    },
     "aria-label": label,
     className: `${FILE_CHIP_CLASSES} hover:bg-state-hover`,
   };
