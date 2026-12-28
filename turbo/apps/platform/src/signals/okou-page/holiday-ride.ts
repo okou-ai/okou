@@ -193,24 +193,17 @@ export const holidayRideRef$ = onRef(
     if (
       !canvas ||
       !bob ||
-      typeof root.animate !== "function" ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       return;
     }
     const walk = createWalk(root, signal);
     const spark = createSparks(canvas, signal);
-    const peek = root.querySelector<HTMLElement>("[data-ride-peek]");
-    // CSS cannot ease to a line's own width, and the line differs by language.
-    const measurePeek = () => {
-      root.style.setProperty("--holiday-peek", `${peek?.scrollWidth ?? 0}px`);
-    };
     let trail = { x: 0, y: 0 };
     root.addEventListener(
       "pointerenter",
       (event) => {
         if (event.pointerType === "mouse") {
-          measurePeek();
           walk.start();
         }
       },
@@ -221,7 +214,6 @@ export const holidayRideRef$ = onRef(
       "focus",
       () => {
         if (root.matches(":focus-visible")) {
-          measurePeek();
           walk.start();
         }
       },

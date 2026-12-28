@@ -213,24 +213,26 @@ const PEEK_MOTION = "duration-900 ease-[cubic-bezier(0.4,0,0.3,1)]";
 
 /**
  * What the studio holds: folded away at rest, shown while the pill is wide.
- * `holidayRideRef$` measures the line, so the pill eases to its exact width.
+ * The grid track eases between nothing and the line's own width, which differs
+ * by language.
  */
 function HolidayPeek() {
   const { t } = useTranslation();
   return (
     <span
       aria-hidden
-      data-ride-peek
       className={cn(
-        "-ml-3 hidden max-w-0 overflow-hidden [mask-image:linear-gradient(90deg,black_calc(100%-12px),transparent)] group-hover/holiday:max-w-(--holiday-peek,20rem) group-focus-visible/holiday:max-w-(--holiday-peek,20rem) motion-safe:transition-[max-width] @2xl:flex",
+        "-ml-3 hidden grid-cols-[0fr] group-hover/holiday:grid-cols-[1fr] group-focus-visible/holiday:grid-cols-[1fr] motion-safe:transition-[grid-template-columns] @2xl:grid",
         PEEK_MOTION,
       )}
     >
-      <span className="w-max shrink-0 pl-1.5 pr-3 font-normal text-on-filled/80">
-        {"· "}
-        {t(($) => {
-          return $.chat.holidayTemplates.summary;
-        })}
+      <span className="min-w-0 overflow-hidden font-normal text-on-filled/80 [mask-image:linear-gradient(90deg,black_calc(100%-12px),transparent)]">
+        <span className="pl-1.5 pr-3">
+          {"· "}
+          {t(($) => {
+            return $.chat.holidayTemplates.summary;
+          })}
+        </span>
       </span>
     </span>
   );
@@ -258,7 +260,7 @@ export function HolidayTemplateEntry({
   );
   const rideRef = useSet(holidayRideRef$);
   return (
-    <div className="relative z-10 shrink-0">
+    <div className="relative shrink-0">
       <span
         aria-hidden
         className={cn("invisible flex items-center text-sm", ENTRY_SHAPE)}
@@ -274,7 +276,7 @@ export function HolidayTemplateEntry({
         size="lg"
         aria-label={title}
         className={cn(
-          "group/holiday absolute right-0 top-0 isolate touch-manipulation text-on-filled hover:bg-transparent hover:text-on-filled active:bg-transparent",
+          "group/holiday absolute right-0 top-0 isolate w-max touch-manipulation text-on-filled hover:bg-transparent hover:text-on-filled active:bg-transparent",
           ENTRY_SHAPE,
         )}
         onClick={() => {
