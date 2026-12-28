@@ -88,8 +88,14 @@ export function createArtifactSignals(
   descriptor: ArtifactDescriptor,
   artifactReads?: MessageArtifactReads,
 ): ArtifactSignals {
+  const ownerArtifactId$ = artifactReads
+    ? computed(async (get) => {
+        return (await get(artifactReads.detail$))?.owner?.artifactId;
+      })
+    : undefined;
   const preview = createAttachmentPreviewSignals(descriptor.url, {
     contentType: descriptor.contentType,
+    artifactId$: ownerArtifactId$,
   });
   const descriptor$ = computed(async (get): Promise<ArtifactDescriptor> => {
     if (descriptor.kind !== "file" || !artifactReads) {

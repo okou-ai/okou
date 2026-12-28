@@ -8,6 +8,7 @@ import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { resetSignal, throwIfAbort } from "../utils.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
+import { panelSession$ } from "./panel-location.ts";
 import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 import { galleryCandidates } from "./image-gallery.ts";
 import type { ArtifactRef } from "./thread-panel.ts";
@@ -143,27 +144,21 @@ export type ImageGalleryThumbnails = NonNullable<
   ReturnType<typeof selectGalleryEntry>["thumbnails"]
 >;
 
-interface ImageSession {
-  readonly signal: AbortSignal;
-}
-
-const imageSession$ = state<ImageSession | null>(null);
 export const readImageOwner$ = command(({ get }) => {
-  return get(imageSession$)?.signal;
+  return get(imageLocation$) ? get(panelSession$)?.signal : undefined;
 });
 export const selectGalleryImage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    const owner = set(resetImage$, signal);
+    set(imagePanelCanvas.reset$);
     const request = get(gallery$);
     const images = request ? await request : null;
-    signal.throwIfAborted();
+    owner.throwIfAborted();
     const location = get(imageLocation$);
     const ref =
       location && images
         ? selectGalleryEntry(images, location.imageId, false).current
         : undefined;
-    const owner = set(resetImage$, signal);
-    set(imageSession$, ref ? { signal: owner } : null);
-    set(imagePanelCanvas.reset$);
     if (ref) {
       set(
         selectArtifactPreviewSessions$,
@@ -189,7 +184,6 @@ export const setupImagePanel$ = command(
       "abort",
       () => {
         set(gallery$, null);
-        set(imageSession$, null);
         set(fullscreen$, false);
       },
       { once: true },

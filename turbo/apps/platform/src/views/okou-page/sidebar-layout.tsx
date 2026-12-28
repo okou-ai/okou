@@ -455,11 +455,13 @@ function imageDialogPanel(
 function useGalleryPanel(dialog: boolean) {
   const location = useGet(imageLocation$);
   const fullscreen = useGet(imageFullscreen$);
-  const gallery = useLoadable(imageGallery$);
+  const gallery = useLoadable(
+    dialog && location ? imageGallery$ : emptyTarget$,
+  );
   const close = useClosePanel(closeWorkspacePanel$);
   if (location) {
     const current =
-      gallery.state === "hasData"
+      gallery.state === "hasData" && gallery.data
         ? selectGalleryEntry(gallery.data, location.imageId, false).current
         : undefined;
     const content = <ImagePanel location={location} />;

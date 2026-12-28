@@ -2586,7 +2586,6 @@ data class ArtifactSitePreview(
     val `url`: String,
     val `expiresAt`: String?,
     val `previewImageUrl`: String? = null,
-    val `artifactId`: String? = null,
 )
 
 @Serializable

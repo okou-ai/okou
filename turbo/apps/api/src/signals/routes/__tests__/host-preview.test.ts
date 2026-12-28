@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
@@ -14,6 +15,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { artifactAccessRoutes } from "../artifact-access";
+import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactOgRoutes } from "../artifact-og";
 import { artifactReferenceRoutes } from "../artifact-references";
@@ -417,14 +419,6 @@ describe("sandbox hosted previews", () => {
 
     const ownerFirst = await accept(preview(owner), [200]);
     const ownerRepeat = await accept(preview(owner), [200]);
-    const ownerDeployment = await accept(
-      hostApi().sitePreview({
-        headers: signIn(owner),
-        params: { publicSlug: `dpl-${prepared.deploymentId}` },
-        query: { hostname: `dpl-${prepared.deploymentId}.okou.app` },
-      }),
-      [200],
-    );
     const outsiderPublic = await accept(preview(outsider), [200]);
     const accessApi = setupApp({ context, routes: artifactAccessRoutes })(
       artifactAccessContract,
@@ -443,8 +437,6 @@ describe("sandbox hosted previews", () => {
     const cover = ownerFirst.body.previewImageUrl ?? "";
     expect(ownerFirst.body.url).toMatch(/^https:\/\/pv-/u);
     expect(ownerFirst.body.expiresAt).not.toBeNull();
-    expect(ownerFirst.body.artifactId).toBeTruthy();
-    expect(ownerDeployment.body.artifactId).toBeUndefined();
     expect(cover).toContain(`/${env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")}/`);
     expect(ownerRepeat.body).toStrictEqual(ownerFirst.body);
     expect(outsiderPublic.body).toStrictEqual({
@@ -455,6 +447,59 @@ describe("sandbox hosted previews", () => {
     expect(ownerPrivate.body.url).toMatch(/^https:\/\/pv-/u);
     expect(ownerPrivate.body.previewImageUrl).toBe(cover);
     expect(outsiderPrivate.status).toBe(404);
+  });
+
+  it("resolves a hosted site preview and updated cover by catalog artifactId", async () => {
+    installStorage();
+    const owner = bdd.user();
+    const outsider = bdd.user();
+    const first = await prepareWithCover(owner);
+    await uploadCover(first.preview.uploadUrl);
+    await accept(complete(owner, first.deploymentId), [200]);
+
+    const catalog = setupApp({ context, routes: artifactCatalogRoutes })(
+      artifactCatalogContract,
+    );
+    const listed = await accept(
+      catalog.list({ headers: signIn(owner), query: { kind: "hosted-site" } }),
+      [200],
+    );
+    const artifactId = listed.body.artifacts[0]?.id;
+    if (!artifactId) {
+      throw new Error("Expected published hosted-site artifact");
+    }
+
+    const ownerPreview = await accept(
+      catalog.preview({ headers: signIn(owner), params: { artifactId } }),
+      [200],
+    );
+    const outsiderPreview = await accept(
+      catalog.preview({ headers: signIn(outsider), params: { artifactId } }),
+      [404],
+    );
+    expect(ownerPreview.body.url).toMatch(/^https:\/\/pv-/u);
+    expect(ownerPreview.body.expiresAt).not.toBeNull();
+    expect(ownerPreview.body.previewImageUrl).toContain(
+      `/${env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")}/`,
+    );
+    expect(outsiderPreview.status).toBe(404);
+
+    const newerCover = Buffer.concat([COVER, Buffer.from([0x02])]);
+    const second = await prepareWithCover(owner, undefined, {
+      site: first.site,
+      cover: newerCover,
+    });
+    await uploadCover(second.preview.uploadUrl, newerCover);
+    await accept(complete(owner, second.deploymentId), [200]);
+
+    const updatedPreview = await accept(
+      catalog.preview({ headers: signIn(owner), params: { artifactId } }),
+      [200],
+    );
+    expect(updatedPreview.body.previewImageUrl).toBeTruthy();
+    expect(updatedPreview.body.previewImageUrl).not.toBe(
+      ownerPreview.body.previewImageUrl,
+    );
   });
 
   it("serves a shared site's cover in Favorites only while the viewer can read the site", async () => {

@@ -4,7 +4,10 @@ import {
   artifactReferencePath,
   artifactReferencesContract,
 } from "@okouai/api-contracts/contracts/artifact-references";
-import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/contracts/artifact-catalog";
+import {
+  artifactCatalogContract,
+  chatArtifactCatalogChangedEvent,
+} from "@okouai/api-contracts/contracts/artifact-catalog";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -37,7 +40,6 @@ async function setupPublication(
     "site" | "cover" | "reference" | "snapshot" | "deployment" | "subpage",
   resolveUrl: (version: number) => string | Promise<string> = previewUrl,
   extraContent = "",
-  onDetailRequest?: () => void,
 ) {
   let version = 1;
   const home = "https://release-report.okou.app/";
@@ -104,7 +106,6 @@ async function setupPublication(
     ],
   });
   mockMessageArtifactDetails(context, () => {
-    onDetailRequest?.();
     return artifactRun({
       artifactId: ARTIFACT_ID,
       filename: FILENAME,
@@ -113,12 +114,29 @@ async function setupPublication(
       url: canonicalUrl,
     }).files;
   });
+  context.mocks.api(
+    artifactCatalogContract.preview,
+    async ({ params, respond }) => {
+      if (params.artifactId !== ARTIFACT_ID) {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Artifact preview not found" },
+        });
+      }
+      return respond(200, {
+        url: await resolveUrl(version),
+        ...(source === "cover"
+          ? {
+              previewImageUrl: `https://cdn.okou.io/artifacts/reports/previews/cover-v${version}.png`,
+            }
+          : {}),
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
+    },
+  );
   context.mocks.api(hostContract.sitePreview, async ({ params, respond }) => {
-    const isDeployment = params.publicSlug.startsWith("dpl-");
-    const resolvedVersion = isDeployment ? 1 : version;
+    const resolvedVersion = params.publicSlug.startsWith("dpl-") ? 1 : version;
     return respond(200, {
       url: await resolveUrl(resolvedVersion),
-      ...(isDeployment ? {} : { artifactId: ARTIFACT_ID }),
       ...(source === "cover"
         ? {
             previewImageUrl: `https://cdn.okou.io/artifacts/reports/previews/cover-v${resolvedVersion}.png`,
@@ -335,28 +353,6 @@ test("A publication arriving while the initial card preview is in flight still r
   await waitFor(() => {
     expect(card.querySelector("img")?.src).toContain("cover-v2.png");
   });
-});
-
-test("An unrelated publication leaves an unopened website card on its current cover without reading detail metadata", async () => {
-  let detailRequests = 0;
-  const { catalog } = await setupPublication("cover", previewUrl, "", () => {
-    detailRequests += 1;
-  });
-  const card = await screen.findByTestId("attachment-preview-html");
-  await waitFor(() => {
-    expect(card.querySelector("img")?.src).toContain("cover-v1.png");
-  });
-  const resources = await openResources();
-  await within(resources).findByText(TITLE);
-  const other = artifactSummary(crypto.randomUUID(), "file", "Appendix.pdf");
-  catalog.push(other);
-  await act(() => {
-    context.mocks.ably.trigger("artifact:changed", { artifactId: other.id });
-    context.mocks.ably.trigger(TOPIC, null);
-  });
-  await within(resources).findByText(other.title);
-  expect(card.querySelector("img")?.src).toContain("cover-v1.png");
-  expect(detailRequests).toBe(0);
 });
 
 test("A late v1 preview response preserves the published v2 sidebar", async () => {

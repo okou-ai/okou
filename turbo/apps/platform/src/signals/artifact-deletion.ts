@@ -26,7 +26,6 @@ import {
 import {
   imageGallery$,
   imageLocation$,
-  readImageOwner$,
   selectGalleryEntry,
 } from "./chat-page/image-panel.ts";
 import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
@@ -128,9 +127,7 @@ export const requestArtifactDeletion$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    // Browsing the next image keeps the gallery panel mounted.
-    const image = origin === "sidebar" ? set(readImageOwner$) : undefined;
-    const owner = set(resetConfirmation$, image ?? signal);
+    const owner = set(resetConfirmation$, signal);
     owner.throwIfAborted();
     set(target$, { id, title, kind, origin });
     owner.addEventListener(

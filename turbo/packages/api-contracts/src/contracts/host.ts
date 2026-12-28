@@ -472,7 +472,6 @@ export const hostContract = c.router({
         url: url(),
         expiresAt: iso.datetime().nullable(),
         previewImageUrl: url().optional(),
-        artifactId: uuid().optional(),
       }),
       401: apiErrorSchema,
       403: apiErrorSchema,

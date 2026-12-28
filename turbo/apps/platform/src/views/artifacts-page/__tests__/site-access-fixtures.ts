@@ -61,7 +61,7 @@ export async function openSharing(
       isActive: true,
     });
   });
-  context.mocks.api(hostContract.sitePreview, ({ respond }) => {
+  context.mocks.api(artifactCatalogContract.preview, ({ respond }) => {
     if (options.preserveTemporaryPreview && updateCount > 0) {
       return respond(500, {
         error: {
