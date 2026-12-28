@@ -637,6 +637,88 @@ test("completion skips the summary when only an unconfigured APNs environment ha
   expect(apns.requests).toHaveLength(0);
 });
 
+async function markReply(
+  host: ReturnType<typeof workerHost>,
+  threadId: string,
+  action: "mark-read" | "mark-unread",
+) {
+  const response = await host.request(
+    `/api/chat-threads/${threadId}/${action}`,
+    {
+      method: "POST",
+      headers: { authorization: "Bearer clerk-session" },
+    },
+  );
+  await response.arrayBuffer();
+  expect(response.status).toBe(200);
+}
+
+test("an iOS device without a notification state handshake receives only the alert", async () => {
+  const { actor, host, trace, apns, run } = await completeReportForPush();
+  await registerIosPush(context, actor, { supportsNotificationState: false });
+  await host.tail([trace]);
+  await markReply(host, run.threadId, "mark-read");
+  expect(apns.requests).toHaveLength(1);
+  expect(apns.requests[0]?.payload).toHaveProperty("aps.alert");
+  expect(apns.requests[0]?.payload).not.toHaveProperty("aps.badge");
+});
+
+test("a delayed completion does not restore an iOS badge after the reply is read", async () => {
+  const { actor, host, trace, apns, run } = await completeReportForPush();
+  await registerIosPush(context, actor);
+  const checking = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementationOnce(
+    async () => {
+      checking.resolve();
+      await resume.promise;
+      return { data: [{ publicUserData: { userId: actor.userId } }] };
+    },
+  );
+
+  const delivery = host.tail([trace]);
+  await checking.promise;
+  await markReply(host, run.threadId, "mark-read");
+  resume.resolve();
+  await delivery;
+  expect(apns.requests).toMatchObject([
+    { payload: { aps: { badge: 0 } } },
+    { payload: { aps: { alert: expect.any(Object), badge: 0 } } },
+  ]);
+});
+
+test("a delayed badge-only update respects a later read without sending an alert", async () => {
+  const { actor, host, trace, apns, run } = await completeReportForPush();
+  await host.tail([trace]);
+  await markReply(host, run.threadId, "mark-read");
+  await registerIosPush(context, actor);
+  const checking = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  context.mocks.clerk.sessions.getSession.mockImplementationOnce(
+    async (id: unknown) => {
+      checking.resolve();
+      await resume.promise;
+      return {
+        id,
+        userId: actor.userId,
+        status: "active",
+        expireAt: now() + 86_400_000,
+      };
+    },
+  );
+
+  const earlier = markReply(host, run.threadId, "mark-unread");
+  await checking.promise;
+  await markReply(host, run.threadId, "mark-read");
+  resume.resolve();
+  await earlier;
+  expect(
+    apns.requests.map(({ payload }) => {
+      return payload;
+    }),
+  ).toStrictEqual([{ aps: { badge: 0 } }, { aps: { badge: 0 } }]);
+});
+
 test("completion skips a device unregistered during notification summary generation", async () => {
   const started = createDeferredPromise<void>(context.signal);
   const resume = createDeferredPromise<void>(context.signal);

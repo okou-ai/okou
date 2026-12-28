@@ -28,7 +28,10 @@ import { projects } from "@okouai/db/schema/project";
 import { pushSubscriptions } from "@okouai/db/schema/push-subscription";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
+import {
+  pgBooleanDecoder,
+  pgIntegerDecoder,
+} from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
@@ -70,50 +73,33 @@ interface PushDelivery extends PushThread {
   readonly notification: PushNotification;
 }
 
-interface NativePushDelivery {
-  readonly thread?: PushThread;
-  readonly runId?: string;
-  readonly notificationId: string;
-  readonly payload: string;
-}
-
-function nativeRunNotification(
+function iosRunPayload(
   args: PushDelivery,
+  notificationId: string,
   unreadCount?: number,
-): NativePushDelivery {
-  const notificationId = `${args.runId}:${args.status}`;
-  return {
-    thread: args,
-    runId: args.runId,
-    notificationId,
-    payload: JSON.stringify({
-      aps: {
-        alert: {
-          title: (
-            args.notification.title ?? BRAND_PRESENTATION.assistantName
-          ).slice(0, 120),
-          body: args.notification.body.slice(0, 512),
-        },
-        sound: "default",
-        ...(unreadCount === undefined ? {} : { badge: unreadCount }),
-        "content-available": 1,
-        "mutable-content": 1,
+): string {
+  return JSON.stringify({
+    aps: {
+      alert: {
+        title: (
+          args.notification.title ?? BRAND_PRESENTATION.assistantName
+        ).slice(0, 120),
+        body: args.notification.body.slice(0, 512),
       },
-      okou: {
-        version: 1,
-        userId: args.userId,
-        workspaceId: args.orgId,
-        threadId: args.threadId,
-        runId: args.runId,
-        notificationId,
-      },
-    }),
-  };
-}
-
-interface AndroidPushDelivery extends NativePushDelivery {
-  readonly thread: PushThread;
-  readonly runId: string;
+      sound: "default",
+      ...(unreadCount === undefined ? {} : { badge: unreadCount }),
+      "content-available": 1,
+      "mutable-content": 1,
+    },
+    okou: {
+      version: 1,
+      userId: args.userId,
+      workspaceId: args.orgId,
+      threadId: args.threadId,
+      runId: args.runId,
+      notificationId,
+    },
+  });
 }
 
 /**
@@ -134,27 +120,21 @@ function truncateWellFormed(value: string, maxUnits: number): string {
     .join("");
 }
 
-function androidRunNotification(args: PushDelivery): AndroidPushDelivery {
-  const notificationId = `${args.runId}:${args.status}`;
-  return {
-    thread: args,
+function androidRunPayload(args: PushDelivery, notificationId: string): string {
+  return JSON.stringify({
+    version: 1,
+    userId: args.userId,
+    workspaceId: args.orgId,
+    threadId: args.threadId,
     runId: args.runId,
+    status: args.status,
     notificationId,
-    payload: JSON.stringify({
-      version: 1,
-      userId: args.userId,
-      workspaceId: args.orgId,
-      threadId: args.threadId,
-      runId: args.runId,
-      status: args.status,
-      notificationId,
-      title: truncateWellFormed(
-        args.notification.title ?? BRAND_PRESENTATION.assistantName,
-        120,
-      ),
-      body: truncateWellFormed(args.notification.body, 512),
-    }),
-  };
+    title: truncateWellFormed(
+      args.notification.title ?? BRAND_PRESENTATION.assistantName,
+      120,
+    ),
+    body: truncateWellFormed(args.notification.body, 512),
+  });
 }
 
 function notificationUrl(pathOrUrl: string) {
@@ -299,52 +279,19 @@ const sendWebPushTargets$ = command(
   },
 );
 
-const countUnreadIosThreadsByCutoff$ = command(
-  async (
-    { get },
-    userId: string,
-    cutoffs: readonly (Date | null)[],
-    signal: AbortSignal,
-  ): Promise<ReadonlyMap<number, number>> => {
-    const distinct = new Map<number, Date | null>();
-    for (const cutoff of cutoffs) {
-      const key = cutoff?.getTime() ?? -1;
-      if (!distinct.has(key)) {
-        distinct.set(key, cutoff);
-      }
-    }
-    if (distinct.size === 0) {
-      return new Map();
-    }
-    const entries = [...distinct.entries()];
-    const selection = Object.fromEntries(
-      entries.map(([, cutoff], index) => {
-        return [`c${index}`, iosBadgeCount(cutoff)];
-      }),
-    );
-    const [row] = await get(db$)
-      .select(selection)
-      .from(chatThreads)
-      .leftJoin(projects, threadProjectJoin())
-      .where(unreadIosNotificationThreadCondition(userId));
-    signal.throwIfAborted();
-    return new Map(
-      entries.map(([key], index) => {
-        return [key, Number(row?.[`c${index}`] ?? 0)];
-      }),
-    );
-  },
-);
-
-function iosBadgeCutoff(
-  subscription: Pick<
-    typeof iosPushRegistrations.$inferSelect,
-    "badgeClearedRevision" | "revision" | "badgeClearedAt"
-  >,
-): Date | null {
-  return subscription.badgeClearedRevision === subscription.revision
-    ? subscription.badgeClearedAt
-    : null;
+function iosUnreadBadge(
+  subscription: typeof iosPushRegistrations.$inferSelect,
+) {
+  const cutoff =
+    subscription.badgeClearedRevision === subscription.revision
+      ? subscription.badgeClearedAt
+      : null;
+  const unread = new QueryBuilder()
+    .select({ badge: iosBadgeCount(cutoff) })
+    .from(chatThreads)
+    .leftJoin(projects, threadProjectJoin())
+    .where(unreadIosNotificationThreadCondition(subscription.userId));
+  return sql`(${unread})::int`.mapWith(pgIntegerDecoder);
 }
 
 const buildRunPush$ = command(
@@ -422,47 +369,31 @@ export const sendUserPushNotifications$ = command(
     // recipient after generation and any provider setup.
     const args = await set(buildRunPush$, run, signal);
     signal.throwIfAborted();
-    const syncedIos = targets.ios.filter((subscription) => {
-      return subscription.notificationStateRevision === subscription.revision;
-    });
-    const countsByCutoff = await set(
-      countUnreadIosThreadsByCutoff$,
-      args.userId,
-      syncedIos.map(iosBadgeCutoff),
-      signal,
-    );
-    const unreadCounts = targets.ios.map((subscription) => {
-      return subscription.notificationStateRevision !== subscription.revision
-        ? undefined
-        : (countsByCutoff.get(iosBadgeCutoff(subscription)?.getTime() ?? -1) ??
-            0);
-    });
-    signal.throwIfAborted();
-    const androidDelivery =
-      targets.android.length > 0 ? androidRunNotification(args) : null;
+    const notificationId = `${args.runId}:${args.status}`;
+    const androidPayload =
+      targets.android.length > 0
+        ? androidRunPayload(args, notificationId)
+        : null;
     const tokens: DeliveryTokens = new Map();
     const deliveries = await Promise.allSettled([
       // Native clients own foreground presentation; Web presence must not suppress their alerts.
-      ...targets.ios.map((subscription, index) => {
+      ...targets.ios.map((subscription) => {
         return set(
           deliverNativePushRegistration$,
-          {
-            platform: "iOS",
-            tokens,
-            args: nativeRunNotification(args, unreadCounts[index]),
-            subscription,
-          },
+          { platform: "iOS", tokens, run: args, notificationId, subscription },
           signal,
         );
       }),
-      ...(androidDelivery
+      ...(androidPayload
         ? targets.android.map((subscription) => {
             return set(
               deliverNativePushRegistration$,
               {
                 platform: "Android",
                 tokens,
-                args: androidDelivery,
+                run: args,
+                notificationId,
+                payload: androidPayload,
                 subscription,
               },
               signal,
@@ -508,25 +439,17 @@ export const synchronizeUserPushBadge$ = command(
     if (subscriptions.length === 0) {
       return;
     }
-    const countsByCutoff = await set(
-      countUnreadIosThreadsByCutoff$,
-      userId,
-      subscriptions.map(iosBadgeCutoff),
-      signal,
-    );
     const tokens: DeliveryTokens = new Map();
     await joinAll(
       subscriptions.map((subscription) => {
-        const unreadCount =
-          countsByCutoff.get(iosBadgeCutoff(subscription)?.getTime() ?? -1) ??
-          0;
-        const badge: NativePushDelivery = {
-          notificationId: `badge:${userId}`,
-          payload: JSON.stringify({ aps: { badge: unreadCount } }),
-        };
         return set(
           deliverNativePushRegistration$,
-          { platform: "iOS", tokens, args: badge, subscription },
+          {
+            platform: "iOS",
+            tokens,
+            notificationId: `badge:${userId}`,
+            subscription,
+          },
           signal,
         );
       }),
@@ -538,13 +461,16 @@ type NativePushTarget =
   | {
       readonly platform: "iOS";
       readonly tokens: DeliveryTokens;
-      readonly args: NativePushDelivery;
+      readonly run?: PushDelivery;
+      readonly notificationId: string;
       readonly subscription: typeof iosPushRegistrations.$inferSelect;
     }
   | {
       readonly platform: "Android";
       readonly tokens: DeliveryTokens;
-      readonly args: AndroidPushDelivery;
+      readonly run: PushDelivery;
+      readonly notificationId: string;
+      readonly payload: string;
       readonly subscription: typeof androidPushRegistrations.$inferSelect;
     };
 
@@ -555,20 +481,20 @@ type NativePushProviderDelivery =
       readonly fields: Record<string, unknown>;
     };
 
-const canDeliverNativePush$ = command(
+const resolveNativePushPayload$ = command(
   async (
     { get, set },
     target: NativePushTarget,
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    const { args, subscription } = target;
+  ): Promise<string | undefined> => {
+    const { platform, run, subscription } = target;
     const activeSession = await settle(
       set(
         isActiveNativePushSession$,
         {
           userId: subscription.userId,
           sessionId: subscription.sessionId,
-          orgId: args.thread?.orgId,
+          orgId: run?.orgId,
         },
         signal,
       ),
@@ -577,22 +503,27 @@ const canDeliverNativePush$ = command(
     if (!activeSession.ok) {
       if (isClerkSessionCheckUnavailable(activeSession.error)) {
         log.warn(
-          `Skipping ${target.platform} push while Clerk session verification is unavailable`,
-          { runId: args.runId, error: activeSession.error },
+          `Skipping ${platform} push while Clerk session verification is unavailable`,
+          { runId: run?.runId, error: activeSession.error },
         );
-        return false;
+        return undefined;
       }
       throw activeSession.error;
     }
     if (!activeSession.value) {
-      return false;
+      return undefined;
     }
 
     // Badge-only updates span all threads and must still clear a muted chat.
-    const eligible = target.args.thread && threadAllowsPush(target.args.thread);
-    if (target.platform === "iOS") {
+    const eligible = run && threadAllowsPush(run);
+    if (platform === "iOS") {
+      const supportsBadge =
+        subscription.notificationStateRevision === subscription.revision;
+      // A read can change the count without changing the registration. Take
+      // both from the same snapshot after all provider and identity checks.
       const [current] = await get(db$)
         .select({
+          ...(supportsBadge ? { badge: iosUnreadBadge(subscription) } : {}),
           badgeClearedAt: iosPushRegistrations.badgeClearedAt,
           badgeClearedRevision: iosPushRegistrations.badgeClearedRevision,
         })
@@ -601,21 +532,25 @@ const canDeliverNativePush$ = command(
           and(
             eq(
               iosPushRegistrations.installationId,
-              target.subscription.installationId,
+              subscription.installationId,
             ),
-            eq(iosPushRegistrations.revision, target.subscription.revision),
+            eq(iosPushRegistrations.revision, subscription.revision),
             eq(iosPushRegistrations.enabled, true),
             eligible,
           ),
         );
       signal.throwIfAborted();
-      return (
-        current !== undefined &&
-        current.badgeClearedRevision ===
-          target.subscription.badgeClearedRevision &&
-        current.badgeClearedAt?.getTime() ===
-          target.subscription.badgeClearedAt?.getTime()
-      );
+      if (
+        !current ||
+        current.badgeClearedRevision !== subscription.badgeClearedRevision ||
+        current.badgeClearedAt?.getTime() !==
+          subscription.badgeClearedAt?.getTime()
+      ) {
+        return undefined;
+      }
+      return run
+        ? iosRunPayload(run, target.notificationId, current.badge)
+        : JSON.stringify({ aps: { badge: current.badge } });
     }
     const [current] = await get(db$)
       .select({ revision: androidPushRegistrations.revision })
@@ -624,26 +559,26 @@ const canDeliverNativePush$ = command(
         and(
           eq(
             androidPushRegistrations.installationId,
-            target.subscription.installationId,
+            subscription.installationId,
           ),
-          eq(androidPushRegistrations.revision, target.subscription.revision),
+          eq(androidPushRegistrations.revision, subscription.revision),
           eq(androidPushRegistrations.enabled, true),
           eligible,
         ),
       );
     signal.throwIfAborted();
-    return Boolean(current);
+    return current ? target.payload : undefined;
   },
 );
 
 type PreparedNativePush =
   | {
       readonly platform: "iOS";
-      readonly request: ApnsNotification;
+      readonly request: Omit<ApnsNotification, "payload">;
     }
   | {
       readonly platform: "Android";
-      readonly request: FcmNotification;
+      readonly request: Omit<FcmNotification, "payload">;
     };
 
 const prepareNativePush$ = command(
@@ -664,8 +599,7 @@ const prepareNativePush$ = command(
         request: {
           ...authorization,
           deviceToken: target.subscription.deviceToken,
-          notificationId: target.args.notificationId,
-          payload: target.args.payload,
+          notificationId: target.notificationId,
         },
       };
     }
@@ -675,7 +609,6 @@ const prepareNativePush$ = command(
       request: {
         ...authorization,
         fcmToken: target.subscription.fcmToken,
-        payload: target.args.payload,
       },
     };
   },
@@ -685,12 +618,13 @@ const dispatchNativePushProvider$ = command(
   async (
     { set },
     prepared: PreparedNativePush,
+    payload: string,
     signal: AbortSignal,
   ): Promise<NativePushProviderDelivery> => {
     if (prepared.platform === "iOS") {
       const { status, reason } = await set(
         sendApnsNotification$,
-        prepared.request,
+        { ...prepared.request, payload },
         signal,
       );
       if (
@@ -705,7 +639,11 @@ const dispatchNativePushProvider$ = command(
         ? { kind: "accepted" }
         : { kind: "rejected", fields: { status, reason } };
     }
-    const res = await set(sendFcmNotification$, prepared.request, signal);
+    const res = await set(
+      sendFcmNotification$,
+      { ...prepared.request, payload },
+      signal,
+    );
     return res.kind === "accepted"
       ? { kind: "accepted" }
       : {
@@ -717,7 +655,8 @@ const dispatchNativePushProvider$ = command(
 
 const deliverNativePushRegistration$ = command(
   async ({ set }, target: NativePushTarget, signal: AbortSignal) => {
-    const { args, subscription } = target;
+    const { run, subscription, notificationId } = target;
+    const runId = run?.runId;
     const isIos = target.platform === "iOS";
     const provider = isIos ? "APNs" : "FCM";
     if (
@@ -734,21 +673,25 @@ const deliverNativePushRegistration$ = command(
       set(prepareNativePush$, target, signal),
       signal,
     );
-    const preparationMs = performance.now() - started;
-    if (prepared.ok && !(await set(canDeliverNativePush$, target, signal))) {
-      return;
+    let durationMs = performance.now() - started;
+    let result;
+    if (prepared.ok) {
+      const payload = await set(resolveNativePushPayload$, target, signal);
+      if (payload === undefined) {
+        return;
+      }
+      const sending = performance.now();
+      result = await settle(
+        set(dispatchNativePushProvider$, prepared.value, payload, signal),
+        signal,
+      );
+      durationMs += performance.now() - sending;
+    } else {
+      result = prepared;
     }
-    const sending = performance.now();
-    const result = prepared.ok
-      ? await settle(
-          set(dispatchNativePushProvider$, prepared.value, signal),
-          signal,
-        )
-      : prepared;
-    const durationMs = preparationMs + (performance.now() - sending);
     if (!result.ok) {
       log.warn(`${provider} provider request failed`, {
-        runId: args.runId,
+        runId,
         ...(isIos
           ? {
               phase:
@@ -767,8 +710,8 @@ const deliverNativePushRegistration$ = command(
     }
     if (result.value.kind === "invalid_token") {
       log.warn(`${provider} registration disabled`, {
-        notificationId: args.notificationId,
-        runId: args.runId,
+        notificationId,
+        runId,
         ...result.value.fields,
       });
       const table = isIos ? iosPushRegistrations : androidPushRegistrations;
@@ -788,14 +731,14 @@ const deliverNativePushRegistration$ = command(
       signal.throwIfAborted();
     } else if (result.value.kind === "rejected") {
       log.warn(`${provider} rejected notification`, {
-        runId: args.runId,
+        runId,
         ...result.value.fields,
         durationMs,
       });
     } else {
       log.debug(`${provider} accepted notification`, {
-        notificationId: args.notificationId,
-        runId: args.runId,
+        notificationId,
+        runId,
         durationMs,
       });
     }
