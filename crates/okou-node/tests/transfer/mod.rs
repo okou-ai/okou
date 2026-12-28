@@ -14,13 +14,15 @@ async fn with_file_grant(
 ) -> TestResult {
     ensure_crypto_provider();
     let temp = tempfile::tempdir()?;
+    let home = temp.path().join("home");
+    fs::create_dir(&home)?;
     let signer = TestSigner::new([15; 32], "file-transfer");
     let host = IrohIdentity::ephemeral();
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Standalone,
         desktop_version: None,
         keys: signer.keys.clone(),
-        directories: Arc::new(DirectoryBrowser::new(temp.path().to_owned())),
+        directories: Arc::new(DirectoryBrowser::new(home.clone())),
         node_id: Some("file-host".into()),
     });
     ctx.update_state(|s| s.endpoint_id = Some(host.endpoint_id_hex()));
@@ -58,7 +60,7 @@ async fn with_file_grant(
             .iter()
             .any(|f| f == "transfer")
     );
-    let result = check(&session, temp.path()).await;
+    let result = check(&session, &home).await;
     session.close();
     shutdown.cancel();
     server.shutdown().await;
@@ -110,6 +112,42 @@ async fn round_trip(session: &IrohSession, dir: &Path) -> TestResult {
 #[tokio::test]
 async fn direct_single_files() -> TestResult {
     with_file_grant(vec![], round_trip).await
+}
+
+#[tokio::test]
+async fn directory_addresses_cannot_become_file_destinations() -> TestResult {
+    with_file_grant(vec![], async |session, home| {
+        let source = home.join("source");
+        let note = home.join("note");
+        fs::write(&source, b"remote")?;
+        fs::write(&note, b"local")?;
+        assert!(
+            session
+                .download_file("~/source", &note.join("."))
+                .await
+                .is_err()
+        );
+        assert_eq!(fs::read(&note)?, b"local");
+        assert!(
+            session
+                .download_file("~/source", &home.join("missing/"))
+                .await
+                .is_err()
+        );
+        assert!(!home.join("missing").try_exists()?);
+
+        let moved = home.with_file_name("moved");
+        fs::rename(home, &moved)?;
+        assert!(
+            session
+                .upload_file(&moved.join("source"), "~")
+                .await
+                .is_err()
+        );
+        assert!(!home.try_exists()?);
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(feature = "dev-relay")]

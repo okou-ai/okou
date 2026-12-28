@@ -140,7 +140,7 @@ async fn accept(
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> super::Result<Response> {
-    let resolve = |path| native::resolve(&host.ctx.directories, &super::address(path)?);
+    let resolve = |path| native::resolve(&host.ctx.directories, &super::target_address(path)?);
     match open {
         Open::Upload { path, file } => {
             let modified = file.modified()?;
@@ -233,6 +233,12 @@ impl IrohSession {
         remote: &str,
         local: &Path,
     ) -> Result<Outcome, TransferError> {
+        // absolute() removes a final "/." and file_name() ignores a trailing slash.
+        // Neither spelling may turn a directory address into a file replacement.
+        let raw = local.as_os_str().as_encoded_bytes();
+        if local.file_name().is_none() || raw.ends_with(b"/") || raw.ends_with(b"/.") {
+            return Err(Error::BadRequest("Expected a file name").into());
+        }
         let dest = Destination::inspect(std::path::absolute(local)?).await?;
         let open = Open::Download {
             path: remote.to_owned(),

@@ -405,11 +405,14 @@ fn option(uri: &hyper::Uri, name: &str) -> Result<Option<String>> {
 }
 
 fn target(uri: &hyper::Uri, name: &str) -> Result<String> {
-    let path = address(path_parameter(uri, name)?)?;
+    target_address(path_parameter(uri, name)?)
+}
+
+fn target_address(path: String) -> Result<String> {
     if matches!(path.as_str(), "/" | "~" | "~/") {
         return Err(Error::PermissionDenied);
     }
-    Ok(path)
+    address(path)
 }
 
 fn flag(uri: &hyper::Uri, name: &str, default: bool) -> Result<bool> {
