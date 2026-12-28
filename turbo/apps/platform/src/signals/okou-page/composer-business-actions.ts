@@ -312,6 +312,26 @@ export function createComposerDraftActions(
       await set(saveDraft$, signal);
     },
   );
+  const retryAttachment$ = command(
+    async (
+      { get, set },
+      attachment: ChatAttachment,
+      rootSignal: AbortSignal,
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      if (
+        !attachment.recovery ||
+        !get(draft.attachments$).includes(attachment)
+      ) {
+        return;
+      }
+      await Promise.all([
+        set(attachment.recovery.retry$, rootSignal),
+        set(saveDraft$, signal),
+      ]);
+    },
+  );
   const removeAttachment$ = command(
     async ({ set }, attachment: ChatAttachment, signal: AbortSignal) => {
       signal.throwIfAborted();
@@ -327,6 +347,7 @@ export function createComposerDraftActions(
   return {
     pasteMessage$,
     transferFiles$: createFileTransferCommand(draft, editor, saveDraft$),
+    retryAttachment$,
     removeAttachment$,
     clearVoiceClips$,
   };

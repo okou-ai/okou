@@ -11,7 +11,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 const context = testContext();
 const filename = "private-recording.mp4",
   size = 5 * 1024 * 1024;
-function storage(host = "upload.example.org") {
+function storage(host = "upload.example.org", abortFails = false) {
   const record = {
     id: crypto.randomUUID(),
     filename,
@@ -29,6 +29,14 @@ function storage(host = "upload.example.org") {
         parts: [{ partNumber: 1, uploadUrl: endpoint }],
       },
     });
+  });
+  context.mocks.api(uploadsContract.abortMultipart, ({ body, respond }) => {
+    if (abortFails) {
+      return respond(500, {
+        error: { code: "INTERNAL_ERROR", message: "Abort unavailable" },
+      });
+    }
+    return respond(200, { id: body.id });
   });
   context.mocks.api(uploadsContract.completeMultipart, ({ respond }) => {
     return respond(200, record);
@@ -48,12 +56,18 @@ async function attach() {
     );
 }
 test("chat-upload-diagnostics-002 a video upload can recover on the last attempt after network and HTTP errors", async () => {
-  const telemetry = storage();
+  const telemetry = storage("upload.example.org", true);
   const retry = context.mocks.deferred<void>();
   const failures = [
     HttpResponse.error(),
     new HttpResponse(null, { status: 408 }),
-    new HttpResponse(null, { status: 429 }),
+    new HttpResponse(null, {
+      status: 429,
+      headers: {
+        "Retry-After": "0",
+        "Access-Control-Expose-Headers": "Retry-After",
+      },
+    }),
     new HttpResponse(null, { status: 503 }),
   ];
   context.mocks.http.put("https://upload.example.org/*", async () => {
@@ -72,6 +86,7 @@ test("chat-upload-diagnostics-002 a video upload can recover on the last attempt
   const remove = await findAction("button", "Remove " + filename);
   expect(remove).toBeEnabled();
   expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(screen.queryByText("Abort unavailable")).toBeNull();
   expect(
     telemetry.reports.filter((r) => {
       return r.type === "exception";
@@ -98,11 +113,13 @@ test("chat-upload-diagnostics-001 A storage outage leaves the named video failed
           "diagnostics" in report.error
         );
       });
-    expect(
-      exceptions.map((report) => {
-        return report.error;
-      }),
-    ).toContainEqual(
+    const errors = exceptions.map((report) => {
+      return report.error;
+    });
+    expect(JSON.stringify(errors)).not.toMatch(
+      /private-object|private-signature|private-recording/,
+    );
+    expect(errors).toContainEqual(
       expect.objectContaining({
         diagnostics: expect.objectContaining({
           file_size: size,
@@ -110,6 +127,12 @@ test("chat-upload-diagnostics-001 A storage outage leaves the named video failed
           part_number: 1,
           part_count: 1,
           attempt: 5,
+          restarted: true,
+          source_probe: "readable",
+          multipart_cleanup: "aborted",
+          transfer_stage: expect.stringMatching(
+            /^(no_progress_observed|progress_observed|body_sent)$/,
+          ),
           request_event: "error",
           response_status: 0,
           target_origin: "other",
@@ -127,7 +150,13 @@ test("chat-upload-diagnostics-003 a storage refusal reports the HTTP status with
   const host = "private-account.r2.cloudflarestorage.com";
   const telemetry = storage(host);
   context.mocks.http.put(`https://${host}/*`, () => {
-    return new HttpResponse(null, { status: 403 });
+    return new HttpResponse(null, {
+      status: 403,
+      headers: {
+        "Retry-After": "17",
+        "Access-Control-Expose-Headers": "Retry-After",
+      },
+    });
   });
   await attach();
   await screen.findByText("Failed to upload " + filename + ".");
@@ -140,8 +169,11 @@ test("chat-upload-diagnostics-003 a storage refusal reports the HTTP status with
         error: expect.objectContaining({
           diagnostics: expect.objectContaining({
             attempt: 1,
+            restarted: false,
+            transfer_stage: "response_readable",
             request_event: "load",
             response_status: 403,
+            retry_after_ms: 17_000,
             target_origin: "cloudflare_r2",
             network_observation: "http_response",
           }),
