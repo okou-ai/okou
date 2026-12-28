@@ -1600,6 +1600,10 @@
     },
     "capabilityHome": {
       "back": "Toutes les fonctionnalités",
+      "build": {
+        "description": "Codez avec Okou dans un dossier de votre ordinateur.",
+        "title": "Développer"
+      },
       "capabilities": "Que peut faire Okou ?",
       "create": {
         "description": "Transformez vos idées en créations prêtes à partager.",
@@ -1618,6 +1622,7 @@
           "traffic": "Comparer le trafic web"
         },
         "prompt": "{{task}}. Précise ce que je veux apprendre, puis compare les éléments et résume les principales conclusions avec leurs sources.",
+        "start": "Lancer la recherche",
         "title": "Analyser"
       },
       "search": {
@@ -4681,7 +4686,7 @@
         "copy": "Installez Okou sur votre Mac ou ordinateur Linux et connectez-vous avec ce compte pour travailler sur vos fichiers locaux. Vous pouvez le faire plus tard.",
         "hint": "Une fois la connexion établie, créez un projet à partir d’un dossier local ou tapez @ pour choisir votre ordinateur.",
         "mention": "Mentionner votre ordinateur",
-        "project": "Créer un projet local",
+        "project": "Choisir un dossier",
         "registered": "{{name}} est associé à votre compte",
         "title": "Connectez votre ordinateur"
       },
@@ -6580,7 +6585,7 @@
     "chromeHint": "Utiliser Chrome en arrière-plan",
     "connected": "Connecté",
     "connecting": "Connexion…",
-    "description": "Okou exécute les tâches dans le cloud. Connectez un appareil pour donner accès à ses applications et fichiers.",
+    "description": "Gérez la façon dont Okou se connecte à ce Mac et utilise ses applications.",
     "disabled": "Désactivé",
     "disconnecting": "Déconnexion…",
     "error": "Erreur de connexion",
@@ -6593,7 +6598,6 @@
     "needsSetup": "À configurer",
     "openDesktop": "Ouvrir le bureau à distance",
     "openTerminal": "Ouvrir le terminal",
-    "others": "Mes autres appareils",
     "permissionHint": "Autoriser l’enregistrement de l’écran et l’accessibilité",
     "setUp": "Configurer",
     "setUpChrome": "Configurer Chrome",

@@ -140,6 +140,20 @@ protections, compatibility obligations, tests, data, or migration history.
 - Report concrete practice violations with the rule and source location. Do not
   infer a bug from function length, a search match, or a generic preference.
 
+### Check Browser UI Overrides
+
+For App and shared UI changes, apply the
+[component guide](docs/app/styles.md#before-overriding-a-component) even when
+no keyword matches. Compare the change with `@okouai/ui`, the relevant shadcn
+and Base UI APIs, and the project's Tailwind utilities.
+
+- Which wrapper, style or handler first changes the expected behavior? If the
+  patch compensates for an earlier workaround, ask for that workaround to be
+  removed or corrected at its source. Trace shared defects to the component
+  that owns them.
+- What concrete requirement still needs an override? Verify the narrowest
+  change against that case and the default behavior it could disrupt.
+
 ### UI Interaction Contracts
 
 For changed browser UI interactions, apply the

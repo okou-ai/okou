@@ -1136,15 +1136,16 @@ A separate publisher can offer a custom `svc:agent` on a loopback port.
 Only the built-in target accepts a browser ticket. Web checks the Thread ID
 and displayed Run ID on each connection before opening the stream.
 
-Browser discovery includes the ticket's epoch in `target.publicationEpoch`
-(32 lowercase hex digits). On `publication_stale` at hello, Web can refresh
-discovery once under the same Run throttle. It only dials a changed endpoint
-or epoch for the same Thread and Run. On `publication_unavailable` or a
-second rejection, Web waits for the next demand event. It skips the last
-rejected publication while the view stays open. If an older API omits the
-epoch, Web skips the automatic retry. A later demand event can still start
-a connection with a new grant from that API. Web never retries a generic
-`policy_denied` from an older Node based on its message.
+Every browser Context grant must include the ticket's epoch in
+`target.publicationEpoch` (32 lowercase hex digits). Web requires this field
+before dialing. CLI grants may omit it.
+
+On `publication_stale` at hello, Web can refresh discovery once under the
+same Run throttle. It requires a fresh grant for the same Thread and Run
+with a changed endpoint or epoch. On `publication_unavailable` or a second
+rejection, Web waits for the next demand event. It skips the last rejected
+publication while the view stays open. Web never retries a generic
+`policy_denied` based on its message.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size

@@ -1600,6 +1600,10 @@
     },
     "capabilityHome": {
       "back": "Todas las funciones",
+      "build": {
+        "description": "Programa con Okou en una carpeta de tu ordenador.",
+        "title": "Desarrollar"
+      },
       "capabilities": "¿Qué puede hacer Okou?",
       "create": {
         "description": "Convierte tu idea en algo que puedas compartir.",
@@ -1618,6 +1622,7 @@
           "traffic": "Comparar tráfico web"
         },
         "prompt": "{{task}}. Aclara qué quiero aprender, compara las pruebas y resume los hallazgos principales con sus fuentes.",
+        "start": "Iniciar investigación",
         "title": "Investigar"
       },
       "search": {
@@ -4681,7 +4686,7 @@
         "copy": "Instala Okou en tu Mac o equipo Linux e inicia sesión con esta cuenta para trabajar con archivos locales. Puedes hacerlo más tarde.",
         "hint": "Una vez conectado, crea un proyecto desde una carpeta local o escribe @ para elegir tu ordenador.",
         "mention": "Mencionar tu ordenador",
-        "project": "Crear un proyecto local",
+        "project": "Elegir una carpeta",
         "registered": "{{name}} está vinculado a tu cuenta",
         "title": "Conecta tu ordenador"
       },
@@ -6580,7 +6585,7 @@
     "chromeHint": "Usar Chrome en segundo plano",
     "connected": "Conectado",
     "connecting": "Conectando…",
-    "description": "Okou ejecuta las tareas en la nube. Conecta un dispositivo para que Okou pueda usar sus aplicaciones y archivos.",
+    "description": "Gestiona cómo se conecta Okou a este Mac y utiliza sus aplicaciones.",
     "disabled": "Desactivado",
     "disconnecting": "Desconectando…",
     "error": "Error de conexión",
@@ -6593,7 +6598,6 @@
     "needsSetup": "Sin configurar",
     "openDesktop": "Abrir escritorio remoto",
     "openTerminal": "Abrir terminal",
-    "others": "Mis otros dispositivos",
     "permissionHint": "Permitir la grabación de pantalla y la accesibilidad",
     "setUp": "Configurar",
     "setUpChrome": "Configurar Chrome",

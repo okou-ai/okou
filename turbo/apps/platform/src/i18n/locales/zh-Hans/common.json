@@ -1581,6 +1581,10 @@
     },
     "capabilityHome": {
       "back": "返回全部功能",
+      "build": {
+        "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
+        "title": "开发"
+      },
       "capabilities": "Okou 能做什么",
       "create": {
         "description": "把想法变成可分享的作品",
@@ -1599,6 +1603,7 @@
           "traffic": "对比网站流量"
         },
         "prompt": "{{task}}。先确认我想了解什么，再对比各方资料，归纳主要发现并注明来源。",
+        "start": "开始调研",
         "title": "研究"
       },
       "search": {
@@ -4608,7 +4613,7 @@
         "copy": "在 Mac 或 Linux 电脑上安装 Okou，用当前账号登录，就能处理本地文件。也可以稍后再设置。",
         "hint": "连接后，你可以用本地文件夹创建项目，或在输入框里输入 @ 选择电脑。",
         "mention": "提及你的电脑",
-        "project": "创建本地项目",
+        "project": "选择文件夹",
         "registered": "已将 {{name}} 关联到你的账号",
         "title": "连接你的电脑"
       },
@@ -6493,7 +6498,7 @@
     "chromeHint": "在后台使用 Chrome",
     "connected": "已连接",
     "connecting": "正在连接…",
-    "description": "Okou 在云端运行任务。连接设备后，Okou 也能使用设备上的应用和文件。",
+    "description": "管理这台 Mac 的连接和访问权限。",
     "disabled": "已停用",
     "disconnecting": "正在断开…",
     "error": "连接出错",
@@ -6506,7 +6511,6 @@
     "needsSetup": "待设置",
     "openDesktop": "打开远程桌面",
     "openTerminal": "打开终端",
-    "others": "我的其他设备",
     "permissionHint": "允许录屏和辅助功能",
     "setUp": "设置",
     "setUpChrome": "设置 Chrome",

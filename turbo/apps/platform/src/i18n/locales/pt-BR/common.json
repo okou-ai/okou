@@ -1600,6 +1600,10 @@
     },
     "capabilityHome": {
       "back": "Todos os recursos",
+      "build": {
+        "description": "Programe com o Okou em uma pasta no seu computador.",
+        "title": "Desenvolver"
+      },
       "capabilities": "O que o Okou pode fazer?",
       "create": {
         "description": "Dê forma às suas ideias e compartilhe o resultado.",
@@ -1618,6 +1622,7 @@
           "traffic": "Comparar tráfego de sites"
         },
         "prompt": "{{task}}. Esclareça o que quero aprender, compare as evidências e resuma os principais resultados com as fontes.",
+        "start": "Iniciar pesquisa",
         "title": "Pesquisar"
       },
       "search": {
@@ -4681,7 +4686,7 @@
         "copy": "Instale o Okou no Mac ou no computador com Linux e entre com esta conta para trabalhar com arquivos locais. Você pode fazer isso depois.",
         "hint": "Depois de conectar, crie um projeto a partir de uma pasta local ou digite @ para escolher seu computador.",
         "mention": "Mencionar seu computador",
-        "project": "Criar projeto local",
+        "project": "Escolher uma pasta",
         "registered": "{{name}} está vinculado à sua conta",
         "title": "Conecte seu computador"
       },
@@ -6580,7 +6585,7 @@
     "chromeHint": "Usar o Chrome em segundo plano",
     "connected": "Conectado",
     "connecting": "Conectando…",
-    "description": "O Okou executa tarefas na nuvem. Conecte um dispositivo para que o Okou possa usar os apps e arquivos dele.",
+    "description": "Gerencie como o Okou se conecta a este Mac e usa os apps dele.",
     "disabled": "Desativado",
     "disconnecting": "Desconectando…",
     "error": "Erro de conexão",
@@ -6593,7 +6598,6 @@
     "needsSetup": "Configuração pendente",
     "openDesktop": "Abrir área de trabalho remota",
     "openTerminal": "Abrir terminal",
-    "others": "Meus outros dispositivos",
     "permissionHint": "Permitir gravação da tela e acessibilidade",
     "setUp": "Configurar",
     "setUpChrome": "Configurar o Chrome",

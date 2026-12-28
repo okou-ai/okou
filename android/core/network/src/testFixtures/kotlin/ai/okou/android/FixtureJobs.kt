@@ -80,3 +80,25 @@ inline fun withFixtureScope(context: CoroutineContext, block: (CoroutineScope) -
         scope.cancel()
     }
 }
+
+/** Notify a suspending test when a blocking callback arrives, then wait for its release. */
+class RequestBarrier(private val timeoutSeconds: Long = 5) {
+    private val entered = CompletableDeferred<Unit>()
+    val latch = CountDownLatch(1)
+
+    fun hold() {
+        entered.complete(Unit)
+        check(latch.await(timeoutSeconds, TimeUnit.SECONDS))
+    }
+
+    suspend fun await() = entered.await()
+
+    fun release() = latch.countDown()
+
+    suspend fun <T> run(block: suspend () -> T): T =
+        try {
+            block()
+        } finally {
+            release()
+        }
+}

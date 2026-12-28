@@ -1586,6 +1586,10 @@
     },
     "capabilityHome": {
       "back": "All capabilities",
+      "build": {
+        "description": "Code with Okou in a folder on your computer.",
+        "title": "Build"
+      },
       "capabilities": "Explore Okou capabilities",
       "create": {
         "description": "From your first idea to something ready to share.",
@@ -1604,6 +1608,7 @@
           "traffic": "Compare website traffic"
         },
         "prompt": "{{task}}. Clarify what I want to learn, then compare the evidence and summarize key findings with sources.",
+        "start": "Start research",
         "title": "Research"
       },
       "search": {
@@ -4632,7 +4637,7 @@
         "copy": "Install Okou on your Mac or Linux computer and sign in with this account to work with local files. You can finish setup later.",
         "hint": "Once connected, create a project from a local folder or type @ to choose your computer.",
         "mention": "Mention your computer",
-        "project": "Create a local project",
+        "project": "Choose a folder",
         "registered": "{{name}} is linked to your account",
         "title": "Connect your computer"
       },
@@ -6523,7 +6528,7 @@
     "chromeHint": "Use Chrome in the background",
     "connected": "Connected",
     "connecting": "Connecting…",
-    "description": "Okou runs tasks in the cloud. Connect a device to let Okou use its apps and files.",
+    "description": "Manage access to this Mac and its apps.",
     "disabled": "Disabled",
     "disconnecting": "Disconnecting…",
     "error": "Connection error",
@@ -6536,7 +6541,6 @@
     "needsSetup": "Setup needed",
     "openDesktop": "Open Remote Desktop",
     "openTerminal": "Open Terminal",
-    "others": "My other devices",
     "permissionHint": "Allow screen recording and accessibility",
     "setUp": "Set up",
     "setUpChrome": "Set up Chrome",

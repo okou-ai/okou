@@ -4,7 +4,7 @@ import { MediaQuoteButton } from "./media-quote-button.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { Expand, ImageOff, Loader2, PanelRight, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button, cn, ScrollArea, ToggleButton } from "@okouai/ui";
+import { Button, ButtonGroup, cn, ScrollArea, ToggleButton } from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
@@ -221,51 +221,77 @@ function GalleryQuoteButton({
       label={item.label}
       url={item.url}
       thumbnail={thumbnail ?? src}
-      besideExpand={Boolean(src)}
+      grouped={Boolean(src)}
     />
   );
 }
 
 function ImagePreviewActions({
+  label,
+  quote,
   onOpen,
 }: {
+  label: string;
+  quote: ReactNode;
   onOpen: (mode: ImagePreviewMode) => void;
 }) {
   const { t } = useTranslation();
+  const previewEnabled = useGet(imagePreviewModeEnabled$);
   const buttonClass =
-    "pointer-events-auto size-8 rounded-full bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled";
+    "pointer-events-auto hidden size-8 bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex";
   return (
-    <div className="pointer-events-none absolute top-2 right-2 hidden gap-2 xl:flex [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100">
-      <Button
-        type="button"
-        variant="quiet"
-        size="xs"
-        className={buttonClass}
-        showTooltip
-        aria-label={t(($) => {
-          return $.artifacts.actions.openInSidebar;
-        })}
-        onClick={() => {
-          onOpen("sidebar");
-        }}
+    <div className="pointer-events-none absolute inset-x-2 top-2">
+      <ButtonGroup
+        aria-label={label}
+        className="ml-auto max-w-full gap-px [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100"
       >
-        <PanelRight size={16} />
-      </Button>
-      <Button
-        type="button"
-        variant="quiet"
-        size="xs"
-        className={buttonClass}
-        showTooltip
-        aria-label={t(($) => {
-          return $.artifacts.actions.enlargeImage;
-        })}
-        onClick={() => {
-          onOpen("dialog");
-        }}
-      >
-        <Expand size={16} />
-      </Button>
+        {quote}
+        {/* The default expand indicator passes clicks through to the image link,
+          including modified clicks that open the original in another tab. */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "grid size-8 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70",
+            previewEnabled && "xl:hidden",
+          )}
+        >
+          <Expand size={16} />
+        </span>
+        {previewEnabled && (
+          <>
+            <Button
+              type="button"
+              variant="quiet"
+              size="xs"
+              className={buttonClass}
+              showTooltip
+              aria-label={t(($) => {
+                return $.artifacts.actions.openInSidebar;
+              })}
+              onClick={() => {
+                onOpen("sidebar");
+              }}
+            >
+              <PanelRight size={16} />
+            </Button>
+            <Button
+              type="button"
+              variant="quiet"
+              size="xs"
+              className={buttonClass}
+              showTooltip
+              aria-label={t(($) => {
+                return $.artifacts.actions.enlargeImage;
+              })}
+              onClick={() => {
+                onOpen("dialog");
+              }}
+            >
+              <Expand size={16} />
+            </Button>
+          </>
+        )}
+      </ButtonGroup>
     </div>
   );
 }
@@ -274,11 +300,13 @@ function MediaPreviewLink({
   item,
   ready,
   style,
+  quote,
   children,
 }: {
   item: ChatMedia;
   ready: boolean;
   style?: CSSProperties;
+  quote: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -293,8 +321,7 @@ function MediaPreviewLink({
       filename: item.label,
     },
   );
-  const previewEnabled = useGet(imagePreviewModeEnabled$);
-  const showActions = previewEnabled && item.kind === "image" && ready;
+  const showActions = item.kind === "image" && ready;
   const menu = useDesktopFileMenu();
   const preview = async (imagePreviewMode?: ImagePreviewMode) => {
     if (item.card) {
@@ -346,15 +373,8 @@ function MediaPreviewLink({
       }}
     >
       {children}
-      {ready && (
-        <span
-          className={cn(
-            "grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70",
-            showActions && "xl:hidden",
-            item.kind === "image" &&
-              "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-hover/quote:opacity-100 group-focus-visible/media:opacity-100",
-          )}
-        >
+      {ready && item.kind === "video" && (
+        <span className="grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70">
           <Expand size={16} />
         </span>
       )}
@@ -363,10 +383,17 @@ function MediaPreviewLink({
   return showActions ? (
     <div className="absolute inset-y-0 left-0 my-auto size-full" style={style}>
       {link}
-      <ImagePreviewActions onOpen={openPreview} />
+      <ImagePreviewActions
+        label={item.label}
+        quote={quote}
+        onOpen={openPreview}
+      />
     </div>
   ) : (
-    link
+    <>
+      {link}
+      {quote}
+    </>
   );
 }
 
@@ -414,6 +441,14 @@ function MediaFrame({
       <MediaPreviewLink
         item={item}
         ready={ready}
+        quote={
+          <GalleryQuoteButton
+            item={item}
+            failed={failed}
+            thumbnail={thumbnail}
+            src={src}
+          />
+        }
         style={item.layout ? undefined : style}
       >
         {failed ? (
@@ -440,12 +475,6 @@ function MediaFrame({
           )
         )}
       </MediaPreviewLink>
-      <GalleryQuoteButton
-        item={item}
-        failed={failed}
-        thumbnail={thumbnail}
-        src={src}
-      />
     </>
   );
 }

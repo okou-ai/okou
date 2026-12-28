@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.51.3](https://github.com/okou-ai/okou/compare/okou-node-v1.51.2...okou-node-v1.51.3) (2026-12-28)
+
+
+### Performance Improvements
+
+* **node:** start sandbox relays on the first remote dial ([#60637](https://github.com/okou-ai/okou/issues/60637)) ([a54ef21](https://github.com/okou-ai/okou/commit/a54ef21fa5a073c0bad801bcf7203acf54b6c368))
+
 ## [1.51.2](https://github.com/okou-ai/okou/compare/okou-node-v1.51.1...okou-node-v1.51.2) (2026-12-28)
 
 

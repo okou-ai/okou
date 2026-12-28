@@ -1581,6 +1581,10 @@
     },
     "capabilityHome": {
       "back": "すべての機能",
+      "build": {
+        "description": "パソコンのフォルダで Okou と一緒にコードを書きましょう。",
+        "title": "開発"
+      },
       "capabilities": "Okou でできること",
       "create": {
         "description": "アイデアを形にして、そのまま共有できます。",
@@ -1599,6 +1603,7 @@
           "traffic": "サイトのアクセス数を比較"
         },
         "prompt": "{{task}}。知りたいことを確認してから、根拠を比較し、主な発見を出典付きでまとめてください。",
+        "start": "リサーチを開始",
         "title": "リサーチ"
       },
       "search": {
@@ -4608,7 +4613,7 @@
         "copy": "Mac または Linux に Okou をインストールし、このアカウントでログインすると、ローカルファイルを扱えます。後からでも設定できます。",
         "hint": "接続後、ローカルフォルダからプロジェクトを作成するか、@ を入力してパソコンを選択できます。",
         "mention": "パソコンをメンション",
-        "project": "ローカルプロジェクトを作成",
+        "project": "フォルダを選択",
         "registered": "{{name}} はこのアカウントに登録されています",
         "title": "パソコンを接続"
       },
@@ -6493,7 +6498,7 @@
     "chromeHint": "バックグラウンドで Chrome を使用",
     "connected": "接続済み",
     "connecting": "接続中…",
-    "description": "Okou はクラウドでタスクを実行します。デバイスを接続すると、そのアプリやファイルも使えます。",
+    "description": "Okou がこの Mac に接続し、アプリを使用する方法を設定します。",
     "disabled": "無効",
     "disconnecting": "切断中…",
     "error": "接続エラー",
@@ -6506,7 +6511,6 @@
     "needsSetup": "要設定",
     "openDesktop": "リモートデスクトップを開く",
     "openTerminal": "ターミナルを開く",
-    "others": "自分のほかのデバイス",
     "permissionHint": "画面収録とアクセシビリティを許可",
     "setUp": "設定",
     "setUpChrome": "Chrome を設定",

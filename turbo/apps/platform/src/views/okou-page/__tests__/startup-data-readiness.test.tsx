@@ -398,11 +398,22 @@ test("Home startup syncs Projects without waiting for realtime and loads the com
   }
 });
 
-test("Realtime startup consumes a prefetched Ably JWT and shares only overlapping renewals", async () => {
-  const workspace = fixture();
-  const prefetchedJwt = "mock-ably-jwt.prefetched-initial.sig";
-  const renewedJwt = "mock-ably-jwt.network-renewed.sig";
-  const nextJwt = "mock-ably-jwt.next-renewal.sig";
+function prefetchRealtimeToken(userId: string, orgId: string) {
+  const payload = btoa(
+    JSON.stringify({
+      "x-ably-clientId": userId,
+      "x-ably-capability": JSON.stringify({
+        [`user:${userId}`]: ["subscribe"],
+        [`org:${orgId}`]: ["subscribe"],
+        [`user-org:${userId}:${orgId}`]: ["subscribe"],
+        [`user-org-foreground:${userId}:${orgId}`]: ["presence"],
+      }),
+    }),
+  )
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/u, "");
+  const prefetchedJwt = `mock-ably-jwt.${payload}.sig`;
   const bootstrapScript = document.createElement("script");
   bootstrapScript.type = "application/json";
   bootstrapScript.dataset.okouApiBootstrap = "";
@@ -413,6 +424,42 @@ test("Realtime startup consumes a prefetched Ably JWT and shares only overlappin
   bootstrapScript.dataset.contentType = "application/json";
   bootstrapScript.textContent = JSON.stringify({ token: prefetchedJwt });
   document.body.append(bootstrapScript);
+  context.signal.addEventListener("abort", () => {
+    bootstrapScript.remove();
+  });
+  return { bootstrapScript, prefetchedJwt };
+}
+
+test.each(["workspace", "account"])(
+  "Realtime startup discards the token prefetched for another %s",
+  async (change) => {
+    const workspace = fixture();
+    const { user, organization } = workspace.pageOptions.auth;
+    prefetchRealtimeToken(
+      change === "account" ? "previous-user" : user.id,
+      change === "workspace" ? "previous-org" : organization!.activeOrg!.id,
+    );
+    const current = "mock-ably-jwt.current.sig";
+    context.mocks.api(platformRealtimeTokenContract.get, ({ respond }) => {
+      return respond(200, { token: current });
+    });
+    await setupPage({ context, ...workspace.pageOptions, path: "/" });
+    await screen.findByText("Launch");
+    expect(context.mocks.ably.getAuthTokenHistory()).toStrictEqual([current]);
+    workspace.renameProject("Active workspace");
+    context.mocks.ably.trigger("threadListChanged");
+    await screen.findByText("Active workspace");
+  },
+);
+
+test("Realtime startup consumes a prefetched Ably JWT and shares only overlapping renewals", async () => {
+  const workspace = fixture();
+  const { bootstrapScript, prefetchedJwt } = prefetchRealtimeToken(
+    workspace.pageOptions.auth.user.id,
+    workspace.pageOptions.auth.organization!.activeOrg!.id,
+  );
+  const renewedJwt = "mock-ably-jwt.network-renewed.sig";
+  const nextJwt = "mock-ably-jwt.next-renewal.sig";
 
   let nextToken = renewedJwt;
   context.mocks.api(platformRealtimeTokenContract.get, ({ respond }) => {
@@ -421,27 +468,19 @@ test("Realtime startup consumes a prefetched Ably JWT and shares only overlappin
     return respond(200, { token });
   });
 
-  try {
-    await setupPage({
-      context,
-      ...workspace.pageOptions,
-      path: "/",
-    });
+  await setupPage({ context, ...workspace.pageOptions, path: "/" });
 
-    expect(bootstrapScript.isConnected).toBeFalsy();
-    expect(context.mocks.ably.getAuthTokenHistory()).toStrictEqual([
-      prefetchedJwt,
-    ]);
+  expect(bootstrapScript.isConnected).toBeFalsy();
+  expect(context.mocks.ably.getAuthTokenHistory()).toStrictEqual([
+    prefetchedJwt,
+  ]);
 
-    const renewed = await Promise.all([
-      context.mocks.ably.triggerReauth(),
-      context.mocks.ably.triggerReauth(),
-    ]);
-    expect(renewed).toStrictEqual([renewedJwt, renewedJwt]);
-    await expect(context.mocks.ably.triggerReauth()).resolves.toBe(nextJwt);
-  } finally {
-    bootstrapScript.remove();
-  }
+  const renewed = await Promise.all([
+    context.mocks.ably.triggerReauth(),
+    context.mocks.ably.triggerReauth(),
+  ]);
+  expect(renewed).toStrictEqual([renewedJwt, renewedJwt]);
+  await expect(context.mocks.ably.triggerReauth()).resolves.toBe(nextJwt);
 });
 
 test("An Ably reconnect during renewal shares a transport failure and a fresh token restores live updates", async () => {

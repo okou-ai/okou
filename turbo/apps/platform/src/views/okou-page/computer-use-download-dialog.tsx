@@ -231,17 +231,23 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
   );
 }
 
-export function AddNodeDialog() {
+export function AddNodeDialog({
+  trigger,
+}: {
+  readonly trigger?: React.ReactElement;
+}) {
   const { t } = useTranslation();
   return (
     <Dialog>
       <DialogTrigger
         render={
-          <Button
-            id="remote-directory-add"
-            variant="neutral"
-            className="ml-auto max-[360px]:gap-1 max-[360px]:px-2 max-[360px]:text-xs"
-          />
+          trigger ?? (
+            <Button
+              id="remote-directory-add"
+              variant="neutral"
+              className="ml-auto max-[360px]:gap-1 max-[360px]:px-2 max-[360px]:text-xs"
+            />
+          )
         }
       >
         <Plus size={16} aria-hidden />

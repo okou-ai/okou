@@ -219,15 +219,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.TemplateUsage]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Send committed template usage to PostHog.",
-    enabled: true,
-  },
   [FeatureSwitchKey.DesktopWebChat]: {
     maintainer: "lancy@okou.ai",
     description:
-      "Open chat as the main Mac window and manage this Mac in Computer.",
+      "Open chat as the main Mac window and manage this Mac in Settings.",
     enabled: false,
   },
   [FeatureSwitchKey.DesktopOnboarding]: {

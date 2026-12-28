@@ -1,13 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.testHistoryEvent
@@ -18,7 +14,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -50,36 +45,6 @@ class ConversationHistoryRetryCancellationTest {
             }
     }
 
-    private class Service(
-        var onSnapshot: suspend (String) -> HistorySnapshot = {
-            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
-        },
-        var onRows: suspend (String, HistoryCursor) -> HistoryPage = { threadId, cursor ->
-            if (cursor.seqId == 0L) {
-                HistoryPage(
-                    listOf(testHistoryEvent(thread = threadId)),
-                    HistoryCursor(HISTORY_LAST_EVENT, 37),
-                    false,
-                )
-            } else {
-                HistoryPage(emptyList(), cursor, false)
-            }
-        },
-    ) : ConversationHistoryService {
-        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-            onSnapshot(threadId)
-
-        override suspend fun historyArchive(url: String): List<HistoryEvent> = error("No archive")
-
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage =
-            onRows(threadId, cursor)
-
-        override suspend fun threadDetail(threadId: String): ThreadDetail = ThreadDetail(null)
-
-        override suspend fun markRead(threadId: String, throughEventId: String?): ReadState =
-            ReadState(CHAT_DATE)
-    }
-
     private fun checkpoint(threadId: String = CHAT_PERSONAL) =
         HistoryCheckpoint(
             threadId,
@@ -96,26 +61,16 @@ class ConversationHistoryRetryCancellationTest {
     ) {
         val ownerJob = SupervisorJob()
         val ownerScope = CoroutineScope(ownerJob + UnconfinedTestDispatcher(testScheduler))
-        val readerDispatcher = StandardTestDispatcher(testScheduler)
-        val model =
-            ConversationHistoryModel(
+        try {
+            withHistoryModel(
                 service = service,
                 cache = cache,
                 parentScope = ownerScope,
-                authorized = { true },
-                onFailure = { throw AssertionError(it) },
-                onRead = {},
-                dispatcher = readerDispatcher,
                 wallMillis = wallMillis,
-                clock = testScheduler.timeSource,
+                gates = gates,
+                block = block,
             )
-        try {
-            block(model)
         } finally {
-            gates.forEach {
-                val _ = it.complete(Unit)
-            }
-            model.close()
             ownerJob.cancel()
             runCurrent()
         }
@@ -134,8 +89,8 @@ class ConversationHistoryRetryCancellationTest {
         val start = testScheduler.currentTime
         val reads = mutableListOf<Long>()
         val service =
-            Service(
-                onRows = { _, cursor ->
+            TestHistoryService(
+                rowsRead = { _, cursor ->
                     reads += testScheduler.currentTime - start
                     if (reads.size == 1) {
                         firstResponse?.await()
@@ -415,7 +370,7 @@ class ConversationHistoryRetryCancellationTest {
         val cache = WarmableHistoryCache().apply { pendingWarm = warming }
         var snapshotCalls = 0
         val service =
-            Service(
+            TestHistoryService(
                 onSnapshot = {
                     snapshotCalls++
                     when (snapshotCalls) {
@@ -526,8 +481,8 @@ class ConversationHistoryRetryCancellationTest {
         cache.saveHistory(checkpoint(), confirmedAt)
         var rowsCalls = 0
         val service =
-            Service(
-                onRows = { _, cursor ->
+            TestHistoryService(
+                rowsRead = { _, cursor ->
                     rowsCalls++
                     when (rowsCalls) {
                         1 -> {
@@ -583,7 +538,7 @@ class ConversationHistoryRetryCancellationTest {
         val cache = WarmableHistoryCache()
         var snapshotCalls = 0
         val service =
-            Service(
+            TestHistoryService(
                 onSnapshot = {
                     snapshotCalls++
                     when (snapshotCalls) {

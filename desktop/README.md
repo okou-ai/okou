@@ -12,11 +12,11 @@ Closing chat leaves the host running. Sign-in, workspace changes, required
 updates and startup recovery stay native. With the switch off, Desktop keeps
 its native Status page and opens the configured Web app in the default browser.
 
-The **This Mac** indicator links to the device directory. It shows this Mac
-even before registration. Set up **Computer use** there when you want to
-host sessions. **Chrome extension** has its own installer and profile controls
-when `okouChromeExtension` is enabled and this Mac is online. Neither setup
-blocks chat. Use the existing Web controls for models and projects.
+Open **Settings → This Mac** to manage the local host, even before it
+registers. Set up **Computer use**, manage the **Chrome extension** when
+enabled, view logs, check for updates or take this Mac online or offline.
+Neither setup blocks chat. The sidebar and device directory match the Web
+app. Registered Macs appear under **My devices** alongside other devices.
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
@@ -353,6 +353,16 @@ process below.
 
 ### Error diagnostics
 
+Desktop keeps the five-second Sentry hang threshold. The `desktopHang` context
+records the last known AppKit activation state, the current Sparkle phase and
+seconds since the last observed wake, if any. While a main-queue request is
+still pending, a utility queue takes up to three earlier snapshots. Only the
+last 32 main-thread frames per sample are retained as image names and offsets.
+Use the event's matching binary UUIDs when resolving those offsets. Compare the
+samples with the watchdog stack before attributing the delay to a single call.
+The sample delay measures time since the queue request, not the duration of
+the function at the top of the stack.
+
 Host state synchronization failures upload a correlated episode to the Desktop Sentry project.
 The first retryable failed attempt emits an info event; recovery, stopping the host,
 or rejection of its authority emits an info summary with the same `episodeId`.
@@ -571,8 +581,8 @@ native ZIP behind deployment of its appcast route. Native releases use the
 canonical API's channel/blocked-version selection; the legacy Squirrel feed
 always returns the retained migration hop.
 
-Release builds generate the app dSYM into the sibling `dSYMs/` directory,
-outside the distributed app. Canonical artifacts retain it in
+Release builds collect the app dSYM and the arm64 slice of Sparkle's dSYM in
+the sibling `dSYMs/` directory, outside the distributed app. Canonical artifacts retain both in
 `okou-dsyms.tar.gz`; the manifest binds both archives to the same commit,
 version, size and SHA-256. Promotion checks binary/dSYM UUIDs before and after
 signing and against the published ZIP and mounted DMG, including retained assets

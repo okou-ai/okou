@@ -191,8 +191,10 @@ and TestFlight installation check.
 Run **iOS distribution availability** on `main` with the channel, exact
 marketing version and build number. It performs read-only Apple queries. The
 release publisher must already have recorded that exact upload and source
-commit. Select a build published after the publisher started recording this
-mapping.
+commit. If the merge queue pushed another commit after the release in the
+same batch, verification uses the `ios-release-mapping-<release SHA>` artifact
+to find the publishing run. GitHub retains it for 90 days. The receipt always
+identifies the tagged release commit.
 
 - For TestFlight, the build must be valid, unexpired and in testing for
   `IOS_INTERNAL_GROUP_NAME` and each group in the optional newline-separated

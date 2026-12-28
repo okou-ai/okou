@@ -42,6 +42,8 @@ export type ApiClientFactory = <T extends ClientRouter>(
 
 export interface ApiClientOptions {
   readonly apiBase?: "api";
+  /** A prefetched response can belong to the member active at navigation time. */
+  readonly acceptBootstrap?: (body: unknown) => boolean;
   /** Pin an exchange to its freshly activated session, or make it unauthenticated. */
   readonly getToken?: (signal?: AbortSignal) => Promise<string | null>;
   /** Only a custom provider pinned to the active member can opt into refresh. */
@@ -160,6 +162,7 @@ export const apiClient$ = computed((get) => {
       recoverableQueries,
       getAuth: createRequestAuth(clerk, readToken, options),
       getTokenGuard: options?.getTokenGuard,
+      acceptBootstrap: options?.acceptBootstrap,
       baseUrl: apiBaseUrl,
       clientVersion: __OKOU_APP_VERSION__,
       resolvePath: (path) => {
