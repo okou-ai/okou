@@ -93,16 +93,21 @@ present an outside tap preserves the note and on iOS lowers the keyboard.
   the suggestion’s context before submission, require a new tap on `Send`.
   Dismiss any open confirmation to skip failed uploads and ask again before
   sending without those files.
-  Allow editing while checking access but disable `Send`. On a lookup error
-  keep the draft and retry on refresh or reopen. Only confirmed deletion
-  redirects the first send to a new chat on that tap.
+  Allow editing but disable `Send` until a changed destination is verified.
+  If the check fails, show `Couldn’t open this chat.` Keep the draft,
+  refreshed cards and unread count. Retry when the cards refresh or the
+  editor reopens. Check the chat again on first send. If the chat is
+  hidden or access is denied at either check, hide its title, show the
+  same error and keep `Send` disabled. Only confirmed deletion redirects
+  the tap to a new chat.
   [Project targets](composer.md#project-target) require reselection.
 - **Android** requires a note or mention even with uploads. Collapsing keeps
   the draft. `Add to chat` offers camera, photos, files and `Clear draft`.
   Holding voice shows `Release to transcribe` without slide targets.
   While a send is pending or unconfirmed, keep its card, destination, text
   and attachments visible and locked. Acceptance clears the draft and
-  advances. A confirmed failure restores editing and `Send` with
+  advances. If the final check of a verified chat fails temporarily or
+  the send is rejected, restore editing and `Send` with
   `Couldn’t send. Your draft is kept.`
 - **iOS** includes workspace model and connector choices in the composer.
   Omit a separate destination chip. Leaving For You discards the unfinished
@@ -170,9 +175,9 @@ standalone panels at `40%` of available height and allow pull-to-refresh on iOS.
   text, reduced motion and a short window above the keyboard.
 - Compare draft preparation with immediate send. Verify consent, the
   original destination and a single submission.
-- Check custom direction files, dictation, collapse and recovery after an
-  access or send failure. On Android, a changed suggestion must prompt
-  again before sending without failed uploads.
+- Check custom direction files, dictation and collapse. On Android compare
+  denied access, a deleted chat and a rejected send. A changed suggestion
+  must prompt again before sending without failed uploads.
 - Dismiss a suggestion, enable an automation and acknowledge expiring
   credits. A failed action keeps the card usable.
 - Compare initial failure, a failed refresh with cards and the caught-up state.
