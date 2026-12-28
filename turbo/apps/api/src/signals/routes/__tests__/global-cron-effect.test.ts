@@ -50,7 +50,10 @@ import {
   webhookEventsContract,
   webhookNotionContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
+import {
+  workflowAutomationsContract,
+  type WorkflowSchedule,
+} from "@okouai/api-contracts/contracts/workflows";
 import {
   MCP_ELICITATION_MAX_MESSAGE_LENGTH,
   parseElicitationActionUrlParts,
@@ -4835,7 +4838,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   } = createRunCompletionFixture(context);
 
   it(
-    "preserves a stale Run timeout and distinguishes cancelled and recalled loops in the same thread after late completion",
+    "recalls a paused one-time schedule on edit and preserves loop outcomes and a stale Run timeout after late completion",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       // Both the workflow poller and sandbox cleanup can advance other tenants' Runs.
@@ -4868,19 +4871,35 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         visibility: "private",
         instruction: "Summarize the latest changes.",
       });
-      async function addLoop() {
+      async function addSchedule(schedule: WorkflowSchedule) {
         const { body } = await accept(
           automations.create({
             headers,
             params: { workflowId },
-            body: { schedule: { type: "loop", intervalSeconds: 300 } },
+            body: { schedule },
           }),
           [201],
         );
         return { id: body.id };
       }
+      async function pendingInput(threadId: string, createdAt: string) {
+        const events = await workflows.readThreadEvents(threadId);
+        const revoked = revokedChatEventIds(events);
+        const pending = events.filter((event) => {
+          return (
+            event.eventType === "input.automation" && !revoked.has(event.id)
+          );
+        });
+        expect(pending).toMatchObject([{ createdAt }]);
+        const [queued] = pending;
+        if (!queued) {
+          throw new Error("Expected a scheduled input behind the active Run");
+        }
+        return queued;
+      }
 
-      const startedLoop = await addLoop();
+      const loop = { type: "loop", intervalSeconds: 300 } as const;
+      const startedLoop = await addSchedule(loop);
       await tick();
       const scheduled = runner.nextAccepted(0);
       atMinute(1);
@@ -4908,6 +4927,43 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [201],
       );
       const manualRun = runner.nextAccepted(1);
+
+      // Pausing leaves the input queued behind the manual Run. Editing recalls it.
+      const once = {
+        type: "once",
+        atTime: "2019-01-01T12:03:00.000Z",
+        timezone: "UTC",
+      } as const;
+      const oneTime = await addSchedule(once);
+      atMinute(3);
+      await tick();
+      await accept(automations.disable({ headers, params: oneTime }), [200]);
+      const queuedOnce = await pendingInput(
+        manual.body.chatThreadId,
+        once.atTime,
+      );
+      atMinute(4);
+      const newTime = "2019-01-01T12:30:00.000Z";
+      const rescheduled = await accept(
+        automations.update({
+          headers,
+          params: oneTime,
+          body: { schedule: { ...once, atTime: newTime } },
+        }),
+        [200],
+      );
+      expect(rescheduled.body).toMatchObject({
+        enabled: false,
+        nextRunAt: null,
+      });
+      await expect(
+        workflows.readThreadEvents(manual.body.chatThreadId),
+      ).resolves.toContainEqual(
+        expect.objectContaining({
+          eventType: "control.revoke",
+          revokesEventId: queuedOnce.id,
+        }),
+      );
       await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(manualRun.sandboxToken),
@@ -4915,17 +4971,25 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
+      const reenabled = await accept(
+        automations.enable({ headers, params: oneTime }),
+        [200],
+      );
+      expect(reenabled.body).toMatchObject({
+        enabled: true,
+        nextRunAt: newTime,
+      });
       const afterManual = {
         lastOccurrence: cancelled,
         lastRunAt: "2019-01-01T12:02:00.000Z",
-        nextRunAt: "2019-01-01T12:07:00.000Z",
+        nextRunAt: "2019-01-01T12:09:00.000Z",
       };
       await expect(
         workflows.readAutomation(startedLoop.id),
       ).resolves.toMatchObject(afterManual);
 
       // The second loop queues behind a Run in the same workflow thread.
-      const queuedLoop = await addLoop();
+      const queuedLoop = await addSchedule(loop);
       await enableDebugRun(setup.actor);
       const launched = await setup.launchChatRun({
         threadId: manual.body.chatThreadId,
@@ -4940,18 +5004,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       atMinute(5);
       await runner.register();
       await tick();
-      const events = await workflows.readThreadEvents(launched.threadId);
-      const revoked = revokedChatEventIds(events);
-      const pending = events.filter((event) => {
-        return event.eventType === "input.automation" && !revoked.has(event.id);
-      });
-      expect(pending).toMatchObject([
-        { createdAt: "2019-01-01T12:05:00.000Z" },
-      ]);
-      const [queued] = pending;
-      if (!queued) {
-        throw new Error("Expected a scheduled input behind the active Run");
-      }
+      const queued = await pendingInput(
+        launched.threadId,
+        "2019-01-01T12:05:00.000Z",
+      );
       atMinute(6);
       await createChatFilesBddApi(context).requestSendEvent(
         actor,
@@ -4996,7 +5052,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       };
       expect(edited.body).toMatchObject(afterEdit);
 
-      atMinute(8);
+      atMinute(10);
       const cleanup = await accept(
         cronCleanupSandboxesApi.cleanup({ headers: cronHeaders }),
         [200],
