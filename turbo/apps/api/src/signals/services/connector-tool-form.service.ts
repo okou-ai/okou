@@ -1,5 +1,7 @@
 import { connectorCatalogReleaseSchema } from "@okouai/api-contracts/contracts/connector-catalog";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { DRIVE_SLIDES_MCP } from "./google-workspace-access";
 import { v5 as uuidv5 } from "uuid";
 import { command } from "ccstate";
 import { and, eq, gt } from "drizzle-orm";
@@ -15,6 +17,7 @@ import {
   type infer as Infer,
 } from "zod";
 import {
+  mcpUploadReferenceSchema,
   toolConfirmationPayloadSchema,
   type ToolAnswer,
   type ToolRequest,
@@ -409,6 +412,21 @@ export const consumeToolForm$ = command(
       form.state.toolName !== request.toolName
     ) {
       return null;
+    }
+    // A missing or changed local file must not spend a saved grant. Firewall
+    // admission below checks the complete projected call, including its digest.
+    if (!matchesRequest) {
+      const upload =
+        request.slug === DRIVE_SLIDES_MCP &&
+        (request.toolName === "create_file" ||
+          request.toolName === "upload_file_revision")
+          ? mcpUploadReferenceSchema.safeParse(
+              form.state.arguments.base64Content,
+            ).data
+          : undefined;
+      if (!isDeepStrictEqual(request.upload, upload)) {
+        return null;
+      }
     }
     // The CLI needs the answer to build a provider continuation. Only the
     // Firewall can consume that approval, once it observes the actual request.

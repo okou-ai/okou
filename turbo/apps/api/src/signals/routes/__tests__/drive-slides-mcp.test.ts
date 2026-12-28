@@ -10,6 +10,7 @@ import {
   mockGoogleDriveConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
+import { createRouteMocks } from "./helpers/route-test";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
@@ -19,7 +20,7 @@ const mcp = setupApp({ context, routes: mcpConnectorsRoutes })(
   mcpConnectorsContract,
 );
 
-test("one Drive MCP connection routes both servers, honors grants and stops an active Run on rollback", async () => {
+async function driveAccount() {
   const actor = createBddApi(context).user();
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: true,
@@ -44,6 +45,11 @@ test("one Drive MCP connection routes both servers, honors grants and stops an a
     actor,
     { model: null },
   );
+  return { actor, connectionId, threadId };
+}
+
+test("one Drive MCP connection routes both servers, honors grants and stops an active Run on rollback", async () => {
+  const { actor, connectionId, threadId } = await driveAccount();
   await createRunConnectorSelectionHelper(context).withThreadRun(
     actor,
     threadId,
@@ -127,6 +133,154 @@ test("one Drive MCP connection routes both servers, honors grants and stops an a
         access(0, "https://drivemcp.googleapis.com/mcp/v1"),
         [424],
       );
+    },
+  );
+});
+
+test("a Drive upload keeps both approvals bound to the same bytes and consumes the Google answer once", async () => {
+  const { actor, connectionId, threadId } = await driveAccount();
+  const member = { authorization: "Bearer clerk-session" };
+  const grant = { slug, toolName: "create_file" };
+  const tool = { ...grant, connectionId };
+  const upload = { byteLength: 300_000, sha256: "a".repeat(64) };
+  const other = { ...upload, sha256: "b".repeat(64) };
+  const args = {
+    title: "report.bin",
+    contentMimeType: "application/octet-stream",
+    base64Content: upload,
+  };
+  const input = { ...tool, server: "drive", arguments: args };
+  const answer = {
+    action: "accept" as const,
+    content: { approval_choice: "ALLOW_ONCE" },
+  };
+  await createRunConnectorSelectionHelper(context).withThreadRun(
+    actor,
+    threadId,
+    async ({ headers, execution }) => {
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      const authorize = async (requestId: string, provider: boolean) => {
+        const query = { requestId, threadId };
+        const form = await accept(
+          mcp.toolForm({ headers: member, query }),
+          [200],
+        );
+        if (!("token" in form.body)) {
+          throw new Error("Missing pending Drive approval");
+        }
+        const verified = provider
+          ? { answer }
+          : {
+              grant,
+              answer: {
+                action: "accept" as const,
+                content: { duration: "1h" },
+              },
+            };
+        await accept(
+          mcp.answerToolForm({
+            headers: member,
+            body: { ...query, token: form.body.token, ...verified },
+          }),
+          [200],
+        );
+        const resume = (reference?: typeof upload) => {
+          return mcp.tools({
+            headers,
+            body: { ...tool, action: "resume", requestId, upload: reference },
+          });
+        };
+        await accept(resume(), [409]);
+        await accept(resume(other), [409]);
+        const ready = await accept(resume(upload), [200]);
+        expect(ready.body).toMatchObject({ kind: "ready", arguments: args });
+      };
+      const permission = await accept(
+        mcp.tools({ headers, body: { ...input, action: "call" } }),
+        [200],
+      );
+      if (
+        permission.body.kind !== "approval" ||
+        permission.body.source !== "okou"
+      ) {
+        throw new Error("Missing Okou grant");
+      }
+      await authorize(permission.body.requestId, false);
+      const provider = await accept(
+        mcp.tools({
+          headers,
+          body: {
+            ...input,
+            action: "confirm",
+            prompt: {
+              key: "decision",
+              state: "drive-state",
+              payload: {
+                v: 1,
+                message: "Create report.bin?",
+                requestedSchema: {
+                  type: "object",
+                  required: ["approval_choice"],
+                  properties: {
+                    approval_choice: {
+                      type: "string",
+                      enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        [200],
+      );
+      if (
+        provider.body.kind !== "approval" ||
+        provider.body.source !== "provider"
+      ) {
+        throw new Error("Missing Drive confirmation");
+      }
+      const confirmationId = provider.body.requestId;
+      await authorize(confirmationId, true);
+      const endpoint = "https://drivemcp.googleapis.com/mcp/v1";
+      const firewall = createFirewallApi(context);
+      const check = (ref: typeof upload, status: 200 | 403) => {
+        return firewall.requestFirewallAuth(
+          { authorization: "Bearer " + execution.firewallToken },
+          {
+            authHeaders: {
+              Authorization:
+                "Bearer " + secretTemplate("GOOGLE_DRIVE_SLIDES_MCP_TOKEN"),
+            },
+            matchedFirewall: {
+              name: slug,
+              connectorSlug: slug,
+              sourceId: connectionId,
+              apiId: slug + ":0",
+              base: endpoint,
+              routingVariables: {},
+            },
+            mcpRequest: {
+              endpoint,
+              confirmation: {
+                name: grant.toolName,
+                arguments: { ...args, base64Content: ref },
+                confirmationId,
+                requestState: "drive-state",
+                inputResponses: { decision: answer },
+              },
+            },
+          },
+          [status],
+        );
+      };
+      await check(other, 403);
+      await check(upload, 200);
+      await check(upload, 403);
     },
   );
 });

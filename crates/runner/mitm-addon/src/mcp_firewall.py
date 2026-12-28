@@ -1,5 +1,7 @@
 """Bind tool admission to the exact JSON-RPC message the host will forward."""
 
+import base64
+import hashlib
 import json
 import math
 import re
@@ -10,6 +12,11 @@ from mitmproxy import http
 from request_authority import get_trusted_authority
 
 MAX_REQUEST_BYTES = 256 * 1024
+# Keep in sync with MCP_UPLOAD_MAX_BYTES in the MCP contract.
+_MAX_FILE_BYTES = 4 * 1024 * 1024
+_MAX_ENCODED_BYTES = 4 * ((_MAX_FILE_BYTES + 2) // 3)
+_FILE_HEADER = "X-Okou-Mcp-File"
+_DRIVE_UPLOADS = frozenset(("create_file", "upload_file_revision"))
 _PROTOCOL = frozenset(
     ("initialize", "server/discover", "notifications/initialized", "ping", "tools/list")
 )
@@ -83,6 +90,46 @@ def _check_gmail_arguments(arguments: dict) -> None:
                 pending.append(child)
 
 
+def request_limit(
+    flow: http.HTTPFlow, endpoint: str, connector: str, allowed_tools: frozenset[str] | None
+) -> int:
+    """Only a granted Drive upload may reserve a larger buffer at header admission."""
+    tool = flow.request.headers.get(_FILE_HEADER)
+    if (
+        connector == "google-drive-slides-mcp"
+        and endpoint == "https://drivemcp.googleapis.com/mcp/v1"
+        and flow.request.method == "POST"
+        and flow.request.headers.get("Mcp-Method") == "tools/call"
+        and tool in _DRIVE_UPLOADS
+        and allowed_tools is not None
+        and tool in allowed_tools
+    ):
+        return MAX_REQUEST_BYTES + _MAX_ENCODED_BYTES
+    return MAX_REQUEST_BYTES
+
+
+def _project_upload(arguments: dict, size: int) -> dict:
+    """Bind the answer to the bytes being forwarded, never a caller-supplied digest."""
+    encoded = arguments.get("base64Content")
+    if (
+        not isinstance(encoded, str)
+        or not encoded
+        or len(encoded) > _MAX_ENCODED_BYTES
+        or size - len(encoded) > MAX_REQUEST_BYTES
+        or "content" in arguments
+        or "textContent" in arguments
+    ):
+        raise InvalidMcpRequestError("arguments_denied")
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except ValueError as error:
+        raise InvalidMcpRequestError("arguments_denied") from error
+    if len(data) > _MAX_FILE_BYTES or base64.b64encode(data).decode("ascii") != encoded:
+        raise InvalidMcpRequestError("arguments_denied")
+    reference = {"byteLength": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    return {**arguments, "base64Content": reference}
+
+
 def authorize(
     flow: http.HTTPFlow, endpoint: str, connector: str, allowed_tools: frozenset[str] | None
 ) -> dict | None:
@@ -95,10 +142,14 @@ def authorize(
     # Use the firewall's validated authority and still match the full path and query.
     if get_trusted_authority(flow).url != endpoint:
         raise InvalidMcpRequestError("endpoint_mismatch")
+    limit = request_limit(flow, endpoint, connector, allowed_tools)
+    file_tool = request.headers.pop(_FILE_HEADER, None)
+    if file_tool is not None and limit == MAX_REQUEST_BYTES:
+        raise InvalidMcpRequestError("arguments_denied")
     if (
         request.stream
         or raw is None
-        or len(raw) > MAX_REQUEST_BYTES
+        or len(raw) > limit
         or "Content-Encoding" in request.headers
         or "Transfer-Encoding" in request.headers
         or "Upgrade" in request.headers
@@ -121,6 +172,7 @@ def authorize(
         or not isinstance(params, dict)
         or set(message) - {"jsonrpc", "id", "method", "params"}
         or request.headers.get("Mcp-Method", method) != method
+        or (file_tool is not None and method != "tools/call")
     ):
         raise InvalidMcpRequestError
     if method in _PROTOCOL:
@@ -140,6 +192,10 @@ def authorize(
         raise InvalidMcpRequestError
     if name not in allowed_tools:
         raise InvalidMcpRequestError("tool_not_allowed")
+    if file_tool is not None:
+        if file_tool != name:
+            raise InvalidMcpRequestError("arguments_denied")
+        arguments = _project_upload(arguments, len(raw))
     if connector in ("gmail", "google-gmail-mcp"):
         # Only the trusted API can bind Google's forward prompt and answer.
         # Never accept a direct call, even with a stale or malformed allowlist.
