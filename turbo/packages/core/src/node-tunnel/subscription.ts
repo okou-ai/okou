@@ -47,14 +47,26 @@ export function createNodeSubscription(
       }
     },
     async *read(body: ReadableStream<Uint8Array>) {
+      const reader = body.getReader();
       let phase: SubscriptionPhase = "first_chunk";
+      let ended = false;
       try {
-        for await (const chunk of body) {
-          yield chunk;
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) {
+            ended = true;
+            return;
+          }
+          yield chunk.value;
           phase = "streaming";
         }
       } catch (cause) {
+        ended = true;
         throw failure(phase, cause);
+      } finally {
+        reader.releaseLock();
+        // Only an early exit by the consumer leaves a live stream to cancel.
+        if (!ended) await body.cancel();
       }
     },
   };
