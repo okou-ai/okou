@@ -213,7 +213,7 @@ impl Page {
                 .get(path)
                 .filter(|s| s.id == Some(id) && key.as_ref() == Some(&s.key))
                 .ok_or(Error::Conflict(Conflict::StaleCursor))?;
-            return self.select(path, &cached.window, cached.id);
+            return Ok(self.select(path, &cached.window)?.into_json(cached.id));
         }
         let candidate = self.cursor.and_then(|_| cache.get(path)).filter(|s| {
             s.id.is_none()
@@ -231,14 +231,15 @@ impl Page {
         if let Some(cached) = candidate
             && key.as_ref() == Some(&cached.key)
         {
-            return self.select(path, &cached.window, cached.id);
+            return Ok(self.select(path, &cached.window)?.into_json(cached.id));
         }
-        let reusable = window.rows.len() > self.limit;
-        let id = (reusable && matches!(key, Some(ListingKey::Directory(_)))).then(Uuid::new_v4);
-        let page = self.select(path, &window, id)?;
+        // Duplicate names occupy keys but cannot supply a subsequent page.
+        let page = self.select(path, &window)?;
         if let Some(key) = key
-            && reusable
+            && page.more_in_window
         {
+            let id = matches!(key, ListingKey::Directory(_)).then(Uuid::new_v4);
+            let result = page.into_json(id);
             cache.remember(Snapshot {
                 path: path.to_owned(),
                 key,
@@ -246,11 +247,12 @@ impl Page {
                 created: Instant::now(),
                 window,
             });
+            return Ok(result);
         }
-        Ok(page)
+        Ok(page.into_json(None))
     }
 
-    fn select(&self, path: &str, window: &Window, id: Option<Uuid>) -> Result<Value> {
+    fn select<'a>(&self, path: &str, window: &'a Window) -> Result<Selection<'a>> {
         use std::ops::Bound::{Excluded, Unbounded};
         let mut digest = Sha256::new();
         digest.update(path);
@@ -293,14 +295,34 @@ impl Page {
                 URL_SAFE_NO_PAD
                     .encode([hash.as_slice(), &[u8::from(incomplete)], name.as_bytes()].concat())
             });
+        Ok(Selection {
+            entries,
+            incomplete,
+            next,
+            more_in_window,
+        })
+    }
+}
+
+struct Selection<'a> {
+    entries: Vec<&'a Entry>,
+    incomplete: bool,
+    next: Option<String>,
+    more_in_window: bool,
+}
+
+impl Selection<'_> {
+    fn into_json(self, id: Option<Uuid>) -> Value {
         let mut result = serde_json::Map::new();
-        result.insert("entries".into(), json!(entries));
-        result.insert("incomplete".into(), incomplete.into());
-        if more_in_window && let (Some(id), Some(next)) = (id, &next) {
+        result.insert("entries".into(), json!(self.entries));
+        result.insert("incomplete".into(), self.incomplete.into());
+        if self.more_in_window
+            && let (Some(id), Some(next)) = (id, &self.next)
+        {
             result.insert("snapshotCursor".into(), format!("{id}.{next}").into());
         }
-        result.insert("nextCursor".into(), next.into());
-        Ok(Value::Object(result))
+        result.insert("nextCursor".into(), self.next.into());
+        Value::Object(result)
     }
 }
 
@@ -362,6 +384,39 @@ mod tests {
             }
             assert_eq!((returned, scans), (count, expected_scans));
         }
+    }
+
+    #[test]
+    fn a_final_page_with_duplicate_names_does_not_evict_a_live_snapshot() {
+        let cache = DirectoryPages::default();
+        let page = Page::parse(&"/v1/fs/entries?limit=1".parse().unwrap()).unwrap();
+        let first = |path: &str, names: &[&str]| {
+            page.read(path, &cache, |_, window| {
+                for &name in names {
+                    window.push(&page, file(path, name.to_owned()));
+                }
+                Ok(Some(ListingKey::Directory(path.to_owned())))
+            })
+            .unwrap()
+        };
+        let live = first("/phone", &["a", "b"]);
+        for i in 1..CACHE_DIRECTORIES {
+            first(&format!("/other-{i}"), &["a", "b"]);
+        }
+        let last = first("/done", &["a", "b", "b"]);
+        assert_eq!(last["incomplete"], true);
+        assert_eq!(last["nextCursor"], Value::Null);
+        assert!(last.get("snapshotCursor").is_none());
+
+        let cursor = live["snapshotCursor"].as_str().unwrap();
+        let next =
+            Page::parse(&format!("/v1/fs/entries?cursor={cursor}").parse().unwrap()).unwrap();
+        let reply = next
+            .read("/phone", &cache, |_, _| {
+                Ok(Some(ListingKey::Directory("/phone".into())))
+            })
+            .unwrap();
+        assert_eq!(reply["entries"][0]["path"], "/phone/b");
     }
 
     #[test]
