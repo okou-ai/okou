@@ -31,6 +31,18 @@ generated Drizzle metadata are bookkeeping. The schema declarations and SQL
 statements are checked directly. Documentation, dependency lockfiles and the
 guard's own policy and fixtures are outside its source inventory.
 
+## Release presence
+
+The merge queue checks production inputs changed between release PR generation
+and the merge-group base. Rust packages include source trees, the crate's
+`scripts/` directory and its `build.rs`. The check follows workspace dependencies
+to top-level consumers and also checks packages that ship independently as
+sources in `release-dependencies`.
+
+Even without intervening changes, a source release requires its configured
+dependent to advance by at least `minimumBump` (patch by default). Refresh a
+stale release PR to include the missing releases.
+
 ## Invocation Contracts
 
 Run repository checks from the repository root unless the table says otherwise.
@@ -74,6 +86,7 @@ python3 .github/scripts/checks/check-action-pins.py .
 .github/scripts/checks/check-pr-title.sh 'refactor(ci): organize policy checks'
 .github/scripts/checks/check-workflow-shell-compatibility.sh
 .github/scripts/checks/check-release-please-workspace-coverage.sh
+python3 .github/scripts/tests/check-release-please-component-releases-test.py
 cargo metadata --locked --no-deps --format-version 1 --manifest-path crates/Cargo.toml |
   python3 .github/scripts/checks/check-rust-workspace-cycles.py
 ```

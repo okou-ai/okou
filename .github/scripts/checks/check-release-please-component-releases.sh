@@ -90,13 +90,29 @@ if [ "$release_manifest" != "$merge_group_manifest" ]; then
   fail "release PR manifest does not match merge-group head"
 fi
 
-# Desktop distributes the unpacked extension from this same release commit.
-extension_path="turbo/apps/desktop-browser-extension"
-if jq -e --argjson previous "$generation_manifest" --arg path "$extension_path" '
-  .[$path] != $previous[$path] and .desktop == $previous.desktop
-' <<<"$release_manifest" >/dev/null; then
-  fail "a Desktop browser extension release requires a Desktop release"
-fi
+# Release pairs must agree even when no changes landed after PR generation.
+# Compare numeric version prefixes so a larger bump satisfies a smaller one.
+release_sources=$(jq -ce \
+  --argjson previous "$generation_manifest" --argjson current "$release_manifest" '
+  def version($path; $width):
+    .[$path] | split(".") | map(tonumber) | .[:$width];
+
+  def advanced($path; $bump):
+    ({"major": 1, "minor": 2, "patch": 3}[$bump] // error("invalid minimum bump: \($bump)")) as $width
+    | ($current | version($path; $width)) > ($previous | version($path; $width));
+
+  .packages as $packages
+  | [
+      .plugins[]? | select(.type == "release-dependencies") | .rules[]
+      | (.minimumBump // "patch") as $bump
+      | if ($packages[.source] == null or $packages[.dependent] == null) then
+          error("unknown release dependency: \(.source) -> \(.dependent)")
+        elif $current[.source] != $previous[.source] and (advanced(.dependent; $bump) | not) then
+          error("releasing \(.source) requires at least a \($bump) release of \(.dependent)")
+        else .source
+        end
+    ] | unique
+' <<<"$release_config") || fail "invalid release dependencies"
 
 components_json=$(jq -ce '
   .packages
@@ -110,6 +126,7 @@ mapfile -t components < <(jq -r '.[].path' <<<"$components_json")
 
 declare -A component_release_types=()
 declare -A changed_components=()
+extension_path="turbo/apps/desktop-browser-extension"
 changed_component_paths=()
 for component in "${components[@]}"; do
   if [[ ! "$component" =~ ^[A-Za-z0-9._/-]+$ ]] ||
@@ -129,6 +146,9 @@ for component in "${components[@]}"; do
   component_release_types["$component"]=$release_type
 
   pathspecs=(":(top,glob)${component}/**/src/**")
+  if [ "$release_type" = "rust" ]; then
+    pathspecs+=(":(top,glob)${component}/scripts/**" ":(top)${component}/build.rs")
+  fi
   if [ "$component" = "$extension_path" ]; then
     pathspecs+=(":(top)${component}/manifest.json" ":(top,glob)${component}/keys/**" ":(top,glob)${component}/scripts/**")
   fi
@@ -428,6 +448,15 @@ if [ "${#cyclic_components[@]}" -ne 0 ]; then
   cyclic_list=${cyclic_list%,}
   fail "release dependency graph contains a cycle: ${cyclic_list}"
 fi
+
+# A configured source ships independently even if another workspace package
+# depends on it. Keep these extra targets out of the topological sort above.
+mapfile -t sources < <(jq -r '.[]' <<<"$release_sources")
+for source in "${sources[@]}"; do
+  if [ "${component_in_degree[$source]}" -gt 0 ]; then
+    release_targets+=("$source")
+  fi
+done
 
 missing_releases=()
 declare -A missing_release_changes=()

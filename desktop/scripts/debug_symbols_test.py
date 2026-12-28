@@ -127,6 +127,14 @@ def make_app(directory, value):
         binary.chmod(0o755)
         if bundle is not None:
             run("dsymutil", binary, "-o", symbols / bundle)
+    tools = directory / "agent-tools"
+    tools.mkdir()
+    for name in build.AGENT_TOOL_BINARIES:
+        shutil.copyfile(contents / "Helpers/okou-node", tools / name)
+    for name in build.AGENT_TOOL_NOTICES:
+        (tools / name).write_text(name)
+    with patch.dict(os.environ, OKOU_AGENT_TOOLS=str(tools)):
+        build.stage_agent_tools(app)
     run("codesign", "--force", "--sign", "-", chat.parent)
     return app, symbols
 
