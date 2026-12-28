@@ -49,12 +49,14 @@ struct MessageMediaPlayer: View {
             .padding(.horizontal, OkouSpace.lg)
           }
           VideoPlayer(player: player)
-            .overlay {
+            // Once AVKit is active, the center belongs to its play/pause button.
+            .overlay(alignment: waitingSince == nil ? .center : .top) {
               if url == nil || (autoplays && player == nil) || waitingSince != nil {
                 ProgressView()
                   .tint(OkouMediaColor.foreground)
                   .padding(OkouSpace.md)
                   .background(OkouMediaColor.scrim.opacity(0.55), in: Circle())
+                  .padding(.top, waitingSince == nil ? 0 : OkouSpace.md)
                   .accessibilityLabel("Loading result…")
                   .allowsHitTesting(false)
               }
@@ -157,9 +159,8 @@ struct MessageMediaPlayer: View {
           updateBuffering(status, player: player)
           if status == .playing, !started {
             started = true
-            Self.log.info(
-              "event=video.playback.started elapsed=\(self.openedAt.duration(to: .now).description, privacy: .public)"
-            )
+            let elapsed = openedAt.duration(to: .now) / Duration.milliseconds(1)
+            Self.log.notice("event=video.playback.started elapsed_ms=\(Int(elapsed))")
           }
         }
         if status == .paused {
