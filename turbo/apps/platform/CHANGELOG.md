@@ -14,6 +14,42 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1378.0](https://github.com/okou-ai/okou/compare/app-v0.1377.1...app-v0.1378.0) (2026-12-28)
+
+
+### Features
+
+* **core:** enable composer image categories for everyone ([#60579](https://github.com/okou-ai/okou/issues/60579)) ([16226e0](https://github.com/okou-ai/okou/commit/16226e0a04ccd75e0c5f88b1bc19a45973583f0d))
+* **core:** enable composer website categories for everyone ([#60590](https://github.com/okou-ai/okou/issues/60590)) ([4643732](https://github.com/okou-ai/okou/commit/46437327ed07e886a2b17c0599ecc62a8b89ab93))
+
+
+### Bug Fixes
+
+* **app:** recover foreground presence after ably channel attach timeouts ([#60607](https://github.com/okou-ai/okou/issues/60607)) ([b924679](https://github.com/okou-ai/okou/commit/b924679d175131cec196383c57480a398cd02be7)) [#60432](https://github.com/okou-ai/okou/issues/60432)
+* **app:** show sharing scope beside device access in both lists ([#60554](https://github.com/okou-ai/okou/issues/60554)) ([895d86d](https://github.com/okou-ai/okou/commit/895d86d65cb1853f04dfe639ad66fa8fdbf5d7f8))
+* **chat:** restart attachment uploads on the last transfer attempt ([#60531](https://github.com/okou-ai/okou/issues/60531)) ([eb5e753](https://github.com/okou-ai/okou/commit/eb5e7537d7f121fb1ff7d5b85db4b487c24b6ee2)) [#60445](https://github.com/okou-ai/okou/issues/60445)
+* restore private video posters for chat uploads and agent files ([#60514](https://github.com/okou-ai/okou/issues/60514)) ([6f483e9](https://github.com/okou-ai/okou/commit/6f483e94b1b9937cd565e852cb6cd5f8257bb26f))
+
+
+### Refactoring
+
+* **app:** merge presentation color feature switches ([#60573](https://github.com/okou-ai/okou/issues/60573)) ([c029eb1](https://github.com/okou-ai/okou/commit/c029eb1de41af6b9f94db5ca9f90c037233ad53e))
+* remove markdown html preview feature switch ([#60592](https://github.com/okou-ai/okou/issues/60592)) ([bd29e06](https://github.com/okou-ai/okou/commit/bd29e06a95a07e232beb11d91da97ab305778fa1))
+
+
+### Performance Improvements
+
+* **app:** render single controlled tab panel in image category gallery ([#60496](https://github.com/okou-ai/okou/issues/60496)) ([cb53ac9](https://github.com/okou-ai/okou/commit/cb53ac934250ae142445f4fa0e716f038ce83ecf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.1
+    * @okouai/core bumped to 8.1048.0
+    * @okouai/ui bumped to 1.38.16
+
 ## [0.1377.1](https://github.com/okou-ai/okou/compare/app-v0.1377.0...app-v0.1377.1) (2026-12-28)
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.141.2](https://github.com/okou-ai/okou/compare/ios-v0.141.1...ios-v0.141.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **chat:** restart attachment uploads on the last transfer attempt ([#60531](https://github.com/okou-ai/okou/issues/60531)) ([eb5e753](https://github.com/okou-ai/okou/commit/eb5e7537d7f121fb1ff7d5b85db4b487c24b6ee2)) [#60445](https://github.com/okou-ai/okou/issues/60445)
+* **ios:** show video buffering and keep the play button visible without a poster ([#60587](https://github.com/okou-ai/okou/issues/60587)) ([9e85e4c](https://github.com/okou-ai/okou/commit/9e85e4c79efff856c91a80a7ca42f6b4dccb2bdc))
+
+
+### Refactoring
+
+* remove markdown html preview feature switch ([#60592](https://github.com/okou-ai/okou/issues/60592)) ([bd29e06](https://github.com/okou-ai/okou/commit/bd29e06a95a07e232beb11d91da97ab305778fa1))
+
 ## [0.141.1](https://github.com/okou-ai/okou/compare/ios-v0.141.0...ios-v0.141.1) (2026-12-28)
 
 
