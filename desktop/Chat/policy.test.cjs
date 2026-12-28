@@ -205,6 +205,20 @@ test("the public API must serve the same preview over HTTPS", () => {
   }
 });
 
+test("Agent pop-outs require a device and a public session name", () => {
+  const id = "95460738-d1e0-443c-935b-47bdeedb4926";
+  assert.deepEqual(computerRequest("agent", id, "my_repo-2"), {
+    action: "agent",
+    connectionId: id,
+    agentName: "my_repo-2",
+  });
+  for (const name of [undefined, ["one"], "t7", "a".repeat(33), "x\n", "a/b"]) {
+    assert.equal(computerRequest("agent", id, name), null);
+  }
+  assert.equal(computerRequest("agent", "other", "one"), null);
+  assert.equal(computerRequest("desktop", id, "one"), null);
+});
+
 test("computer requests accept panel names or a single typed viewer target", () => {
   const id = "95460738-d1e0-443c-935b-47bdeedb4926";
   for (const action of ["desktop", "terminal"]) {

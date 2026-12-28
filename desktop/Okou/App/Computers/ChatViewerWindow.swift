@@ -32,7 +32,7 @@ final class ChatViewerWindow: NSObject, NSWindowDelegate {
     let viewer = DesktopWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1024, height: 700),
       styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-    viewer.title = mode == .desktop ? "Remote Desktop" : "Terminal"
+    viewer.title = mode.title
     viewer.contentMinSize = NSSize(width: 720, height: 460)
     viewer.isReleasedWhenClosed = false
     viewer.collectionBehavior = [.fullScreenNone]
@@ -99,9 +99,9 @@ private struct ChatViewer: View {
     // A directory fallback selection must never redirect a request to a different Mac.
     let computer = inventory.computers.first { $0.connection.id == connectionId }
     let reachable = computer?.reachable(inventory.presence[connectionId]) == true
-    let supported = mode == .desktop ? computer?.supportsDesktop : computer?.supportsTerminal
+    let supported = computer.map(mode.supported(by:))
     let available = reachable && supported == true
-      && (mode == .terminal || connectionId != model.localConnectionId)
+      && (mode != .desktop || connectionId != model.localConnectionId)
       && !inventory.loading && !inventory.failed && model.chatIdentity != nil && model.canShow(.computers)
     Group {
       if let session = directory.viewer {
@@ -129,7 +129,7 @@ private struct ChatViewer: View {
       guard available, !started, let computer, let client = model.computerClient else { return }
       directory.open(computer, client: client, mode: mode)
       started = directory.viewer != nil
-      directory.window?.title = computer.name + (mode == .desktop ? " — Remote Desktop" : " — Terminal")
+      directory.window?.title = computer.name + " — " + mode.title
     }
     .onChange(of: directory.viewer == nil) {
       if started && directory.viewer == nil { close() }

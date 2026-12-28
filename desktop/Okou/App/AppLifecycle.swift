@@ -925,6 +925,10 @@ extension AppDelegate {
 
   private func present(_ request: DesktopChatRequest) {
     switch request.action {
+    case .agent:
+      guard model.canShow(.computers), let id = request.connectionId, let name = request.agentName
+      else { return }
+      chatViewer.open(id: id, mode: .agent(name), model: model)
     case .desktop, .terminal:
       guard model.canShow(.computers), let id = request.connectionId,
         request.action == .terminal || id != model.localConnectionId

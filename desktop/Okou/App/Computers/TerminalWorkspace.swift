@@ -12,7 +12,12 @@ struct TerminalWorkspace: View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         if directory.fullScreen { Text(session.computer.name).lineLimit(1).fontWeight(.medium) }
-        tabs
+        if let name = terminal.agentName {
+          Label(name, systemImage: "terminal").lineLimit(1)
+          Spacer()
+        } else {
+          tabs
+        }
         FullScreenButton(directory: directory).labelStyle(.iconOnly)
       }
       .buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 46)

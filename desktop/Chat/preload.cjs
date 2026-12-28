@@ -100,8 +100,8 @@ if (
     failed: () => ipcRenderer.send("chat:failed"),
     manageAccount: () => ipcRenderer.send("chat:open", "settings"),
     computer: {
-      open: (action, connectionId) =>
-        ipcRenderer.send("chat:open", action, connectionId),
+      open: (action, connectionId, sessionId) =>
+        ipcRenderer.send("chat:open", action, connectionId, sessionId),
       subscribe: (onChange, onThread) => {
         const thread = (_, id) => onThread(id);
         ipcRenderer.on("chat:thread", thread);

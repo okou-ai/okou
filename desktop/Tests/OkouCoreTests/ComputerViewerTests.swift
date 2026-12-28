@@ -725,6 +725,29 @@ extension ComputerViewerTests {
     XCTAssertEqual(writes.dropFirst().reduce(Data(), +), packet)
   }
 
+  func testAgentDoesNotFallBackToAnotherSessionOrSendInputDuringReplay() async throws {
+    let wire = Wire()
+    let term = RemoteTerminal(channel: wire.channel, agentName: "work", disconnected: {})
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    XCTAssertThrowsError(
+      try receive(
+        #"{"type":"snapshot","name":"other","id":"\#(session)","cols":80,"rows":24,"bytes":0}"#))
+    try receive(#"{"type":"snapshot","name":"work","id":"\#(session)","cols":80,"rows":24,"bytes":1}"#)
+    term.input(Data("early".utf8))
+    try receive(#"{"type":"output","data":"YQ=="}"#)
+    term.input(Data("ready".utf8))
+    await term.flush()
+    term.close()
+    let commands = try await wire.terminalCommands()
+    XCTAssertEqual(commands.map { $0["data"].string }, ["ready"])
+    XCTAssertThrowsError(
+      try RemoteTerminal(channel: wire.channel, agentName: "gone", disconnected: {})
+        .receive(Data(#"{"type":"unavailable"}"#.utf8))
+    ) { error in
+      guard case ComputerFailure.agentUnavailable = error else { return XCTFail("Wrong error") }
+    }
+  }
+
   func testEmptyDirectoryCreatesOnceAndLastExitDoesNotReopenShell() async throws {
     let wire = Wire()
     let term = RemoteTerminal(channel: wire.channel, disconnected: {})

@@ -157,6 +157,19 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  func testAgentWindowRequiresANamedSessionOnOneComputer() {
+    let id = UUID().uuidString
+    func request(_ name: String, action: String = "agent") -> DesktopChatRequest? {
+      DesktopChatRequest.parse(
+        #"{"action":"\#(action)","connectionId":"\#(id)","agentName":"\#(name)"}"#)
+    }
+    XCTAssertEqual(request("my_repo-2")?.agentName, "my_repo-2")
+    XCTAssertNil(request("t7"))
+    XCTAssertNil(request("a/b"))
+    XCTAssertNil(request("one", action: "terminal"))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"agent","connectionId":"\#(id)"}"#))
+  }
+
   func testChatBridgeOnlyAcceptsNamedPanelsAndExplicitViewerTargets() {
     XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"logs"}"#)?.action, .logs)
     let id = UUID().uuidString
