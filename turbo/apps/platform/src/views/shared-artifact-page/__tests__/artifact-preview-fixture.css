@@ -1,0 +1,4 @@
+/* Emit the viewer utilities outside cascade layers for happy-dom. */
+@reference "../../css/index.css";
+@tailwind utilities source(none);
+@source "../../okou-page/artifact-preview-content.tsx";

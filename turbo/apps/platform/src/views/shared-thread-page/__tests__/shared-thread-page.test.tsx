@@ -1,4 +1,5 @@
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import {
   sharedThreadsContract,
@@ -31,6 +32,7 @@ import {
 } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import { entryHtml } from "../../okou-page/__tests__/hosted-download-boundaries.ts";
 import { serveGrantedPublication } from "../../okou-page/__tests__/hosted-download-grant-boundaries.ts";
+import previewStyles from "../../shared-artifact-page/__tests__/artifact-preview-fixture.css?inline";
 import {
   promptFiles,
   publicConversation,
@@ -1072,3 +1074,47 @@ test("shared-thread-artifact-lightbox-015 Escape unwinds the diagram then fullsc
     return expect(panel).not.toBeInTheDocument();
   });
 });
+
+test.each([false, true])(
+  "preview dialog PPTX fills edge-to-edge when fullBleedPresentationPreview enabled=%s",
+  async (enabled) => {
+    const styles = document.createElement("style");
+    styles.textContent = previewStyles;
+    document.head.append(styles);
+    context.signal.addEventListener(
+      "abort",
+      () => {
+        styles.remove();
+      },
+      { once: true },
+    );
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, {
+        enabled: enabled ? [FeatureSwitchKey.FullBleedPresentationPreview] : [],
+      });
+    });
+    const f = sharedFile(
+      "briefing01.pptx",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    );
+    await publicConversation(
+      context,
+      [f],
+      [sharedBody("[Quarterly deck](" + f.original + ")")],
+      true,
+    );
+    click(await findAction("link", "Quarterly deck"));
+    const panel = await findPublicLightbox();
+    const frame = await within(panel).findByTitle("briefing01.pptx preview");
+    const stage = within(panel).getByTestId("artifact-dialog-stage");
+    const content = stage.firstElementChild;
+    expect.assert(content);
+    expect(content).toContainElement(frame);
+    await waitFor(() => {
+      expect(getComputedStyle(content).maxWidth).toBe(
+        enabled ? "none" : "900px",
+      );
+      expect(getComputedStyle(stage).padding === "0px").toBe(enabled);
+    });
+  },
+);
