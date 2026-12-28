@@ -551,8 +551,6 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
     @Test
     fun multiPaneSceneScopedLiveTransitionLayerIsNotOverwrittenBySceneLifecycleDecorator() {
         var coverFirstEntry by mutableStateOf(false)
-        val resumed = mutableMapOf<Int, Boolean>()
-        val interactive = mutableMapOf<Int, Boolean>()
 
         val twoEntryStrategy =
             object : SceneStrategy<Int> {
@@ -592,26 +590,23 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                     modifier = Modifier.fillMaxSize(),
                     sceneStrategies = strategies,
                 ) { page ->
-                    resumed[page] = rememberDestinationResumed()
-                    interactive[page] = LocalDestinationInteractive.current
+                    observePage(page)
                     Box(Modifier.fillMaxSize().testTag(pageTag(page)))
                 }
             }
         }
 
-        fun assertPanes(firstActive: Boolean) {
+        fun assertPanes(first: Lifecycle.State) {
             compose.runOnIdle {
-                assertEquals(firstActive, resumed[0])
-                assertEquals(firstActive, interactive[0])
-                assertEquals(true, resumed[1])
-                assertEquals(true, interactive[1])
+                assertPageState(0, first, interactive = first == Lifecycle.State.RESUMED)
+                assertPageState(1, Lifecycle.State.RESUMED, interactive = true)
             }
         }
-        assertPanes(true)
+        assertPanes(Lifecycle.State.RESUMED)
         applyOnIdle { coverFirstEntry = true }
-        assertPanes(false)
+        assertPanes(Lifecycle.State.CREATED)
         applyOnIdle { coverFirstEntry = false }
-        assertPanes(true)
+        assertPanes(Lifecycle.State.RESUMED)
     }
 
     private fun pageBounds(tag: String) =
