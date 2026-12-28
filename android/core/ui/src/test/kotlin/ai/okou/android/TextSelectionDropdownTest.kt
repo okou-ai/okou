@@ -1,13 +1,23 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.okouColors
+import android.app.PendingIntent
+import android.app.RemoteAction
+import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.os.Looper
+import android.view.ActionMode
+import android.view.Window
 import android.view.WindowManager.LayoutParams
 import android.view.inspector.WindowInspector
+import android.view.textclassifier.TextClassification
+import android.view.textclassifier.TextClassificationManager
+import android.view.textclassifier.TextClassifier
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
@@ -135,6 +145,87 @@ class TextSelectionDropdownTest : CoreUiActivityFixture() {
         compose.runOnIdle { pageState = Lifecycle.State.RESUMED }
         compose.onNode(isPopup()).assertDoesNotExist()
         openMenu(text, android.R.string.selectAll).performKeyInput { pressKey(Key.Escape) }
+    }
+
+    private fun phoneClassifier(number: String): TextClassifier {
+        val activity = compose.activity
+        val call =
+            RemoteAction(
+                Icon.createWithResource(activity, android.R.drawable.ic_menu_call),
+                "Call",
+                "Call",
+                PendingIntent.getActivity(
+                    activity,
+                    0,
+                    Intent(activity, activity.javaClass),
+                    PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+        return object : TextClassifier {
+            override fun classifyText(request: TextClassification.Request): TextClassification {
+                val selected = request.text.subSequence(request.startIndex, request.endIndex)
+                val result = TextClassification.Builder()
+                if (selected.contentEquals(number)) result.addAction(call)
+                return result.build()
+            }
+        }
+    }
+
+    @Test
+    fun longPressReplacesTheSmartMenuWithoutRevivingTheDropdown() = compose.withKeyboardInput {
+        val number = "2025550100"
+        val plain = "Plain text"
+        val activity = compose.activity
+        val manager = checkNotNull(activity.getSystemService(TextClassificationManager::class.java))
+        val window = activity.window
+        val callback = window.callback
+        var toolbar: ActionMode? = null
+
+        fun awaitCallMenu(previous: ActionMode? = null): ActionMode {
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val mode = toolbar
+                mode !== previous && mode?.menu?.findItem(android.R.id.textAssist)?.title == "Call"
+            }
+            return checkNotNull(toolbar)
+        }
+
+        try {
+            manager.setTextClassifier(phoneClassifier(number))
+            window.callback =
+                object : Window.Callback by callback {
+                    override fun onActionModeStarted(mode: ActionMode) {
+                        callback.onActionModeStarted(mode)
+                        toolbar = mode
+                    }
+
+                    override fun onActionModeFinished(mode: ActionMode) {
+                        if (toolbar === mode) toolbar = null
+                        callback.onActionModeFinished(mode)
+                    }
+                }
+            compose.setOkouContent { Box { BasicTextField(rememberTextFieldState(number)) } }
+            val field = compose.onNode(hasSetTextAction())
+            field.performTextInputSelection(TextRange(0, number.length))
+            field.performMouseInput { click(button = MouseButton.Secondary) }
+            val mouseMenu = awaitCallMenu()
+
+            // Keep the same classified range so only the new toolbar request cancels the old one.
+            field.performTouchInput { longClick() }
+            awaitCallMenu(mouseMenu)
+            field.performTextReplacement(plain)
+            field.assertTextContains(plain)
+            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+
+            openMenu(field, android.R.string.selectAll).performClick()
+            assertEquals(
+                TextRange(0, plain.length),
+                field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
+        } finally {
+            window.callback = callback
+            manager.setTextClassifier(null)
+        }
     }
 
     @Test
