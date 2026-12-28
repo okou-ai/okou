@@ -470,7 +470,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             store: ChatCacheStore,
             block: suspend (ChatCacheStore.Lease, HistoryModel) -> Unit,
         ) = store.useCache {
-            withHistorySession(store = store, service = svc) { l, _, m -> block(l, m) }
+            withHistoryModel(svc, openLease(store)) { model, lease -> block(lease, model) }
         }
         sessionAndCloseStore(cache(driver, dir)) { lease, model ->
             val anchor = lease.saveWithAnchor(history(1..2))
@@ -559,7 +559,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
                 }
 
                 val svc = Service().apply { failOffline() }
-                withHistorySession(store = cache(root), service = svc) { _, _, model ->
+                withHistoryModel(svc, openLease(cache(root))) { model, _ ->
                     val failed = model.openPhase(phase = Failed)
                     assertEquals(latest.rows.map { it.id }, failed.ids())
                     assertEquals(latest.cursor, svc.requested.single())
@@ -960,10 +960,12 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
 
     protected fun sessionTest(
         service: Service = Service(),
-        wallMillis: (() -> Long)? = null,
+        wallMillis: () -> Long = System::currentTimeMillis,
         block: suspend TestScope.(ChatCacheStore.Lease, Service, HistoryModel) -> Unit,
     ) = runTest {
-        withHistorySession(service = service, wallMillis = wallMillis) { l, s, m -> block(l, s, m) }
+        withHistoryModel(service, wallMillis = wallMillis) { model, lease ->
+            block(lease, service, model)
+        }
     }
 
     protected fun driverSessionTest(
@@ -972,35 +974,8 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
             suspend TestScope.(HistoryDriver, ChatCacheStore.Lease, Service, HistoryModel) -> Unit,
     ) = runTest {
         val driver = HistoryDriver()
-        withHistorySession(driver, service = service) { l, s, m -> block(driver, l, s, m) }
-    }
-
-    protected suspend fun TestScope.withHistorySession(
-        driver: SQLiteDriver? = null,
-        store: ChatCacheStore = if (driver != null) cache(driver) else cache(),
-        service: Service,
-        wallMillis: (() -> Long)? = null,
-        block: suspend (ChatCacheStore.Lease, Service, HistoryModel) -> Unit,
-    ) {
-        val lease = openLease(store)
-        val model =
-            HistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                wallMillis = wallMillis ?: System::currentTimeMillis,
-            )
-        try {
-            block(lease, service, model)
-        } finally {
-            try {
-                model.close()
-            } finally {
-                lease.close()
-            }
+        withHistoryModel(service, openLease(cache(driver))) { model, lease ->
+            block(driver, lease, service, model)
         }
     }
 
