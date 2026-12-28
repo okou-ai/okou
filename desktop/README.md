@@ -12,11 +12,11 @@ Closing chat leaves the host running. Sign-in, workspace changes, required
 updates and startup recovery stay native. With the switch off, Desktop keeps
 its native Status page and opens the configured Web app in the default browser.
 
-The **This Mac** indicator links to the device directory. It shows this Mac
-even before registration. Set up **Computer use** there when you want to
-host sessions. **Chrome extension** has its own installer and profile controls
-when `okouChromeExtension` is enabled and this Mac is online. Neither setup
-blocks chat. Use the existing Web controls for models and projects.
+Open **Settings → This Mac** to manage the local host, even before it
+registers. Set up **Computer use**, manage the **Chrome extension** when
+enabled, view logs, check for updates or take this Mac online or offline.
+Neither setup blocks chat. The sidebar and device directory match the Web
+app. Registered Macs appear under **My devices** alongside other devices.
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.

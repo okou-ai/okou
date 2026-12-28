@@ -1,5 +1,5 @@
 import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
-import { MacViewerPrompt } from "./this-mac.tsx";
+import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { agentPanel } from "../../signals/remote-agent.ts";

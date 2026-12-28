@@ -227,7 +227,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.DesktopWebChat]: {
     maintainer: "lancy@okou.ai",
     description:
-      "Open chat as the main Mac window and manage this Mac in Computer.",
+      "Open chat as the main Mac window and manage this Mac in Settings.",
     enabled: false,
   },
   [FeatureSwitchKey.DesktopOnboarding]: {
