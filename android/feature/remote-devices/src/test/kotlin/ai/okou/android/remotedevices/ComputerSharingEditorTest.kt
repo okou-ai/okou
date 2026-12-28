@@ -23,14 +23,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
-internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
-    private val me = member("u-me", "You")
-    private val alice = member("u-2", "Alice")
-    private val bob = member("u-3", "Bob")
-    private val carol = member("u-4", "Carol")
+internal abstract class ComputerSharingFixture : RemoteDeviceDirectoryFixture() {
+    protected val me = member("u-me", "You")
+    protected val alice = member("u-2", "Alice")
+    protected val bob = member("u-3", "Bob")
+    protected val carol = member("u-4", "Carol")
 
-    private fun member(id: String, name: String) =
+    protected fun member(id: String, name: String) =
         WorkspaceMemberSummary(
             userId = id,
             email = "$id@okou.ai",
@@ -40,7 +39,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
             isAdmin = false,
         )
 
-    private inner class SharingSession(val h: Harness, val device: RemoteDeviceItem) {
+    protected inner class SharingSession(val h: Harness, val device: RemoteDeviceItem) {
         val editor = ComputerEditor.Sharing(device.id, currentUserId = me.userId)
         private val confirmed
             get() = checkNotNull(h.ui.deviceById(device.id)?.sharing)
@@ -70,7 +69,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         }
     }
 
-    private fun TestScope.openSharing(
+    protected fun TestScope.openSharing(
         h: Harness,
         device: RemoteDeviceItem,
         members: suspend () -> List<WorkspaceMemberSummary> = { listOf(me, alice, bob) },
@@ -82,16 +81,10 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         runStep { h.model.openEditor(session.editor) }
         return session
     }
+}
 
-    private suspend fun TestScope.remoteUpdate(
-        h: Harness,
-        device: RemoteDeviceItem,
-        audience: RemoteDeviceSharingAudience,
-    ) {
-        h.service.listDevicesHandler = { listOf(device.copy(sharing = audience)) }
-        invalidateDevices(h)
-    }
-
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ComputerSharingMemberReadTest : ComputerSharingFixture() {
     @Test
     fun exhaustedMemberReadRecoversInPlaceOnResyncOrForegroundReturn() = runHarness { h ->
         val session = openSharing(h, ownedDevice()) { throw httpError(500) }
@@ -211,6 +204,18 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         advanceTimeBy(18_000)
         resync(h)
         assertEquals(3, h.service.orgMemberCalls)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ComputerSharingEditorTest : ComputerSharingFixture() {
+    private suspend fun TestScope.remoteUpdate(
+        h: Harness,
+        device: RemoteDeviceItem,
+        audience: RemoteDeviceSharingAudience,
+    ) {
+        h.service.listDevicesHandler = { listOf(device.copy(sharing = audience)) }
+        invalidateDevices(h)
     }
 
     @Test
