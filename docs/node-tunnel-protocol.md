@@ -1012,10 +1012,19 @@ it as unsupported before offering or skipping the file.
   and nonzero, equal nanosecond fractions. It assumes accurate timestamps.
   An edit that preserves both size and timestamp can go undetected. Local
   version tokens guard against concurrent changes on one endpoint only.
-- `101 Switching Protocols` accepts data transfer. Each control record below
+- `101 Switching Protocols` accepts the stream. Each control record below
   uses the tunnel's four-byte big-endian length and up to 64 KiB of UTF-8
   JSON. On download the host first sends one metadata record with the same
   fields as `file`. On upload the open request already supplied that record.
+- If the size and whole-second time match and both fractions are zero,
+  the native host requests a content check for files larger than 4 KiB by
+  including `Okou-Compare: sha256` in the `101` response. Both sides hash
+  their own file. After any download metadata, the sender supplies exactly
+  32 raw SHA-256 bytes. The receiver replies with a framed JSON boolean.
+  `true` ends the stream without a stage or payload after a verified match.
+  `false` continues with the full payload, including when the receiver has
+  write access but lacks read permission. Reject an unsupported check or
+  malformed reply. Without the header, proceed directly to the payload.
 - The sender streams exactly `size` raw bytes, checks that the source is
   still current and sends the JSON string `"commit"` or `"sourceChanged"`.
   The receiver requires the explicit commit even for an empty file. End of

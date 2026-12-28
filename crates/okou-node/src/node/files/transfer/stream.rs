@@ -4,10 +4,14 @@ use std::{io, path::Path};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, BufReader};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt, BufReader};
 
-use super::{FileAttributes, LocalFile, TransferError, Upload, frame, verify};
-use crate::node::files::Error;
+use super::{
+    Destination, FileAttributes, LocalFile, Outcome, TransferError, Upload, frame, verify,
+    verify_version,
+};
+use crate::node::files::{Error, native::HostUpload};
 
 #[cfg(test)]
 mod tests;
@@ -27,15 +31,98 @@ enum Receipt {
     Failure { failed: Value },
 }
 
+async fn digest(file: &mut tokio::fs::File, mut left: u64) -> io::Result<[u8; 32]> {
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; left.min(BUFFER as u64) as usize];
+    while left != 0 {
+        let (chunk, _) = buf.split_at_mut(left.min(BUFFER as u64) as usize);
+        file.read_exact(chunk).await?;
+        hash.update(&*chunk);
+        left -= chunk.len() as u64;
+    }
+    Ok(hash.finalize().into())
+}
+
+// Only the sender reveals a digest. Both endpoints can scan while the other
+// is reading, and the receiver needs no stage until it finds a difference.
+async fn destination_digest(
+    path: &Path,
+    old: &std::fs::Metadata,
+) -> Result<Option<[u8; 32]>, TransferError> {
+    match tokio::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .await
+    {
+        Ok(mut file) => {
+            verify_version(old, &file.metadata().await?)?;
+            Ok(Some(digest(&mut file, old.len()).await?))
+        }
+        // A write-only file can still be replaced under normal publication rules.
+        Err(err) if err.kind() == io::ErrorKind::PermissionDenied => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
+pub(super) async fn receive_checked(
+    mut io: impl AsyncRead + AsyncWrite + Unpin,
+    dest: Destination,
+    host: Option<HostUpload>,
+    size: u64,
+    attributes: FileAttributes,
+) -> Result<Outcome, TransferError> {
+    let old = dest
+        .existing
+        .as_ref()
+        .ok_or(Error::BadRequest("Missing comparison file"))?;
+    let mut remote = [0; 32];
+    let (local, _) = tokio::try_join!(destination_digest(&dest.path, old), async {
+        io.read_exact(&mut remote)
+            .await
+            .map_err(TransferError::from)
+    })?;
+    if local == Some(remote) {
+        verify_version(old, &tokio::fs::symlink_metadata(&dest.path).await?)?;
+        frame::write_json(&mut io, &true).await?;
+        return Ok(Outcome::Skipped);
+    }
+    frame::write_json(&mut io, &false).await?;
+    let stage = match dest.stage(host).await {
+        Ok(stage) => stage,
+        Err(err) => {
+            let failure = Receipt::Failure {
+                failed: err.details().1.into(),
+            };
+            frame::write_json(&mut io, &failure).await?;
+            return Err(err.into());
+        }
+    };
+    receive(io, stage, size, attributes).await?;
+    Ok(Outcome::Transferred(size))
+}
+
 pub(super) async fn send(
-    io: impl AsyncRead + AsyncWrite + Unpin,
+    mut io: impl AsyncRead + AsyncWrite + Unpin,
     mut source: LocalFile,
     path: &Path,
-) -> Result<(), TransferError> {
+    compare: bool,
+) -> Result<Outcome, TransferError> {
+    let size = source.meta.len();
+    if compare {
+        let hash = digest(&mut source.file, size).await?;
+        verify(path, &source.meta).await?;
+        io.write_all(&hash).await?;
+        io.flush().await?;
+        if frame::read_json::<bool>(&mut io).await? {
+            verify(path, &source.meta).await?;
+            return Ok(Outcome::Skipped);
+        }
+        source.file.rewind().await?;
+    }
     let (mut reader, mut writer) = tokio::io::split(io);
     let receipt = frame::read_json::<Receipt>(&mut reader);
     tokio::pin!(receipt);
-    let size = source.meta.len();
     let mut commit_started = false;
     let transmit = async {
         if size != 0 {
@@ -68,7 +155,9 @@ pub(super) async fn send(
         }
     };
     match reply {
-        Ok(Receipt::Status(status)) if commit_started && status == COMMITTED => Ok(()),
+        Ok(Receipt::Status(status)) if commit_started && status == COMMITTED => {
+            Ok(Outcome::Transferred(size))
+        }
         Ok(Receipt::Failure { failed })
             if failed.get("code").is_some_and(Value::is_string)
                 && failed.get("message").is_some_and(Value::is_string) =>

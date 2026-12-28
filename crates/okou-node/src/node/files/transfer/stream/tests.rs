@@ -1,5 +1,5 @@
 use super::*;
-use crate::node::files::transfer::{Destination, Stamp};
+use crate::node::files::transfer::{Plan, Stamp};
 use futures_util::FutureExt;
 use serde_json::json;
 use std::fs;
@@ -112,8 +112,65 @@ async fn replaced_source_aborts_even_after_the_original_bytes_were_read() {
             "sourceChanged"
         );
     };
-    let (result, ()) = tokio::join!(send(io, source, &path), change);
+    let (result, ()) = tokio::join!(send(io, source, &path, false), change);
     assert!(matches!(result, Err(TransferError::Rejected(_))));
+}
+
+#[tokio::test]
+async fn comparison_requires_a_boolean_and_a_stable_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source");
+    let data = vec![7; 4097];
+    fs::write(&path, &data).unwrap();
+    for reply in [json!("true"), json!(true)] {
+        let source = LocalFile::open(&path).await.unwrap();
+        let (mut peer, io) = duplex(256);
+        let compare = async {
+            let mut hash = [0; 32];
+            peer.read_exact(&mut hash).await.unwrap();
+            assert_eq!(hash, <[u8; 32]>::from(Sha256::digest(&data)));
+            if reply.is_boolean() {
+                fs::rename(&path, dir.path().join("old")).unwrap();
+                fs::write(&path, b"replacement").unwrap();
+            }
+            frame::write_json(&mut peer, &reply).await.unwrap();
+            drop(peer);
+        };
+        let (result, ()) = tokio::join!(send(io, source, &path, true), compare);
+        if reply.is_boolean() {
+            assert!(matches!(result, Err(TransferError::Rejected(_))));
+        } else {
+            assert!(matches!(result, Err(TransferError::Io(_))));
+        }
+    }
+}
+
+#[tokio::test]
+async fn comparison_rejects_a_truncated_digest_or_a_replaced_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("destination");
+    let data = vec![3; 4097];
+    fs::write(&path, &data).unwrap();
+    let hash = Sha256::digest(&data);
+    for len in [31, 32] {
+        let dest = Destination::inspect(path.clone()).await.unwrap();
+        if len == 32 {
+            // Even an identical replacement is no longer the file we inspected.
+            fs::write(dir.path().join("new"), &data).unwrap();
+            fs::rename(dir.path().join("new"), &path).unwrap();
+        }
+        let (mut peer, io) = duplex(256);
+        peer.write_all(hash.split_at(len).0).await.unwrap();
+        peer.shutdown().await.unwrap();
+        assert!(
+            receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES)
+                .await
+                .is_err()
+        );
+        assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
+        assert_eq!(fs::read(&path).unwrap(), data);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 }
 
 #[tokio::test]
@@ -134,7 +191,7 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
             .unwrap();
         };
         let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::join!(send(io, source, &path), reject)
+            tokio::join!(send(io, source, &path, false), reject)
         })
         .await
         .unwrap();
@@ -168,7 +225,7 @@ async fn missing_or_malformed_receipt_after_commit_is_an_unknown_outcome() {
                 frame::write_json(&mut peer, &reply).await.unwrap();
             }
         };
-        let (result, ()) = tokio::join!(send(io, source, &path), respond);
+        let (result, ()) = tokio::join!(send(io, source, &path, false), respond);
         assert!(
             matches!(result, Err(TransferError::UnknownOutcome)),
             "{result:?}"
@@ -183,7 +240,22 @@ fn quick_check_avoids_ambiguous_times_and_rejects_invalid_metadata() {
         mtime: -1,
         mtime_ns: 0,
     };
-    assert!(!coarse.matches(Some(coarse)));
+    assert_eq!(coarse.plan(Some(coarse)), Plan::Copy);
+    let large = Stamp {
+        size: 4097,
+        ..coarse
+    };
+    assert_eq!(large.plan(Some(large)), Plan::Compare);
+    assert_eq!(large.plan(None), Plan::Copy);
+    assert_eq!(large.plan(Some(coarse)), Plan::Copy);
+    assert_eq!(large.plan(Some(Stamp { mtime: 0, ..large })), Plan::Copy);
+    assert_eq!(
+        large.plan(Some(Stamp {
+            mtime_ns: 1,
+            ..large
+        })),
+        Plan::Copy
+    );
     let precise = Stamp {
         mtime_ns: 500_000_000,
         ..coarse
@@ -192,7 +264,8 @@ fn quick_check_avoids_ambiguous_times_and_rejects_invalid_metadata() {
         precise.modified().unwrap(),
         UNIX_EPOCH - Duration::from_millis(500)
     );
-    assert!(!precise.matches(Some(Stamp { size: 4, ..precise })));
+    assert_eq!(precise.plan(Some(precise)), Plan::Skip);
+    assert_eq!(precise.plan(Some(Stamp { size: 4, ..precise })), Plan::Copy);
     assert!(
         Stamp {
             mtime_ns: 1_000_000_000,

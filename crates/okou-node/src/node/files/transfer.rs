@@ -13,6 +13,7 @@ use std::{
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
+use hyper::header::{HeaderName, HeaderValue};
 use hyper::{Method, StatusCode, Version};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,8 @@ use crate::node::{
 
 const PROTOCOL: &str = "okou-transfer/1";
 const ROUTE: &str = "/v1/fs/transfer";
+const COMPARE: HeaderName = HeaderName::from_static("okou-compare");
+const SHA256: HeaderValue = HeaderValue::from_static("sha256");
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "direction", rename_all = "lowercase", deny_unknown_fields)]
@@ -109,9 +112,39 @@ impl Stamp {
             .ok_or(Error::BadRequest("Modification time out of range"))
     }
 
-    // A seconds-only timestamp cannot distinguish successive edits in one tick.
-    fn matches(self, other: Option<Self>) -> bool {
-        self.mtime_ns != 0 && Some(self) == other
+    fn plan(self, existing: Option<Self>) -> Plan {
+        if Some(self) != existing {
+            Plan::Copy
+        } else {
+            self.on_match()
+        }
+    }
+
+    fn on_match(self) -> Plan {
+        // Whole seconds cannot distinguish successive edits in one tick.
+        // Copy small files directly to save a round trip when they changed.
+        match (self.mtime_ns, self.size) {
+            (0, ..=4096) => Plan::Copy,
+            (0, _) => Plan::Compare,
+            _ => Plan::Skip,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Plan {
+    Copy,
+    Compare,
+    Skip,
+}
+
+impl Plan {
+    fn response(self) -> Response {
+        match self {
+            Self::Skip => http::empty_response(StatusCode::NO_CONTENT),
+            Self::Copy => http::upgrade_response(PROTOCOL, &[]),
+            Self::Compare => http::upgrade_response(PROTOCOL, &[(COMPARE, SHA256)]),
+        }
     }
 }
 
@@ -176,15 +209,28 @@ async fn accept(
         Open::Upload { path, file } => {
             let attributes = file.attributes()?;
             let dest = Destination::inspect(resolve(path)?).await?;
-            if file.stamp.matches(dest.existing.as_ref().map(Stamp::from)) {
-                return Ok(http::empty_response(StatusCode::NO_CONTENT));
+            let plan = file.stamp.plan(dest.existing.as_ref().map(Stamp::from));
+            match plan {
+                Plan::Skip => {}
+                Plan::Copy => {
+                    let stage = dest.stage(Some(host.into())).await?;
+                    upgrade.arm(on_upgrade, move |io| async move {
+                        stream::receive(io, stage, file.stamp.size, attributes)
+                            .await
+                            .map_err(io::Error::other)
+                    });
+                }
+                Plan::Compare => {
+                    let host = host.into();
+                    upgrade.arm(on_upgrade, move |io| async move {
+                        stream::receive_checked(io, dest, Some(host), file.stamp.size, attributes)
+                            .await
+                            .map(|_| ())
+                            .map_err(io::Error::other)
+                    });
+                }
             }
-            let stage = dest.stage(Some(host)).await?;
-            upgrade.arm(on_upgrade, move |io| async move {
-                stream::receive(io, stage, file.stamp.size, attributes)
-                    .await
-                    .map_err(io::Error::other)
-            });
+            Ok(plan.response())
         }
         Open::Download { path, existing } => {
             if let Some(stamp) = existing {
@@ -193,22 +239,26 @@ async fn accept(
             let path = resolve(path)?;
             let source = open_source(&path).await?;
             let file = Offer::from(&source.meta);
-            if file.stamp.matches(existing) {
-                return Ok(http::empty_response(StatusCode::NO_CONTENT));
+            let plan = file.stamp.plan(existing);
+            if plan != Plan::Skip {
+                upgrade.arm(on_upgrade, move |mut io| async move {
+                    frame::write_json(&mut io, &file).await?;
+                    stream::send(io, source, &path, plan == Plan::Compare)
+                        .await
+                        .map(|_| ())
+                        .map_err(io::Error::other)
+                });
             }
-            upgrade.arm(on_upgrade, move |mut io| async move {
-                frame::write_json(&mut io, &file).await?;
-                stream::send(io, source, &path)
-                    .await
-                    .map_err(io::Error::other)
-            });
+            Ok(plan.response())
         }
     }
-    Ok(http::upgrade_response(PROTOCOL, &[]))
 }
 
 impl IrohSession {
-    async fn open_transfer(&self, open: Open) -> Result<Option<http::UpgradedIo>, TransferError> {
+    async fn open_transfer(
+        &self,
+        open: Open,
+    ) -> Result<Option<(http::UpgradedIo, bool)>, TransferError> {
         let body = serde_json::to_vec(&open).map_err(io::Error::other)?;
         let request = hyper::Request::builder()
             .method(Method::POST)
@@ -223,13 +273,27 @@ impl IrohSession {
             .request(SCOPE_FS, request)
             .await
             .map_err(TransferError::Rejected)?;
+        let on_match = match open {
+            Open::Upload { file, .. } => file.stamp.on_match(),
+            Open::Download { existing, .. } => existing.map_or(Plan::Copy, Stamp::on_match),
+        };
         match response.status() {
-            StatusCode::NO_CONTENT => Ok(None),
+            StatusCode::NO_CONTENT if on_match == Plan::Skip => Ok(None),
+            StatusCode::NO_CONTENT => Err(TransferError::Rejected("Invalid metadata skip".into())),
             StatusCode::SWITCHING_PROTOCOLS if http::has_upgrade(response.headers(), PROTOCOL) => {
+                let compare = match response.headers().get(COMPARE) {
+                    None => false,
+                    Some(value) if value == SHA256 && on_match == Plan::Compare => true,
+                    _ => {
+                        return Err(TransferError::Rejected(
+                            "Invalid transfer comparison".into(),
+                        ));
+                    }
+                };
                 let io = hyper::upgrade::on(response)
                     .await
                     .map_err(io::Error::other)?;
-                Ok(Some(TokioIo::new(io)))
+                Ok(Some((TokioIo::new(io), compare)))
             }
             status => {
                 let body = Limited::new(response.into_body(), MAX_HEADER_BYTES)
@@ -248,17 +312,15 @@ impl IrohSession {
     /// Copy one local file to an exact remote destination under the session's file grant.
     pub async fn upload_file(&self, local: &Path, remote: &str) -> Result<Outcome, TransferError> {
         let source = open_source(local).await?;
-        let size = source.meta.len();
         let open = Open::Upload {
             path: remote.to_owned(),
             file: Offer::from(&source.meta),
         };
-        let Some(io) = self.open_transfer(open).await? else {
+        let Some((io, compare)) = self.open_transfer(open).await? else {
             verify(local, &source.meta).await?;
             return Ok(Outcome::Skipped);
         };
-        stream::send(io, source, local).await?;
-        Ok(Outcome::Transferred(size))
+        stream::send(io, source, local, compare).await
     }
 
     /// Download to a local file using the same publication rules as the host.
@@ -278,15 +340,21 @@ impl IrohSession {
             path: remote.to_owned(),
             existing: dest.existing.as_ref().map(Stamp::from),
         };
-        let Some(mut io) = self.open_transfer(open).await? else {
+        let Some((mut io, compare)) = self.open_transfer(open).await? else {
             let old = dest
                 .existing
                 .ok_or(Error::BadRequest("Cannot skip a missing destination"))?;
-            verify(&dest.path, &old).await?;
+            verify_version(&old, &tokio::fs::symlink_metadata(&dest.path).await?)?;
             return Ok(Outcome::Skipped);
         };
         let file: Offer = frame::read_json(&mut io).await?;
         let attributes = file.attributes()?;
+        if compare {
+            if file.stamp.plan(dest.existing.as_ref().map(Stamp::from)) != Plan::Compare {
+                return Err(Error::BadRequest("Mismatched comparison metadata").into());
+            }
+            return stream::receive_checked(io, dest, None, file.stamp.size, attributes).await;
+        }
         let stage = dest.stage(None).await?;
         stream::receive(io, stage, file.stamp.size, attributes).await?;
         Ok(Outcome::Transferred(file.stamp.size))
@@ -304,8 +372,11 @@ async fn open_source(path: &Path) -> super::Result<LocalFile> {
 }
 
 async fn verify(path: &Path, before: &Metadata) -> super::Result<()> {
-    let current = tokio::fs::metadata(path).await?;
-    if FileVersion::from(&current).token() != FileVersion::from(before).token() {
+    verify_version(before, &tokio::fs::metadata(path).await?)
+}
+
+fn verify_version(before: &Metadata, current: &Metadata) -> super::Result<()> {
+    if FileVersion::from(current).token() != FileVersion::from(before).token() {
         return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
     }
     Ok(())

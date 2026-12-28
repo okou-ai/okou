@@ -621,7 +621,7 @@ pub(super) struct FileAttributes {
     pub mode: Mode,
 }
 
-struct HostUpload {
+pub(super) struct HostUpload {
     index: Arc<WorkspaceFileIndex>,
     pages: Arc<super::DirectoryPages>,
     started_at: String,
@@ -697,12 +697,11 @@ impl Destination {
         .map_err(io::Error::from)?
     }
 
-    pub async fn stage(self, host: Option<Native<'_>>) -> Result<Upload> {
+    pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {
         let mode = match self.existing {
             None => WriteMode::Create,
             Some(meta) => WriteMode::IfVersion(local::FileVersion::from(&meta).token()),
         };
-        let host = host.map(HostUpload::from);
         tokio::task::spawn_blocking(move || Upload::create(self.directory, self.path, mode, host))
             .await
             .map_err(io::Error::from)?

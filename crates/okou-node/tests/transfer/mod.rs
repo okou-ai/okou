@@ -107,7 +107,50 @@ async fn round_trip(session: &IrohSession, dir: &Path) -> TestResult {
     assert!(session.download_file("~", &download).await.is_err());
     assert_eq!(fs::read(&download)?, fs::read(&source)?);
     assert_eq!(fs::read_dir(dir)?.count(), 3);
+    whole_second_edits(session, dir).await?;
     transfer_permissions(session, dir).await
+}
+
+async fn whole_second_edits(session: &IrohSession, dir: &Path) -> TestResult {
+    let source = dir.join("source");
+    let remote = "~/copy + 漢字%";
+    let uploaded = dir.join("copy + 漢字%");
+    let download = dir.join("download");
+    let time = UNIX_EPOCH + Duration::from_secs(1_728_000_000);
+    for size in [4096, 4097, 256 * 1024 + 1] {
+        let mut bytes = vec![1; size];
+        let copied = Outcome::Transferred(size as u64);
+        for path in [&source, &uploaded, &download] {
+            fs::write(path, &bytes)?;
+            fs::File::open(path)?.set_modified(time)?;
+        }
+        let repeat = if size == 4096 {
+            Outcome::Transferred(4096)
+        } else {
+            Outcome::Skipped
+        };
+        let inodes = (uploaded.metadata()?.ino(), download.metadata()?.ino());
+        assert_eq!(session.upload_file(&source, remote).await?, repeat);
+        assert_eq!(session.download_file(remote, &download).await?, repeat);
+        if repeat == Outcome::Skipped {
+            assert_eq!(
+                inodes,
+                (uploaded.metadata()?.ino(), download.metadata()?.ino())
+            );
+        }
+
+        // Keep size and mtime equal. The last byte can be in a second buffer.
+        *bytes.last_mut().ok_or("Expected a nonempty test file")? = 2;
+        fs::write(&source, &bytes)?;
+        fs::File::open(&source)?.set_modified(time)?;
+        assert_eq!(session.upload_file(&source, remote).await?, copied);
+        assert_eq!(session.download_file(remote, &download).await?, copied);
+        for path in [&uploaded, &download] {
+            assert_eq!(fs::read(path)?, bytes);
+            assert_eq!(path.metadata()?.modified()?, time);
+        }
+    }
+    Ok(())
 }
 
 async fn transfer_permissions(session: &IrohSession, dir: &Path) -> TestResult {
@@ -163,6 +206,30 @@ async fn transfer_permissions(session: &IrohSession, dir: &Path) -> TestResult {
 #[tokio::test]
 async fn direct_single_files() -> TestResult {
     with_file_grant(vec![], round_trip).await
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn whole_second_overwrite_does_not_require_read_access() -> TestResult {
+    with_file_grant(vec![], async |session, home| {
+        let source = home.join("source");
+        let target = home.join("target");
+        let time = UNIX_EPOCH + Duration::from_secs(1_728_000_000);
+        for (path, byte) in [(&source, 1), (&target, 2)] {
+            fs::write(path, vec![byte; 4097])?;
+            fs::File::open(path)?.set_modified(time)?;
+        }
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o200))?;
+        assert_eq!(
+            session.upload_file(&source, "~/target").await?,
+            Outcome::Transferred(4097)
+        );
+        assert_eq!(target.metadata()?.mode() & 0o777, 0o200);
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600))?;
+        assert_eq!(fs::read(target)?, fs::read(source)?);
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(target_os = "linux")]
