@@ -123,6 +123,7 @@ class ConversationHistoryRetryCancellationTest {
 
     private suspend fun TestScope.withRateLimitedHistory(
         firstResponse: Deferred<Unit>? = null,
+        retryAfter: Long? = 8,
         warming: Deferred<Set<String>>? = null,
         onRetry: suspend (HistoryCursor) -> HistoryPage = { HistoryPage(emptyList(), it, false) },
         block: suspend (ConversationHistoryModel, ConversationReadSession, List<Long>) -> Unit,
@@ -138,7 +139,7 @@ class ConversationHistoryRetryCancellationTest {
                     reads += testScheduler.currentTime - start
                     if (reads.size == 1) {
                         firstResponse?.await()
-                        throw httpError(429, retryAfter = 8)
+                        throw httpError(429, retryAfter = retryAfter)
                     }
                     onRetry(cursor)
                 },
@@ -205,18 +206,22 @@ class ConversationHistoryRetryCancellationTest {
 
     @Test
     fun limitReceivedAfterExitStillAppliesToQueuedUpdatesAndReentry() = runTest {
-        val release = CompletableDeferred<Unit>()
-        withRateLimitedHistory(firstResponse = release) { model, visit, reads ->
-            model.invalidateLive(CHAT_PERSONAL)
-            model.endVisit(visit)
-            release.complete(Unit)
-            runCurrent()
-            model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation)
-            advanceTimeBy(8_000)
-            assertEquals(listOf(0L), reads)
-            runCurrent()
-            assertEquals(listOf(0L, 9_000L), reads)
-            assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
+        for ((retryAfter, wait) in listOf(null to 3_000L, 8L to 8_000L)) {
+            val release = CompletableDeferred<Unit>()
+            withRateLimitedHistory(release, retryAfter) { model, visit, reads ->
+                model.invalidateLive(CHAT_PERSONAL)
+                model.endVisit(visit)
+                release.complete(Unit)
+                advanceTimeBy(500)
+                assertEquals(listOf(0L), reads)
+
+                model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation)
+                advanceTimeBy(wait - 500)
+                assertEquals(listOf(0L), reads)
+                runCurrent()
+                assertEquals(listOf(0L, 1_000L + wait), reads)
+                assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
+            }
         }
     }
 
@@ -224,7 +229,8 @@ class ConversationHistoryRetryCancellationTest {
     fun resourcesResumeHistoryAtTheDeadlineWithoutOpeningAConversationVisit() = runTest {
         for (late in listOf(false, true)) {
             val release = if (late) CompletableDeferred<Unit>() else null
-            withRateLimitedHistory(firstResponse = release) { model, visit, reads ->
+            val warming = CompletableDeferred<Set<String>>()
+            withRateLimitedHistory(release, warming = warming) { model, visit, reads ->
                 model.endVisit(visit)
                 model.setResourcesVisible(CHAT_PERSONAL, true)
                 release?.complete(Unit)
@@ -234,8 +240,24 @@ class ConversationHistoryRetryCancellationTest {
                 assertEquals(listOf(0L, if (late) 9_000L else 8_000L), reads)
                 assertNull(model.readSessionFor(CHAT_PERSONAL))
                 assertEquals(37L, model.uiState.value.confirmation?.cursor?.seqId)
+                warming.complete(emptySet())
                 model.setResourcesVisible(CHAT_PERSONAL, false)
             }
+        }
+    }
+
+    @Test
+    fun resourcesStopAfterTheQueuedRefreshFails() = runTest {
+        val release = CompletableDeferred<Unit>()
+        withRateLimitedHistory(release, onRetry = { throw httpError(503) }) { model, visit, reads ->
+            model.endVisit(visit)
+            model.setResourcesVisible(CHAT_PERSONAL, true)
+            release.complete(Unit)
+            advanceTimeBy(15_000)
+            assertEquals(listOf(0L, 9_000L), reads)
+            assertEquals(HistoryPhase.Failed, model.uiState.value.phase)
+            assertNotNull(model.uiState.value.transcript)
+            model.setResourcesVisible(CHAT_PERSONAL, false)
         }
     }
 

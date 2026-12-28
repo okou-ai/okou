@@ -7,7 +7,6 @@ import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
-import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
@@ -757,17 +756,17 @@ class ConversationHistoryModel(
                 requireCurrentRead(ticket, attempt)
                 val index = retry?.nextIndex ?: 0
                 val retryDelay = chatReadRetryDelayMillis(error, index) ?: throw error
-                val after = error.retryAfterSeconds()
-                // Preserve server delays outside visits, but only retry continuously in a visit.
-                if (visit == null && retryAfterDelayMillis(after) == null) throw error
+                // A late failure keeps the same backoff even without a server delay.
                 val failures = ((retry?.failures ?: 0) + 1).coerceAtMost(continuousRetryDelays.size)
                 scheduledRetry =
                     HistoryRetry(
                         clock.markNow() + retryDelay.milliseconds,
-                        nextContinuousRetryIndex(index, after),
+                        nextContinuousRetryIndex(index, error.retryAfterSeconds()),
                         failures,
                     )
-                if (visit == null) throw error
+                // Resources needs one queued refresh, even if a warm writer is still pending.
+                val refreshResources = resourcesVisible && pendingCatchUp != null
+                if (visit == null && !refreshResources) throw error
                 publish(mutable.value.copy(consecutiveReadFailures = failures))
             }
         }
