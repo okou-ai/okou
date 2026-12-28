@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.0](https://github.com/okou-ai/okou/compare/okou-node-v1.52.0...okou-node-v1.53.0) (2026-12-28)
+
+
+### Features
+
+* **okou-node:** stream regular files over svc:fs in both directions ([#60589](https://github.com/okou-ai/okou/issues/60589)) ([ea15c9e](https://github.com/okou-ai/okou/commit/ea15c9e4df64ae09a49650da61e28222005a66e4))
+
 ## [1.52.0](https://github.com/okou-ai/okou/compare/okou-node-v1.51.3...okou-node-v1.52.0) (2026-12-28)
 
 

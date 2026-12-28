@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.61.1](https://github.com/okou-ai/okou/compare/desktop-v1.61.0...desktop-v1.61.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** integrate mac window controls into the chat sidebar ([#60732](https://github.com/okou-ai/okou/issues/60732)) ([35cd676](https://github.com/okou-ai/okou/commit/35cd676d3949a474d1c46bdf09c7be4e395e2e55))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.61.0](https://github.com/okou-ai/okou/compare/desktop-v1.60.4...desktop-v1.61.0) (2026-12-28)
 
 
