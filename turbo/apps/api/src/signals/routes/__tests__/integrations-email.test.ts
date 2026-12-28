@@ -2389,11 +2389,17 @@ describe("Email integration runs", () => {
     }
 
     async function connectOutlookMailbox(
-      user: { readonly userId: string; readonly orgId: string },
-      mailboxEmail: string,
+      user: {
+        readonly userId: string;
+        readonly orgId: string;
+        readonly actor: ApiTestUser;
+      },
+      mailboxEmail: string | null,
       options: {
         readonly subject?: string;
         readonly accessToken?: string;
+        readonly userPrincipalName?: string;
+        readonly reconnectId?: string;
       } = {},
     ): Promise<{
       readonly connectionId: string;
@@ -2425,17 +2431,19 @@ describe("Email integration runs", () => {
           return HttpResponse.json({
             id: subject,
             mail: mailboxEmail,
-            userPrincipalName: mailboxEmail,
+            userPrincipalName: options.userPrincipalName ?? mailboxEmail,
             displayName: "Outlook Sender",
           });
         }),
       );
       const connectorApi = createConnectorBddApi(context);
-      const actor = actorFor(user.userId, user.orgId, mailboxEmail);
       const started = await connectorApi.startOauth(
-        actor,
+        user.actor,
         "outlook-mail",
         "oauth",
+        options.reconnectId
+          ? { intent: "reconnect", connectionId: options.reconnectId }
+          : undefined,
       );
       const state = new URL(started.authorizationUrl).searchParams.get("state");
       if (!state) {
@@ -2545,6 +2553,132 @@ describe("Email integration runs", () => {
       applyMailboxPermissions,
     };
   }
+
+  it.each([
+    { mail: "mail@example.test", userPrincipalName: "mail@example.test" },
+    { mail: "mail@example.test", userPrincipalName: "login@example.test" },
+    { mail: null, userPrincipalName: "login@example.test" },
+  ])(
+    "keeps Outlook profile addresses out of sender choices for mail=$mail and UPN=$userPrincipalName",
+    async ({ mail, userPrincipalName }) => {
+      const harness = createEmailRunHarness();
+      const admin = await harness.provisionProAdmin();
+      await harness.connectOutlookMailbox(admin, mail, { userPrincipalName });
+
+      const status = await harness.getLinkStatus(admin.userId, admin.orgId);
+      expect(status.emails).toStrictEqual([admin.email]);
+      expect(status.availableEmails).toStrictEqual([admin.email]);
+      await accept(
+        harness.emailClient().connectAddress({
+          headers: AUTH_HEADERS,
+          body: { emailAddress: mail ?? userPrincipalName },
+        }),
+        [403],
+      );
+      const refreshed = await harness.getLinkStatus(admin.userId, admin.orgId);
+      expect(refreshed.emails).toStrictEqual([admin.email]);
+    },
+  );
+
+  it("offers signup on first contact from an unlinked Outlook address", async () => {
+    const harness = createEmailRunHarness();
+    await harness.configureRunner();
+    const admin = await harness.provisionProAdmin();
+    const sender = createUniqueEmailSignupAddressFixture();
+    await harness.connectOutlookMailbox(admin, sender);
+
+    await harness.deliverInboundEmail({ from: sender });
+
+    expect(harness.sentEmails.at(-1)?.to).toBe(sender);
+    expect(harness.sentEmails.at(-1)?.text).toContain("CONFIRM");
+    await expect(
+      harness.listThreadIds(admin.userId, admin.orgId),
+    ).resolves.toHaveLength(0);
+    const status = await harness.getLinkStatus(admin.userId, admin.orgId);
+    expect(status.emails).toStrictEqual([admin.email]);
+  });
+
+  it("keeps an existing sender active and respects unlink across Outlook reconnects", async () => {
+    const harness = createEmailRunHarness();
+    const runner = await harness.configureRunner();
+    const admin = await harness.provisionProAdmin();
+    const sender = `outlook-${randomUUID()}@external.test`;
+    const subject = randomUUID();
+    await harness.bindCodeAddress(admin, sender);
+    const outlook = await harness.connectOutlookMailbox(admin, sender, {
+      subject,
+    });
+
+    const active = await harness.getLinkStatus(admin.userId, admin.orgId);
+    expect(active.emails).toContain(sender);
+    expect(active.emailSources[sender]).toBe("outlook");
+    await harness.deliverInboundEmail({ from: sender, text: "Find my notes" });
+    const run = await harness.nextExecution(runner, admin.actor);
+    expect(run.prompt).toContain("Find my notes");
+    await harness.completeRun(run, "Found them");
+
+    await harness.unlinkEmail(admin.userId, admin.orgId, sender);
+    const reconnected = await harness.connectOutlookMailbox(admin, sender, {
+      subject,
+      reconnectId: outlook.connectionId,
+    });
+    expect(reconnected.connectionId).toBe(outlook.connectionId);
+    await harness.deliverInboundEmail({
+      from: sender,
+      subject: "After unlink",
+    });
+    await expect(
+      harness.listThreadIds(admin.userId, admin.orgId),
+    ).resolves.toHaveLength(1);
+    const status = await harness.getLinkStatus(admin.userId, admin.orgId);
+    expect(status.emails).toStrictEqual([admin.email]);
+    expect(status.emailSources).toStrictEqual({});
+  });
+
+  it("allows an Outlook address to be linked independently through Gmail", async () => {
+    const harness = createEmailRunHarness();
+    const admin = await harness.provisionProAdmin();
+    const sender = `shared-${randomUUID()}@external.test`;
+    await harness.connectOutlookMailbox(admin, sender);
+    await harness.connectGmailMailbox(admin, sender);
+    await harness.unlinkEmail(admin.userId, admin.orgId, sender);
+
+    const status = await harness.getLinkStatus(admin.userId, admin.orgId);
+    expect(status.availableEmails).toContain(sender);
+    await accept(
+      harness.emailClient().connectAddress({
+        headers: AUTH_HEADERS,
+        body: { emailAddress: sender },
+      }),
+      [200],
+    );
+    const linked = await harness.getLinkStatus(admin.userId, admin.orgId);
+    expect(linked.emails).toContain(sender);
+  });
+
+  it("respects workspace ownership when Clerk verifies the Outlook address", async () => {
+    const harness = createEmailRunHarness();
+    const owner = await harness.provisionProAdmin();
+    const other = await harness.provisionProAdmin();
+    await harness.bindCodeAddress(owner, other.email);
+    await harness.connectOutlookMailbox(other, other.email);
+
+    const status = await harness.getLinkStatus(other.userId, other.orgId);
+    expect(status.emails).toStrictEqual([]);
+    expect(status.availableEmails).toStrictEqual([other.email]);
+    const connect = () => {
+      harness.signIn(other.userId, other.orgId);
+      return harness.emailClient().connectAddress({
+        headers: AUTH_HEADERS,
+        body: { emailAddress: other.email },
+      });
+    };
+    await accept(connect(), [409]);
+    await harness.unlinkEmail(owner.userId, owner.orgId, other.email);
+    await accept(connect(), [200]);
+    const linked = await harness.getLinkStatus(other.userId, other.orgId);
+    expect(linked.emails).toStrictEqual([other.email]);
+  });
 
   it(
     "integrations-email-055 (1/2) logs out the sender and refuses replay and stale access after reconnection",
