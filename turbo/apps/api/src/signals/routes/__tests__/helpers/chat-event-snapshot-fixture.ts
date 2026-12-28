@@ -1,11 +1,29 @@
+import { gunzipSync } from "node:zlib";
+import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
+import { PgDiagnostics } from "../../../../lib/pg-diagnostics";
+import { withRequestRuntime } from "../../../../lib/request-runtime";
 import { chatThreadRoutes } from "../../chat-threads";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import { createRouteMocks } from "./route-test";
+
+export async function downloadSnapshotRows(url: string) {
+  const download = await fetch(url);
+  if (download.status !== 200) {
+    throw new Error(`Snapshot download failed with ${download.status}`);
+  }
+  return gunzipSync(await download.arrayBuffer())
+    .toString("utf8")
+    .trimEnd()
+    .split("\n")
+    .map((line) => {
+      return chatEventRowSchema.parse(JSON.parse(line));
+    });
+}
 
 export function createChatEventSnapshotFixture(context: TestContext) {
   const bdd = createBddApi(context);
@@ -51,5 +69,50 @@ export function createChatEventSnapshotFixture(context: TestContext) {
     return { rows, first, second };
   }
 
-  return { bdd, chat, headers, events, sendAuto, coldStartRows };
+  /** Bind only the external R2 failure. The route still uses its case-owned database. */
+  function withUnavailableR2Object<T>(
+    failure: Error | null,
+    request: () => Promise<T>,
+  ) {
+    function unexpected(): never {
+      throw new Error("Unexpected Worker operation");
+    }
+    return withRequestRuntime(
+      {
+        signal: context.signal,
+        dbDiagnostics: new PgDiagnostics(),
+        database: unexpected,
+        observeHttp() {},
+        traceQuery(_name, execute) {
+          return execute({ setAttributes() {} });
+        },
+        storage: {
+          USER_STORAGES_BUCKET: {
+            get() {
+              return failure === null
+                ? Promise.resolve(null)
+                : Promise.reject(failure);
+            },
+            head: unexpected,
+            put: unexpected,
+            delete: unexpected,
+            list: unexpected,
+            createMultipartUpload: unexpected,
+            resumeMultipartUpload: unexpected,
+          },
+        },
+      },
+      request,
+    );
+  }
+
+  return {
+    bdd,
+    chat,
+    headers,
+    events,
+    sendAuto,
+    coldStartRows,
+    withUnavailableR2Object,
+  };
 }
