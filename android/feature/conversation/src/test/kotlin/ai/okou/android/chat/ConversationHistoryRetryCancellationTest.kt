@@ -17,6 +17,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -122,10 +123,11 @@ class ConversationHistoryRetryCancellationTest {
 
     private suspend fun TestScope.withRateLimitedHistory(
         firstResponse: Deferred<Unit>? = null,
+        warming: Deferred<Set<String>>? = null,
         onRetry: suspend (HistoryCursor) -> HistoryPage = { HistoryPage(emptyList(), it, false) },
         block: suspend (ConversationHistoryModel, ConversationReadSession, List<Long>) -> Unit,
     ) {
-        val cache = FakeConversationHistoryCache()
+        val cache = WarmableHistoryCache().apply { pendingWarm = warming }
         cache.saveHistory(checkpoint(), 900_000L)
         cache.saveHistory(checkpoint(CHAT_IN_PROJECT), 900_000L)
         val start = testScheduler.currentTime
@@ -214,6 +216,50 @@ class ConversationHistoryRetryCancellationTest {
             assertEquals(listOf(0L), reads)
             runCurrent()
             assertEquals(listOf(0L, 9_000L), reads)
+            assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
+        }
+    }
+
+    @Test
+    fun returningAfterLateLimitTakesOverTheWarmObserverWithOneRead() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val warming = CompletableDeferred<Set<String>>()
+        withRateLimitedHistory(firstResponse = release, warming = warming) { model, visit, reads ->
+            model.invalidateLive(CHAT_PERSONAL)
+            runCurrent()
+            model.endVisit(visit)
+            release.complete(Unit)
+            advanceTimeBy(8_000)
+            assertEquals(listOf(0L), reads)
+
+            model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation)
+            runCurrent()
+            assertEquals(listOf(0L, 9_000L), reads)
+            assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
+            warming.complete(emptySet())
+        }
+    }
+
+    @Test
+    fun immediateSecondExitClearsLoadingWithoutLosingTheRetryDeadline() = runTest {
+        withRateLimitedHistory { model, visit, reads ->
+            model.endVisit(visit)
+            runCurrent()
+            val generation = model.uiState.value.generation
+            // Deliver both lifecycle changes in one turn, before a queued read can start.
+            launch(UnconfinedTestDispatcher(testScheduler)) {
+                val resumed = checkNotNull(model.beginVisit(CHAT_PERSONAL, generation))
+                model.endVisit(resumed)
+            }
+            runCurrent()
+            assertNull(model.uiState.value.readRound)
+            assertEquals(0, model.uiState.value.consecutiveReadFailures)
+
+            model.beginVisit(CHAT_PERSONAL, generation)
+            advanceTimeBy(7_000)
+            assertEquals(listOf(0L), reads)
+            runCurrent()
+            assertEquals(listOf(0L, 8_000L), reads)
             assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
         }
     }

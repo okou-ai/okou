@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -313,8 +314,9 @@ class ConversationHistoryModel(
         pendingCatchUp = null
     }
 
-    private fun cancelHistoryRead() {
-        scheduledRetry = null
+    private fun cancelHistoryRead(keepRetry: Boolean = false) {
+        if (!keepRetry) scheduledRetry = null
+        // Cancelling the read can immediately resume a catch-up waiting in join().
         clearPendingCatchUp()
         job?.cancel()
     }
@@ -450,8 +452,7 @@ class ConversationHistoryModel(
             output.visible(false)
             if (mutable.value.consecutiveReadFailures > 0) {
                 // The next visit refreshes once, subject to the original retry deadline.
-                clearPendingCatchUp()
-                job?.cancel()
+                cancelHistoryRead(keepRetry = true)
             }
         }
     }
@@ -485,7 +486,7 @@ class ConversationHistoryModel(
         if (job?.isActive == true) {
             // A failed request may still be observing a warm commit. A retry takes it over.
             if (state.phase != HistoryPhase.Failed && state.readRound != null) return
-            job?.cancel()
+            cancelHistoryRead(keepRetry = true)
         }
         val ticket = generation
         val attempt = ++readAttempt
@@ -523,7 +524,9 @@ class ConversationHistoryModel(
                 initialReadFailed = false,
             ),
         )
-        job = scope.launch {
+        // Enter the cancellation handler before another lifecycle event can end the visit.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            job = coroutineContext.job
             try {
                 val warming = cache.pendingWarmWrite(thread.id)
                 showCachedHistory(thread.id, ticket, attempt, startedAt)
