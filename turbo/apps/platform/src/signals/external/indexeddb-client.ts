@@ -3,6 +3,7 @@ import {
   recordClientTelemetry,
   startClientTelemetryMeasurement,
   type ClientTelemetryOperation,
+  type IndexedDbDatabase,
 } from "../../lib/client-telemetry.ts";
 import { onRejection } from "../utils.ts";
 
@@ -12,7 +13,7 @@ interface IndexedDbTransactionLike {
 }
 
 interface IndexedDbTransactionDetails {
-  readonly database: "chat" | "voice_drafts";
+  readonly database: IndexedDbDatabase;
   /** Stable operation shape only. Never include keys, ranges, or values. */
   readonly template: string;
   readonly transaction_mode: IDBTransactionMode;
@@ -21,12 +22,6 @@ interface IndexedDbTransactionDetails {
 export type TrackIndexedDbRequest = <TResult>(
   request: Promise<TResult>,
 ) => Promise<TResult>;
-
-async function observeTransactionCompletion(
-  transaction: IndexedDbTransactionLike,
-): Promise<void> {
-  await Promise.allSettled([transaction.done]);
-}
 
 export async function runIndexedDbTransaction<
   TTransaction extends IndexedDbTransactionLike,
@@ -62,40 +57,34 @@ export async function runIndexedDbTransaction<
     return request;
   };
 
-  // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: observe physical transaction completion and failure telemetry.
-  const result = await onRejection(
-    (async () => {
-      const result = await execute(transaction, trackRequest);
-      await transaction.done;
-      return result;
-    })(),
-    async (error) => {
-      // Observe the physical transaction through completion without replacing
-      // the operation's original failure.
-      await observeTransactionCompletion(transaction);
-      recordClientTelemetry(
-        measurement,
-        {
-          event_name: "indexeddb.transaction",
-          database: details.database,
-          template: details.template,
-          transaction_mode: transaction.mode,
-          request_count: requestCount,
-        },
-        clientTelemetryOutcomeForError(error),
-      );
-    },
-  );
-  recordClientTelemetry(
-    measurement,
-    {
-      event_name: "indexeddb.transaction",
-      database: details.database,
-      template: details.template,
-      transaction_mode: transaction.mode,
-      request_count: requestCount,
-    },
-    "success",
-  );
-  return result;
+  // A request can fail before the transaction aborts, or the commit can
+  // fail after all requests succeed. Observe both from the outset and
+  // preserve the request failure when the abort is a consequence of it.
+  const run = async () => {
+    return await execute(transaction, trackRequest);
+  };
+  const [request, commit] = await Promise.allSettled([run(), transaction.done]);
+  const operation = {
+    event_name: "indexeddb.transaction",
+    database: details.database,
+    template: details.template,
+    transaction_mode: transaction.mode,
+    request_count: requestCount,
+  } satisfies ClientTelemetryOperation;
+  function fail(error: unknown): never {
+    recordClientTelemetry(
+      measurement,
+      operation,
+      clientTelemetryOutcomeForError(error),
+    );
+    throw error;
+  }
+  if (request.status === "rejected") {
+    fail(request.reason);
+  }
+  if (commit.status === "rejected") {
+    fail(commit.reason);
+  }
+  recordClientTelemetry(measurement, operation, "success");
+  return request.value;
 }

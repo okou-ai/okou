@@ -59,7 +59,9 @@ private struct ComposerWorkflowContent: View {
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
         Text(error.localizedDescription).font(.okou(.caption)).foregroundStyle(
           OkouColor.mutedForeground)
-        Button("Retry") { suggestions.reload() }.frame(minHeight: OkouControl.minimumTarget)
+        Button("Retry") { suggestions.reload() }
+          .frame(minHeight: OkouControl.minimumTarget)
+          .okouHoverEffect()
       }.padding(.horizontal, OkouSpace.lg)
     case .hasData(let result):
       VStack(alignment: .leading, spacing: 0) {
@@ -73,6 +75,7 @@ private struct ComposerWorkflowContent: View {
             }
           }
           .frame(minHeight: OkouControl.minimumTarget)
+          .okouHoverEffect()
           .padding(.horizontal, OkouSpace.lg)
         }
         if result.values.isEmpty {

@@ -344,7 +344,7 @@ private struct BankingActionCardContent: View {
         subtitle: store.action.reason, status: summaryStatus
       )
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("banking-action-card")
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(
@@ -424,7 +424,7 @@ private struct BankingActionCardContent: View {
                 }
                 .contentShape(Rectangle())
               }
-              .buttonStyle(.plain)
+              .okouPlainButtonStyle()
             }
           } header: {
             Text("Accounts").okouSectionHeader()

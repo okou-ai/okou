@@ -1,3 +1,5 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { Command } from "ccstate";
 import { ExternalLink, X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -21,7 +23,7 @@ interface BrowserSessionSidebarProps {
   readonly signals: BrowserSessionSignals;
   readonly fullscreen: boolean;
   readonly onToggleFullscreen: () => void;
-  readonly closeSidebar$: Command<void, []>;
+  readonly closeSidebar$: Command<void, [AbortSignal]>;
   /** Status layered over the live viewer, such as who is in control. */
   readonly overlay?: ReactNode;
 }
@@ -32,6 +34,8 @@ function BrowserSessionActions({
 }: Pick<BrowserSessionSidebarProps, "signals" | "closeSidebar$">) {
   const { t } = useTranslation();
   const closeBrowser = useSet(endSidebarSession$);
+  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
   // The explicit Close action releases the server session after unmount.
   const rootSignal = useGet(rootSignal$);
   return (
@@ -53,8 +57,11 @@ function BrowserSessionActions({
         showTooltip
         type="button"
         onClick={() => {
+          if (viewSignal.aborted) {
+            return;
+          }
           detach(
-            closeBrowser(closeSidebar$, signals, rootSignal),
+            closeBrowser(closeSidebar$, signals, pageSignal, rootSignal),
             Reason.DomCallback,
             "close thread browser sidebar",
           );

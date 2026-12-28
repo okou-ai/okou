@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.39.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.1...runner-executor-v0.39.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **runner:** preserve guest failure diagnostics off home and align terminal logs ([#59669](https://github.com/okou-ai/okou/issues/59669)) ([a637d1f](https://github.com/okou-ai/okou/commit/a637d1f79b641711c700048cd35bc234c704d9a7))
+
+## [0.39.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.0...runner-executor-v0.39.1) (2026-12-25)
+
 ## [0.39.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.15...runner-executor-v0.39.0) (2026-12-24)
 
 

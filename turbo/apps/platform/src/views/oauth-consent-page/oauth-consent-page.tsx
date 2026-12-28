@@ -1,10 +1,12 @@
 import { OAuthConsent, Show } from "@clerk/react";
 import { Loader2 } from "lucide-react";
-import { useGet, useSet } from "ccstate-react";
+import type { Computed } from "ccstate";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { resolveAuthBrandContext } from "../../signals/auth.ts";
 import { theme$ } from "../../signals/theme.ts";
+import { AuthV1LoadError } from "../auth-v1/auth-v1-load-error.tsx";
 import { AuthShell } from "../auth/auth-shell.tsx";
 import { getClerkOAuthConsentAppearance } from "../auth-v1/clerk-auth-appearance.ts";
 
@@ -27,12 +29,22 @@ function OAuthConsentLoadingFallback() {
 
 export function OAuthConsentPage({
   loadingRef,
+  verification$,
 }: {
-  readonly loadingRef: ((node: HTMLDivElement | null) => void) | null;
+  readonly loadingRef: (node: HTMLDivElement | null) => void;
+  readonly verification$: Computed<Promise<boolean>>;
 }) {
+  const verification = useLoadable(verification$);
   const contentReady = useSet(hideAppSkeletonOnContentReadyRef$);
   const theme = useGet(theme$);
   const authBrand = resolveAuthBrandContext();
+
+  if (
+    verification.state === "hasError" ||
+    (verification.state === "hasData" && !verification.data)
+  ) {
+    return <AuthV1LoadError />;
+  }
 
   return (
     <AuthShell authBrand={authBrand}>
@@ -42,7 +54,7 @@ export function OAuthConsentPage({
           data-testid="app-oauth-consent"
           ref={contentReady}
         >
-          {loadingRef ? (
+          {verification.state === "loading" ? (
             <div ref={loadingRef}>
               <OAuthConsentLoadingFallback />
             </div>

@@ -115,22 +115,7 @@ function startExecNode(
           const headEnd = request.indexOf("\r\n\r\n");
           if (headEnd === -1) continue;
           const head = request.toString("utf8", 0, headEnd);
-          if (
-            route.target === "svc:control" &&
-            route.operation === "resources"
-          ) {
-            const data = JSON.stringify({ cores: 8 });
-            stream.send(
-              encoder.encode(
-                "HTTP/1.1 200 OK\r\nContent-Length: " +
-                  data.length +
-                  "\r\n\r\n" +
-                  data,
-              ),
-            );
-            stream.end();
-            return;
-          }
+          if (tryRespondControlHttp(route, stream, encoder)) return;
           const length = Number(/Content-Length: (\d+)/i.exec(head)?.[1] ?? 0);
           const body = request.subarray(headEnd + 4);
           if (body.length < length) continue;
@@ -248,6 +233,25 @@ function startExecNode(
       for (const client of clients) client.close();
     },
   };
+}
+
+function tryRespondControlHttp(
+  route: { readonly target?: string; readonly operation?: string },
+  stream: TestStream,
+  encoder: InstanceType<typeof TextEncoder>,
+): boolean {
+  if (route.target !== "svc:control") return false;
+  if (route.operation === "resources") {
+    const data = JSON.stringify({ cores: 8 });
+    stream.send(
+      encoder.encode(
+        `HTTP/1.1 200 OK\r\nContent-Length: ${data.length}\r\n\r\n${data}`,
+      ),
+    );
+    stream.end();
+    return true;
+  }
+  return false;
 }
 
 describe("okou remote exec over the node tunnel", () => {

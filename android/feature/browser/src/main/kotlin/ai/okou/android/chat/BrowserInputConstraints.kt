@@ -4,14 +4,8 @@ import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Calendar
-import java.util.Date
-import java.util.GregorianCalendar
-import java.util.Locale
-import java.util.TimeZone
 
 private val browserDecimal = Regex("-?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:[eE][+-]?[0-9]{1,4})?")
-private val browserDate = Regex("([0-9]{4,9})-([0-9]{2})-([0-9]{2})")
-private val browserTime = Regex("([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\\.([0-9]{1,3}))?)?")
 private val browserMonth = Regex("([0-9]{4,9})-([0-9]{2})")
 private val browserWeek = Regex("([0-9]{4,9})-W([0-9]{2})")
 private val literalPattern = Regex("[A-Za-z0-9 _-]+")
@@ -50,106 +44,67 @@ internal fun BrowserUserActionControl.validBrowserText(value: String): Boolean {
     return regex == null || !literalPattern.matches(regex) || value == regex
 }
 
-private fun browserCalendar(): GregorianCalendar =
-    GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.ROOT).apply {
-        gregorianChange = Date(Long.MIN_VALUE)
-        firstDayOfWeek = Calendar.MONDAY
-        minimalDaysInFirstWeek = 4
-        isLenient = false
-        clear()
-    }
-
-private const val MillisPerDay = 86_400_000L
-// Chromium caps HTML temporal inputs at ECMAScript's Date ceiling: 275760-09-13T00:00:00.000Z.
-private const val MaxBrowserYear = 275_760
 private const val MaxBrowserMonth = 9
-private const val MaxBrowserEpochMillis = 100_000_000L * MillisPerDay
-
-internal fun browserDateMillis(value: String): Long? {
-    val parts = browserDate.matchEntire(value)?.groupValues ?: return null
-    val year = parts[1].toInt().takeIf { it in 1..MaxBrowserYear } ?: return null
-    return try {
-        val calendar = browserCalendar()
-        calendar.set(year, parts[2].toInt() - 1, parts[3].toInt())
-        calendar.timeInMillis.takeIf { it <= MaxBrowserEpochMillis }
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-}
-
-internal fun browserDateFromMillis(millis: Long): String =
-    browserCalendar()
-        .apply { timeInMillis = millis }
-        .run {
-            String.format(
-                Locale.ROOT,
-                "%04d-%02d-%02d",
-                get(Calendar.YEAR),
-                get(Calendar.MONTH) + 1,
-                get(Calendar.DAY_OF_MONTH),
-            )
-        }
-
-internal data class BrowserClockTime(
-    val hour: Int,
-    val minute: Int,
-    val second: Int,
-    val millis: Int,
-) {
-    val millisOfDay
-        get() = ((hour * 60 + minute) * 60 + second) * 1000 + millis
-
-    fun canonical(): String = buildString {
-        append(String.format(Locale.ROOT, "%02d:%02d", hour, minute))
-        if (second != 0 || millis != 0) append(String.format(Locale.ROOT, ":%02d", second))
-        if (millis != 0) append(String.format(Locale.ROOT, ".%03d", millis).trimEnd('0'))
-    }
-}
-
-internal fun browserLocalTime(value: String): BrowserClockTime? {
-    val parts = browserTime.matchEntire(value)?.groupValues ?: return null
-    val hour = parts[1].toInt()
-    val minute = parts[2].toInt()
-    val second = parts[3].toIntOrNull() ?: 0
-    if (hour > 23 || minute > 59 || second > 59) return null
-    return BrowserClockTime(hour, minute, second, parts[4].padEnd(3, '0').toInt())
-}
 
 private fun browserWeekStart(value: String): Long? {
     val parts = browserWeek.matchEntire(value)?.groupValues ?: return null
-    val year = parts[1].toInt().takeIf { it in 1..MaxBrowserYear } ?: return null
+    val year = parts[1].toInt().takeIf { it in 1..MaxIsoYear } ?: return null
     val week = parts[2].toInt().takeIf { it in 1..53 } ?: return null
     return try {
-        val calendar = browserCalendar()
+        val calendar = isoCalendar()
         calendar.setWeekDate(year, week, Calendar.MONDAY)
-        calendar.timeInMillis.takeIf { it <= MaxBrowserEpochMillis }
+        calendar.timeInMillis.takeIf { it <= MaxIsoEpochMillis }
     } catch (_: IllegalArgumentException) {
         null
     }
+}
+
+private data class BrowserLocalDateTime(
+    val date: String,
+    val epochMillis: Long,
+    val time: IsoClockTime,
+)
+
+internal fun splitBrowserDateTime(value: String): Pair<String, String> {
+    val separator = value.indexOfFirst { it == 'T' || it == ' ' }
+    if (separator < 0) return value to ""
+    return value.substring(0, separator) to value.substring(separator + 1)
+}
+
+private fun browserLocalDateTime(value: String): BrowserLocalDateTime? {
+    val (date, timeText) = splitBrowserDateTime(value)
+    val dateMillis = isoDateMillis(date) ?: return null
+    val time = isoLocalTime(timeText) ?: return null
+    val epochMillis = dateMillis + time.millisOfDay
+    if (epochMillis > MaxIsoEpochMillis) return null
+    return BrowserLocalDateTime(date, epochMillis, time)
 }
 
 private fun browserTemporalValue(type: InputType, value: String): BigDecimal? {
     return when (type) {
-        InputType.DATE -> browserDateMillis(value)?.div(MillisPerDay)?.toBigDecimal()
-        InputType.TIME -> browserLocalTime(value)?.millisOfDay?.toBigDecimal()
-        InputType.DATETIME_LOCAL -> {
-            val date = browserDateMillis(value.substringBefore('T')) ?: return null
-            val time = browserLocalTime(value.substringAfter('T', "")) ?: return null
-            (date + time.millisOfDay).takeIf { it <= MaxBrowserEpochMillis }?.toBigDecimal()
-        }
+        InputType.DATE -> isoDateMillis(value)?.div(IsoMillisPerDay)?.toBigDecimal()
+        InputType.TIME -> isoLocalTime(value)?.millisOfDay?.toBigDecimal()
+        InputType.DATETIME_LOCAL -> browserLocalDateTime(value)?.epochMillis?.toBigDecimal()
         InputType.MONTH ->
             browserMonth.matchEntire(value)?.groupValues?.let { parts ->
                 val year = parts[1].toLong()
                 val month = parts[2].toInt()
-                val maxMonth = if (year == MaxBrowserYear.toLong()) MaxBrowserMonth else 12
+                val maxMonth = if (year == MaxIsoYear.toLong()) MaxBrowserMonth else 12
                 (year * 12 + month - 1).toBigDecimal().takeIf {
-                    year in 1L..MaxBrowserYear.toLong() && month in 1..maxMonth
+                    year in 1L..MaxIsoYear.toLong() && month in 1..maxMonth
                 }
             }
-        InputType.WEEK -> browserWeekStart(value)?.div(MillisPerDay)?.toBigDecimal()
+        InputType.WEEK -> browserWeekStart(value)?.div(IsoMillisPerDay)?.toBigDecimal()
         else -> null
     }
 }
+
+private fun BigDecimal.roundPositiveToInt(): BigDecimal =
+    when {
+        this <= BigDecimal.ONE -> BigDecimal.ONE
+        scale() <= 0 -> this
+        else -> setScale(0, RoundingMode.HALF_UP)
+    }
 
 internal fun BrowserUserActionControl.validBrowserDateTime(value: String): Boolean {
     val time = browserTemporalValue(inputType, value) ?: return false
@@ -165,9 +120,10 @@ internal fun BrowserUserActionControl.validBrowserDateTime(value: String): Boole
     val duration =
         when (inputType) {
             InputType.TIME,
-            InputType.DATETIME_LOCAL -> (increment ?: BigDecimal(60)) * BigDecimal(1000)
-            InputType.WEEK -> (increment ?: BigDecimal.ONE) * BigDecimal(7)
-            else -> increment ?: BigDecimal.ONE
+            InputType.DATETIME_LOCAL ->
+                increment?.scaleByPowerOfTen(3)?.roundPositiveToInt() ?: BigDecimal(60_000)
+            InputType.WEEK -> (increment?.roundPositiveToInt() ?: BigDecimal.ONE) * BigDecimal(7)
+            else -> increment?.roundPositiveToInt() ?: BigDecimal.ONE
         }
     return time.onStep(minimum, duration)
 }
@@ -175,11 +131,9 @@ internal fun BrowserUserActionControl.validBrowserDateTime(value: String): Boole
 internal fun BrowserUserActionControl.browserDateTimeWireValue(value: String): String {
     if (value.isEmpty()) return value
     return when (inputType) {
-        InputType.TIME -> browserLocalTime(value)?.canonical() ?: value
-        InputType.DATETIME_LOCAL -> {
-            val time = browserLocalTime(value.substringAfter('T', "")) ?: return value
-            value.substringBefore('T') + "T" + time.canonical()
-        }
+        InputType.TIME -> isoLocalTime(value)?.canonical() ?: value
+        InputType.DATETIME_LOCAL ->
+            browserLocalDateTime(value)?.let { "${it.date}T${it.time.canonical()}" } ?: value
         else -> value
     }
 }

@@ -78,6 +78,9 @@ internal fun CatalogColor() {
         OkouCatalogSection("Native roles", source = "Only the apps have these") {
             Swatches(
                 "Primary action" to okou.primaryAction,
+                "Text action" to okou.textAction,
+                "Text selection" to okou.textSelection.backgroundColor,
+                "Checked switch" to okou.checkedSwitchTrack,
                 "On primary action" to okou.onPrimaryAction,
                 "Primary pressed" to okou.primaryActionPressed,
                 "Quiet mark" to okou.quietMark,
@@ -177,8 +180,8 @@ private fun SwatchTile(color: Color, modifier: Modifier) {
 private fun MaterialSwatches(scheme: ColorScheme) {
     val roles =
         listOf(
-            Triple("Ink control", "primary", scheme.primary),
-            Triple("On an ink control", "onPrimary", scheme.onPrimary),
+            Triple("Accent control", "primary", scheme.primary),
+            Triple("On an accent control", "onPrimary", scheme.onPrimary),
             Triple("Tonal control", "secondaryContainer", scheme.secondaryContainer),
             Triple("Link", "tertiary", scheme.tertiary),
             Triple("Page", "surface", scheme.surface),

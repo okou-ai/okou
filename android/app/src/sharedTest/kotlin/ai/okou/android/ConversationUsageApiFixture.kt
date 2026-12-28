@@ -31,10 +31,9 @@ internal class ConversationUsageApiFixture(
                 reads += Json.decodeFromString<ChatThreadUsageRequest>(request.body.readUtf8())
                 beforeUsage()
                 if (emptyRuns) {
-                    jsonResponse("""{"runs":[]}""")
+                    """{"runs":[]}""".toJsonResponse()
                 } else {
-                    jsonResponse(
-                        """
+                    ("""
                         {"runs":[{"runId":"$HISTORY_RUN","usage":{
                         "version":1,"totalCredits":148,"settledAt":"$CHAT_DATE","breakdown":[
                         {"kind":"model/vendor/retired/tokens.input","credits":90,"providers":[
@@ -45,8 +44,8 @@ internal class ConversationUsageApiFixture(
                         "providers":[{"provider":"ledger","credits":22}]}
                         ]}}]}
                         """
-                            .trimIndent(),
-                    )
+                            .trimIndent())
+                        .toJsonResponse()
                 }
             } else null
         }

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-const MAX_HEADER_BYTES: usize = 64 * 1024;
+pub(super) const MAX_HEADER_BYTES: usize = 64 * 1024;
 
 pub async fn read_json<T: DeserializeOwned>(
     reader: &mut (impl AsyncRead + Unpin),
@@ -102,6 +102,8 @@ pub enum Control {
         node_version: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         screen_features: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fs_features: Vec<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         chrome_tab_group_title: bool,
         services: Vec<String>,

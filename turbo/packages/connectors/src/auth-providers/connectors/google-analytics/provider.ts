@@ -33,6 +33,7 @@ export const googleAnalyticsProvider: AuthCodeConnectorAuthProvider<"google-anal
           clientSecret,
           code,
           redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

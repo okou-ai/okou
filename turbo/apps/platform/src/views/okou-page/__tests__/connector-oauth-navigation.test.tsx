@@ -1,10 +1,17 @@
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import { screen, waitFor, within } from "@testing-library/react";
-import { test, expect } from "vitest";
+import { walletCallbackContract } from "@okouai/api-contracts/contracts/wallet";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { test, expect, vi } from "vitest";
 import { setupPage, startPage, click } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import { acme, design } from "./switcher-directory-fixture.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { initSentry } from "../../../lib/sentry.ts";
 import {
   browserAuthMethod,
@@ -20,6 +27,279 @@ import {
 } from "./chat-run-test-fixtures.ts";
 
 const context = testContext();
+
+function legacyAttempt() {
+  context.mocks.api(
+    connectorOAuthCompletionContract.submitReturn,
+    ({ respond }) => {
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Original callback" },
+      });
+    },
+  );
+}
+
+const attemptId = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
+const ticket = "a".repeat(43);
+
+function stageGitHub() {
+  context.mocks.api(
+    connectorOAuthCompletionContract.submitReturn,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({
+        target: { kind: "builtin", connectorSlug: "github" },
+        query: { code: "port-code", state: "review" },
+      });
+      return respond(200, { attemptId, ticket });
+    },
+  );
+}
+
+test("sign-in continues the same tab without sending provider credentials or the ticket to Clerk", async () => {
+  stageGitHub();
+  await startPage({
+    context,
+    auth: null,
+    host: "app.okou.ai",
+    path: "/connectors/github/callback?state=review&code=port-code",
+  });
+  await waitFor(() => {
+    expect(location.pathname).toBe("/sign-in");
+  });
+  expect(new URL(location.href).searchParams.get("redirect_url")).toBe(
+    "https://app.okou.ai/connectors/oauth/return",
+  );
+});
+
+test.each([
+  ["android", "app.okou.ai"],
+  ["ios", "staging-app.omby.ai"],
+] as const)(
+  "%s returns to the verified app without signing in or claiming success",
+  async (platform, host) => {
+    const navigation = context.mocks.browser.locationAssign();
+    await setupPage({
+      context,
+      auth: null,
+      host,
+      path: `/connectors/oauth/return#attemptId=${attemptId}&ticket=${ticket}&platform=${platform}`,
+    });
+    const destination = `https://${host}/native/connector-authorization?attemptId=${attemptId}${platform === "android" ? "&platform=android" : ""}#ticket=${ticket}`;
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      destination,
+    );
+    expect(navigation.calls).toStrictEqual([destination]);
+    expect(location.hash).toBe("");
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+  },
+);
+
+const originalToken = "original-token";
+
+async function switchBackToOriginalAccount(path: string, parameters: string) {
+  const clerk = context.mocks.clerk();
+  const reload = vi.spyOn(window.location, "reload");
+  const host = "app.okou.ai";
+  const cleanUrl = `https://${host}${path}`;
+  const user = { id: "original-user", fullName: "Original User" };
+  const session = { id: "original-session", token: originalToken };
+  const organization = {
+    activeOrg: design,
+    memberships: [{ id: "membership-design", organization: design }],
+  };
+  await setupPage({
+    context: createTestRuntime(context),
+    host,
+    path: path + parameters,
+  });
+  click(await findButton("Switch account"));
+  await waitFor(() => {
+    expect(mockedClerk.openSignIn.mock.lastCall?.[0]).toMatchObject({
+      fallbackRedirectUrl: cleanUrl,
+      forceRedirectUrl: cleanUrl,
+    });
+  });
+  clerk.user(user, session);
+  clerk.organization(organization);
+  clerk.stateChanged();
+  expect(location.href).toBe(cleanUrl);
+  expect(reload).toHaveBeenCalledOnce();
+  cleanup();
+  await setupPage({
+    context,
+    host,
+    path,
+    auth: { user, session, organization },
+  });
+}
+
+test("switching accounts across workspaces resumes the same browser return", async () => {
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ body, request, respond }) => {
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      const token = request.headers.get("authorization");
+      return token === `Bearer ${originalToken}`
+        ? respond(200, { status: "success", username: "octocat" })
+        : respond(400, {
+            error: { code: "BAD_REQUEST", message: "Wrong session" },
+          });
+    },
+  );
+  await switchBackToOriginalAccount(
+    "/connectors/oauth/return",
+    `#attemptId=${attemptId}&ticket=${ticket}`,
+  );
+  await screen.findByText(/^Connected as octocat\./);
+});
+
+test("switching to the original workspace reloads the same return without exposing the ticket", async () => {
+  const memberships = [acme, design].map((organization) => {
+    return { id: `membership-${organization.id}`, organization };
+  });
+  const clerk = context.mocks.clerk();
+  const reload = vi.spyOn(window.location, "reload");
+  mockedClerk.setActive.mockImplementation(({ organization }) => {
+    expect(organization).toBe(design.id);
+    clerk.organization({ activeOrg: design, memberships });
+    clerk.stateChanged();
+    return Promise.resolve();
+  });
+  const user = { id: "user_member", fullName: "Member" };
+  const requests: string[] = [];
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ body, request, respond }) => {
+      expect(request.credentials).toBe("include");
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      const workspace = request.headers.get("authorization") ?? "";
+      requests.push(workspace);
+      return workspace === `Bearer ${design.id}`
+        ? respond(200, { status: "success", username: "octocat" })
+        : respond(400, {
+            error: { code: "BAD_REQUEST", message: "Wrong session" },
+          });
+    },
+  );
+  const host = "app.okou.ai";
+  const path = "/connectors/oauth/return";
+  await setupPage({
+    context: createTestRuntime(context),
+    host,
+    path: `${path}#attemptId=${attemptId}&ticket=${ticket}`,
+    auth: {
+      user,
+      session: { token: acme.id },
+      organization: { activeOrg: acme, memberships },
+    },
+  });
+  click(await findButton("Switch workspace"));
+  click(within(await screen.findByRole("menu")).getByText(design.name));
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledOnce();
+  });
+  expect(location.href).toBe(`https://${host}${path}`);
+  // Simulate a fresh document with the same tab's session storage.
+  cleanup();
+  await setupPage({
+    context,
+    host,
+    path,
+    auth: {
+      user,
+      session: { token: design.id },
+      organization: { activeOrg: design, memberships },
+    },
+  });
+  await screen.findByText(/^Connected as octocat\./);
+  expect(requests).toStrictEqual([`Bearer ${acme.id}`, `Bearer ${design.id}`]);
+});
+
+test("an invalid managed Feishu callback cannot reuse another pending return in the same tab", async () => {
+  const requests: string[] = [];
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ body, respond }) => {
+      requests.push(body.attemptId);
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Wrong session" },
+      });
+    },
+  );
+  context.mocks.api(
+    connectorOAuthCompletionContract.submitReturn,
+    ({ respond }) => {
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Invalid state" },
+      });
+    },
+  );
+  await setupPage({
+    context: createTestRuntime(context),
+    path: `/connectors/oauth/return#attemptId=${attemptId}&ticket=${ticket}`,
+  });
+  await findButton("Switch account");
+  cleanup();
+  await setupPage({
+    context,
+    path: "/connectors/feishu/callback?code=new&state=invalid",
+  });
+  expect(requests).toStrictEqual([attemptId]);
+  await screen.findByText(/Invalid connector callback URL/u);
+});
+
+test("after switching accounts the preview still requires an explicit click for the reserved account and method", async () => {
+  const navigation = context.mocks.browser.locationAssign();
+  context.mocks.api(
+    connectorAccountsContract.inspect,
+    ({ body, request, respond }) => {
+      expect(body).toStrictEqual({ selections: [], oauthAttemptId: attemptId });
+      const token = request.headers.get("authorization");
+      if (token !== `Bearer ${originalToken}`) {
+        return respond(200, { results: [] });
+      }
+      return respond(200, {
+        results: [],
+        pendingAuthorization: {
+          connector: "GitHub",
+          target: { kind: "builtin", connectorSlug: "github" },
+          authMethod: "oauth",
+          family: "builtin",
+          account: { intent: "add" },
+          source: "cli",
+          scopes: ["read:user"],
+        },
+      });
+    },
+  );
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({
+        authMethod: "oauth",
+        account: { intent: "add" },
+        completion: { mode: "web", confirmationId: attemptId },
+      });
+      return respond(200, {
+        authorizationUrl: "https://github.example.test/approval",
+        oauthAttemptId: attemptId,
+      });
+    },
+  );
+  await switchBackToOriginalAccount(
+    "/connectors/oauth/confirm",
+    `?attemptId=${attemptId}`,
+  );
+  await screen.findByText("read:user");
+  expect(navigation.calls).toStrictEqual([]);
+  click(await findEnabledButton("Connect"));
+  await waitFor(() => {
+    expect(navigation.calls).toStrictEqual([
+      "https://github.example.test/approval",
+    ]);
+  });
+});
 
 test("a saved callback with an explicit icon retains its published URL", async () => {
   const url = "https://static.vm0.io/test-fixtures/connectors/github.svg";
@@ -55,16 +335,62 @@ test("connector-callbacks-007 a completed Mercury connection identifies its bank
   );
 });
 
+test.each([
+  ["code", "wallet-code", "success", "Link connected"],
+  ["error", "access_denied", "error", "Couldn’t connect Link"],
+] as const)(
+  "the Link wallet sends only its own %s callback fields",
+  async (key, value, status, heading) => {
+    const state = "w".repeat(43);
+    const requests: Record<string, string>[] = [];
+    context.mocks.api(
+      walletCallbackContract.callback,
+      ({ request, respond }) => {
+        expect(request.headers.get("authorization")).toBe("Bearer test-token");
+        requests.push(Object.fromEntries(new URL(request.url).searchParams));
+        return status === "success"
+          ? respond(200, { status, username: null })
+          : respond(200, {
+              status,
+              message: "Link wallet authorization was not completed",
+            });
+      },
+    );
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: `/connectors/link/callback?state=${state}&${key}=${value}&scope=wallet`,
+    });
+    await screen.findByRole("heading", { name: heading });
+    expect(requests).toStrictEqual([
+      { state, [key]: value, responseMode: "json" },
+    ]);
+    expect(location.pathname).toBe(`/connectors/link/callback/${status}`);
+    expect(location.search).not.toContain(state);
+    expect(location.search).not.toContain(value);
+  },
+);
+
+test("an incomplete Link return shows the callback error", async () => {
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/connectors/link/callback?code=wallet-code",
+  });
+  await screen.findByRole("heading", { name: "Couldn’t connect Link" });
+  expect(
+    screen.getByText(/Invalid connector callback URL/u),
+  ).toBeInTheDocument();
+  expect(location.pathname).toBe("/connectors/link/callback/error");
+});
+
 test("connector-callbacks-005 a refreshed Link receipt identifies the wallet while services are pending", async () => {
   context.mocks.api(connectorCatalogContract.get, ({ never }) => {
     return never();
   });
-  context.mocks.api(
-    builtinConnectorsSlugCallbackContract.callback,
-    ({ never }) => {
-      return never();
-    },
-  );
+  context.mocks.api(walletCallbackContract.callback, ({ never }) => {
+    return never();
+  });
   const page = await startPage({
     context,
     auth: null,
@@ -77,6 +403,7 @@ test("connector-callbacks-005 a refreshed Link receipt identifies the wallet whi
 });
 
 test("connector-callbacks-008 a denied Notion callback replaces the provider query with a recoverable error", async () => {
+  legacyAttempt();
   context.mocks.api(
     builtinConnectorsSlugCallbackContract.callback,
     ({ params, query, respond }) => {
@@ -108,18 +435,17 @@ test("connector-callbacks-008 a denied Notion callback replaces the provider que
   expect(result.searchParams.has("state")).toBeFalsy();
 });
 
-test("connector-callbacks-002 GitHub publishes its account and mark after the public callback", async () => {
+test("connector-callbacks-002 GitHub publishes its account only after authenticated completion", async () => {
+  stageGitHub();
   context.mocks.api(
-    builtinConnectorsSlugCallbackContract.callback,
-    ({ query, params, respond }) => {
-      expect(params.connectorSlug).toBe("github");
-      expect(query).toMatchObject({ code: "port-code", state: "review" });
+    connectorOAuthCompletionContract.complete,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
       return respond(200, { status: "success", username: "octocat" });
     },
   );
   await setupPage({
     context,
-    auth: null,
     path: "/connectors/github/callback?state=review&code=port-code",
     host: "app.okou.ai",
   });
@@ -139,6 +465,7 @@ test("a native denial keeps the connector error and an app return fallback after
   const attempt = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
   const destination = `ai.okou.ios://connector-authorization/${attempt}`;
   const navigation = context.mocks.browser.locationAssign();
+  legacyAttempt();
   context.mocks.api(
     builtinConnectorsSlugCallbackContract.callback,
     ({ respond }) => {
@@ -178,6 +505,7 @@ test.each([null, "app.okou.ai"] as const)(
     const destination = "ai.okou.ios://connector-authorization/" + attempt;
     const navigation = context.mocks.browser.locationAssign();
     const grant = context.mocks.deferred<void>();
+    legacyAttempt();
     context.mocks.api(
       builtinConnectorsSlugCallbackContract.callback,
       async ({ query, respond }) => {
@@ -237,6 +565,7 @@ test.each([
     const attempt = "b9a238d5-0fb4-43ec-9cd2-d8d5547911a9";
     const destination = "ai.okou.ios://connector-authorization/" + attempt;
     const navigation = context.mocks.browser.locationAssign();
+    legacyAttempt();
     context.mocks.api(
       builtinConnectorsSlugCallbackContract.callback,
       ({ never }) => {
@@ -273,6 +602,7 @@ test("an Android callback returns via the Android scheme and persists nativeAppP
   const attempt = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
   const destination = `ai.okou.android://connector-authorization/${attempt}`;
   const navigation = context.mocks.browser.locationAssign();
+  legacyAttempt();
   context.mocks.api(
     builtinConnectorsSlugCallbackContract.callback,
     ({ respond }) => {
@@ -311,6 +641,7 @@ test("a saved Android callback result reopens Android via nativeAppPlatform", as
   const attempt = "b9a238d5-0fb4-43ec-9cd2-d8d5547911a9";
   const destination = `ai.okou.android://connector-authorization/${attempt}`;
   const navigation = context.mocks.browser.locationAssign();
+  legacyAttempt();
   context.mocks.api(
     builtinConnectorsSlugCallbackContract.callback,
     ({ never }) => {
@@ -346,9 +677,14 @@ test("connector-oauth-receipts-001 closing the pending Stripe authorization retu
   context.mocks.browser.open(popup);
   const attempt = crypto.randomUUID();
   const authorizationUrl = "https://stripe.example.test/approval";
-  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
-    return respond(200, { authorizationUrl, oauthAttemptId: attempt });
-  });
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, request, respond }) => {
+      expect(request.credentials).toBe("include");
+      expect(body.completion).toStrictEqual({ mode: "web" });
+      return respond(200, { authorizationUrl, oauthAttemptId: attempt });
+    },
+  );
   const finalLookup = context.mocks.deferred<void>();
   context.mocks.api(
     connectorAccountsContract.oauthCompletion,

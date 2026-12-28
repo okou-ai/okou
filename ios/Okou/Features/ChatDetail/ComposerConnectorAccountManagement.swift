@@ -62,6 +62,7 @@ struct ComposerConnectorAccountManagement: View {
             OkouIcon("ellipsis", size: OkouIconSize.standard)
               .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
           }
+          .okouHoverEffect(.circle)
           .accessibilityLabel("Actions for \(account.label)").disabled(busy)
         }
         if !account.ready {
@@ -71,7 +72,9 @@ struct ComposerConnectorAccountManagement: View {
             Spacer(minLength: 0)
             Button("Reconnect") {
               store.connect(target: resources.connector.target, accountID: account.id)
-            }.disabled(busy)
+            }
+            .okouHoverEffect()
+            .disabled(busy)
           }
         }
         if let policy = page.policies.first(where: { $0.connectionId == account.id }) {

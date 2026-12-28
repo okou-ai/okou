@@ -46,7 +46,7 @@ private fun ChatOptionsPayload.searchFields() = buildList {
         // Count button labels when checking for ambiguity, but never show them.
         for (action in actions) add(SearchField("label", action.label, visible = false))
     }
-    if (note != null) add(SearchField("note", note))
+    note?.let { add(SearchField("note", it)) }
 }
 
 private fun HistoryWorkflowRecap.searchFields() = buildList {

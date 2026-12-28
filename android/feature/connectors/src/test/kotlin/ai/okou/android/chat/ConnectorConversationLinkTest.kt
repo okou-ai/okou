@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.ConnectorConversationLink as Link
 import ai.okou.android.connectors.PermissionDuration
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,7 +17,7 @@ class ConnectorConversationLinkTest {
         fun batch(items: String) =
             "$base&items=${java.net.URLEncoder.encode(items, "UTF-8")}&callbackPrompt=Go"
         val valid = batch("[$item]")
-        fun classify(url: String): ConnectorConversationLink? =
+        fun classify(url: String): Link? =
             classifyConnectorConversationLink(
                 url,
                 checkNotNull(TrustedPlatformUrls.parseTrustedPlatformUrl(url, webOrigin = origin)),
@@ -27,15 +28,14 @@ class ConnectorConversationLinkTest {
             )
         fun assertBatch(url: String): ConnectorConversationRequest {
             val request = classify(url) as ConnectorConversationRequest
-            assertEquals(
+            val expected =
                 ConnectorConversationAction.Permissions(
                     listOf(Permission("github", "read")),
                     allow = true,
                     duration = PermissionDuration.Hour,
                     batch = true,
-                ),
-                request.action,
-            )
+                )
+            assertEquals(expected, request.action)
             return request
         }
 
@@ -44,7 +44,7 @@ class ConnectorConversationLinkTest {
             assertEquals(8192, "$prefix$atLimit".encodeToByteArray().size)
             assertEquals(8193, "$prefix$overLimit".encodeToByteArray().size)
             assertBatch(atLimit)
-            assertTrue(classify(overLimit) is ConnectorConversationLink.Unavailable)
+            assertTrue(classify(overLimit) is Link.Unavailable)
         }
 
         // The default port disappears on resolution, so only the raw URL exceeds the limit.
@@ -64,10 +64,6 @@ class ConnectorConversationLinkTest {
                 "$valid&expiresIn=30d",
                 "$valid#frag",
             )
-        for (url in invalidBatchUrls) assertEquals(
-            url,
-            ConnectorConversationLink.Unavailable,
-            classify(url),
-        )
+        for (url in invalidBatchUrls) assertEquals(url, Link.Unavailable, classify(url))
     }
 }

@@ -134,6 +134,73 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     }
 
     @Test
+    fun sendToMostRecentChatRollsBackToNewerActivityAndRetriesWithTheSameSortId() =
+        refreshedModelTest(settle = true) { service, list ->
+            val firstPost = deferred<SendRequestVariant1>()
+            val response = gate()
+            val delivery =
+                object : FakeDraftComposerService() {
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        if (firstPost.complete(request)) response.await()
+                        return super.sendInput(request)
+                    }
+                }
+            val journal =
+                ComposerJournalStore(
+                    ApplicationProvider.getApplicationContext(),
+                    temporary.newFolder(),
+                    StandardTestDispatcher(testScheduler),
+                )
+            val owner = ViewModelStore()
+            try {
+                val composer = owner.testModel {
+                    ChatComposerModel(
+                        delivery,
+                        journal,
+                        identity,
+                        authorized = { true },
+                        onFailure = { throw it },
+                        accepted = chatModels::refreshAfterSend,
+                        sendActions = list.composerSendActions(),
+                    )
+                }
+                val target = ComposerTarget(threadId = CHAT_PERSONAL)
+                fun message() = composer.uiState.value.messagesFor(CHAT_PERSONAL).single()
+                settleAfter { composer.open(target) }
+                composer.edit(target, "Follow up")
+                composer.send(target)
+                assertTrue(message().sending)
+                assertEquals("", composer.uiState.value.entry(target).text)
+                val sortId = checkNotNull(firstPost.await().chatThreadSortEventId)
+
+                service.listRead = { page(laterChatEvent()) }
+                refreshList(list, settle = true)
+                assertEquals(CHAT_IN_PROJECT, list.state.confirmedThreads.first().id)
+                assertEquals(bothChats, list.state.threadIds())
+                assertTrue(message().sending)
+
+                service.listRead = { EmptyChatEvents }
+                reject(response, httpError(422), settle = true)
+                assertEquals(bothChats.reversed(), list.state.threadIds())
+                val rejected = message()
+                assertEquals(TextDisposition.Rejected, rejected.disposition)
+                assertEquals("Follow up", rejected.text)
+
+                settleAfter { composer.retryRejectedSend(CHAT_PERSONAL, rejected.eventId) }
+                assertEquals(TextDisposition.Accepted, message().disposition)
+                assertEquals(bothChats, list.state.threadIds())
+                service.listRead = { page(chatEventWire(sortId, 19, kind = "sort_touched")) }
+                refreshList(list, settle = true)
+                assertEquals(bothChats.reversed(), list.state.threadIds())
+                assertEquals(rejected.eventId, message().eventId)
+            } finally {
+                response.cancel()
+                runStep { owner.clear() }
+                journal.close()
+            }
+        }
+
+    @Test
     fun sendReceiptKeepsActivityUntilTheSortEventOrAnExplicitReconciliation(): Unit =
         refreshedModelTest(
             settle = true,
@@ -182,14 +249,11 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     fun delayedMissingChatReceiptReachesTheReplacementAfterTheOlderEditorDetaches() {
         val detail = deferred<ThreadDetail>()
         val started = gate()
-        refreshedModelTest(
-            setup = {
-                detailRead = {
-                    started.complete(Unit)
-                    detail.await()
-                }
-            },
-        ) { _, chats ->
+        refreshedModelTest({
+            detailRead = {
+                started.signalAndAwait { detail.await() }
+            }
+        }) { _, chats ->
             val store =
                 ComposerJournalStore(
                     ApplicationProvider.getApplicationContext(),
@@ -290,13 +354,11 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     fun aNewerDetailCheckSupersedesOnlyAnOlderDetailDenial() {
         val started = gate()
         val response = deferred<ThreadDetail>()
-        catchUpModelTest(
-            setup = {
-                detailRead = {
-                    if (started.complete(Unit)) response.await() else ThreadDetail(null)
-                }
-            },
-        ) { _, model ->
+        catchUpModelTest({
+            detailRead = {
+                if (started.complete(Unit)) response.await() else ThreadDetail(null)
+            }
+        }) { _, model ->
             val id = CHAT_IN_PROJECT
             val history = historyCheckpoint(id)
             workspaceCache.saveHistory(history, 1234)
@@ -342,12 +404,10 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     fun detailAccessSupersessionRespectsDeletionBoundaries() {
         val details = RequestQueue<ThreadDetail>()
         val histories = RequestQueue<HistoryPage>()
-        catchUpModelTest(
-            setup = {
-                detailRead = { details.next() }
-                historyRowsRead = { _, _ -> histories.next() }
-            },
-        ) { source, model ->
+        catchUpModelTest({
+            detailRead = { details.next() }
+            historyRowsRead = { _, _ -> histories.next() }
+        }) { source, model ->
             val id = CHAT_IN_PROJECT
             val history = historyCheckpoint(id)
             val sync = ConversationHistorySync(source, UnconfinedTestDispatcher(testScheduler))
@@ -583,14 +643,13 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
                         }
                     }
                     deleteWrite = { threadId, eventId ->
-                        if (status != 400) {
+                        if (status != 400)
                             deletion =
                                 deletedEvent(
                                     18,
                                     if (status == 404) AltEventId else eventId,
                                     threadId,
                                 )
-                        }
                         when (status) {
                             204 -> readbackUnavailable = true
                             null -> throw IOException("Unavailable response")
@@ -667,8 +726,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
             val held = deferred<ThreadDetail>()
             detail = {
                 detail = { ThreadDetail(null) }
-                started.complete(Unit)
-                held.await()
+                started.signalAndAwait { held.await() }
             }
             start()
             started.await()

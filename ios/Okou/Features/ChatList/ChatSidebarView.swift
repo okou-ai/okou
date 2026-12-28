@@ -62,11 +62,11 @@ struct ChatSidebarView: View {
 
   private struct ProjectEditor {
     let dialog: OkouNameDialog.Request
-    /// The Project being renamed; nil names a new one.
-    let projectID: String?
+    let projectID: String
   }
 
   @State private var projectEditor: ProjectEditor?
+  @State private var creatingProject = false
   @State private var membershipThread: ChatThread?
   @State private var deletingProject: ChatProject?
   @State private var projectAction: Task<Void, Never>?
@@ -75,6 +75,7 @@ struct ChatSidebarView: View {
   /// Rows have scrolled under the top bar, so the workspace name gives way to them.
   @State private var isScrolled = false
   @Environment(\.newChatActivation) private var newChatActivation
+  @Environment(\.workspaceDisplay) private var display
   /// The scheme the page behind the Settings sheet resolved: the chosen one, or the system's.
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -139,7 +140,6 @@ struct ChatSidebarView: View {
           .listRowBackground(Color.clear)
       } else if case .hasData(let presentation) = presentation {
         threadSection(presentation)
-        // The inbox explains itself inside the section, below its projects.
         if !presentation.isInbox && presentation.isEmpty && listError == nil
           && actionStatus.error == nil
         {
@@ -173,8 +173,7 @@ struct ChatSidebarView: View {
     .scrollContentBackground(.hidden)
     // The top is the system's soft edge (the app's default): rows blur away under the glass
     // buttons. The workspace name would sit over chat titles there, so it leaves as soon as
-    // rows scroll under the bar, as Slack's does. The bottom has no edge effect, as
-    // everywhere in the app: rows pass plainly under the footer's glass.
+    // rows scroll under the bar. Keep the bottom free of blur.
     .scrollEdgeEffectHidden(true, for: .bottom)
     .onScrollGeometryChange(for: Bool.self) { geometry in
       geometry.contentOffset.y + geometry.contentInsets.top > OkouSpace.xs
@@ -184,9 +183,10 @@ struct ChatSidebarView: View {
     // The list starts a step below the header, so the first row's selection never touches
     // the glass buttons.
     .safeAreaBar(edge: .top, spacing: OkouSpace.md) {
-      VStack(spacing: 0) {
-        header.padding(.horizontal, rowInset)
-      }
+      header
+        .containerCornerOffset(.horizontal, sizeToFit: true)
+        .padding(.horizontal, rowInset)
+        .padding(.top, display.headerMargin)
     }
     .safeAreaBar(edge: .bottom, spacing: 0) { footer.chatFeedbackAnchor() }
     // VoiceOver's escape gesture returns to the chat.
@@ -202,6 +202,10 @@ struct ChatSidebarView: View {
       ).frame(width: 0, height: 0)
     }
     .chatProjectMembershipPicker(workspace: store, thread: $membershipThread)
+    .sheet(isPresented: $creatingProject) {
+      ChatProjectSheet(workspace: store, thread: nil)
+        .id(ObjectIdentifier(store))
+    }
     .alert(
       "Delete project?",
       isPresented: Binding(
@@ -269,13 +273,18 @@ struct ChatSidebarView: View {
       threadFilter: threadFilter,
       hasUnreadChats: hasUnreadForMarkAll == true, markingAllRead: listStatus.markingAllRead,
       updatingChats: !mutations.updatingThreads.isEmpty, needsUpgrade: actionStatus.needsUpgrade,
-      newProject: { showEditor(creationEditor) })
+      newProject: showNewProject)
+  }
+
+  private func showNewProject() {
+    creatingProject = true
   }
 
   /// For you is always the list's first row, whatever the chats below it are doing.
   private var forYouRow: some View {
     ForYouSidebarRow(
-      summary: forYouSummary, rowInset: rowInset, open: store.sidebarInteraction.openForYou)
+      summary: forYouSummary, selected: store.sidebarInteraction.selectsForYou,
+      open: store.sidebarInteraction.openForYou)
   }
 
   /// For you, then the projects, oldest first, then the chats outside them. Each list leads
@@ -312,9 +321,7 @@ struct ChatSidebarView: View {
           }
         }
       }
-      let inboxEmpty =
-        contents.isInbox && chats.isEmpty && listError == nil && actionStatus.error == nil
-      if !contents.projects.isEmpty && (!chats.isEmpty || inboxEmpty) {
+      if !contents.projects.isEmpty && !chats.isEmpty {
         // A hairline closes the projects, so their chats never run into the list below.
         OkouListDivider()
           .listRowInsets(
@@ -330,9 +337,7 @@ struct ChatSidebarView: View {
           thread, showsStatusColumn: !contents.projects.isEmpty || chats.showsStatusColumn,
           pinNeighbors: contents.pinNeighbors(of: thread.id))
       }
-      // The inbox explains an empty list below any projects: its archived chats are one
-      // filter away, and without any it waits for the first chat.
-      if inboxEmpty {
+      if contents.isInbox && contents.isEmpty && listError == nil && actionStatus.error == nil {
         Text(
           contents.hasHiddenArchivedChats ? "Your inbox is empty" : "Your chats will appear here."
         )
@@ -373,7 +378,7 @@ struct ChatSidebarView: View {
         .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .accessibilityIdentifier(filter == .recent ? "show-all-chats" : "show-archived-chats")
     .listRowInsets(.horizontal, rowInset)
     .listRowSeparator(.hidden)
@@ -406,8 +411,7 @@ struct ChatSidebarView: View {
     ChatSidebarProjectRow(
       group: group, store: store, expanded: expanded,
       isPending: projectState.pending.contains(group.id), needsUpgrade: actionStatus.needsUpgrade,
-      isCreating: actionStatus.isCreating, rowInset: rowInset,
-      statusColumn: statusColumn, close: close,
+      isCreating: actionStatus.isCreating, statusColumn: statusColumn, close: close,
       rename: { showEditor(editor(project: group.project)) },
       delete: { deletingProject = group.project })
   }
@@ -421,27 +425,12 @@ struct ChatSidebarView: View {
       projectID: project.id)
   }
 
-  /// A new Project joins the end of the Projects, unfolded, as the web's Create Project does.
-  private var creationEditor: ProjectEditor {
-    ProjectEditor(
-      dialog: OkouNameDialog.Request(
-        title: String(localized: "New project"),
-        placeholder: String(localized: "Project name"), name: "",
-        maximumLength: 120, accessibilityIdentifier: "project-name"),
-      projectID: nil)
-  }
-
   private func saveProjectName(_ name: String) {
     guard let request = projectEditor else { return }
     projectEditor = nil
     projectAction?.cancel()
     projectAction = Task {
-      let saved =
-        if let projectID = request.projectID {
-          await store.projects.rename(projectID, name: name)
-        } else {
-          await store.projects.create(name: name) != nil
-        }
+      let saved = await store.projects.rename(request.projectID, name: name)
       guard !Task.isCancelled, !saved else { return }
       projectEditor = ProjectEditor(
         dialog: OkouNameDialog.Request(
@@ -469,24 +458,10 @@ struct ChatSidebarView: View {
       ChatSidebarThreadLabel(thread: thread, workspace: store, showsStatusColumn: showsStatusColumn)
         .equatable()
     }
-    .buttonStyle(.plain)
-    .listRowInsets(
-      EdgeInsets(top: 0, leading: rowInset + indentation, bottom: 0, trailing: rowInset)
+    .modifier(
+      SidebarRow(
+        id: "chat-\(thread.id)", selected: selectedThreadID == thread.id, indentation: indentation)
     )
-    .listRowSeparator(.hidden)
-    // Opaque, as Messages' rows are, so the list's own removal animation covers a departing
-    // row rather than showing its title through the row that takes its place.
-    .listRowBackground(
-      RoundedRectangle(cornerRadius: OkouRadius.control)
-        .fill(
-          selectedThreadID == thread.id
-            ? OkouColor.stateSelected : .clear
-        )
-        .padding(.leading, OkouSpace.md + indentation)
-        .padding(.trailing, OkouSpace.md)
-        .background(OkouColor.sidebar)
-    )
-    .accessibilityIdentifier("chat-\(thread.id)")
     .accessibilityAddTraits(selectedThreadID == thread.id ? .isSelected : [])
     .contextMenu {
       ChatThreadMenuContent(
@@ -563,7 +538,9 @@ struct ChatSidebarView: View {
 
 extension ChatSidebarView {
   /// This render's selected chat, with the synchronous value for a first render.
-  private var selectedThreadID: String? { resolvedSelection ?? store.selectedThreadID }
+  private var selectedThreadID: String? {
+    store.sidebarInteraction.selectsForYou ? nil : resolvedSelection ?? store.selectedThreadID
+  }
 
   /// This render's Project state, with the synchronous value for a first render.
   private var projectState: ChatProjectStore.Presentation {
@@ -581,7 +558,6 @@ private struct ChatSidebarProjectRow: View {
   /// resolves.
   let needsUpgrade: Bool
   let isCreating: Bool
-  let rowInset: CGFloat
   let statusColumn: CGFloat
   let close: () -> Void
   let rename: () -> Void
@@ -625,8 +601,7 @@ private struct ChatSidebarProjectRow: View {
       .frame(minHeight: OkouControl.listRow)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
-    .accessibilityIdentifier("project-\(project.id)")
+    .modifier(SidebarRow(id: "project-\(project.id)"))
     // The badge is drawn only, so the value names it, as the menu button's does.
     .accessibilityValue(
       [
@@ -635,9 +610,6 @@ private struct ChatSidebarProjectRow: View {
         working ? String(localized: "Working") : nil
       ].compactMap { $0 }.joined(separator: ", ")
     )
-    .listRowInsets(EdgeInsets(top: 0, leading: rowInset, bottom: 0, trailing: rowInset))
-    .listRowSeparator(.hidden)
-    .listRowBackground(Color.clear)
     .contextMenu {
       Button("New chat", okouSymbol: "square-pen") {
         store.startNewChat(projectID: project.id)
@@ -722,12 +694,54 @@ private struct ChatSidebarThreadStates: View {
   }
 }
 
+/// The pointer and selection share one surface. A system highlight on the plain button
+/// would scale the label and draw a second, narrower rectangle inside the selection.
+private struct SidebarRow: ViewModifier {
+  let id: String
+  var selected = false
+  var indentation: CGFloat = 0
+  @Environment(\.isEnabled) private var isEnabled
+  @State private var hovering = false
+
+  #if DEBUG || STAGING
+    /// Preview one row by accessibility identifier on devices without a paired pointer.
+    private static let hoverPreviewID = ProcessInfo.processInfo.environment["OKOU_SIDEBAR_HOVER_ID"]
+  #endif
+
+  private var isHovered: Bool {
+    guard isEnabled, UIDevice.current.userInterfaceIdiom == .pad else { return false }
+    #if DEBUG || STAGING
+      if id == Self.hoverPreviewID { return true }
+    #endif
+    return hovering
+  }
+
+  private var fill: Color {
+    if isHovered { return selected ? OkouColor.stateSelectedHover : OkouColor.stateHover }
+    return selected ? OkouColor.stateSelected : .clear
+  }
+
+  func body(content: Content) -> some View {
+    let inset = OkouSpace.md
+    content
+      .buttonStyle(.plain)
+      .padding(.horizontal, OkouControl.pageInset - inset)
+      .background(fill, in: RoundedRectangle(cornerRadius: OkouRadius.control))
+      .onHover { hovering = $0 }
+      .listRowInsets(EdgeInsets(top: 0, leading: inset + indentation, bottom: 0, trailing: inset))
+      .listRowSeparator(.hidden)
+      // Keep the row opaque so removal animations cover the departing title.
+      .listRowBackground(OkouColor.sidebar)
+      .accessibilityIdentifier(id)
+  }
+}
+
 /// The way into For you, drawn as a chat row is: its glyph in the status column at the chat
 /// glyph's size and grey, its title on the chats' edge, and the unread dot in the trailing
 /// column, with the medium title an unread chat has.
 private struct ForYouSidebarRow: View {
   let summary: Loadable<Bool>
-  let rowInset: CGFloat
+  let selected: Bool
   let open: () -> Void
 
   private var states: OkouChatStates {
@@ -744,10 +758,7 @@ private struct ForYouSidebarRow: View {
           .accessibilityHidden(true)
       }
     }
-    .buttonStyle(.plain)
-    .listRowInsets(EdgeInsets(top: 0, leading: rowInset, bottom: 0, trailing: rowInset))
-    .listRowSeparator(.hidden)
-    .listRowBackground(Color.clear)
-    .accessibilityIdentifier("for-you-sidebar")
+    .modifier(SidebarRow(id: "for-you-sidebar", selected: selected))
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }

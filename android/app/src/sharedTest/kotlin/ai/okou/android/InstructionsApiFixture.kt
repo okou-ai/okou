@@ -52,9 +52,8 @@ class InstructionsApiFixture : Closeable {
                         return MockResponse().setResponseCode(404)
                     if (request.method == "GET") {
                         beforeRead()
-                        if (rejectRead) {
+                        if (rejectRead)
                             return MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
-                        }
                     }
                     if (denied) return errorResponse("FORBIDDEN", "Unavailable", 403)
                     if (request.method == "PUT") {
@@ -69,7 +68,7 @@ class InstructionsApiFixture : Closeable {
                             externalEdit(content)
                         }
                     }
-                    return jsonResponse(body()).also {
+                    return body().toJsonResponse().also {
                         if (request.method == "PUT" && disconnectSave)
                             it.setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                     }

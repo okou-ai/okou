@@ -1,3 +1,4 @@
+import { hostedSiteLabel } from "@okouai/core/hosted-site-preview";
 import {
   HOSTED_SITE_FILES_PATH,
   HOSTED_SITE_FILE_DOWNLOAD_PATH,
@@ -36,7 +37,7 @@ export async function siteDownloadResponse(
       request.method === "HEAD"
         ? null
         : JSON.stringify({
-            publicSlug: new URL(publication.siteUrl).hostname.split(".")[0],
+            publicSlug: hostedSiteLabel(new URL(publication.siteUrl).hostname),
             files,
           }),
       {

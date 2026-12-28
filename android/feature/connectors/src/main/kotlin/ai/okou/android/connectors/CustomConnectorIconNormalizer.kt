@@ -1,7 +1,8 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
-import android.content.ContentResolver
+import ai.okou.android.share.isAllowedSharedUri
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -62,12 +63,18 @@ sealed interface CustomConnectorIconResult {
 }
 
 internal suspend fun normalizeCustomConnectorIcon(
-    resolver: ContentResolver,
+    context: Context,
     uri: Uri,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): CustomConnectorIconResult =
     withContext(dispatcher) {
         currentCoroutineContext().ensureActive()
+        if (!isAllowedSharedUri(context, uri)) {
+            return@withContext CustomConnectorIconResult.Failure(
+                CustomConnectorIconError.Unreadable,
+            )
+        }
+        val resolver = context.contentResolver
         val mimeType =
             try {
                 resolver.getType(uri)?.lowercase(Locale.ROOT)?.substringBefore(';')?.trim()

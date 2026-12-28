@@ -30,8 +30,7 @@ class WorkspaceSearchCardExcerptTest {
         val source = card.replace("\"label\":\"Brief\"", "\"label\"\r\n  :\r\n  \"Brief\"")
         assertLastMatch(source, "Brief", "📋 Plan Brief Long", 8..12)
 
-        val saved = recap.replace("\"title\":", "\"title\":\n    ")
-        assertWorkflowMatch(saved, "changes")
+        assertWorkflowMatch(recap.replace("\"title\":", "\"title\":\n    "), "changes")
     }
 
     @Test
@@ -45,8 +44,7 @@ class WorkspaceSearchCardExcerptTest {
 
     @Test
     fun savedTitleKeepsTheSpacingUsedByTheRecapDecoder() {
-        val source = recap.replace("Morning digest", " Morning digest ")
-        assertWorkflowMatch(source, "digest")
+        assertWorkflowMatch(recap.replace("Morning digest", " Morning digest "), "digest")
     }
 
     @Test
@@ -60,8 +58,7 @@ class WorkspaceSearchCardExcerptTest {
     fun aButtonOrRepeatedLabelCannotSupplyOffsetsForAnotherChoice() {
         val escaped = card.replace("\"label\":\"Brief\"", "\"label\":\"\\u0046ast\"")
         for (source in listOf(escaped.replace("Use it", "Fast"), escaped.replace("Long", "Fast"))) {
-            val message = "$source\n\nFast delivery."
-            assertLastMatch(message, "Fast", "Fast delivery.", 0..3)
+            assertLastMatch("$source\n\nFast delivery.", "Fast", "Fast delivery.", 0..3)
         }
     }
 
@@ -135,8 +132,7 @@ class WorkspaceSearchCardExcerptTest {
             "> ~~~html-preview\r\n> <p title='Sales'>📈 Sales &amp;\r\n>    Sales</p>\r\n> ~~~"
         val matches = Regex("Sales").findAll(source).map { it.range }.toList()
         val text = "📈 Sales & Sales"
-        val selected = listOf(matches.first(), matches.last())
-        val excerpt = previewExcerpt(source, selected)
+        val excerpt = previewExcerpt(source, listOf(matches.first(), matches.last()))
         assertEquals(Excerpt(text, listOf(11..15), matches.last()), excerpt)
         assertEquals("0/0", excerpt.readingBlock(source))
         for (hidden in listOf(matches.first(), source.match("amp"))) {
@@ -202,10 +198,9 @@ class WorkspaceSearchCardExcerptTest {
         val matches =
             listOf(source.match("copy2026"), source.match("notin"), source.match("Roadmap"))
         val text = "©2026 ∉ Roadmap"
-        assertEquals(
-            Excerpt(text, listOf(text.match("2026"), text.match("Roadmap")), matches.first()),
-            previewExcerpt(source, matches),
-        )
+        val expected =
+            Excerpt(text, listOf(text.match("2026"), text.match("Roadmap")), matches.first())
+        assertEquals(expected, previewExcerpt(source, matches))
     }
 
     @Test

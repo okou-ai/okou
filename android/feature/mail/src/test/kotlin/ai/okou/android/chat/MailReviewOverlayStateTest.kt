@@ -119,8 +119,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             // Release batch while holding first draft read -> streaming delivers the row summary,
             // and opening the row exposes the lazy detail skeleton label.
             checkNotNull(fixture.batchReadGate).complete(Unit)
-            val pendingFirstDraftRow = batchRow("Release review", "Draft · not sent")
-            awaitNode(pendingFirstDraftRow).performClick()
+            awaitNode(batchRow("Release review", "Draft · not sent")).performClick()
             waitUnmergedTag("mail-review-detail-skeleton")
             compose
                 .onNodeWithTag("mail-review-detail-skeleton", useUnmergedTree = true)
@@ -140,8 +139,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
 
             onIdle { checkNotNull(fixture.batchReadGate).complete(Unit) }
             waitNode(hasText("Quarterly follow-up") and inPanel)
-            val resolvedDialog = onIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
-            assertSame(initialDialog, resolvedDialog)
+            assertSame(initialDialog, onIdle { checkNotNull(ShadowDialog.getLatestDialog()) })
         }
 
     @Test

@@ -10,7 +10,6 @@ public enum NodeControlMessage: Sendable, Equatable {
     hostId: String?, workspaces: [String: String], permissions: JSONValue,
     installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
   case refreshIrohTransport
-  case refreshLocalAgentHooks
   case v3Presence(String)
   case v3Response(String, JSONValue)
   case chrome(String?)
@@ -49,8 +48,6 @@ public enum NodeControlMessage: Sendable, Equatable {
       value = .object(fields)
     case .refreshIrohTransport:
       value = .object(["type": .string("refreshIrohTransport")])
-    case .refreshLocalAgentHooks:
-      value = .object(["type": .string("refreshLocalAgentHooks")])
     case .v3Presence(let channel):
       value = .object(["type": .string("v3Presence"), "channel": .string(channel)])
     case .v3Response(let id, let body):
@@ -136,6 +133,11 @@ private struct ChromeProfileEnvelope: Decodable {
   let profiles: [ChromeProfile]
 }
 
+public struct ChromeStatus: Sendable, Equatable {
+  public var profiles: [ChromeProfile] = []
+  public var notice: String?
+}
+
 public struct ChromeRegistration: Sendable {
   public let extensionID: String
   private let allowedOrigins: [String]
@@ -175,139 +177,6 @@ public struct ChromeRegistration: Sendable {
   }
 }
 
-public enum LocalAgentHookStatus: String, Decodable, Sendable, Equatable {
-  case ready
-  case missing
-  case outdated
-  case untrusted
-  case cliNotFound = "cli_not_found"
-}
-
-public struct LocalAgentHooksHealth: Decodable, Sendable, Equatable {
-  public let claude: LocalAgentHookStatus
-  public let codex: LocalAgentHookStatus
-  public let antigravity: LocalAgentHookStatus
-
-  public init(
-    claude: LocalAgentHookStatus = .cliNotFound,
-    codex: LocalAgentHookStatus = .cliNotFound,
-    antigravity: LocalAgentHookStatus = .cliNotFound
-  ) {
-    self.claude = claude
-    self.codex = codex
-    self.antigravity = antigravity
-  }
-
-  public var detectedHarnesses: [(name: String, status: LocalAgentHookStatus)] {
-    let all: [(String, LocalAgentHookStatus)] = [
-      ("Claude Code", claude),
-      ("Codex", codex),
-      ("Antigravity", antigravity),
-    ]
-    return all.filter { $0.1 != .cliNotFound }
-  }
-
-  public var hasDetectedTools: Bool { !detectedHarnesses.isEmpty }
-
-  public var allReady: Bool {
-    hasDetectedTools && detectedHarnesses.allSatisfy { $0.status == .ready }
-  }
-
-  public var anyReady: Bool {
-    detectedHarnesses.contains { $0.status == .ready }
-  }
-
-  public var needsUpdate: Bool {
-    detectedHarnesses.contains { $0.status == .outdated }
-  }
-
-  public var detectedNames: [String] {
-    detectedHarnesses.map(\.name)
-  }
-
-  public var pendingNames: [String] {
-    detectedHarnesses.filter { $0.status != .ready }.map(\.name)
-  }
-}
-
-public struct LocalAgentHooksInstallResult: Decodable, Sendable, Equatable {
-  public let health: LocalAgentHooksHealth
-  public let codexNeedsManualTrust: Bool
-
-  public init(health: LocalAgentHooksHealth, codexNeedsManualTrust: Bool = false) {
-    self.health = health
-    self.codexNeedsManualTrust = codexNeedsManualTrust
-  }
-}
-
-/// Runs the bundled `okou-node hooks <status|install|uninstall> --json` helper
-/// so Desktop can inspect and toggle local coding agent integration without a terminal.
-public struct LocalAgentHooksManager: Sendable {
-  private let helper: URL
-  private let helpersDirectory: URL
-  private let home: URL
-
-  public init(
-    helpersDirectory: URL,
-    home: URL = FileManager.default.homeDirectoryForCurrentUser
-  ) {
-    self.helpersDirectory = helpersDirectory
-    self.helper = helpersDirectory.appendingPathComponent("okou-node")
-    self.home = home
-  }
-
-  public func status() async throws -> LocalAgentHooksHealth {
-    let data = try await run(arguments: ["hooks", "status", "--json"])
-    return try JSONDecoder().decode(LocalAgentHooksHealth.self, from: data)
-  }
-
-  public func install() async throws -> LocalAgentHooksInstallResult {
-    let data = try await run(arguments: ["hooks", "install", "--json"])
-    return try JSONDecoder().decode(LocalAgentHooksInstallResult.self, from: data)
-  }
-
-  public func uninstall() async throws -> LocalAgentHooksHealth {
-    let data = try await run(arguments: ["hooks", "uninstall", "--json"])
-    return try JSONDecoder().decode(LocalAgentHooksHealth.self, from: data)
-  }
-
-  private func run(arguments: [String]) async throws -> Data {
-    let helperURL = helper
-    let helpersDir = helpersDirectory
-    let homeURL = home
-    return try await Task.detached(priority: .userInitiated) {
-      guard FileManager.default.isExecutableFile(atPath: helperURL.path) else {
-        throw DesktopFailure(
-          "missing_helper", "Reinstall Okou Desktop to manage local coding agents.")
-      }
-      let process = Process()
-      process.executableURL = helperURL
-      process.arguments = arguments
-      process.currentDirectoryURL = homeURL
-      process.environment = NodeProcessManager.buildEnvironment(
-        helpersDirectory: helpersDir, home: homeURL)
-      let stdoutPipe = Pipe()
-      let stderrPipe = Pipe()
-      process.standardInput = FileHandle.nullDevice
-      process.standardOutput = stdoutPipe
-      process.standardError = stderrPipe
-      try process.run()
-      let stdout = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-      let stderr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-      process.waitUntilExit()
-      guard process.terminationStatus == 0 else {
-        let detail =
-          String(data: stderr, encoding: .utf8)?
-          .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        throw DesktopFailure(
-          "hooks_failed",
-          detail.isEmpty ? "Couldn’t update coding agent integration." : detail)
-      }
-      return stdout
-    }.value
-  }
-}
-
 /// Supervises the resident `okou-node desktop` child process.
 ///
 /// Okou.app launches the node directly, so macOS attributes the node's Screen
@@ -316,7 +185,6 @@ public struct LocalAgentHooksManager: Sendable {
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
   public static let capabilities = [
-    "node.local-agent.v1",
     "node.resources.v1",
     "node.service.v1",
     "node.terminal.v1",
@@ -327,6 +195,7 @@ public actor NodeProcessManager {
   private static let stopTimeout: Duration = .seconds(5)
 
   public let isAvailable: Bool
+  private let hasAgentTools: Bool
   private let launcher: NodeLauncher?
   private let restartPolicy: NodeRestartPolicy
   private var readyWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
@@ -344,27 +213,96 @@ public actor NodeProcessManager {
   private var v3Requests: AsyncStream<JSONValue>.Continuation?
   public private(set) var irohTransport: JSONValue?
   private var hostId: String?
+  private var chromeRegistration: ChromeRegistration?
+  private var chromeUpdates: AsyncStream<ChromeStatus>.Continuation?
+  private var chromeRetry: Task<Void, Never>?
+  private var chromeAttempt = 0
   private var chromeExtensionID: String?
-  private var chromeReady = false
-  public private(set) var chromeProfiles: [ChromeProfile] = []
+  private var awaitingChromeStop = false
+  private var chromeReady = false {
+    didSet {
+      if isReady, chromeReady != oldValue { notifyReadinessObserver() }
+    }
+  }
+  private var chromeStatus = ChromeStatus() {
+    didSet {
+      if chromeStatus != oldValue { chromeUpdates?.yield(chromeStatus) }
+    }
+  }
 
-  public func configureChrome(_ id: String?) {
-    let next = nativeScreenEnabled ? id : nil
-    guard isReady, chromeExtensionID != next, send(.chrome(next)) else { return }
-    chromeExtensionID = next
+  /// Each online session owns its own stream. Never replay profiles across a host change.
+  public func configureChrome(_ registration: ChromeRegistration?) -> AsyncStream<ChromeStatus>? {
+    guard !Task.isCancelled else { return nil }
+    stopChrome()
+    guard let registration else { return nil }
+    let updates = AsyncStream<ChromeStatus>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    chromeRegistration = registration
+    chromeUpdates = updates.continuation
+    startChromeIfNeeded()
+    return updates.stream
+  }
+
+  private func startChromeIfNeeded() {
+    guard let registration = chromeRegistration, isReady, nativeScreenEnabled,
+      chromeExtensionID == nil, !awaitingChromeStop, chromeRetry == nil
+    else { return }
+    do {
+      try registration.install()
+      guard send(.chrome(registration.extensionID)) else {
+        throw DesktopFailure("node_unavailable", "Could not connect Chrome to Okou Desktop.")
+      }
+      chromeExtensionID = registration.extensionID
+    } catch {
+      retryChrome(error.localizedDescription)
+    }
+  }
+
+  private func retryChrome(_ notice: String) {
+    guard chromeRetry == nil else { return }
+    // A closing port can emit another null snapshot after the stop acknowledgement.
+    // Keep accepting the new listener's reply until the retry actually runs.
+    chromeStatus.profiles = []
+    chromeAttempt += 1
+    let delay = restartPolicy.delay(attempt: chromeAttempt)
+    chromeRetry = Task {
+      do { try await Task.sleep(for: delay) } catch { return }
+      guard !Task.isCancelled else { return }
+      chromeRetry = nil
+      chromeExtensionID = nil
+      chromeStatus = ChromeStatus(notice: notice)
+      startChromeIfNeeded()
+    }
+  }
+
+  private func resetChromeRetry() {
+    chromeRetry?.cancel()
+    chromeRetry = nil
+    chromeAttempt = 0
+  }
+
+  private func suspendChrome() {
+    resetChromeRetry()
+    chromeStatus = ChromeStatus()
+    // Drain the old listener's snapshots before accepting profiles for the same ID again.
+    if !isReady {
+      awaitingChromeStop = false
+    } else if chromeExtensionID != nil {
+      awaitingChromeStop = send(.chrome(nil))
+    }
+    chromeExtensionID = nil
     chromeReady = false
-    chromeProfiles = []
-    notifyReadinessObserver()
+  }
+
+  private func stopChrome() {
+    suspendChrome()
+    chromeRegistration = nil
+    chromeUpdates?.finish()
+    chromeUpdates = nil
   }
 
   public func manageChrome(profile: String, name: String?) {
-    guard chromeProfiles.contains(where: { $0.profileId == profile }) else { return }
+    guard chromeStatus.profiles.contains(where: { $0.profileId == profile }) else { return }
     _ = send(.chromeManage(profile: profile, name: name))
-  }
-
-  public func refreshLocalAgentHooks() {
-    guard isReady else { return }
-    _ = send(.refreshLocalAgentHooks)
   }
   private var installationId: String?
   private var irohRelays: [String] = []
@@ -394,6 +332,7 @@ public actor NodeProcessManager {
   public func supportedCapabilities() -> [String] {
     guard isAvailable, isReady else { return [] }
     var capabilities = Self.capabilities
+    if hasAgentTools { capabilities.append("node.agent.v1") }
     if nativeScreenEnabled { capabilities.append("node.screen.v2") }
     if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v2") }
     if irohTransport != nil {
@@ -410,6 +349,11 @@ public actor NodeProcessManager {
     launcher: NodeLauncher? = nil,
     restartPolicy: NodeRestartPolicy = NodeRestartPolicy()
   ) {
+    self.hasAgentTools = helpersDirectory.map { directory in
+      ["kantutani", "herdr-core"].allSatisfy { name in
+        FileManager.default.isExecutableFile(atPath: directory.appendingPathComponent(name).path)
+      }
+    } ?? false
     self.restartPolicy = restartPolicy
     if let launcher {
       self.isAvailable = true
@@ -468,6 +412,7 @@ public actor NodeProcessManager {
   public func waitForUpdateWindow() async -> Bool {
     guard wanted, process != nil else { return true }
     guard updateWaiter == nil, send(.prepareUpdate) else { return false }
+    stopChrome()
     return await withCheckedContinuation { updateWaiter = $0 }
   }
 
@@ -530,9 +475,7 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     isReady = false
-    chromeProfiles = []
-    chromeExtensionID = nil
-    chromeReady = false
+    stopChrome()
     irohTransport = nil
     irohRelays = []
     irohRelayToken = nil
@@ -573,9 +516,10 @@ public actor NodeProcessManager {
 
   public func setHostId(_ id: String?) {
     guard hostId != id else { return }
-    configureChrome(nil)
+    if hostId != nil { stopChrome() }
     hostId = id
     sendConfiguration()
+    startChromeIfNeeded()
   }
 
   public func setInstallationId(_ id: String?) {
@@ -599,9 +543,11 @@ public actor NodeProcessManager {
 
   public func updatePermissions(_ value: JSONValue) {
     guard permissions != value else { return }
+    let wasEnabled = nativeScreenEnabled
     permissions = value
-    if !nativeScreenEnabled { configureChrome(nil) }
+    if wasEnabled && !nativeScreenEnabled { suspendChrome() }
     sendConfiguration()
+    startChromeIfNeeded()
   }
 
   func startPresence(_ channel: String) -> AsyncStream<JSONValue> {
@@ -627,13 +573,17 @@ public actor NodeProcessManager {
     processGeneration += 1
     let generation = processGeneration
     do {
+      // Keep stdout order, including consecutive stop and start acknowledgements.
+      let (output, continuation) = AsyncStream<Data>.makeStream()
       process = try launcher(
-        { [weak self] line in
-          Task { await self?.handleOutput(line, generation: generation) }
-        },
-        { [weak self] in
-          Task { await self?.handleExit(generation: generation) }
-        })
+        { line in continuation.yield(line) },
+        { continuation.finish() })
+      Task { [weak self] in
+        for await line in output {
+          await self?.handleOutput(line, generation: generation)
+        }
+        await self?.handleExit(generation: generation)
+      }
       launchedAt = .now
       sendConfiguration()
     } catch {
@@ -646,20 +596,21 @@ public actor NodeProcessManager {
     guard generation == processGeneration, wanted, exitWaiters.isEmpty, process != nil else { return }
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
     if value["type"].string == "chromeProfiles" {
+      if awaitingChromeStop, value["extension"] == .null {
+        awaitingChromeStop = false
+        startChromeIfNeeded()
+        return
+      }
       guard let chromeExtensionID else { return }
       if value["extension"].string == chromeExtensionID,
         let envelope = try? JSONDecoder().decode(ChromeProfileEnvelope.self, from: line)
       {
-        chromeProfiles = envelope.profiles
-        if !chromeReady {
-          chromeReady = true
-          notifyReadinessObserver()
-        }
-      } else if value["extension"].string == nil {
-        self.chromeExtensionID = nil
-        chromeProfiles = []
+        resetChromeRetry()
+        chromeStatus = ChromeStatus(profiles: envelope.profiles)
+        chromeReady = true
+      } else if value["extension"] == .null {
         chromeReady = false
-        notifyReadinessObserver()
+        retryChrome("Could not start Chrome messaging. Retrying…")
       }
       return
     }
@@ -690,6 +641,7 @@ public actor NodeProcessManager {
     }
     guard !isReady, NodeControlMessage.isReady(line) else { return }
     isReady = true
+    startChromeIfNeeded()
     if let v3Channel { _ = send(.v3Presence(v3Channel)) }
     finishStarts(ready: true)
     notifyReadinessObserver()
@@ -707,9 +659,7 @@ public actor NodeProcessManager {
     ]))
     let wasReady = isReady
     isReady = false
-    chromeProfiles = []
-    chromeExtensionID = nil
-    chromeReady = false
+    stopChrome()
     irohTransport = nil
     irohRelayToken = nil
     if wasReady { notifyReadinessObserver() }

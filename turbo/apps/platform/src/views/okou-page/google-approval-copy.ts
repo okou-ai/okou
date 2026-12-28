@@ -57,6 +57,68 @@ export function gmailActionName(
   }
 }
 
+/** The same operations, asked as the question a card answers. */
+export function gmailActionQuestion(
+  tool: string | undefined,
+  t: TFunction<"common">,
+) {
+  switch (tool) {
+    case "create_draft": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askCreateDraft;
+      });
+    }
+    case "get_thread": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askReadConversation;
+      });
+    }
+    case "get_message": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askReadEmail;
+      });
+    }
+    case "search_threads": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askSearchEmails;
+      });
+    }
+    case "get_draft": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askReadDraft;
+      });
+    }
+    case "forward": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askForwardEmail;
+      });
+    }
+    case "trash_message": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askTrashEmail;
+      });
+    }
+    case "trash_thread": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askTrashConversation;
+      });
+    }
+    case "create_label": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askCreateLabel;
+      });
+    }
+    case "create_filter": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.askCreateFilter;
+      });
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
 export function isGmail(slug: string) {
   return slug === "google-gmail-mcp" || slug === "gmail";
 }

@@ -40,17 +40,11 @@ import kotlin.math.sin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** iOS `OkouMotion.shimmerBand`: the band's width as a share of the group's. */
-private const val ShimmerBand = 0.4f
-/** iOS `OkouMotion.shimmerStrength`: how much the band lifts the grey. */
-private const val ShimmerStrength = 0.6f
-/** iOS `OkouMotion.shimmerSlant`, in degrees (clockwise). */
-private const val ShimmerSlant = 12f
 /** The band starts beyond the leading edge and leaves 1.5 bands past the trailing one: a rest. */
 private const val ShimmerTravelBands = 2.5f
 private const val MaxCachedGroundBrushes = 4
 
-private val ShimmerRadians = ShimmerSlant * PI.toFloat() / 180f
+private val ShimmerRadians = OkouMotion.shimmerSlantDegrees * PI.toFloat() / 180f
 private val ShimmerAcrossX = cos(ShimmerRadians)
 private val ShimmerAcrossY = sin(ShimmerRadians)
 
@@ -144,7 +138,7 @@ private fun createShimmerBrush(band: Float, ground: Color): ShaderBrush {
             colors =
                 listOf(
                     Color.Transparent,
-                    ground.copy(alpha = ShimmerStrength),
+                    ground.copy(alpha = OkouMotion.shimmerStrength),
                     Color.Transparent,
                 ),
             colorStops = listOf(0f, 0.5f, 1f),
@@ -259,7 +253,7 @@ private class OkouShimmerNode(
         if (!animate || size.isEmpty()) return
 
         val windowWidth = currentValueOf(LocalWindowInfo).containerSize.width.toFloat()
-        val band = maxOf(windowWidth * ShimmerBand, (OkouSpace.xxxl * 3).toPx())
+        val band = maxOf(windowWidth * OkouMotion.shimmerBand, (OkouSpace.xxxl * 3).toPx())
         if (band <= 0f) return
         val halfBand = band / 2f
         val travel = windowWidth + band * ShimmerTravelBands

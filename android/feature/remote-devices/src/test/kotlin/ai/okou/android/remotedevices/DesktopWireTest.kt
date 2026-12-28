@@ -1,12 +1,19 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.expectFailure
+import java.nio.ByteBuffer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
 internal class DesktopWireTest {
+    private val wire = WireFixture()
+
     private val activeSize = byteArrayOf(1, 64, 0, -76)
     private val header = "OKS2".encodeToByteArray() + activeSize + byteArrayOf(1, 0)
 
@@ -110,7 +117,6 @@ internal class DesktopWireTest {
         old.setControl(true)
         old.key(13)
         sender.acknowledge()
-        val wire = WireFixture()
         repeat(6) { sender.writeNext(wire) }
         val expected = byteArrayOf(4, 0, 0, 0, 2, 4, 0, 0, 0, 1, 4, 0, 0, 0, 1, 6, 0, 0, 0, 4, 0)
         assertArrayEquals(expected, wire.sent)
@@ -133,7 +139,6 @@ internal class DesktopWireTest {
         session.targets.present(sender, spec, moved)
         checkNotNull(session.targets.state.value.input).tap(12, 34, false)
         sender.acknowledge()
-        val wire = WireFixture()
         sender.writeNext(wire)
         assertArrayEquals(byteArrayOf(0), wire.sent)
     }
@@ -141,7 +146,6 @@ internal class DesktopWireTest {
     @Test
     fun viewOnlyInvalidatesQueuedInputButKeepsDecoderAcknowledgements() = runTest {
         val input = DesktopInput(DisplaySpec(1280, 720, Avc), true)
-        val wire = WireFixture()
         input.text("a")
         input.setControl(false)
         input.tap(0, 0, false)
@@ -158,7 +162,6 @@ internal class DesktopWireTest {
     @Test
     fun viewOnlyCannotMoveThePointerOrReviveInputFromThePreviousControlPeriod() = runTest {
         val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
-        val wire = WireFixture()
         val firstOwner = checkNotNull(input.control.value)
         input.key(65)
         input.setControl(false)
@@ -175,7 +178,6 @@ internal class DesktopWireTest {
     @Test
     fun pasteBatchesCompleteKeyTransitionsAcrossMultiplePackets() = runTest {
         val input = DesktopInput(DisplaySpec(320, 180, Avc), false)
-        val wire = WireFixture()
         input.text("x".repeat(256) + "😀")
         input.writeNext(wire)
         assertEquals(256 * 12, wire.sent.size)
@@ -186,9 +188,79 @@ internal class DesktopWireTest {
     }
 
     @Test
+    fun textCollapsesCrlfToOneReturnAcrossPacketsAndPreservesAdjacentKeystrokes() = runTest {
+        fun decodeStrokes(bytes: ByteArray): List<Int> {
+            assertEquals(0, bytes.size % 12)
+            val buffer = ByteBuffer.wrap(bytes)
+            return List(bytes.size / 12) {
+                assertEquals(2, buffer.get().toInt())
+                assertEquals(1, buffer.get().toInt())
+                val symbol = buffer.int
+                assertEquals(2, buffer.get().toInt())
+                assertEquals(0, buffer.get().toInt())
+                assertEquals(symbol, buffer.int)
+                symbol
+            }
+        }
+
+        suspend fun record(send: DesktopInput.() -> Unit): List<List<Int>> {
+            val input = DesktopInput(DisplaySpec(320, 180, Avc), false)
+            val packets = mutableListOf<ByteArray>()
+            val sink =
+                object : ComputerStream {
+                    override suspend fun read(size: Int): ByteArray = error("Unexpected read")
+
+                    override suspend fun write(bytes: ByteArray) {
+                        packets += bytes.copyOf()
+                    }
+                }
+            input.send()
+            input.acknowledge()
+            while (true) {
+                input.writeNext(sink)
+                if (packets.last().contentEquals(byteArrayOf(0))) {
+                    return packets.dropLast(1).map(::decodeStrokes)
+                }
+            }
+        }
+
+        val singleReturn = listOf(0x61, 0xff0d, 0x62)
+        val doubleReturn = listOf(0x61, 0xff0d, 0xff0d, 0x62)
+        assertEquals(listOf(singleReturn), record { text("a\rb") })
+        assertEquals(listOf(singleReturn), record { text("a\nb") })
+        assertEquals(listOf(singleReturn), record { text("a\r\nb") })
+        assertEquals(listOf(listOf(0xff0d)), record { text("\r\n") })
+        assertEquals(listOf(doubleReturn), record { text("a\n\nb") })
+        assertEquals(listOf(doubleReturn), record { text("a\r\n\r\nb") })
+        assertEquals(listOf(doubleReturn), record { text("a\n\rb") })
+        assertEquals(listOf(doubleReturn), record { text("a\r\r\nb") })
+        val separateEdits = record {
+            text("a\r")
+            text("\nb")
+        }
+        assertEquals(listOf(listOf(0x61, 0xff0d), listOf(0xff0d, 0x62)), separateEdits)
+        val withEnter = record {
+            text("a\r\n")
+            key(0xff0d)
+        }
+        assertEquals(listOf(listOf(0x61, 0xff0d), listOf(0xff0d)), withEnter)
+        val emoji = record { text("🚀\r\n😀") }
+        assertEquals(listOf(listOf(0x0101f680, 0xff0d, 0x0101f600)), emoji)
+
+        val split = record { text("a".repeat(255) + "\r\n🚀") }
+        assertEquals(listOf(List(255) { 0x61 } + 0xff0d, listOf(0x0101f680)), split)
+
+        val emojiSplit = record { text("a".repeat(254) + "🚀\r\n😀") }
+        val expected = listOf(List(254) { 0x61 } + listOf(0x0101f680, 0xff0d), listOf(0x0101f600))
+        assertEquals(expected, emojiSplit)
+
+        val exactBoundary = record { text("a".repeat(255) + "\r\n") }
+        assertEquals(listOf(List(255) { 0x61 } + 0xff0d), exactBoundary)
+    }
+
+    @Test
     fun touchpadKeepsSlowScrollAndTracksDragReversalsAfterSlop() = runTest {
         val input = DesktopInput(DisplaySpec(100, 100, Avc), true)
-        val wire = WireFixture()
         val drag = DesktopTouchpadGesture(input, density = 3f, touchSlop = 6f)
         assertFalse(drag.pan(0f, 0f, 1))
         assertTrue(drag.pan(8f, 0f, 1))
@@ -210,7 +282,6 @@ internal class DesktopWireTest {
     fun switchedPointerNeverMergesIntoSentMotionOrAcrossAnAcknowledgement() = runTest {
         val sender = DesktopInput(DisplaySpec(320, 180, Avc), true)
         val input = sender.forDisplay(DisplaySpec(100, 100, Avc), true)
-        val wire = WireFixture()
         input.move(1, 0)
         sender.writeNext(wire)
         input.move(2, 0)
@@ -224,27 +295,24 @@ internal class DesktopWireTest {
     @Test
     fun slowPeerKeepsLatestPointerAndTotalScrollAcrossInputBarriers() = runTest {
         val input = DesktopInput(DisplaySpec(800, 800, Avc), true)
-        val wire = WireFixture()
         repeat(200) { input.move(1, -1) }
         input.click(false)
         repeat(200) { input.scroll(1, -1) }
         input.acknowledge()
         input.scroll(-2, 3)
         repeat(5) { input.writeNext(wire) }
-        assertArrayEquals(
+        val expected =
             byteArrayOf(3, 0, 2, 88, 0, -56) +
                 byteArrayOf(3, 1, 2, 88, 0, -56, 3, 0, 2, 88, 0, -56) +
                 byteArrayOf(5, 2, 88, 0, -56, 0, -56, -1, 56) +
                 byteArrayOf(0) +
-                byteArrayOf(5, 2, 88, 0, -56, -1, -2, 0, 3),
-            wire.sent,
-        )
+                byteArrayOf(5, 2, 88, 0, -56, -1, -2, 0, 3)
+        assertArrayEquals(expected, wire.sent)
     }
 
     @Test
     fun scrollNeverCrossesKeysOwnershipOrTheSignedWireRange() = runTest {
         val input = DesktopInput(DisplaySpec(100, 100, Avc), true)
-        val wire = WireFixture()
         input.scroll(-1, 2)
         input.setControl(false)
         input.setControl(true)
@@ -253,32 +321,171 @@ internal class DesktopWireTest {
         input.key(65)
         input.scroll(0, 2)
         repeat(5) { input.writeNext(wire) }
-        assertArrayEquals(
+        val expected =
             byteArrayOf(5, 0, 50, 0, 50, 127, -1, 0, 0) +
                 byteArrayOf(5, 0, 50, 0, 50, 0, 1, -1, -1) +
                 byteArrayOf(2, 1, 0, 0, 0, 65, 2, 0, 0, 0, 0, 65) +
-                byteArrayOf(5, 0, 50, 0, 50, 0, 0, 0, 2),
-            wire.sent,
-        )
+                byteArrayOf(5, 0, 50, 0, 50, 0, 0, 0, 2)
+        assertArrayEquals(expected, wire.sent)
     }
 
     @Test
     fun clickReleasesAtClampedPositionAndWheelMatchesHostFeature() = runTest {
         val display = DisplaySpec(300, 200, Avc)
         val input = DesktopInput(display, true)
-        val wire = WireFixture()
         input.tap(400, -2, true)
         input.scroll(-2, 3)
         repeat(2) { input.writeNext(wire) }
-        assertArrayEquals(
-            byteArrayOf(3, 4, 1, 43, 0, 0, 3, 0, 1, 43, 0, 0, 5, 1, 43, 0, 0, -1, -2, 0, 3),
-            wire.sent,
-        )
+        val expected =
+            byteArrayOf(3, 4, 1, 43, 0, 0, 3, 0, 1, 43, 0, 0, 5, 1, 43, 0, 0, -1, -2, 0, 3)
+        assertArrayEquals(expected, wire.sent)
         val linux = DesktopInput(display, false)
         val wheel = WireFixture()
         repeat(2) { linux.scroll(0, -3) }
         repeat(2) { linux.writeNext(wheel) }
         val pulse = byteArrayOf(3, 8, 0, -106, 0, 100, 3, 0, 0, -106, 0, 100)
         assertArrayEquals(pulse + pulse, wheel.sent)
+    }
+
+    private class SuspendedWire : ComputerStream {
+        private val wire = WireFixture()
+        val firstWriteGate = SuspendGate()
+        private var blocked = false
+        val sent: ByteArray
+            get() = wire.sent
+
+        override suspend fun read(size: Int) = wire.read(size)
+
+        override suspend fun write(bytes: ByteArray) {
+            if (!blocked) {
+                blocked = true
+                firstWriteGate.hold()
+            }
+            wire.write(bytes)
+        }
+    }
+
+    private fun assertKeyRunsFollowedByAck(
+        bytes: ByteArray,
+        expectedRuns: List<Pair<Int, Int>>,
+    ) {
+        assertEquals(expectedRuns.sumOf { it.second } * 12 + 1, bytes.size)
+        val buffer = ByteBuffer.wrap(bytes)
+        for ((symbol, count) in expectedRuns) {
+            repeat(count) {
+                assertEquals(2, buffer.get().toInt())
+                assertEquals(1, buffer.get().toInt())
+                assertEquals(symbol, buffer.int)
+                assertEquals(2, buffer.get().toInt())
+                assertEquals(0, buffer.get().toInt())
+                assertEquals(symbol, buffer.int)
+            }
+        }
+        assertEquals(0, buffer.get().toInt())
+        assertFalse(buffer.hasRemaining())
+    }
+
+    private suspend fun CoroutineScope.checkPaste(
+        earlierKeys: Int,
+        pasteChars: Int,
+        expectedResult: DesktopTextResult,
+    ) {
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, true)
+        val input = sender.forDisplay(spec, controlling = true)
+        val wire = SuspendedWire()
+        input.key('a'.code)
+        val firstWrite = launch(start = CoroutineStart.UNDISPATCHED) { sender.writeNext(wire) }
+        wire.firstWriteGate.started.await()
+
+        repeat(earlierKeys) { input.key('b'.code) }
+        assertEquals(
+            "queued=$earlierKeys, paste=$pasteChars",
+            expectedResult,
+            input.text("x".repeat(pasteChars)),
+        )
+
+        wire.firstWriteGate.release.complete(Unit)
+        firstWrite.join()
+        val ack = launch(start = CoroutineStart.UNDISPATCHED) { sender.acknowledge() }
+        val expectedWritten = if (expectedResult == DesktopTextResult.Accepted) pasteChars else 0
+        val expectedChunks = (expectedWritten + 255) / 256
+        repeat(earlierKeys + expectedChunks + 1) { sender.writeNext(wire) }
+        ack.join()
+
+        assertKeyRunsFollowedByAck(
+            wire.sent,
+            listOf('a'.code to 1, 'b'.code to earlierKeys, 'x'.code to expectedWritten),
+        )
+    }
+
+    @Test
+    fun pasteAtEmptyQueueLimitFinishesOnceAndOversizedPasteRejectsWithoutDisconnecting() = runTest {
+        checkPaste(0, 32_768, DesktopTextResult.Accepted)
+        checkPaste(0, 32_769, DesktopTextResult.Rejected.TooLong)
+    }
+
+    @Test
+    fun pasteUnderKeyBackpressureSucceedsWithFreeSlotAndRejectsAtomicallyWhenFull() = runTest {
+        checkPaste(127, 256, DesktopTextResult.Accepted)
+        checkPaste(127, 257, DesktopTextResult.Accepted)
+        checkPaste(127, 32_769, DesktopTextResult.Rejected.TooLong)
+        checkPaste(128, 1, DesktopTextResult.Rejected.QueueBusy)
+        checkPaste(128, 257, DesktopTextResult.Rejected.QueueBusy)
+    }
+
+    @Test
+    fun queuedTextBudgetRejectsSecondPasteOverRemainingCapacityWithoutTruncatingFirst() = runTest {
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, true)
+        val input = sender.forDisplay(spec, controlling = true)
+        val wire = SuspendedWire()
+        input.key('a'.code)
+        val firstWrite = launch(start = CoroutineStart.UNDISPATCHED) { sender.writeNext(wire) }
+        wire.firstWriteGate.started.await()
+
+        assertEquals(DesktopTextResult.Accepted, input.text("b".repeat(32_512)))
+        assertEquals(DesktopTextResult.Rejected.QueueBusy, input.text("x".repeat(257)))
+        assertEquals(DesktopTextResult.Accepted, input.text("x".repeat(256)))
+        assertEquals(DesktopTextResult.Rejected.QueueBusy, input.text("y"))
+
+        wire.firstWriteGate.release.complete(Unit)
+        firstWrite.join()
+        // Draining one 256-code-point chunk frees capacity for a follow-up edit.
+        sender.writeNext(wire)
+        assertEquals(DesktopTextResult.Accepted, input.text("y".repeat(256)))
+
+        val ack = launch(start = CoroutineStart.UNDISPATCHED) { sender.acknowledge() }
+        // Remaining chunks: 126 of 'b', 1 of 'x', 1 of 'y', plus trailing ACK.
+        repeat(126 + 1 + 1 + 1) { sender.writeNext(wire) }
+        ack.join()
+
+        assertKeyRunsFollowedByAck(
+            wire.sent,
+            listOf('a'.code to 1, 'b'.code to 32_512, 'x'.code to 256, 'y'.code to 256),
+        )
+    }
+
+    @Test
+    fun revokingControlMidPasteDropsRemainingChunksAndFreesTextCapacity() = runTest {
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, true)
+        val input = sender.forDisplay(spec, controlling = true)
+
+        assertEquals(DesktopTextResult.Accepted, input.text("x".repeat(32_768)))
+        sender.writeNext(wire)
+        assertEquals(256 * 12, wire.sent.size)
+
+        input.setControl(false)
+        sender.writeNext(wire)
+        assertEquals(256 * 12, wire.sent.size)
+
+        input.setControl(true)
+        assertEquals(DesktopTextResult.Accepted, input.text("y".repeat(32_768)))
+        val ack = launch(start = CoroutineStart.UNDISPATCHED) { sender.acknowledge() }
+        repeat(128 + 1) { sender.writeNext(wire) }
+        ack.join()
+
+        assertKeyRunsFollowedByAck(wire.sent, listOf('x'.code to 256, 'y'.code to 32_768))
     }
 }

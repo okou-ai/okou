@@ -18,7 +18,6 @@ import { now } from "../../lib/time.ts";
 import { formatLocalDateTime } from "../../i18n/format.ts";
 import { ChatComposer } from "./composer.tsx";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
-import { useDeviceExpiry } from "./remote-device-directory.tsx";
 import { serviceSummary } from "./remote-service-permissions.tsx";
 
 function DeviceAccess({ composer }: { readonly composer: ComposerSignals }) {
@@ -33,10 +32,8 @@ function DeviceAccess({ composer }: { readonly composer: ComposerSignals }) {
     devices?.filter((device) => {
       return ids.has(device.id);
     }) ?? [];
-  const expiry = useDeviceExpiry(selected);
   return (
     <>
-      {expiry}
       {selected.map((device) => {
         return (
           <AccessRow

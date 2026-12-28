@@ -1,10 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -79,6 +79,7 @@ enum class BankingWrite {
 
 data class BankingState(
     val status: BankingWorkspaceSnapshot? = null,
+    val grantInvalidated: Boolean = false,
     val locallyExpired: Boolean = false,
     val reading: Boolean = true,
     val failed: Boolean = false,
@@ -130,6 +131,9 @@ data class BankingState(
 
     fun matches(request: BankingAccessRequest): Boolean =
         activeGrant?.purpose == request.reason && activeGrantAccountIds.isNotEmpty()
+
+    fun canRevoke(displayed: BankingGrant): Boolean =
+        !busy && !disabled && !grantInvalidated && activeGrant == displayed
 
     val pendingConnection
         get() = status?.session?.status == BankingSessionStatus.PENDING
@@ -194,10 +198,24 @@ class BankingActionModel(
     }
 
     private val visible = VisibleConversationCards<BankingCardKey>()
-    private val reads = ConversationCardTracker<Unit>(scope)
+    private var refreshAfterWrite = false
+    private val statusRead =
+        CoalescedRead(
+            scope = scope,
+            canRead = { visible.isNotEmpty() && !mutable.value.busy },
+            onStart = { mutable.update { it.copy(reading = true, failed = false) } },
+            read = service::status,
+            onSuccess = { publish(it) },
+            onFailure = { error, _ ->
+                if (error !is ApiFailure) throw error
+                failure(error, reading = true)
+            },
+        )
 
     fun onChatChanges(changes: ChatChanges) {
-        if (changes.resync || changes.bankingAccess) refresh()
+        if (!changes.resync && !changes.bankingAccess) return
+        mutable.update { it.copy(grantInvalidated = true) }
+        refresh()
     }
 
     fun activate(key: BankingCardKey) {
@@ -210,7 +228,7 @@ class BankingActionModel(
 
     fun deactivate(key: BankingCardKey) {
         visible.leave(key)
-        if (key !in visible.keys) {
+        if (key !in visible) {
             if (mutable.value.connectLaunch?.cardId == key.clientEventId) {
                 mutable.update {
                     if (it.connectLaunch?.cardId == key.clientEventId) it.copy(connectLaunch = null)
@@ -219,29 +237,12 @@ class BankingActionModel(
             }
             pruneContinuations()
         }
-        if (visible.keys.isEmpty()) reads.cancel(Unit)
+        if (visible.isEmpty()) statusRead.cancel()
     }
 
     fun refresh() {
-        if (visible.keys.isEmpty()) return
-        reads.launchCoalesced(
-            Unit,
-            busy = mutable.value.busy,
-            shouldContinue = { visible.keys.isNotEmpty() },
-        ) {
-            mutable.update { it.copy(reading = true, failed = false) }
-            try {
-                val result =
-                    readWithBoundedRetry({ isActive && visible.keys.isNotEmpty() }) {
-                        service.status()
-                    }
-                ensureActive()
-                publish(result)
-            } catch (error: ApiFailure) {
-                ensureActive()
-                failure(error, reading = true)
-            }
-        }
+        // A write can outlive the last card. The read itself checks visibility.
+        if (mutable.value.busy) refreshAfterWrite = true else statusRead.refresh()
     }
 
     private fun checkExpiry() {
@@ -334,10 +335,10 @@ class BankingActionModel(
     }
 
     fun beginRevoke(key: BankingCardKey, displayed: BankingGrant) {
-        if (!recheckGrant(displayed)) return
+        checkExpiry()
         mutable.update { state ->
             val editor = state.editor?.takeIf { it.key == key } ?: return@update state
-            if (state.busy || state.disabled || state.activeGrant != displayed) return@update state
+            if (!state.canRevoke(displayed)) return@update state
             state.copy(editor = editor.copy(confirmingRevoke = displayed))
         }
     }
@@ -348,11 +349,6 @@ class BankingActionModel(
             if (editor.confirmingRevoke == null) state
             else state.copy(editor = editor.copy(confirmingRevoke = null))
         }
-    }
-
-    fun confirmRevoke(key: BankingCardKey, displayed: BankingGrant) {
-        dismissRevoke(key)
-        revokeGrant(displayed, key.clientEventId)
     }
 
     fun toggleAccount(key: BankingCardKey, accountId: String, checked: Boolean) {
@@ -397,6 +393,9 @@ class BankingActionModel(
             val updated =
                 it.copy(
                     status = status,
+                    // A change received after dispatch still needs the trailing read.
+                    grantInvalidated =
+                        it.grantInvalidated && (statusRead.pending || refreshAfterWrite),
                     locallyExpired = expired,
                     reading = false,
                     failed = false,
@@ -419,7 +418,7 @@ class BankingActionModel(
     ): Boolean {
         val current = mutable.value
         if (current.busy || current.disabled || current.status == null) return false
-        reads.cancel(Unit)
+        statusRead.cancel()
         mutable.update {
             it.copy(
                 activeWrite = write,
@@ -455,7 +454,7 @@ class BankingActionModel(
                 mutable.update {
                     it.copy(
                         connectLaunch =
-                            if (key in visible.keys)
+                            if (key in visible)
                                 BankingConnectLaunch(key.clientEventId, result.sessionId, url)
                             else null,
                         failedWrite = if (url == null) BankingWrite.Connect else null,
@@ -512,11 +511,14 @@ class BankingActionModel(
         return mutable.value.activeGrant == displayed
     }
 
-    fun revokeGrant(
-        confirmedGrant: BankingGrant,
-        cardId: String? = null,
-    ) {
-        if (!recheckGrant(confirmedGrant) || !begin(BankingWrite.Revoke, cardId = cardId)) return
+    fun confirmRevoke(key: BankingCardKey, displayed: BankingGrant) {
+        checkExpiry()
+        val state = mutable.value
+        val editor = state.editor?.takeIf { it.key == key } ?: return
+        if (editor.confirmingRevoke != displayed || !state.canRevoke(displayed)) return
+        dismissRevoke(key)
+        val cardId = key.clientEventId
+        if (!begin(BankingWrite.Revoke, cardId = cardId)) return
         scope.launch {
             try {
                 val result = service.revoke()
@@ -536,6 +538,7 @@ class BankingActionModel(
         val current = currentCard(key, request)
         if (
             current.followup.isReceipt ||
+                current.workspace.grantInvalidated ||
                 !current.workspace.matches(request) ||
                 !begin(BankingWrite.Continue, cardId = key.clientEventId)
         ) {
@@ -575,6 +578,8 @@ class BankingActionModel(
     }
 
     private fun finish(needsRefresh: Boolean) {
+        val refreshRequested = needsRefresh || refreshAfterWrite || mutable.value.grantInvalidated
+        refreshAfterWrite = false
         mutable.update {
             it.copy(
                 activeWrite = null,
@@ -582,8 +587,7 @@ class BankingActionModel(
                 activeConnectInstitutionId = null,
             )
         }
-        if (!scope.isActive || mutable.value.disabled) return
-        if (needsRefresh || reads.takePending(Unit)) refresh()
+        if (refreshRequested && scope.isActive && !mutable.value.disabled) refresh()
     }
 
     private fun setContinuation(key: BankingCardKey, phase: FollowupState) {
@@ -593,7 +597,7 @@ class BankingActionModel(
                     (it.continuations - key.clientEventId) + (key.clientEventId to phase),
             )
         }
-        if (phase != FollowupState.Sending && key !in visible.keys) pruneContinuations()
+        if (phase != FollowupState.Sending && key !in visible) pruneContinuations()
     }
 
     private fun pruneContinuations() {
@@ -629,6 +633,7 @@ class BankingActionModel(
         mutable.update {
             it.copy(
                 status = it.status.takeUnless { clearCached },
+                grantInvalidated = !clearCached && it.grantInvalidated,
                 locallyExpired = !clearCached && it.locallyExpired,
                 reading = false,
                 failed = reading && !disabled,
@@ -639,7 +644,7 @@ class BankingActionModel(
                 connectLaunch = it.connectLaunch.takeUnless { clearCached },
             )
         }
-        if (clearCached) reads.clearPending(Unit)
+        if (clearCached) refreshAfterWrite = false
         if (sessionFailure) onSessionFailure(error)
     }
 }

@@ -154,6 +154,7 @@
     <string name="settings_auto_model_detail">Okou escolhe um modelo disponível</string>
     <string name="settings_model_plan_restricted">Restrito pelo plano</string>
     <string name="settings_model_fast_usage">O Fast mode usa %1$s× da sua cota de assinatura do ChatGPT.</string>
+    <string name="settings_model_fast_usage_generic">O Fast mode usa mais da sua cota de assinatura.</string>
     <string name="settings_model_save_failed">Não foi possível confirmar a alteração do modelo padrão.</string>
     <string name="settings_model_effort">Nível de raciocínio</string>
     <string name="settings_model_effort_low">Baixo</string>
@@ -318,4 +319,5 @@
     <string name="settings_model_speed">Velocidade</string>
     <string name="settings_model_speed_standard">Padrão</string>
     <string name="settings_model_speed_fast">Rápido</string>
+    <string name="settings_model_speed_ultrafast">Ultrarrápido</string>
 </resources>

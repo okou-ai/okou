@@ -20,7 +20,7 @@ import {
   toggleSidebarOff$,
 } from "./nav.ts";
 
-export const setupGlobalKeyboardShortcuts$ = command(
+export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     setupGlobalShortcut(
       {
@@ -30,9 +30,19 @@ export const setupGlobalKeyboardShortcuts$ = command(
             return get(desktopChatList$);
           },
           run: () => {
-            set(toggleSidebarOff$);
+            set(toggleSidebarOff$, signal);
           },
         },
+      },
+      signal,
+    );
+  },
+);
+
+export const setupGlobalKeyboardShortcuts$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    setupGlobalShortcut(
+      {
         [GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding]: {
           allowInEditableTarget: true,
           shouldHandle: (event) => {

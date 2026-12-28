@@ -16,7 +16,7 @@ export const setupForYouPage$ = command(
     set(setupForYouCards$, signal);
     set(setupForYouPageKeyboardShortcuts$, signal);
     set(resetProjectUi$);
-    await set(snapshotForYouSummary$, signal);
+    set(snapshotForYouSummary$, signal);
     signal.throwIfAborted();
     set(updatePage$, createElement(ForYouPage), "chat");
     set(

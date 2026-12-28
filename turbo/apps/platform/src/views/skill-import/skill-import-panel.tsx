@@ -3,7 +3,7 @@ import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 // skills step and the workflows page's import dialog.
 import type { Command } from "ccstate";
 import type { ReactNode } from "react";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, Copy, FileText, Loader2 } from "lucide-react";
@@ -27,19 +27,15 @@ import { SkillImportGuide } from "./skill-import-guide.tsx";
 /** The prompt itself: long, read in full, and selectable where it stands. */
 function SkillImportPromptBody({
   prompt,
-  signals,
   embedded = false,
 }: {
   readonly prompt: string;
-  readonly signals: SkillImportSignals;
   readonly embedded?: boolean;
 }) {
   const { t } = useTranslation();
-  const displayed = useSet(signals.promptDisplayed$);
 
   return (
     <pre
-      ref={displayed}
       // A named, focusable scroll container: the prompt is long, so it is
       // read and selected where it stands. The session token and URLs are
       // single unbroken tokens, so they may wrap anywhere rather than widen
@@ -398,14 +394,12 @@ function CompactSkillImportPanel({
   providerName,
   prompt,
   pending,
-  signals,
   promptToggle,
 }: {
   readonly provider: SkillImportProvider;
   readonly providerName: string;
   readonly prompt: string | null;
   readonly pending: ReactNode;
-  readonly signals: SkillImportSignals;
   readonly promptToggle: SkillImportPromptToggle;
 }) {
   const { t } = useTranslation();
@@ -454,7 +448,7 @@ function CompactSkillImportPanel({
       {prompt === null ? (
         pending
       ) : promptToggle.shown ? (
-        <SkillImportPromptBody prompt={prompt} signals={signals} embedded />
+        <SkillImportPromptBody prompt={prompt} embedded />
       ) : null}
     </div>
   );
@@ -479,17 +473,15 @@ export function SkillImportPanel({
   readonly promptToggle?: SkillImportPromptToggle;
   readonly compact?: boolean;
 }) {
-  const preparation = useLoadable(signals.session$);
+  const session = useGet(signals.session$);
   const results = useLoadable(signals.imported$);
-  const session = preparation.state === "hasData" ? preparation.data : null;
   const prompt = session?.prompt ?? null;
   const { t } = useTranslation();
-  const pending =
-    preparation.state === "hasError" ? (
-      <SkillImportPromptFailed embedded={compact} />
-    ) : (
-      <SkillImportPromptPending embedded={compact} />
-    );
+  const pending = useGet(signals.preparing$) ? (
+    <SkillImportPromptPending embedded={compact} />
+  ) : (
+    <SkillImportPromptFailed embedded={compact} />
+  );
 
   if (compact && promptToggle) {
     return (
@@ -498,7 +490,6 @@ export function SkillImportPanel({
         providerName={providerName}
         prompt={prompt}
         pending={pending}
-        signals={signals}
         promptToggle={promptToggle}
       />
     );
@@ -512,16 +503,13 @@ export function SkillImportPanel({
         provider={provider}
         stacked
         copyStep={{
-          action:
-            session === null ? null : (
-              <SkillImportCopyButton
-                key={session.id}
-                copyPrompt$={signals.copyPrompt$}
-                primary={
-                  results.state !== "hasData" || results.data.length === 0
-                }
-              />
-            ),
+          action: !session ? null : (
+            <SkillImportCopyButton
+              key={session.id}
+              copyPrompt$={signals.copyPrompt$}
+              primary={results.state !== "hasData" || results.data.length === 0}
+            />
+          ),
           detail:
             prompt === null ? (
               <div className="mt-2">{pending}</div>
@@ -530,7 +518,7 @@ export function SkillImportPanel({
                 <SkillImportFullPromptToggle toggle={promptToggle} />
                 {promptToggle.shown ? (
                   <div className="mt-2">
-                    <SkillImportPromptBody prompt={prompt} signals={signals} />
+                    <SkillImportPromptBody prompt={prompt} />
                   </div>
                 ) : null}
               </>
@@ -558,7 +546,7 @@ export function SkillImportPanel({
             })}
           </p>
         </div>
-        {session === null ? null : (
+        {!session ? null : (
           <SkillImportCopyButton
             key={session.id}
             copyPrompt$={signals.copyPrompt$}
@@ -569,11 +557,7 @@ export function SkillImportPanel({
         provider={provider}
         className="rounded-xl border border-border/60 bg-muted/30 p-4"
       />
-      {prompt === null ? (
-        pending
-      ) : (
-        <SkillImportPromptBody prompt={prompt} signals={signals} />
-      )}
+      {prompt === null ? pending : <SkillImportPromptBody prompt={prompt} />}
     </div>
   );
 }

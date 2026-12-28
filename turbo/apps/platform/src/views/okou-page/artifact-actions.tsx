@@ -37,7 +37,6 @@ import {
   BrandGoogleSheets,
   BrandGoogleSlides,
 } from "@okouai/ui";
-import { toast } from "@okouai/ui/components/ui/sonner";
 import type {
   ChatThreadArtifactFile,
   ChatThreadArtifactGoogleDriveRecovery,
@@ -45,7 +44,6 @@ import type {
 import { useGet, useLastResolved, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { i18n } from "../../i18n/index.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
@@ -880,22 +878,38 @@ function ArtifactDownloadMenuItem({
   );
 }
 
-async function showMarkdownExportError(
-  operation: Promise<void>,
+function useMarkdownArtifactExport(
+  surface: NonNullable<ArtifactDownloadMenuProps["surface"]>,
+  filename: string,
+  url: string,
   signal: AbortSignal,
-): Promise<void> {
-  const [outcome] = await Promise.allSettled([operation]);
-  if (
-    outcome.status === "rejected" &&
-    !signal.aborted &&
-    !isAbortError(outcome.reason)
-  ) {
-    toast.error(
-      i18n.t(($) => {
-        return $.artifacts.actions.markdownExportFailed;
-      }),
+) {
+  const [pdfExportLoadable, exportMarkdownPdf] = useLoadableSet(
+    downloadMarkdownArtifact$,
+  );
+  const [docxExportLoadable, exportMarkdownDocx] = useLoadableSet(
+    downloadMarkdownArtifact$,
+  );
+  const startMarkdownExport = (format: MarkdownArtifactExportFormat) => {
+    captureArtifactAction({ action: "markdown_export", surface, format });
+    const exportArtifact =
+      format === "pdf" ? exportMarkdownPdf : exportMarkdownDocx;
+    detach(
+      exportArtifact({ filename, url, format }, signal),
+      Reason.DomCallback,
+      `markdown artifact ${format} export`,
     );
-  }
+  };
+  return {
+    start: startMarkdownExport,
+    pdfPending: pdfExportLoadable.state === "loading",
+    docxPending: docxExportLoadable.state === "loading",
+    failed:
+      !signal.aborted &&
+      [pdfExportLoadable, docxExportLoadable].some((operation) => {
+        return operation.state === "hasError" && !isAbortError(operation.error);
+      }),
+  };
 }
 
 export function ArtifactDownloadMenu({
@@ -921,23 +935,22 @@ export function ArtifactDownloadMenu({
     });
   const [downloadLoadable, downloadAttachment] =
     useLoadableSet(downloadAttachment$);
-  const [pdfExportLoadable, exportMarkdownPdf] = useLoadableSet(
-    downloadMarkdownArtifact$,
-  );
-  const [docxExportLoadable, exportMarkdownDocx] = useLoadableSet(
-    downloadMarkdownArtifact$,
-  );
   const viewSignal = useViewSignal();
   const lightbox = useGet(lightboxUrl$);
   const markdownExportSignal =
     surface === "dialog" ? (lightbox?.ownerSignal ?? viewSignal) : viewSignal;
-  const pdfExportPending = pdfExportLoadable.state === "loading";
-  const docxExportPending = docxExportLoadable.state === "loading";
+  const markdown = useMarkdownArtifactExport(
+    surface,
+    filename,
+    url,
+    markdownExportSignal,
+  );
   const paywallLocked =
     useLastResolved(artifactPaywallLocked$) === true &&
     !authenticatedWebFile(url);
   const downloadPending = downloadLoadable.state === "loading";
-  const menuBusy = downloadPending || pdfExportPending || docxExportPending;
+  const menuBusy =
+    downloadPending || markdown.pdfPending || markdown.docxPending;
   const downloadName = artifactDownloadFilename(artifactKind, filename, url);
   const drive = useArtifactDriveMenu({
     filename,
@@ -945,19 +958,6 @@ export function ArtifactDownloadMenu({
     syncTarget,
     surface,
   });
-  const startMarkdownExport = (format: MarkdownArtifactExportFormat) => {
-    captureArtifactAction({ action: "markdown_export", surface, format });
-    const exportArtifact =
-      format === "pdf" ? exportMarkdownPdf : exportMarkdownDocx;
-    detach(
-      showMarkdownExportError(
-        exportArtifact({ filename, url, format }, markdownExportSignal),
-        markdownExportSignal,
-      ),
-      Reason.DomCallback,
-      `markdown artifact ${format} export`,
-    );
-  };
   const startDownload = () => {
     captureArtifactAction({
       action: "download",
@@ -977,6 +977,13 @@ export function ArtifactDownloadMenu({
   };
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
+      {previewKind === "markdown" && markdown.failed && (
+        <span role="alert" className="max-w-56 text-xs text-destructive">
+          {t(($) => {
+            return $.artifacts.actions.markdownExportFailed;
+          })}
+        </span>
+      )}
       <ArtifactActionTooltip label={label}>
         <DropdownMenuTrigger
           aria-label={label}
@@ -1013,9 +1020,9 @@ export function ArtifactDownloadMenu({
         />
         {previewKind === "markdown" && (
           <MarkdownArtifactExportItems
-            docxPending={docxExportPending}
-            onExport={startMarkdownExport}
-            pdfPending={pdfExportPending}
+            docxPending={markdown.docxPending}
+            onExport={markdown.start}
+            pdfPending={markdown.pdfPending}
             paywallLocked={paywallLocked}
           />
         )}
@@ -1030,6 +1037,7 @@ export function ArtifactDownloadMenu({
 // ---------------------------------------------------------------------------
 
 export type ArtifactImageNavigationActions = {
+  readonly keyboardOnly?: boolean;
   readonly onNext?: () => void;
   readonly onPrevious?: () => void;
 };
@@ -1042,7 +1050,10 @@ export function ArtifactImageNavigationControls({
   testIdPrefix: string;
 }) {
   const { t } = useTranslation();
-  if (!navigation?.onPrevious && !navigation?.onNext) {
+  if (
+    navigation?.keyboardOnly ||
+    (!navigation?.onPrevious && !navigation?.onNext)
+  ) {
     return null;
   }
 

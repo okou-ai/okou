@@ -273,6 +273,19 @@ opening target streams. On failure the node sends `error` and closes the link.
   "kind": "desktop",
   "nodeVersion": "1.33.3",
   "services": ["svc:control"],
+  "fsFeatures": [
+    "stat",
+    "entries",
+    "mkdir",
+    "remove",
+    "rename",
+    "writeNoOverwrite",
+    "writeConditional",
+    "fileVersion",
+    "mkdirParents",
+    "removeRecursive",
+    "renameOverwrite"
+  ],
   "limits": {
     "maxStreams": 128
   },
@@ -445,7 +458,8 @@ or changing the host display. Bit 5 opts into display switching only when
 `welcome.screenFeatures` includes `displaySwitch`. Bit 6 requires bit 5
 and the advertised `videoFeedback` feature. Keep bit 7 zero.
 The viewer defaults to 1080p and offers 1080p, 1440p and 4K. Changing the
-ceiling requires a fresh desktop stream. Bandwidth feedback never changes it.
+ceiling requires a fresh desktop stream unless the host supports command 9
+below. Bandwidth feedback never changes it.
 
 The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC) and u8 local
@@ -517,6 +531,30 @@ Preserve button and key transitions in order.
 An iroh relay sees routing metadata, sizes and timing. View-only mode
 governs browser input and grants no authorization. Closing the stream
 closes the helper pipes. Loss of Mac screen permissions ends active capture.
+
+### Mac privacy screen
+
+Only Mac hosts advertising `privacyScreen` accept these extensions, and only
+on a desktop stream with display switching enabled. They share the existing
+grant, revocation checks and helper lifetime. No extension packets are sent
+to a viewer that never requests a cover.
+
+- Command 8 takes a u8 style. Values 0 through 4 mean off, work, cloud,
+  magnifier and solid black. The helper covers all local displays and filters
+  its own windows out of the video. Enabling can restart capture with a fresh
+  epoch and unchanged selection count.
+- Downstream kind 6 carries two bytes, the actual style and an event. Events
+  are 0 for applied, 1 for unavailable, 2 for local exit after locking and 3
+  for lock failure with the cover retained. No decode acknowledgement is
+  required. The viewer accepts a new catalog and sends its ready command
+  even while waiting for privacy confirmation. The host confirms activation
+  only after the panels are visible and filtered capture has started. If
+  activation fails, the host reports unavailable and resumes ordinary video
+  with a fresh epoch. The viewer saves only confirmed choices.
+- Command 9 takes a u8 ceiling from 1 through 3 using the capability byte's
+  resolution codes. It reselects the active display with a new epoch and one
+  selection increment. The viewer releases held input and returns to view-only
+  mode. The capture helper and its windows survive this change.
 
 ### Display switching
 
@@ -621,7 +659,8 @@ request arrives. A request header cannot grant a different operation.
 `traceparent` is propagated to logs. Errors use
 `{"error":{"code":string,"message":string}}` with codes `bad_request`,
 `unauthorized`, `policy_denied`, `not_found`, `permission_denied`, `conflict`,
-`internal`.
+`precondition_failed`, `unsupported` and `internal`. The file service can also
+include a machine-readable `error.reason`.
 
 ### `svc:meta`
 
@@ -651,17 +690,216 @@ and home relay updates from the control stream.
 
 ### `svc:fs`
 
+File paths use `/` separators and belong to the selected node. Use the paths
+from the directory picker as returned. Resolve search hits relative to the
+requested workspace. On Android, `~` and `/` refer to a virtual root of shared
+folders. The first component below that root is a mount ID. The phone resolves
+each path and enforces the current folder grant.
+
+The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
+`mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `fileVersion`,
+`mkdirParents`, `removeRecursive` and `renameOverwrite` independently for sessions
+with file access. Ignore unknown flags. Require the matching flag before using
+an extension, regardless of host kind or version. Absence leaves list, search,
+read and ordinary PUT available. The flags describe protocol support. Every
+request and page still needs current access under the same Control grant.
+
+Use `/`, `~`, `~/` or a path starting with
+`/` or `~/` followed by nonempty components. List, search and entries accept one trailing
+slash on a directory. Names retain their whitespace. Decoded paths must be
+valid UTF-8 and cannot contain NUL or the components `.` and `..`. A picker
+or search skips names it cannot represent as UTF-8 and marks the scan
+incomplete. Storage-specific name and depth constraints still apply.
+PUT and POST require a single value for each target (`path` or both
+`source` and `destination`). Duplicate targets, invalid paths and wrong
+entry types return `400 bad_request`. Inspect `error.reason` for `not_directory`
+or `is_directory`. A reported space or quota limit returns
+`507 insufficient_space` with the same reason. Missing entries normally
+return `404 not_found`, denied access
+`403 permission_denied` and ambiguous names, occupied destinations and
+nonempty directory removal `409 conflict`. Unknown routes or methods return
+`405 bad_request`. A recognized operation whose guarantees storage cannot
+provide returns `501 unsupported`. The Android virtual root and mount roots
+cannot be changed. A read-only selection rejects all mutations, including
+moves into or out of it.
+
+For `409 conflict`, inspect `error.reason` when present. An occupied name
+returns `already_exists`, a nonempty directory returns `directory_not_empty`
+and duplicate document names return `ambiguous_name`. Restart enumeration
+on `stale_cursor`. Recheck the directory on `directory_changed` or
+`active_upload`. A rename that cannot replace the target safely can return
+`invalid_replacement`. Clients must tolerate older peers omitting the reason.
+
+Hosts track active uploads until publication or cleanup. Recursive removal
+stops at a reserved upload name (`.okou-tmp-<UUID>` on native hosts,
+`.okou-upload-<UUID>` on Android). An active transfer returns `active_upload`.
+A file without a matching live transfer returns `staging_conflict`. Leave
+that file in place for local inspection. Its name and age cannot establish
+ownership.
+
+- `GET /v1/fs/stat?path=%2Fwork%2Fnote` → `200` with
+  `{"path":"/work/note","name":"note","kind":"file","size":0,"modifiedAt":1767225600000,"readOnly":false}`.
+  Kinds are `file`, `directory`, `symlink` and `other`. Size is in bytes
+  and modification time in Unix milliseconds. Unknown values are `null`.
+  `readOnly` reports known restrictions. Android includes both folder access
+  and the provider's write flag for a regular file. A false value never
+  guarantees that a particular mutation will succeed.
+- `GET /v1/fs/entries?path=%2Fwork&limit=100` → `200` with
+  `{"entries":[{"path":"/work/note","name":"note","kind":"file","size":null,"modifiedAt":null,"readOnly":false}],"nextCursor":null,"incomplete":false}`.
+  Lists one level in wire-path order, including hidden and ignored files,
+  empty folders and links. Stat and entries do not follow final links. Private
+  upload names are excluded and set `incomplete` to true. Listing metadata
+  comes from the scan, without a stat per child. Use each returned path verbatim, including for same-named
+  Android mounts. On native hosts each page requires both read and search
+  (execute) permission on the directory so the returned paths work with `stat`.
+  - `limit` defaults to 100 and accepts 1 through 200. Pass an opaque
+    `nextCursor` as `cursor` with the same path on the next request. A
+    malformed cursor returns `400`. A change to names or entry types, or
+    using another path, returns `409`. Restart at the first page in that case.
+    Changing a file's size or modification time alone does not restart paging.
+  - Every page checks live access. A host can reuse a sorted window for up
+    to 15 seconds after checking the local directory identity and change
+    times. Metadata in that window reflects the scan. Use `stat` for current
+    details. Storage without a reliable change stamp requires a fresh scan.
+    Reaching the window limit resumes after the last key in another window.
+  - `nextCursor: null` ends pagination. Only `incomplete: false` on a
+    finished scan means all entries were returned. A scan can omit
+    unrepresentable or ambiguous names. Native hosts also omit paths that
+    exceed the system length limit after expanding `~`. Android checks for
+    duplicates across the entire provider cursor. A partial provider result
+    cannot establish uniqueness. The phone enforces its 32-component depth
+    limit including the mount.
+- `POST /v1/fs/mkdir?path=%2Fwork%2Fout` → `201` with directory metadata.
+  The default creates exactly one new directory under an existing parent.
+  `parents=true` requires `mkdirParents`, creates missing ancestors and
+  returns `200` with the same metadata shape if the directory already exists.
+- `POST /v1/fs/remove?path=%2Fwork%2Fnote` → `204`. Remove one file or empty
+  directory. Only `recursive=true` with `removeRecursive` requests removal
+  of an entire directory tree. Never escalate a conflict to recursive
+  deletion. Native hosts unlink a final symlink itself and do not descend
+  through links. During recursive removal they check that the requested
+  path still names the open directory before each deletion. A detected
+  move or replacement stops the operation with `409 directory_changed`.
+  The last check and deletion are separate system calls. Android checks
+  provider permissions for each child.
+- `POST /v1/fs/rename?source=%2Fwork%2Fnote&destination=%2Fwork%2Fout%2Fnote`
+  → `204`. Atomically move one entry on the same filesystem. Both paths
+  need write access, including moves between two selected Android folders.
+  Android verifies both grants and both local parent descriptors. Never
+  fall back to copying and deleting. An occupied destination returns `409`
+  by default. `overwrite=true` requires `renameOverwrite` and only accepts
+  regular files. Existing targets must have matching owner, group and mode
+  and no unsupported access rules. Never merge or replace directories.
+- Each POST option defaults to `false` and accepts a single `true` or
+  `false`. Check the specific extended feature before opening a stream
+  with `true`. Do not retry as the basic operation. Creating ancestors and
+  deleting trees can stop partway through on error or cancellation. Earlier
+  changes persist. A failed operation reports `error.partial: true` when
+  the host has confirmed at least one change. The flag is omitted otherwise.
+  Re-enumerate after partial progress or a lost response.
 - `GET /v1/fs/list?path=` → the directory listing shape of the legacy
-  `/directories` endpoint.
+  `/directories` endpoint. An omitted or empty path selects home. The picker
+  omits dot directories and keeps explicitly shared mounts by ID. It sorts
+  the scanned candidates by lowercased display name, exact name and path,
+  then returns at most 200 directories. `truncated` indicates omitted results
+  or an incomplete storage scan. Android examines up to 4,096 directory
+  candidates per folder.
 - `GET /v1/fs/search?workspace=&q=&limit=` → the result shape of the legacy
   `/files/search` endpoint. `workspace` is the workspace root path (absolute or
   `~` / `~/...`, expanded against the node's home directory; a chat thread
   workspace is `{connectionId, path}`), so search works on nodes without a
-  workspace mapping. Ignore rules and ranking match the Desktop `@` search.
+  workspace mapping. The only response fields are `items` (each with `path`
+  and `kind`) and `truncated`. A limited result can be complete. The flag
+  describes an incomplete scan and persists across queries on that index.
+  - Desktop and Android use the same Rust index and Desktop `@` ranking,
+    including fuzzy matching. Search covers filenames and paths. Directories
+    appear only as ancestors of accepted files. At Android home, search by
+    display name and resolve hits using their distinct mount IDs.
+  - Both honor readable project `.ignore` and `.gitignore` files, including
+    nested rules. A matching `.ignore` rule takes precedence over
+    `.gitignore`. Within each type the nearest matching file wins. Both
+    skip lines with invalid UTF-8, keep valid patterns before and after
+    them and mark the scan incomplete.
+    Android sees only rules exposed inside granted trees. A provider can
+    hide a rule file entirely. Android skips a listed rule file and marks
+    the scan incomplete if its name is ambiguous, reading fails or its
+    contents exceed the remaining 64 KiB scan budget. This also applies to
+    rules in parent directories. If a folder is still loading or unavailable
+    during traversal, Android skips that subtree and marks the scan
+    incomplete. This includes mounts below virtual home. An unavailable
+    requested workspace or an access denial fails the request. Desktop checks
+    read access to the workspace directory even on a cache hit. It also
+    checks ancestor rules at the target of a directory link. After project
+    rules, desktop honors local Git exclusions and then global Git
+    exclusions. It reads `info/exclude` from the repository's Git directory
+    or the common directory of a linked worktree. Relative `gitdir` and
+    `commondir` paths resolve from the directory containing each pointer.
+    Walker errors and unreadable or malformed project rules mark a scan
+    incomplete even when some files still match. This includes a broken
+    link to a rule file. To avoid blocking on a pipe or device in place
+    of a rule file, native nodes skip the affected subtree. A special rule
+    file at the workspace root or in an ancestor yields an empty,
+    incomplete result.
+  - Snapshots stay in memory for up to five desktop workspaces or two per
+    Android host. After 30 seconds desktop refreshes in the background and
+    Android rebuilds on the requesting transfer. Android rechecks current
+    grants on every search and invalidates snapshots on grant changes and
+    session end. Scans stop at 4,096 entries, 128 directories or 32 path
+    components including the mount.
 - `GET /v1/fs/read?path=` → streamed file body (absolute or `~` / `~/...`);
-  supports a single `Range: bytes=a-b` (`206`).
+  supports one byte range (`bytes=a-b`, `bytes=a-` or `bytes=-n`) with `206`
+  and `Content-Range`. Duplicate, multiple or unsatisfiable ranges return
+  `416`. If the opened file has no known length, a full read streams to EOF
+  without `Accept-Ranges` and a range request returns `416` without
+  `Content-Range`. Full and partial reads of a local regular file return
+  the same opaque `X-Okou-File-Version` for that revision. A stream without
+  a local version omits the header.
+- With `fileVersion`, pass one nonempty `expectedVersion` query parameter to
+  GET read or PUT write. Use the exact unquoted response token. Check the
+  feature before opening a stream, even if the peer supports `writeConditional`.
+  A changed or missing file returns `412 precondition_failed` with
+  `error.reason` set to `version_mismatch`. A read without a verifiable
+  local version returns `501 unsupported`.
+  - For segmented reads, send the first response's version on every
+    subsequent range. The host checks the opened descriptor before range
+    selection. On a mismatch, discard the earlier segments and restart.
+  - On save, the host checks the destination immediately before atomic
+    replacement and serializes this step with competing PUT replacements.
+    Read the current file before editing again after a mismatch.
+  - The version is derived from device, inode, size, modification and
+    change times on the open file. This provides optimistic concurrency
+    control. Coarse timestamps can hide a same-size edit. An external
+    writer can change the file during a read or between the final check
+    and rename. The token provides no content checksum or snapshot.
+- `PUT /v1/fs/write?path=&overwrite=false` requires `writeNoOverwrite`
+  **before opening the upload**. It commits only if the destination is still
+  absent. An occupied name returns `409`, even if it appeared mid-transfer.
+  Never probe by writing or retry as ordinary PUT.
+- `If-None-Match: *` on PUT requires `writeConditional` before opening the
+  stream. It uses the same atomic create-only operation. An occupied name
+  returns `412 precondition_failed` with reason `already_exists`.
+- Choose at most one of `overwrite`, `expectedVersion` and `If-None-Match: *`
+  for PUT. Repeated or unsupported conditions return `400`. This includes
+  `If-Match`, `If-Range` and conditional requests to other routes.
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
-  directory (absolute or `~` / `~/...`) and atomically renames it; `204`.
+  directory (absolute or `~` / `~/...`). Only a complete upload can be
+  committed by atomic rename (`204`). The default and `overwrite=true`
+  create or replace a file. Other boolean spellings are invalid. The host
+  returns `X-Okou-File-Version` when it can sample the committed descriptor
+  after rename. A missing header leaves the write successful. Read-only
+  folders reject writes.
+  Desktop and standalone nodes allow links in parent directories. If the
+  destination itself is a link or another non-regular entry, the upload
+  fails with `400 bad_request` before rename.
+  Replacement preserves ordinary permission and executable bits. Refuse
+  replacement if ownership or access restrictions cannot be preserved.
+  Android uses exact local operations only where a pinned parent directory
+  and live write access are available. Cancelling before commit discards
+  the temporary file.
+
+Every successful change invalidates the host's search snapshots, including
+both paths of a rename, aliases and Android home. The next search rebuilds
+its index. Older scans cannot repopulate the cache after invalidation.
 
 Desktop nodes also expose read-only Git review under the same FS grant.
 `path` is the project's directory (absolute or `~` / `~/...`). File paths are
@@ -688,28 +926,6 @@ Older nodes can return 404 or 405. The client can keep showing the folder basena
 
 Directory archives are intentionally not part of `svc:fs`; directory transfer
 uses rsync over `svc:exec`.
-
-### `svc:local-agent`
-
-Desktop and standalone nodes expose local coding agent status and approval
-handling under `svc:local-agent` (mapped to the Control `exec` permission).
-External Claude Code, Codex CLI, and Antigravity (`agy`) hooks forward events
-over a same-UID Unix domain socket via `okou-node hook-relay`, keeping project
-directories untouched and failing open on disconnect or timeout (`130s` hook
-timeout > `126s` relay wait > `122s` daemon hold).
-
-- `GET /v1/local-agent/summary` → `{revision, hooks, byCwd}` aggregating waiting
-  and running counts per canonical directory. With `Accept: text/event-stream`,
-  streams HTTP/1.0 SSE snapshots (`data: <json>\n\n`) and `: keepalive\n\n`.
-- `GET /v1/local-agent/sessions?path=` → `{revision, path, hooks, approvals,
-sessions, lastResolution}` filtered to `path` and its descendants. Supports
-  HTTP/1.0 SSE with `Accept: text/event-stream` or a single JSON snapshot.
-- `POST /v1/local-agent/approvals/<id>` → `{decision: "allow" | "deny",
-message?}` resolves a pending Claude Code or Codex `PermissionRequest` hold.
-  Returns `200 {status: "applied"}`, `409 {code: "already_resolved", outcome}`,
-  or `404 {code: "not_found"}`.
-- `GET /v1/local-agent/hooks` → `{claude, codex, antigravity}` install/health
-  statuses (`ready`, `missing`, `outdated`, `untrusted`, `cli_not_found`).
 
 ### `svc:terminal`
 
@@ -744,6 +960,40 @@ The resident Rust process owns up to 16 PTYs using its user's interactive
 login shell. Sessions survive transport loss, not process restart, unbinding
 or full local revocation. There is no SSH configuration, transcript store,
 input history replay or chat metadata in the terminal protocol.
+
+#### Local Agent sessions
+
+A browser with `localCodingAgents` enabled can request a signed `agent`
+operation on a host advertising both `node.terminal.v1` and `node.agent.v1`.
+The same Control session, exec access, and terminal reverification apply.
+The transport still opens `terminal`. The host selects the Agent protocol
+only from the verified, single-use grant. An ordinary terminal grant
+cannot select it by sending a different first frame.
+
+Send `list` to discover installed agents, read the catalog and subscribe to
+updates. The host sends `agents` (agents, sessions). A large catalog starts
+with consecutive `agentSessions` frames (sessions), followed by exactly one
+`agents` frame containing the remaining sessions. Each JSON frame fits the
+64 KiB limit. Concatenate sessions in wire order and publish the catalog
+only after the final frame. Reject interleaved events, incomplete transfers
+and catalogs exceeding 8 MiB including framing.
+
+Core lifecycle events refresh the catalog. A status change sends only
+`agentStatus` (name, state) for the matching live session. The Core address
+stays on the host. Only an explicit `list` discovers installed agents.
+Opening a menu uses the subscribed catalog. Clients never need to poll.
+
+Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
+viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
+name, cols and rows, followed by the visible grid and live terminal output.
+Viewers of one session share a single native attachment. Use the current
+viewer id for `input` and `resize`. The host discards stale ids and queues
+accepted inputs in arrival order. Keystrokes from different viewers can
+interleave. Resizes apply to all viewers. Output and sizes use the terminal
+encoding. Disconnecting the last viewer releases the native input lease and
+leaves the underlying agent running. Only `stop` (name) requests termination.
+On `unavailable`, `detached`, or a lost reply, inspect the catalog before
+issuing any further mutation. Never replay keystrokes on reconnect.
 
 ### `svc:exec`
 

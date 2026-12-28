@@ -10,7 +10,7 @@
         <intent
             android:action="ai.okou.android.action.ENTRY_NEW_CHAT"
             android:targetPackage="ai.okou.android.debug"
-            android:targetClass="ai.okou.android.MainActivity" />
+            android:targetClass="ai.okou.android.entry.AppEntryActivity" />
     </shortcut>
     <shortcut
         android:shortcutId="voice_input"
@@ -22,7 +22,7 @@
         <intent
             android:action="ai.okou.android.action.ENTRY_VOICE_INPUT"
             android:targetPackage="ai.okou.android.debug"
-            android:targetClass="ai.okou.android.MainActivity" />
+            android:targetClass="ai.okou.android.entry.AppEntryActivity" />
     </shortcut>
     <shortcut
         android:shortcutId="take_photo"
@@ -34,6 +34,6 @@
         <intent
             android:action="ai.okou.android.action.ENTRY_TAKE_PHOTO"
             android:targetPackage="ai.okou.android.debug"
-            android:targetClass="ai.okou.android.MainActivity" />
+            android:targetClass="ai.okou.android.entry.AppEntryActivity" />
     </shortcut>
 </shortcuts>

@@ -7,8 +7,11 @@ keywords:
 ---
 
 A command that reads `pageSignal$` or `rootSignal$` chooses its own lifetime. Its
-caller can no longer cancel it, and a test has to set up a page to end it. Lint
-recognizes only signals declared in the same file, so it does not report these.
+caller can no longer cancel it, and a test has to set up a page to end it.
+
+`ccstate/no-get-signal` checks local declarations and direct imports, including
+renamed imports and namespace members. Check the caller's ownership and any
+indirection through helpers or re-exports during review.
 
 For each match, check:
 
@@ -16,9 +19,9 @@ For each match, check:
    setup that starts the work passes the signal it already has. This is the
    expected fix.
 2. Is the read inside a `computed`? A `computed` must never read a signal.
-3. If the root signal is chosen because the work must outlive its caller, is that
-   lifetime needed? The known valid case is the follow-up of an element that is
-   leaving, whose own signal has already aborted.
+3. Does a follow-up need to outlive a removed element? The element's signal
+   has already aborted. Verify that the longer-lived owner passes its signal
+   explicitly to the ref factory. Reading it with `get` is still a violation.
 
 An existing read elsewhere in the file does not justify a new one.
 

@@ -8,6 +8,10 @@ export {
   buttonVariants,
   type ButtonProps,
 } from "./components/ui/button";
+export {
+  SplitButton,
+  type SplitButtonProps,
+} from "./components/ui/split-button";
 export { LoadErrorRow } from "./components/ui/load-error";
 export {
   TransientAlert,

@@ -41,6 +41,7 @@ import {
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import { canonicalUserMessageFileUrl } from "../chat-page/user-message-files.ts";
+import type { MediaQuote } from "../../lib/media-quote.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 
 // ---------------------------------------------------------------------------
@@ -173,7 +174,11 @@ async function uploadPart(
   uploadUrl: string,
   body: Blob,
   headers: Readonly<Record<string, string>>,
-  context: StorageUploadContext & {
+  {
+    singleFileName,
+    ...context
+  }: StorageUploadContext & {
+    readonly singleFileName?: string;
     readonly onProgress?: (bytes: number) => void;
   },
   signal: AbortSignal,
@@ -182,39 +187,33 @@ async function uploadPart(
   await waitLoopUntil(
     async (attemptSignal) => {
       attempts += 1;
-      const [result] = await Promise.allSettled([
-        uploadResource(
-          uploadUrl,
-          body,
-          headers,
-          { ...context, attempt: attempts },
-          attemptSignal,
-        ),
-      ]);
+      const observation = await uploadResource(
+        uploadUrl,
+        body,
+        headers,
+        { ...context, attempt: attempts },
+        attemptSignal,
+      );
       attemptSignal.throwIfAborted();
-      if (
-        result.status === "fulfilled" &&
-        result.value.response_status >= 200 &&
-        result.value.response_status < 300
-      ) {
+      const status = observation.response_status;
+      const received = observation.request_event === "load";
+      if (received && status >= 200 && status < 300) {
         context.onProgress?.(body.size);
         return true;
       }
       const nextIntervalMs = UPLOAD_RETRY_DELAYS_MS.at(attempts - 1);
-      if (result.status === "rejected") {
-        if (isAbortError(result.reason) || nextIntervalMs === undefined) {
-          throw result.reason;
-        }
+      if (
+        nextIntervalMs !== undefined &&
+        (!received || status === 408 || status === 429 || status >= 500)
+      ) {
         return { nextIntervalMs };
       }
-      const status = result.value.response_status;
-      if (
-        nextIntervalMs === undefined ||
-        !(status === 408 || status === 429 || status >= 500)
-      ) {
-        throw new StorageUploadError(result.value);
+      const failure = new StorageUploadError(observation);
+      if (singleFileName !== undefined) {
+        throwStorageUploadFailure(singleFileName, failure, signal);
       }
-      return { nextIntervalMs };
+      // Report a multipart failure only after draining the other workers.
+      throw failure;
     },
     0,
     signal,
@@ -287,11 +286,17 @@ export const uploadFileToStorage$ = command(
     if ("multipart" in prepared.body) {
       const multipart = prepared.body.multipart;
       let nextPart = 0;
-      let failed = false;
       const workers = Array.from(
         { length: Math.min(4, multipart.parts.length) },
         async () => {
-          while (!failed) {
+          // Once any worker exits (exhaustion, cancellation or failure), stop
+          // assigning new parts. Already-started transfers still drain below.
+          using _queue = {
+            [Symbol.dispose]() {
+              nextPart = multipart.parts.length;
+            },
+          };
+          while (nextPart < multipart.parts.length) {
             signal.throwIfAborted();
             const part = multipart.parts[nextPart++];
             if (!part) {
@@ -300,33 +305,27 @@ export const uploadFileToStorage$ = command(
             const start = (part.partNumber - 1) * multipart.partSize;
             const end = Math.min(start + multipart.partSize, size);
             let transferredBytes = 0;
-            const [result] = await Promise.allSettled([
-              uploadPart(
-                part.uploadUrl,
-                file.slice(start, end, prepared.body.contentType),
-                { "content-type": prepared.body.contentType },
-                {
-                  file_id: prepared.body.id,
-                  file_size: size,
-                  part_number: part.partNumber,
-                  part_count: multipart.parts.length,
-                  onProgress: (bytes) => {
-                    if (uploadedBytes$ && bytes > transferredBytes) {
-                      const delta = bytes - transferredBytes;
-                      transferredBytes = bytes;
-                      set(uploadedBytes$, (total) => {
-                        return total + delta;
-                      });
-                    }
-                  },
+            await uploadPart(
+              part.uploadUrl,
+              file.slice(start, end, prepared.body.contentType),
+              { "content-type": prepared.body.contentType },
+              {
+                file_id: prepared.body.id,
+                file_size: size,
+                part_number: part.partNumber,
+                part_count: multipart.parts.length,
+                onProgress: (bytes) => {
+                  if (uploadedBytes$ && bytes > transferredBytes) {
+                    const delta = bytes - transferredBytes;
+                    transferredBytes = bytes;
+                    set(uploadedBytes$, (total) => {
+                      return total + delta;
+                    });
+                  }
                 },
-                signal,
-              ),
-            ]);
-            if (result.status === "rejected") {
-              failed = true;
-              throw result.reason;
-            }
+              },
+              signal,
+            );
           }
         },
       );
@@ -358,34 +357,30 @@ export const uploadFileToStorage$ = command(
     }
 
     signal.throwIfAborted();
-    const [transfer] = await Promise.allSettled([
-      uploadPart(
-        prepared.body.uploadUrl,
-        file,
-        {
-          "content-type": prepared.body.contentType,
-          ...prepared.body.uploadHeaders,
+    await uploadPart(
+      prepared.body.uploadUrl,
+      file,
+      {
+        "content-type": prepared.body.contentType,
+        ...prepared.body.uploadHeaders,
+      },
+      {
+        file_id: prepared.body.id,
+        file_size: size,
+        singleFileName: file.name,
+        part_number: 1,
+        part_count: 1,
+        onProgress: (bytes) => {
+          if (uploadedBytes$) {
+            set(uploadedBytes$, (previous) => {
+              return Math.max(previous, bytes);
+            });
+          }
         },
-        {
-          file_id: prepared.body.id,
-          file_size: size,
-          part_number: 1,
-          part_count: 1,
-          onProgress: (bytes) => {
-            if (uploadedBytes$) {
-              set(uploadedBytes$, (previous) => {
-                return Math.max(previous, bytes);
-              });
-            }
-          },
-        },
-        signal,
-      ),
-    ]);
+      },
+      signal,
+    );
     signal.throwIfAborted();
-    if (transfer.status === "rejected") {
-      throwStorageUploadFailure(file.name, transfer.reason, signal);
-    }
 
     if (
       privateArtifact ||
@@ -481,20 +476,24 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
           ? createComposerAttachmentPreview(localResource.url, contentType)
           : null,
       );
-      const promise = set(
+      let uploaded: AttachmentFileInfo | null = null;
+      using _preview = {
+        [Symbol.dispose]() {
+          if (!uploaded) {
+            localResource?.release();
+            set(localPreview$, null);
+          }
+        },
+      };
+      uploaded = await set(
         uploadFileToStorage$,
         file,
         uploadedBytes$,
         false,
         signal,
       );
-      const [result] = await Promise.allSettled([promise]);
       signal.throwIfAborted();
-      if (result.status === "rejected") {
-        localResource?.release();
-        throw result.reason;
-      }
-      return result.value;
+      return uploaded;
     },
   );
 
@@ -594,6 +593,9 @@ export interface DraftSignals {
     [RestorableAttachment[], AbortSignal]
   >;
   removeAttachment$: Command<void, [ChatAttachment]>;
+  quotedMedia$: Computed<readonly MediaQuote[]>;
+  addQuotedMedia$: Command<void, [MediaQuote]>;
+  removeQuotedMedia$: Command<void, [string]>;
   voiceClipIds$: Computed<readonly string[]>;
   appendVoiceClip$: Command<void, [string]>;
   appendVoiceClips$: Command<void, [readonly string[]]>;
@@ -880,6 +882,7 @@ function createDraftLifecycleSignals({
   draftInput,
   draftDocument,
   internalAttachments$,
+  internalQuotedMedia$,
   internalVoiceClipIds$,
   internalDragOver$,
   reconcileRestoredAttachments$,
@@ -887,6 +890,7 @@ function createDraftLifecycleSignals({
   draftInput: ReturnType<typeof createDraftInputSignals>;
   draftDocument: ReturnType<typeof createDraftDocumentSignals>;
   internalAttachments$: State<ChatAttachment[]>;
+  internalQuotedMedia$: State<readonly MediaQuote[]>;
   internalVoiceClipIds$: State<readonly string[]>;
   internalDragOver$: State<boolean>;
   reconcileRestoredAttachments$: Command<
@@ -906,6 +910,9 @@ function createDraftLifecycleSignals({
     }
     if (attachments.length > 0) {
       set(internalAttachments$, []);
+    }
+    if (get(internalQuotedMedia$).length > 0) {
+      set(internalQuotedMedia$, []);
     }
     if (get(internalVoiceClipIds$).length > 0) {
       set(internalVoiceClipIds$, []);
@@ -1238,19 +1245,16 @@ function createDraftAttachmentSignals(
       set(internalAttachments$, (prev) => {
         return [...prev, attachment];
       });
-      if (!("loadFile" in source)) {
-        await upload;
-        signal.throwIfAborted();
-        return;
-      }
-      const [result] = await Promise.allSettled([upload]);
+      let info: AttachmentFileInfo | null = null;
+      using _placeholder = {
+        [Symbol.dispose]() {
+          if ("loadFile" in source && !info) {
+            set(removeAttachment$, attachment);
+          }
+        },
+      };
+      info = await upload;
       signal.throwIfAborted();
-      if (result.status === "rejected" || result.value === null) {
-        set(removeAttachment$, attachment);
-      }
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
     },
   );
   const reconcileRestoredAttachments$ =
@@ -1288,9 +1292,32 @@ export function createDraftSignals(): DraftSignals {
   const draftDocument = createDraftDocumentSignals();
   const draftInput = createDraftInputSignals(draftDocument);
   const internalAttachments$ = state<ChatAttachment[]>([]);
+  const internalQuotedMedia$ = state<readonly MediaQuote[]>([]);
   const internalVoiceClipIds$ = state<readonly string[]>([]);
   const draftAttachments = createDraftAttachmentSignals(internalAttachments$);
   const voiceClips = createDraftVoiceClipSignals(internalVoiceClipIds$);
+  const quotedMedia$ = computed((get) => {
+    return get(internalQuotedMedia$);
+  });
+  const addQuotedMedia$ = command(({ set }, item: MediaQuote) => {
+    set(internalQuotedMedia$, (prev) => {
+      if (
+        prev.some((existing) => {
+          return existing.url === item.url;
+        })
+      ) {
+        return prev;
+      }
+      return [...prev, item];
+    });
+  });
+  const removeQuotedMedia$ = command(({ set }, url: string) => {
+    set(internalQuotedMedia$, (prev) => {
+      return prev.filter((item) => {
+        return item.url !== url;
+      });
+    });
+  });
   const internalDragOver$ = state(false);
 
   const dragOver$ = computed((get) => {
@@ -1304,6 +1331,7 @@ export function createDraftSignals(): DraftSignals {
     draftInput,
     draftDocument,
     internalAttachments$,
+    internalQuotedMedia$,
     internalVoiceClipIds$,
     internalDragOver$,
     reconcileRestoredAttachments$:
@@ -1339,6 +1367,9 @@ export function createDraftSignals(): DraftSignals {
     readEditorDocument$: draftDocument.readEditorDocument$,
     setEditorDocument$: draftDocument.setEditorDocument$,
     ...draftAttachments.signals,
+    quotedMedia$,
+    addQuotedMedia$,
+    removeQuotedMedia$,
     ...voiceClips,
     dragOver$,
     setDragOver$,

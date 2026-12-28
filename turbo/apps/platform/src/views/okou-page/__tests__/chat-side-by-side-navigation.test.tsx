@@ -9,7 +9,10 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  testContext,
+  warmMermaidParser,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   assistantRow,
   conversation,
@@ -42,12 +45,15 @@ import {
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import {
   ATTACHMENT_THREAD_ID,
+  artifactFile,
+  privateAttachmentUrl,
   findNamedButton,
   getNamedButton,
   mockAttachmentChat,
 } from "./chat-attachment-test-helpers.ts";
 
 const context = testContext();
+warmMermaidParser();
 
 test.each([
   ["chat-navigation-artifact-sidebar-002", "docx"],
@@ -59,6 +65,7 @@ test.each([
     const url = "https://cdn.okou.io/artifacts/field/outputs/brief." + ext;
     await conversation(context, {
       chatEvents: [assistantRow("[Generated brief](" + url + ")")],
+      artifacts: [artifactFile("brief." + ext, { url })],
     });
     click(await findAction("link", "Generated brief"));
     const dialog = await screen.findByTestId("artifact-sidebar");
@@ -363,6 +370,12 @@ test("Explain unavailable email cards in a conversation", async () => {
 test("a single Back and Forward select the matching PDF frame and title", async () => {
   const prefix = "https://cdn.okou.io/artifacts/review/session/";
   await conversation(context, {
+    artifacts: ["agenda.pdf", "expenses.pdf"].map((filename) => {
+      return artifactFile(filename, {
+        url: prefix + filename,
+        contentType: "application/pdf",
+      });
+    }),
     chatEvents: [
       assistantRow(
         "[Agenda](" +
@@ -396,6 +409,9 @@ test("chat-artifact-sidebar-preview-001 reopening a PDF directly restores the si
   const url = "https://cdn.okou.io/artifacts/review/session/estimate.pdf";
   await conversation(context, {
     chatEvents: [assistantRow("[Estimate](" + url + ")")],
+    artifacts: [
+      artifactFile("estimate.pdf", { url, contentType: "application/pdf" }),
+    ],
   });
   const open = await findAction("link", "Estimate");
   click(open);
@@ -455,7 +471,7 @@ test("chat-artifact-sidebar-preview-003 the CSV sidebar preserves repeated recor
 });
 
 async function preview(filename: string, body: string, totalBytes?: number) {
-  const id = "export-" + filename;
+  const id = crypto.randomUUID();
   const url = "https://files.example.org/private/" + filename;
   context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
     if (query.file_id !== id) {
@@ -482,6 +498,13 @@ async function preview(filename: string, body: string, totalBytes?: number) {
     });
   });
   mockAttachmentChat(context, {
+    artifacts: [
+      artifactFile(filename, {
+        id,
+        url: privateAttachmentUrl(id),
+        contentType: "application/json",
+      }),
+    ],
     chatEvents: [
       {
         role: "user",

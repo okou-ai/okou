@@ -7,288 +7,19 @@ import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.RecoveryApiFixture.Companion.FAILURE
 import ai.okou.android.RecoveryApiFixture.Companion.failure as recoveryFailure
 import ai.okou.android.RecoveryApiFixture.Companion.input as recoveryInput
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.auth.workspaceChats
 import ai.okou.android.chat.RecoveryResetOutcome as ResetOutcome
 import ai.okou.android.errorResponse
 import ai.okou.android.runChatApiTest
 import androidx.lifecycle.*
-import androidx.test.core.app.ApplicationProvider
-import java.io.File
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
-
-internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
-    protected val target = ComposerTarget(threadId = CHAT_PERSONAL)
-
-    protected class Fixture(
-        val api: ChatListApiFixture,
-        val remote: RecoveryApi,
-        val history: ConversationHistoryModel,
-        val recovery: AssistantRecoveryModel,
-        val composer: ChatComposerModel,
-        val journal: ComposerJournalStore,
-        val owners: ViewModelStore,
-        val auth: AtomicBoolean,
-        val retired: CompletableDeferred<Unit>,
-        val controls: RunControlsModel,
-        val list: ChatListModel?,
-    )
-
-    protected fun recoveryTest(
-        withList: Boolean = false,
-        modelSaving: (String) -> Boolean = { false },
-        retryWhenActive: Flow<Boolean> = flowOf(true),
-        waitForRecovery: Boolean = true,
-        before: suspend (ChatListApiFixture, RecoveryApi, ComposerJournalStore) -> Unit =
-            { _, _, _ ->
-            },
-        block: suspend TestScope.(Fixture) -> Unit,
-    ) = runTest {
-        withRecovery(
-            withList = withList,
-            modelSaving = modelSaving,
-            retryWhenActive = retryWhenActive,
-            waitForRecovery = waitForRecovery,
-            before = before,
-            block = block,
-        )
-    }
-
-    protected suspend fun TestScope.withRecovery(
-        directory: File = temporary.newFolder(),
-        withList: Boolean = false,
-        sharedApi: ChatListApiFixture? = null,
-        modelSaving: (String) -> Boolean = { false },
-        retryWhenActive: Flow<Boolean> = flowOf(true),
-        waitForRecovery: Boolean = true,
-        before: suspend (ChatListApiFixture, RecoveryApi, ComposerJournalStore) -> Unit =
-            { _, _, _ ->
-            },
-        block: suspend TestScope.(Fixture) -> Unit,
-    ) {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        val controlOwners = RunControlOwners()
-        val owners = ViewModelStore()
-        val scopeJobs = mutableListOf<Job>()
-        val auth = AtomicBoolean(true)
-        val retired = CompletableDeferred<Unit>()
-        var cacheRef: ChatCacheStore? = null
-        var journalRef: ComposerJournalStore? = null
-        var ownedApi: ChatListApiFixture? = null
-        var history: ConversationHistoryModel? = null
-        Dispatchers.setMain(dispatcher)
-        withCleanups(
-            {
-                scopeJobs += owners.viewModelScopeJobs()
-                owners.clear()
-            },
-            { if (!withList) history?.close() },
-            { ownedApi?.close() },
-            { drainScopeJobs(scopeJobs) },
-            { journalRef?.close() },
-            { cacheRef?.close() },
-            { Dispatchers.resetMain() },
-        ) {
-            val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-            val cache =
-                ChatCacheStore(context, temporary.newFolder(), dispatcher).also { cacheRef = it }
-            val journal =
-                ComposerJournalStore(context, directory, dispatcher).also { journalRef = it }
-            val api = sharedApi ?: ChatListApiFixture().also { ownedApi = it }
-            val remote = RecoveryApi(api)
-            remote.set(recoveryInput(), recoveryFailure())
-            before(api, remote, journal)
-            val failure: (Exception) -> Unit = {
-                auth.set(false)
-                owners.clear()
-                retired.complete(Unit)
-            }
-            val lease = owners.openChatCache(cache, api.identity, auth::get)
-            val models =
-                if (withList)
-                    owners
-                        .workspaceChats(
-                            api.service,
-                            api.service,
-                            lease,
-                            api.identity,
-                            auth::get,
-                            failure,
-                            dispatcher,
-                        )
-                        .also {
-                            it.list.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
-                            it.history.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
-                        }
-                else null
-            val list = models?.list
-            val activeHistory =
-                models?.history
-                    ?: ConversationHistoryModel(
-                        api.service,
-                        lease,
-                        backgroundScope,
-                        auth::get,
-                        failure,
-                        {},
-                        dispatcher,
-                    )
-            history = activeHistory
-            val controls =
-                RunControlsModel(
-                        api.service,
-                        controlOwners,
-                        api.identity,
-                        activeHistory,
-                        auth::get,
-                        failure,
-                        dispatcher,
-                    )
-                    .also {
-                        owners.put("controls", it)
-                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
-                    }
-            val recovery =
-                AssistantRecoveryModel(
-                        api.service,
-                        activeHistory,
-                        controls,
-                        auth::get,
-                        failure,
-                        dispatcher,
-                        modelSaving = modelSaving,
-                        retryWhenActive = retryWhenActive,
-                    )
-                    .also {
-                        owners.put("recovery", it)
-                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
-                    }
-            val composer =
-                ChatComposerModel(
-                        api.service,
-                        journal,
-                        api.identity,
-                        auth::get,
-                        failure,
-                        {},
-                        recovery.composerRecovery(),
-                        activeHistory.composerHistory(),
-                        sendActions = list?.composerSendActions(),
-                    )
-                    .also {
-                        owners.put("composer", it)
-                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
-                    }
-            val thread =
-                Json.decodeFromString<ChatArchive>(
-                        """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gpt-recovery","serviceTier":"priority"}]}""",
-                    )
-                    .chatThreads
-                    .single()
-            activeHistory.open(thread)
-            activeHistory.uiState.first {
-                it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
-            }
-            if (waitForRecovery) {
-                recovery.uiState.first {
-                    it.phase in setOf(ChatReadPhase.Ready, ChatReadPhase.Failed)
-                }
-            }
-            composer.open(target)
-            composer.uiState.first { it.persistence != ComposerPersistence.Loading }
-            block(
-                Fixture(
-                    api,
-                    remote,
-                    activeHistory,
-                    recovery,
-                    composer,
-                    journal,
-                    owners,
-                    auth,
-                    retired,
-                    controls,
-                    list,
-                ),
-            )
-        }
-    }
-
-    protected fun outcomeResponse(outcome: String) = jsonResponse("""{"outcome":"$outcome"}""")
-
-    protected fun subscriptionJson(
-        id: String,
-        isActive: Boolean? = null,
-        email: String? = null,
-        resetAt: String? = null,
-        type: String = "antigravity",
-        needsReconnect: Boolean = false,
-        refreshError: String? = null,
-    ): String {
-        val activeField = isActive?.let { ""","isActive":$it""" }.orEmpty()
-        val emailField = email?.let { ""","accountEmail":"$it"""" }.orEmpty()
-        val errorJson = refreshError?.let { "\"$it\"" } ?: "null"
-        val usageField =
-            resetAt
-                ?.let {
-                    ""","subscriptionUsage":{"fiveHour":null,"weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$it","windowSeconds":604800}}"""
-                }
-                .orEmpty()
-        return """{"id":"$id","type":"$type","framework":"codex"$activeField,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":$needsReconnect,"lastRefreshErrorCode":$errorJson$emailField$usageField}"""
-    }
-
-    protected fun subscriptionsBody(vararg entries: String) =
-        """{"subscriptions":[${entries.joinToString(",")}]}"""
-
-    protected suspend fun Fixture.idle() {
-        composer.uiState.first {
-            target.key !in it.busy && it.persistence != ComposerPersistence.Pending
-        }
-    }
-
-    protected suspend fun Fixture.refresh() {
-        val revision = history.uiState.value.confirmation!!.revision
-        history.invalidate(CHAT_PERSONAL)
-        history.uiState.first {
-            it.phase == HistoryPhase.Ready && (it.confirmation?.revision ?: 0) > revision
-        }
-    }
-
-    protected suspend fun withGate(
-        install: (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
-        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
-    ) {
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        install(entered, release)
-        releaseLatches(release) {
-            block(entered, release)
-        }
-    }
-
-    protected suspend fun Fixture.withHeldReset(
-        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
-    ) =
-        withGate(
-            install = { entered, release ->
-                remote.reset = {
-                    entered.complete(Unit)
-                    release.await()
-                    outcomeResponse("reset")
-                }
-            },
-            block = block,
-        )
-}
 
 internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     private val Fixture.recoveryData
@@ -347,8 +78,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                         request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions" &&
                             hold.getAndSet(false)
                     ) {
-                        entered.complete(Unit)
-                        release.await()
+                        entered.signalAndAwait { release.await() }
                     }
                     previous(request)
                 }
@@ -360,17 +90,15 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     @Test
     fun googleAiRecoveryMatchesActiveAndNullActiveAccountsAndOutputErrorsWithoutPilot() {
         val resetAt = "2026-11-18T00:00:00.000Z"
-        recoveryTest(
-            before = { _, remote, _ ->
-                remote.provider = "antigravity"
-                remote.subscriptions =
-                    subscriptionsBody(
-                        subscriptionJson("chatgpt", true, type = "codex-oauth-token"),
-                        subscriptionJson("google-old", false),
-                        subscriptionJson("google-active", true, "google@example.test", resetAt),
-                    )
-            },
-        ) { f ->
+        recoveryTest({ _, remote, _ ->
+            remote.provider = "antigravity"
+            remote.subscriptions =
+                subscriptionsBody(
+                    subscriptionJson("chatgpt", true, type = "codex-oauth-token"),
+                    subscriptionJson("google-old", false),
+                    subscriptionJson("google-active", true, "google@example.test", resetAt),
+                )
+        }) { f ->
             val active = f.recoveryData
             assertEquals(FailureKind.Usage, active.classification.kind)
             assertEquals(RecoveryFramework.Antigravity, active.classification.framework)
@@ -454,8 +182,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
         f.composer.edit(target, "Keep this draft")
         f.recoverAndWait()
         val original = f.entry.recovery!!
-        assertNull(original.reset)
-        assertNull(f.entry.pending)
+        assertAllNull(original.reset, f.entry.pending)
         assertTrue(f.remote.inputs.isEmpty())
         f.api.commandResponse = previous
         f.recoverAndWait(reset = true)
@@ -511,6 +238,10 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             f.journal.load(f.api.identity).journal.entries[target.key]!!.recovery,
         )
         f.remote.credits = 0
+        f.remote.subscriptions =
+            subscriptionsBody(
+                """{"id":"${f.remote.account}","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"renamed@example.test","subscriptionResetCredits":0,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}""",
+            )
         runStep { f.refreshRecovery() }
         assertEquals(1, f.remote.resets.size)
         f.recoverAndWait()
@@ -529,13 +260,23 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     fun accountReplacementBeforeOrDuringResetRequiresANewDisplayedChoice() = runTest {
         val replacementAccount = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         withRecovery { f ->
-            val displayedAccount = checkNotNull(f.recoveryData.resetAccount).id
+            val displayedAccount =
+                checkNotNull(f.recoveryData.resetAccount).reviewedRecoveryAccount()
             f.remote.account = replacementAccount
             f.refreshRecovery()
             f.composer.confirmRecoveryReset(target, FAILURE, displayedAccount)
             f.idle()
             f.assertNoWrites()
-            f.composer.confirmRecoveryReset(target, FAILURE, f.remote.account)
+            val refreshedAccount =
+                checkNotNull(f.recoveryData.resetAccount).reviewedRecoveryAccount()
+            f.composer.confirmRecoveryReset(
+                target,
+                FAILURE,
+                refreshedAccount.copy(visibleName = "stale@example.test"),
+            )
+            f.idle()
+            f.assertNoWrites()
+            f.composer.confirmRecoveryReset(target, FAILURE, refreshedAccount)
             f.idle()
             assertEquals(f.remote.account, f.remote.resets.single().first)
             assertEquals(1, f.remote.inputs.size)
@@ -636,7 +377,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     if (request.requestUrl?.queryParameter("sinceSeqId") == null)
                         "${chatEventWire()},$other"
                     else ""
-                jsonResponse("""{"events":[$listJson],"hasMore":false}""")
+                """{"events":[$listJson],"hasMore":false}""".toJsonResponse()
             }
             list.refresh()
             list.uiState.first { it.listPhase == ChatReadPhase.Ready }
@@ -653,9 +394,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 val path = request.requestUrl!!.pathSegments
                 if (path.getOrNull(3) == "inputs") {
                     val id = path[4]
-                    jsonResponse(
-                        """{"threadId":"$CHAT_PERSONAL","eventId":"$id","input":{"eventId":"$id","seqId":3,"createdAt":"$CHAT_DATE"},"replacement":null,"status":"queued","runId":null,"terminal":null}""",
-                    )
+                    """{"threadId":"$CHAT_PERSONAL","eventId":"$id","input":{"eventId":"$id","seqId":3,"createdAt":"$CHAT_DATE"},"replacement":null,"status":"queued","runId":null,"terminal":null}"""
+                        .toJsonResponse()
                 } else previous(request)
             }
             advanceTimeBy(3_000)
@@ -683,8 +423,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     1 -> errorResponse("UNKNOWN", "Lost response", 503)
                     2 -> errorResponse("UNPROCESSABLE", "Input rejected", 422)
                     else ->
-                        jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
-                            .setResponseCode(201)
+                        """{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}"""
+                            .toJsonResponse(201)
                 }
             }
             f.composer.edit(target, "Keep my unsent draft")
@@ -716,11 +456,10 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             f.remote.set(
                 recoveryInput(),
                 recoveryFailure(),
-                historyEventWire(
+                promptPayloadWire(
                     rejected.eventId,
                     3,
-                    type = "input.prompt",
-                    payload = """{"userMessage":${acceptedWire.getValue("userMessage")}}""",
+                    """{"userMessage":${acceptedWire.getValue("userMessage")}}""",
                 ),
             )
             runStep { f.refresh() }
@@ -739,16 +478,14 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 posted.await()
                 abandonedEventId = f.singleInputId
                 val onDisk = f.journal.load(f.api.identity).journal.entries.getValue(target.key)
-                assertNull(onDisk.pending)
-                assertNull(onDisk.recovery?.send)
+                assertAllNull(onDisk.pending, onDisk.recovery?.send)
                 assertEquals(ResetOutcome.RESET, onDisk.recovery?.outcome)
                 f.owners.clear()
             }
             withRecovery(directory = restartDirectory, sharedApi = api) { f ->
                 f.composer.uiState.first { it.sync(target) == ComposerSync.Saved }
                 advanceTimeBy(60_000)
-                runCurrent()
-                assertNull(f.entry.pending)
+                expectCurrent { assertNull(f.entry.pending) }
                 assertEquals(ResetOutcome.RESET, f.entry.recovery?.outcome)
                 assertEquals("Draft across restart", f.entry.text)
                 assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
@@ -882,15 +619,13 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     @Test
     fun stopStartedDuringHeldRecoveryReadPreventsResetAndContinue() {
         val liveRun = "abababab-abab-4bab-8bab-abababababab"
-        recoveryTest(
-            before = { _, remote, _ ->
-                remote.set(
-                    recoveryInput(1, run = liveRun),
-                    recoveryInput(2),
-                    recoveryFailure(seq = 3),
-                )
-            },
-        ) { f ->
+        recoveryTest({ _, remote, _ ->
+            remote.set(
+                recoveryInput(1, run = liveRun),
+                recoveryInput(2),
+                recoveryFailure(seq = 3),
+            )
+        }) { f ->
             f.withHeldSubscriptions { entered, release ->
                 f.composer.recover(target, FAILURE, true)
                 entered.await()
@@ -954,23 +689,293 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 val entry = f.entry
                 val attempt = checkNotNull(entry.recovery)
                 assertNull(attempt.outcome)
-                assertEquals(originalKey, checkNotNull(attempt.reset).idempotencyKey)
+                val reset = checkNotNull(attempt.reset)
+                assertEquals(originalKey, reset.idempotencyKey)
                 assertEquals("Restore this draft", entry.text)
                 f.assertNoWrites()
                 f.remote.reset = { outcomeResponse("alreadyRedeemed") }
                 f.checkResetAndWait(originalKey)
                 val (account, request) = f.remote.resets.single()
-                assertEquals(attempt.reset.accountId, account)
+                assertEquals(reset.accountId, account)
                 assertEquals(originalKey, request.str("idempotencyKey"))
                 assertNotEquals(abandonedEvent, f.singleInputId)
             }
         }
 
+    private fun claudeUsageWindowJson(
+        remainingPercent: Int?,
+        resetAt: String?,
+        windowSeconds: Int,
+    ): String {
+        val used = remainingPercent?.let { 100 - it }?.toString() ?: "null"
+        val remaining = remainingPercent?.toString() ?: "null"
+        val reset = resetAt?.let { "\"$it\"" } ?: "null"
+        return """{"usedPercent":$used,"remainingPercent":$remaining,"resetAt":$reset,"windowSeconds":$windowSeconds}"""
+    }
+
+    private fun claudeModelWindowJson(
+        key: String,
+        label: String,
+        remainingPercent: Int? = 0,
+        resetAt: String?,
+    ): String {
+        val used = remainingPercent?.let { 100 - it }?.toString() ?: "null"
+        val remaining = remainingPercent?.toString() ?: "null"
+        val reset = resetAt?.let { "\"$it\"" } ?: "null"
+        return """{"key":"$key","label":"$label","usedPercent":$used,"remainingPercent":$remaining,"resetAt":$reset,"windowSeconds":604800}"""
+    }
+
+    private fun claudeSubscriptionJson(
+        fiveHour: String? = null,
+        weekly: String? = null,
+        modelWindows: List<String> = emptyList(),
+    ): String {
+        val five = fiveHour ?: "null"
+        val week = weekly ?: "null"
+        val models = modelWindows.joinToString(",", "[", "]")
+        return """{"id":"claude-active","type":"claude-code-oauth-token","framework":"claude-code","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"claude@example.test","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionUsage":{"fiveHour":$five,"weekly":$week,"modelWindows":$models}}"""
+    }
+
+    private suspend fun Fixture.appendOutputError(
+        seqStart: Long,
+        error: String,
+    ): FailureRecoveryData {
+        val runId = UUID.randomUUID().toString()
+        val failureId = UUID.randomUUID().toString()
+        remote.set(
+            recoveryInput(seqStart, run = runId),
+            historyEventWire(
+                failureId,
+                seqStart + 1,
+                type = "output.error",
+                payload = """{"error":"$error"}""",
+                run = runId,
+            ),
+        )
+        refresh()
+        return awaitReadyFailure(failureId)
+    }
+
+    @Test
+    fun claudeModelLimitMatchesOpusAndSonnetIndependentlyOfWindowOrderAndNeverSubstitutes() {
+        val opusReset = "2026-12-28T10:00:00.000Z"
+        val sonnetReset = "2026-12-29T18:30:00.000Z"
+        val fiveHourReset = "2026-12-26T15:00:00.000Z"
+        val weeklyReset = "2026-12-30T00:00:00.000Z"
+        val initialFailureId = UUID.randomUUID().toString()
+        val initialRunId = UUID.randomUUID().toString()
+        recoveryTest({ _, remote, _ ->
+            remote.provider = "claude-code-oauth-token"
+            remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        modelWindows = listOf(claudeModelWindowJson("opus", "Opus", 0, opusReset)),
+                    ),
+                )
+            remote.set(
+                recoveryInput(1, run = initialRunId),
+                historyEventWire(
+                    initialFailureId,
+                    2,
+                    type = "output.error",
+                    payload = """{"error":"You’ve hit your Opus limit"}""",
+                    run = initialRunId,
+                ),
+            )
+        }) { f ->
+            // Reproduction case: single exhausted Opus window without general windows.
+            val opusOnly = f.recoveryData
+            assertEquals(FailureKind.Usage, opusOnly.classification.kind)
+            assertEquals(RecoveryFramework.Claude, opusOnly.classification.framework)
+            assertEquals(RecoveryLimit.Model, opusOnly.classification.limit)
+            assertEquals("opus", opusOnly.classification.limitModel)
+            assertEquals(listOf(opusReset), opusOnly.resetTimes)
+            assertTrue(opusOnly.canSend)
+            assertNull(opusOnly.resetAccount)
+
+            // Opus and Sonnet together with distinct times.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 0, opusReset),
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                            ),
+                    ),
+                )
+            val opusMatched = checkNotNull(f.refreshRecovery())
+            assertEquals(listOf(opusReset), opusMatched.resetTimes)
+
+            val sonnetMatched = f.appendOutputError(3, "You've hit your Sonnet 4 limit")
+            assertEquals(RecoveryLimit.Model, sonnetMatched.classification.limit)
+            assertEquals("sonnet", sonnetMatched.classification.limitModel)
+            assertEquals(listOf(sonnetReset), sonnetMatched.resetTimes)
+
+            // Reversed window order still resolves Opus to its own reset time.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                                claudeModelWindowJson("opus", "Opus", 0, opusReset),
+                            ),
+                    ),
+                )
+            val reversedOpus = f.appendOutputError(5, "You’ve hit your Opus limit")
+            assertEquals(listOf(opusReset), reversedOpus.resetTimes)
+
+            // Missing match never substitutes another model or general window.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        fiveHour = claudeUsageWindowJson(0, fiveHourReset, 18_000),
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset)),
+                    ),
+                )
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+
+            // Missing or invalid time on the matching family yields no renewal time.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 0, null),
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                            ),
+                    ),
+                )
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 0, "unavailable"),
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                            ),
+                    ),
+                )
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+
+            // Ambiguous multi-family message omits renewal times even when all windows are timed.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 0, opusReset),
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                            ),
+                    ),
+                )
+            val ambiguous = f.appendOutputError(7, "Claude usage limit reached for Opus and Sonnet")
+            assertEquals(RecoveryLimit.Model, ambiguous.classification.limit)
+            assertNull(ambiguous.classification.limitModel)
+            assertEquals(emptyList<String>(), ambiguous.resetTimes)
+            assertNull(ambiguous.resetAccount)
+
+            // Continuation stays available and never invokes a subscription reset.
+            f.recoverAndWait(failure = ambiguous.failure.id)
+            f.assertCounts(resets = 0, inputs = 1)
+            assertEquals("continue", f.remote.inputs.single().str("prompt"))
+        }
+    }
+
+    @Test
+    fun claudeExhaustedWeeklyWindowNeverSubstitutesForModelLimitsAndPreservesGeneralLimits() {
+        val fiveHourReset = "2026-12-26T15:00:00.000Z"
+        val weeklyReset = "2026-12-30T00:00:00.000Z"
+        val opusReset = "2026-12-28T10:00:00.000Z"
+        val sonnetReset = "2026-12-29T18:30:00.000Z"
+        val initialFailureId = UUID.randomUUID().toString()
+        val initialRunId = UUID.randomUUID().toString()
+        recoveryTest({ _, remote, _ ->
+            remote.provider = "claude-code-oauth-token"
+            remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        fiveHour = claudeUsageWindowJson(80, fiveHourReset, 18_000),
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 60, opusReset),
+                                claudeModelWindowJson("sonnet", "Sonnet", 40, sonnetReset),
+                            ),
+                    ),
+                )
+            remote.set(
+                recoveryInput(1, run = initialRunId),
+                historyEventWire(
+                    initialFailureId,
+                    2,
+                    type = "output.error",
+                    payload = """{"error":"You’ve hit your Opus limit"}""",
+                    run = initialRunId,
+                ),
+            )
+        }) { f ->
+            // Explicit Opus limit keeps Opus's own time even when overall weekly is exhausted.
+            assertEquals(listOf(opusReset), f.recoveryData.resetTimes)
+
+            // When Opus lacks a reset time, exhausted overall weekly is never substituted.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        fiveHour = claudeUsageWindowJson(80, fiveHourReset, 18_000),
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 60, null),
+                                claudeModelWindowJson("sonnet", "Sonnet", 40, sonnetReset),
+                            ),
+                    ),
+                )
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+
+            // Explicit general limits and unknown limits keep their existing behavior.
+            val weekly = f.appendOutputError(3, "You’ve hit your weekly limit")
+            assertEquals(RecoveryLimit.Weekly, weekly.classification.limit)
+            assertNull(weekly.classification.limitModel)
+            assertEquals(listOf(weeklyReset), weekly.resetTimes)
+
+            val fiveHour = f.appendOutputError(5, "You’ve hit your 5-hour limit")
+            assertEquals(RecoveryLimit.FiveHour, fiveHour.classification.limit)
+            assertNull(fiveHour.classification.limitModel)
+            assertEquals(listOf(fiveHourReset), fiveHour.resetTimes)
+
+            // Exhausted weekly must not clamp unexhausted 5-hour or leak model windows on Unknown.
+            val unknownOutput = f.appendOutputError(7, "Claude Code rate limit reached")
+            assertEquals(RecoveryLimit.Unknown, unknownOutput.classification.limit)
+            assertNull(unknownOutput.classification.limitModel)
+            assertEquals(listOf(weeklyReset), unknownOutput.resetTimes)
+
+            val runFailureId = UUID.randomUUID().toString()
+            val runFailureRunId = UUID.randomUUID().toString()
+            f.remote.set(
+                recoveryInput(9, run = runFailureRunId),
+                recoveryFailure("usage_limit", seq = 10, id = runFailureId, run = runFailureRunId),
+            )
+            f.refresh()
+            val unknownRun = f.awaitReadyFailure(runFailureId)
+            assertEquals(RecoveryLimit.Unknown, unknownRun.classification.limit)
+            assertNull(unknownRun.classification.limitModel)
+            assertEquals(listOf(weeklyReset), unknownRun.resetTimes)
+        }
+    }
+
     @Test
     fun sharedControllersAndStaleFailureCannotDispatchASecondReset() = recoveryTest { f ->
         val peer =
             ChatComposerModel(
-                    f.api.service,
+                    f.api.service.composer,
                     f.journal,
                     f.api.identity,
                     f.auth::get,
@@ -1023,10 +1028,8 @@ class AssistantFailureTest {
         val lateLegacy = outputError("late-legacy", 3)
         assertEquals(AssistantFailure.Run(FAILURE, "usage_limit"), latest(input, failure))
         assertEquals(latest(input, failure), latest(input, failure, lateLegacy))
-        assertEquals(
-            latest(input, failure),
-            latest(input, failure, replyEventWire("blank", 3, " \n")),
-        )
+        val expectedValue = latest(input, failure)
+        assertEquals(expectedValue, latest(input, failure, replyEventWire("blank", 3, " \n")))
         assertEquals(
             AssistantFailure.Output("late-legacy", "Ordinary output error"),
             latest(input, failure, recoveryInput(3), outputError("late-legacy", 4)),
@@ -1043,21 +1046,10 @@ class AssistantFailureTest {
         val input = recoveryInput()
         val failure = recoveryFailure()
         val queuedPrompt =
-            historyEventWire(
-                "queued-prompt",
-                3,
-                type = "input.prompt",
-                payload = """{"prompt":"Follow-up"}""",
-                run = null,
-            )
+            promptPayloadWire("queued-prompt", 3, """{"prompt":"Follow-up"}""", run = null)
         val cancelled = historyEventWire("cancelled", 3, type = "run.cancelled", payload = "{}")
-        val rejected =
-            historyEventWire(
-                "rejected",
-                4,
-                type = "input.rejected",
-                payload = """{"error":"Rejected"}""",
-            )
+        val payload = """{"error":"Rejected"}"""
+        val rejected = historyEventWire("rejected", 4, type = "input.rejected", payload = payload)
 
         fun hasNewer(vararg wire: String) =
             hasNewerMessageAfterFailure(checkpoint(*wire), failureId = FAILURE)
@@ -1100,10 +1092,9 @@ class AssistantFailureTest {
             )
         assertEquals(FailureKind.Safety, legacySafety.kind)
         assertFalse(legacySafety.canContinue)
-        assertEquals(
-            RecoveryLimit.Model,
-            classify(AssistantFailure.Output("id", "You've hit your usage limit for gpt-5")).limit,
-        )
+        val actual =
+            classify(AssistantFailure.Output("id", "You've hit your usage limit for gpt-5")).limit
+        assertEquals(RecoveryLimit.Model, actual)
         for (space in listOf('\u00a0', '\u2009', '\ufeff')) {
             val diagnostic = "You've${space}hit your usage limit"
             val failure = AssistantFailure.Output("id", diagnostic)
@@ -1111,28 +1102,83 @@ class AssistantFailureTest {
             assertEquals("space=${space.code}", diagnostic, failure.error)
         }
     }
-}
 
-private suspend fun withCleanups(vararg cleanups: suspend () -> Unit, block: suspend () -> Unit) {
-    var primary: Throwable? = null
-    try {
-        block()
-    } catch (error: Throwable) {
-        primary = error
-        throw error
-    } finally {
-        withContext(NonCancellable) {
-            var secondary: Throwable? = null
-            for (cleanup in cleanups) {
-                try {
-                    cleanup()
-                } catch (error: Throwable) {
-                    if (primary != null) primary.addSuppressed(error)
-                    else if (secondary == null) secondary = error
-                    else secondary.addSuppressed(error)
-                }
-            }
-            if (primary == null && secondary != null) throw secondary
+    @Test
+    fun claudeUsageLimitRetainsUnambiguousModelFamilyAndHandlesAmbiguousAndGeneralErrors() {
+        fun classify(error: String) =
+            classifyFailure(AssistantFailure.Output("id", error), RecoveryFramework.Claude)
+
+        val unambiguous =
+            listOf(
+                "You’ve hit your Opus limit" to "opus",
+                "You've hit your Opus 4.5 limit · resets 10am" to "opus",
+                "You've hit your Opus weekly limit" to "opus",
+                "You've hit your Opus 4.5 weekly limit" to "opus",
+                "You've hit your Opus limit. Your weekly limit is still available." to "opus",
+                "You've hit your Sonnet 4 limit" to "sonnet",
+                "You've hit your Haiku limit" to "haiku",
+                "You've hit your Opus limit. Opus resets later." to "opus",
+                "Claude Code rate limit reached for Sonnet" to "sonnet",
+                "Claude Code rate limit reached: Opus weekly limit" to "opus",
+            )
+        for ((error, expectedFamily) in unambiguous) {
+            val result = classify(error)
+            assertEquals(error, FailureKind.Usage, result.kind)
+            assertEquals(error, RecoveryFramework.Claude, result.framework)
+            assertEquals(error, RecoveryLimit.Model, result.limit)
+            assertEquals(error, expectedFamily, result.limitModel)
         }
+
+        val ambiguous =
+            listOf(
+                "Claude usage limit reached for Opus and Sonnet",
+                "You've hit your Opus limit. Try Sonnet instead.",
+                "You've hit your Opus limit and you've hit your weekly limit",
+                "Claude Code rate limit reached: weekly limit and Opus",
+                "Claude Code rate limit reached: Opus weekly limit and 5-hour limit",
+                "Claude Code rate limit reached: Opus weekly limit and weekly limit",
+            )
+        for (error in ambiguous) {
+            val result = classify(error)
+            assertEquals(error, FailureKind.Usage, result.kind)
+            assertEquals(error, RecoveryFramework.Claude, result.framework)
+            assertEquals(error, RecoveryLimit.Model, result.limit)
+            assertNull(error, result.limitModel)
+        }
+
+        val general =
+            listOf(
+                "You've hit your 5-hour limit" to RecoveryLimit.FiveHour,
+                "You've hit your session limit" to RecoveryLimit.FiveHour,
+                "You've hit your 5-hour limit. Your weekly limit is still available." to
+                    RecoveryLimit.FiveHour,
+                "You've hit your 5-hour limit. Your Opus weekly limit is still available." to
+                    RecoveryLimit.FiveHour,
+                "You've hit your weekly limit" to RecoveryLimit.Weekly,
+                "You've hit your weekly limit while using Opus" to RecoveryLimit.Weekly,
+                "You've hit your weekly limit. Your Opus weekly limit is still available." to
+                    RecoveryLimit.Weekly,
+                "Claude Code rate limit reached" to RecoveryLimit.Unknown,
+            )
+        for ((error, expectedLimit) in general) {
+            val result = classify(error)
+            assertEquals(error, FailureKind.Usage, result.kind)
+            assertEquals(error, RecoveryFramework.Claude, result.framework)
+            assertEquals(error, expectedLimit, result.limit)
+            assertNull(error, result.limitModel)
+        }
+
+        val structured =
+            classifyFailure(AssistantFailure.Run("id", "usage_limit"), RecoveryFramework.Claude)
+        assertEquals(RecoveryLimit.Unknown, structured.limit)
+        assertNull(structured.limitModel)
+
+        val codexModel =
+            classifyFailure(
+                AssistantFailure.Output("id", "You've hit your usage limit for gpt-5"),
+                RecoveryFramework.Codex,
+            )
+        assertEquals(RecoveryLimit.Model, codexModel.limit)
+        assertNull(codexModel.limitModel)
     }
 }

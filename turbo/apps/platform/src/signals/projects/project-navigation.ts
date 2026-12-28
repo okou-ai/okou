@@ -30,6 +30,6 @@ export const locateProject$ = command(
       return;
     }
     set(expandProject$, projectId);
-    set(showChatSidebar$);
+    set(showChatSidebar$, signal);
   },
 );

@@ -20,6 +20,7 @@ import org.gradle.api.artifacts.result.UnresolvedArtifactResult
 import org.gradle.maven.MavenModule
 import org.gradle.maven.MavenPomArtifact
 import org.gradle.process.ExecOperations
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompileTool
 import org.w3c.dom.Element
 
 plugins {
@@ -53,7 +54,12 @@ val appApiOrigin = providers.gradleProperty("okou.apiOrigin").getOrElse("https:/
 val appWebOrigin = providers.gradleProperty("okou.webOrigin").getOrElse("https://app.okou.ai")
 val appClerkPublishableKey =
     providers.gradleProperty("okou.clerkPublishableKey").getOrElse("pk_live_Y2xlcmsub2tvdS5haSQ")
+val releasePostHogKey = providers.environmentVariable("POSTHOG_KEY").getOrElse("")
 val releaseSentryDsn = providers.environmentVariable("SENTRY_DSN_ANDROID").getOrElse("")
+
+require(releasePostHogKey.matches(Regex("(phc_[A-Za-z0-9_-]+)?"))) {
+    "POSTHOG_KEY must be a public PostHog project key"
+}
 
 require(releaseSentryDsn.matches(Regex("(https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+)?"))) {
     "SENTRY_DSN_ANDROID must be a public HTTPS Sentry DSN"
@@ -214,36 +220,93 @@ android {
     }
 }
 
+val shardIndex = debugUnitTestShardIndex.orNull
+val shardCount = debugUnitTestShardCount.orNull
+
+if (shardIndex != null || shardCount != null) {
+    require(
+        shardIndex != null &&
+            shardCount != null &&
+            shardCount > 0 &&
+            shardIndex in 0 until shardCount,
+    ) {
+        "Set okou.debugUnitTestShardIndex to a zero-based index within okou.debugUnitTestShardCount"
+    }
+    val unitTestRoot = file("src/test/kotlin")
+    val unitTestPaths =
+        unitTestRoot
+            .walkTopDown()
+            .filter { it.isFile && it.name.endsWith("Test.kt") }
+            .map { it.relativeTo(unitTestRoot).invariantSeparatorsPath }
+            .sorted()
+            .toList()
+    require(unitTestPaths.isNotEmpty()) { "No *Test.kt files found under $unitTestRoot" }
+    val weightsFile = file("unit-test-shard-weights.properties")
+    require(weightsFile.isFile) { "Missing shard weights file: $weightsFile" }
+    val weightPattern = Regex("[0-9]+(\\.[0-9])?")
+    val weightsDecis = mutableMapOf<String, Long>()
+    weightsFile.readLines().forEachIndexed { idx, rawLine ->
+        val line = rawLine.trim()
+        if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
+        val eq = line.indexOf('=')
+        require(eq > 0) {
+            "${weightsFile.name}:${idx + 1}: expected 'path=seconds' entry, got '$line'"
+        }
+        val path = line.substring(0, eq).trim()
+        val rawWeight = line.substring(eq + 1).trim()
+        require(path.endsWith("Test.kt") && '\\' !in path && !path.startsWith("/")) {
+            "${weightsFile.name}:${idx + 1}: invalid *Test.kt relative path '$path'"
+        }
+        require(path !in weightsDecis) {
+            "${weightsFile.name}:${idx + 1}: duplicate weight for '$path'"
+        }
+        require(weightPattern.matches(rawWeight)) {
+            "${weightsFile.name}:${idx + 1}: invalid weight '$rawWeight' for '$path'"
+        }
+        val dot = rawWeight.indexOf('.')
+        val decis =
+            if (dot < 0) {
+                rawWeight.toLong() * 10L
+            } else {
+                val whole = rawWeight.substring(0, dot).toLong()
+                val tenth = rawWeight.substring(dot + 1).toLong()
+                whole * 10L + tenth
+            }
+        require(decis > 0L) { "${weightsFile.name}:${idx + 1}: weight must be positive" }
+        weightsDecis[path] = decis
+    }
+    val defaultWeightDecis = 15L
+    val ordered =
+        unitTestPaths.sortedWith(
+            compareByDescending<String> { weightsDecis[it] ?: defaultWeightDecis }.thenBy { it },
+        )
+    val shardLoads = LongArray(shardCount)
+    val shardCounts = IntArray(shardCount)
+    val excludedUnitTestPaths = mutableListOf<String>()
+    for (path in ordered) {
+        var target = 0
+        for (i in 1 until shardCount) {
+            if (shardLoads[i] < shardLoads[target]) target = i
+        }
+        shardLoads[target] += weightsDecis[path] ?: defaultWeightDecis
+        shardCounts[target]++
+        if (target != shardIndex) excludedUnitTestPaths += path
+    }
+    require(shardCounts.all { it > 0 }) {
+        "Shard count $shardCount leaves an empty :app unit-test shard"
+    }
+    tasks.withType<KotlinCompileTool>().configureEach {
+        if (name == "compileDebugUnitTestKotlin") {
+            exclude(excludedUnitTestPaths)
+        }
+    }
+}
+
 tasks.withType<Test>().configureEach {
     if (name == "testDebugUnitTest") {
-        maxParallelForks = debugUnitTestForks.getOrElse(1)
-        val shardIndex = debugUnitTestShardIndex.orNull
-        val shardCount = debugUnitTestShardCount.orNull
-        if (shardIndex != null || shardCount != null) {
-            require(shardIndex != null && shardCount != null && shardIndex in 0 until shardCount) {
-                "Set okou.debugUnitTestShardIndex to a zero-based index within okou.debugUnitTestShardCount"
-            }
-            val shardOverrides =
-                if (shardCount == 6) {
-                    // Spread slow Compose suites from heavy shards onto lighter shards.
-                    mapOf(
-                        "ai.okou.android.ArtifactCatalogRootTest" to 0,
-                        "ai.okou.android.ConversationInlineImageRootTest" to 3,
-                        "ai.okou.android.ArtifactLinkRootTest" to 5,
-                        "ai.okou.android.ArtifactMarkdownRootTest" to 5,
-                    )
-                } else {
-                    emptyMap()
-                }
-            exclude { candidate ->
-                val path = candidate.path
-                // Keep test classes and their nested classes on the same shard.
-                val className = path.removeSuffix(".class").substringBefore('$').replace('/', '.')
-                val assignedShard =
-                    shardOverrides[className] ?: Math.floorMod(className.hashCode(), shardCount)
-                !candidate.isDirectory && path.endsWith(".class") && assignedShard != shardIndex
-            }
-        }
+        val forks = debugUnitTestForks.getOrElse(1)
+        require(forks > 0) { "okou.debugUnitTestForks must be positive, got $forks" }
+        maxParallelForks = forks
     }
 }
 
@@ -255,6 +318,7 @@ abstract class GenerateAppBuildConfig : DefaultTask() {
     @get:Input abstract val apiOrigin: Property<String>
     @get:Input abstract val webOrigin: Property<String>
     @get:Input abstract val clerkPublishableKey: Property<String>
+    @get:Input abstract val postHogKey: Property<String>
     @get:Input abstract val sentryDsn: Property<String>
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
 
@@ -272,6 +336,7 @@ abstract class GenerateAppBuildConfig : DefaultTask() {
                 public const val API_ORIGIN: String = "${apiOrigin.get()}"
                 public const val WEB_ORIGIN: String = "${webOrigin.get()}"
                 public const val CLERK_PUBLISHABLE_KEY: String = "${clerkPublishableKey.get()}"
+                public const val POSTHOG_KEY: String = "${postHogKey.get()}"
                 public const val SENTRY_DSN: String = "${sentryDsn.get()}"
             }
             """
@@ -612,6 +677,7 @@ androidComponents.onVariants { variant ->
             apiOrigin.set(appApiOrigin)
             webOrigin.set(appWebOrigin)
             clerkPublishableKey.set(appClerkPublishableKey)
+            postHogKey.set(if (variant.debuggable) "" else releasePostHogKey)
             sentryDsn.set(if (variant.debuggable) "" else releaseSentryDsn)
         }
     checkNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(generateAppBuildConfig) {
@@ -733,10 +799,14 @@ dependencies {
     releaseImplementation(project(":feature:banking"))
     implementation(project(":feature:browser"))
     implementation(project(":feature:chat-list"))
+    implementation(project(":feature:composer"))
     implementation(project(":feature:connectors"))
+    implementation(project(":feature:conversation"))
+    implementation(project(":feature:for-you"))
     implementation(project(":feature:mail"))
     implementation(project(":feature:remote-devices"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:sign-in"))
     debugImplementation(project(":feature:updates"))
     releaseImplementation(project(":feature:updates"))
     add("playImplementation", project(":feature:play-updates"))
@@ -749,7 +819,10 @@ dependencies {
         add(testConfig, testFixtures(project(":core:ui")))
         add(testConfig, testFixtures(project(":feature:artifacts")))
         add(testConfig, testFixtures(project(":feature:chat-list")))
+        add(testConfig, testFixtures(project(":feature:composer")))
         add(testConfig, testFixtures(project(":feature:connectors")))
+        add(testConfig, testFixtures(project(":feature:conversation")))
+        add(testConfig, testFixtures(project(":feature:for-you")))
         add(testConfig, testFixtures(project(":feature:updates")))
         add(testConfig, libs.androidx.pdf.document.service)
         add(testConfig, libs.browser)

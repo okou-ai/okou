@@ -1,4 +1,6 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
+import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -11,6 +13,8 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { draftPlainText } from "./chat-continuity-test-helpers.ts";
 import {
   findAction,
   queryAction,
@@ -62,7 +66,13 @@ test("the studio shows its featured sites and opens a single card editor without
   ).toBeNull();
   await findAction("button", "Christmas photo booth", page);
   await findAction("button", "Snow together", page);
-  await findAction("button", "Aurora mirrors", page);
+  const mirrors = await findAction("button", "Tinsel mirrors", page);
+  expect(mirrors.querySelector("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining(
+      "/christmas-tinsel-mirrors-cc79cc769dcb/tinsel.webp",
+    ),
+  );
   await findAction("button", "Starlit tree", page);
   await findAction("button", "Wish fireworks", page);
   const gallery = within(page).getByRole("region", { name: "Make a card" });
@@ -508,5 +518,93 @@ test("the New Year gallery lists each design once and opens its matching editor"
   expect(frame).toHaveAttribute(
     "data-card-prompt",
     expect.stringContaining("/C30.webp"),
+  );
+});
+
+async function openCard(title: string) {
+  const trigger = await findAction("button", "Make a card · " + title);
+  const cover = trigger.querySelector("img")!.src;
+  click(trigger);
+  const dialog = await screen.findByRole("dialog");
+  const frame = within(dialog).getByTitle<HTMLIFrameElement>(title);
+  // Remote frames in the test DOM have no browsing context.
+  Object.defineProperty(frame, "contentWindow", {
+    configurable: true,
+    value: {},
+  });
+  const source = frame.contentWindow;
+  const origin = new URL(frame.src).origin;
+  return {
+    dialog,
+    cover,
+    customize() {
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          origin,
+          source,
+          data: "holiday-card.customize",
+        }),
+      );
+    },
+  };
+}
+
+test("A retired holiday card cannot change the replacement card or its saved prompt", async () => {
+  const saves: string[] = [];
+  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    saves.push(draftPlainText(body.draftUserMessage));
+    return respond(204);
+  });
+  await start(true);
+  const editor = await screen.findByLabelText("Message");
+  click(await findAction("button", "Christmas Studio"));
+
+  const original = await openCard("Sweater weather");
+  click(await findAction("button", "Close", original.dialog));
+  await waitFor(() => {
+    expect(original.dialog).not.toBeInTheDocument();
+  });
+  const next = await openCard("Winter wishes");
+  original.customize();
+  expect(next.dialog).toBeInTheDocument();
+  expect(editor).not.toHaveTextContent(original.cover);
+  next.customize();
+  await waitFor(() => {
+    expect(next.dialog).not.toBeInTheDocument();
+    expect(saves.at(-1)).toContain(next.cover);
+  });
+  expect(editor).toHaveTextContent(next.cover);
+  expect(saves.join(" ")).not.toContain(original.cover);
+});
+
+test("A retained holiday gallery can customize a card after returning to the same chat through history", async () => {
+  const threadId = "a5790000-0000-4000-8000-000000000012";
+  mockChatLifecycle(context, { threadId, chatEvents: [] });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + threadId,
+    featureSwitches: { [FeatureSwitchKey.HolidayTemplates]: true },
+  });
+  click(await findAction("button", "Christmas Studio"));
+  const card = await openCard("Winter wishes");
+  // Changing the fragment reloads the route while retaining its chat.
+  window.history.pushState(
+    null,
+    "",
+    `/chats/${threadId}?pnl_type=artifacts&pnl_threadId=${threadId}#composer`,
+  );
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await screen.findByTestId("thread-sidebar-artifacts");
+  expect(card.dialog).toBeInTheDocument();
+  card.customize();
+  await waitFor(() => {
+    expect(card.dialog).not.toBeInTheDocument();
+  });
+  await expect(screen.findByLabelText("Message")).resolves.toHaveTextContent(
+    card.cover,
   );
 });

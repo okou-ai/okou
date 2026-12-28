@@ -138,6 +138,7 @@ jobs:
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           # Match the Android CI workflow's 4-worker Gradle heap; checkReleaseBuilds = false
           # keeps lintVital out of assembleRelease so R8 runs without lint contention.
           GRADLE_OPTS: >-

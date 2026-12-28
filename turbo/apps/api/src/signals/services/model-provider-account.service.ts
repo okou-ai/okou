@@ -42,10 +42,10 @@ import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle } from "../utils";
 import {
-  resetColumns,
+  summaryUsageColumns,
   visibleUsage,
   type AccountRow,
-  type ResetFields,
+  type SummaryUsageFields,
 } from "./subscription-usage-storage";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";
 import {
@@ -161,15 +161,19 @@ export function accountResponse(account: AccountRow): ModelProviderResponse {
 
 function accountSummary(
   account: AccountRow,
-  reset: ResetFields,
+  shared: SummaryUsageFields,
 ): ModelProviderResponse {
   const claude = account.type === CLAUDE_CODE_TYPE;
   return {
-    ...accountResponse(account),
-    subscriptionResetPeriod: claude ? null : reset.subscriptionResetPeriod,
+    ...accountResponse({
+      ...account,
+      planType: shared.sharedPlanType ?? account.planType,
+      workspaceName: shared.sharedWorkspaceName ?? account.workspaceName,
+    }),
+    subscriptionResetPeriod: claude ? null : shared.subscriptionResetPeriod,
     subscriptionNextResetAt: claude
       ? null
-      : (reset.subscriptionNextResetAt?.toISOString() ?? null),
+      : (shared.subscriptionNextResetAt?.toISOString() ?? null),
   };
 }
 
@@ -225,14 +229,14 @@ export function personalModelProviderAccounts(
 ) {
   return computed(async (get): Promise<ModelProviderListResponse> => {
     const accounts = await get(db$)
-      .select({ account: modelProviderAccounts, ...resetColumns() })
+      .select({ account: modelProviderAccounts, ...summaryUsageColumns() })
       .from(modelProviderAccounts)
       .leftJoin(modelProviderSubscriptionUsage, visibleUsage())
       .where(connectedPersonalAccounts(get(scope$)))
       .orderBy(...personalModelProviderAccountOrder());
     return {
-      modelProviders: accounts.map(({ account, ...reset }) => {
-        return accountSummary(account, reset);
+      modelProviders: accounts.map(({ account, ...shared }) => {
+        return accountSummary(account, shared);
       }),
     };
   });
@@ -722,7 +726,7 @@ function personalAccountPublicationResult(
   result:
     | {
         readonly ok: true;
-        readonly value: readonly (ResetFields & {
+        readonly value: readonly (SummaryUsageFields & {
           readonly account: AccountRow | null;
         })[];
       }
@@ -736,9 +740,9 @@ function personalAccountPublicationResult(
   if (!row?.account) {
     throw new Error("Expected subscription account mutation to return");
   }
-  const { account, ...reset } = row;
+  const { account, ...shared } = row;
   return {
-    provider: accountSummary(account, reset),
+    provider: accountSummary(account, shared),
     created,
   };
 }
@@ -896,7 +900,7 @@ const commitPersonalAccountPublication$ = command(
           ...(secrets ? [secrets] : []),
           ...(consent ? [consent] : []),
         )
-        .select({ account: publishedAccount, ...resetColumns() })
+        .select({ account: publishedAccount, ...summaryUsageColumns() })
         .from(sql`(SELECT 1) AS personal_publication_result`)
         .leftJoin(written, sql`true`)
         .leftJoin(modelProviderSubscriptionUsage, visibleUsage(written))
@@ -1121,7 +1125,7 @@ export const activatePersonalModelProviderAccount$ = command(
         .with(target, deactivated, activated)
         .select({
           account: alias(modelProviderAccounts, "activated_account"),
-          ...resetColumns(),
+          ...summaryUsageColumns(),
         })
         .from(target)
         .leftJoin(activated, eq(activated.id, target.id))
@@ -1135,11 +1139,11 @@ export const activatePersonalModelProviderAccount$ = command(
     if (!row) {
       return notFound("Resource not found");
     }
-    const { account, ...reset } = row;
+    const { account, ...shared } = row;
     if (!account) {
       return conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
-    const result = accountSummary(account, reset);
+    const result = accountSummary(account, shared);
     await set(publishPersonalModelProvidersChangedSafely$, args);
     signal.throwIfAborted();
     return result;

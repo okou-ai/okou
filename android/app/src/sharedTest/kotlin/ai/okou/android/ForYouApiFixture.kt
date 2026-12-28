@@ -15,7 +15,7 @@ internal const val SUGGESTION_NOTE = "Prioritize the onboarding problems"
 
 internal class ForYouApiFixture : Closeable {
     val composer = ComposerApiFixture()
-    val service = checkNotNull(composer.service.forYou)
+    val service = checkNotNull(composer.workspace.forYou)
     private val acknowledged = ConcurrentHashMap.newKeySet<String>()
     private val handled = ConcurrentHashMap.newKeySet<String>()
     private val ids = listOf(FIRST_SUGGESTION, NEXT_SUGGESTION, PAUSED_AUTOMATION)
@@ -23,6 +23,7 @@ internal class ForYouApiFixture : Closeable {
     val dismissals = CopyOnWriteArrayList<String>()
     val feedback = CopyOnWriteArrayList<JsonObject>()
     val consumes = CopyOnWriteArrayList<JsonObject>()
+    val sourceReads = CopyOnWriteArrayList<String>()
     @Volatile var beforeSummary: () -> Unit = {}
     @Volatile var beforeCards: () -> Unit = {}
     @Volatile var beforeDismiss: () -> Unit = {}
@@ -38,6 +39,7 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var failConsume = false
     @Volatile var failDismiss = false
     @Volatile var missingSource = false
+    @Volatile var hiddenSource = false
     @Volatile var listVisits = 0
     @Volatile var empty = false
     @Volatile var creditReminderDays: Int? = null
@@ -51,14 +53,8 @@ internal class ForYouApiFixture : Closeable {
             when {
                 path == "/api/feed/summary" -> {
                     beforeSummary()
-                    val creditUnread =
-                        includedCreditReminderDays(url.queryParameter("creditExpiry")) != null &&
-                            EXPIRING_CREDITS !in acknowledged
-                    val unread =
-                        available().count { it !in acknowledged } + if (creditUnread) 1 else 0
-                    jsonResponse(
-                        """{"unreadCount":$unread,"hasUnread":${unread > 0}}""",
-                    )
+                    val unread = available().count { it !in acknowledged }
+                    """{"unreadCount":$unread,"hasUnread":${unread > 0}}""".toJsonResponse()
                 }
                 path == "/api/feed/items" -> {
                     listVisits++
@@ -66,8 +62,9 @@ internal class ForYouApiFixture : Closeable {
                     val failure = cardsFailureStatus
                     if (failure != null) MockResponse().setResponseCode(failure)
                     else {
+                        val days = creditReminderDays
                         val cards =
-                            available().map { id ->
+                            available(days).map { id ->
                                 when (id) {
                                     FIRST_SUGGESTION ->
                                         suggestion(
@@ -79,16 +76,11 @@ internal class ForYouApiFixture : Closeable {
                                             revisedDirectionQuote,
                                         )
                                     NEXT_SUGGESTION -> suggestion(id, nextSuggestionTitle, null)
+                                    EXPIRING_CREDITS -> creditReminder(checkNotNull(days))
                                     else -> automation()
                                 }
                             }
-                        val reminder =
-                            includedCreditReminderDays(url.queryParameter("creditExpiry"))
-                                ?.let { days ->
-                                    ""","creditExpiryReminders":[{"position":${minOf(1, cards.size)},"item":{"id":"$EXPIRING_CREDITS","type":"event","content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":$days,"remainingCredits":1250,"creditExpiresAt":"2030-01-31T13:42:00.000Z"}}}]"""
-                                }
-                                .orEmpty()
-                        jsonResponse("""{"items":[${cards.joinToString(",")}]$reminder}""")
+                        """{"items":[${cards.joinToString(",")}]}""".toJsonResponse()
                     }
                 }
                 path.startsWith("/api/feed/items/") -> {
@@ -97,7 +89,7 @@ internal class ForYouApiFixture : Closeable {
                         path.endsWith("/read") -> {
                             reads += id
                             acknowledged += id
-                            jsonResponse("""{"readAt":"$CHAT_DATE"}""")
+                            """{"readAt":"$CHAT_DATE"}""".toJsonResponse()
                         }
                         path.endsWith("/feedback") -> {
                             beforeFeedback()
@@ -105,7 +97,7 @@ internal class ForYouApiFixture : Closeable {
                             if (failFeedback) MockResponse().setResponseCode(503)
                             else {
                                 handled += id
-                                jsonResponse("""{"restored":false}""")
+                                """{"restored":false}""".toJsonResponse()
                             }
                         }
                         path.endsWith("/consume") -> {
@@ -113,7 +105,7 @@ internal class ForYouApiFixture : Closeable {
                             if (failConsume) MockResponse().setResponseCode(503)
                             else {
                                 handled += id
-                                jsonResponse("{}")
+                                "{}".toJsonResponse()
                             }
                         }
                         path.endsWith("/dismiss") -> {
@@ -128,9 +120,15 @@ internal class ForYouApiFixture : Closeable {
                         else -> error("Unexpected feed path $path")
                     }
                 }
-                path.endsWith("/metadata") ->
+                path.endsWith("/metadata") -> {
+                    val id = url.pathSegments[2]
+                    sourceReads += id
+                    val title = if (id == CHAT_IN_PROJECT) "Project chat" else "Personal chat"
+                    val resolved = if (id == CHAT_IN_PROJECT) CHAT_IN_PROJECT else CHAT_PERSONAL
+                    val hidden = if (hiddenSource) ""","hidden":true""" else ""
                     if (missingSource) MockResponse().setResponseCode(404)
-                    else jsonResponse("""{"id":"$CHAT_PERSONAL","title":"Personal chat"}""")
+                    else """{"id":"$resolved","title":"$title"$hidden}""".toJsonResponse()
+                }
                 path == "/api/chat/events" && request.method == "POST" -> {
                     val response = previous(request)
                     if (!composer.disconnectSend && response?.status?.contains(" 201 ") == true) {
@@ -158,10 +156,9 @@ internal class ForYouApiFixture : Closeable {
         }
     }
 
-    private fun available() = if (empty) emptyList() else ids.filterNot { it in handled }
-
-    private fun includedCreditReminderDays(optIn: String?) = creditReminderDays.takeIf {
-        optIn == "1" && EXPIRING_CREDITS !in handled
+    private fun available(days: Int? = creditReminderDays) = buildList {
+        if (!empty) ids.filterNotTo(this) { it in handled }
+        if (days != null && EXPIRING_CREDITS !in handled) add(minOf(1, size), EXPIRING_CREDITS)
     }
 
     override fun close() = composer.close()
@@ -192,6 +189,18 @@ private fun suggestion(
         ],
         "customOption":{"id":"custom","threadId":${thread?.let(::JsonPrimitive)},"draft":{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":${JsonPrimitive(revisedQuote ?: "Several interviews mentioned first-time setup.")},"note":[]}]},"draftAttachments":null}}
       }
+    }
+    """
+        .trimIndent()
+
+private fun creditReminder(days: Int): String =
+    """
+    {
+      "id":"$EXPIRING_CREDITS","type":"event","sourceType":"platform-event","priority":1,
+      "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","expiresAt":"2030-01-31T13:42:00.000Z",
+      "state":{"status":"active"},
+      "content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":$days,
+      "remainingCredits":1250,"creditExpiresAt":"2030-01-31T13:42:00.000Z"}
     }
     """
         .trimIndent()

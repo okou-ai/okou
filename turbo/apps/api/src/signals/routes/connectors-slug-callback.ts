@@ -1,3 +1,7 @@
+import {
+  boundConnectorRedirect$,
+  type ConnectorProviderQuery,
+} from "../services/connector-oauth-return.service";
 import { requestIO } from "../context/request-io";
 import { connectorSlugCallbackIosTransforms } from "@okouai/api-contracts/client-transforms/connector-slug-callback";
 import {
@@ -25,6 +29,8 @@ import {
 } from "@okouai/connectors/connector-auth-method";
 import {
   exchangeConnectorAuthCodeWithMethod,
+  parseConnectorAuthCodeCallback,
+  parseConnectorOpenIdCallback,
   verifyConnectorOpenIdAuthCallbackWithMethod,
   type ConnectorAuthProviderGrantResult,
 } from "@okouai/connectors/auth-providers";
@@ -67,11 +73,14 @@ import {
   linkGithubUser$,
   loadActiveGithubInstallationForOrg$,
 } from "../services/github-oauth.service";
-import { safeJsonParse, tapError } from "../utils";
+import { safeJsonParse, safeSync, tapError } from "../utils";
 import { SLACK_CONNECTOR_OAUTH_STATE_PREFIX } from "../services/slack-connector-oauth-state";
 import type { RouteEntry } from "../route-entry";
 import {
+  builtinOAuthFamilyByGrant,
+  type BuiltinGrantKind,
   clearConnectorOAuthCookies,
+  connectorOAuthAccountIds,
   connectorOAuthRedirectResponse,
 } from "../../lib/connector-oauth-state";
 import { openIdRealmForOrigin } from "./connector-openid-auth-start";
@@ -110,8 +119,6 @@ type CallbackBaseState = {
   readonly account: ConnectorAccountMutationIntent;
   readonly insertConnectionId?: string;
 };
-
-type ConnectorCallbackQuery = Readonly<Record<string, string | undefined>>;
 
 function redirectWithError(
   origin: string,
@@ -179,7 +186,7 @@ async function exchangeTokenForConnector(args: {
   readonly redirectUri: string;
   readonly state: string | undefined;
   readonly codeVerifier: string | undefined;
-  readonly oauthContext: string | undefined;
+  readonly oauthContext: ReturnType<typeof parseConnectorAuthCodeCallback>;
 }): Promise<ConnectorAuthProviderGrantResult> {
   if (
     args.resolvedMethod.method.grant.kind !== "auth-code" ||
@@ -215,7 +222,7 @@ async function exchangeTokenForConnector(args: {
 function resolveConnectorWithGrant(args: {
   readonly snapshot: ConnectorRuntimeSelection;
   readonly connectorSlug: ConnectorSlug;
-  readonly grantKind: "auth-code" | "openid-auth";
+  readonly grantKind: BuiltinGrantKind;
   readonly origin: string;
 }): Response | null {
   const connector = getConnectorRuntimeConnector(
@@ -277,7 +284,7 @@ function resolveStoredCallbackState(args: {
   readonly connectorSlug: ConnectorSlug;
   readonly storedState: StoredBuiltinOAuthState;
   readonly resolver: ConnectorActionResolver;
-  readonly expectedGrantKind: "auth-code" | "openid-auth";
+  readonly expectedGrantKind: BuiltinGrantKind;
 }):
   | ({ readonly ok: true } & CallbackBaseState)
   | { readonly ok: false; readonly response: Response } {
@@ -314,10 +321,11 @@ function resolveStoredCallbackState(args: {
       connectorGrantScopes(resolvedMethod.method.grant),
     ),
     account: args.storedState.accountMutation,
-    insertConnectionId:
-      args.storedState.accountMutation.intent === "add"
-        ? args.storedState.id
-        : undefined,
+    insertConnectionId: connectorOAuthAccountIds(
+      builtinOAuthFamilyByGrant[args.expectedGrantKind],
+      args.storedState.accountMutation,
+      args.storedState.id,
+    ).reservedId,
   };
 }
 
@@ -404,21 +412,6 @@ function callbackResultFromRedirect(
     };
   }
   throw new Error(`Unexpected connector callback redirect: ${location}`);
-}
-
-function callbackOAuthContext(args: {
-  readonly storedContext: string | undefined;
-  readonly realmId: string | undefined;
-  readonly domain: string | undefined;
-}): string | undefined {
-  if (!args.realmId && !args.domain) {
-    return args.storedContext;
-  }
-  return JSON.stringify({
-    ...(args.storedContext ? { storedContext: args.storedContext } : {}),
-    ...(args.realmId ? { realmId: args.realmId } : {}),
-    ...(args.domain ? { domain: args.domain } : {}),
-  });
 }
 
 const persistAndFinishBuiltinCallback$ = command(
@@ -543,32 +536,96 @@ function storedOpenIdRealm(
   return openIdRealmForOrigin(new URL(expectedReturnTo).origin);
 }
 
-function hasOpenIdCallbackFields(query: ConnectorCallbackQuery): boolean {
+function hasOpenIdCallbackFields(query: ConnectorProviderQuery): boolean {
   return Object.keys(query).some((name) => {
     return name.startsWith("openid.");
   });
 }
 
-function openIdCallbackParamsFromQuery(
-  query: ConnectorCallbackQuery,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(query).flatMap(([name, value]) => {
-      return value === undefined || !name.startsWith("openid.")
-        ? []
-        : ([[name, value]] as const);
-    }),
-  );
+function parseBuiltinGrant(
+  stored: StoredBuiltinOAuthState,
+  grantKind: BuiltinGrantKind,
+  query: ConnectorProviderQuery,
+) {
+  if (grantKind === "openid-auth") {
+    return {
+      grantKind,
+      assertion: parseConnectorOpenIdCallback(
+        stored.connectorSlug,
+        stored.authMethod,
+        {
+          callbackParams: query,
+          expectedReturnTo: stored.redirectUri,
+          expectedRealm: storedOpenIdRealm(
+            stored.oauthContext,
+            stored.redirectUri,
+          ),
+        },
+      ),
+    } as const;
+  }
+  const code = query.code ?? query.auth_code;
+  if (!code) {
+    throw new Error("Missing authorization code");
+  }
+  return {
+    grantKind,
+    code,
+    oauthContext: parseConnectorAuthCodeCallback(
+      stored.connectorSlug,
+      stored.authMethod,
+      query,
+    ),
+    nativeGrantedScopes: isStravaMobileAuthorization(stored)
+      ? (query.scope ?? "").split(/[ ,]+/u).filter(Boolean)
+      : undefined,
+  } as const;
+}
+
+type BuiltinGrant = ReturnType<typeof parseBuiltinGrant>;
+
+export function parseBoundBuiltinReturn(
+  stored: StoredBuiltinOAuthState,
+  family: "builtin" | "openid",
+  query: ConnectorProviderQuery,
+) {
+  if (family === "openid" && query["openid.mode"] === "cancel") {
+    const returnTo = query["openid.return_to"];
+    const realm = query["openid.realm"];
+    if (
+      (returnTo !== undefined && returnTo !== stored.redirectUri) ||
+      (realm !== undefined &&
+        realm !== storedOpenIdRealm(stored.oauthContext, stored.redirectUri))
+    ) {
+      return null;
+    }
+    return { kind: "cancelled" } as const;
+  }
+  if (query.error) {
+    return { kind: "cancelled" } as const;
+  }
+  const grant = safeSync(() => {
+    return parseBuiltinGrant(
+      stored,
+      family === "openid" ? "openid-auth" : "auth-code",
+      query,
+    );
+  });
+  if (
+    "error" in grant ||
+    (grant.ok.grantKind === "auth-code" &&
+      grant.ok.nativeGrantedScopes?.length === 0)
+  ) {
+    return null;
+  }
+  return { kind: "builtin", stored, ...grant.ok } as const;
 }
 
 async function exchangeAndValidateCallbackGrant(
   args: {
     readonly connectorSlug: ConnectorSlug;
-    readonly query: ConnectorCallbackQuery;
+    readonly grant: BuiltinGrant;
     readonly origin: string;
-    readonly state: string;
-    readonly grantKind: "auth-code" | "openid-auth";
-    readonly code?: string;
     readonly stored: StoredBuiltinOAuthState;
     readonly resolvedState: CallbackBaseState;
   },
@@ -581,41 +638,30 @@ async function exchangeAndValidateCallbackGrant(
     }
   | { readonly ok: false; readonly response: Response }
 > {
-  const { stored, resolvedState } = args;
+  const { stored, resolvedState, grant } = args;
   const token =
-    args.grantKind === "openid-auth"
+    grant.grantKind === "openid-auth"
       ? await verifyConnectorOpenIdAuthCallbackWithMethod(
           {
             connectorSlug: resolvedState.resolvedMethod.connectorSlug,
             authMethodId: resolvedState.resolvedMethod.authMethodId,
             method: resolvedState.resolvedMethod.method,
-            callbackParams: openIdCallbackParamsFromQuery(args.query),
-            expectedReturnTo: stored.redirectUri,
-            expectedRealm: storedOpenIdRealm(
-              stored.oauthContext,
-              stored.redirectUri,
-            ),
+            assertion: grant.assertion,
           },
           signal,
         )
       : await exchangeTokenForConnector({
           resolvedMethod: resolvedState.resolvedMethod,
           authorizationUrl: stored.authorizationUrl,
-          code: args.code ?? "",
+          code: grant.code,
           redirectUri: stored.redirectUri,
-          state: args.state,
+          state: stored.state,
           codeVerifier: stored.codeVerifier ?? undefined,
-          oauthContext: callbackOAuthContext({
-            storedContext: stored.oauthContext ?? undefined,
-            realmId: args.query.realmId,
-            domain: args.query.domain,
-          }),
+          oauthContext: grant.oauthContext,
         });
   signal.throwIfAborted();
   const nativeGrantedScopes =
-    args.grantKind === "auth-code" && isStravaMobileAuthorization(stored)
-      ? (args.query.scope ?? "").split(/[ ,]+/u).filter(Boolean)
-      : undefined;
+    grant.grantKind === "auth-code" ? grant.nativeGrantedScopes : undefined;
   const tokenScopes = new Set(token.scopes);
   const grantedScopes =
     nativeGrantedScopes?.filter((scope) => {
@@ -645,7 +691,7 @@ async function exchangeAndValidateCallbackGrant(
     }
   }
   if (
-    args.grantKind === "auth-code" &&
+    grant.grantKind === "auth-code" &&
     isAndroidGoogleAuthorization(stored) &&
     !hasRequiredAndroidGoogleGrant(
       resolvedState.oauthRequestedScopes,
@@ -666,55 +712,58 @@ async function exchangeAndValidateCallbackGrant(
   return { ok: true, token, grantedScopes };
 }
 
+type PreparedBuiltinCallback = {
+  readonly stored: StoredBuiltinOAuthState;
+} & BuiltinGrant;
+
+type BuiltinCallback =
+  | PreparedBuiltinCallback
+  | {
+      readonly stored: StoredBuiltinOAuthState;
+      readonly grantKind: BuiltinGrantKind;
+      readonly query: ConnectorProviderQuery;
+    };
+
 const completeClaimedConnectorCallback$ = command(
   async (
     { get, set },
     args: {
-      readonly connectorSlug: ConnectorSlug;
-      readonly query: ConnectorCallbackQuery;
       readonly origin: string;
       readonly snapshot: ConnectorRuntimeSelection;
-      readonly state: string;
-      readonly grantKind: "auth-code" | "openid-auth";
-      readonly code?: string;
+      readonly callback: BuiltinCallback;
     },
     signal: AbortSignal,
   ): Promise<Response> => {
-    const claimedState = await set(
-      claimStoredOAuthStateForCallback$,
-      {
-        connectorSlug: args.connectorSlug,
-        origin: args.origin,
-        state: args.state,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!claimedState.ok) {
-      return claimedState.response;
-    }
+    const { callback } = args;
+    const { stored, grantKind } = callback;
+    const { connectorSlug } = stored;
     const resolver = get(connectorActionResolverForSnapshot(args.snapshot));
     const resolvedState = resolveStoredCallbackState({
       origin: args.origin,
-      connectorSlug: args.connectorSlug,
-      storedState: claimedState.storedState,
+      connectorSlug,
+      storedState: stored,
       resolver,
-      expectedGrantKind: args.grantKind,
+      expectedGrantKind: grantKind,
     });
     if (!resolvedState.ok) {
-      return nativeConnectorCallbackResponse(
-        resolvedState.response,
-        claimedState.storedState,
-      );
+      return nativeConnectorCallbackResponse(resolvedState.response, stored);
     }
-    const stored = claimedState.storedState;
     const diagnostics: OAuthCallbackDiagnostics = {
       stage: "exchange_and_profile",
     };
     const callbackResponse = await tapError(
       (async () => {
         const grant = await exchangeAndValidateCallbackGrant(
-          { ...args, stored, resolvedState },
+          {
+            origin: args.origin,
+            connectorSlug,
+            stored,
+            resolvedState,
+            grant:
+              "query" in callback
+                ? parseBuiltinGrant(stored, grantKind, callback.query)
+                : callback,
+          },
           signal,
         );
         if (!grant.ok) {
@@ -726,20 +775,19 @@ const completeClaimedConnectorCallback$ = command(
             ...resolvedState,
             oauthAttemptId: stored.id,
             origin: args.origin,
-            connectorSlug: args.connectorSlug,
+            connectorSlug,
             token: grant.token,
             grantedScopes: grant.grantedScopes,
-            linkGithub: args.grantKind === "auth-code",
-            diagnostics:
-              args.grantKind === "auth-code" ? diagnostics : undefined,
+            linkGithub: grantKind === "auth-code",
+            diagnostics: grantKind === "auth-code" ? diagnostics : undefined,
           },
           signal,
         );
       })(),
-      args.grantKind === "auth-code"
+      grantKind === "auth-code"
         ? (error) => {
             L.error("OAuth callback failed", {
-              connectorSlug: args.connectorSlug,
+              connectorSlug,
               authMethodId: resolvedState.resolvedMethod.authMethodId,
               oauthAttemptId: stored.id,
               callbackStage: diagnostics.stage,
@@ -753,8 +801,8 @@ const completeClaimedConnectorCallback$ = command(
       callbackResponse ??
         redirectWithError(
           args.origin,
-          args.connectorSlug,
-          args.grantKind === "openid-auth"
+          connectorSlug,
+          grantKind === "openid-auth"
             ? "OpenID authorization failed. Please try again."
             : "OAuth authorization failed. Please try again.",
           true,
@@ -764,121 +812,107 @@ const completeClaimedConnectorCallback$ = command(
   },
 );
 
-const handleConnectorCallback$ = command(
+const claimLegacyCallback$ = command(
   async (
     { set },
     args: {
       readonly connectorSlug: ConnectorSlug;
-      readonly query: ConnectorCallbackQuery;
+      readonly query: ConnectorProviderQuery;
       readonly origin: string;
-      readonly snapshot: ConnectorRuntimeSelection;
-      readonly grantKind: "auth-code" | "openid-auth";
+      readonly grantKind: BuiltinGrantKind;
     },
     signal: AbortSignal,
-  ): Promise<Response> => {
-    // Combined Slack grants must validate workspace and member identity in the
-    // integration callback before either connection can be created.
+  ): Promise<Response | BuiltinCallback> => {
+    const { query, connectorSlug, grantKind, origin } = args;
+    const { state } = query;
+    const denial =
+      grantKind === "auth-code" && query.error
+        ? redirectWithError(
+            origin,
+            connectorSlug,
+            query.error_description || query.error,
+            true,
+          )
+        : null;
     if (
-      args.grantKind === "auth-code" &&
-      args.query.state?.startsWith(SLACK_CONNECTOR_OAUTH_STATE_PREFIX)
+      grantKind === "auth-code" &&
+      !denial &&
+      !(query.code ?? query.auth_code)
     ) {
-      return invalidStateRedirectResponse(args.origin, args.connectorSlug);
-    }
-    const grantError = resolveConnectorWithGrant(args);
-    if (grantError) {
-      return grantError;
-    }
-    const state = args.query.state;
-    if (args.grantKind === "auth-code") {
-      if (args.query.error) {
-        let storedState: StoredBuiltinOAuthState | undefined;
-        if (state) {
-          const claimedState = await set(
-            claimStoredOAuthStateForCallback$,
-            { connectorSlug: args.connectorSlug, origin: args.origin, state },
-            signal,
-          );
-          signal.throwIfAborted();
-          if (!claimedState.ok) {
-            return claimedState.response;
-          }
-          storedState = claimedState.storedState;
+      if (state) {
+        const status = await set(
+          getConnectorOAuthStateStatus$,
+          { state, target: { kind: "builtin", connectorSlug } },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (status.kind !== "usable") {
+          return invalidStateRedirectResponse(origin, connectorSlug);
         }
-        const response = redirectWithError(
-          args.origin,
-          args.connectorSlug,
-          args.query.error_description ||
-            args.query.error ||
-            "OAuth authorization failed",
-          true,
-        );
-        return storedState
-          ? nativeConnectorCallbackResponse(response, storedState)
-          : response;
       }
-      const code = args.query.code ?? args.query.auth_code;
-      if (!code) {
-        if (state) {
-          const status = await set(
-            getConnectorOAuthStateStatus$,
-            {
-              state,
-              target: { kind: "builtin", connectorSlug: args.connectorSlug },
-            },
-            signal,
-          );
-          signal.throwIfAborted();
-          if (status.kind !== "usable") {
-            return invalidStateRedirectResponse(
-              args.origin,
-              args.connectorSlug,
-            );
-          }
-        }
-        return redirectWithError(
-          args.origin,
-          args.connectorSlug,
-          "Missing authorization code",
-          true,
-        );
-      }
-      if (!state) {
-        return redirectWithError(
-          args.origin,
-          args.connectorSlug,
-          "Missing state parameter",
-          true,
-        );
-      }
-      return await set(
-        completeClaimedConnectorCallback$,
-        { ...args, state, code },
-        signal,
-      );
-    }
-    if (!state) {
       return redirectWithError(
-        args.origin,
-        args.connectorSlug,
-        "Missing state parameter",
+        origin,
+        connectorSlug,
+        "Missing authorization code",
         true,
       );
     }
-    return await set(
-      completeClaimedConnectorCallback$,
-      { ...args, state },
+    if (!state) {
+      return (
+        denial ??
+        redirectWithError(
+          origin,
+          connectorSlug,
+          "Missing state parameter",
+          true,
+        )
+      );
+    }
+    const claimed = await set(
+      claimStoredOAuthStateForCallback$,
+      { connectorSlug, origin, state },
       signal,
     );
+    signal.throwIfAborted();
+    if (!claimed.ok) {
+      return claimed.response;
+    }
+    const stored = claimed.storedState;
+    return denial
+      ? nativeConnectorCallbackResponse(denial, stored)
+      : { stored, grantKind, query };
   },
 );
 
-const callbackBuiltinConnectorInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const { connectorSlug } = get(
-      pathParamsOf(builtinConnectorsSlugCallbackContract.callback),
-    );
-    const query = get(queryOf(builtinConnectorsSlugCallbackContract.callback));
+const runBuiltinCallback$ = command(
+  async (
+    { get, set },
+    input:
+      | {
+          readonly connectorSlug: ConnectorSlug;
+          readonly query: ConnectorProviderQuery;
+        }
+      | PreparedBuiltinCallback,
+    signal: AbortSignal,
+  ) => {
     const origin = appCallbackOrigin();
+    const connectorSlug =
+      "stored" in input ? input.stored.connectorSlug : input.connectorSlug;
+    const grantKind =
+      "grantKind" in input
+        ? input.grantKind
+        : hasOpenIdCallbackFields(input.query)
+          ? "openid-auth"
+          : "auth-code";
+    const state = "stored" in input ? input.stored.state : input.query.state;
+    // Combined Slack grants must validate workspace and member identity in the
+    // integration callback before either connection can be created.
+    if (
+      grantKind === "auth-code" &&
+      state?.startsWith(SLACK_CONNECTOR_OAUTH_STATE_PREFIX)
+    ) {
+      return invalidStateRedirectResponse(origin, connectorSlug);
+    }
     const catalogDb = get(db$);
     const catalogPlan = connectorRuntimeSlugSelectionReadPlan({
       connectorSlugs: [connectorSlug],
@@ -893,19 +927,60 @@ const callbackBuiltinConnectorInner$ = command(
     );
     signal.throwIfAborted();
 
-    const response = await set(
-      handleConnectorCallback$,
-      {
-        connectorSlug,
-        query,
-        origin,
-        snapshot,
-        grantKind: hasOpenIdCallbackFields(query) ? "openid-auth" : "auth-code",
-      },
+    const grantError = resolveConnectorWithGrant({
+      origin,
+      connectorSlug,
+      grantKind,
+      snapshot,
+    });
+    if (grantError) {
+      return grantError;
+    }
+    const callback =
+      "stored" in input
+        ? input
+        : await set(
+            claimLegacyCallback$,
+            { connectorSlug, query: input.query, grantKind, origin },
+            signal,
+          );
+    if (callback instanceof Response) {
+      return callback;
+    }
+    return await set(
+      completeClaimedConnectorCallback$,
+      { origin, snapshot, callback },
       signal,
     );
-    signal.throwIfAborted();
+  },
+);
 
+export const finishBoundBuiltin$ = command(
+  async ({ set }, callback: PreparedBuiltinCallback, signal: AbortSignal) => {
+    const response = await set(runBuiltinCallback$, callback, signal);
+    return callbackResultFromRedirect(response);
+  },
+);
+
+const callbackBuiltinConnectorInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const { connectorSlug } = get(
+      pathParamsOf(builtinConnectorsSlugCallbackContract.callback),
+    );
+    const query = get(queryOf(builtinConnectorsSlugCallbackContract.callback));
+    const redirect = await set(
+      boundConnectorRedirect$,
+      { target: { kind: "builtin", connectorSlug }, query },
+      signal,
+    );
+    if (redirect) {
+      return redirect;
+    }
+    const response = await set(
+      runBuiltinCallback$,
+      { connectorSlug, query },
+      signal,
+    );
     if (query.responseMode !== "json") {
       const callbackResult = callbackResultFromRedirect(response);
       const resultUrl =

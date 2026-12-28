@@ -2049,6 +2049,7 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
             sandbox.id(),
             reuse_result,
             1,
+            false,
         )
         .await
     } else {

@@ -131,8 +131,8 @@ pub async fn exercise(
             "uncertain":0,"ordinary_growth_bytes":0,"cleanup_growth_bytes":0,"tracked_tasks":0,"closed":false})
             || context.budget.allocated() != (4,8192,2)
             || original.identity() == incoming_backing.identity()
-            || futures_util::poll!(Box::pin(original.exit_confirmed()).as_mut()).is_ready()
-            || futures_util::poll!(Box::pin(incoming_backing.exit_confirmed()).as_mut()).is_ready() {
+            || futures_util::poll!(original.exit_confirmed()).is_ready()
+            || futures_util::poll!(incoming_backing.exit_confirmed()).is_ready() {
             return Err(io::Error::other("replacement lost its two live full owners/unused old claims").into());
         }
         proof.batch_replacement_witness("admission_blocked", json!({
@@ -198,7 +198,7 @@ pub async fn exercise(
         proof.require_original_lease_released()?;
         pending(completion.as_mut(), &mut completed).await?;
         if context.budget.allocated() != (2,4096,1)
-            || futures_util::poll!(Box::pin(incoming_backing.exit_confirmed()).as_mut()).is_ready() {
+            || futures_util::poll!(incoming_backing.exit_confirmed()).is_ready() {
             return Err(io::Error::other("replacement saving consumed incoming").into());
         }
         proof.batch_replacement_witness("original_saved",json!({
@@ -246,7 +246,7 @@ pub async fn exercise(
         if current.revision != revision || published.get("idle_sandboxes") != Some(&json!([
             {"reuse_key":context.reuse_key,"sandbox_id":incoming_id}])) || published.get("blank_sandboxes").is_some()
             || context.budget.allocated() != (2,4096,1)
-            || futures_util::poll!(Box::pin(incoming_backing.exit_confirmed()).as_mut()).is_ready() {
+            || futures_util::poll!(incoming_backing.exit_confirmed()).is_ready() {
             return Err(io::Error::other("replacement old publication lost distinct live incoming").into());
         }
         proof.batch_replacement_witness("batch_refused",json!({

@@ -1,6 +1,5 @@
 import { command, computed, state } from "ccstate";
 
-import { pageSignal$ } from "../page-signal.ts";
 import { currentUserInfo$ } from "../auth.ts";
 import { recordBillingEntry$ } from "../billing-attribution.ts";
 import {
@@ -44,7 +43,12 @@ export const confirmQueuePlanUpgrade$ = command(
 );
 
 export const startQueuePlanUpgrade$ = command(
-  async ({ get, set }, newTab: boolean, signal: AbortSignal) => {
+  async (
+    { get, set },
+    newTab: boolean,
+    pageSignal: AbortSignal,
+    signal: AbortSignal,
+  ) => {
     set(reloadBillingStatus$);
     const billing = await get(billingStatusAsync$);
     signal.throwIfAborted();
@@ -71,13 +75,12 @@ export const startQueuePlanUpgrade$ = command(
       await set(
         startUsagePackCheckout$,
         {
-          tier: "pro",
+          tier: "team",
           memberUsagePacks: [
             ...members.map((member) => {
               return {
                 memberId: member.userId,
-                usagePackUsd:
-                  member.userId === user.id ? (20 as const) : (0 as const),
+                usagePackUsd: 0 as const,
               };
             }),
             ...invitations.map((invitation) => {
@@ -106,13 +109,10 @@ export const startQueuePlanUpgrade$ = command(
     signal.throwIfAborted();
     if (!management) {
       // Legacy subscriptions require an explicit conversion, never a default package.
-      set(closeQueuePanel$);
       // Settings belongs to the underlying page after Queue closes.
-      return set(
-        openSettingsBillingPlansDialog$,
-        "queue_upgrade",
-        get(pageSignal$),
-      );
+      pageSignal.throwIfAborted();
+      set(closeQueuePanel$);
+      return set(openSettingsBillingPlansDialog$, "queue_upgrade", pageSignal);
     }
     if (management.tier !== "pro") {
       throw new Error(

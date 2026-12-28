@@ -43,6 +43,7 @@ const DeferredIconButton = React.forwardRef<
       onFocus,
       onBlur,
       onClick,
+      title: _title,
       type = "button",
       ...props
     },

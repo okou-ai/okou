@@ -113,7 +113,7 @@ fn cached_read_finishes_after_one_blocking_dispatch() {
     let lock_path = home.storage_lock("storage", "v1");
     let runtime = runtime();
     let mut metrics = CacheProcessMetrics::default();
-    let mut read = Box::pin(process_one_hit_or_passthrough(
+    let mut read = std::pin::pin!(process_one_hit_or_passthrough(
         &targets[0],
         &home,
         &mut metrics,

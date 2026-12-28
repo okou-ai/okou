@@ -1,5 +1,6 @@
 import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
+import { metadataEventCursor } from "../external/idb-metadata-event-store.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -7,7 +8,6 @@ import {
   syncMissingPrimaryThread$,
   syncPrimaryThread$,
 } from "./sync-primary-thread.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { pathParams$ } from "../route.ts";
 import { queryChatThreadEventDatabase$ } from "../chat-database/signals.ts";
 import { command, computed, state, type Command } from "ccstate";
@@ -35,10 +35,6 @@ import type {
   OptimisticChatThreadEvent,
   OptimisticChatThreadEventInput,
 } from "./chat-thread-event-types.ts";
-
-type ChatThreadEventState = ChatThreadEventQueryResult & {
-  readonly latestSeqId: number | null;
-};
 
 export interface ThreadMeta {
   readonly id: string;
@@ -91,10 +87,9 @@ interface ThreadMetadataShortcutResponse {
   >;
 }
 
-const chatThreadEventState$ = state<ChatThreadEventState>({
+const chatThreadEventState$ = state<ChatThreadEventQueryResult>({
   snapshot: null,
   events: [],
-  latestSeqId: null,
 });
 /** Membership without optimistic moves, for server-backed Project directories. */
 export const canonicalProjectChatThreads$ = computed((get) => {
@@ -147,18 +142,36 @@ const registerBootstrapThreadMeta$ = command(
   },
 );
 
-// eslint-disable-next-line ccstate/no-computed-signal -- migrate this computed away from AbortSignal ownership
-const initialChatThreadEventCacheHydrationDeferred$ = computed((get) => {
-  return createDeferredPromise<void>(get(rootSignal$));
-});
+// One pair of readiness gates per application, installed before routes and
+// realtime can read the list. A metadata lookup may finish first or leave its
+// page, but its canonical refresh still belongs to the shared event source.
+function createThreadEventSession(signal: AbortSignal) {
+  return {
+    hydrated: createDeferredPromise<void>(signal),
+    canonical: createDeferredPromise<void>(signal),
+    refresh$: command(({ set }) => {
+      return set(catchUpChatThreadEventSource$, signal);
+    }),
+  };
+}
 
-// eslint-disable-next-line ccstate/no-computed-signal -- migrate this computed away from AbortSignal ownership
-const initialChatThreadEventCanonicalReadyDeferred$ = computed((get) => {
-  return createDeferredPromise<void>(get(rootSignal$));
-});
+const session$ = state<ReturnType<typeof createThreadEventSession> | null>(
+  null,
+);
 
-const initialChatThreadEventCacheHydrated$ = computed((get) => {
-  return get(initialChatThreadEventCacheHydrationDeferred$).promise;
+export const prepareChatThreadEventSource$ = command(
+  ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(session$, createThreadEventSession(signal));
+  },
+);
+
+const threadEventSession$ = computed((get) => {
+  const session = get(session$);
+  if (!session) {
+    throw new Error("Chat thread events require application setup");
+  }
+  return session;
 });
 
 const optimisticChatThreadCreateIds$ = computed((get): ReadonlySet<string> => {
@@ -220,11 +233,7 @@ const applyPersistedChatThreadEventResult$ = command(
     signal: AbortSignal,
   ): void => {
     if (!sameMetadataEvents(get(chatThreadEventState$), result)) {
-      set(chatThreadEventState$, {
-        ...result,
-        latestSeqId:
-          result.events.at(-1)?.seqId ?? result.snapshot?.latestSeqId ?? null,
-      });
+      set(chatThreadEventState$, result);
     } else if (
       !get(threadEdits.edits$).length &&
       !get(bootstrapThreadMetaState$).size
@@ -240,6 +249,7 @@ const applyPersistedChatThreadEventResult$ = command(
 const hydrateChatThreadEventCache$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
+    const session = get(threadEventSession$);
     const cached = await set(
       queryChatThreadEventDatabase$,
       {
@@ -250,10 +260,15 @@ const hydrateChatThreadEventCache$ = command(
       signal,
     );
     signal.throwIfAborted();
-    set(applyPersistedChatThreadEventResult$, cached, signal);
-    const hydration = get(initialChatThreadEventCacheHydrationDeferred$);
-    if (!hydration.settled()) {
-      hydration.resolve();
+    if (session !== get(threadEventSession$)) {
+      return;
+    }
+    // A realtime catch-up can finish before the older IndexedDB read.
+    if (!session.canonical.settled()) {
+      set(applyPersistedChatThreadEventResult$, cached, signal);
+    }
+    if (!session.hydrated.settled()) {
+      session.hydrated.resolve();
     }
   },
 );
@@ -264,7 +279,8 @@ const hydrateChatThreadEventCache$ = command(
 export const catchUpChatThreadEventSource$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
-    const currentSeqId = get(chatThreadEventState$).latestSeqId;
+    const session = get(threadEventSession$);
+    const currentSeqId = metadataEventCursor(get(chatThreadEventState$));
     const result = await set(
       queryChatThreadEventDatabase$,
       {
@@ -275,15 +291,26 @@ export const catchUpChatThreadEventSource$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (session !== get(threadEventSession$)) {
+      return;
+    }
+    // An older request may finish after realtime has advanced the list.
+    // The first canonical result still takes precedence over the local cache.
+    if (
+      session.canonical.settled() &&
+      (metadataEventCursor(result) ?? 0) <
+        (metadataEventCursor(get(chatThreadEventState$)) ?? 0)
+    ) {
+      return;
+    }
     set(applyPersistedChatThreadEventResult$, result, signal);
     if (get(bootstrapThreadMetaState$).size > 0) {
       set(bootstrapThreadMetaState$, new Map());
     }
     set(chatThreadEventSyncVersion$, get(chatThreadEventSyncVersion$) + 1);
 
-    const canonicalReady = get(initialChatThreadEventCanonicalReadyDeferred$);
-    if (!canonicalReady.settled()) {
-      canonicalReady.resolve();
+    if (!session.canonical.settled()) {
+      session.canonical.resolve();
     }
   },
 );
@@ -501,7 +528,8 @@ export function createThreadMetaLookup(): Command<
       }
 
       const cacheHydrationStartedAt = performance.now();
-      await get(initialChatThreadEventCacheHydrated$);
+      const session = get(threadEventSession$);
+      await session.hydrated.promise;
       signal.throwIfAborted();
       const cacheHydrationWaitMs = Math.round(
         performance.now() - cacheHydrationStartedAt,
@@ -516,15 +544,10 @@ export function createThreadMetaLookup(): Command<
       }
 
       const cacheMissResolutionStartedAt = performance.now();
-      const initialCanonicalReady = get(
-        initialChatThreadEventCanonicalReadyDeferred$,
-      );
-      // Refresh missing threads against the current canonical event source
-      // after initial readiness. This reader owns its own refresh, so another
-      // caller's cancellation can never finish it.
-      const canonicalEventStreamReady = initialCanonicalReady.settled()
-        ? set(catchUpChatThreadEventSource$, get(rootSignal$))
-        : initialCanonicalReady.promise;
+      // Each miss after startup gets an independent canonical refresh.
+      const canonicalEventStreamReady = session.canonical.settled()
+        ? set(session.refresh$)
+        : session.canonical.promise;
       const syncVersion = get(chatThreadEventSyncVersion$);
       const resolution = await set(
         resolveCacheMissThreadMeta$,

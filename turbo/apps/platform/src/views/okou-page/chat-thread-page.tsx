@@ -1,6 +1,10 @@
+import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
-import { useAttachmentLink } from "./attachment-link.ts";
+import {
+  useAttachmentLink,
+  useOpenAttachmentPreview,
+} from "./attachment-link.ts";
 import { RunActivity } from "./run-activity.tsx";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { ThinkingUsageRow } from "./agent-context.tsx";
@@ -79,6 +83,7 @@ import {
   RotateCw,
   Coffee,
   Flag,
+  Globe,
   Hand,
   Heart,
   Leaf,
@@ -97,6 +102,7 @@ import {
   SwatchBook,
   ArrowDown,
   ArrowUpRight,
+  ChevronDown,
   ChevronRight,
   Link as LinkIcon,
   Coins,
@@ -194,6 +200,11 @@ import {
 } from "./chat-thread-header-actions.tsx";
 import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
+import {
+  mediaQuotes,
+  mediaQuoteThumbnailUrl,
+  type MediaQuote,
+} from "../../lib/media-quote.ts";
 import { QuotedMathText } from "../components/math-formula.tsx";
 import { i18n } from "../../i18n/index.ts";
 import type enUSCommon from "../../i18n/locales/en-US/common.json";
@@ -205,7 +216,10 @@ import {
   ChatConversationLandingHighlight,
   ChatConversationLocator,
 } from "./chat-conversation-locator.tsx";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  chatReplyLayout$,
+  featureSwitches$,
+} from "../../signals/external/feature-switch.ts";
 import { resolveRunDebugUrl } from "../../lib/platform-host.ts";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
 import {
@@ -256,7 +270,6 @@ import {
   defaultCustomConnectorAccountOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
-import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type { ChatClipboardAttachment } from "../../signals/okou-page/clipboard.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -400,7 +413,7 @@ import {
   currentRightThread$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
 import type { ChatThreadPaneState } from "../../signals/chat-page/chat-thread-pane-state.ts";
-import { setChatKeyboardScrollRoot$ } from "../../signals/chat-page/chat-keyboard.ts";
+import { chatListBindings$ } from "../../signals/chat-page/chat-list-bindings.ts";
 import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
 import { IconTooltip, IconTooltipButton } from "../components/icon-tooltip.tsx";
@@ -409,7 +422,6 @@ import {
   ChatUserMessageBubble,
   CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS,
-  CHAT_THREAD_ASSISTANT_AVATAR_FRAME_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_GROUP_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS,
   CHAT_THREAD_ASSISTANT_NAME_LINE_CLASS,
@@ -2244,13 +2256,13 @@ export function ThreadAutomationsSidebarSlot({
 }: {
   thread: ToolPanel;
 }) {
-  const close = useSet(thread.panel.close$);
+  const close = useClosePanel(thread.panel.close$);
   return <HeaderAutomationSidebar thread={thread} onClose={close} />;
 }
 
 export function ChatThreadPage() {
   const leftPane = useGet(currentLeftPane$);
-  const setKeyboardScrollRoot = useSet(setChatKeyboardScrollRoot$);
+  const setKeyboardScrollRoot = useSet(useGet(chatListBindings$).keyboardRoot$);
   return (
     <>
       <div
@@ -2667,16 +2679,14 @@ function RunSectionDividerRow({
   label: string;
   announce?: boolean;
 }) {
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const { avatarColumn } = useGet(chatReplyLayout$);
   return (
     <div
       role={announce ? "status" : undefined}
       aria-live={announce ? "polite" : undefined}
-      className={nameLine ? undefined : RUN_SECTION_ROW_CLASS}
+      className={avatarColumn ? RUN_SECTION_ROW_CLASS : undefined}
     >
-      {nameLine ? null : <div className="hidden @[900px]:block" />}
+      {avatarColumn && <div className="hidden @[900px]:block" />}
       <div className="min-w-0">
         <RunSectionDivider label={label} labelPosition="right" />
       </div>
@@ -3449,9 +3459,7 @@ function ChatThreadComposer({ thread }: { readonly thread: ChatPanelSignals }) {
 // ---------------------------------------------------------------------------
 
 function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const { nameLine, hideAvatar, avatarColumn } = useGet(chatReplyLayout$);
   return (
     <>
       {/* User bubble skeleton */}
@@ -3469,19 +3477,19 @@ function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
         data-chat-event-skeleton="assistant"
         aria-hidden
         className={
-          nameLine
-            ? CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
-            : CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS
+          avatarColumn
+            ? CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS
+            : CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
         }
       >
         {nameLine ? (
           <div className={CHAT_THREAD_ASSISTANT_NAME_LINE_CLASS}>
-            <Skeleton className="size-7 shrink-0 rounded-lg" />
+            {!hideAvatar && <Skeleton className="size-7 shrink-0 rounded-lg" />}
             <Skeleton className="h-3 w-16 rounded-lg" />
           </div>
-        ) : (
+        ) : avatarColumn ? (
           <Skeleton className="h-7 w-7 @[900px]:h-9 @[900px]:w-9 shrink-0 @[900px]:mt-0.5 rounded-xl" />
-        )}
+        ) : null}
         <div className="flex flex-col gap-2">
           <Skeleton
             className={cn("h-4 rounded-lg", compact ? "w-[85%]" : "w-[90%]")}
@@ -5320,9 +5328,7 @@ function SharePickerGroup({
   const { t } = useTranslation();
   const selectedEventIds = useGet(thread.sharing.selectedEventIds$);
   const toggle = useSet(thread.sharing.toggle$);
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const { avatarColumn } = useGet(chatReplyLayout$);
   const events = displayGroup.events.flatMap((event) => {
     const shareable = shareableEventFromChatEvent(event);
     return shareable ? [shareable] : [];
@@ -5401,9 +5407,9 @@ function SharePickerGroup({
           "group/share-group relative -mx-2 -my-1 grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2 rounded-xl px-2 py-1.5 transition-colors",
           // Keep the checkbox outside the reading column only once the pane
           // has enough gutter for it and, in the avatar layout, the avatar.
-          nameLine
-            ? "@[960px]:-mr-3 @[960px]:-ml-[54px] @[960px]:grid-cols-[2.25rem_minmax(0,1fr)] @[960px]:gap-2.5 @[960px]:pr-3"
-            : "@[1060px]:-mr-3 @[1060px]:-ml-[100px] @[1060px]:grid-cols-[2.25rem_minmax(0,1fr)] @[1060px]:gap-2.5 @[1060px]:pr-3",
+          avatarColumn
+            ? "@[1060px]:-mr-3 @[1060px]:-ml-[100px] @[1060px]:grid-cols-[2.25rem_minmax(0,1fr)] @[1060px]:gap-2.5 @[1060px]:pr-3"
+            : "@[960px]:-mr-3 @[960px]:-ml-[54px] @[960px]:grid-cols-[2.25rem_minmax(0,1fr)] @[960px]:gap-2.5 @[960px]:pr-3",
           // Sharing offers no per-message action, so a user message drops the
           // action row under its bubble. Every group then sits the same 16px
           // from the next, and the tint hugs the bubble.
@@ -5424,7 +5430,7 @@ function SharePickerGroup({
         }}
       >
         <ShareGroupSelectionColumn role={group.role} {...selection} />
-        <div className={cn("min-w-0", !nameLine && "@[900px]:pl-[46px]")}>
+        <div className={cn("min-w-0", avatarColumn && "@[900px]:pl-[46px]")}>
           {messages}
         </div>
       </div>
@@ -6081,6 +6087,50 @@ function userMessageFeedbackHeading(
       );
 }
 
+function UserMessageMediaQuotes({
+  items,
+}: {
+  readonly items: readonly MediaQuote[];
+}) {
+  return (
+    <div
+      data-structured-feedback-media=""
+      className="flex flex-wrap gap-1.5 not-italic"
+    >
+      {items.map((item) => {
+        const thumb = mediaQuoteThumbnailUrl(item);
+        const Icon = item.kind === "site" ? Globe : Image;
+        return (
+          <a
+            key={item.url}
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex max-w-full items-center gap-2 rounded-lg border border-border-on-fill bg-background/80 px-2 py-1 text-xs font-medium text-foreground no-underline transition-colors hover:bg-background"
+          >
+            <span className="relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
+              <Icon className="size-3.5" />
+              {thumb ? (
+                <img
+                  src={thumb}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover"
+                  onError={(event) => {
+                    event.currentTarget.hidden = true;
+                  }}
+                />
+              ) : null}
+            </span>
+            <span className="min-w-0 max-w-[220px] truncate">{item.label}</span>
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
 function UserMessageFeedbackGroup({
   threadId,
   parts,
@@ -6107,6 +6157,9 @@ function UserMessageFeedbackGroup({
         partOccurrences.set(identity, occurrence);
         const showDivider = !firstPart;
         firstPart = false;
+        const media = renderPart.suggestionContext
+          ? undefined
+          : mediaQuotes(renderPart.part);
         return (
           <div key={`${identity}:${String(occurrence)}`} className="space-y-3">
             {showDivider ? (
@@ -6121,6 +6174,8 @@ function UserMessageFeedbackGroup({
             >
               {renderPart.suggestionContext ? (
                 `${renderPart.suggestionContext.titleSnapshot}\n${renderPart.suggestionContext.rationaleSnapshot}`
+              ) : media ? (
+                <UserMessageMediaQuotes items={media} />
               ) : (
                 <QuotedMathText text={renderPart.part.quote} />
               )}
@@ -6292,13 +6347,90 @@ function UserMessageView({
   );
 }
 
+function FoldableUserMessage({
+  folding,
+  eventId,
+  children,
+}: {
+  folding: ChatPanelSignals["userMessageFolding"];
+  eventId: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const expanded = useGet(folding.expanded$).has(eventId);
+  const toggle = useSet(folding.toggle$);
+  const viewSignal = useViewSignal();
+  // The last line is reserved for the control only when the text overflows.
+  // This container spans the space below the preview, so a short message
+  // gives it zero height even as the pane changes width or fonts load.
+  return (
+    <ChatUserMessageBubble className="overflow-clip px-4 py-3">
+      <div className="relative [--preview:6lh] max-md:[--preview:4lh] [@media(max-height:700px)]:[--preview:3lh]">
+        <div
+          className={
+            expanded
+              ? undefined
+              : "max-h-[calc(var(--preview)+1lh)] overflow-clip"
+          }
+        >
+          {children}
+        </div>
+        <div
+          className={cn(
+            "-mx-4",
+            expanded
+              ? "sticky bottom-0 -mb-3 @container"
+              : "absolute inset-x-0 bottom-0 top-(--preview) [container-type:size]",
+          )}
+        >
+          <div
+            className={cn(
+              "bg-gray-200 px-2 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:bg-linear-to-t before:from-gray-200 before:to-transparent",
+              expanded
+                ? "relative flex pt-1.5 pb-2.5 before:h-3"
+                : "absolute inset-x-0 bottom-0 hidden before:h-6 [@container(height>2px)]:flex",
+            )}
+          >
+            <Button
+              type="button"
+              variant="quiet"
+              size="xs"
+              className="relative min-w-0 gap-1 px-2 text-[13px] @max-[10rem]:px-0"
+              aria-expanded={expanded}
+              onClick={() => {
+                detach(toggle(eventId, viewSignal), Reason.DomCallback);
+              }}
+            >
+              <span className="@max-[10rem]:sr-only">
+                {t(($) => {
+                  return expanded
+                    ? $.chat.actions.collapseMessage
+                    : $.chat.actions.showFullMessage;
+                })}
+              </span>
+              <ChevronDown
+                aria-hidden
+                className={expanded ? "rotate-180" : undefined}
+              />
+            </Button>
+          </div>
+        </div>
+      </div>
+    </ChatUserMessageBubble>
+  );
+}
+
 function UserMessageContent({
   threadId,
+  eventId,
+  folding,
   onOpenMedia,
   document,
   leading,
 }: {
   threadId: string;
+  eventId: string;
+  folding: ChatPanelSignals["userMessageFolding"];
   onOpenMedia: (
     entry: Extract<UserMessageRenderPart, { type: "file" }>,
     kind: "image" | "video",
@@ -6307,6 +6439,10 @@ function UserMessageContent({
   /** Sits directly left of the bubble, for example the pending spinner. */
   leading?: ReactNode;
 }) {
+  const foldLongMessages =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.CollapseLongUserMessages
+    ] === true;
   // The render document already contains a validated file part for every
   // attachment. Partition once, preserving order inside each row.
   const media: ReactNode[] = [];
@@ -6377,20 +6513,27 @@ function UserMessageContent({
       attachments
     );
   }
+  const body = (
+    <UserMessageView
+      threadId={threadId}
+      document={document}
+      bodyParts={bodyParts}
+    />
+  );
   return (
     <>
       {attachments}
       <div className="flex w-full items-start justify-end gap-2">
         {leading}
-        <ChatUserMessageBubble>
-          <div className="px-4 py-3">
-            <UserMessageView
-              threadId={threadId}
-              document={document}
-              bodyParts={bodyParts}
-            />
-          </div>
-        </ChatUserMessageBubble>
+        {foldLongMessages ? (
+          <FoldableUserMessage folding={folding} eventId={eventId}>
+            {body}
+          </FoldableUserMessage>
+        ) : (
+          <ChatUserMessageBubble>
+            <div className="px-4 py-3">{body}</div>
+          </ChatUserMessageBubble>
+        )}
       </div>
     </>
   );
@@ -6432,7 +6575,7 @@ function WorkflowUserMessage({
 }) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
-  const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
+  const { avatarColumn } = useGet(chatReplyLayout$);
   const renderPart = userMessageAnnotationRenderPart(
     event.userMessageRenderDocument,
   );
@@ -6460,12 +6603,12 @@ function WorkflowUserMessage({
       <ChatConversationLandingHighlight thread={thread} eventId={event.id} />
       <div
         className={
-          nameLine
-            ? CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS
-            : CHAT_THREAD_USER_MESSAGE_ROW_CLASS
+          avatarColumn
+            ? CHAT_THREAD_USER_MESSAGE_ROW_CLASS
+            : CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS
         }
       >
-        {nameLine ? null : (
+        {avatarColumn && (
           <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
         )}
         <div className="flex w-full flex-col items-end">
@@ -6561,12 +6704,10 @@ function PagedUserMessage({
   const inputEvent = asInputChatEvent(event);
   const renderDocument = event.userMessageRenderDocument;
   const viewSignal = useViewSignal();
-  const openPreview = useSet(openAttachmentLightbox$);
+  const openPreview = useOpenAttachmentPreview();
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
   // Under `chatReplyNameLine` a selected group is tinted, so sharing drops the
   // empty copy row together with the pull measured against it.
   const collapseForSharing = nameLine && sharingPhase !== "idle";
@@ -6602,12 +6743,12 @@ function PagedUserMessage({
       <ChatConversationLandingHighlight thread={thread} eventId={event.id} />
       <div
         className={
-          nameLine
-            ? CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS
-            : CHAT_THREAD_USER_MESSAGE_ROW_CLASS
+          avatarColumn
+            ? CHAT_THREAD_USER_MESSAGE_ROW_CLASS
+            : CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS
         }
       >
-        {nameLine ? null : (
+        {avatarColumn && (
           <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
         )}
         <div className="flex flex-col items-end w-full">
@@ -6617,6 +6758,8 @@ function PagedUserMessage({
           {renderDocument ? (
             <>
               <UserMessageContent
+                eventId={event.id}
+                folding={thread.userMessageFolding}
                 threadId={thread.threadId}
                 document={renderDocument}
                 onOpenMedia={({ part, signals }, kind) => {
@@ -6632,7 +6775,6 @@ function PagedUserMessage({
                     kind === "image"
                       ? { ...input, kind, sourceEventId: event.id }
                       : { ...input, kind },
-                    viewSignal,
                   );
                 }}
                 leading={<UserMessageDelivery eventId={event.id} />}
@@ -6713,14 +6855,6 @@ function AssistantMessages({
       />
     );
   });
-}
-
-function useReplyPresentation() {
-  const switches = useLastResolved(featureSwitches$);
-  return {
-    avatarPending: switches === undefined,
-    nameLine: switches?.[FeatureSwitchKey.ChatReplyNameLine] === true,
-  };
 }
 
 type RunWorkSectionProps = {
@@ -6883,7 +7017,7 @@ function AssistantGroupLayout({
 }) {
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const { nameLine, avatarPending } = useReplyPresentation();
+  const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
   const first = group.events.find(isRenderableAssistantEvent);
   if (!first && !runWorkSection && statusRow === undefined) {
     return null;
@@ -6924,30 +7058,25 @@ function AssistantGroupLayout({
       />
       <div
         className={
-          nameLine
-            ? CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
-            : CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS
+          avatarColumn
+            ? CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS
+            : CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
         }
       >
         {nameLine ? (
           <AssistantNameLine />
-        ) : avatarPending ? (
-          <span
-            aria-hidden
-            className={CHAT_THREAD_ASSISTANT_AVATAR_FRAME_CLASS}
-          />
-        ) : (
+        ) : avatarColumn ? (
           <MyOkouAvatarButton
             size={36}
             animated={animateAvatar}
             className="size-7 @[900px]:size-9"
           />
-        )}
+        ) : null}
         <div
           className={cn(
             "relative",
             CHAT_THREAD_RESPONSE_STACK_CLASS,
-            !nameLine && CHAT_THREAD_ASSISTANT_RESPONSE_COLUMN_CLASS,
+            avatarColumn && CHAT_THREAD_ASSISTANT_RESPONSE_COLUMN_CLASS,
           )}
         >
           {children}
@@ -7481,7 +7610,7 @@ function PagedGroupActions({
   const shareMessage = useSet(thread.sharing.shareMessage$);
   const copiedMessageEventId = useGet(thread.sharing.copiedMessageEventId$);
   const sharingPhase = useGet(thread.sharing.phase$);
-  const switches = useLastResolved(featureSwitches$);
+  const { avatarColumn } = useGet(chatReplyLayout$);
   if (sharingPhase !== "idle") {
     return null;
   }
@@ -7581,7 +7710,7 @@ function PagedGroupActions({
       />
     </div>
   );
-  if (embedded || switches?.[FeatureSwitchKey.ChatReplyNameLine]) {
+  if (embedded || !avatarColumn) {
     return actions;
   }
   return (

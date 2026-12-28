@@ -4,29 +4,125 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
 
-module_test_checks=(
-  spotlessCheck :checks:test :core:api:test :core:api-artifacts:test :core:api-banking:test
+core_test_checks=(
+  :checks:test :core:api:test :core:api-artifacts:test :core:api-banking:test
   :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test
   :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test
   :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest
   :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest
-  :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest
-  :feature:browser:testDebugUnitTest :feature:chat-list:testDebugUnitTest :feature:connectors:testDebugUnitTest
-  :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest
-  :feature:settings:testDebugUnitTest :feature:updates:testDebugUnitTest
-  :feature:workflows:testDebugUnitTest
+  :core:ui:testDebugUnitTest
 )
+# Balanced across three 4-core CI shards by test and Robolectric suite count; heavier modules appear first.
+feature_modules_shard_0=(
+  artifacts conversation mail browser
+)
+feature_modules_shard_1=(
+  composer connectors settings updates sign-in
+)
+feature_modules_shard_2=(
+  remote-devices workflows chat-list play-updates banking for-you
+)
+
+feature_test_checks=()
+feature_lint_checks=()
+for mod in "${feature_modules_shard_0[@]}" "${feature_modules_shard_1[@]}" "${feature_modules_shard_2[@]}"; do
+  feature_test_checks+=(":feature:${mod}:testDebugUnitTest")
+  feature_lint_checks+=(":feature:${mod}:lintDebug")
+done
+
+append_test_tasks() {
+  local rerun="$1"
+  shift
+  local task
+  for task in "$@"; do
+    gradle_tasks+=("$task")
+    if [[ "$rerun" == true ]]; then
+      gradle_tasks+=(--rerun)
+    fi
+  done
+}
+
+select_feature_shard_modules() {
+  local shard="$1"
+  selected_feature_modules=()
+  case "$shard" in
+    0) selected_feature_modules=("${feature_modules_shard_0[@]}") ;;
+    1) selected_feature_modules=("${feature_modules_shard_1[@]}") ;;
+    2) selected_feature_modules=("${feature_modules_shard_2[@]}") ;;
+    *)
+      printf 'Invalid feature test shard: "%s" (expected 0, 1, or 2)\n' "$shard" >&2
+      exit 2
+      ;;
+  esac
+}
+
+if [[ ${1:-} == --ci-feature-test-result-dirs ]]; then
+  if (( $# != 2 )); then
+    printf 'Usage: scripts/check.sh --ci-feature-test-result-dirs <0|1|2>\n' >&2
+    exit 2
+  fi
+  select_feature_shard_modules "$2"
+  for mod in "${selected_feature_modules[@]}"; do
+    printf 'feature/%s/build/test-results/testDebugUnitTest\n' "$mod"
+  done
+  exit 0
+fi
+
 if [[ ${1:-} == --ci-module-tests ]]; then
   shift
-  exec bash scripts/gradle.sh "${module_test_checks[@]}" "$@"
+  rerun_tests=false
+  if [[ ${1:-} == --rerun-tests ]]; then
+    rerun_tests=true
+    shift
+  fi
+  gradle_tasks=(spotlessCheck)
+  append_test_tasks "$rerun_tests" "${core_test_checks[@]}"
+  exec bash scripts/gradle.sh "${gradle_tasks[@]}" "$@"
+fi
+
+if [[ ${1:-} == --ci-feature-tests ]]; then
+  shift
+  rerun_tests=false
+  has_feature_shard=false
+  feature_shard=""
+  while (( $# > 0 )); do
+    case "$1" in
+      --rerun-tests)
+        rerun_tests=true
+        shift
+        ;;
+      --shard)
+        if (( $# < 2 )); then
+          printf 'Missing shard index after --shard (expected 0, 1, or 2)\n' >&2
+          exit 2
+        fi
+        has_feature_shard=true
+        feature_shard="$2"
+        shift 2
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+  selected_tasks=()
+  if [[ "$has_feature_shard" == true ]]; then
+    select_feature_shard_modules "$feature_shard"
+    for mod in "${selected_feature_modules[@]}"; do
+      selected_tasks+=(":feature:${mod}:testDebugUnitTest")
+    done
+  else
+    selected_tasks=("${feature_test_checks[@]}")
+  fi
+  gradle_tasks=()
+  append_test_tasks "$rerun_tests" "${selected_tasks[@]}"
+  exec bash scripts/gradle.sh "${gradle_tasks[@]}" "$@"
 fi
 
 module_lint=(
   :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:media:lintDebug
-  :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug :feature:artifacts:lintDebug
-  :feature:banking:lintDebug :feature:browser:lintDebug :feature:chat-list:lintDebug :feature:connectors:lintDebug
-  :feature:mail:lintDebug :feature:play-updates:lintDebug :feature:remote-devices:lintDebug :feature:settings:lintDebug
-  :feature:updates:lintDebug :feature:workflows:lintDebug
+  :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug
+  "${feature_lint_checks[@]}"
 )
 
 check_logs=""
@@ -77,8 +173,10 @@ trap 'stop_python_checks; cleanup_check_logs; exit 143' TERM
 check_logs=$(mktemp -d)
 checks_running=true
 
+start_python_check scripts/check.test.py
 start_python_check scripts/gradle.test.py
 start_python_check scripts/r2-ci-cache.test.py
+start_python_check scripts/node-r2-cache.test.py
 start_python_check scripts/release-signing.test.py
 start_python_check scripts/release-diagnostics.test.py
 start_python_check scripts/check-release-dex.test.py
@@ -89,16 +187,16 @@ start_python_check scripts/capture.test.py
 start_python_check scripts/check-saved-state.test.py
 start_python_check scripts/check-compose-effects.test.py
 start_python_check scripts/check-resources.test.py
-start_python_check ../scripts/check-mobile-design-docs.test.py
 start_python_check scripts/check-module-layers.test.py
+start_python_check scripts/check-app-test-sharding.test.py
 start_python_check scripts/check-jvm-test-counts.test.py
 start_python_check scripts/generate-open-source-licenses.test.py
 start_python_check scripts/sync-design-assets.test.py
 start_python_check scripts/check-saved-state.py
 start_python_check scripts/check-compose-effects.py
 start_python_check scripts/check-resources.py
-start_python_check ../scripts/check-mobile-design-docs.py
 start_python_check scripts/check-module-layers.py
+start_python_check scripts/check-app-test-sharding.py
 start_python_check ../.github/scripts/checks/android_launcher.py ..
 
 check_status=0
@@ -128,5 +226,5 @@ if [[ ${1:-} == --ci-lint ]]; then
   shift
   exec bash scripts/gradle.sh :app:lintDebug "${module_lint[@]}" "$@"
 fi
-exec bash scripts/gradle.sh "${module_test_checks[@]}" :app:testDebugUnitTest "${module_lint[@]}" \
+exec bash scripts/gradle.sh spotlessCheck "${core_test_checks[@]}" "${feature_test_checks[@]}" :app:testDebugUnitTest "${module_lint[@]}" \
   :app:lintDebug :app:assembleDebug "$@"

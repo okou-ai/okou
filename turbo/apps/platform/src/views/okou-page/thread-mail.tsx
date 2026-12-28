@@ -1,3 +1,5 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useClosePanel } from "./use-panel-actions.ts";
 import type { ThreadMailSignals } from "../../signals/chat-page/thread-mail.ts";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import type { ThreadMailSummary } from "@okouai/api-contracts/contracts/mail";
@@ -33,6 +35,7 @@ import {
 } from "../../signals/chat-page/thread-mail-location.ts";
 import { panelSearchParams$, panelHref$ } from "../../signals/route.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
@@ -53,7 +56,8 @@ export function ThreadMailLink({
   readonly disabled?: boolean;
 }) {
   const href = useGet(panelHref$);
-  const signal = useViewSignal();
+  const view = useViewSignal();
+  const page = useGet(pageSignal$);
   const navigate = useSet(navigateThreadMail$);
   const params = threadMailParams(
     useGet(panelSearchParams$),
@@ -68,7 +72,7 @@ export function ThreadMailLink({
       tabIndex={disabled ? -1 : props.tabIndex}
       className={cn(className, disabled && "pointer-events-none opacity-50")}
       onClick={(event) => {
-        if (disabled) {
+        if (disabled || view.aborted) {
           event.preventDefault();
           return;
         }
@@ -76,7 +80,7 @@ export function ThreadMailLink({
           // Only plain activation updates this page; modified links retain
           // their native destination and browsing context.
           event.preventDefault();
-          navigate(thread.threadId, destination, signal);
+          navigate(thread.threadId, destination, page);
         }
       }}
     />
@@ -92,6 +96,7 @@ export function ThreadMailButton({
 }) {
   const exists = useGet(thread.threadExists$);
   const open = useSet(openThreadMailList$);
+  const page = useGet(pageSignal$);
   const { t } = useTranslation();
   return exists ? (
     <ChatHeaderIconButton
@@ -105,7 +110,7 @@ export function ThreadMailButton({
       usage={{
         kind: "action",
         onClick: () => {
-          open(thread.threadId);
+          open(thread.threadId, page);
         },
       }}
     />
@@ -114,7 +119,7 @@ export function ThreadMailButton({
 type MailOwner = { threadId: string; mail: ThreadMailSignals };
 export function MailListPanel({ thread }: { thread: MailOwner }) {
   const { t } = useTranslation();
-  const close = useSet(thread.mail.close$);
+  const close = useClosePanel(thread.mail.close$);
   const pending = useGet(thread.mail.pending$);
   return (
     <aside
@@ -147,7 +152,7 @@ function ThreadMailList({ thread }: { readonly thread: MailOwner }) {
 function ThreadMailHeader({ thread }: { readonly thread: MailOwner }) {
   const { t } = useTranslation();
   const manager = thread.mail;
-  const close = useSet(manager.close$);
+  const close = useClosePanel(manager.close$);
   const mails = useLastLoadable(manager.mails$);
   const query = useGet(manager.query$);
   const setQuery = useSet(manager.setQuery$);
@@ -556,7 +561,8 @@ function ThreadMailConfirmation({ thread }: { readonly thread: MailOwner }) {
   const [confirmation, confirm] = useLoadableSet(thread.mail.confirm$);
   const sendingRequest = useGet(thread.mail.running$);
   const busy = sendingRequest || confirmation.state === "loading";
-  const signal = useViewSignal();
+  const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const sending = pending?.action === "send";
   const count = pending?.mails.length ?? 0;
   const trash = pending?.mails.some((mail) => {
@@ -637,7 +643,7 @@ function ThreadMailConfirmation({ thread }: { readonly thread: MailOwner }) {
               variant={sending ? "default" : "destructive"}
               disabled={busy}
               onClick={() => {
-                detach(confirm(signal), Reason.DomCallback);
+                detach(confirm(viewSignal, rootSignal), Reason.DomCallback);
               }}
             >
               {busy ? (

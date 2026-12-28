@@ -22,7 +22,7 @@ import {
   getStartedQuests$,
   questIntroKey$,
   questIntroLastKey$,
-  setQuestIntroKey$,
+  closeQuestIntro$,
   startQuestWorkflow$,
 } from "../../signals/okou-page/get-started.ts";
 import type { PlatformConnectorCatalogConnectItem } from "../../signals/connector-domain.ts";
@@ -417,7 +417,7 @@ export function GetStartedQuestIntroDialog({
 }) {
   const openKey = useGet(questIntroKey$);
   const lastOpenKey = useGet(questIntroLastKey$);
-  const setOpenKey = useSet(setQuestIntroKey$);
+  const close = useSet(closeQuestIntro$);
   const isOpen = openKey !== null && isIntroduced(openKey);
   // While closing, keep rendering the last quest so the exit animation shows
   // the same content instead of an emptied shell.
@@ -425,9 +425,6 @@ export function GetStartedQuestIntroDialog({
   const introducedKey =
     shownKey !== null && isIntroduced(shownKey) ? shownKey : null;
 
-  const close = () => {
-    setOpenKey(null);
-  };
   // The dialog stays mounted and closed rather than appearing already open:
   // a popup that is born open never runs its enter transition, so its portal
   // has nothing to show.

@@ -1,3 +1,4 @@
+import { hostedSiteLabel } from "@okouai/core/hosted-site-preview";
 import { command, computed, state, type Computed } from "ccstate";
 import {
   readDownloadBlob,
@@ -29,7 +30,7 @@ import { openSettingsBillingPlansDialog$ } from "./okou-page/settings/settings-d
 import { passArtifactPaywall$ } from "./okou-page/artifact-paywall.ts";
 import { logger } from "./log.ts";
 import { settle } from "./utils.ts";
-import { pageSignal$ } from "./page-signal.ts";
+import { saveAttachmentBlob$ } from "./attachment-lifetime.ts";
 
 const log = logger("okou-attachment-download");
 
@@ -114,7 +115,7 @@ const hostedPublication$ = command(
       ? audience === "app"
         ? await accept(
             client(hostContract).files({
-              params: { publicSlug: siteUrl.hostname.split(".")[0] },
+              params: { publicSlug: hostedSiteLabel(siteUrl.hostname) },
               query: { hostname: siteUrl.hostname },
               fetchOptions: { signal, cache: "no-store" },
             }),
@@ -128,7 +129,7 @@ const hostedPublication$ = command(
                 return Promise.resolve(null);
               },
             }).publicFiles({
-              params: { publicSlug: siteUrl.hostname.split(".")[0] },
+              params: { publicSlug: hostedSiteLabel(siteUrl.hostname) },
               query: { hostname: siteUrl.hostname },
               fetchOptions: { signal, cache: "no-store" },
             }),
@@ -207,10 +208,10 @@ async function saveHostedPublication(
     filename,
     resourceUrl,
     read,
-    downloadOwner,
+    save,
     onProgress,
   }: {
-    readonly downloadOwner: () => AbortSignal;
+    readonly save: (blob: Blob, filename: string) => void;
     readonly site: HostedSiteFilesResponse;
     readonly requestedFile:
       HostedSiteFilesResponse["files"][number] | undefined;
@@ -238,7 +239,7 @@ async function saveHostedPublication(
       signal,
     );
     signal.throwIfAborted();
-    triggerBlobDownload(blob, filename, downloadOwner());
+    save(blob, filename);
     return;
   }
   if (site.files.length === 0) {
@@ -265,10 +266,9 @@ async function saveHostedPublication(
   if (!complete) {
     throw new Error("Hosted download member is unavailable");
   }
-  triggerBlobDownload(
+  save(
     new Blob(chunks as BlobPart[], { type: "application/zip" }),
     `${site.publicSlug}.zip`,
-    downloadOwner(),
   );
 }
 
@@ -276,7 +276,7 @@ const downloadHostedPublication$ = command(
   async (
     { set },
     args: {
-      readonly downloadOwner: () => AbortSignal;
+      readonly save: (blob: Blob, filename: string) => void;
       readonly attachment: AttachmentDownload;
       readonly resourceUrl: string;
       readonly siteUrl: URL | null;
@@ -369,7 +369,7 @@ const downloadHostedPublication$ = command(
             requestedFile,
             filename: args.attachment.filename,
             onProgress: args.attachment.onProgress,
-            downloadOwner: args.downloadOwner,
+            save: args.save,
             resourceUrl,
             read,
           },
@@ -396,7 +396,7 @@ const downloadHostedPublication$ = command(
  */
 const performAttachmentDownload$ = command(
   async (
-    { get, set },
+    { set },
     attachment: AttachmentDownload,
     audience: "app" | "public",
     signal: AbortSignal,
@@ -435,13 +435,17 @@ const performAttachmentDownload$ = command(
       hostedPublicationUrl(attachment.url) ?? hostedPublicationUrl(resourceUrl);
     // The view owns the fetch. Once the browser takes the file, its bytes
     // must stay available after the panel closes. Use the page at handoff.
-    const downloadOwner = () => {
-      return audience === "app" ? get(pageSignal$) : signal;
+    const save = (blob: Blob, filename: string) => {
+      if (audience === "app") {
+        set(saveAttachmentBlob$, blob, filename);
+      } else {
+        triggerBlobDownload(blob, filename, signal);
+      }
     };
     if (hosted || siteUrl) {
       await set(
         downloadHostedPublication$,
-        { attachment, resourceUrl, siteUrl, audience, downloadOwner },
+        { attachment, resourceUrl, siteUrl, audience, save },
         signal,
       );
       return;
@@ -457,7 +461,7 @@ const performAttachmentDownload$ = command(
           }) === "file")
         ? "native"
         : "blob",
-      { onProgress: attachment.onProgress, downloadOwner },
+      { onProgress: attachment.onProgress, save },
       signal,
     );
   },

@@ -1,14 +1,19 @@
 import type { ArtifactDetail } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { command, computed, type Command } from "ccstate";
+import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
+import { command, computed, type Computed } from "ccstate";
 import type { ArtifactCatalogSelection } from "./create-artifact-catalog-signals.ts";
 import type { MermaidDiagramPreviewCommand } from "../mermaid-diagram.ts";
 import { createMarkdownPreviewTree } from "../markdown-preview-tree.ts";
-import {
-  fetchPreviewText,
-  isTextPreviewKind,
-  type TextPreviewContent,
-} from "../text-preview.ts";
+import { fetchPreviewText } from "../text-preview.ts";
 
+import { setAblyPayloadLoop$ } from "../realtime.ts";
+import { apiClient$ } from "../api-client.ts";
+import { panelSession$ } from "../chat-page/panel-location.ts";
+import { resolveSidebarPreview } from "../attachment-resource-url.ts";
+import {
+  currentHostedSiteUrl,
+  hostedSiteUrlChanges$,
+} from "../hosted-site-url-changes.ts";
 import { publicAttachmentUrl } from "../../views/okou-page/attachment-url.ts";
 import {
   classifyChatAttachment,
@@ -24,19 +29,16 @@ interface ArtifactDetailPreview {
   readonly artifactKind?: "hosted-site" | "presentation-html";
 }
 
-/** Opening and publication notifications select the same preview-owned session. */
-export function createCatalogPreviewSessionsRefresh$(
-  catalog: ArtifactCatalogSelection,
-  readOwner$: Command<AbortSignal | undefined, []>,
-) {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    const ownerSignal = set(readOwner$);
+/** Both sidebars subscribe to the selected artifact for the life of the panel. */
+export function createCatalogPreviewSetup$(catalog: ArtifactCatalogSelection) {
+  const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const ownerSignal = get(panelSession$)?.signal;
     if (!ownerSignal || ownerSignal.aborted) {
       return;
     }
     const detail = await get(catalog.selectedArtifactDetail$);
     signal.throwIfAborted();
-    if (!detail || ownerSignal.aborted || set(readOwner$) !== ownerSignal) {
+    if (!detail || ownerSignal.aborted) {
       return;
     }
     const url = artifactDetailPreview(detail).url;
@@ -46,16 +48,36 @@ export function createCatalogPreviewSessionsRefresh$(
       {
         url,
         artifactId: detail.id,
-        deletionIdentity: { artifactId: detail.id },
         managementAvailable:
-          detail.accessRole !== "editor" &&
-          (!("isOwner" in detail) || detail.isOwner !== false),
+          detail.accessRole !== "editor" && detail.isOwner !== false,
         favoriteTarget:
           "isOwner" in detail ? { artifactId: detail.id } : undefined,
         fileId: "file" in detail ? detail.file.id : undefined,
       },
       ownerSignal,
     );
+    return detail;
+  });
+  const onArtifactChanged$ = command(
+    async ({ set }, payload: unknown, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      if (set(catalog.invalidateDetail$, payload)) {
+        await set(refresh$, signal);
+      }
+      return false;
+    },
+  );
+  return command(({ set }, signal: AbortSignal) => {
+    set(
+      setAblyPayloadLoop$,
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        loopCommand$: onArtifactChanged$,
+      },
+      signal,
+    );
+    return set(refresh$, signal);
   });
 }
 
@@ -69,34 +91,59 @@ export function createCatalogArtifactPreviewSignals(
     const detail = await get(artifactCatalog.selectedArtifactDetail$);
     return detail ? artifactDetailPreview(detail).url : location.href;
   });
+  const preview$ = computed(async (get) => {
+    const detail = await get(artifactCatalog.selectedArtifactDetail$);
+    if (!detail || detail.kind === "shared-thread") {
+      return null;
+    }
+    const source = artifactDetailPreview(detail);
+    // Library previews follow the public address. A chat keeps the running
+    // iframe and updates its title link and share URL on rename.
+    const url =
+      threadId || "file" in detail
+        ? source.url
+        : currentHostedSiteUrl(source.url, get(hostedSiteUrlChanges$));
+    return resolveSidebarPreview(get(apiClient$), url, source.contentType);
+  });
+  return createSidebarPreview(
+    preview$,
+    markdownBaseUrl$,
+    openDiagram$,
+    threadId,
+  );
+}
+
+export function createSidebarPreview(
+  preview$: Computed<
+    Promise<Awaited<ReturnType<typeof resolveSidebarPreview>> | null>
+  >,
+  markdownBaseUrl$: Computed<Promise<string>>,
+  openDiagram$: MermaidDiagramPreviewCommand,
+  threadId?: string,
+) {
+  const artifactShareIdentity$ = computed(async (get) => {
+    return (await get(preview$))?.artifactShareIdentity ?? null;
+  });
   const resourceUrl$ = computed(async (get) => {
-    const preview = get(artifactCatalog.selectedArtifactPreview$);
-    return preview ? await get(preview.resourceUrl$) : null;
+    return (await get(preview$))?.resourceUrl ?? null;
   });
   const imageUrl$ = computed(async (get) => {
-    const preview = get(artifactCatalog.selectedArtifactPreview$);
-    return preview ? await get(preview.imageUrl$) : null;
+    return (await get(preview$))?.imageUrl ?? null;
   });
   const shareUrl$ = computed(async (get) => {
-    const preview = get(artifactCatalog.selectedArtifactPreview$);
-    return preview ? await get(preview.shareUrl$) : null;
+    const url = (await get(preview$))?.shareUrl;
+    return url ? currentHostedSiteUrl(url, get(hostedSiteUrlChanges$)) : null;
   });
-  const text$ = computed(async (get): Promise<TextPreviewContent> => {
-    const resourceUrl = await get(resourceUrl$);
-    if (!resourceUrl) {
+  const text$ = computed(async (get) => {
+    const url = await get(resourceUrl$);
+    if (!url) {
       throw new Error("Selected artifact preview is unavailable");
     }
-    return fetchPreviewText(resourceUrl);
-  });
-  const contentReady$ = computed(async (get) => {
-    const detail = await get(artifactCatalog.selectedArtifactDetail$);
-    if (detail && isTextPreviewKind(artifactDetailPreview(detail).kind)) {
-      await get(text$);
-    }
+    return fetchPreviewText(url);
   });
   return {
-    contentReady$,
     resourceUrl$,
+    artifactShareIdentity$,
     imageUrl$,
     shareUrl$,
     text$,

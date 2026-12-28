@@ -78,14 +78,19 @@ export const sendRawEvent$ = command(
         throw cleared.reason;
       }
     }
-    const [sent] = await Promise.allSettled([
-      sendChatEvent(client, body, signal, direction),
-    ]);
+    // Until the POST acknowledges this id the local event owns the only
+    // replayable copy. Reconciliation may have retired it before we return.
+    let retry: UserMessageRequest | undefined = { body, direction };
+    using _submission = {
+      [Symbol.dispose]() {
+        if (retry && !signal.aborted) {
+          set(markUserMessageFailed$, retry);
+        }
+      },
+    };
+    await sendChatEvent(client, body, signal, direction);
     signal.throwIfAborted();
-    if (sent.status === "rejected") {
-      set(markUserMessageFailed$, { body, direction });
-      throw sent.reason;
-    }
+    retry = undefined;
   },
 );
 

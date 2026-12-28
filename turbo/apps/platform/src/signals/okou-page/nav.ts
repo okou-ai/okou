@@ -44,16 +44,18 @@ export const showChatListToggle$ = computed((get) => {
   return get(desktopChatList$) && get(storedChatListHidden$);
 });
 
-export const toggleSidebarOff$ = command(({ get, set }) => {
-  set(setStoredChatListHidden$, !get(storedChatListHidden$));
-});
+export const toggleSidebarOff$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    set(setStoredChatListHidden$, !get(storedChatListHidden$), signal);
+  },
+);
 
 export function shouldHandleShortcutPress(event: KeyboardEvent): boolean {
   return !event.repeat && !event.isComposing && event.keyCode !== 229;
 }
 
-export const showChatSidebar$ = command(({ set }) => {
-  set(setStoredChatListHidden$, false);
+export const showChatSidebar$ = command(({ set }, signal: AbortSignal) => {
+  set(setStoredChatListHidden$, false, signal);
 });
 
 export function isChatRoute(key: RouteKey | null): boolean {

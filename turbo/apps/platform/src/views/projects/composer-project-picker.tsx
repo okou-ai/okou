@@ -32,11 +32,7 @@ import {
 } from "../../signals/projects/project-path.ts";
 import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
 import { projects$ } from "../../signals/projects/projects.ts";
-import {
-  mountRemoteHostStatus$,
-  mountRemoteDeviceDirectory$,
-  remoteDeviceDirectory$,
-} from "../../signals/remote-devices.ts";
+import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 // Both labels share one line when the preferred text fits. It takes all
@@ -101,46 +97,35 @@ function BoundLocation({
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
   const homes = useLastResolved(projectHomes$);
-  const mount = useSet(mountRemoteDeviceDirectory$);
   const device = projectDevice(devices, connectionId);
-  const monitor = useSet(mountRemoteHostStatus$);
   const displayPath = formatDisplayPath(path, homes?.[connectionId]);
   const label = device ? `${device.displayName} · ${displayPath}` : displayPath;
   return (
-    <span className="flex shrink-0" ref={mount}>
-      <span ref={monitor} className="flex">
-        {device ? (
-          <FolderDeviceMenu
-            signals={signals.folderAccess}
-            threadId={signals.threadId}
-            connectionId={connectionId}
-            device={device}
-            path={displayPath}
-            projectId={projectId}
-          >
-            <ProjectComputer connectionId={connectionId} title={label} />
-            <span className="sr-only">{label}</span>
-          </FolderDeviceMenu>
-        ) : (
+    <span className="flex shrink-0">
+      {device ? (
+        <FolderDeviceMenu
+          signals={signals.folderAccess}
+          threadId={signals.threadId}
+          connectionId={connectionId}
+          device={device}
+          path={displayPath}
+          projectId={projectId}
+        >
           <ProjectComputer connectionId={connectionId} title={label} />
-        )}
-      </span>
+          <span className="sr-only">{label}</span>
+        </FolderDeviceMenu>
+      ) : (
+        <ProjectComputer connectionId={connectionId} title={label} />
+      )}
     </span>
   );
 }
 
-function ProjectSummary({
-  project,
-  nameOnly,
-}: {
-  project: Project;
-  nameOnly?: boolean;
-}) {
+function ProjectName({ project }: { project: Project }) {
   return (
-    <>
-      {!nameOnly && <Folder size={16} className="shrink-0" aria-hidden />}
-      <span className="truncate">{project.name}</span>
-    </>
+    <span className="sr-only composer-wide:not-sr-only composer-wide:truncate">
+      {project.name}
+    </span>
   );
 }
 
@@ -149,7 +134,6 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
   const projects = useGet(projects$);
   const homes = useLastResolved(projectHomes$);
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const mount = useSet(mountRemoteDeviceDirectory$);
   const search = useGet(picker.search$);
   const setSearch = useSet(picker.setSearch$);
   const select = useSet(picker.select$);
@@ -172,7 +156,7 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
       : [];
   });
   return (
-    <div ref={mount} className="flex min-h-0 flex-col">
+    <div className="flex min-h-0 flex-col">
       <div className="shrink-0 border-b border-divider px-2.5 py-2">
         <div className="relative">
           <Search
@@ -269,11 +253,11 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
 function ProjectPicker({
   project,
   picker,
-  nameOnly,
+  withDevice,
   compact,
 }: {
   compact?: boolean;
-  nameOnly?: boolean;
+  withDevice?: boolean;
   project: Project | null;
   picker: ComposerProjectSignals;
 }) {
@@ -302,27 +286,28 @@ function ProjectPicker({
           />
         }
       >
+        <Folder
+          aria-hidden
+          className={withDevice ? "composer-wide:hidden" : undefined}
+        />
         {project ? (
-          <ProjectSummary project={project} nameOnly={nameOnly} />
+          <ProjectName project={project} />
         ) : (
-          <>
-            <Folder aria-hidden />
-            <span
-              className={
-                compact ? "sr-only composer-wide:not-sr-only" : undefined
-              }
-            >
-              {t(($) => {
-                return $.projects.project;
-              })}
-            </span>
-          </>
+          <span
+            className={
+              compact ? "sr-only composer-wide:not-sr-only" : undefined
+            }
+          >
+            {t(($) => {
+              return $.projects.project;
+            })}
+          </span>
         )}
         <ChevronDown
           aria-hidden
           className={cn(
             "!size-3 shrink-0 opacity-70",
-            compact && "hidden composer-wide:block",
+            (project || compact) && "hidden composer-wide:block",
           )}
         />
       </PopoverTrigger>
@@ -358,25 +343,22 @@ export function ComposerProjectRow({
           signals={signals}
         />
         {picker ? (
-          <ProjectPicker picker={picker} project={project} nameOnly />
+          <ProjectPicker picker={picker} project={project} withDevice />
         ) : (
-          <ProjectSummary project={project} nameOnly />
+          <ProjectName project={project} />
         )}
       </div>
     );
   }
   if (picker) {
     return (
-      <ProjectPicker
-        picker={picker}
-        project={project}
-        compact={compact && !project}
-      />
+      <ProjectPicker picker={picker} project={project} compact={compact} />
     );
   }
   return project ? (
     <div className="flex h-8 min-w-0 max-w-48 items-center gap-1.5 px-2 text-sm text-muted-foreground">
-      <ProjectSummary project={project} />
+      <Folder size={16} className="shrink-0" aria-hidden />
+      <ProjectName project={project} />
     </div>
   ) : null;
 }

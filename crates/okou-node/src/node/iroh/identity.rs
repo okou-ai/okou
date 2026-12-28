@@ -1,8 +1,8 @@
-//! Persistent Ed25519 `iroh` identity and domain-separated signatures.
+//! Ephemeral in-memory Ed25519 `iroh` identity and domain-separated signatures.
 
 use std::fmt;
 use std::fs;
-use std::io::Write;
+use std::io;
 use std::path::Path;
 use std::str::FromStr;
 
@@ -10,11 +10,13 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use iroh::{EndpointId, SecretKey, Signature};
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroize;
 
 const ENDPOINT_PROOF_DOMAIN: &str = "okou-iroh-endpoint-proof-v3";
 
-/// Persistent Ed25519 identity backing an `iroh::Endpoint`.
+/// Legacy plaintext key filename created by older Desktop/Standalone releases.
+pub(crate) const LEGACY_IDENTITY_FILE_NAME: &str = "iroh-identity.key";
+
+/// In-memory Ed25519 identity backing an `iroh::Endpoint`.
 #[derive(Clone)]
 pub struct IrohIdentity {
     secret: SecretKey,
@@ -48,68 +50,6 @@ impl IrohIdentity {
         }
     }
 
-    /// Reconstructs an identity from a raw 32-byte Ed25519 seed.
-    pub fn from_bytes(bytes: [u8; 32]) -> Self {
-        Self {
-            secret: SecretKey::from_bytes(&bytes),
-        }
-    }
-
-    /// Loads an identity from `path`, or generates and atomically saves one with `0600` permissions.
-    pub fn load_or_create(path: &Path) -> Result<Self, String> {
-        if path.exists() {
-            return Self::load(path);
-        }
-        let identity = Self::ephemeral();
-        identity.save(path)?;
-        Ok(identity)
-    }
-
-    /// Loads an existing hex-encoded 32-byte Ed25519 seed from `path`.
-    pub fn load(path: &Path) -> Result<Self, String> {
-        let mut content = fs::read_to_string(path)
-            .map_err(|err| format!("Failed to read iroh identity {}: {err}", path.display()))?;
-        let parsed = decode_secret_hex(content.trim());
-        content.zeroize();
-        let mut raw = parsed?;
-        let identity = Self::from_bytes(raw);
-        raw.zeroize();
-        Ok(identity)
-    }
-
-    /// Atomically persists the hex-encoded seed to `path` with `0600` permissions.
-    pub fn save(&self, path: &Path) -> Result<(), String> {
-        let parent = path
-            .parent()
-            .ok_or_else(|| format!("Invalid identity path {}", path.display()))?;
-        fs::create_dir_all(parent)
-            .map_err(|err| format!("Failed to create {}: {err}", parent.display()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
-        }
-
-        let mut raw = self.secret.to_bytes();
-        let mut encoded = hex::encode(raw);
-        raw.zeroize();
-        encoded.push('\n');
-
-        let tmp_name = format!(".iroh-identity.{}.tmp", uuid::Uuid::new_v4().simple());
-        let tmp_path = parent.join(tmp_name);
-        let write_result = write_secret_file(&tmp_path, encoded.as_bytes());
-        encoded.zeroize();
-        write_result?;
-
-        fs::rename(&tmp_path, path).map_err(|err| {
-            let _ = fs::remove_file(&tmp_path);
-            format!(
-                "Failed to move iroh identity into {}: {err}",
-                path.display()
-            )
-        })
-    }
-
     /// Returns a clone of the underlying `iroh::SecretKey`.
     pub fn secret_key(&self) -> SecretKey {
         self.secret.clone()
@@ -130,6 +70,38 @@ impl IrohIdentity {
         let message = endpoint_proof_message(installation_id, &self.endpoint_id_hex(), timestamp);
         let sig = self.secret.sign(message.as_bytes());
         URL_SAFE_NO_PAD.encode(sig.to_bytes())
+    }
+}
+
+/// Best-effort startup cleanup for legacy plaintext `iroh-identity.key` files written by older
+/// Desktop and Standalone releases. Only regular files are removed (symlinks and directories are
+/// left untouched), missing files are ignored, and removal errors warn without blocking startup.
+/// Surface: Desktop and Standalone host upgrade. Removable once both minimum supported versions
+/// exclude key-writing releases and the upgrade window has elapsed (tracked in #60062).
+pub(crate) fn remove_legacy_file(path: &Path) {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return,
+        Err(err) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = %err,
+                "Failed to inspect legacy iroh identity path"
+            );
+            return;
+        }
+    };
+    if !meta.file_type().is_file() {
+        return;
+    }
+    if let Err(err) = fs::remove_file(path)
+        && err.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(
+            path = %path.display(),
+            error = %err,
+            "Failed to remove legacy iroh identity file"
+        );
     }
 }
 
@@ -176,57 +148,54 @@ fn verify_ed25519(endpoint_id_hex: &str, message: &[u8], sig_b64: &str) -> bool 
     endpoint_id.verify(message, &signature).is_ok()
 }
 
-fn decode_secret_hex(trimmed: &str) -> Result<[u8; 32], String> {
-    let mut bytes =
-        hex::decode(trimmed).map_err(|err| format!("Invalid hex in iroh identity file: {err}"))?;
-    let arr: Result<[u8; 32], _> = bytes.as_slice().try_into();
-    bytes.zeroize();
-    arr.map_err(|_| "iroh identity key must be exactly 32 bytes".to_string())
-}
-
-fn write_secret_file(path: &Path, content: &[u8]) -> Result<(), String> {
-    #[cfg(unix)]
-    let mut file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|err| format!("Failed to create {}: {err}", path.display()))?
-    };
-    #[cfg(not(unix))]
-    let mut file = fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(path)
-        .map_err(|err| format!("Failed to create {}: {err}", path.display()))?;
-
-    file.write_all(content)
-        .and_then(|()| file.sync_all())
-        .map_err(|err| {
-            let _ = fs::remove_file(path);
-            format!("Failed to write {}: {err}", path.display())
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn identity_persists_with_0600_and_reloads_same_endpoint_id() {
+    fn ephemeral_identities_produce_distinct_hex_endpoint_ids() {
+        let first = IrohIdentity::ephemeral();
+        let second = IrohIdentity::ephemeral();
+        assert_ne!(first.endpoint_id(), second.endpoint_id());
+        assert_eq!(first.endpoint_id_hex().len(), 64);
+        assert_eq!(second.endpoint_id_hex().len(), 64);
+    }
+
+    #[test]
+    fn remove_legacy_file_deletes_regular_file_and_ignores_missing() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iroh-identity.key");
-        let created = IrohIdentity::load_or_create(&path).unwrap();
-        let reloaded = IrohIdentity::load_or_create(&path).unwrap();
-        assert_eq!(created.endpoint_id(), reloaded.endpoint_id());
-        assert_eq!(created.endpoint_id_hex().len(), 64);
+        let key = dir.path().join(LEGACY_IDENTITY_FILE_NAME);
+        remove_legacy_file(&key);
+        fs::write(&key, b"legacy-plaintext-seed").unwrap();
+        assert!(key.exists());
+
+        remove_legacy_file(&key);
+        assert!(!key.exists());
+    }
+
+    #[test]
+    fn remove_legacy_file_preserves_directory_and_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let nested_dir = dir.path().join("dir-as-key");
+        fs::create_dir(&nested_dir).unwrap();
+        remove_legacy_file(&nested_dir);
+        assert!(nested_dir.is_dir());
+
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600);
+            let target = dir.path().join("target.txt");
+            fs::write(&target, b"keep-me").unwrap();
+            let link = dir.path().join(LEGACY_IDENTITY_FILE_NAME);
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+
+            remove_legacy_file(&link);
+            assert!(
+                fs::symlink_metadata(&link)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+            assert_eq!(fs::read(&target).unwrap(), b"keep-me");
         }
     }
 

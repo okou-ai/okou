@@ -1,12 +1,12 @@
-import { command, computed, state, type Command } from "ccstate";
+import { reloadFavorites$ } from "./artifacts-page/artifact-catalog-reload.ts";
+import { command, computed, state } from "ccstate";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 
 import { accept } from "../lib/accept.ts";
 import { i18n } from "../i18n/index.ts";
-import { apiClient$, type ApiClientFactory } from "./api-client.ts";
+import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { rootSignal$ } from "./root-signal.ts";
 import { navigateTo$ } from "./route.ts";
 import { ROUTES } from "./route-paths.ts";
 import { onDomEventFn, resetSignal } from "./utils.ts";
@@ -15,22 +15,17 @@ export const artifactFavoritesEnabled$ = computed((get) => {
   return Boolean(get(authenticatedSessionKey$));
 });
 
-const revision$ = state(0);
-export const artifactFavoritesRevision$ = computed((get) => {
-  return get(revision$);
-});
-
 export const changeArtifactFavorite$ = command(
   async (
     { get, set },
     artifactId: string,
     favorited: boolean,
+    rootSignal: AbortSignal,
     signal: AbortSignal,
   ): Promise<boolean> => {
     const owner = get(authenticatedSessionKey$);
-    const enabled = await get(artifactFavoritesEnabled$);
     signal.throwIfAborted();
-    if (!enabled || !owner || owner !== get(authenticatedSessionKey$)) {
+    if (!owner) {
       return false;
     }
     const client = get(apiClient$)(artifactFavoritesContract);
@@ -50,9 +45,7 @@ export const changeArtifactFavorite$ = command(
     if (owner !== get(authenticatedSessionKey$)) {
       return false;
     }
-    set(revision$, (revision) => {
-      return revision + 1;
-    });
+    set(reloadFavorites$);
     toast.success(
       i18n.t(($) => {
         return favorited
@@ -67,7 +60,10 @@ export const changeArtifactFavorite$ = command(
                 return $.artifacts.favorites.view;
               }),
               onClick: onDomEventFn(async () => {
-                if (await get(artifactFavoritesEnabled$)) {
+                if (
+                  owner === get(authenticatedSessionKey$) &&
+                  !rootSignal.aborted
+                ) {
                   await set(
                     navigateTo$,
                     ROUTES.artifacts,
@@ -76,7 +72,7 @@ export const changeArtifactFavorite$ = command(
                         collection: "favorites",
                       }),
                     },
-                    get(rootSignal$),
+                    rootSignal,
                   );
                 }
               }),
@@ -100,99 +96,76 @@ export const emptyArtifactFavoriteTarget$ = computed(() => {
 export type ArtifactFavoriteSource =
   { readonly url: string } | { readonly artifactId: string };
 
-type ResolveFavorite = (
-  client: ApiClientFactory,
-) => Promise<ArtifactFavoriteTarget | null>;
-
-function createArtifactFavoriteSession(source: ArtifactFavoriteSource) {
-  const request$ = state<ResolveFavorite | null>(null);
-  const confirmed$ = state<ArtifactFavoriteTarget | null>(null);
-  const resolved$ = computed(async (get) => {
-    const request = get(request$);
-    if (!(await get(artifactFavoritesEnabled$))) {
-      return null;
-    }
-    return request ? await request(get(apiClient$)) : null;
-  });
-  const target$ = computed(async (get) => {
-    const resolved = await get(resolved$);
-    const confirmed = get(confirmed$);
-    return resolved && confirmed?.artifactId === resolved.artifactId
-      ? confirmed
-      : resolved;
-  });
-  return {
-    source,
-    target$,
-    initialize$: command(({ set }, signal: AbortSignal) => {
-      signal.throwIfAborted();
-      set(request$, () => {
-        return async (createClient: ApiClientFactory) => {
-          const client = createClient(artifactFavoritesContract);
-          if ("artifactId" in source) {
-            const { artifactId } = source;
-            const result = await accept(
-              client.status({
-                query: { artifactIds: artifactId },
-                fetchOptions: { signal },
-              }),
-              [200],
-              signal,
-            );
-            return {
-              artifactId,
-              favorited: result.body.favorites[artifactId] === true,
-            };
-          }
-          const result = await accept(
-            client.resolve({
-              query: { url: source.url },
-              fetchOptions: { signal },
-            }),
-            [200, 400, 401, 403, 404],
-            signal,
-          );
-          return result.status === 200 ? result.body : null;
-        };
-      });
-    }),
-    toggle$: command(async ({ get, set }, signal: AbortSignal) => {
-      const target = await get(target$);
-      signal.throwIfAborted();
-      if (!target) {
-        return;
-      }
-      const changed = await set(
-        changeArtifactFavorite$,
-        target.artifactId,
-        !target.favorited,
-        signal,
-      );
-      if (changed) {
-        set(confirmed$, { ...target, favorited: !target.favorited });
-      }
-    }),
-  };
-}
-
-export type ArtifactFavoriteSession = ReturnType<
-  typeof createArtifactFavoriteSession
->;
-
 function createArtifactFavoriteScope() {
-  const source$ = state<{
+  const selected$ = state<{
     readonly source: ArtifactFavoriteSource;
     readonly owner: string;
   } | null>(null);
-  const reset$ = resetSignal();
-  const session$ = computed((get) => {
-    const selected = get(source$);
+  const source$ = computed((get) => {
+    const selected = get(selected$);
     return selected && selected.owner === get(authenticatedSessionKey$)
-      ? createArtifactFavoriteSession(selected.source)
+      ? selected.source
       : null;
   });
+  const confirmed$ = state<ArtifactFavoriteTarget | null>(null);
+  const target$ = computed(async (get) => {
+    const source = get(source$);
+    if (!source) {
+      return null;
+    }
+    const confirmed = get(confirmed$);
+    if (confirmed) {
+      return confirmed;
+    }
+    const client = get(apiClient$)(artifactFavoritesContract);
+    if ("artifactId" in source) {
+      const { artifactId } = source;
+      const result = await accept(
+        client.status({
+          query: { artifactIds: artifactId },
+        }),
+        [200],
+      );
+      return {
+        artifactId,
+        favorited: result.body.favorites[artifactId] === true,
+      };
+    }
+    const result = await accept(
+      client.resolve({
+        query: { url: source.url },
+      }),
+      [200, 400, 401, 403, 404],
+    );
+    return result.status === 200 ? result.body : null;
+  });
+  const reset$ = resetSignal();
   return {
-    session$,
+    source$,
+    target$,
+    toggle$: command(
+      async (
+        { get, set },
+        target: ArtifactFavoriteTarget,
+        rootSignal: AbortSignal,
+        signal: AbortSignal,
+      ) => {
+        const selected = get(selected$);
+        if (selected) {
+          signal.throwIfAborted();
+          const changed = await set(
+            changeArtifactFavorite$,
+            target.artifactId,
+            !target.favorited,
+            rootSignal,
+            signal,
+          );
+          if (changed && selected === get(selected$)) {
+            set(confirmed$, { ...target, favorited: !target.favorited });
+          }
+        }
+      },
+    ),
     select$: command(
       (
         { get, set },
@@ -202,17 +175,12 @@ function createArtifactFavoriteScope() {
         const signal = set(reset$, parentSignal);
         const owner = get(authenticatedSessionKey$);
         const selected = source && owner ? { source, owner } : null;
-        set(source$, selected);
-        const session = get(session$);
-        if (session) {
-          set(session.initialize$, signal);
-        }
+        set(confirmed$, null);
+        set(selected$, selected);
         signal.addEventListener(
           "abort",
           () => {
-            if (get(source$) === selected) {
-              set(source$, null);
-            }
+            set(selected$, null);
           },
           { once: true },
         );
@@ -234,15 +202,17 @@ export function artifactFavoriteScope(surface: keyof typeof scopes) {
 export const toggleFavoriteFromMenu$ = command(
   async (
     { set },
-    artifactId: string,
-    favorited: boolean,
-    dismiss$: Command<void, []> | undefined,
+    { artifactId, favorited }: ArtifactFavoriteTarget,
+    rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (dismiss$) {
-      set(dismiss$);
-    }
-    await set(changeArtifactFavorite$, artifactId, !favorited, signal);
+    await set(
+      changeArtifactFavorite$,
+      artifactId,
+      !favorited,
+      rootSignal,
+      signal,
+    );
   },
 );

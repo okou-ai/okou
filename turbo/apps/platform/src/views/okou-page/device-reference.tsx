@@ -3,14 +3,13 @@ import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { ChromeProfilePicker } from "./chrome-profile-picker.tsx";
 import { InlineReferenceContent, inlineReferenceVariants } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { ChevronDown, Laptop } from "lucide-react";
+import { ChevronDown, Laptop, Smartphone } from "lucide-react";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { DeviceChip } from "../../signals/okou-page/composer-device-mention-node.ts";
 import { referenceAccess } from "../../signals/okou-page/device-chat.ts";
 import {
   remoteDeviceDirectory$,
   deviceAccessAllowed,
-  composerRemoteDeviceClock$,
 } from "../../signals/remote-devices.ts";
 import { now } from "../../lib/time.ts";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
@@ -33,7 +32,6 @@ export function DeviceReference({
   readonly access?: ComposerSignals["folderAccess"];
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  useGet(composerRemoteDeviceClock$);
   const device = devices?.find((item) => {
     return item.id === part.deviceId;
   });
@@ -45,7 +43,11 @@ export function DeviceReference({
         className: "max-w-full select-none",
       })}
     >
-      <Laptop size={14} aria-hidden />
+      {connection?.kind === "android" ? (
+        <Smartphone size={14} aria-hidden />
+      ) : (
+        <Laptop size={14} aria-hidden />
+      )}
       {device && connection && (
         <LocalFolderStatusDot
           status={

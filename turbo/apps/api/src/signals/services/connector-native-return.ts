@@ -1,3 +1,4 @@
+import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import type { StoredBuiltinOAuthState } from "./connector-oauth-state.service";
 import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import {
@@ -8,6 +9,21 @@ import {
   type ConnectorNativePlatform,
 } from "@okouai/api-contracts/validators/connectors";
 import { env } from "../../lib/env";
+
+export function connectorStartUrl(
+  attemptId: string,
+  providerUrl: string,
+  binding?: ConnectorOAuthBinding,
+) {
+  if (binding?.mode !== "confirmation") {
+    return providerUrl;
+  }
+  const url = new URL("/connectors/oauth/confirm", env("APP_URL"));
+  // Installed CLI versions reject fragments. This public ID cannot approve
+  // a request or read its target without the owner's workspace session.
+  url.searchParams.set("attemptId", attemptId);
+  return url.toString();
+}
 
 // Keep provider context and registered redirect URIs unchanged. The random state
 // remains opaque to providers and can still be consumed by an older API.
@@ -63,7 +79,7 @@ export function connectorHttpsCallbackUrl(
     : undefined;
 }
 
-/** Only a claimed, unexpired state may opt a callback into a native return. */
+/** The server selects the platform at start, before issuing a ticket or receipt. */
 export function connectorHttpsReturn(
   state: Pick<StoredBuiltinOAuthState, "id" | "state">,
 ): ConnectorNativeAppReturn | undefined {

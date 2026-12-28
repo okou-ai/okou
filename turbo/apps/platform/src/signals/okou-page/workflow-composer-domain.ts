@@ -146,6 +146,11 @@ export function findActiveSlashWorkflowRange(
   return { start, end: caretIndex, query };
 }
 
+/** Only a standalone workflow slug can need decoration or count as a use. */
+export function hasWorkflowTokenCandidate(text: string): boolean {
+  return /(?:^|\s)\/[a-z0-9][a-z0-9-]*[a-z0-9](?=\s|$)/u.test(text);
+}
+
 export function workflowTokenPattern(
   workflowNames: readonly string[],
 ): RegExp | null {

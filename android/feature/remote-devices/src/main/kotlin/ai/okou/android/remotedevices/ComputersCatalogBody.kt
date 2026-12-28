@@ -9,6 +9,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LocalActivityDates
+import ai.okou.android.LocalListPaneFocusObserver
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
@@ -27,6 +28,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.components.listsandrows.OkouListItem
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.OkouSurfaceCard
 import ai.okou.android.designsystem.components.listsandrows.okouRowClickable
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -50,6 +52,7 @@ import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import android.icu.text.Collator
 import android.icu.text.RuleBasedCollator
+import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -80,8 +83,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -127,6 +128,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.time.Instant
 
 const val CloudComputersItemKey = "cloud-computers"
+private const val PreparingKey = "computers-preparing"
+private const val ThisPhoneSectionKey = "section-this-phone"
 private const val SetupEntryKey = "section-mine"
 
 fun activeCloudChatRowKey(id: String): String = "cloud-active-chat-$id"
@@ -175,19 +178,59 @@ fun computersCatalogSections(
     )
 }
 
+internal data class ComputersCatalogPlan(
+    val preparingPhone: Boolean,
+    val showPhone: Boolean,
+    val matchedPhone: RemoteDeviceItem?,
+    val remoteSections: ComputersCatalogSections?,
+    val quotaIncludesThisPhone: Boolean,
+)
+
+internal fun planComputersCatalog(
+    directory: RemoteDeviceDirectoryUiState,
+    sections: ComputersCatalogSections?,
+    link: PhoneLink?,
+    showConnect: Boolean,
+    hasStartupRecovery: Boolean,
+): ComputersCatalogPlan {
+    val phoneEligible = link != null && showConnect && !hasStartupRecovery
+    val preparingPhone = phoneEligible && link == PhoneLink.Loading
+    val showPhone = phoneEligible && link != PhoneLink.Loading
+    val matchedPhone = link?.deviceIn(directory)
+    val remoteSections =
+        if (showPhone && sections != null && matchedPhone != null) {
+            sections.copy(mine = sections.mine.filterNot { it.id == matchedPhone.id })
+        } else {
+            sections
+        }
+    return ComputersCatalogPlan(
+        preparingPhone = preparingPhone,
+        showPhone = showPhone,
+        matchedPhone = matchedPhone,
+        remoteSections = remoteSections,
+        quotaIncludesThisPhone = showPhone && matchedPhone?.isLinkedComputer == true,
+    )
+}
+
+internal fun defaultPhoneDisplayName(fallback: String, model: String? = Build.MODEL): String =
+    model?.trim()?.takeIf { it.isNotEmpty() }?.take(RemoteDeviceNameMaxLength) ?: fallback
+
 internal fun computersReturnRowPosition(
     sections: ComputersCatalogSections?,
     showCloudCard: Boolean,
     key: String,
     activeChats: List<ActiveCloudChat> = emptyList(),
     showConnect: Boolean = false,
+    showPhone: Boolean = false,
+    link: PhoneLink? = null,
 ): RowPosition? {
-    var offset = 0
+    if (showPhone && key == computerRowKey(ThisPhoneId)) return RowPosition(key, 1)
+    var offset = if (showPhone) 2 else 0
     if (sections != null) {
         if (showConnect && key == SetupEntryKey) return RowPosition(key, offset)
         if (sections.mine.isNotEmpty() || showConnect) {
             offset++ // section-mine heading, or the empty state that takes its place
-            val mineIndex = sections.mine.indexOfFirst { computerRowKey(it.id) == key }
+            val mineIndex = sections.mine.indexOfFirst { computerRowKey(it.routeId(link)) == key }
             if (mineIndex >= 0) return RowPosition(key, offset + mineIndex)
             offset += sections.mine.size
         } else if (sections.shared.isEmpty()) {
@@ -254,7 +297,7 @@ fun ComputersCatalogBody(
     workspaceReady: Boolean,
     onClearQuery: () -> Unit,
     onScope: (ComputersDirectoryScope) -> Unit,
-    onSelectDevice: (RemoteDeviceItem) -> Unit,
+    onSelectDevice: (String) -> Unit,
     onOpenChat: (String) -> Unit,
     onManageLimit: (() -> Boolean)?,
     modifier: Modifier = Modifier,
@@ -279,17 +322,33 @@ fun ComputersCatalogBody(
     val input = LocalInputModeManager.current
     val showConnect =
         query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
+    val localState = model?.phone?.uiState()
+    val link = localState?.link
+    val plan =
+        planComputersCatalog(
+            directory = directory,
+            sections = sections,
+            link = link,
+            showConnect = showConnect,
+            hasStartupRecovery = startupRecovery != null,
+        )
+    val remoteSections = plan.remoteSections
     val connect: () -> Unit = { model?.openComputerSetup() }
-    val sessions = rememberComputerSessions(model, enabled = model != null)
     val visibleDevices =
-        remember(sections) {
-            if (sections == null) emptyList() else sections.mine + sections.shared
+        remember(plan.showPhone, plan.matchedPhone, remoteSections) {
+            buildList {
+                if (plan.showPhone) plan.matchedPhone?.let(::add)
+                if (remoteSections != null) {
+                    addAll(remoteSections.mine)
+                    addAll(remoteSections.shared)
+                }
+            }
         }
     val expiries = remember(visibleDevices) { visibleDevices.flatMap { it.timedExpiries() } }
     val now = rememberExpiryClock(expiries)
     val dates = rememberLocalActivityDates()
     val showDirectorySkeleton =
-        sections == null &&
+        remoteSections == null &&
             (directory.directoryFailure == null || directory.directoryRefreshing) &&
             startupRecovery == null &&
             key(scope, query) {
@@ -307,7 +366,7 @@ fun ComputersCatalogBody(
         listOfNotNull(
             directory.directoryFailureRound
                 ?.takeIf {
-                    sections != null &&
+                    remoteSections != null &&
                         directory.directoryFailure != RemoteDeviceReadFailure.Unavailable
                 }
                 ?.let { PaneReadNotice(it, R.string.computers_refresh_failed) },
@@ -321,22 +380,30 @@ fun ComputersCatalogBody(
     val restoreFocus = remember { FocusRequester() }
     val returnRequest = returnFocus.pending
     val restoreRow = returnRequest?.rowKey
-    val returnRow = restoreRow?.let { key ->
-        computersReturnRowPosition(
-            sections = sections,
-            showCloudCard = showCloudCard,
-            key = key,
-            activeChats = activeChats,
-            showConnect = showConnect,
-        )
-    }
+    val returnRow =
+        if (plan.preparingPhone) {
+            null
+        } else {
+            restoreRow?.let { key ->
+                computersReturnRowPosition(
+                    sections = remoteSections,
+                    showCloudCard = showCloudCard,
+                    key = key,
+                    activeChats = activeChats,
+                    showConnect = showConnect,
+                    showPhone = plan.showPhone,
+                    link = link,
+                )
+            }
+        }
     val hasFocusableRows =
-        (sections != null && !sections.isEmpty) || (showCloudCard && activeChats.isNotEmpty())
+        plan.showPhone ||
+            (remoteSections != null && !remoteSections.isEmpty) ||
+            (showCloudCard && activeChats.isNotEmpty())
     val canChooseAlternative = returnRequest != null && returnRow == null && hasFocusableRows
     val returnReady =
-        sections != null ||
-            directory.directoryFailure != null ||
-            (showCloudCard && returnRow != null)
+        !plan.preparingPhone &&
+            (returnRow != null || remoteSections != null || directory.directoryFailure != null)
     Column(
         modifier
             .fillMaxSize()
@@ -358,8 +425,10 @@ fun ComputersCatalogBody(
     ) directoryContent@{
         if (
             !showCloudCard &&
+                !plan.showPhone &&
+                !plan.preparingPhone &&
                 startupRecovery == null &&
-                sections == null &&
+                remoteSections == null &&
                 directory.directoryFailure != null &&
                 !directory.directoryRefreshing
         ) {
@@ -380,7 +449,8 @@ fun ComputersCatalogBody(
         val bottomInset = rememberPageBottomInset()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(bottomInset.modifier)) {
             val bottomPadding =
-                if (!showCloudCard && sections?.isEmpty == true) workspaceSearchEmptyBottomPadding
+                if (!showCloudCard && !plan.showPhone && remoteSections?.isEmpty == true)
+                    workspaceSearchEmptyBottomPadding
                 else workspaceHubListBottomPadding
             val bodyHeight = (maxHeight - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
             @Composable
@@ -397,159 +467,244 @@ fun ComputersCatalogBody(
                     .testTag(rowKey)
             @Composable
             fun rowModifier(device: RemoteDeviceItem): Modifier =
-                focusableRowModifier(computerRowKey(device.id)) { rowStillPresent(device.id) }
+                focusableRowModifier(computerRowKey(device.routeId(link))) {
+                    rowStillPresent(device.id)
+                }
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("computers-directory"),
                 state = position,
                 contentPadding = bottomInset.contentPadding(bottom = bottomPadding),
             ) {
-                when {
-                    sections == null && startupRecovery != null -> {
-                        item(key = "computers-recovery") {
-                            Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
-                        }
+                if (plan.preparingPhone) {
+                    // Hold index 0 under a separate key until local link resolution finishes so
+                    // LazyColumn does not anchor onto computers-skeleton and push This phone above
+                    // the viewport.
+                    item(key = PreparingKey) {
+                        ComputersDirectorySkeleton(
+                            topOffset = OkouSpace.sm,
+                            visible = showDirectorySkeleton,
+                        )
                     }
-                    sections == null &&
-                        directory.directoryFailure != null &&
-                        !directory.directoryRefreshing -> {
-                        item(key = "computers-failure") {
-                            ComputersReadFailure(
-                                failure = directory.directoryFailure,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                layout = ContentIllustrationLayout.Section,
+                } else {
+                    if (plan.showPhone && localState != null) {
+                        item(key = ThisPhoneSectionKey) {
+                            WorkspaceSearchGroupHeading(
+                                stringResource(R.string.phone_title),
+                                Modifier.padding(horizontal = 16.dp),
+                                topPadding = OkouSpace.sm,
+                            )
+                        }
+                        val key = computerRowKey(ThisPhoneId)
+                        item(key = key) {
+                            val entry =
+                                plan.matchedPhone
+                                    ?: phoneEntry(
+                                        defaultPhoneDisplayName(
+                                            stringResource(R.string.phone_title),
+                                        ),
+                                    )
+                            ComputerCard(
+                                device = entry,
+                                state = directory,
+                                onOpenSession = null,
+                                now = now,
+                                dates = dates,
+                                selected = selectedId == ThisPhoneId,
+                                rowModifier = focusableRowModifier(key) { true },
+                                onOpen = { onSelectDevice(ThisPhoneId) },
+                                modifier =
+                                    Modifier.padding(
+                                        start = OkouSpace.lg,
+                                        end = OkouSpace.lg,
+                                        bottom = OkouSpace.ten,
+                                    ),
+                                localState = localState,
+                                showLocalSuffix = false,
                             )
                         }
                     }
-                    sections == null -> {
-                        // Its room is held before it shows: were the cloud card first in the list,
-                        // the list would stay on it as the computers arrive above.
-                        item(key = "computers-skeleton") {
-                            ComputersDirectorySkeleton(
-                                topOffset = OkouSpace.sm,
-                                visible = showDirectorySkeleton,
-                            )
-                        }
-                    }
-                    sections.isEmpty -> {
-                        item(key = if (showConnect) SetupEntryKey else "computers-empty") {
-                            val emptyLayout =
-                                if (showCloudCard) ContentIllustrationLayout.Section
-                                else ContentIllustrationLayout.Viewport
-                            when {
-                                query.isNotEmpty() ->
-                                    ComputersDirectoryEmpty(
-                                        title = R.string.computers_empty_search,
-                                        viewportHeight = bodyHeight,
-                                        layout = emptyLayout,
-                                        action = UiR.string.chat_search_clear,
-                                        onAction = onClearQuery,
-                                    )
-                                scope == ComputersDirectoryScope.SharedWithMe ->
-                                    ComputersDirectoryEmpty(
-                                        title = R.string.computers_empty_shared,
-                                        icon = UiR.drawable.okou_ic_computer,
-                                        viewportHeight = bodyHeight,
-                                        layout = emptyLayout,
-                                        action = R.string.computers_show_all,
-                                        onAction = {
-                                            onScope(ComputersDirectoryScope.All)
-                                            filterFocus.restoreFocusIfKeyboard(input)
-                                        },
-                                    )
-                                else ->
-                                    ComputersDirectoryEmpty(
-                                        title = R.string.computers_empty_mine,
-                                        detail = R.string.computers_empty_detail,
-                                        icon = UiR.drawable.okou_ic_computer,
-                                        picture = { ComputerSetupPicture(linux = false) },
-                                        viewportHeight = bodyHeight,
-                                        layout = emptyLayout,
-                                        action =
-                                            R.string.computers_setup_title.takeIf { showConnect },
-                                        actionEnabled = workspaceReady,
-                                        primaryAction = true,
-                                        modifier = focusableRowModifier(SetupEntryKey) { true },
-                                        onAction = connect,
-                                    )
+                    when {
+                        remoteSections == null && startupRecovery != null -> {
+                            item(key = "computers-recovery") {
+                                Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                             }
                         }
-                    }
-                    else -> {
-                        if (sections.mine.isNotEmpty() || showConnect) {
-                            item(key = SetupEntryKey) {
-                                val quota =
-                                    computerLimit
-                                        ?.takeIf { query.isEmpty() }
-                                        ?.let { limit ->
-                                            stringResource(
-                                                R.string.computers_quota_value,
-                                                directory.linkedComputerCount,
-                                                limit,
-                                            )
-                                        }
-                                ComputersSectionHeading(
-                                    title = stringResource(R.string.computers_scope_mine),
-                                    trailingLabel = quota,
-                                    topPadding = OkouSpace.sm,
-                                    action =
-                                        if (showConnect) {
-                                            {
-                                                ConnectComputerButton(
-                                                    enabled = workspaceReady,
-                                                    onClick = connect,
-                                                    modifier =
-                                                        focusableRowModifier(SetupEntryKey) {
-                                                            true
-                                                        },
+                        remoteSections == null &&
+                            directory.directoryFailure != null &&
+                            !directory.directoryRefreshing -> {
+                            item(key = "computers-failure") {
+                                ComputersReadFailure(
+                                    failure = directory.directoryFailure,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    layout = ContentIllustrationLayout.Section,
+                                )
+                            }
+                        }
+                        remoteSections == null -> {
+                            // Its room is held before it shows: were the cloud card first in the
+                            // list, the list would stay on it as the computers arrive above.
+                            item(key = "computers-skeleton") {
+                                ComputersDirectorySkeleton(
+                                    topOffset = OkouSpace.sm,
+                                    visible = showDirectorySkeleton,
+                                )
+                            }
+                        }
+                        remoteSections.isEmpty -> {
+                            item(key = if (showConnect) SetupEntryKey else "computers-empty") {
+                                val emptyLayout =
+                                    if (showCloudCard || plan.showPhone)
+                                        ContentIllustrationLayout.Section
+                                    else ContentIllustrationLayout.Viewport
+                                when {
+                                    query.isNotEmpty() ->
+                                        ComputersDirectoryEmpty(
+                                            title = R.string.computers_empty_search,
+                                            viewportHeight = bodyHeight,
+                                            layout = emptyLayout,
+                                            action = UiR.string.chat_search_clear,
+                                            onAction = onClearQuery,
+                                        )
+                                    scope == ComputersDirectoryScope.SharedWithMe ->
+                                        ComputersDirectoryEmpty(
+                                            title = R.string.computers_empty_shared,
+                                            icon = UiR.drawable.okou_ic_computer,
+                                            viewportHeight = bodyHeight,
+                                            layout = emptyLayout,
+                                            action = R.string.computers_show_all,
+                                            onAction = {
+                                                onScope(ComputersDirectoryScope.All)
+                                                filterFocus.restoreFocusIfKeyboard(input)
+                                            },
+                                        )
+                                    else ->
+                                        ComputersDirectoryEmpty(
+                                            title = R.string.computers_empty_mine,
+                                            detail = R.string.computers_empty_detail,
+                                            icon = UiR.drawable.okou_ic_computer,
+                                            picture = { ComputerSetupPicture(linux = false) },
+                                            viewportHeight = bodyHeight,
+                                            layout = emptyLayout,
+                                            action =
+                                                R.string.computers_setup_title.takeIf {
+                                                    showConnect
+                                                },
+                                            actionEnabled = workspaceReady,
+                                            primaryAction = true,
+                                            modifier = focusableRowModifier(SetupEntryKey) { true },
+                                            onAction = connect,
+                                        )
+                                }
+                            }
+                        }
+                        else -> {
+                            if (remoteSections.mine.isNotEmpty() || showConnect) {
+                                item(key = SetupEntryKey) {
+                                    val quota =
+                                        computerLimit
+                                            ?.takeIf { query.isEmpty() }
+                                            ?.let { limit ->
+                                                stringResource(
+                                                    if (plan.quotaIncludesThisPhone) {
+                                                        R.string.phone_quota_included
+                                                    } else {
+                                                        R.string.computers_quota_value
+                                                    },
+                                                    directory.linkedComputerCount,
+                                                    limit,
                                                 )
                                             }
-                                        } else null,
-                                )
+                                    ComputersSectionHeading(
+                                        title = stringResource(R.string.computers_scope_mine),
+                                        trailingLabel = quota,
+                                        topPadding =
+                                            if (plan.showPhone) OkouSpace.md else OkouSpace.sm,
+                                        action =
+                                            if (showConnect) {
+                                                {
+                                                    ConnectComputerButton(
+                                                        enabled = workspaceReady,
+                                                        onClick = connect,
+                                                        modifier =
+                                                            focusableRowModifier(SetupEntryKey) {
+                                                                true
+                                                            },
+                                                    )
+                                                }
+                                            } else null,
+                                    )
+                                }
+                                items(
+                                    remoteSections.mine,
+                                    key = { computerRowKey(it.routeId(link)) },
+                                ) { device ->
+                                    val route = device.routeId(link)
+                                    ComputerCard(
+                                        device = device,
+                                        state = directory,
+                                        onOpenSession =
+                                            model?.let { owner ->
+                                                { mode ->
+                                                    owner.openSession(
+                                                        device.id,
+                                                        mode,
+                                                        ComputerSessionOrigin.Catalog,
+                                                    )
+                                                }
+                                            },
+                                        sessionsEnabled = workspaceReady,
+                                        now = now,
+                                        dates = dates,
+                                        selected = selectedId == route,
+                                        localState = localState?.takeIf { route == ThisPhoneId },
+                                        rowModifier = rowModifier(device),
+                                        onOpen = { onSelectDevice(route) },
+                                        modifier =
+                                            Modifier.padding(
+                                                start = OkouSpace.lg,
+                                                end = OkouSpace.lg,
+                                                bottom = OkouSpace.ten,
+                                            ),
+                                    )
+                                }
                             }
-                            items(sections.mine, key = { computerRowKey(it.id) }) { device ->
-                                ComputerCard(
-                                    device = device,
-                                    state = directory,
-                                    sessions = sessions.takeIf { model != null },
-                                    now = now,
-                                    dates = dates,
-                                    selected = selectedId == device.id,
-                                    rowModifier = rowModifier(device),
-                                    onOpen = { onSelectDevice(device) },
-                                    modifier =
-                                        Modifier.padding(
-                                            start = OkouSpace.lg,
-                                            end = OkouSpace.lg,
-                                            bottom = OkouSpace.ten,
-                                        ),
-                                )
-                            }
-                        }
-                        if (sections.shared.isNotEmpty()) {
-                            item(key = "section-shared") {
-                                WorkspaceSearchGroupHeading(
-                                    stringResource(R.string.computers_scope_shared),
-                                    Modifier.padding(horizontal = 16.dp),
-                                    topPadding = OkouSpace.sm,
-                                )
-                            }
-                            items(sections.shared, key = { computerRowKey(it.id) }) { device ->
-                                ComputerCard(
-                                    device = device,
-                                    state = directory,
-                                    sessions = sessions.takeIf { model != null },
-                                    now = now,
-                                    dates = dates,
-                                    selected = selectedId == device.id,
-                                    rowModifier = rowModifier(device),
-                                    onOpen = { onSelectDevice(device) },
-                                    modifier =
-                                        Modifier.padding(
-                                            start = OkouSpace.lg,
-                                            end = OkouSpace.lg,
-                                            bottom = OkouSpace.ten,
-                                        ),
-                                )
+                            if (remoteSections.shared.isNotEmpty()) {
+                                item(key = "section-shared") {
+                                    WorkspaceSearchGroupHeading(
+                                        stringResource(R.string.computers_scope_shared),
+                                        Modifier.padding(horizontal = 16.dp),
+                                        topPadding = OkouSpace.sm,
+                                    )
+                                }
+                                items(remoteSections.shared, key = { computerRowKey(it.id) }) {
+                                    device ->
+                                    ComputerCard(
+                                        device = device,
+                                        state = directory,
+                                        onOpenSession =
+                                            model?.let { owner ->
+                                                { mode ->
+                                                    owner.openSession(
+                                                        device.id,
+                                                        mode,
+                                                        ComputerSessionOrigin.Catalog,
+                                                    )
+                                                }
+                                            },
+                                        sessionsEnabled = workspaceReady,
+                                        now = now,
+                                        dates = dates,
+                                        selected = selectedId == device.id,
+                                        rowModifier = rowModifier(device),
+                                        onOpen = { onSelectDevice(device.id) },
+                                        modifier =
+                                            Modifier.padding(
+                                                start = OkouSpace.lg,
+                                                end = OkouSpace.lg,
+                                                bottom = OkouSpace.ten,
+                                            ),
+                                    )
+                                }
                             }
                         }
                     }
@@ -645,7 +800,6 @@ fun ComputersCatalogBody(
             }
         }
     }
-    if (model != null) ComputerSessionHost(model, state, sessions)
     if (model != null && state.setup != null && showConnect) {
         ComputerSetupSheet(
             model = model,
@@ -656,11 +810,11 @@ fun ComputersCatalogBody(
             dates = dates,
             onDismiss = {
                 model.dismissComputerSetup()
-                returnFocus.returningFrom(SetupEntryKey, input.inputMode)
+                returnFocus.returningFrom(SetupEntryKey)
             },
             onSelect = {
                 model.dismissComputerSetup()
-                onSelectDevice(it)
+                onSelectDevice(it.id)
             },
         )
     }
@@ -683,14 +837,10 @@ private fun CloudComputersCard(
     val hasFiniteLimit = usage != null && usage.limit > 0
     val available = usage?.available?.takeIf { it >= 0 }
     val showManageLimit = isWorkspaceAdmin && hasFiniteLimit
-    // A large card on the white page: a flat Material filled card at the iOS card radius.
-    Card(
+    OkouSurfaceCard(
         modifier =
-            Modifier.fillMaxWidth()
-                .padding(start = OkouSpace.lg, end = OkouSpace.lg, top = OkouSpace.xxl)
+            Modifier.padding(start = OkouSpace.lg, end = OkouSpace.lg, top = OkouSpace.xxl)
                 .testTag("cloud-computers-section"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = LocalOkouColors.current.cardFill),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(OkouSpace.lg),
@@ -1042,14 +1192,15 @@ private fun ComputersSectionHeading(
         horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
+        FlowRow(
             modifier = if (action == null) Modifier.fillMaxWidth() else Modifier,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement =
+                if (action == null) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             WorkspaceSearchGroupHeading(
                 title,
-                Modifier.weight(1f, fill = action == null),
                 topPadding = 0.dp,
                 bottomPadding = 0.dp,
             )
@@ -1059,7 +1210,7 @@ private fun ComputersSectionHeading(
                     style =
                         MaterialTheme.typography.labelMedium.copy(
                             fontFeatureSettings = "tnum",
-                            textDirection = TextDirection.Ltr,
+                            textDirection = TextDirection.ContentOrLtr,
                         ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1078,17 +1229,28 @@ private fun ComputersSectionHeading(
 private fun ComputerCard(
     device: RemoteDeviceItem,
     state: RemoteDeviceDirectoryUiState,
-    sessions: ComputerSessions?,
+    onOpenSession: ((ComputerMode) -> Unit)?,
     now: Instant,
     dates: LocalActivityDates,
     selected: Boolean,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     rowModifier: Modifier = Modifier,
+    sessionsEnabled: Boolean = true,
+    localState: PhoneUiState? = null,
+    showLocalSuffix: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val presence = state.presenceFor(device)
-    val status = remoteDeviceStatusLine(device, presence, dates)
+    val status =
+        when {
+            localState == null -> remoteDeviceStatusLine(device, presence, dates)
+            device.id == ThisPhoneId &&
+                localState.link.linkedId == null &&
+                localState.status == AndroidNodeHostStatus.Idle ->
+                stringResource(R.string.phone_entry)
+            else -> stringResource(localState.status.phoneLabel())
+        }
     val access = remoteDeviceActiveAccessText(device, now, dates)
     val updating = state.isUpdating(device)
     OkouInsetGroup(
@@ -1099,7 +1261,7 @@ private fun ComputerCard(
         shape = MaterialTheme.shapes.large,
     ) {
         Column(
-            Modifier.padding(OkouSpace.md),
+            Modifier.padding(OkouSpace.md).then(LocalListPaneFocusObserver.current),
             verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
         ) {
             Row(
@@ -1118,7 +1280,9 @@ private fun ComputerCard(
                     verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
                 ) {
                     Text(
-                        device.displayName,
+                        if (localState != null && showLocalSuffix && device.id != ThisPhoneId)
+                            stringResource(R.string.phone_local_name, device.displayName)
+                        else device.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1126,7 +1290,14 @@ private fun ComputerCard(
                     if (status != null) {
                         RemoteDeviceStatusText(
                             text = status,
-                            dotColor = remoteDeviceStatusDotColor(device, presence),
+                            dotColor =
+                                when {
+                                    localState == null ->
+                                        remoteDeviceStatusDotColor(device, presence)
+                                    device.id == ThisPhoneId && localState.link.linkedId == null ->
+                                        null
+                                    else -> localState.dotColor()
+                                },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -1144,8 +1315,8 @@ private fun ComputerCard(
                 }
                 OkouRowChevron()
             }
-            if (sessions != null) {
-                ComputerSessionActions(device, state, sessions, enabled = true)
+            if (onOpenSession != null) {
+                ComputerSessionActions(device, state, onOpenSession, enabled = sessionsEnabled)
             }
             if (access != null) {
                 Row(

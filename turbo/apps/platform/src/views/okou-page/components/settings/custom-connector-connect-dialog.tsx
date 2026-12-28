@@ -20,10 +20,8 @@ import {
 } from "@okouai/ui";
 import { Input } from "@okouai/ui/components/ui/input";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
-import {
-  connectorAccountSetup,
-  connectorAccountSetupRef$,
-} from "../../../../signals/okou-page/settings/connector-accounts.ts";
+import { directedConnectAccounts$ } from "../../../../signals/connectors-page/directed-connect-slug.ts";
+import { connectorAccountSetup } from "../../../../signals/okou-page/settings/connector-accounts.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 
@@ -357,8 +355,11 @@ interface CustomConnectorSetupState {
 function CustomConnectorValuesConnectDialog(
   props: CustomConnectorConnectDialogProps,
 ) {
-  const accounts = useLastLoadable(connectorAccountSetup.accounts$);
-  const setupRef = useSet(connectorAccountSetupRef$);
+  const accounts = useLastLoadable(
+    props.origin.kind === "directed-connect"
+      ? directedConnectAccounts$
+      : connectorAccountSetup.accounts$,
+  );
   const account =
     props.accountMode?.kind === "reconnect"
       ? props.accountMode.account
@@ -375,16 +376,7 @@ function CustomConnectorValuesConnectDialog(
       account?.missingRequiredFields ?? requiredFieldKeys(props.connector),
     configuredFieldKeys: account?.configuredFieldKeys ?? [],
   };
-  return (
-    <div
-      ref={setupRef}
-      data-account-setup-custom-id={
-        props.accountMode ? undefined : props.connector.id
-      }
-    >
-      <CustomConnectorConnectDialogContent {...props} {...setup} />
-    </div>
-  );
+  return <CustomConnectorConnectDialogContent {...props} {...setup} />;
 }
 
 export function CustomConnectorConnectDialog(
@@ -414,7 +406,7 @@ export function CustomConnectorConnectDialog(
       />
     );
   }
-  return <CustomConnectorValuesConnectDialog {...props} />;
+  return <CustomConnectorValuesConnectDialog key={connector.id} {...props} />;
 }
 
 function useConnectSubmitLabel(

@@ -49,7 +49,7 @@ internal fun WorkspaceOuterHost(
         contentKey = WorkspaceScreen::key,
         onBack = onBack,
         transition = { from, to, stackDirection ->
-            (stackDirection ?: workspaceScreenDirection(from, to))?.let(::WorkspacePageTransition)
+            stackDirection ?: workspaceScreenDirection(from, to)
         },
         content = content,
     )

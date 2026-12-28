@@ -21,17 +21,13 @@ import {
   useLastLoadable,
   type Loadable,
 } from "ccstate-react";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Filter } from "lucide-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
-import {
-  connectorDirectoryPageSignals,
-  directoryCatalogItems$,
-  type DirectoryCardSignals,
-  type DirectoryCatalogItem,
-} from "../../signals/okou-page/settings/connector-directory-page.ts";
+import { connectorDirectoryPageSignals } from "../../signals/okou-page/settings/connector-directory-page.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import {
   CustomConnectorDirectoryDialogs,
@@ -50,6 +46,8 @@ import {
 } from "../../signals/okou-page/settings/connector-directory-route.ts";
 import {
   connectorCatalogDiscovery$,
+  filteredConnectorCatalogItems$,
+  builtinPollingOAuthDeviceAuthSlug$,
   connectorsSearch$,
   connectorsCategoryFilter$,
   setConnectorsCategoryFilter$,
@@ -84,7 +82,11 @@ import {
 } from "./components/settings/connector-shelf.tsx";
 import { ConnectorAccessManagementDialog } from "./components/settings/connector-access-management-dialog.tsx";
 
-import { managedConnectorAccessSlug$ } from "../../signals/okou-page/settings/connector-access-management.ts";
+import { openBuiltinAccountManager$ } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
+import {
+  managedConnectorAccessSlug$,
+  setConnectorAccessManagement$,
+} from "../../signals/okou-page/settings/connector-access-management.ts";
 import {
   ConnectorCardSkeletons,
   ConnectorsConnectedPanel,
@@ -332,6 +334,7 @@ function DirectoryControls() {
   const customScope = useGet(connectorDirectoryCustomScope$);
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
+  const pageSignal = useGet(pageSignal$);
   const categoryFilter = useGet(connectorsCategoryFilter$);
   const setCategoryFilter = useSet(setConnectorsCategoryFilter$);
   const catalog = useLastLoadable(connectorCatalogDiscovery$);
@@ -364,7 +367,9 @@ function DirectoryControls() {
                 : $.connectors.catalog.search;
           })}
           value={search}
-          onChange={setSearch}
+          onChange={(value) => {
+            setSearch(value, pageSignal);
+          }}
         />
         {scope === "connected" ? null : scope === "custom" ? (
           <NewCustomConnectorButton />
@@ -420,8 +425,8 @@ function ConnectorCategoryGroupSection({
   group,
   renderCard,
 }: {
-  group: ConnectorCategoryGroup<DirectoryCatalogItem>;
-  renderCard: (connector: DirectoryCatalogItem) => ReactNode;
+  group: ConnectorCategoryGroup<PlatformConnectorCatalogStatusItem>;
+  renderCard: (connector: PlatformConnectorCatalogStatusItem) => ReactNode;
 }) {
   const isGroup = group.kind === "group";
   const single = group.sections[0];
@@ -478,8 +483,10 @@ function ConnectorCategoryGrid({
   connectors,
   renderCard,
 }: {
-  readonly connectors: readonly DirectoryCatalogItem[];
-  readonly renderCard: (connector: DirectoryCatalogItem) => ReactNode;
+  readonly connectors: readonly PlatformConnectorCatalogStatusItem[];
+  readonly renderCard: (
+    connector: PlatformConnectorCatalogStatusItem,
+  ) => ReactNode;
 }) {
   const bindGrid = useSet(bindConnectorCategoryGrid$);
   const metrics = useGet(connectorCategoryGridMetrics$);
@@ -522,8 +529,10 @@ function ConnectorShelfBrowse({
   layout,
   renderCard,
 }: {
-  readonly layout: ConnectorShelfLayout<DirectoryCatalogItem>;
-  readonly renderCard: (connector: DirectoryCatalogItem) => ReactNode;
+  readonly layout: ConnectorShelfLayout<PlatformConnectorCatalogStatusItem>;
+  readonly renderCard: (
+    connector: PlatformConnectorCatalogStatusItem,
+  ) => ReactNode;
 }) {
   const onOpenCategory = useSet(setConnectorsCategoryFilter$);
   return (
@@ -589,8 +598,9 @@ interface ConnectorsBrowseModel {
    * the cards alone rather than repeating the name in a group and a section
    * heading above them.
    */
-  readonly categoryConnectors: readonly DirectoryCatalogItem[] | null;
-  readonly layout: ConnectorShelfLayout<DirectoryCatalogItem>;
+  readonly categoryConnectors:
+    readonly PlatformConnectorCatalogStatusItem[] | null;
+  readonly layout: ConnectorShelfLayout<PlatformConnectorCatalogStatusItem>;
 }
 
 /**
@@ -608,7 +618,7 @@ function buildConnectorsBrowseModel({
   search,
   categoryFilter,
 }: {
-  readonly catalogItems: readonly DirectoryCatalogItem[];
+  readonly catalogItems: readonly PlatformConnectorCatalogStatusItem[];
   readonly categoryMetadata: ConnectorCategoryLabels;
   readonly categoryCounts: Readonly<Record<string, number>> | undefined;
   readonly otherCategoryLabel: string;
@@ -618,8 +628,8 @@ function buildConnectorsBrowseModel({
 }): ConnectorsBrowseModel {
   const filtered = search.trim().length > 0 || categoryFilter !== null;
   const sectionsOf = (
-    items: readonly DirectoryCatalogItem[],
-  ): ConnectorCategorySection<DirectoryCatalogItem>[] => {
+    items: readonly PlatformConnectorCatalogStatusItem[],
+  ): ConnectorCategorySection<PlatformConnectorCatalogStatusItem>[] => {
     return groupConnectorsByCategory(
       items,
       categoryMetadata,
@@ -633,7 +643,7 @@ function buildConnectorsBrowseModel({
   // whole category -- the largest holds over a thousand connectors -- on every
   // render of the page.
   const layout = filtered
-    ? emptyConnectorShelfLayout<DirectoryCatalogItem>()
+    ? emptyConnectorShelfLayout<PlatformConnectorCatalogStatusItem>()
     : buildConnectorShelves({
         // Shelves cover the whole catalog, connected included: a connector this
         // workspace already has is still the answer to "what talks to Slack",
@@ -693,22 +703,22 @@ function ConnectorCatalogHeader() {
 }
 
 function SettingsConnectorCard({
-  signals,
+  connector,
 }: {
-  readonly signals: DirectoryCardSignals;
+  readonly connector: PlatformConnectorCatalogStatusItem;
 }) {
   const { t } = useTranslation();
-  const connector = signals.connector;
-  const targets = useLastLoadable(signals.targets$);
+  const targets = useLastLoadable(connectedConnectorTargetKeys$);
   const hasAccounts =
     targets.state === "hasData" &&
     targets.data.has(`builtin:${connector.slug}`);
   const inventoryStatus = connectorInventoryStatus(targets.state);
-  const polling = useGet(signals.polling$);
+  const polling = useGet(builtinPollingOAuthDeviceAuthSlug$) === connector.slug;
   const { connecting, accountConnectHandlers } =
     useBuiltinConnectorConnectHandlers();
-  const openAccountManager = useSet(signals.openAccountManager$);
-  const manageAccess = useSet(signals.manageAccess$);
+  const openAccountManager = useSet(openBuiltinAccountManager$);
+  const manageAccess = useSet(setConnectorAccessManagement$);
+  const pageSignal = useGet(pageSignal$);
   const accessButton =
     inventoryStatus === "ready" &&
     hasAccounts &&
@@ -717,7 +727,9 @@ function SettingsConnectorCard({
         variant="quiet"
         size="xs"
         className="px-2 text-xs font-normal"
-        onClick={manageAccess}
+        onClick={() => {
+          manageAccess(connector.slug);
+        }}
       >
         {t(($) => {
           return $.connectorChatAccess.permissions;
@@ -732,7 +744,9 @@ function SettingsConnectorCard({
       inventoryStatus={inventoryStatus}
       busy={polling || connecting}
       connect={accountConnectHandlers(connector)}
-      onManage={openAccountManager}
+      onManage={() => {
+        openAccountManager(connector, pageSignal);
+      }}
       manageAccess={accessButton}
     />
   );
@@ -766,19 +780,14 @@ function ManagedConnectorAccessDialogBody({
   );
 }
 
-function renderDirectoryCard(connector: DirectoryCatalogItem) {
-  return (
-    <SettingsConnectorCard
-      key={connector.slug}
-      signals={connector.directorySignals}
-    />
-  );
+function renderDirectoryCard(connector: PlatformConnectorCatalogStatusItem) {
+  return <SettingsConnectorCard key={connector.slug} connector={connector} />;
 }
 
 /** Only the discovery content builds shelves and category groups. */
 function BuiltinDirectoryPanel() {
   const { t } = useTranslation();
-  const catalog = useLoadable(directoryCatalogItems$);
+  const catalog = useLoadable(filteredConnectorCatalogItems$);
   const discovery = useLastLoadable(connectorCatalogDiscovery$);
   const search = useGet(connectorsSearch$);
   const categoryFilter = useGet(connectorsCategoryFilter$);
@@ -839,7 +848,7 @@ function BuiltinDirectoryPanel() {
 }
 
 function ConnectedDirectoryPanel() {
-  const catalog = useLoadable(directoryCatalogItems$);
+  const catalog = useLoadable(filteredConnectorCatalogItems$);
   const targets = useLastLoadable(connectedConnectorTargetKeys$);
   const customLoadable = useLastLoadable(filteredDirectoryCustomConnectors$);
   const inventoryStatus = connectorInventoryStatus(targets.state);

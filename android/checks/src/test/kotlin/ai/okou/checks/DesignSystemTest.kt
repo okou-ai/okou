@@ -3,44 +3,34 @@ package ai.okou.checks
 import java.io.File
 import org.jetbrains.kotlin.CoreEnvironmentDeprecation
 import org.jetbrains.kotlin.cli.create
-import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
-import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
+import org.jetbrains.kotlin.cli.jvm.compiler.*
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtDeclaration
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtNamedDeclaration
-import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.jetbrains.kotlin.psi.KtPsiFactory
-import org.jetbrains.kotlin.psi.KtSimpleNameExpression
-import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
+import org.jetbrains.kotlin.psi.*
 import org.junit.AfterClass
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
-/** The design system stays what the screens are built from: used components, and one code face. */
+/** Source-level contracts shared by screens using the Android design system. */
 class DesignSystemTest {
     @Test
     fun everyDesignSystemComponentIsUsedByAScreen() {
         val unused = unusedComponents(mainSources())
-        assertTrue(
+        val message =
             "No screen uses these design-system components. Build the screen from them, or remove " +
                 "them; the catalog does not count:\n" +
-                unused.joinToString("\n"),
-            unused.isEmpty(),
-        )
+                unused.joinToString("\n")
+        assertTrue(message, unused.isEmpty())
     }
 
     @Test
     fun codeIsSetInGeistMono() {
         val errors =
             mainSources().flatMap { (path, file) -> references(path, file, SYSTEM_MONOSPACE) }
-        assertTrue(
-            "Use OkouMonoFontFamily, the face iOS sets code in:\n" + errors.joinToString("\n"),
-            errors.isEmpty(),
-        )
+        val message =
+            "Use OkouMonoFontFamily, the face iOS sets code in:\n" + errors.joinToString("\n")
+        assertTrue(message, errors.isEmpty())
     }
 
     /** An animated theme color trails a light/dark switch; animate a Float between two instead. */
@@ -48,10 +38,62 @@ class DesignSystemTest {
     fun themeColorsAreNotAnimated() {
         val errors =
             mainSources().flatMap { (path, file) -> references(path, file, COLOR_ANIMATION) }
-        assertTrue(
+        val message =
             "Animate a Float and lerp between the current theme colors:\n" +
+                errors.joinToString("\n")
+        assertTrue(message, errors.isEmpty())
+    }
+
+    @Test
+    fun siblingSettingsBlocksRequireAColumn() {
+        val sources = mainSources { _, text -> SETTINGS_ANCHORS.any { it in text } }
+        val errors = sources.flatMap { (path, file) ->
+            unscopedSettingsBlocks(file).map { fn ->
+                val line = file.viewProvider.document.getLineNumber(fn.textOffset) + 1
+                "$path:$line ${fn.name}"
+            }
+        }
+        assertTrue(
+            "Use a ColumnScope receiver or group the settings blocks in a Column:\n" +
                 errors.joinToString("\n"),
             errors.isEmpty(),
+        )
+    }
+
+    @Test
+    fun settingsCheckDistinguishesSiblingsFromAlternativesAndNestedContent() {
+        val source =
+            """
+            @Composable fun Accounts() {
+                SettingsDetailStatus(note)
+                when {
+                    loading -> Placeholder()
+                    else -> for (provider in providers) SettingsSection(provider) {}
+                }
+            }
+            @Composable fun Balances() {
+                SettingsDetailStatus(note)
+                if (failed) SettingsReadError()
+            }
+            @Composable fun BoxScope.Options() { SettingsSection(a) {}; SettingsSection(b) {} }
+            @Composable fun ColumnScope.Scoped() { SettingsSection(a) {}; SettingsSection(b) {} }
+            @Composable fun Grouped() {
+                Column { SettingsDetailStatus(note); SettingsSection(a) {} }
+            }
+            @Composable fun Alternative() {
+                if (loaded) SettingsSection(a) {} else SettingsSection(b) {}
+            }
+            @Composable fun EarlyReturn() {
+                if (loading) { SettingsPlaceholder(); return }
+                SettingsSection(a) { SettingsGroup { Row() } }
+            }
+            @Composable fun Overlay() {
+                Box { SettingsSection(a) { SettingsGroup { Row() } }; ContentReadProgress() }
+            }
+            """
+        assertEquals(
+            listOf("Accounts", "Balances", "Options"),
+            unscopedSettingsBlocks(parse(source)).map { it.name },
         )
     }
 
@@ -113,7 +155,14 @@ class DesignSystemTest {
         assertEquals(expected, references("Example.kt", parse(source), SYSTEM_MONOSPACE))
     }
 
-    private fun mainSources(): List<Pair<String, KtFile>> {
+    private fun mainSources(
+        include: (String, String) -> Boolean = { path, text ->
+            isComponentPath(path) ||
+                "ai.okou.android.designsystem" in text ||
+                text.contains("monospace", ignoreCase = true) ||
+                COLOR_ANIMATION.any { it in text }
+        },
+    ): List<Pair<String, KtFile>> {
         val files =
             System.getProperty("mainSourceRoots")
                 .split(File.pathSeparator)
@@ -125,14 +174,36 @@ class DesignSystemTest {
         return files
             .map { it.invariantSeparatorsPath to it.readText() }
             // Parsing is the slow part; skip a file that cannot break any rule.
-            .filter { (path, text) ->
-                isComponentPath(path) ||
-                    "ai.okou.android.designsystem" in text ||
-                    text.contains("monospace", ignoreCase = true) ||
-                    COLOR_ANIMATION.any { it in text }
-            }
+            .filter { (path, text) -> include(path, text) }
             .map { (path, text) -> path to psi.createFile(text) }
     }
+
+    private fun unscopedSettingsBlocks(file: KtFile): List<KtNamedFunction> =
+        file.declarations.filterIsInstance<KtNamedFunction>().filter { fn ->
+            if (
+                fn.receiverTypeReference?.text?.substringAfterLast('.') == "ColumnScope" ||
+                    fn.annotationEntries.none { it.shortName?.asString() == "Composable" }
+            )
+                return@filter false
+            val statements = fn.bodyBlockExpression?.statements ?: return@filter false
+            // Start at a direct note or section. Earlier branches can return before it is shown.
+            val first = statements.indexOfFirst {
+                it is KtCallExpression && it.calleeExpression?.text in SETTINGS_ANCHORS
+            }
+            first >= 0 && statements.drop(first + 1).any { it.emitsSettingsBlock() }
+        }
+
+    // Control flow shares its parent's layout. Count alternatives as one statement and stop at
+    // calls, whose content may belong to a different layout (including an intentional overlay).
+    private fun KtExpression?.emitsSettingsBlock(): Boolean =
+        when (this) {
+            is KtCallExpression -> calleeExpression?.text in SETTINGS_BLOCKS
+            is KtBlockExpression -> statements.any { it.emitsSettingsBlock() }
+            is KtIfExpression -> then.emitsSettingsBlock() || `else`.emitsSettingsBlock()
+            is KtWhenExpression -> entries.any { it.expression.emitsSettingsBlock() }
+            is KtForExpression -> body.emitsSettingsBlock()
+            else -> false
+        }
 
     /**
      * The public components of `designsystem/components` and `designsystem/patterns` that no screen
@@ -197,9 +268,8 @@ class DesignSystemTest {
         file.accept(
             object : KtTreeVisitorVoid() {
                 override fun visitSimpleNameExpression(expression: KtSimpleNameExpression) {
-                    if (expression.getReferencedName() in names) {
+                    if (expression.getReferencedName() in names)
                         lines += file.viewProvider.document.getLineNumber(expression.textOffset) + 1
-                    }
                     super.visitSimpleNameExpression(expression)
                 }
             },
@@ -210,6 +280,15 @@ class DesignSystemTest {
     private fun parse(source: String): KtFile = psi.createFile(source.trimIndent())
 
     companion object {
+        private val SETTINGS_ANCHORS = setOf("SettingsDetailStatus", "SettingsSection")
+        private val SETTINGS_BLOCKS =
+            SETTINGS_ANCHORS +
+                setOf(
+                    "SettingsGroup",
+                    "SettingsPlaceholder",
+                    "SettingsReadError",
+                    "WorkspaceFilterRow",
+                )
         private val COMPONENT_PACKAGES =
             listOf(
                 "ai.okou.android.designsystem.components.",

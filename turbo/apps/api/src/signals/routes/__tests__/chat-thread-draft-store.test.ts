@@ -465,6 +465,84 @@ test("concurrent thread edits retain inline references, attachment metadata and 
   ]);
 });
 
+test("an independent follow-up cannot merge away a completed edit of the rejected draft", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const initial = (await accept(readDraft(member, id), [200])).body;
+  const original = await accept(
+    syncDraft(member, id, {
+      sync: initial.sync,
+      draftUserMessage: textDocument("ABC"),
+    }),
+    [200],
+  );
+  const remote = await accept(
+    syncDraft(member, id, {
+      sync: original.body.sync,
+      draftUserMessage: textDocument("B"),
+    }),
+    [200],
+  );
+  const stale = await accept(
+    syncDraft(member, id, {
+      sync: original.body.sync,
+      sent: "replaceIfUnchanged",
+      draftUserMessage: textDocument("C"),
+    }),
+    [200],
+  );
+  expect(stale.body).toStrictEqual({ sync: remote.body.sync, refresh: true });
+  const current = (await accept(readDraft(member, id), [200])).body;
+  expect(current.draftUserMessage).toStrictEqual(textDocument("B"));
+  expect(current.sync).toStrictEqual(remote.body.sync);
+  await expect(draftThreadIds(member)).resolves.toContain(id);
+  await expect(draftTransitions(member, id)).resolves.toStrictEqual([true]);
+});
+
+test("an uncontested replacement is saved once and remains editable in the same epoch", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const initial = (await accept(readDraft(member, id), [200])).body;
+  const original = await accept(
+    syncDraft(member, id, {
+      sync: initial.sync,
+      draftUserMessage: textDocument("Original"),
+    }),
+    [200],
+  );
+  const replacement = {
+    sync: original.body.sync,
+    sent: "replaceIfUnchanged" as const,
+    draftUserMessage: textDocument("ABC"),
+  };
+  const saved = await accept(syncDraft(member, id, replacement), [200]);
+  expect(saved.body.refresh).toBeFalsy();
+  expect(saved.body.sync.epoch).toBe(original.body.sync.epoch);
+  const replay = await accept(syncDraft(member, id, replacement), [200]);
+  expect(replay.body).toStrictEqual({ sync: saved.body.sync, refresh: true });
+  const current = (await accept(readDraft(member, id), [200])).body;
+  expect(current.draftUserMessage).toStrictEqual(replacement.draftUserMessage);
+  expect(current.sync).toStrictEqual(saved.body.sync);
+
+  // Both editors saw ABC. Their ordinary edits should keep both deletions.
+  for (const text of ["AB", "BC"]) {
+    await accept(
+      syncDraft(member, id, {
+        sync: current.sync,
+        sent: false,
+        draftUserMessage: textDocument(text),
+      }),
+      [200],
+    );
+  }
+  expect(
+    (await accept(readDraft(member, id), [200])).body.draftUserMessage,
+  ).toStrictEqual(textDocument("B"));
+  await expect(draftTransitions(member, id)).resolves.toStrictEqual([true]);
+});
+
 test("a delayed delivery clears only the submitted version of a private draft", async () => {
   const member = newMember();
   const id = await createThread(member);

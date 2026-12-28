@@ -6,12 +6,7 @@ import {
   expandProject$,
 } from "../projects/project-expansion.ts";
 import { draggingProjectThread$ } from "../projects/project-thread-drag.ts";
-import {
-  createDeferredPromise,
-  isAbortError,
-  onRef,
-  resetSignal,
-} from "../utils.ts";
+import { createDeferredPromise, onRef, resetSignal } from "../utils.ts";
 import type { SidebarChatThreadRow } from "./sidebar-chat-thread-scroll.ts";
 import {
   getProjectFoldRange,
@@ -361,12 +356,12 @@ function createRunFoldCommand(
         finish();
         return;
       }
-      const [receipt] = await Promise.allSettled([animation.finished]);
+      await animation.finished.finally(() => {
+        if (!signal.aborted) {
+          finish();
+        }
+      });
       signal.throwIfAborted();
-      finish();
-      if (receipt.status === "rejected" && !isAbortError(receipt.reason)) {
-        throw receipt.reason;
-      }
     },
   );
 }

@@ -55,7 +55,7 @@ pub(super) async fn run_with_network_snapshot(
     let params = default_params();
     let outcome = tokio::select! {
         result = run_new_sandbox_outcome(factory, context, config, &params) => result.unwrap(),
-        () = serve => unreachable!(),
+        () = serve => panic!("network snapshot server stopped before the executor finished"),
     };
     assert_eq!(requested, snapshot.is_some());
     assert!(!config.log_paths.network_log(context.run_id).exists());

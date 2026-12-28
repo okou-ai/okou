@@ -7,9 +7,10 @@ import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -23,6 +24,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
 import org.junit.Assert.*
@@ -35,6 +38,11 @@ import org.robolectric.annotation.*
 internal abstract class ArtifactPreviewFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    protected fun updateAndSettle(action: () -> Unit) {
+        compose.runOnIdle(action)
+        compose.waitForIdle()
+    }
+
     protected fun text(label: String, substring: Boolean = false) = compose.text(label, substring)
 
     protected fun tag(name: String) = compose.tag(name)
@@ -44,7 +52,7 @@ internal abstract class ArtifactPreviewFixture {
         rtl: Boolean = false,
         content: @Composable () -> Unit,
     ) = compose.setContent {
-        val themed: @Composable () -> Unit = { OkouTheme(dark = dark, content = content) }
+        val themed: @Composable () -> Unit = { OkouTheme(dark, content = content) }
         if (rtl) {
             val layoutDirectionOverride = LocalLayoutDirection provides LayoutDirection.Rtl
             CompositionLocalProvider(layoutDirectionOverride, content = themed)
@@ -60,6 +68,160 @@ internal abstract class ArtifactPreviewFixture {
             ?.getItemAt(0)
             ?.text
             ?.toString()
+
+    protected fun parseStructured(
+        format: DocumentFormat,
+        raw: String,
+    ): ArtifactStructuredText = checkNotNull(parseArtifactStructuredText(format, raw))
+
+    protected fun copyButton(labelRes: Int) =
+        compose.onNodeWithContentDescription(compose.activity.getString(labelRes))
+
+    protected fun scrollBy(node: SemanticsNodeInteraction, dx: Float) {
+        node.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(dx, 0f)) }
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+@Config(qualifiers = "en-rUS-w320dp-h840dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ArtifactLargeTablePreviewTest : ArtifactPreviewFixture() {
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h840dp-mdpi", fontScale = 2f)
+    fun narrowLargeTextCsvBoundsInitialCellLayouts() {
+        checkInitialTableCells(DocumentFormat.Csv, wide = false)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h840dp-mdpi")
+    fun wideTsvBoundsInitialCellLayouts() {
+        checkInitialTableCells(DocumentFormat.Tsv, wide = true)
+    }
+
+    private fun numericTable(rowCount: Int, format: DocumentFormat = DocumentFormat.Csv) =
+        (0 until rowCount).joinToString("\n") { row ->
+            (0..7).joinToString(if (format == DocumentFormat.Tsv) "\t" else ",") { column ->
+                if (row == 0) "Header$column" else (8 * row + column).toString()
+            }
+        }
+
+    private fun checkInitialTableCells(format: DocumentFormat, wide: Boolean) {
+        val size = mutableIntStateOf(11)
+        setThemedContent {
+            key(size.intValue) {
+                val raw = remember { numericTable(size.intValue, format) }
+                val table = remember { parseStructured(format, raw) }
+                StructuredPreview("numbers", "numbers", raw, table, wide = wide)
+            }
+        }
+
+        fun bodyCells(): Int {
+            val nodes =
+                compose
+                    .onAllNodes(
+                        SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and
+                            hasAnyAncestor(hasTestTag("artifact_csv_table_grid")) and
+                            !hasAnyAncestor(hasTestTag("artifact_csv_table_header")),
+                        useUnmergedTree = true,
+                    )
+                    .fetchSemanticsNodes()
+            val measured = nodes.count { it.size.width > 0 && it.size.height > 0 }
+            assertEquals(nodes.size, measured)
+            text("8").assertIsDisplayed()
+            return measured
+        }
+        assertEquals(80, bodyCells())
+        updateAndSettle { size.intValue = 101 }
+        val initial = bodyCells()
+        assertTrue("Initial body cells = $initial", initial in 80..320)
+        updateAndSettle { size.intValue = 500 }
+        assertEquals(initial, bodyCells())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h840dp-mdpi", fontScale = 2f)
+    fun largeCsvReachesLastCellAndHandsOffAtTheHorizontalEdge() {
+        checkTableNavigation(DocumentFormat.Csv, wide = false)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h840dp-mdpi")
+    fun wideTsvReachesLastCellAndHandsOffAtTheHorizontalEdge() {
+        checkTableNavigation(DocumentFormat.Tsv, wide = true)
+    }
+
+    private fun checkTableNavigation(format: DocumentFormat, wide: Boolean) {
+        val raw = numericTable(500, format)
+        val table = parseStructured(format, raw)
+        val position = ScrollState(0)
+        lateinit var scope: CoroutineScope
+        setThemedContent {
+            scope = rememberCoroutineScope()
+            HorizontalPager(rememberPagerState(pageCount = { 2 }), Modifier.fillMaxSize()) { page ->
+                if (page == 0) {
+                    StructuredPreview(
+                        "numbers",
+                        "numbers",
+                        raw,
+                        table,
+                        position = position,
+                        wide = wide,
+                    )
+                } else {
+                    Text("Next document")
+                }
+            }
+        }
+
+        val grid = tag("artifact_csv_table_grid")
+        scrollBy(grid, 20_000f)
+        text("Header7").assertIsDisplayed()
+        // Move 49 single-line rows. Row 50 is outside the initial view on both displays.
+        val rowHeight =
+            text("23").fetchSemanticsNode().positionInRoot.y -
+                text("15").fetchSemanticsNode().positionInRoot.y
+        updateAndSettle { scope.launch { position.scrollTo((49 * rowHeight).toInt()) } }
+        text("407").assertIsDisplayed()
+        text("3999").assertDoesNotExist()
+        updateAndSettle { scope.launch { position.scrollTo(position.maxValue) } }
+        text("3999").assertExists()
+        // Measuring the remaining rows can extend the reading frame beyond its initial range.
+        // The cell's nearest scrollable ancestor only scrolls the grid horizontally.
+        updateAndSettle { scope.launch { position.scrollTo(position.maxValue) } }
+        text("3999").assertIsDisplayed()
+        assertEquals("tnum", text("3999").textLayout().layoutInput.style.fontFeatureSettings)
+        grid.performTouchInput { swipeLeft() }
+        text("Next document").assertIsDisplayed()
+    }
+
+    @Test
+    fun largeCsvSortAndFilterReachRowsBeyondTheInitialScreen() {
+        val raw = numericTable(500)
+        val table = parseStructured(DocumentFormat.Csv, raw)
+        lateinit var find: PreviewFindController
+        setThemedContent {
+            find = rememberPreviewFindController("numbers")
+            StructuredPreview("csv", "numbers.csv", raw, table, find = find)
+        }
+        val header = tag("artifact_csv_header_0")
+        val width = header.getUnclippedBoundsInRoot().width
+        header.performClick()
+        header.performClick()
+        compose.waitUntilRowOrder("3992", "3984")
+        header.performClick()
+        compose.waitUntilRowOrder("8", "16")
+        updateAndSettle {
+            find.open()
+            find.commitQuery("3992")
+        }
+        compose.awaitText("3992")
+        assertTrue(text("3992").textLayout().layoutInput.text.spanStyles.isNotEmpty())
+        assertEquals(width, header.getUnclippedBoundsInRoot().width)
+        copyButton(UiR.string.conversation_table_copy).performClick()
+        compose.waitUntil(5_000) { clipboard() != null }
+        assertEquals(numericTable(500, DocumentFormat.Tsv), clipboard())
+    }
 }
 
 @OptIn(ExperimentalTestApi::class)
@@ -92,12 +254,11 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
 
         copy.performClick()
         compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals(
+        val expected =
             "ID\tOwner\tStatus\tRegion\tNotes\n" +
                 "1\tAda\tShip soon\tNorth\tUpdate the release notes before publishing\n" +
-                "2\tBob\tDraft\tSouth\tReady",
-            clipboard(),
-        )
+                "2\tBob\tDraft\tSouth\tReady"
+        assertEquals(expected, clipboard())
     }
 
     @Test
@@ -118,16 +279,14 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                             csvRaw to csvStructured,
                             jsonRaw to jsonStructured,
                             codeRaw to codeStructured,
-                        )) {
-                        ArtifactTextPreviewBody(
-                            text = raw,
-                            markdown = null,
-                            interactiveActive = true,
-                            documentActions = null,
-                            structured = structured,
-                            onCopyFeedback = { notices.add(it) },
-                        )
-                    }
+                        )) ArtifactTextPreviewBody(
+                        text = raw,
+                        markdown = null,
+                        interactiveActive = true,
+                        documentActions = null,
+                        structured = structured,
+                        onCopyFeedback = { notices.add(it) },
+                    )
                 }
             }
         }
@@ -139,14 +298,13 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             compose.onNode(hasAnyAncestor(hasTestTag(tag)) and copy).performClick()
             compose.waitUntil(5_000) { notices.size == index + 2 }
         }
-        assertEquals(
+        val expected =
             listOf(
                 CopyFeedbackNotice(UiR.string.conversation_table_copied),
                 CopyFeedbackNotice(UiR.string.conversation_code_copied),
                 CopyFeedbackNotice(UiR.string.conversation_code_copied),
-            ),
-            notices,
-        )
+            )
+        assertEquals(expected, notices)
     }
 
     @Test
@@ -295,36 +453,28 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         val initialOwnerWidth = ownerHeader.getUnclippedBoundsInRoot().width
         val initialScoreWidth = scoreHeader.getUnclippedBoundsInRoot().width
 
-        // 1st click on Score: ascending (-5, 2, 10, blank last).
-        scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            bobTop < adaTop && adaTop < caraTop && caraTop < danTop
+        fun SemanticsNodeInteraction.sortAndCheck(@StringRes state: Int, vararg names: String) {
+            performClick()
+            compose.waitUntil(5_000) {
+                val tops = names.map { text(it).getUnclippedBoundsInRoot().top }
+                tops.zipWithNext().all { (a, b) -> a < b }
+            }
+            assert(hasStateDescription(compose.activity.getString(state)))
         }
-        scoreHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_ascending),
-            ),
+
+        val ascending = R.string.artifact_table_sorted_ascending
+        scoreHeader.sortAndCheck(ascending, "Bob", "Ada", "Cara", "Dan")
+        ownerHeader.assert(
+            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
         )
         assertEquals(initialOwnerWidth, ownerHeader.getUnclippedBoundsInRoot().width)
         assertEquals(initialScoreWidth, scoreHeader.getUnclippedBoundsInRoot().width)
-
-        // 2nd click on Score: descending (10, 2, -5, blank still last).
-        scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            caraTop < adaTop && adaTop < bobTop && bobTop < danTop
-        }
-        scoreHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_descending),
-            ),
+        scoreHeader.sortAndCheck(
+            R.string.artifact_table_sorted_descending,
+            "Cara",
+            "Ada",
+            "Bob",
+            "Dan",
         )
 
         // Copy table while sorted still copies full table in original order.
@@ -332,32 +482,8 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         compose.waitUntil(5_000) { clipboard() != null }
         assertEquals("Owner\tScore\nCara\t10\nDan\t\nAda\t2\nBob\t-5", clipboard())
 
-        // 3rd click on Score: clears sort back to original order (Cara, Dan, Ada, Bob).
-        scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            caraTop < danTop && danTop < adaTop
-        }
-        scoreHeader.assert(
-            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
-        )
-
-        // Clicking a different column starts immediately at ascending.
-        ownerHeader.performClick()
-        compose.waitUntil(5_000) {
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            adaTop < bobTop && bobTop < caraTop && caraTop < danTop
-        }
-        ownerHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_ascending),
-            ),
-        )
+        scoreHeader.sortAndCheck(R.string.artifact_table_not_sorted, "Cara", "Dan", "Ada", "Bob")
+        ownerHeader.sortAndCheck(ascending, "Ada", "Bob", "Cara", "Dan")
     }
 
     @Test
@@ -369,7 +495,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             find = rememberPreviewFindController(pageKey = "csv-sort-find")
             Column(Modifier.fillMaxSize()) {
                 PreviewFindToolbarHost(
-                    find = find,
+                    find,
                     wide = false,
                     expanded = false,
                     wideDetailInset = false,
@@ -487,8 +613,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                     "--- a/two\n+++ b/two\n@@ -8,4 +8,4 @@ end\n" +
                     " a\n b\n c\n-\tx\n+\ty\n")
                 .replace("\n", "\r\n")
-        val code = parseStructured(DocumentFormat.Code("diff"), raw)
-        showPreview("sample.patch", raw, code)
+        showPreview("sample.patch", raw, parseStructured(DocumentFormat.Code("diff"), raw))
         val previous = compose.onNodeWithContentDescription("Previous change")
         val next = compose.onNodeWithContentDescription("Next change")
         val chooser = compose.onNodeWithContentDescription("Jump to change")
@@ -523,8 +648,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             "message Request {\r\n\tstring long_field_name = 1; // " +
                 "word ".repeat(15) +
                 "\r\n}\r\n"
-        val code = parseStructured(DocumentFormat.Code("proto"), raw)
-        showPreview("request.proto", raw, code)
+        showPreview("request.proto", raw, parseStructured(DocumentFormat.Code("proto"), raw))
         val source = tag("artifact_code_source")
         val text = text("long_field_name", substring = true)
         val toggle = compose.onNodeWithContentDescription("Wrap lines").assertIsDisplayed()
@@ -604,9 +728,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         }
         compose.runOnIdle { activeStructured.value = sameTextPython }
         text("Python").assertIsDisplayed()
-        compose.waitUntil(5_000) {
-            sameNode.textLayout().layoutInput.text.spanStyles.isEmpty()
-        }
+        compose.waitUntil(5_000) { sameNode.textLayout().layoutInput.text.spanStyles.isEmpty() }
     }
 
     @Test
@@ -697,23 +819,11 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         assertNotNull(tag("artifact_csv_table").fetchSemanticsNode())
     }
 
-    private fun parseStructured(
-        format: DocumentFormat,
-        raw: String,
-    ): ArtifactStructuredText = checkNotNull(parseArtifactStructuredText(format, raw))
-
-    private fun copyButton(labelRes: Int) =
-        compose.onNodeWithContentDescription(compose.activity.getString(labelRes))
-
     private fun descendant(tag: String, ancestorTag: String) =
         compose.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestorTag)))
 
     private fun horizontalRange(node: SemanticsNodeInteraction) =
         node.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
-
-    private fun scrollBy(node: SemanticsNodeInteraction, dx: Float) {
-        node.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(dx, 0f)) }
-    }
 
     private fun waitForSyntaxHighlight(node: SemanticsNodeInteraction) =
         compose.waitUntil(5_000) {
@@ -728,10 +838,9 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         structured: ArtifactStructuredText? = null,
     ): ArtifactPreviewState {
         val item = ArtifactItem("art-$title", title, ArtifactKind.File, null)
-        val url = "https://cdn.okou.io/$title".toHttpUrl()
         val access =
             ArtifactAccess(
-                url = url,
+                "https://cdn.okou.io/$title".toHttpUrl(),
                 type = "text/plain",
                 name = title,
                 save = if (previewOnly) null else ArtifactSave(item.id, title, "text/plain"),
@@ -741,8 +850,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             item.id,
             item,
             access = access,
-            content =
-                ArtifactContent.Text(text = text, structured = structured, truncation = truncation),
+            content = ArtifactContent.Text(text, structured = structured, truncation = truncation),
         )
     }
 
@@ -817,7 +925,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         dark: Boolean = false,
     ) =
         setThemedContent(dark = dark) {
-            StructuredPreview("doc-$title", title, text, structured = structured, active = active)
+            StructuredPreview("doc-$title", title, text, structured, active = active)
         }
 
     private companion object {
@@ -837,6 +945,8 @@ internal fun StructuredPreview(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     find: PreviewFindController? = null,
+    wide: Boolean = false,
+    position: ScrollState = rememberScrollState(),
 ) {
     val item = ArtifactItem(id, title, ArtifactKind.File, null)
     val preview =
@@ -847,8 +957,8 @@ internal fun StructuredPreview(
         )
     ArtifactPreview(
         source = ViewerMediaSource.Artifact(preview, model = null),
-        position = rememberScrollState(),
-        wide = false,
+        position = position,
+        wide = wide,
         chrome = ViewerPageChrome(onFeedback = null),
         modifier = modifier,
         active = active,

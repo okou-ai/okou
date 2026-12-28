@@ -131,8 +131,8 @@ private fun BrowserSessionScreenshot(screenshot: LoadedBrowserScreenshot) {
     ) {
         val bitmap = screenshot.bitmap
         val fadesIn = screenshot.newlyLoaded && !rememberReducedMotion()
-        val opacity = remember { Animatable(if (fadesIn) 0f else 1f) }
-        LaunchedEffect(Unit) { if (fadesIn) opacity.animateTo(1f, OkouMotion.press()) }
+        val opacity = remember(bitmap) { Animatable(if (fadesIn) 0f else 1f) }
+        LaunchedEffect(opacity) { if (fadesIn) opacity.animateTo(1f, OkouMotion.press()) }
         Image(
             remember(bitmap) { bitmap.asImageBitmap() },
             contentDescription = null,

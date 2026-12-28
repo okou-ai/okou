@@ -12,8 +12,8 @@ import { remoteShares } from "@okouai/db/schema/remote-sharing";
 import {
   supportsTunnelV3,
   supportsV3ServiceSessions,
-  NODE_LOCAL_AGENT_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
+  NODE_AGENT_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
   NODE_CHROME_CAPABILITY,
@@ -1018,9 +1018,6 @@ function hostTransport(host: ComputerUseHostRow) {
       host.supportedCapabilities,
       host.hostKind,
     ),
-    supportsLocalAgent: host.supportedCapabilities.includes(
-      NODE_LOCAL_AGENT_CAPABILITY,
-    ),
     managed,
     irohTransport,
   };
@@ -1039,6 +1036,7 @@ function supportsHostChrome(host: ComputerUseHostRow) {
 interface NodeAccessParams {
   readonly established: boolean;
   readonly terminal?: boolean;
+  readonly localAgent?: boolean;
   readonly orgId: string;
   readonly userId: string;
   readonly targetHostId: string;
@@ -1091,6 +1089,8 @@ const resolveOnlineTargetHost$ = command(
       return { status: "host_offline" as const };
     }
     if (
+      (params.localAgent &&
+        !host.supportedCapabilities.includes(NODE_AGENT_CAPABILITY)) ||
       (params.chrome && !supportsHostChrome(host)) ||
       (params.requireScreenForDesktop &&
         params.services.includes("desktop") &&
@@ -1130,7 +1130,6 @@ export const resolveGrantedNodeAccess$ = command(
         readonly managed: boolean;
         readonly accessVersion?: NodeAccessVersion;
         readonly serviceSessions: boolean;
-        readonly supportsLocalAgent: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -1202,7 +1201,6 @@ export const resolveBrowserNodeAccess$ = command(
         readonly accessVersion?: NodeAccessVersion;
         readonly ownerSession: boolean;
         readonly serviceSessions: boolean;
-        readonly supportsLocalAgent: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
       }
     | { readonly status: "not_found" }

@@ -142,6 +142,8 @@
     <string name="computer_viewer_exit_fullscreen">Esci da schermo intero</string>
     <string name="computer_viewer_fit">Adatta</string>
     <string name="computer_viewer_keyboard">Tastiera</string>
+    <string name="computer_viewer_paste_too_long">Impossibile inviare il testo. Incolla un brano più breve.</string>
+    <string name="computer_viewer_paste_busy">Impossibile inviare il testo mentre l’input precedente è ancora in corso. Riprova.</string>
     <string name="computer_viewer_touchpad">Trackpad</string>
     <string name="computer_viewer_touchpad_help">Scorri per muovere, tocca per fare clic, tieni premuto per il clic destro.</string>
     <string name="computer_viewer_mac_touchpad_help">Tieni premuto per trascinare. Tocca con due dita per il clic destro. Scorri con tre dita per cambiare scrivania.</string>

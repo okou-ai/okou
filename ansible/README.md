@@ -84,12 +84,6 @@ the server closes the upgraded connection before acknowledging authentication.
 by Runner build/release/preview provisioning. Its cache covers the complete
 `ansible/` tree.
 
-Native Caddy installation, routing and systemd activation fixtures live in
-`tests/`. Run them through `.github/scripts/tests/provision-runner-caddy-test.sh`
-from the repository root; the CI adapter resolves and verifies the pinned Caddy
-binary before invoking these fixtures. The complete suite requires Linux,
-Ansible, passwordless sudo and a running systemd instance.
-
 ```bash
 ansible-playbook -i 'runner.example.org,' playbooks/provision-runner.yml \
   -e 'ansible_user=ubuntu'
@@ -165,8 +159,3 @@ Missing/stale data, `0/0`, or a zero failure count alone must not display as hea
 Normal host provisioning applies
 collector changes through the existing Ansible-tree hash; merged source alone
 does not prove the host was provisioned or Grafana received the new series.
-Run the real-files/curl/TLS fixtures with
-`.github/scripts/tests/vm0-monitoring-runner-ingress-collect-test.sh`.
-The Linux fixture requires Python/PyYAML, curl, OpenSSL and `systemd-analyze`.
-It exercises both modes, strict health/count behavior, isolation during blocked
-HTTP and failure, and verifies the rendered service/timer pairs.

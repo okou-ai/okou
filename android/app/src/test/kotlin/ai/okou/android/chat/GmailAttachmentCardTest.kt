@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -45,51 +46,65 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                         )
                     }
                 }
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                     OkouTheme(dark = false) {
-                        if (visible.value) {
+                        if (visible.value)
                             ActionCardMarkdown(
                                 source = "[Review attachments]($url)",
-                                actionContext =
-                                    ConversationActionContext(
-                                        thread,
-                                        gmailAttachmentsEnabled = true,
-                                    ),
+                                actionContext = ConversationActionContext(thread),
                                 messageId = event,
+                                externalActions =
+                                    WorkspaceExternalActions(gmailAttachmentsEnabled = true),
                             )
-                        }
                     }
                 }
             }
             compose.waitForCardText("Read Gmail attachments?")
             server.enqueueJson("""{"kind":"ready"}""")
             compose.waitUntilAtLeastOneExists(hasText(approve) and isEnabled(), 5_000)
-            val read = server.requireRequest()
-            assertEquals("GET", read.method)
-            assertEquals("/api/web/chats/$thread/gmail-attachments/$event", read.path)
+            val path = "/api/web/chats/$thread/gmail-attachments/$event"
+            server.requireRequest("GET", path)
 
-            compose.runOnIdle { history.value = historyWithInput(thread, otherInput) }
+            server.enqueueJson(
+                """{"kind":"connect","email":"billing@example.com","account":{"intent":"add"}}""",
+            )
+            onIdle {
+                ViewModelProvider(compose.activity)[ConversationActionCards::class.java]
+                    .onChatChanges(ChatChanges(resync = true))
+            }
+            compose.waitUntilAtLeastOneExists(
+                hasText("Connect Gmail for billing@example.com.", substring = true),
+                5_000,
+            )
+            server.requireRequest("GET", path)
+            server.enqueueJson("""{"kind":"ready"}""")
+            compose.reenterForeground()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Okou will download these files from Gmail", substring = true),
+                5_000,
+            )
+            server.requireRequest("GET", path)
+
+            onIdle { history.value = historyWithInput(thread, otherInput) }
             text(approve).assertIsEnabled()
             onIdle {
                 history.value = historyWithInput("b0000000-0000-4000-a000-000000000802", input)
             }
             text(approve).assertIsEnabled()
 
-            compose.runOnIdle { history.value = historyWithInput(thread.uppercase(), input) }
+            onIdle { history.value = historyWithInput(thread.uppercase(), input) }
             compose.waitForCardText(submitted)
             text(approve).assertDoesNotExist()
-            compose.runOnIdle { visible.value = false }
+            onIdle { visible.value = false }
             text(submitted).assertDoesNotExist()
-            compose.runOnIdle { visible.value = true }
+            onIdle { visible.value = true }
             compose.waitForCardText(submitted)
             compose.reenterForeground()
             assertDisplayedWithout(text(submitted), text(approve))
 
-            onIdle {
-                history.value = historyWithInput(thread, input, FollowupDelivery.Revoked)
-            }
+            onIdle { history.value = historyWithInput(thread, input, FollowupDelivery.Revoked) }
             compose.waitForCardText("This request is closed.")
             text(approve).assertDoesNotExist()
-            assertEquals(1, server.requestCount)
+            assertEquals(3, server.requestCount)
         }
 }

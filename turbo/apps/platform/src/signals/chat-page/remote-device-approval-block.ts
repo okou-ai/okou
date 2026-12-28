@@ -6,7 +6,10 @@ import {
   remoteApprovalScope,
   type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
-import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
+import {
+  accessDurations,
+  type ComputerAccessDuration,
+} from "@okouai/api-contracts/validators/computer-access";
 import {
   createRemoteApprovalDuration,
   createRemoteBatchSignals,
@@ -26,12 +29,10 @@ import {
   replaceSearchParams$,
   searchParams$,
 } from "../route.ts";
-import { onRef } from "../utils.ts";
 import {
   deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
-  subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
 import { directoryRevision$ } from "../remote-device-directory.ts";
 import { computers$ } from "../computer-signals.ts";
@@ -245,15 +246,17 @@ function createRemoteDeviceApprovalSignals(
     set(cancelled$, true);
     // Inline cards and the linked dialog can refer to the same device.
     // Only the approval that owns the current URL may dismiss it.
-    if (
-      get(linkSignals$)?.action === action &&
-      get(remoteDeviceApprovalLink$)?.originalUrl === action.originalUrl
-    ) {
+    if (get(remoteDeviceApprovalLinkSignals$)?.action === action) {
       set(closeRemoteDeviceApprovalLink$);
     }
   });
   const confirm$ = command(
-    async ({ get, set }, step: ApprovalStep, signal: AbortSignal) => {
+    async (
+      { get, set },
+      step: ApprovalStep,
+      duration: ComputerAccessDuration,
+      signal: AbortSignal,
+    ) => {
       if (get(cancelled$)) {
         return;
       }
@@ -270,12 +273,13 @@ function createRemoteDeviceApprovalSignals(
       if (step === "continuation") {
         set(reloadReceipt$);
       } else {
-        const duration = get(duration$);
         if (
           !accessDurations(current.device.accessDurations).includes(duration)
         ) {
           return;
         }
+        // The label names this duration while it is saved and after a failure.
+        set(selectDuration$, duration);
         set(recordSaveAttempt$);
         if (!(await set(reverify$, signal))) {
           return;
@@ -309,7 +313,7 @@ function createRemoteDeviceApprovalSignals(
           );
         }
         set(invalidateRemoteDeviceDirectory$);
-        await Promise.allSettled([get(remoteDeviceDirectory$)]);
+        await get(remoteDeviceDirectory$);
         signal.throwIfAborted();
       }
       await set(continueTask$, signal);
@@ -318,7 +322,6 @@ function createRemoteDeviceApprovalSignals(
   return {
     action,
     duration$,
-    selectDuration$,
     batch: action.batch
       ? createRemoteBatchSignals(action.batch, receipts$)
       : undefined,
@@ -347,7 +350,6 @@ export function createRemoteDeviceApprovalRegistry(
     (action) => {
       return createRemoteDeviceApprovalSignals(action, receipts$);
     },
-    subscribeRemoteDevicesChanged$,
   );
 }
 
@@ -366,34 +368,15 @@ export const remoteDeviceApprovalLink$ = computed((get) => {
     : ({ invalid: true, originalUrl: params.toString() } as const);
 });
 
-const linkSignals$ = state<RemoteDeviceApprovalSignals | null>(null);
-export const remoteDeviceApprovalLinkSignals$ = computed((get) => {
-  return get(linkSignals$);
-});
-
-export const mountRemoteDeviceApprovalLink$ = onRef(
-  command(({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
+export const remoteDeviceApprovalLinkSignals$ = computed(
+  (get): RemoteDeviceApprovalSignals | null => {
     const action = get(remoteDeviceApprovalLink$);
     const thread = get(currentLeftThread$);
     if (!thread || !action || "invalid" in action) {
-      return;
+      return null;
     }
-    const signals = createRemoteDeviceApprovalSignals(
-      action,
-      thread.cardInputReceipts$,
-    );
-    set(subscribeRemoteDevicesChanged$, signal);
-    set(linkSignals$, signals);
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(linkSignals$) === signals) {
-          set(linkSignals$, null);
-        }
-      },
-      { once: true },
-    );
-  }),
+    return createRemoteDeviceApprovalSignals(action, thread.cardInputReceipts$);
+  },
 );
 
 export const closeRemoteDeviceApprovalLink$ = command(({ get, set }) => {

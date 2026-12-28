@@ -8,7 +8,6 @@ import {
   type ConnectorPermissions,
 } from "@okouai/api-contracts/contracts/connector-permissions";
 import { screen, within, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -120,20 +119,16 @@ test("markdown-permission-batch-003 one existing Slack grant reduces the review 
   expect(getAction("button", "Review permissions")).toBeEnabled();
 });
 
-test("markdown-permission-batch-002 the service overflow reveals all five names on hover", async () => {
+test("markdown-permission-batch-002 the title names all five services and repeats them on hover", async () => {
   await showRequest({ serviceCount: 5 });
   await expect(
     screen.findByText("5 permissions to allow"),
   ).resolves.toBeInTheDocument();
-  const logos = getAction(
-    "button",
-    "GitHub, Google Drive, Linear, Notion, Slack",
-  );
-  expect(logos.querySelectorAll("img")).toHaveLength(3);
-  expect(within(logos).getByText("+2")).toBeInTheDocument();
-  await userEvent.hover(logos);
-  await expect(screen.findByRole("tooltip")).resolves.toHaveTextContent(
-    "GitHub, Google Drive, Linear, Notion, Slack",
+  const services = "GitHub, Google Drive, Linear, Notion, Slack";
+  // One line may cut the names short. Hovering reads out the rest.
+  expect(screen.getByText(`Allow Okou to use ${services}?`)).toHaveAttribute(
+    "title",
+    `Allow Okou to use ${services}?`,
   );
 });
 
@@ -186,7 +181,9 @@ test("markdown-permission-batch-005 the approval dialog shows saved access back 
     view.getByRole("combobox", { name: "Permission duration" }),
   ).toBeDisabled();
   expect(
-    screen.getByText("Saving...", { selector: "div" }),
+    within(screen.getByTestId("permission-batch-action-card")).getByText(
+      "Saving...",
+    ),
   ).toBeInTheDocument();
   release.resolve();
   await waitFor(() => {

@@ -4,8 +4,9 @@ package ai.okou.android.auth
 
 import ai.okou.android.TestAuthentication
 import ai.okou.android.advanceAndRun
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
+import ai.okou.android.expectAfter
+import ai.okou.android.expectCurrent
 import ai.okou.android.runStep
 import ai.okou.android.testAuthenticationState
 import kotlinx.coroutines.CancellationException
@@ -13,66 +14,89 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class SessionInitialEntryReadTest : SessionModelTestFixture() {
     private val sampleInvitation =
         WorkspaceInvitation("inv-1", "org-invited", "Invited Team", "org:member")
 
-    private suspend fun <T> CompletableDeferred<T>.awaitCancel(onCancel: () -> Unit): T =
-        try {
-            await()
-        } catch (cancelled: CancellationException) {
-            onCancel()
-            throw cancelled
+    private fun SessionUiState.assertPicker(auth: TestAuthentication) {
+        assertEquals(SessionStage.ChooseWorkspace, stage)
+        assertEquals(auth.available, memberships)
+        assertEquals(listOf(sampleInvitation), invitations)
+    }
+
+    private class EntryRead<T> {
+        private val reply = CompletableDeferred<T>()
+        var attempts = 0
+            private set
+
+        var cancelled = false
+            private set
+
+        var onRetry: ((Int) -> T)? = null
+
+        fun succeed(value: T) = assertTrue(reply.complete(value))
+
+        fun fail(error: Throwable) = assertTrue(reply.completeExceptionally(error))
+
+        suspend fun read(): T {
+            attempts++
+            val retry = onRetry
+            if (attempts > 1 && retry != null) return retry(attempts)
+            return try {
+                reply.await()
+            } catch (failure: CancellationException) {
+                cancelled = true
+                throw failure
+            }
         }
+    }
+
+    private class EntryReads(auth: TestAuthentication) {
+        val memberships = EntryRead<List<WorkspaceMembership>>()
+        val invitations = EntryRead<List<WorkspaceInvitation>>()
+
+        init {
+            auth.membershipsAction = { memberships.read() }
+            auth.pendingInvitationsAction = { invitations.read() }
+        }
+
+        fun assertAttempts(expected: Int) {
+            assertEquals(expected, memberships.attempts)
+            assertEquals(expected, invitations.attempts)
+        }
+    }
 
     @Test
     fun initialEntryOverlapsMembershipsAndInvitationsAfterRefreshInBothCompletionOrders() {
         fun verifyOrder(membershipsFirst: Boolean) {
             val auth = noWorkspaceAuth()
             val refreshGate = CompletableDeferred<Unit>()
-            val membershipsGate = CompletableDeferred<List<WorkspaceMembership>>()
-            val invitationsGate = CompletableDeferred<List<WorkspaceInvitation>>()
-            var membershipsStarted = false
-            var invitationsStarted = false
+            val reads = EntryReads(auth)
             auth.refreshAction = { refreshGate.await() }
-            auth.membershipsAction = {
-                membershipsStarted = true
-                membershipsGate.await()
-            }
-            auth.pendingInvitationsAction = {
-                invitationsStarted = true
-                invitationsGate.await()
-            }
             check(auth) { model, _ ->
                 runCurrent()
                 assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-                assertFalse(membershipsStarted)
-                assertFalse(invitationsStarted)
+                reads.assertAttempts(0)
 
                 runStep { assertTrue(refreshGate.complete(Unit)) }
-                assertTrue(membershipsStarted)
-                assertTrue(invitationsStarted)
+                assertTrue(reads.memberships.attempts > 0)
+                assertTrue(reads.invitations.attempts > 0)
                 assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
 
                 if (membershipsFirst) {
-                    runStep { assertTrue(membershipsGate.complete(auth.available)) }
+                    runStep { reads.memberships.succeed(auth.available) }
                     assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-                    runStep { assertTrue(invitationsGate.complete(listOf(sampleInvitation))) }
+                    runStep { reads.invitations.succeed(listOf(sampleInvitation)) }
                 } else {
-                    runStep { assertTrue(invitationsGate.complete(listOf(sampleInvitation))) }
+                    runStep { reads.invitations.succeed(listOf(sampleInvitation)) }
                     assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-                    runStep { assertTrue(membershipsGate.complete(auth.available)) }
+                    runStep { reads.memberships.succeed(auth.available) }
                 }
 
-                val settled = model.uiState.value
-                assertEquals(SessionStage.ChooseWorkspace, settled.stage)
-                assertEquals(auth.available, settled.memberships)
-                assertEquals(listOf(sampleInvitation), settled.invitations)
+                model.uiState.value.assertPicker(auth)
             }
         }
 
@@ -97,12 +121,10 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
                 delay(150L)
                 listOf(sampleInvitation)
             }
-            runCurrent()
-            assertEquals(-1L, membershipsStartedAt)
+            expectCurrent { assertEquals(-1L, membershipsStartedAt) }
             assertEquals(-1L, invitationsStartedAt)
 
-            advanceAndRun(50L)
-            assertEquals(50L, membershipsStartedAt)
+            expectAfter(50L) { assertEquals(50L, membershipsStartedAt) }
             assertEquals(50L, invitationsStartedAt)
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
 
@@ -124,28 +146,20 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
 
         fun runCase(invitations: List<WorkspaceInvitation>) {
             val auth = noWorkspaceAuth().apply { available = listOf(single) }
-            val membershipsGate = CompletableDeferred<List<WorkspaceMembership>>()
-            val invitationsGate = CompletableDeferred<List<WorkspaceInvitation>>()
+            val reads = EntryReads(auth)
             val originalSelect = auth.selectAction
             var selectCalls = 0
-            var invitationsStarted = false
-            auth.membershipsAction = { membershipsGate.await() }
-            auth.pendingInvitationsAction = {
-                invitationsStarted = true
-                invitationsGate.await()
-            }
             auth.selectAction = { session, workspaceId ->
                 selectCalls++
                 originalSelect(session, workspaceId)
             }
             check(auth) { model, _ ->
-                runCurrent()
-                assertTrue(invitationsStarted)
-                runStep { assertTrue(membershipsGate.complete(listOf(single))) }
+                expectCurrent { assertTrue(reads.invitations.attempts > 0) }
+                runStep { reads.memberships.succeed(listOf(single)) }
                 assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
                 assertEquals(0, selectCalls)
 
-                runStep { assertTrue(invitationsGate.complete(invitations)) }
+                runStep { reads.invitations.succeed(invitations) }
                 if (invitations.isEmpty()) {
                     assertEquals(1, selectCalls)
                     assertEquals(SessionStage.Ready, model.uiState.value.stage)
@@ -171,27 +185,19 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
                 available = emptyList()
                 canCreateWorkspaceValue = true
             }
-        val membershipsGate = CompletableDeferred<List<WorkspaceMembership>>()
-        val invitationsGate = CompletableDeferred<List<WorkspaceInvitation>>()
-        var invitationsStarted = false
+        val reads = EntryReads(auth)
         var createCalls = 0
-        auth.membershipsAction = { membershipsGate.await() }
-        auth.pendingInvitationsAction = {
-            invitationsStarted = true
-            invitationsGate.await()
-        }
         auth.createWorkspaceAction = { _, _, _ ->
             createCalls++
             error("Should not auto-create while a pending invitation is present")
         }
         check(auth) { model, _ ->
-            runCurrent()
-            assertTrue(invitationsStarted)
-            runStep { assertTrue(membershipsGate.complete(emptyList())) }
+            expectCurrent { assertTrue(reads.invitations.attempts > 0) }
+            runStep { reads.memberships.succeed(emptyList()) }
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
             assertEquals(0, createCalls)
 
-            runStep { assertTrue(invitationsGate.complete(listOf(sampleInvitation))) }
+            runStep { reads.invitations.succeed(listOf(sampleInvitation)) }
             val picker = model.uiState.value
             assertEquals(0, createCalls)
             assertEquals(SessionStage.ChooseWorkspace, picker.stage)
@@ -204,104 +210,58 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
     @Test
     fun initialEntryCancelsInvitationsAndRetriesOnceWhenMembershipsFail() {
         val auth = noWorkspaceAuth()
-        val membershipsGate = CompletableDeferred<List<WorkspaceMembership>>()
-        val invitationsGate = CompletableDeferred<List<WorkspaceInvitation>>()
-        var membershipAttempts = 0
-        var invitationAttempts = 0
-        var invitationsCancelled = false
-        auth.membershipsAction = {
-            if (++membershipAttempts == 1) membershipsGate.await() else auth.available
-        }
-        auth.pendingInvitationsAction = {
-            if (++invitationAttempts == 1) {
-                invitationsGate.awaitCancel { invitationsCancelled = true }
-            } else {
-                listOf(sampleInvitation)
-            }
-        }
+        val reads = EntryReads(auth)
+        reads.memberships.onRetry = { auth.available }
+        reads.invitations.onRetry = { listOf(sampleInvitation) }
         check(auth) { model, _ ->
             runStep { model.foregroundChanged(true) }
-            assertEquals(1, membershipAttempts)
-            assertEquals(1, invitationAttempts)
-            assertFalse(invitationsCancelled)
+            reads.assertAttempts(1)
+            assertFalse(reads.invitations.cancelled)
 
-            runStep {
-                assertTrue(membershipsGate.completeExceptionally(httpError(429, retryAfter = 1L)))
-            }
-            assertTrue(invitationsCancelled)
+            runStep { reads.memberships.fail(httpError(429, retryAfter = 1L)) }
+            assertTrue(reads.invitations.cancelled)
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
 
-            advanceAndRun(999L)
-            assertEquals(1, membershipAttempts)
-            assertEquals(1, invitationAttempts)
+            expectAfter(999L) { reads.assertAttempts(1) }
 
-            advanceAndRun(1L)
-            val settled = model.uiState.value
-            assertEquals(2, membershipAttempts)
-            assertEquals(2, invitationAttempts)
-            assertEquals(SessionStage.ChooseWorkspace, settled.stage)
-            assertEquals(auth.available, settled.memberships)
-            assertEquals(listOf(sampleInvitation), settled.invitations)
+            expectAfter(1L) { reads.assertAttempts(2) }
+            model.uiState.value.assertPicker(auth)
         }
     }
 
     @Test
     fun initialEntryCancelsMembershipsAndRetriesThroughBackoffWhenInvitationsFail() {
         val auth = noWorkspaceAuth()
-        val membershipsGate = CompletableDeferred<List<WorkspaceMembership>>()
-        val invitationsGate = CompletableDeferred<List<WorkspaceInvitation>>()
-        var membershipAttempts = 0
-        var invitationAttempts = 0
-        var membershipsCancelled = false
-        auth.membershipsAction = {
-            if (++membershipAttempts == 1) {
-                membershipsGate.awaitCancel { membershipsCancelled = true }
-            } else {
-                auth.available
-            }
-        }
-        auth.pendingInvitationsAction = {
-            when (++invitationAttempts) {
-                1 -> invitationsGate.await()
-                2,
-                3 -> throw httpError(503)
-                else -> listOf(sampleInvitation)
-            }
+        val reads = EntryReads(auth)
+        reads.memberships.onRetry = { auth.available }
+        reads.invitations.onRetry = { attempt ->
+            if (attempt == 2 || attempt == 3) throw httpError(503)
+            listOf(sampleInvitation)
         }
         check(auth) { model, _ ->
             runStep { model.foregroundChanged(true) }
-            assertEquals(1, membershipAttempts)
-            assertEquals(1, invitationAttempts)
-            assertFalse(membershipsCancelled)
+            reads.assertAttempts(1)
+            assertFalse(reads.memberships.cancelled)
 
-            runStep { assertTrue(invitationsGate.completeExceptionally(httpError(503))) }
-            assertTrue(membershipsCancelled)
+            runStep { reads.invitations.fail(httpError(503)) }
+            assertTrue(reads.memberships.cancelled)
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
 
-            advanceAndRun(2_999L)
-            assertEquals(1, invitationAttempts)
-            advanceAndRun(1L)
-            assertEquals(2, invitationAttempts)
+            expectAfter(2_999L) { assertEquals(1, reads.invitations.attempts) }
+            expectAfter(1L) { assertEquals(2, reads.invitations.attempts) }
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
 
-            advanceAndRun(2_999L)
-            assertEquals(2, invitationAttempts)
-            advanceAndRun(1L)
-            assertEquals(3, invitationAttempts)
+            expectAfter(2_999L) { assertEquals(2, reads.invitations.attempts) }
+            expectAfter(1L) { assertEquals(3, reads.invitations.attempts) }
             val unavailable = model.uiState.value
             assertEquals(SessionStage.Unavailable, unavailable.stage)
             assertTrue(unavailable.entryReadFailed)
             assertTrue(unavailable.retrying)
 
-            advanceAndRun(5_999L)
-            assertEquals(3, invitationAttempts)
-            advanceAndRun(1L)
+            expectAfter(5_999L) { assertEquals(3, reads.invitations.attempts) }
+            expectAfter(1L) { reads.assertAttempts(4) }
             val settled = model.uiState.value
-            assertEquals(4, membershipAttempts)
-            assertEquals(4, invitationAttempts)
-            assertEquals(SessionStage.ChooseWorkspace, settled.stage)
-            assertEquals(auth.available, settled.memberships)
-            assertEquals(listOf(sampleInvitation), settled.invitations)
+            settled.assertPicker(auth)
             assertFalse(settled.entryReadFailed)
         }
     }
@@ -309,33 +269,16 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
     @Test
     fun initialEntryNonRetryableInvitationFailureCancelsMembershipsWithoutEmptyFallback() {
         val auth = noWorkspaceAuth()
-        val membershipsGate = CompletableDeferred<List<WorkspaceMembership>>()
-        val invitationsGate = CompletableDeferred<List<WorkspaceInvitation>>()
-        var membershipAttempts = 0
-        var invitationAttempts = 0
-        var membershipsCancelled = false
-        auth.membershipsAction = {
-            membershipAttempts++
-            membershipsGate.awaitCancel { membershipsCancelled = true }
-        }
-        auth.pendingInvitationsAction = {
-            invitationAttempts++
-            invitationsGate.await()
-        }
+        val reads = EntryReads(auth)
         check(auth) { model, _ ->
             runStep { model.foregroundChanged(true) }
-            assertEquals(1, membershipAttempts)
-            assertEquals(1, invitationAttempts)
+            reads.assertAttempts(1)
 
-            runStep {
-                assertTrue(invitationsGate.completeExceptionally(ApiFailure.Unauthenticated()))
-            }
-            assertTrue(membershipsCancelled)
+            runStep { reads.invitations.fail(ApiFailure.Unauthenticated()) }
+            assertTrue(reads.memberships.cancelled)
             assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
 
-            advanceAndRun(48_000L)
-            assertEquals(1, membershipAttempts)
-            assertEquals(1, invitationAttempts)
+            expectAfter(48_000L) { reads.assertAttempts(1) }
         }
     }
 
@@ -346,57 +289,35 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
             verifySettled: (SessionModel) -> Unit,
         ) {
             val auth = noWorkspaceAuth()
-            val membershipsGate = CompletableDeferred<List<WorkspaceMembership>>()
-            val invitationsGate = CompletableDeferred<List<WorkspaceInvitation>>()
-            var membershipAttempts = 0
-            var invitationAttempts = 0
-            var membershipsCancelled = false
-            var invitationsCancelled = false
-            auth.membershipsAction = {
-                if (++membershipAttempts == 1) {
-                    membershipsGate.awaitCancel { membershipsCancelled = true }
-                } else {
-                    auth.available
-                }
-            }
-            auth.pendingInvitationsAction = {
-                if (++invitationAttempts == 1) {
-                    invitationsGate.awaitCancel { invitationsCancelled = true }
-                } else {
-                    emptyList()
-                }
-            }
+            val reads = EntryReads(auth)
+            reads.memberships.onRetry = { auth.available }
+            reads.invitations.onRetry = { emptyList() }
             check(auth) { model, _ ->
                 runStep { model.foregroundChanged(true) }
-                assertEquals(1, membershipAttempts)
-                assertEquals(1, invitationAttempts)
+                reads.assertAttempts(1)
 
                 runStep { retireWith(auth, model) }
-                assertTrue(membershipsCancelled)
-                assertTrue(invitationsCancelled)
+                assertTrue(reads.memberships.cancelled)
+                assertTrue(reads.invitations.cancelled)
                 verifySettled(model)
 
-                advanceAndRun(48_000L)
-                assertEquals(1, invitationAttempts)
+                expectAfter(48_000L) { assertEquals(1, reads.invitations.attempts) }
                 verifySettled(model)
             }
         }
 
         verifyRetirement(
             retireWith = { _, model -> model.signOut(model.uiState.value.generation) },
-            verifySettled = { model ->
-                assertEquals(SessionStage.SignIn, model.uiState.value.stage)
-            },
+            verifySettled = { assertEquals(SessionStage.SignIn, it.uiState.value.stage) },
         )
         verifyRetirement(
             retireWith = { auth, _ ->
                 auth.state.value = testAuthenticationState("user-b", "session-b", "org-b")
             },
-            verifySettled = { model ->
-                assertEquals(SessionStage.Ready, model.uiState.value.stage)
-                assertEquals("user-b", model.uiState.value.ready?.identity?.userId)
-                assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
-            },
-        )
+        ) { model ->
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertEquals("user-b", model.uiState.value.ready?.identity?.userId)
+            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
+        }
     }
 }

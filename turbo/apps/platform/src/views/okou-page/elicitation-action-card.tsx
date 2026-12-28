@@ -23,9 +23,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Radio,
   RadioGroup,
   Select,
@@ -45,7 +42,6 @@ import {
   ArrowLeft,
   Ellipsis,
   ClipboardList,
-  Info,
   Loader2,
 } from "lucide-react";
 import type { FormEvent, KeyboardEvent } from "react";
@@ -66,16 +62,23 @@ import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
 import { connectorCatalogIcon } from "./components/settings/connector-icons.tsx";
-import { PermissionGrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
+import {
+  DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN,
+  USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS,
+  parseUserPermissionGrantExpiresIn,
+  permissionGrantExpiryText,
+} from "../../signals/permission-allow/permission-grant-expiration.ts";
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
+import { AllowDurationItems } from "./components/allow-duration.tsx";
 import {
   PermissionCard,
   PermissionDecisionButtons,
   PermissionResult,
   ProviderReviewDialog,
 } from "./components/permission-card.tsx";
-import { permissionGrantExpiryText } from "../../signals/permission-allow/permission-grant-expiration.ts";
 import { now } from "../../lib/time.ts";
 import { useCardReceiptLabel } from "./use-card-receipt.ts";
+import { ChatActionCardFacts } from "./components/chat-action-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
   ProviderApprovalSummary,
@@ -152,22 +155,69 @@ function useMemberForm(signals: ElicitationActionSignals) {
   return { form, answered, loading, failed };
 }
 
-function PermissionError({ save = false }: { readonly save?: boolean }) {
+function usePermissionError(save: boolean) {
   const { t } = useTranslation();
+  return t(($) => {
+    return save
+      ? $.authorization.permission.errors.updateFailed
+      : $.chat.elicitation.loadFailed;
+  });
+}
+
+function PermissionError({ save = false }: { readonly save?: boolean }) {
+  const error = usePermissionError(save);
   return (
     <span
       role="alert"
       className="flex items-center gap-1.5 text-xs leading-4 text-destructive"
     >
       <AlertCircle className="size-3.5 shrink-0" aria-hidden />
-      <span className="whitespace-normal">
-        {t(($) => {
-          return save
-            ? $.authorization.permission.errors.updateFailed
-            : $.chat.elicitation.loadFailed;
-        })}
-      </span>
+      <span className="whitespace-normal">{error}</span>
     </span>
+  );
+}
+
+function useProviderCard(signals: ElicitationActionSignals) {
+  const member = useMemberForm(signals);
+  const { form } = member;
+  const provider = useProviderSummary(signals, form);
+  const choices = useWorkspaceChoices(form);
+  const status = useGet(form?.grantStatus$ ?? idleGrantStatus$);
+  const verify = !!choices && status?.verify === true;
+  return { ...member, provider, choices, status, verify };
+}
+
+type ProviderCardState = ReturnType<typeof useProviderCard>;
+
+function ProviderDecision({
+  signals,
+  card,
+  form,
+  choices,
+}: {
+  readonly signals: ElicitationActionSignals;
+  readonly card: ProviderCardState;
+  readonly form: ElicitationFormSignals;
+  readonly choices: NonNullable<ProviderCardState["choices"]>;
+}) {
+  return (
+    <div className="flex w-full min-w-0 items-center justify-end gap-2 text-sm">
+      {card.verify ? (
+        <ElicitationFormLoading
+          signals={signals}
+          unavailable={false}
+          failed
+          compact
+        />
+      ) : (
+        <GrantActions
+          signals={signals}
+          form={form}
+          choices={choices}
+          forward={card.provider.forward}
+        />
+      )}
+    </div>
   );
 }
 
@@ -178,137 +228,113 @@ function ProviderPermissionCard({
   readonly signals: ElicitationActionSignals;
   readonly variant: ElicitationActionCardVariant;
 }) {
-  const { form, answered, loading, failed } = useMemberForm(signals);
-  const provider = useProviderSummary(signals, form);
-  const choices = useWorkspaceChoices(form);
-  const status = useGet(form?.grantStatus$ ?? idleGrantStatus$);
-  const verify = !!choices && status?.verify === true;
-  const controls =
-    form && choices ? (
-      <div
-        className={cn(
-          "flex w-full min-w-0 items-center gap-2 text-sm",
-          variant !== "standalone" &&
-            "@[640px]:w-auto @[640px]:max-w-3/5 @[640px]:shrink-0",
-        )}
-      >
-        {verify ? (
-          <ElicitationFormLoading
-            signals={signals}
-            unavailable={false}
-            failed
-            compact
+  const card = useProviderCard(signals);
+  if (variant !== "standalone") {
+    return <InlineProviderCard signals={signals} card={card} />;
+  }
+  const { form, provider, choices, verify } = card;
+  return (
+    <ChatCard
+      data-testid="elicitation-action-card"
+      className="grid w-full min-w-0 items-start p-5 sm:p-6"
+    >
+      {form && choices ? (
+        <div className="grid min-w-0 gap-4">
+          <ProviderApprovalSummary
+            provider={provider}
+            message={form.payload.message}
           />
-        ) : (
-          <GrantActions
+          {choices.description && (
+            <p className="text-sm text-muted-foreground wrap-anywhere">
+              {approvalPrompt(choices.description)}
+            </p>
+          )}
+          {verify && <PermissionError save />}
+          <ProviderDecision
             signals={signals}
+            card={card}
             form={form}
             choices={choices}
-            forward={provider.forward}
           />
-        )}
-      </div>
-    ) : null;
-  if (variant === "standalone") {
+          <ConversationLink threadId={form.threadId} />
+        </div>
+      ) : (
+        <ElicitationFormResource
+          signals={signals}
+          variant={variant}
+          provider={provider}
+        />
+      )}
+    </ChatCard>
+  );
+}
+
+/** What the request is about, when its title has not already said so. */
+function providerTarget({ form, provider, choices }: ProviderCardState) {
+  if (form && choices) {
     return (
-      <ChatCard
-        data-testid="elicitation-action-card"
-        className="grid w-full min-w-0 items-start p-5 sm:p-6"
-      >
-        {form && choices ? (
-          <div className="grid min-w-0 gap-4">
-            <ProviderApprovalSummary
-              provider={provider}
-              message={form.payload.message}
-            />
-            {choices.description && (
-              <p className="text-sm text-muted-foreground wrap-anywhere">
-                {approvalPrompt(choices.description)}
-              </p>
-            )}
-            {verify && <PermissionError save />}
-            {controls}
-            <ConversationLink threadId={form.threadId} />
-          </div>
-        ) : (
-          <ElicitationFormResource
-            signals={signals}
-            variant={variant}
-            provider={provider}
-          />
-        )}
-      </ChatCard>
+      approvalTarget(provider, form.payload.message) ||
+      (provider.question && provider.name)
     );
   }
+  return provider.question
+    ? provider.name
+    : (provider.title ?? form?.payload.message);
+}
 
-  const summary = providerCardSummary({
-    provider,
-    form,
-    choices,
-    failed,
-    verify,
-  });
+function InlineProviderCard({
+  signals,
+  card,
+}: {
+  readonly signals: ElicitationActionSignals;
+  readonly card: ProviderCardState;
+}) {
+  const { form, answered, loading, failed, provider, choices, status, verify } =
+    card;
+  const error = usePermissionError(verify);
   return (
     <PermissionCard
       testId="elicitation-action-card"
       busy={loading || !!(status?.locked && !status.decided)}
       icon={provider.icon}
       connectorName={provider.name}
-      description={summary.description}
-      detail={summary.detail}
-    >
-      {controls ??
-        (form ? (
-          <ProviderReview form={form} signals={signals} provider={provider} />
-        ) : answered ? (
-          <GrantReceipt signals={signals} forward={provider.forward} />
-        ) : (
-          <ElicitationFormLoading
-            signals={signals}
-            unavailable={form === null}
-            failed={failed}
-            compact
+      question={provider.question}
+      description={
+        <ChatActionCardFacts facts={[providerTarget(card), provider.account]} />
+      }
+      details={
+        form &&
+        choices && (
+          <ProviderDetails
+            provider={provider}
+            message={form.payload.message}
+            description={choices.description}
           />
-        ))}
+        )
+      }
+      error={(failed || verify) && error}
+    >
+      {form && choices ? (
+        <ProviderDecision
+          signals={signals}
+          card={card}
+          form={form}
+          choices={choices}
+        />
+      ) : form ? (
+        <ProviderReview form={form} signals={signals} provider={provider} />
+      ) : answered ? (
+        <GrantReceipt signals={signals} forward={provider.forward} />
+      ) : (
+        <ElicitationFormLoading
+          signals={signals}
+          unavailable={form === null}
+          failed={failed}
+          compact
+        />
+      )}
     </PermissionCard>
   );
-}
-
-function providerCardSummary({
-  provider,
-  form,
-  choices,
-  failed,
-  verify,
-}: {
-  readonly provider: ProviderSummary;
-  readonly form?: ElicitationFormSignals | null;
-  readonly choices?: WorkspaceApproval;
-  readonly failed: boolean;
-  readonly verify: boolean;
-}) {
-  const description =
-    form && choices
-      ? approvalTarget(provider, form.payload.message)
-      : (provider.title ?? form?.payload.message);
-  if (failed || verify) {
-    return { description, detail: <PermissionError save={verify} /> };
-  }
-  const detail =
-    form && choices ? (
-      <ProviderDetails
-        provider={provider}
-        message={form.payload.message}
-        description={choices.description}
-      />
-    ) : (
-      provider.account && (
-        <p className="truncate text-xs leading-5 text-muted-foreground">
-          {provider.account}
-        </p>
-      )
-    );
-  return { description, detail };
 }
 
 function ProviderReview({
@@ -455,9 +481,8 @@ function ElicitationFormLoading({
   }
   const retry = (
     <Button
-      size="sm"
       variant="neutral"
-      className="shrink-0 self-end @[640px]:self-auto"
+      className="shrink-0 px-3"
       onClick={() => {
         load(viewSignal);
       }}
@@ -525,6 +550,7 @@ function ToolGrantCard({
   readonly signals: ElicitationActionSignals;
   readonly standalone: boolean;
 }) {
+  const { t } = useTranslation();
   const { form, answered, loading, failed } = useMemberForm(signals);
   const meta = useLoadable(grant.metadata$);
   const metadata = meta.state === "hasData" ? meta.data : null;
@@ -532,6 +558,15 @@ function ToolGrantCard({
   const { name, description } = useGrantSummary(grant, metadata);
   const status = useGet(form?.grantStatus$ ?? grant.history$);
   const { locked, decided, approved, verify } = status;
+  const error = usePermissionError(verify);
+  const scope = t(($) => {
+    return $.chat.elicitation.grantScopeSummary;
+  });
+  const lifetime = approved ? (
+    <GrantExpiry grant={grant} fallback={scope} />
+  ) : (
+    scope
+  );
   return (
     <>
       <PermissionCard
@@ -539,23 +574,20 @@ function ToolGrantCard({
         busy={loading || (locked && !decided)}
         icon={metadata?.icon ?? connectorCatalogIcon(slug)}
         connectorName={name}
-        description={description}
-        detail={
-          failed || verify ? (
-            <PermissionError save={verify} />
-          ) : (
-            <GrantDetails
-              approved={approved}
-              grant={grant}
-              description={description}
-            />
-          )
+        description={<ChatActionCardFacts facts={[description, lifetime]} />}
+        details={
+          <>
+            <p className="font-medium">{description}</p>
+            <p className="text-muted-foreground">
+              {t(($) => {
+                return $.chat.elicitation.grantScope;
+              })}
+            </p>
+          </>
         }
+        error={(failed || verify) && error}
       >
-        <div className="flex w-full min-w-0 items-center gap-2 text-sm @max-xs:gap-1 @max-xs:[&>[role=combobox]]:w-24 @[640px]:w-auto @[640px]:max-w-3/5 @[640px]:shrink-0">
-          {!verify && !decided && (form || loading) && (
-            <GrantDuration grant={grant} disabled={locked} />
-          )}
+        <div className="flex w-full min-w-0 items-center justify-end gap-2 text-sm">
           {form && !verify ? (
             <GrantActions signals={signals} form={form} />
           ) : answered ? (
@@ -572,56 +604,6 @@ function ToolGrantCard({
       </PermissionCard>
       {standalone && form && <ConversationLink threadId={form.threadId} />}
     </>
-  );
-}
-
-function GrantDetails({
-  approved,
-  grant,
-  description,
-}: {
-  readonly approved: boolean;
-  readonly grant: Grant;
-  readonly description: string;
-}) {
-  const { t } = useTranslation();
-  const scope = t(($) => {
-    return $.chat.elicitation.grantScopeSummary;
-  });
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            className="flex h-5 max-w-full items-center gap-1 rounded text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground"
-            aria-label={t(($) => {
-              return $.authorization.permissionBatch.details;
-            })}
-          >
-            <span className="truncate">
-              {approved ? (
-                <GrantExpiry grant={grant} fallback={scope} />
-              ) : (
-                scope
-              )}
-            </span>
-            <Info size={13} className="shrink-0" aria-hidden />
-          </button>
-        }
-      />
-      <PopoverContent
-        align="start"
-        className="w-72 max-w-(--available-width) space-y-2 p-3 text-sm wrap-anywhere"
-      >
-        <p className="font-medium">{description}</p>
-        <p className="text-muted-foreground">
-          {t(($) => {
-            return $.chat.elicitation.grantScope;
-          })}
-        </p>
-      </PopoverContent>
-    </Popover>
   );
 }
 
@@ -652,25 +634,17 @@ function GrantReceipt({
   }
   const allowed = result === "approved";
   return (
-    <div className="flex min-w-0 flex-col @[640px]:items-end">
-      {/* The callback authorizes a resume. Only Gmail can confirm the forward. */}
-      {forward && allowed ? (
-        <span role="status" className="text-sm font-medium">
-          {t(($) => {
-            return $.chat.elicitation.gmail.forwardAllowed;
-          })}
-        </span>
-      ) : (
-        <PermissionResult allowed={allowed}>
-          {t(($) => {
-            return !allowed
-              ? $.chat.permissions.denied
-              : signals.grant
-                ? $.chat.permissions.updated
-                : $.authorization.permissionBatch.allowed;
-          })}
-        </PermissionResult>
-      )}
+    <div className="ml-auto flex min-w-0 flex-col items-end">
+      <PermissionResult allowed={allowed}>
+        {t(($) => {
+          return !allowed
+            ? $.chat.permissions.denied
+            : forward
+              ? // The callback authorizes a resume. Only Gmail can confirm the forward.
+                $.chat.elicitation.gmail.forwardAllowed
+              : $.chat.permissions.allowed;
+        })}
+      </PermissionResult>
       {failure && <span className="text-xs text-destructive">{failure}</span>}
     </div>
   );
@@ -689,33 +663,9 @@ function GrantExpiry({
       ? permissionGrantExpiryText(expiresAt.data, now())
       : null;
   return expiry ? (
-    <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
-      {expiry}
-    </span>
+    <span className="text-amber-700 dark:text-amber-400">{expiry}</span>
   ) : (
     fallback
-  );
-}
-
-function GrantDuration({
-  grant,
-  disabled,
-}: {
-  readonly grant: Grant;
-  readonly disabled: boolean;
-}) {
-  const { t } = useTranslation();
-  const duration = useGet(grant.duration$);
-  const selectDuration = useSet(grant.selectDuration$);
-  return (
-    <PermissionGrantDurationSelect
-      value={duration}
-      onValueChange={selectDuration}
-      disabled={disabled}
-      ariaLabel={t(($) => {
-        return $.chat.permissions.duration;
-      })}
-    />
   );
 }
 
@@ -755,8 +705,8 @@ function SavedGrantActions({
       {alertKind === "submit" && <SavedDecisionAlert saved={saved} />}
       {alertKind === "load" && <ElicitationFormAlert kind={alertKind} />}
       <Button
-        size="sm"
         variant="neutral"
+        className="shrink-0 px-3"
         pending={pending}
         disabled={busy}
         onClick={notify}
@@ -866,7 +816,7 @@ function GrantActions({
   return (
     signals.grant && (
       <ToolGrantButtons
-        grant={signals.grant}
+        form={form}
         busy={busy}
         pending={pending}
         deny={() => {
@@ -887,19 +837,24 @@ function GrantActions({
 }
 
 function ToolGrantButtons({
-  grant,
+  form,
   busy,
   pending,
   deny,
   allow,
 }: {
-  readonly grant: Grant;
+  readonly form: ElicitationFormSignals;
   readonly busy: boolean;
   readonly pending: ElicitationInFlightAction;
   readonly deny: () => void;
   readonly allow: (duration: UserPermissionGrantExpiresIn) => void;
 }) {
-  const duration = useGet(grant.duration$);
+  // The answer being sent, or the last one that failed, keeps its duration.
+  const chosen = useGet(form.draft$).duration;
+  const duration =
+    parseUserPermissionGrantExpiresIn(
+      typeof chosen === "string" ? chosen : null,
+    ) ?? DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
   return (
     <PermissionDecisionButtons
       disabled={busy}
@@ -911,6 +866,14 @@ function ToolGrantButtons({
             : undefined
       }
       deny={deny}
+      allowLabel={allowDurationMenuLabel(duration)}
+      allowMenu={
+        <AllowDurationItems
+          options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
+          value={duration}
+          allow={allow}
+        />
+      }
       allow={() => {
         allow(duration);
       }}
@@ -1284,7 +1247,7 @@ function ElicitationFormFooter({
               <PermissionResult allowed={decision === "approved"}>
                 {t(($) => {
                   return decision === "approved"
-                    ? $.authorization.permissionBatch.allowed
+                    ? $.chat.permissions.allowed
                     : $.chat.permissions.denied;
                 })}
               </PermissionResult>

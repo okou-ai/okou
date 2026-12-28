@@ -57,6 +57,7 @@ import type {
 } from "../../signals/chat-page/thread-mail.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { smoothMailDraftExpansion$ } from "../../signals/external/feature-switch.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
@@ -261,6 +262,7 @@ function MailDraftBatchSelection({
               return member.mailDraftId;
             }),
             !allExpanded,
+            signal,
           );
         }}
       >
@@ -353,7 +355,13 @@ function MailDraftBatchListRow({
   readonly batchTitle: string;
 }) {
   const current = useLastLoadable(row$);
-  const row = current.state === "hasData" ? current.data : resolved;
+  // Never show a previously actionable row after its own refresh failed.
+  const row =
+    current.state === "hasData"
+      ? current.data
+      : current.state === "hasError" && !resolved?.readFailed
+        ? undefined
+        : resolved;
   if (row === null) {
     return null;
   }
@@ -784,7 +792,14 @@ function MailDraftBatchEmailActions({
       ) : null}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {unknown || draft?.status === "sending" ? (
-          <Button type="button" variant="quiet" size="sm" onClick={refresh}>
+          <Button
+            type="button"
+            variant="quiet"
+            size="sm"
+            onClick={() => {
+              refresh();
+            }}
+          >
             {t(($) => {
               return $.chat.mail.refreshStatus;
             })}
@@ -921,13 +936,14 @@ function MailDraftBatchEmailDetails({
 function MailDraftBatchEmail({ row, signals, batchTitle }: BatchEmailProps) {
   const { t } = useTranslation();
   const expand = useSet(signals.expand$);
+  const signal = useViewSignal();
   const state = useBatchEmailState(row, signals);
   return (
     <Collapsible.Root
       open={state.expanded && !state.loading}
       onOpenChange={() => {
         // A second press while the panel is still closed cancels the request.
-        expand([row.mailDraftId], !state.expanded);
+        expand([row.mailDraftId], !state.expanded, signal);
       }}
       data-testid="mail-draft-batch-row"
       data-mail-draft-id={row.mailDraftId}
@@ -1313,12 +1329,16 @@ function MailDraftBatchConfirmation({
   confirm,
 }: BatchProps & {
   readonly confirming: boolean;
-  readonly confirm: (signal: AbortSignal) => Promise<void>;
+  readonly confirm: (
+    viewSignal: AbortSignal,
+    rootSignal: AbortSignal,
+  ) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const pending = useGet(signals.pending$);
   const cancel = useSet(signals.cancel$);
-  const signal = useViewSignal();
+  const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const busy = confirming;
   const sending = pending?.action === "send";
   const quantity = pending?.mails.length ?? 0;
@@ -1380,7 +1400,7 @@ function MailDraftBatchConfirmation({
             variant={sending ? "default" : "destructive"}
             disabled={busy}
             onClick={() => {
-              detach(confirm(signal), Reason.DomCallback);
+              detach(confirm(viewSignal, rootSignal), Reason.DomCallback);
             }}
           >
             {busy ? (

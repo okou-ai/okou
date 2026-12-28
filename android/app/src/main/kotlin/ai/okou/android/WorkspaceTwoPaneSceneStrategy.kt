@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.artifactPreviewTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -40,7 +39,6 @@ internal enum class WorkspacePane(val start: Boolean) {
     Detail(false),
     HubDetail(false),
     ExpandedCode(false),
-    Preview(false),
 }
 
 internal class WorkspacePaneBack(val previous: WorkspacePane, val onBack: () -> Unit)
@@ -96,6 +94,7 @@ internal class WorkspaceTwoPaneScene(
 
     override val content: @Composable () -> Unit = {
         val detailExpanded = detailEntry != null && isPaneActive(key) && expandHost.expanded
+        val focus = remember { PaneFocus() }
         // A side bar or cutout widens the list pane, whose ground runs under it.
         val sides = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         val listEnd =
@@ -106,6 +105,7 @@ internal class WorkspaceTwoPaneScene(
                 Modifier.width(listEnd - 1.dp)
                     .fillMaxHeight()
                     .align(Alignment.CenterStart)
+                    .then(focus.observer)
                     .consumeWindowInsets(sides.only(WindowInsetsSides.End))
                     .then(if (detailExpanded) Modifier.drawWithContent {} else Modifier)
             LiveTransitionLayer(
@@ -114,7 +114,9 @@ internal class WorkspaceTwoPaneScene(
                     if (detailExpanded) Lifecycle.State.CREATED else Lifecycle.State.RESUMED,
                 modifier = listModifier,
             ) {
-                listEntry.Content()
+                CompositionLocalProvider(LocalListPaneFocusObserver provides focus.observer) {
+                    listEntry.Content()
+                }
             }
             if (!detailExpanded) {
                 VerticalDivider(
@@ -131,7 +133,11 @@ internal class WorkspaceTwoPaneScene(
                                 Modifier.padding(start = listEnd)
                                     .consumeWindowInsets(sides.only(WindowInsetsSides.Start)),
                         )
-                Box(detailModifier) { detailEntry.Content() }
+                Box(detailModifier) {
+                    CompositionLocalProvider(LocalPaneFocus provides focus) {
+                        detailEntry.Content()
+                    }
+                }
             }
         }
     }
@@ -210,7 +216,6 @@ internal fun WorkspaceTwoPaneLayout(
     showDetail: Boolean,
     modifier: Modifier = Modifier,
     hubDetail: Boolean = false,
-    hubPreview: Boolean = false,
     composerKey: String? = null,
     showingFullCode: Boolean = false,
     animateNavigation: Boolean = true,
@@ -225,7 +230,6 @@ internal fun WorkspaceTwoPaneLayout(
         when {
             expandedCode -> WorkspacePane.ExpandedCode
             showList -> WorkspacePane.Start
-            hubDetail && hubPreview -> WorkspacePane.Preview
             hubDetail -> WorkspacePane.HubDetail
             else -> WorkspacePane.Detail
         }
@@ -266,7 +270,7 @@ internal fun WorkspaceTwoPaneLayout(
                 stackDirection == WorkspacePageDirection.Pop &&
                     from.pane == WorkspacePane.ExpandedCode &&
                     to.pane == WorkspacePane.Start &&
-                    !showingFullCode -> WorkspacePageTransition(WorkspacePageDirection.Pop)
+                    !showingFullCode -> WorkspacePageDirection.Pop
                 else -> null
             }
         },
@@ -348,9 +352,4 @@ internal fun workspacePhoneTransition(
     from: WorkspacePaneEntry,
     to: WorkspacePaneEntry,
     stackDirection: WorkspacePageDirection?,
-): WorkspacePageTransition? {
-    if (from.wide || to.wide || stackDirection == null) return null
-    return if (from.pane == WorkspacePane.Preview || to.pane == WorkspacePane.Preview) {
-        artifactPreviewTransition(stackDirection)
-    } else WorkspacePageTransition(stackDirection)
-}
+): WorkspacePageDirection? = if (from.wide || to.wide) null else stackDirection

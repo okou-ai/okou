@@ -50,9 +50,9 @@ async fn cancelled_restore_keeps_original_transport_and_not_parkable_policy() {
     assert_eq!(response.raw(), raw);
     pending_once(operation.as_mut()).await;
     for _ in 0..2 {
-        let mut join = Box::pin(exchange.join());
+        let mut join = std::pin::pin!(exchange.join());
         pending_once(join.as_mut()).await;
-        let mut connection_join = Box::pin(connection.join());
+        let mut connection_join = std::pin::pin!(connection.join());
         pending_once(connection_join.as_mut()).await;
     }
     status_roundtrip(&client, &mut peer).await.unwrap();

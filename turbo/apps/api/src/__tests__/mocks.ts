@@ -43,6 +43,9 @@ import {
 type ClerkHttpEndpoint =
   "memberships" | "organization" | "users" | "invitations" | "roles";
 type AsyncMock = Mock<(...args: unknown[]) => Promise<unknown>>;
+type WebPushSend = (
+  ...args: Parameters<typeof import("web-push").sendNotification>
+) => Promise<unknown>;
 type AblyBatchPublish = (
   spec: BatchPublishSpec,
 ) => Promise<
@@ -336,7 +339,7 @@ export interface ApiTestMocks {
     };
   };
   readonly webpush: {
-    readonly sendNotification: AsyncMock;
+    readonly sendNotification: Mock<WebPushSend>;
   };
   readonly telegram: {
     readonly getFile: AsyncMock;
@@ -644,7 +647,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     slack,
     stripe,
     webpush: {
-      sendNotification: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+      sendNotification: vi.fn<WebPushSend>(),
     },
     telegram,
     sentry: {
@@ -1264,16 +1267,11 @@ vi.mock("@clerk/backend/webhooks", () => {
 
 vi.mock("web-push", async (importActual) => {
   const actual = await importActual<typeof import("web-push")>();
+  const { sendNotification } = apiTestMocks.webpush;
   return {
     ...actual,
-    default: {
-      sendNotification: (...args: unknown[]): Promise<unknown> => {
-        return apiTestMocks.webpush.sendNotification(...args);
-      },
-    },
-    sendNotification: (...args: unknown[]): Promise<unknown> => {
-      return apiTestMocks.webpush.sendNotification(...args);
-    },
+    default: { sendNotification },
+    sendNotification,
   };
 });
 

@@ -1,11 +1,11 @@
 import type { LinkLayout } from "@okouai/api-contracts/contracts/link-layout";
 
-import { env } from "./env";
+import { env, sitePreviewScope } from "./env";
 
-export function hostedLinkDomain(layout: LinkLayout): string {
+export function hostedLinkSuffix(layout: LinkLayout): string {
   return layout === "current"
-    ? env("OKOU_PUBLIC_HOST_DOMAIN")
-    : env("ZERO_HOST_DOMAIN");
+    ? `${sitePreviewScope().suffix}.${env("OKOU_PUBLIC_HOST_DOMAIN")}`
+    : `.${env("ZERO_HOST_DOMAIN")}`;
 }
 
 export function hostedLinkScheme(layout: LinkLayout): string {
@@ -16,5 +16,5 @@ export function hostedLinkScheme(layout: LinkLayout): string {
 
 /** Origin of a hosted-site or share host label in the given layout. */
 export function hostedLinkOrigin(layout: LinkLayout, label: string): string {
-  return `${hostedLinkScheme(layout)}://${label}.${hostedLinkDomain(layout)}`;
+  return `${hostedLinkScheme(layout)}://${label}${hostedLinkSuffix(layout)}`;
 }

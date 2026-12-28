@@ -96,8 +96,7 @@ class ChatReadBindingsTest {
         val moved = page.events[1] as ChatEventsEventsItemVariant2
         assertEquals(17L, created.seqId)
         assertEquals(23L, moved.seqId)
-        assertNull(created.projectId)
-        assertNull(moved.projectId)
+        assertAllNull(created.projectId, moved.projectId)
         assertEquals(
             JsonPrimitive("extra"),
             json.encodeToJsonElement(created.modelSettings!!.getValue("claude-code/test").effort),
@@ -138,8 +137,7 @@ class ChatReadBindingsTest {
 
         val thread =
             json.decodeFromJsonElement<ChatArchive>(fixture.wire("archive")).chatThreads.single()
-        assertNull(thread.selectedModel)
-        assertNull(thread.computerUseHostId)
+        assertAllNull(thread.selectedModel, thread.computerUseHostId)
         // Canonical input accepts historical wire before its semantic/domain normalization.
         assertEquals(JsonPrimitive("ultrafast"), json.encodeToJsonElement(thread.serviceTier))
         assertEquals(

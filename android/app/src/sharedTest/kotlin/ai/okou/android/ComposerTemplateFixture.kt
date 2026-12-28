@@ -45,8 +45,10 @@ internal object ComposerTemplateFixture {
 
     fun install(fixture: ComposerApiFixture) {
         fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
-            jsonResponse(Builtins)
+            Builtins.toJsonResponse()
         }
-        fixture.chats.interceptCommandPath("/api/user-templates", "GET") { jsonResponse(Workspace) }
+        fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
+            Workspace.toJsonResponse()
+        }
     }
 }

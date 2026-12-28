@@ -1981,11 +1981,11 @@ describe("FW-9: Codex model provider firewall", () => {
       );
       const body = tokenBody("CHATGPT_ACCESS_TOKEN", actor.userId, providerId);
 
-      // Even with forceRefresh=true, firewall auth reads the stored token without refreshing.
+      // Normal firewall auth reads the stored token without on-demand refresh.
       const beforeCron = await accept(
         firewallAuthApi.firewallAuth({
           headers,
-          body: { ...body, forceRefresh: true },
+          body,
         }),
         [200],
       );

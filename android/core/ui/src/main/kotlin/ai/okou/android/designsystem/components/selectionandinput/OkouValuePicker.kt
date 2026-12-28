@@ -1,5 +1,6 @@
 package ai.okou.android.designsystem.components.selectionandinput
 
+import ai.okou.android.SettingsMenuFocus
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -8,6 +9,7 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.rememberSettingsMenuFocus
 import ai.okou.android.settingsRowClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,11 +123,13 @@ fun <T : Any> OkouValuePicker(
     enabled: Boolean = true,
     showIndicator: Boolean = true,
     contentPadding: PaddingValues = OkouValuePickerDefaults.ContentPadding,
+    focusState: SettingsMenuFocus = rememberSettingsMenuFocus(),
 ) {
     val current = selected?.let { optionLabel(it) }
     Box {
         SettingsMenuTrigger(
             enabled = enabled,
+            focusState = focusState,
             menu = { expanded, close ->
                 WorkspaceMenu(
                     expanded = expanded,

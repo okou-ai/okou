@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
@@ -95,4 +95,92 @@ test("every review in the repository is valid", () => {
   });
 
   assert.equal(result.status, 0, result.stderr);
+});
+
+function platformReviews(names) {
+  return Object.fromEntries(
+    names.map((name) => {
+      const path = `docs/reviews/${name}.md`;
+      return [
+        path,
+        readFileSync(new URL(`../${path}`, import.meta.url), "utf8"),
+      ];
+    }),
+  );
+}
+
+test("Platform reviews catch generic refs and direct promise state without matching ordinary reads", (t) => {
+  const repository = createRepository(t);
+  const base = repository.commit(
+    platformReviews(["manual-request-state", "on-ref"]),
+  );
+  const head = repository.commit({
+    "turbo/apps/platform/src/signals/fixture.ts": [
+      "const ref$ = onRef<HTMLDivElement, [string]>(mount$);",
+      "const tasks$ = state<Promise<Page> | null>(null);",
+      "const result$ = state(Promise.resolve(null));",
+      "const draft$ = state<Page | Promise<Page> | null>(null);",
+      "const page$ = computed(async (get) => get(query$));",
+      "const selection$ = state(0);",
+    ].join("\n"),
+  });
+  const result = repository.run(base, head);
+  assert.equal(result.status, 0, result.stderr);
+  const prompts = result.stdout
+    .trim()
+    .split("\n")
+    .map((path) => readFileSync(path, "utf8"));
+  assert.equal(prompts.length, 2);
+  const matches = prompts.join("\n").match(/fixture\.ts:\d+:/g);
+  assert.deepEqual(matches?.sort(), [
+    "fixture.ts:1:",
+    "fixture.ts:2:",
+    "fixture.ts:3:",
+    "fixture.ts:4:",
+  ]);
+});
+
+test("Platform reviews flag signal factories, reloads and discarded reads in their owning layers", (t) => {
+  const repository = createRepository(t);
+  const base = repository.commit(
+    platformReviews(["signal-factories", "reload-scope", "loadable-hooks"]),
+  );
+  const head = repository.commit({
+    "turbo/apps/platform/src/signals/preview.ts": [
+      "function createCardSignals(id) {",
+      "  const item$ = computed(get => get(id$));",
+      "  return computed(get => get(item$));",
+      "}",
+      "const cards$ = computed(get => get(items$).map(createCardSignals));",
+      "const detail$ = computed(get => {",
+      "  get(catalogReload$);",
+      "  get(reads.revision$);",
+      "  return createCardSignals(get(selected$));",
+      "});",
+      "const onChange = { onSubscribed: refresh };",
+      "const invalidate = { invalidations: [reload$] };",
+      "set(reads.reload$);",
+      "const results = items.map(item => computed(() => item.name));",
+      "const nested$ = computed(() => computed(() => 1));",
+    ].join("\n"),
+    "turbo/apps/platform/src/views/preview.tsx": [
+      "useLoadable<Item>(details$);",
+      "useLastResolved(session.copyUrl$);",
+      "const item = useGet(item$);",
+      "useLoadableSet(save$);",
+    ].join("\n"),
+    "turbo/apps/platform/src/signals/__tests__/example.ts": "get(reload$);",
+  });
+  const result = repository.run(base, head);
+  assert.equal(result.status, 0, result.stderr);
+  const prompts = {};
+  for (const path of result.stdout.trim().split("\n")) {
+    const lines = readFileSync(path, "utf8").matchAll(/^    \S+:(\d+): /gm);
+    prompts[basename(path)] = Array.from(lines, (match) => Number(match[1]));
+  }
+  assert.deepEqual(prompts, {
+    "loadable-hooks.md": [1, 2],
+    "reload-scope.md": [7, 8, 11, 12, 13],
+    "signal-factories.md": [5, 9, 14, 15],
+  });
 });

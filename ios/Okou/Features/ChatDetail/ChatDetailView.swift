@@ -21,6 +21,9 @@ struct ChatDetailView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.openURL) private var openURL
   @Environment(\.chatFeedbackClearance) private var feedbackClearance
+  @Environment(\.chatFold) private var fold
+  @Environment(\.chatReadingHeight) private var readingHeight
+  @Environment(\.workspaceDisplay) private var display
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @State private var scrolling: ConversationScrollCoordinator
   @State private var composerHeight: CGFloat = 0
@@ -83,14 +86,14 @@ struct ChatDetailView: View {
   private var isRecoveringFailure: Bool {
     (resolvedRecovery ?? conversation.failureRecoveryActions.currentRecovery).isRecovering
   }
-  private var rows: [ConversationCollectionRow] {
+  private var projection: ConversationRowProjection {
     var localCalendar = calendar
     localCalendar.timeZone = timeZone
     return ConversationRowProjection(
       conversation: conversation, transcript: transcript, window: window,
       isSending: delivery.isSending, models: models,
       timeline: ConversationTimeline(now: localDay, calendar: localCalendar, locale: locale)
-    ).rows
+    )
   }
   /// This render's follow-up, only for the key this render's transcript selects. A pending read
   /// for a newer key, or a newly sent message, hides an older key's follow-up.
@@ -101,15 +104,21 @@ struct ChatDetailView: View {
 
   var body: some View {
     let displayedMessages = window.items.compactMap(\.message)
+    // A half-open screen has little room for text. Keep the header outside the
+    // scrolling area and let its safe area reserve the space exactly once.
+    let separateHeader = display.division != nil
+    let projection = self.projection
     ConversationCollectionView(
-      rows: rows, markdown: conversation.messageMarkdown, renderContext: renderContext,
+      rows: projection.rows, markdown: conversation.messageMarkdown, renderContext: renderContext,
       measurements: conversation.measurements,
       contentInsets: EdgeInsets(
-        top: topContentInset, leading: 0, bottom: composerHeight, trailing: 0),
+        top: separateHeader ? 0 : topContentInset, leading: 0,
+        bottom: readingHeight == nil ? composerHeight : OkouSpace.lg, trailing: 0),
       anchor: scrolling.anchor,
       scroll: scrolling.scroll,
       followsBottom: scrolling.followsBottom,
       sendTransition: scrolling.sendTransition,
+      showsReplyAvatars: projection.showsReplyAvatars,
       isLoadingHistory: syncStatus.isLoading && transcript.history == nil,
       phaseChanged: scrolling.phaseChanged, metricsChanged: scrolling.metricsChanged,
       rowsPresented: { id in
@@ -132,7 +141,7 @@ struct ChatDetailView: View {
           .environment(\.aiDataSharingGate, requireAIDataSharing)
       }
     )
-    .ignoresSafeArea(.container, edges: .vertical)
+    .ignoresSafeArea(.container, edges: separateHeader ? .bottom : .vertical)
     .overlay {
       if transcript.history == nil && syncStatus.historyError != nil {
         OkouEmptyState(
@@ -150,25 +159,9 @@ struct ChatDetailView: View {
     }
     .onChange(of: reduceMotion) { _, value in scrolling.setReduceMotion(value) }
     .overlay(alignment: .bottom) {
-      ZStack {
-        if showsBottomButton {
-          Button {
-            scrolling.jumpToLatest()
-          } label: {
-            // The same 44 pt glass circle as the header's controls.
-            OkouToolbarIcon("arrow-down").modifier(OkouGlassControl(shape: .circle))
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Scroll to bottom")
-          .accessibilityIdentifier("scroll-to-bottom")
-          .transition(
-            reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
-        }
+      if fold?.hasRoomForControls != true {
+        latestButton.padding(.bottom, feedbackClearance + OkouSpace.sm)
       }
-      .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-      .animation(reduceMotion ? nil : OkouMotion.press, value: showsBottomButton)
-      .allowsHitTesting(showsBottomButton)
-      .padding(.bottom, feedbackClearance + OkouSpace.sm)
     }
     .task(id: displayedMessages.last) { await scrolling.latestMessageChanged() }
     .onChange(of: gmailAttachmentReviews) { _, enabled in
@@ -224,6 +217,7 @@ struct ChatDetailView: View {
         Task { await conversation.connectorActions.refreshKnown() }
       }
     }
+    .modifier(ChatReadingPane())
     .safeAreaInset(edge: .bottom, spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
         if let issue = transcript.stopIssue {
@@ -273,6 +267,13 @@ struct ChatDetailView: View {
         composerHeight = $0
       }
       .chatFeedbackAnchor()
+      .modifier(ChatWritingPane())
+      .overlay(alignment: .top) {
+        // The center of the lower navigation row stays clear of the last readable line.
+        if fold?.hasRoomForControls == true {
+          latestButton.padding(.top, OkouSpace.md)
+        }
+      }
     }
     .modifier(
       ComposerVoiceAnimation(
@@ -316,6 +317,7 @@ extension ChatDetailView {
   private func rowContent(_ row: ConversationCollectionRow, anchor: ConversationScrollAnchor?)
     -> some View
   {
+    let showsAvatar = row.showsAvatar
     let motion: OkouAvatar.Motion = row.animatesAvatar && anchor != nil ? .animated : .still
     switch row.content {
     case .dateDivider(_, let label):
@@ -324,14 +326,15 @@ extension ChatDetailView {
         .padding(.top, OkouSpace.xl)
     case .share(let group, let topSpacing):
       sharingRow(
-        group, interiorDates: row.interiorDates, motion: motion, loadsAttachments: anchor != nil
+        group, interiorDates: row.interiorDates, motion: showsAvatar ? motion : nil,
+        loadsAttachments: anchor != nil
       )
       .background {
         if let anchor { ConversationRowAnchor(messageID: group.id, anchor: anchor) }
       }
       .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset)
       .padding(.top, topSpacing)
-    case .failure(let message, let state, let showsAvatar, let topSpacing):
+    case .failure(let message, let state, _, let topSpacing):
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
         if showsAvatar { assistantAvatar(motion) }
         AssistantFailureRecoveryCard(failure: state.failure, conversation: conversation)
@@ -344,11 +347,11 @@ extension ChatDetailView {
       questionCard(form, loadsState: anchor != nil)
         .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset)
         .padding(.top, OkouSpace.lg)
-    case .finished(let label, let showsAvatar):
+    case .finished(let label, _):
       finishedRow(label: label, avatar: showsAvatar ? motion : nil)
     case .earlier:
       ConversationEarlierMessagesButton(conversation: conversation, scrolling: scrolling)
-    case .work(let section, let expanded, let showsAvatar, let topSpacing):
+    case .work(let section, let expanded, let topSpacing):
       // The avatar shares the work summary's line instead of taking a line of its own.
       HStack(spacing: OkouSpace.sm) {
         if showsAvatar { assistantAvatar(motion) }
@@ -363,13 +366,13 @@ extension ChatDetailView {
       }
       .padding(EdgeInsets(top: topSpacing, leading: 20, bottom: 0, trailing: 20))
     case .message(
-      let message, let showsAvatar, let topSpacing, let pendingRetry, let isSending,
-      let isWorkHistory, let showsActions, let collapsedWorkSources):
+      let message, _, let topSpacing, let pendingRetry, let isSending,
+      let isWorkHistory, let actions, let collapsedWorkSources):
       messageRow(
         message, pendingRetry: pendingRetry, isSending: isSending,
         presentation: MessageRowPresentation(
           avatar: showsAvatar ? motion : nil, isWorkHistory: isWorkHistory,
-          showsActions: showsActions,
+          showsActions: actions == .inline,
           loadsAttachments: anchor != nil,
           collapsedWorkSources: collapsedWorkSources,
           followingImages: row.imageContinuations.flatMap(\.attachments))
@@ -380,11 +383,13 @@ extension ChatDetailView {
             messageID: message.id, anchor: anchor, aliases: row.imageContinuations.map(\.id))
         }
       }
+      // Keep the gap above a separate action bar inside the clipped cell for the selection handle.
       .padding(
         EdgeInsets(
           top: topSpacing, leading: ConversationCollectionRow.messageHorizontalInset,
-          bottom: 0, trailing: ConversationCollectionRow.messageHorizontalInset))
-    case .footer(let executionState, let showsAvatar):
+          bottom: actions == .usageRow ? OkouSpace.sm : 0,
+          trailing: ConversationCollectionRow.messageHorizontalInset))
+    case .footer(let executionState, _):
       ConversationFooterView(
         state: executionState, showsAvatar: showsAvatar, avatarMotion: motion,
         summary: conversation.activitySummary,
@@ -401,7 +406,6 @@ extension ChatDetailView {
         if let anchor { ConversationRowAnchor(messageID: "usage:\(runID)", anchor: anchor) }
       }
       .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset + OkouSpace.six)
-      .padding(.top, answer == nil ? 0 : OkouSpace.sm)
     }
   }
 
@@ -563,12 +567,13 @@ extension ChatDetailView {
         requireAIDataSharing { Task { await conversation.retry(pending) } }
       }
       .font(.okou(.caption))
+      .okouHoverEffect()
       .disabled(isSending)
     }
   }
 
   private func sharingRow(
-    _ group: ChatShareGroup, interiorDates: [String: String], motion: OkouAvatar.Motion,
+    _ group: ChatShareGroup, interiorDates: [String: String], motion: OkouAvatar.Motion?,
     loadsAttachments: Bool
   ) -> some View {
     ChatSharingRow(group: group, sharing: conversation.sharing) {
@@ -584,6 +589,10 @@ extension ChatDetailView {
               loadsAttachments: loadsAttachments))
         }
       }
+      .padding(
+        .leading,
+        motion == nil && group.messages.first?.role == .assistant
+          ? OkouAvatarSize.message + OkouSpace.sm : 0)
     }
   }
 
@@ -613,6 +622,28 @@ extension ChatDetailView {
   private var models: ChatModelSelectionStore.Presentation? {
     resolvedModels ?? conversation.modelSelection?.presentation
   }
+
+  private var latestButton: some View {
+    ZStack {
+      if showsBottomButton {
+        Button {
+          scrolling.jumpToLatest()
+        } label: {
+          // The same 44 pt glass circle as the header's controls.
+          OkouToolbarIcon("arrow-down").modifier(OkouGlassControl(shape: .circle))
+        }
+        .okouPlainButtonStyle(.circle)
+        .accessibilityLabel("Scroll to bottom")
+        .accessibilityIdentifier("scroll-to-bottom")
+        .transition(
+          reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
+      }
+    }
+    .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+    .animation(reduceMotion ? nil : OkouMotion.press, value: showsBottomButton)
+    .allowsHitTesting(showsBottomButton)
+  }
+
   /// The jump-to-latest control needs a displayed message as well as the reader's position.
   private var showsBottomButton: Bool {
     scrolling.isAwayFromLatest && window.items.contains { $0.message != nil }
@@ -656,7 +687,7 @@ private struct ConversationEarlierMessagesControl: View {
         .frame(height: 44)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .disabled(isLoading)
     .accessibilityLabel(isLoading ? "Loading earlier messages" : "Load earlier messages")
     .accessibilityIdentifier("load-earlier-messages")

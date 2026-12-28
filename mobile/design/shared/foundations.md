@@ -200,9 +200,8 @@ Web owns the canonical `--color-*` palette and `sidebar-border` definitions,
 synced into independent sRGB light and dark tokens on both Android and iOS.
 Both mobile clients share the same default product look: a pure white page
 canvas in light mode (dark surface in dark mode), warm `gray-50` sidebar
-chrome, neutral fills with no warm pink cast on white cards, neutral ink for
-text actions/focus/caret, and amber reserved exclusively for filled primary
-commitments.
+chrome, neutral copy and controls, and amber fills for primary commitments.
+Android also uses the workspace accent for interactive states and text buttons.
 
 - **Contrast floors:** Verify actual composited contrast in light, dark,
   selected, and pressed states—at least **4.5:1** for body and enabled action
@@ -216,17 +215,19 @@ commitments.
     `GroupedSelected` for selected filter chips on grouped grounds, and
     `nested-fill` for quiet nested capsules, progress tracks, and detail strips
     on cards).
-  - **Primary ink vs. primary amber commit:** Text actions, focus indicators,
-    the caret, selection controls, tab indicators, uploads, and active progress
-    draw neutral ink (`Primary` on Android; neutral accent ink on iOS).
-    `PrimaryAction` amber with `OnPrimaryAction` ink is used only for a filled
-    commit (Send, primary buttons, sign-in `Continue`, voice hold), for the
-    checked track of a switch under a white thumb, and for the registered active
-    Find match highlight in text/Markdown/code previews. Never draw white text
-    on amber or amber text on the page.
+  - **Default theme actions:** `PrimaryAction` amber with `OnPrimaryAction`
+    ink is used for filled commits (Send, primary buttons, sign-in `Continue`,
+    voice hold), circular photo/message selection marks,
+    Android's built-in Okou composer model mark, iOS standalone sign-in field
+    focus borders/rings, the For You corner brush texture and sending-option
+    progress bar, the registered active Find match highlight in
+    text/Markdown/code previews, and iOS Remote Computers/Sessions active
+    highlights (see [Color exceptions](#color-exceptions)). Keep ink on amber
+    and use a darker accent for text on light surfaces.
   - **Running & unread:** `Running` (`sky-600`, `#0084D1` in both appearances)
     for working spinners, unread dots, and Project badges. Conversation
-    activity uses the hollow four-petal Okou mark.
+    activity uses the filled, textured multi-palette four-petal Okou thinking
+    mark with sheen.
   - **Quiet, placeholder & trailing values:** `QuietMark` (`gray-500`) for
     auxiliary Inbox status glyphs, trailing marks, and Project fold chevrons
     (intentionally under `3:1`, so visible text or accessibility semantics
@@ -258,18 +259,42 @@ commitments.
   - Uses **opaque, borderless, flat tonal surfaces** with no blur and no
     control shadows (`FloatingControl`, `ComposerFill`, `CardFill`,
     `TonalFill`, `FieldFill`); only floating layers (menus, sheets, dialogs)
-    take Material elevation.
+    take Material elevation. Floating controls keep at least `1.09:1` contrast
+    against the page, sidebar and grouped ground in every theme.
   - Uses `Outline` (`gray-600`, keeping `3:1` contrast on the page) only where
     a boundary is essential to recognize control state or focus (checkboxes,
-    off-state switches, focused text fields, latched terminal modifier keys),
+    off-state switches, latched terminal modifier keys),
     and `OutlineVariant` (Web `border`) for `0.5dp` decorative hairlines on
     dividers, tables, picture frames, and timelines.
-  - Supports 8 workspace palettes: the default Okou palette plus 7 Material Color
-    Utilities Tonal Spot schemes (standard contrast) generated from seeds;
-    Okou's own semantic roles (`Running`, `QuietMark`, `Placeholder`,
-    `TrailingValue`, `GroupedBackground`, `FloatingControl`, tonal fills, swipe
-    fills) remain constant across palettes. Apply the active workspace's
-    resolved display mode to both the app and system bars.
+  - All eight workspace palettes follow Web in light and dark mode. Switching
+    palettes updates the page, sidebar, neutral ramp, selection layers,
+    interactive accents and filled actions together. Keep grouped grounds and
+    native status colors.
+    Only `System` follows the device's light or dark setting. System bars and
+    native text selection menus match their current page, sheet or dialog.
+    Changing appearance keeps open editors and their drafts in place.
+  - Use Web `brand-text` as `Primary` for focused field labels and borders,
+    checked form boxes, selected radios, search carets and linear progress.
+    Use `OnPrimary` (page color) for the check. Text buttons use this accent
+    or its stronger `brand-text-hover` shade when the pressed label needs
+    more contrast on a dialog. Keep body text, tonal buttons, navigation and
+    standalone keyboard outlines neutral. Keep loading spinners muted.
+  - Use `Primary` handles and a fixed, opaque workspace highlight for text
+    selection. Derive the highlight from `Primary` at Oklab lightness `0.92`
+    in light mode and `0.33` in dark mode. Keep it distinct from page, bubble,
+    row and field backgrounds. Body text, links, quotes, secondary text and
+    inline references keep their colors throughout selection and need at
+    least `4.5:1` contrast against the highlight. In light mode, approval
+    values and status messages use deeper shades even at rest so they read
+    on both the white row and the highlight. Keep the original icon colors.
+  - For filled actions, use the Web foreground for glyphs. To keep text at
+    `4.5:1`, use black labels on Golden Hour in both modes and on Berry Blush
+    and Blue Horizon in dark mode. In light Golden Hour, use the press ripple
+    over the resting fill to preserve label contrast. Use the Web foreground
+    for the ripple except on dark Blue Horizon, where it needs the black label
+    color to keep the arrow at `3:1`. Draw share selection marks above the row ripple.
+  - Clerk shares one color between text actions and button fills. Use Web
+    `brand-text` with `background` labels in its account and fallback sign-in views.
   - Snackbars use a flat `FloatingControl` card with `OnSurface` text and an
     `OnSurface` action (no inverse Material roles).
 - **iOS:**
@@ -281,15 +306,20 @@ commitments.
     hidden) and `0.5pt` hairline borders on general cards and resting inputs;
     grouped sheets present with an opaque system grouped ground from their root
     so partial detents stay opaque with white rows.
-  - Follows the default Okou product palette and system color scheme (optional
-    workspace color palettes are not currently synced to iOS).
+  - Uses neutral ink for text actions, focus, carets, selection controls, tab
+    indicators, uploads and progress unless a color exception applies.
+  - Follows the default Okou product palette and the local `Appearance` setting
+    (`System` by default, `Light`, or `Dark`; optional workspace color palettes
+    are not currently synced to iOS).
 
 ### Color exceptions
 
 This table is the single registry for intentional Okou color overrides (entries
 written with Material 3 role names specify the Android treatment, with iOS
 equivalents noted where both platforms override defaults; any unlisted control
-uses its platform default mapping).
+uses its platform default mapping). Amber and ink on filled actions describe
+Default. Android uses the selected theme’s action fill, glyph and readable
+label colors for those controls and the active Find highlight.
 
 | Control                                                                                                                                                                                                                                                  | Treatment and scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -298,7 +328,7 @@ uses its platform default mapping).
 | [Saved workflow recap labels](../features/conversation-cards.md#workflow-recaps)                                                                                                                                                    | Read-only connector tags use `OnSurfaceVariant` on `state-hover`; output tags use `OnSurface` text and check marks on `state-selected`.                                                                                                                                                                                                                                                                                                                                                                                                          |
 | [Queue count](../features/composer.md#queue-and-stop)                                                                                                                                                                               | `OnSurface` (neutral ink) container with `Surface` numeral so the badge stays neutral across all workspace palettes.                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | [Send](../features/composer.md#send-and-queue), [voice-hold reveal](../features/composer.md#voice-input), and primary commits                                                                                                      | `PrimaryAction` amber fill with `OnPrimaryAction` ink glyph or label; keyboard focus outline uses the ink foreground.                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Switches                                                                                                                                                                                                                                                 | `PrimaryAction` amber checked track with a white thumb; a disabled checked switch keeps a faded amber. Amber on white is below the `3:1` floor, so thumb position, size, and off-state outline carry the state too.                                                                                                                                                                                                                                                                                                                              |
+| Switches                                                                                                                                                                                                                                                 | Web `primary-400` checked track with a white thumb. Keep a faded track when disabled. Some fills fall below `3:1` against white, so thumb position, size and the off-state outline also convey state.                                                                                                                                                                                                                                                                                                                              |
 | [Stop](../features/composer.md#queue-and-stop)                                                                                                                                                                                      | Solid `Interrupt` coral circle with a white `16`-unit square glyph inside the platform minimum target (`48dp` Android / `44pt` iOS).                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Floating controls ([Inbox header and bottom bar](../features/inbox.md#home-toolbar), [conversation app bar](../features/conversation.md#transcript-and-app-bar))                                               | Android: flat `FloatingControl` circle or capsule, no edge or shadow, `OnSurface` glyph; `New Message` capsule uses `Placeholder`. iOS: clear Liquid Glass `44pt` circle or capsule (veiled `85%` over colored scenes).                                                                                                                                                                                                                                                                                                                          |
 | [Inbox rows](../features/inbox.md#chat-and-project-rows) and [For You entry](../features/for-you.md#inbox-entry)                                                                                               | Status glyphs, trailing marks, and the Project fold chevron use `QuietMark`; the unread dot and Project badges use `Running`. Marks stay `QuietMark` when selected and dim to the row's disabled content color only on disabled Android rows.                                                                                                                                                                                                                                                                                                      |
@@ -312,13 +342,16 @@ uses its platform default mapping).
 | [Settings group cards](../features/settings.md#settings-layout)                                                                                                                                                                     | Borderless, shadowless `GroupedRow` cards (white in light, `#1C1C1E` in dark) at `26dp` corners (Android) or native inset-grouped rows (iOS) on the neutral `GroupedBackground` page ground.                                                                                                                                                                                                                                                                                                                                                     |
 | [Segmented list rows](components.md#list-rows-and-segmented-lists)                                                                                                                                                                                       | Resting and disabled `SegmentedListItem` rows and loading skeletons use `GroupedRow`; selected rows use `SecondaryContainer` / `OnSecondaryContainer`.                                                                                                                                                                                                                                                                                                                                                                                           |
 | Other selected and current rows                                                                                                                                                                                                                          | Current two-pane chat row and selected composer candidates use translucent `state-selected` with ordinary foreground colors on both Android and iOS (`8%` hover layer when enabled on Android).                                                                                                                                                                                                                                                                                                                                                  |
-| [Inline references](#inline-references)                                                                                                                                                                                                                  | Keep the `PrimaryContainer` and `OnPrimaryContainer` pair in editors, notes, bubbles, and Find results. Use `32%` `Primary` for the internal separator. In fields and paragraphs containing references, use native selection color at `30%` in light mode and `20%` in dark mode so selected text stays readable over `PrimaryContainer`.                                                                                                                                                                                                        |
+| [Inline references](#inline-references)                                                                                                                                                                                                                  | Keep the `PrimaryContainer` and `OnPrimaryContainer` pair in editors, notes, bubbles, and Find results. Use `32%` `Primary` for the internal separator. Use the shared Android text selection colors over `PrimaryContainer`.                                                                                                                                                                                                                                                                                                                    |
 | [Options preview template variables](../features/conversation-cards.md#options-preview-and-confirmation)                                                                                                                            | `TertiaryContainer` highlight with `OnTertiaryContainer` Medium-weight text span on `FieldFill`.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | [Confirmed Options selection](../features/conversation-cards.md#options-preview-and-confirmation)                                                                                                                                   | Decorative `16dp` `OnSurfaceVariant` check distinguishes the submitted choice from the preview; its label stays `bodyMedium` in `OnSurfaceVariant`.                                                                                                                                                                                                                                                                                                                                                                                              |
-| [Selected conversation share messages](../features/sharing.md#conversation-sharing)                                                                                                                                                 | Selected message row uses `state-selected` while keeping ordinary message foreground colors.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| [Selected conversation share messages](../features/sharing.md#conversation-sharing)                                                                                                                                                 | Selected message row uses `state-selected` with ordinary message foreground colors and a `PrimaryAction` amber circular selection mark with an `OnPrimaryAction` ink check.                                                                                                                                                                                                                                                                                                                                                                   |
 | [Model account headers](../features/models.md#subscriptions-and-limits)                                                                                                                                                             | Active and standby headers share the account's `GroupedRow` card with its details; selection is shown solely by the trailing check (swapping to a `20dp` `OnSurfaceVariant` spinner while switching).                                                                                                                                                                                                                                                                                                                                          |
 | [Model account reset expiration](../features/models.md#subscriptions-and-limits)                                                                                                                                                    | `Error` Medium (`500`) text on `GroupedRow` when `<= 24` hours remain; `OnSurfaceVariant` regular beyond 24 hours.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | [New Chat and For You `Send to` chip](../features/for-you.md#directions-and-send-outcomes)                                                                                                                                          | Selected `InputChip` uses `FloatingControl` with an `OnSurface` label and `OnSurfaceVariant` icons, retaining those colors when read-only throughout editing and submission.                                                                                                                                                                                                                                                                                                                                                                     |
+| [For You corner brush texture](../features/for-you.md#detail-deck-and-dock)                                                                                                                                                           | Decorative line-brush artwork in the four corners of the For You ground tints with `PrimaryAction` amber at `12%` in light mode and `8%` in dark mode on both Android and iOS, masked away before the card.                                                                                                                                                                                                                                                                                                                                        |
+| [For You sending-option progress bar](../features/for-you.md#detail-deck-and-dock)                                                                                                                                                  | `2`-unit progress line along a sending direction button's foot uses `PrimaryAction` amber on both Android and iOS while sending (control border color otherwise).                                                                                                                                                                                                                                                                                                                                                                                |
+| [Remote Computers & Sessions highlights (iOS)](../features/remote-sessions.md#remote-desktop)                                                                                                                                       | Current iOS divergence: `PrimaryAction` amber tints the Interactive Mini Map viewport frame, inline `Live usage` progress meters, Control Center window/selected-display/zoom controls, active pointer toggle, and armed/locked modifier indicators and `"Locked"` / `"Next key"` release labels.                                                                                                                                                                                                                                                 |
 | [App update preparing/downloading action](../platform/android/app-updates.md#action-and-progress-appearance)                                                                                                                                | Button frame uses the `FloatingControl` fill with an `OnSurface` label plus a `2dp` bottom `Running` bar on `SecondaryContainer` once byte progress is known.                                                                                                                                                                                                                                                                                                                                                                                    |
 | [Workflow command badge](../features/workflows.md#catalog-and-detail)                                                                                                                                                               | Read-only command label uses `OnSurface` text on `SurfaceContainerHigh`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | [Video play badge](../features/media-viewers.md#video-and-audio-playback)                                                                                                                                                           | Circular `55%` fixed black media-scrim badge over posters/thumbnails with a fixed white `circle-play` glyph.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -374,8 +407,10 @@ and [iOS Iconography](../../../docs/ios/mobile-design-system.md#iconography).
   column scale with body text up to `1.6×` while toolbar glyphs, trailing
   chevrons, and control badges keep fixed size. Drawables emit canonical
   unscaled Lucide paths.
-- **iOS:** Overflow menus use horizontal `ellipsis` (`…`) and navigation back
-  is system-owned. Toolbar glyphs cap Dynamic Type scaling at XXXL while body
+- **iOS:** Overflow menus use horizontal `ellipsis` (`…`) and the native
+  navigation back button uses Lucide `chevron-left` as its back indicator glyph
+  (keeping native back behavior and chrome). Toolbar glyphs cap Dynamic Type
+  scaling at XXXL while body
   and menu labels scale without cap. The icon manifest owns per-glyph optical
   calibration (for example, outline `pencil` scaled at `0.8×` with inverse
   stroke compensation to match native line weight).

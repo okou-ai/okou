@@ -281,6 +281,16 @@ if [ -z "$release_tags" ]; then
   fail "Target commit has no release tags: ${TARGET_COMMIT}"
 fi
 
+# Web and Android rely on ordered For You reminders without an opt-in (#60110).
+if ! ordered_feed_floor=$(git show origin/main:.github/rollback-floors/ordered-credit-expiry-api) ||
+  [[ ! "$ordered_feed_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$ordered_feed_floor" origin/main; then
+  fail "Cannot resolve the ordered For You API floor on main."
+fi
+if ! git merge-base --is-ancestor "$ordered_feed_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates ordered For You reminders: ${ordered_feed_floor}."
+fi
+
 if ! git merge-base --is-ancestor "$CUSTOM_CONNECTOR_SKILL_MIRROR_FREE_API_COMMIT" "$TARGET_COMMIT"; then
   fail "Rollback target predates the mirror-free custom connector Skill API: ${CUSTOM_CONNECTOR_SKILL_MIRROR_FREE_API_COMMIT}."
 fi

@@ -1,4 +1,5 @@
 import { TemplateCard, type TemplatePreviewEvents } from "./template-card.tsx";
+import { TEMPLATE_TILE_NAME } from "./template-tile.ts";
 import type { ReactNode } from "react";
 import { Eye } from "lucide-react";
 import { Button, cn, DeferredIconButton } from "@okouai/ui";
@@ -106,6 +107,7 @@ export function ComposerTemplateSuggestion({
  */
 export function TemplateSuggestionCard({
   title,
+  captionAction,
   ratio = "aspect-video",
   label,
   description,
@@ -119,6 +121,7 @@ export function TemplateSuggestionCard({
 }: {
   readonly previewTone?: "light" | "dark";
   readonly title: string;
+  readonly captionAction?: ReactNode;
   readonly label?: string;
   readonly previewTitle?: string;
   readonly previewEvents?: TemplatePreviewEvents | undefined;
@@ -138,6 +141,11 @@ export function TemplateSuggestionCard({
     >
       <TemplateCard
         title={title}
+        caption={
+          captionAction ? (
+            <span className={cn(TEMPLATE_TILE_NAME, "mr-10")}>{title}</span>
+          ) : undefined
+        }
         label={page ? title : (label ?? title)}
         description={description}
         ratio={ratio}
@@ -147,6 +155,9 @@ export function TemplateSuggestionCard({
       >
         {children}
       </TemplateCard>
+      {captionAction && (
+        <div className="absolute right-1 bottom-1 w-10">{captionAction}</div>
+      )}
     </ComposerTemplateSuggestion>
   );
 }

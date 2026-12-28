@@ -7,8 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -180,9 +179,7 @@ internal class BrowserHttpFixture(
 
 internal class BrowserUserActionTestFixture(
     val continuation: FakeBrowserContinuation = FakeBrowserContinuation(),
-    resolver: () -> android.content.ContentResolver = {
-        ApplicationProvider.getApplicationContext<Context>().contentResolver
-    },
+    contextProvider: () -> Context = { ApplicationProvider.getApplicationContext() },
     allowLoopbackCleartext: Boolean = true,
 ) : Closeable {
     val server = MockWebServer()
@@ -194,14 +191,14 @@ internal class BrowserUserActionTestFixture(
     @Volatile var response = browserInputResponse()
     @Volatile var beforeRead: () -> Unit = {}
     @Volatile var readFailure: MockResponse? = null
-    @Volatile var preflight: () -> MockResponse = { jsonResponse(response.toWireJson()) }
+    @Volatile var preflight: () -> MockResponse = { response.toWireJson().toJsonResponse() }
     @Volatile var prepareUrl: String? = null
     @Volatile var apply: () -> MockResponse = { jsonState(BrowserUserActionState.SUCCEEDED) }
     @Volatile var cancel: () -> MockResponse = { jsonState(BrowserUserActionState.CANCELLED) }
 
     fun jsonState(state: BrowserUserActionState? = null): MockResponse {
         if (state != null) response = response.copy(state = state)
-        return jsonResponse(response.toWireJson())
+        return response.toWireJson().toJsonResponse()
     }
 
     init {
@@ -215,16 +212,15 @@ internal class BrowserUserActionTestFixture(
                     return when (path.removePrefix(base)) {
                         "" -> {
                             beforeRead()
-                            readFailure ?: jsonResponse(response.toWireJson())
+                            readFailure ?: response.toWireJson().toJsonResponse()
                         }
                         "/preflight" -> preflight()
                         "/apply" -> apply()
                         "/cancel" -> cancel()
                         "/files/prepare" ->
-                            jsonResponse(
-                                buildJsonObject { put("uploadUrl", checkNotNull(prepareUrl)) }
-                                    .toString(),
-                            )
+                            (buildJsonObject { put("uploadUrl", checkNotNull(prepareUrl)) }
+                                    .toString())
+                                .toJsonResponse()
                         else -> MockResponse().setResponseCode(404)
                     }
                 }
@@ -235,7 +231,7 @@ internal class BrowserUserActionTestFixture(
             CanonicalBrowserUserActionService(
                 transport,
                 transfers,
-                BrowserInputFileSource(resolver),
+                BrowserInputFileSource(contextProvider),
                 allowLoopbackCleartext = allowLoopbackCleartext,
             )
     }
@@ -282,45 +278,35 @@ internal fun BrowserUserAction.toWireJson(): String = buildJsonObject {
                     field.control.fileSetFingerprint?.let { put("fileSetFingerprint", it) }
                     field.control.files?.let { files ->
                         putJsonArray("files") {
-                            for (file in files) {
-                                addJsonObject {
-                                    put("name", file.name)
-                                    put("type", file.type)
-                                    put("size", file.size)
-                                }
+                            for (file in files) addJsonObject {
+                                put("name", file.name)
+                                put("type", file.type)
+                                put("size", file.size)
                             }
                         }
                     }
                     field.control.checked?.let { put("checked", it) }
-                    field.control.radioGroupFingerprint?.let {
-                        put("radioGroupFingerprint", it)
-                    }
+                    field.control.radioGroupFingerprint?.let { put("radioGroupFingerprint", it) }
                     field.control.radioOptions?.let { options ->
                         putJsonArray("radioOptions") {
-                            for (option in options) {
-                                addJsonObject {
-                                    put("index", option.index)
-                                    put("label", option.label)
-                                    put("disabled", option.disabled)
-                                    put("selected", option.selected)
-                                }
+                            for (option in options) addJsonObject {
+                                put("index", option.index)
+                                put("label", option.label)
+                                put("disabled", option.disabled)
+                                put("selected", option.selected)
                             }
                         }
                     }
                     field.control.multiple?.let { put("multiple", it) }
-                    field.control.optionSetFingerprint?.let {
-                        put("optionSetFingerprint", it)
-                    }
+                    field.control.optionSetFingerprint?.let { put("optionSetFingerprint", it) }
                     field.control.options?.let { options ->
                         putJsonArray("options") {
-                            for (option in options) {
-                                addJsonObject {
-                                    put("index", option.index)
-                                    put("label", option.label)
-                                    put("disabled", option.disabled)
-                                    put("selected", option.selected)
-                                    put("empty", option.empty)
-                                }
+                            for (option in options) addJsonObject {
+                                put("index", option.index)
+                                put("label", option.label)
+                                put("disabled", option.disabled)
+                                put("selected", option.selected)
+                                put("empty", option.empty)
                             }
                         }
                     }

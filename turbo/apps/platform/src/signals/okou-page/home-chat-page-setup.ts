@@ -1,3 +1,7 @@
+import {
+  markForkLanding$,
+  takeForkLanding$,
+} from "../chat-page/chat-thread-fork.ts";
 import { setupAmbientClips$ } from "./website-motion-preview.ts";
 import { claimDeveloperGuide$ } from "../onboarding/onboarding-computer.ts";
 import { resetProjectUi$ } from "../projects/project-ui.ts";
@@ -32,6 +36,7 @@ import { setAgentPhoneConnectDialogOpen$ } from "./agentphone.ts";
 export const setupHomeChatPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(discardRetiredTaskLink$);
+    const landing = set(takeForkLanding$, null, signal);
     const workspaceDraft: WorkspaceDraftEntry = await set(ensureDraft$, signal);
     set(setupAmbientClips$, signal);
     set(resetProjectUi$);
@@ -62,7 +67,12 @@ export const setupHomeChatPage$ = command(
     const params = get(searchParams$);
     const prompt = params.get("prompt");
     if (!prompt) {
-      await set(workspaceDraft.load$, signal);
+      await Promise.all([
+        set(workspaceDraft.load$, signal),
+        landing
+          ? set(markForkLanding$, landing, workspaceDraft.draft, signal)
+          : undefined,
+      ]);
     }
     if (prompt) {
       const targetDraft = workspaceDraft.draft;

@@ -16,6 +16,7 @@ import {
 
 declare module "hast" {
   interface Data {
+    imageThreadId?: string;
     /** A video's poster resolves separately from its playback source. */
     videoPosterPreview?: AttachmentPreviewSignals;
     presentationActions$?: Computed<
@@ -122,13 +123,19 @@ export const embedMarkdownArtifacts$ = command(
             };
           }
         }
+        if (child.tagName === "img") {
+          child.data = { ...child.data, imageThreadId: threadId };
+        }
         const descriptor = markdownArtifact(child);
         if (descriptor) {
           child.data = {
             ...child.data,
             card: {
               kind: "artifact",
-              signals: set(registry.register$, descriptor),
+              signals: set(registry.register$, {
+                ...descriptor,
+                linkOnly: child.tagName === "a",
+              }),
               threadId,
               eventId,
             },

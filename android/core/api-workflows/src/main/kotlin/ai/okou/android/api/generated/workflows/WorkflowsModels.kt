@@ -1542,39 +1542,33 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
         val value =
             input.decodeJsonElement() as? JsonObject
                 ?: throw SerializationException("Expected object for WorkflowAutomation")
+        if (
+            !value.containsKey("id") ||
+                !value.containsKey("ownerUserId") ||
+                !value.containsKey("enabled") ||
+                !value.containsKey("chatThreadId") ||
+                !value.containsKey("nextRunAt") ||
+                !value.containsKey("lastRunAt") ||
+                !value.containsKey("official") ||
+                !value.containsKey("schedule") ||
+                !value.containsKey("scheduleSummary")
+        )
+            throw SerializationException("Unknown or ambiguous WorkflowAutomation variant")
         val matches =
             listOf(
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("schedule")
-                    } == true &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("schedule")
+                } == true) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "schedule")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("chat-run-finished")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1583,22 +1577,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "chat-run-finished")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("gmail-new-message")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1607,22 +1592,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "gmail-new-message")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("gmail-label-applied")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1631,22 +1607,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "gmail-label-applied")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("github-deployment-status-created")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1655,22 +1622,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "github-deployment-status-created")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("github-issue-comment-created")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1679,22 +1637,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "github-issue-comment-created")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("github-pull-request")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1703,22 +1652,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "github-pull-request")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("github-pull-request-review-submitted")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1727,22 +1667,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "github-pull-request-review-submitted")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("github-workflow-job-completed")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1751,22 +1682,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "github-workflow-job-completed")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("github-workflow-run-completed")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1775,22 +1697,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "github-workflow-run-completed")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("google-calendar-event-created")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1799,22 +1712,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "google-calendar-event-created")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("google-calendar-event-updated")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1823,22 +1727,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "google-calendar-event-updated")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("google-calendar-event-cancelled")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1847,22 +1742,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "google-calendar-event-cancelled")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("google-forms-response-submitted")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1871,22 +1757,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "google-forms-response-submitted")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("google-meet-transcript-generated")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1895,22 +1772,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "google-meet-transcript-generated")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("notion-child-page-created")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1919,22 +1787,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "notion-child-page-created")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("notion-database-item-created")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1943,22 +1802,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "notion-database-item-created")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("notion-page-content-updated")
                     } == true &&
-                    value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary")) &&
+                    value.containsKey("eventConfig")) &&
                     (value["kind"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "event")
                     }) &&
@@ -1967,22 +1817,13 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
                             field.isString &&
                             field.content == "notion-page-content-updated")
                     }),
-                (value.containsKey("id") &&
-                    value.containsKey("ownerUserId") &&
-                    value.containsKey("enabled") &&
-                    value.containsKey("chatThreadId") &&
-                    value.containsKey("nextRunAt") &&
-                    value.containsKey("lastRunAt") &&
-                    value.containsKey("official") &&
-                    (value["kind"] as? JsonPrimitive)?.let {
-                        it.isString && it.content in setOf("event")
-                    } == true &&
+                ((value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("event")
+                } == true &&
                     (value["eventType"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("webhook-received")
                     } == true &&
                     value.containsKey("eventConfig") &&
-                    value.containsKey("schedule") &&
-                    value.containsKey("scheduleSummary") &&
                     value.containsKey("secretLastFour") &&
                     value.containsKey("lastReceivedAt")) &&
                     (value["kind"].let { field ->

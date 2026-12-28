@@ -82,7 +82,9 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val directory = MutableStateFlow(ConnectorUiState())
         val workspace = mutableStateOf(directory)
         compose.setSystemThemedContent {
-            CompositionLocalProvider(LocalWorkflowRecapCatalog provides workspace.value) {
+            val connectorNames =
+                remember(workspace.value) { workflowRecapConnectorNames(workspace.value) }
+            CompositionLocalProvider(LocalWorkflowRecapConnectorNames provides connectorNames) {
                 if (share.value) ConversationShareMessage(row.message)
                 else ConversationMessageRow(row)
             }
@@ -121,7 +123,8 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun keyboardReturnFocusesTheWorkflowHeaderBeforeItsConfirmation() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun keyboardReturnFocusesTheWorkflowHeaderBeforeItsConfirmation() {
         returningHeader().assertIsFocused()
     }
 
@@ -130,15 +133,13 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val row = reply(card, recapEvent(2, "Saved"))
         val pending = mutableStateOf<String?>(triggerFocusKey(card.id))
         setThemedContent {
-            ConversationMessageRow(
-                row,
-                links =
-                    ConversationLinkActions(
-                        open = { _, _ -> },
-                        restoreKey = pending.value,
-                        restored = { pending.value = null },
-                    ),
-            )
+            val conversationLinkActions =
+                ConversationLinkActions(
+                    open = { _, _ -> },
+                    restoreKey = pending.value,
+                    restored = { pending.value = null },
+                )
+            ConversationMessageRow(row, links = conversationLinkActions)
         }
         val header = text("Morning digest").assertIsDisplayed()
         assertNull(pending.value)
@@ -146,7 +147,8 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun appendingAConfirmationKeepsKeyboardFocusOnTheCard() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun appendingAConfirmationKeepsKeyboardFocusOnTheCard() {
         val card = recapEvent(1)
         val row = mutableStateOf(reply(card))
         val links = testLinkActions()
@@ -160,8 +162,9 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w420dp-h1220dp")
-    fun replacingTheFirstSaveKeepsFocusOnTheOtherWorkflow() = compose.withKeyboardInput {
+    fun replacingTheFirstSaveKeepsFocusOnTheOtherWorkflow() {
         val first = recapEvent(1)
         val content = checkNotNull(first.content)
         val second =
@@ -197,7 +200,10 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val row = mutableStateOf(reply(first, second, recapEvent(3, "Saved")))
         setThemedContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ConversationMessageRow(row.value, testArtifactActions())
+                ConversationMessageRow(
+                    row.value,
+                    testArtifactActions().toConversationPresentation(),
+                )
             }
         }
         val firstCard = tag("message_${first.id}").bounds()

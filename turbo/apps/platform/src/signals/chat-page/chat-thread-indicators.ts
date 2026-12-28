@@ -1,9 +1,13 @@
-import { command, computed, state } from "ccstate";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
+import { sessionTokenExpired } from "../api-client-base.ts";
+import { command, computed, state } from "ccstate";
 
 import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
-import { createSessionRead } from "../external/account-reads.ts";
-import { rootSignal$, rootVersion$ } from "../root-signal.ts";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$ } from "../api-client.ts";
+import { clerkResourceVersion$ } from "../auth.ts";
+
+import { rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import {
   clearOptimisticReadMark$,
@@ -14,19 +18,32 @@ import {
 
 const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
 
-const chatThreadIndicatorsReload$ = state(0);
+const initialIndicators$ = computed(async (get) => {
+  get(rootVersion$);
+  const result = await accept(
+    get(apiClient$)(chatThreadsContract).indicators(),
+    [200],
+    undefined,
+    {
+      onUnauthorized(response) {
+        if (sessionTokenExpired(response)) {
+          get(clerkResourceVersion$);
+        }
+      },
+    },
+  );
+  return result.body;
+});
+const refreshedIndicators$ = state<Indicators | null>(null);
 
-export const {
-  data$: chatThreadIndicators$,
-  setup$: setupChatThreadIndicators$,
-} = createSessionRead((client, signal) => {
-  return client(chatThreadsContract).indicators({ fetchOptions: { signal } });
-}, chatThreadIndicatorsReload$);
+export const setupChatThreadIndicators$ = command(({ set }) => {
+  set(refreshedIndicators$, null);
+});
 
-const reloadChatThreadIndicators$ = command(({ set }) => {
-  set(chatThreadIndicatorsReload$, (value) => {
-    return value + 1;
-  });
+// The initial read remains lazy. A failed background request is an error for
+// its caller, but cannot establish that any running chat has finished.
+export const chatThreadIndicators$ = computed(async (get) => {
+  return get(refreshedIndicators$) ?? (await get(initialIndicators$));
 });
 
 function activeIds(threads: Indicators["threads"]) {
@@ -41,10 +58,16 @@ const refreshChatThreadIndicators$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     const marks = get(optimisticReadMarks$);
-    set(reloadChatThreadIndicators$);
-    const indicators = await get(chatThreadIndicators$);
+    const { body } = await accept(
+      get(apiClient$)(chatThreadsContract).indicators({
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
     signal.throwIfAborted();
-    set(reconcileReadMarks$, marks, indicators.unreadAt);
+    set(refreshedIndicators$, body);
+    set(reconcileReadMarks$, marks, body.unreadAt);
   },
 );
 
@@ -62,17 +85,20 @@ const chatThreadIndicatorsRefreshThrottle$ = computed((get) => {
  * cursors (`chatThreadReadCursorUpdated`). Run output does not refetch them.
  * Both topics share this throttle so bursty run/read transitions coalesce.
  */
-export const startChatThreadIndicatorsRefresh$ = command(({ get, set }) => {
-  const signal = get(rootSignal$);
-  detach(
-    set(get(chatThreadIndicatorsRefreshThrottle$), signal),
-    Reason.Daemon,
-    "chat thread indicators refresh",
-  );
-});
+export const startChatThreadIndicatorsRefresh$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    detach(
+      set(get(chatThreadIndicatorsRefreshThrottle$), signal),
+      Reason.Daemon,
+      "chat thread indicators refresh",
+    );
+  },
+);
 
 export const handleChatThreadReadCursorUpdated$ = command(
-  ({ set }, payload: unknown) => {
+  ({ set }, payload: unknown, signal: AbortSignal) => {
+    signal.throwIfAborted();
     if (
       typeof payload === "object" &&
       payload !== null &&
@@ -91,7 +117,7 @@ export const handleChatThreadReadCursorUpdated$ = command(
         }
       }
     }
-    set(startChatThreadIndicatorsRefresh$);
+    set(startChatThreadIndicatorsRefresh$, signal);
   },
 );
 

@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -63,10 +62,7 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
         val yesterdayMorning = millis("2024-06-02T14:20:00Z")
         val old = millis("2023-12-28T15:00:00Z")
         val items = listOf(futureYear, tomorrow, today, yesterday, yesterdayMorning, old, null)
-        val groups =
-            dates.groupByDay(items) {
-                it
-            }
+        val groups = dates.groupByDay(items) { it }
 
         val expected = listOf("Jan 1, 2025", "Jun 4", "Today", "Yesterday", "Dec 28, 2023", null)
         assertEquals(expected, groups.keys.map { it?.let(dates::dayLabel) })
@@ -145,9 +141,9 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
                 } else Timestamps()
             }
             fun assertUtcTimes() {
-                for (time in listOf("18:30", "19:45")) {
-                    compose.onNodeWithText(time, substring = true).assertIsDisplayed()
-                }
+                for (time in listOf("18:30", "19:45")) compose
+                    .onNodeWithText(time, substring = true)
+                    .assertIsDisplayed()
             }
             assertUtcTimes()
 
@@ -170,14 +166,11 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             }
             compose.waitUntil(3_000) {
                 runCatching {
-                        for (time in listOf("10:30", "11:45")) {
-                            compose
-                                .onNode(
-                                    hasText(time, substring = true) and
-                                        hasText("AM", substring = true),
-                                )
-                                .assertExists()
-                        }
+                        for (time in listOf("10:30", "11:45")) compose
+                            .onNode(
+                                hasText(time, substring = true) and hasText("AM", substring = true),
+                            )
+                            .assertExists()
                         true
                     }
                     .getOrDefault(false)
@@ -214,9 +207,8 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
         val previousZone = if (zoneId != null) TimeZone.getDefault() else null
         try {
             if (zoneId != null) TimeZone.setDefault(TimeZone.getTimeZone(zoneId))
-            if (hourCycle != null) {
+            if (hourCycle != null)
                 Settings.System.putString(context.contentResolver, setting, hourCycle)
-            }
             block(context)
         } finally {
             try {

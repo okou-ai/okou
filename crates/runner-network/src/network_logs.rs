@@ -325,7 +325,7 @@ pub async fn upload_network_logs(
         UploadOutcome::Missing | UploadOutcome::Complete | UploadOutcome::Failed(_) => None,
     };
     if let Some(reason) = truncation_reason {
-        uploader.warn_truncated(reason);
+        uploader.log_truncated(reason);
     }
 
     if matches!(
@@ -623,7 +623,7 @@ impl<'a> NetworkLogBatchUploader<'a> {
         self.batch_bytes = empty_batch_estimated_bytes(&self.run_id);
     }
 
-    fn warn_truncated(&self, reason: UploadTruncationReason) {
+    fn log_truncated(&self, reason: UploadTruncationReason) {
         let source_file_bytes_known = self.progress.source_file_bytes.is_some();
         let source_file_bytes = self.progress.source_file_bytes.unwrap_or_default();
         let remaining_source_bytes =
@@ -637,35 +637,50 @@ impl<'a> NetworkLogBatchUploader<'a> {
         let client_version = active_request.map(|request| request.context.client_version.as_str());
         let request_state = active_request.map(|request| request.state.at_deadline().as_str());
 
-        warn!(
-            run_id = %self.run_id,
-            reason = reason.as_str(),
-            batch_index,
-            client_request_id,
-            client_session_id,
-            client_version,
-            request_state,
-            source_file_bytes,
-            source_file_bytes_known,
-            source_bytes_examined = self.progress.source_bytes_examined,
-            remaining_source_bytes,
-            remaining_source_bytes_known = source_file_bytes_known,
-            attempted_batches = self.progress.attempted_batches,
-            successful_batches = self.progress.successful_batches,
-            attempted_entries = self.progress.attempted_entries,
-            uploaded_entries = self.progress.uploaded_entries,
-            unconfirmed_entries = self.progress.unconfirmed_entries,
-            attempted_estimated_bytes = self.progress.attempted_estimated_bytes,
-            uploaded_estimated_bytes = self.progress.uploaded_estimated_bytes,
-            unconfirmed_estimated_bytes = self.progress.unconfirmed_estimated_bytes,
-            oversized_entries = self.progress.oversized_entries,
-            oversized_estimated_bytes = self.progress.oversized_estimated_bytes,
-            observed_dropped_entries = self.progress.observed_dropped_entries,
-            observed_dropped_estimated_bytes =
-                self.progress.observed_dropped_estimated_bytes,
-            partial_source_line = self.progress.partial_source_line,
-            "network log upload truncated"
-        );
+        macro_rules! emit_truncated {
+            ($level:expr) => {
+                tracing::event!(
+                    $level,
+                    run_id = %self.run_id,
+                    reason = reason.as_str(),
+                    batch_index,
+                    client_request_id,
+                    client_session_id,
+                    client_version,
+                    request_state,
+                    source_file_bytes,
+                    source_file_bytes_known,
+                    source_bytes_examined = self.progress.source_bytes_examined,
+                    remaining_source_bytes,
+                    remaining_source_bytes_known = source_file_bytes_known,
+                    attempted_batches = self.progress.attempted_batches,
+                    successful_batches = self.progress.successful_batches,
+                    attempted_entries = self.progress.attempted_entries,
+                    uploaded_entries = self.progress.uploaded_entries,
+                    unconfirmed_entries = self.progress.unconfirmed_entries,
+                    attempted_estimated_bytes = self.progress.attempted_estimated_bytes,
+                    uploaded_estimated_bytes = self.progress.uploaded_estimated_bytes,
+                    unconfirmed_estimated_bytes = self.progress.unconfirmed_estimated_bytes,
+                    oversized_entries = self.progress.oversized_entries,
+                    oversized_estimated_bytes = self.progress.oversized_estimated_bytes,
+                    observed_dropped_entries = self.progress.observed_dropped_entries,
+                    observed_dropped_estimated_bytes =
+                        self.progress.observed_dropped_estimated_bytes,
+                    partial_source_line = self.progress.partial_source_line,
+                    "network log upload truncated"
+                );
+            };
+        }
+
+        if matches!(
+            reason,
+            UploadTruncationReason::SourceBytes | UploadTruncationReason::BatchCount
+        ) && self.progress.oversized_entries == 0
+        {
+            emit_truncated!(tracing::Level::INFO);
+        } else {
+            emit_truncated!(tracing::Level::WARN);
+        }
     }
 
     async fn flush(&mut self) -> BatchUploadOutcome {

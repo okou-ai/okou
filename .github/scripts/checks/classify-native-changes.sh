@@ -9,29 +9,51 @@ changed_files=$(mktemp)
 trap 'rm -f "$changed_files"' EXIT
 # A move across the boundary must include both its old and new paths.
 git diff --no-renames --name-only -z "$base" "$head" -- > "$changed_files"
-scope=
+has_paths=false
+ts_checks_needed=false
+deploy_app_needed=false
+runtime_api_compat_needed=false
 codeql_needed=false
-workflow_script_tests_needed=false
 desktop_needed=false
 while IFS= read -r -d '' path; do
-  # Only a single known native surface can omit the Turbo TypeScript suite.
-  # Turbo verifies generated bindings, fixtures and Android preview URLs.
-  case "$path" in
-    ios/* | docs/ios/*.[mM][dD]) surface=ios ;;
-    crates/*) surface=crates ;;
-    mobile/design/*.[mM][dD]) surface=mobile-docs ;;
-    desktop/Okou/Core/Generated/* | android/*/api/generated/* | \
-      android/*/api/historyfixtures/* | android/*/api-bindings/* | \
-      android/*/OfficialArtifactPreviews.kt) surface=other ;;
-    desktop/*.swift) surface=desktop ;;
-    android/*.kt | android/*.kts | android/*.xml | android/*.webp | \
-      android/*.properties | android/*.toml | android/*.[mM][dD] | docs/android/*.[mM][dD]) surface=android ;;
-    *) surface=other ;;
-  esac
-  if [[ -z "$scope" ]]; then
-    scope=$surface
-  elif [[ "$scope" != "$surface" ]]; then
-    scope=mixed
+  has_paths=true
+  # Any combination of non-TS surfaces can omit the Turbo TypeScript suite.
+  # Turbo verifies generated bindings, fixtures, Android preview URLs, and
+  # docs/billing/stripe-contract.md. Crates (runner E2E) and Desktop still
+  # require deploy-app, and code changes still require runtime API compat.
+  if [[ "$path" != */* && "$path" == *.[mM][dD] ]]; then
+    :
+  else
+    case "$path" in
+      docs/billing/stripe-contract.md | \
+        desktop/Okou/Core/Generated/* | android/*/api/generated/* | \
+        android/*/api/historyfixtures/* | android/*/api-bindings/* | \
+        android/*/OfficialArtifactPreviews.kt)
+        ts_checks_needed=true
+        deploy_app_needed=true
+        runtime_api_compat_needed=true
+        ;;
+      mobile/design/*.[mM][dD] | docs/*.[mM][dD] | \
+        android/*.[mM][dD] | ios/*.[mM][dD] | \
+        .github/scripts/checks/README.md | \
+        .github/scripts/checks/check-mobile-design-docs.py | \
+        .github/scripts/tests/check-mobile-design-docs-test.py)
+        ;;
+      ios/* | \
+        android/*.kt | android/*.kts | android/*.xml | android/*.webp | \
+        android/*.properties | android/*.toml)
+        runtime_api_compat_needed=true
+        ;;
+      crates/* | desktop/*.swift)
+        deploy_app_needed=true
+        runtime_api_compat_needed=true
+        ;;
+      *)
+        ts_checks_needed=true
+        deploy_app_needed=true
+        runtime_api_compat_needed=true
+        ;;
+    esac
   fi
   # Desktop bundles the Chrome extension and okou-node (including ably-subscriber).
   # Its cache transport is shared with iOS. Count both sides of moves and deletions.
@@ -48,19 +70,13 @@ while IFS= read -r -d '' path; do
       .github/scripts/release/resolve-desktop-version-change.sh | \
       .github/workflows/desktop.yml | .github/workflows/release-please.yml) desktop_needed=true ;;
   esac
-  # App sources, string catalogs and docs do not feed the workflow fixtures.
-  # Keep the suite for scripts, tools, configuration and unknown inputs.
-  case "$path" in
-    ios/*.[mM][dD] | docs/ios/*.[mM][dD] | mobile/design/*.[mM][dD]) ;;
-    ios/scripts/* | ios/Tools/* | */Package.swift) workflow_script_tests_needed=true ;;
-    ios/*.swift | ios/*.xcstrings) ;;
-    *) workflow_script_tests_needed=true ;;
-  esac
   # The JS extractor also reads templates, config and extensionless files.
   # Exempt only known non-inputs so new or unfamiliar formats receive a scan.
   case "$path" in
     */.eslintrc* | .eslintrc*) codeql_needed=true ;;
     *.[mM][dD]) ;;
+    .github/scripts/checks/check-mobile-design-docs.py | \
+      .github/scripts/tests/check-mobile-design-docs-test.py) ;;
     ios/* | android/* | crates/* | desktop/* | docs/*)
       case "${path##*.}" in
         swift | kt | kts | rs | py | c | h | sh | toml | lock | png | jpg | webp | ttf) ;;
@@ -71,20 +87,12 @@ while IFS= read -r -d '' path; do
   esac
 done < "$changed_files"
 
-if [[ -z "$scope" ]]; then
+if [[ "$has_paths" != true ]]; then
+  ts_checks_needed=true
+  deploy_app_needed=true
+  runtime_api_compat_needed=true
   codeql_needed=true
-  workflow_script_tests_needed=true
   desktop_needed=true
 fi
-ios_only=false
-if [[ "$scope" == ios ]]; then
-  ios_only=true
-fi
-ts_checks_needed=true
-case "$scope" in
-  ios | crates | mobile-docs | desktop | android) ts_checks_needed=false ;;
-esac
-printf 'ios-only=%s\nturbo-ts-checks-needed=%s\ncodeql-needed=%s\n' \
-  "$ios_only" "$ts_checks_needed" "$codeql_needed"
-printf 'workflow-script-tests-needed=%s\ndesktop-needed=%s\n' \
-  "$workflow_script_tests_needed" "$desktop_needed"
+printf 'turbo-ts-checks-needed=%s\ndeploy-app-needed=%s\nruntime-api-compat-needed=%s\ncodeql-needed=%s\ndesktop-needed=%s\n' \
+  "$ts_checks_needed" "$deploy_app_needed" "$runtime_api_compat_needed" "$codeql_needed" "$desktop_needed"

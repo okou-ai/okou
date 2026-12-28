@@ -2,6 +2,7 @@ import type { AuthCodeConnectorAuthProvider } from "../../types";
 import {
   buildQuickBooksAuthorizationUrl,
   exchangeQuickBooksCode,
+  parseQuickBooksCallback,
   refreshQuickBooksToken,
 } from "./oauth";
 import { oauthRefreshResultToProviderResult } from "../../oauth/types";
@@ -18,6 +19,7 @@ export const quickbooksProvider: AuthCodeConnectorAuthProvider<"quickbooks"> = {
         args.state,
       );
     },
+    parseCallback: parseQuickBooksCallback,
     exchangeCode: async (args) => {
       const { clientId, clientSecret } = args.authClient;
       const result = await exchangeQuickBooksCode(

@@ -288,6 +288,7 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         triggerSource: locked.triggerSource,
         launchSnapshot: locked.launchSnapshot,
         modelProvider: locked.modelProvider,
+        modelProviderId: locked.modelProviderId,
         modelProviderCredentialScope: locked.modelProviderCredentialScope,
         selectedModel: locked.selectedModel,
         modelRuntimeProvider: locked.modelRuntimeProvider,
@@ -312,7 +313,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
           ]),
         ),
       ),
-      cleanupModelProviderId: locked.modelProviderId,
       outputResult:
         sql`(SELECT CASE WHEN decision = 'ready' AND status <> 'timeout' AND ${output !== undefined} THEN output_result ELSE NULL END FROM completion_decision)`.mapWith(
           zodDriverValueDecoder(runResultSchema.nullable()),

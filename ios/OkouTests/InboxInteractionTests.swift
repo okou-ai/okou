@@ -40,6 +40,40 @@ final class InboxInteractionTests: XCTestCase {
     XCTAssertFalse(try app.graph.get(app.sidebar.hasUnreadThreads))
   }
 
+  func testReadingAnotherChatDuringRefreshKeepsTheRunningChatUntilItFinishes() async throws {
+    let fixture = SearchUnreadFixture()
+    let app = fixture.workspace()
+    defer { app.close() }
+    await app.list.refresh()
+    let running = SearchUnreadFixture.id(1)
+    let opened = SearchUnreadFixture.id(2)
+    let refreshing = HTTPResponseGate()
+    let releaseIndicators = HTTPResponseGate()
+    let reading = HTTPResponseGate()
+    let releaseRead = HTTPResponseGate()
+    fixture.state.value.withLock {
+      $0.indicatorsStarted = { refreshing.open() }
+      $0.indicatorsGate = releaseIndicators
+      $0.readStarted = { reading.open() }
+      $0.readGate = releaseRead
+    }
+
+    async let refresh: Void = app.list.refreshIndicators()
+    await refreshing.wait()
+    async let receipt = app.commands.markRead(threadID: opened)
+    await reading.wait()
+    releaseIndicators.open()
+    await refresh
+    XCTAssertEqual(app.list.threads.first { $0.id == running }?.indicator, .active)
+
+    releaseRead.open()
+    app.list.markRead(opened, through: try await receipt)
+    XCTAssertNil(app.list.threads.first { $0.id == opened }?.indicator)
+    fixture.state.value.withLock { $0.firstChatActive = false }
+    await app.list.refreshIndicators()
+    XCTAssertEqual(app.list.threads.first { $0.id == running }?.indicator, .unread)
+  }
+
   func testAManualUnreadReceiptUpdatesTheActualRowAndFilterTogether() async throws {
     let fixture = SearchUnreadFixture()
     let app = fixture.workspace()
@@ -141,6 +175,21 @@ final class InboxInteractionTests: XCTestCase {
     XCTAssertEqual(app.list.threads.first { $0.id == id }?.title, "Planning a useful week")
   }
 
+  func testArchivingTheLastChatOutsideAProjectKeepsTheInboxPopulated() async throws {
+    let service = ThreadActionsFixture()
+    let app = await service.open()
+    defer { app.close() }
+    await app.projects.activate()
+    let archived = await app.setArchived(id, archived: true)
+    XCTAssertTrue(archived)
+    let inbox = try app.graph.get(app.sidebar.presentation)
+    XCTAssertEqual(inbox.projects.map(\.id), [ThreadActionsFixture.project])
+    XCTAssertTrue(inbox.chats.isEmpty)
+    XCTAssertFalse(inbox.isEmpty)
+    app.sidebar.select(.archived)
+    XCTAssertEqual(try app.graph.get(app.sidebar.presentation).chats.threadIDs, [id])
+  }
+
   func testArchiveFromAnOpenChatCanBeUndoneWithoutLosingItsDraft() async throws {
     let service = ThreadActionsFixture()
     let app = await service.open()
@@ -153,6 +202,9 @@ final class InboxInteractionTests: XCTestCase {
     XCTAssertTrue(app.sidebarInteraction.isOpen)
     XCTAssertEqual(app.selectedThreadID, id)
     XCTAssertEqual(app.list.threads.first { $0.id == id }?.isArchived, true)
+    let inbox = try app.graph.get(app.sidebar.presentation)
+    XCTAssertTrue(inbox.isEmpty)
+    XCTAssertTrue(inbox.hasHiddenArchivedChats)
     let undo = try XCTUnwrap(app.threadFeedback)
     await app.navigationActions.performThreadFeedback(undo.id)
     XCTAssertEqual(

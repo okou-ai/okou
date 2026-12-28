@@ -1,6 +1,7 @@
 import type { SocialImageChip } from "./composer-social-image.ts";
 import { createWebsiteExampleSignals } from "./composer-website-examples.ts";
 import { createComposerHomeSignals } from "./composer-home.ts";
+import type { CapabilitySurface } from "../../lib/posthog.ts";
 import { command, computed, state, type Command } from "ccstate";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import type {
@@ -72,14 +73,43 @@ function createTemplatePersistenceCommands(
   return { insertTemplateAndSave$, selectTemplateAndSave$, removeSocialImage$ };
 }
 
+function createShelfCategoryFilters() {
+  const presentation$ = state<string>("all");
+  const document$ = state<string>("all");
+  return {
+    presentationCategory$: computed((get) => {
+      return get(presentation$);
+    }),
+    selectPresentationCategory$: command(({ set }, category: string) => {
+      set(presentation$, category);
+    }),
+    documentCategory$: computed((get) => {
+      return get(document$);
+    }),
+    selectDocumentCategory$: command(({ set }, category: string) => {
+      set(document$, category);
+    }),
+    resetForTask$: command(({ set }, task: ComposerTask | null) => {
+      if (task !== "presentation") {
+        set(presentation$, "all");
+      }
+      if (task !== "document") {
+        set(document$, "all");
+      }
+    }),
+  };
+}
+
 export function createComposerTaskChipsSignals(
   create: ComposerCreateSignals,
   workflowActions: WorkflowRecommendationActions,
   editor: WorkflowComposerSignals["editor"],
+  surface: CapabilitySurface,
 ) {
   const internalGeneralTask$ = state<
     "workflow" | "website" | "visualization" | null
   >(null);
+  const { resetForTask$, ...shelfCategories } = createShelfCategoryFilters();
   const visualization = createComposerVisualizationSignals();
   /** The task selected through a capability or slash panel. */
   const task$ = computed((get): ComposerTask | null => {
@@ -94,6 +124,7 @@ export function createComposerTaskChipsSignals(
     return await get(customTemplateCatalog$);
   });
   const applyTask$ = command(({ set }, task: ComposerTask | null) => {
+    set(resetForTask$, task);
     set(home.show$);
     if (task === null || isComposerGeneralTask(task)) {
       set(internalGeneralTask$, task);
@@ -130,6 +161,7 @@ export function createComposerTaskChipsSignals(
     openTask$,
     clearTask$,
     workflowActions,
+    surface,
   );
   const selectTemplate$ = command(
     (
@@ -176,6 +208,7 @@ export function createComposerTaskChipsSignals(
         set(visualization.clearIfUnchanged$, selection.visualizationRevision);
       }
       set(internalGeneralTask$, null);
+      set(resetForTask$, null);
       set(create.setMode$, null, false);
       set(home.show$);
     },
@@ -185,6 +218,7 @@ export function createComposerTaskChipsSignals(
     clearSubmittedTask$,
     home,
     task$,
+    ...shelfCategories,
     customTemplates$,
     selectTask$,
     selectTemplate$,

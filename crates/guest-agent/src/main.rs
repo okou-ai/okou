@@ -344,13 +344,14 @@ async fn execute(
     if let Err(e) = setup_working_dir(paths::CANONICAL_WORKING_DIR) {
         let msg = format!("Working dir setup failed: {e}");
         log_error!(LOG_TAG, "{msg}");
-        failure_diagnostics::write_guest_error_file(runtime_paths.finalization_error_file(), &msg);
-        failure_diagnostics::write_guest_failure_diagnostic(
-            runtime_paths.failure_diagnostic_file(),
-            &failure_diagnostics::base_failure_diagnostic_for_config(
+        failure_diagnostics::write_guest_failure_report(
+            runtime_paths.failure_report_file(),
+            &config.run_id,
+            Some(&msg),
+            Some(failure_diagnostics::base_failure_diagnostic_for_config(
                 config,
                 FailureClass::WorkingDirSetupFailed,
-            ),
+            )),
         );
         record_sandbox_op("working_dir_setup", wd_start.elapsed(), false, Some(&msg));
         return (1, TerminalHints::default());
@@ -373,13 +374,14 @@ async fn execute(
         }
         let msg = format!("Codex setup failed: {e}");
         log_error!(LOG_TAG, "{msg}");
-        failure_diagnostics::write_guest_error_file(runtime_paths.finalization_error_file(), &msg);
-        failure_diagnostics::write_guest_failure_diagnostic(
-            runtime_paths.failure_diagnostic_file(),
-            &failure_diagnostics::base_failure_diagnostic_for_config(
+        failure_diagnostics::write_guest_failure_report(
+            runtime_paths.failure_report_file(),
+            &config.run_id,
+            Some(&msg),
+            Some(failure_diagnostics::base_failure_diagnostic_for_config(
                 config,
                 FailureClass::CliExecutionError,
-            ),
+            )),
         );
         return (1, TerminalHints::default());
     }
@@ -630,13 +632,12 @@ fn event_delivery_failure_message(diagnostic: &EventDeliveryDiagnostic) -> Strin
 }
 
 struct PersistenceFailure<'a> {
-    /// Human-facing name of the failed step, used for the guest error file the
+    /// Human-facing name of the failed step, used for the guest error report the
     /// host surfaces as the run error.
     label: &'a str,
     error: &'a AgentError,
     elapsed: Duration,
     cli_exit_code: i32,
-    wrote_failure_diagnostic: bool,
 }
 
 /// Record a failed run-settling persistence step so the runner's fallback
@@ -660,21 +661,19 @@ fn record_persistence_failure(
         failure.label,
         failure.elapsed.as_secs()
     );
-    failure_diagnostics::write_guest_error_file(runtime_paths.finalization_error_file(), &msg);
-    if failure.wrote_failure_diagnostic {
-        return;
-    }
     let diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
         config,
         FailureClass::FinalizationFailed,
     )
-    .with_cli_exit_code(failure.cli_exit_code);
-    let diagnostic = diagnostic.with_session_history_status(
+    .with_cli_exit_code(failure.cli_exit_code)
+    .with_session_history_status(
         failure_diagnostics::diagnostic_session_history_status_for_config(config, session_metadata),
     );
-    failure_diagnostics::write_guest_failure_diagnostic(
-        runtime_paths.failure_diagnostic_file(),
-        &diagnostic,
+    failure_diagnostics::write_guest_failure_report(
+        runtime_paths.failure_report_file(),
+        &config.run_id,
+        Some(&msg),
+        Some(diagnostic),
     );
 }
 
@@ -701,20 +700,12 @@ async fn complete_execution(
     if let Some(diagnostic) = state.failure_diagnostic.as_mut() {
         failure_diagnostics::refine_disk_full_failure(exit_code, state.disk_evidence, diagnostic);
     }
-    if let Some(message) = failure_message {
-        failure_diagnostics::write_guest_error_file(
-            runtime_paths.finalization_error_file(),
-            message,
-        );
-    }
-    let mut wrote_failure_diagnostic = false;
-    if let Some(diagnostic) = &state.failure_diagnostic {
-        failure_diagnostics::write_guest_failure_diagnostic(
-            runtime_paths.failure_diagnostic_file(),
-            diagnostic,
-        );
-        wrote_failure_diagnostic = true;
-    }
+    failure_diagnostics::write_guest_failure_report(
+        runtime_paths.failure_report_file(),
+        &config.run_id,
+        failure_message,
+        state.failure_diagnostic.clone(),
+    );
 
     if exit_code == 0 {
         log_info!(LOG_TAG, "✓ Execution complete ({}s)", cli_elapsed.as_secs());
@@ -803,7 +794,6 @@ async fn complete_execution(
                     error: &error,
                     elapsed: finalization_start.elapsed(),
                     cli_exit_code,
-                    wrote_failure_diagnostic,
                 },
                 runtime,
                 state.session_metadata,

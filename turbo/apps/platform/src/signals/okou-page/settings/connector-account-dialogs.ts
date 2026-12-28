@@ -12,7 +12,7 @@ import type {
   PlatformConnectorCatalogConnectItem,
   PlatformConnectorCatalogStatusItem,
 } from "../../connector-domain.ts";
-import { onRef, resetSignal, waitLoopUntil } from "../../utils.ts";
+import { onRef, resetSignal } from "../../utils.ts";
 import {
   connectorAccountDeletionImpact$,
   deleteConnectorAccount$,
@@ -496,36 +496,18 @@ const saveConnectorAccountRenameCommand$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await waitLoopUntil(
-      async (loopSignal) => {
-        const accountsPromise = get(settingsConnectorAccounts.accounts$);
-        const [refresh] = await Promise.allSettled([accountsPromise]);
-        loopSignal.throwIfAborted();
-        // Search or pagination may change while the mutation refresh is pending.
-        // A superseded debounced search can also reject with its own cancellation.
-        // Only the currently rendered query can determine the return destination.
-        if (accountsPromise !== get(settingsConnectorAccounts.accounts$)) {
-          return false;
-        }
-        if (refresh.status === "rejected") {
-          throw refresh.reason;
-        }
-        const accounts = refresh.value;
-        const pinnedDefault =
-          !get(settingsConnectorAccounts.search$).trim() &&
-          accounts.defaultConnection;
-        const restoreAccount =
-          accounts.available &&
-          ((pinnedDefault && pinnedDefault.id === draft.account.id) ||
-            accounts.connections.some((account) => {
-              return account.id === draft.account.id;
-            }));
-        set(finishConnectorAccountRename$, Boolean(restoreAccount));
-        return true;
-      },
-      0,
-      signal,
-    );
+    const search = get(settingsConnectorAccounts.search$);
+    const accounts = await get(settingsConnectorAccounts.accounts$);
+    signal.throwIfAborted();
+    const pinnedDefault = !search.trim() && accounts.defaultConnection;
+    const restoreAccount =
+      search === get(settingsConnectorAccounts.search$) &&
+      accounts.available &&
+      ((pinnedDefault && pinnedDefault.id === draft.account.id) ||
+        accounts.connections.some((account) => {
+          return account.id === draft.account.id;
+        }));
+    set(finishConnectorAccountRename$, Boolean(restoreAccount));
   },
 );
 

@@ -883,6 +883,154 @@ test("realtime thread waits for message acceptance before starting the next draf
   });
 });
 
+test.each(["notification", "reopen"])(
+  "A failed trailing save protects the next edit after a successful send (%s)",
+  async (source) => {
+    const thread = continuityThread(775, 1, "Keep both messages");
+    const other = continuityThread(775, 2, "Other notes");
+    const workspace = installContinuityWorkspace(context, {
+      caseId: 775,
+      threads: [thread, other],
+    });
+    const sync = {
+      epoch: 3,
+      revision: 5,
+      ydoc: "full",
+      signature: "3".repeat(64),
+    };
+    const received = context.mocks.deferred<void>();
+    const release = context.mocks.deferred<void>();
+    const next = { ...sync, epoch: 4, revision: 6, ydoc: "cleared" };
+    const remote = { ...next, revision: 7, ydoc: "remote" };
+    const failed = context.mocks.deferred<void>();
+    const refreshed = context.mocks.deferred<void>();
+    let updated = false;
+    context.mocks.api(chatThreadDraftContract.get, ({ params, respond }) => {
+      if (params.id === other.id) {
+        return respond(200, { ...textContinuityDraft("Other message"), sync });
+      }
+      if (updated) {
+        if (!refreshed.settled()) {
+          refreshed.resolve();
+        }
+        return respond(200, {
+          ...textContinuityDraft("Phone draft"),
+          sync: remote,
+        });
+      }
+      return respond(200, { ...textContinuityDraft("First request"), sync });
+    });
+    context.mocks.api(chatThreadDraftContract.sync, ({ body, respond }) => {
+      if (body.sent) {
+        return respond(200, { sync: next, refresh: false });
+      }
+      updated = true;
+      failed.resolve();
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Draft could not be saved" },
+      });
+    });
+    context.mocks.api(
+      chatEventsContract.send,
+      async ({ respond, withSignal }) => {
+        received.resolve();
+        await withSignal(release.promise);
+        return respond(201, { threadId: thread.id });
+      },
+    );
+    await setupPage({
+      context,
+      path: "/chats/" + thread.id,
+      ...workspace.pageOptions,
+      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+    });
+    const editor = await findComposerEditor();
+    await waitFor(() => {
+      expect(editor).toHaveTextContent("First request");
+    });
+    click(await findFastControl("button", "Send"));
+    await received.promise;
+    await fill(editor, "Next request");
+    await act(async () => {
+      release.resolve();
+      await failed.promise;
+    });
+    if (source === "notification") {
+      await act(async () => {
+        context.mocks.ably.trigger("draftChanged:" + thread.id, remote);
+        await refreshed.promise;
+      });
+    } else {
+      click(continuitySidebarLink(other.id));
+      await screen.findByText("Other message");
+      click(continuitySidebarLink(thread.id));
+      await refreshed.promise;
+    }
+    await expect(findComposerEditor()).resolves.toHaveTextContent(
+      "Next request",
+    );
+  },
+);
+
+test("A rejected send saves the next edit without advancing the draft epoch", async () => {
+  const thread = continuityThread(774, 1, "Keep both messages");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 774,
+    threads: [thread],
+  });
+  const sync = {
+    epoch: 3,
+    revision: 5,
+    ydoc: "full",
+    signature: "3".repeat(64),
+  };
+  const received = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const saved: ChatThreadDraftRequest[] = [];
+  context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+    return respond(200, { ...textContinuityDraft("First request"), sync });
+  });
+  context.mocks.api(chatThreadDraftContract.sync, ({ body, respond }) => {
+    saved.push(body);
+    return respond(200, { sync: { ...sync, revision: 6 }, refresh: false });
+  });
+  context.mocks.api(
+    chatEventsContract.send,
+    async ({ respond, withSignal }) => {
+      received.resolve();
+      await withSignal(release.promise);
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Request rejected" },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/chats/" + thread.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("First request");
+  });
+  click(await findFastControl("button", "Send"));
+  await received.promise;
+  await fill(editor, "Next request");
+  release.resolve();
+  await findEnabledButton("Retry sending message");
+  await waitFor(() => {
+    expect(saved).toMatchObject([
+      {
+        sync,
+        sent: false,
+        draftUserMessage: { parts: [{ type: "text", text: "Next request" }] },
+      },
+    ]);
+  });
+  expect(editor).toHaveTextContent("Next request");
+});
+
 async function leaveCreatingChat() {
   window.history.pushState(null, "", "/works");
   window.dispatchEvent(new PopStateEvent("popstate"));

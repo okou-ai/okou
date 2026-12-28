@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -91,8 +92,11 @@ fun OkouBanner(
                     LocalContentColor provides tokens.foreground,
                     LocalTextStyle provides footnote.copy(fontWeight = FontWeight.SemiBold),
                 ) {
-                    Row(
+                    // Leave room for Compose's expanded touch targets between wrapped actions.
+                    val rowGap = maxOf(OkouSpace.sm, OkouControl.minimumTarget - line)
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(OkouSpace.lg),
+                        verticalArrangement = Arrangement.spacedBy(rowGap),
                         content = actions,
                     )
                 }

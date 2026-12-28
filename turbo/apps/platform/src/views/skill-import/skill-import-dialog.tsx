@@ -1,3 +1,5 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 // The import skills dialog, mounted once in the app shell and opened from the
 // workflows page and the composer's plus menu.
 import { useGet, useLoadable, useSet } from "ccstate-react";
@@ -22,7 +24,7 @@ import {
   setSkillImportPromptShown$,
   skillImportDialogOpen$,
   skillImportDialogProvider$,
-  skillImportDialogSignals$,
+  skillImportDialog,
   skillImportPromptShown$,
 } from "../../signals/skill-import/skill-import-dialog.ts";
 import { Link } from "../router/link.tsx";
@@ -48,10 +50,10 @@ function SkillImportPromptSection() {
   const { t } = useTranslation();
   const provider = useGet(skillImportDialogProvider$);
   const selectProvider = useSet(selectSkillImportProvider$);
+  const pageSignal = useGet(pageSignal$);
   const providerName = useProviderName(provider);
   const promptShown = useGet(skillImportPromptShown$);
   const setPromptShown = useSet(setSkillImportPromptShown$);
-  const signals = useGet(skillImportDialogSignals$);
 
   return (
     <div className="flex flex-col gap-4">
@@ -61,7 +63,7 @@ function SkillImportPromptSection() {
         })}
         value={provider}
         onValueChange={(value: SkillImportProvider) => {
-          selectProvider(value);
+          detach(selectProvider(value, pageSignal), Reason.DomCallback);
         }}
         className="self-start"
       >
@@ -77,7 +79,7 @@ function SkillImportPromptSection() {
         </SegmentControlItem>
       </SegmentControl>
       <SkillImportPanel
-        signals={signals}
+        signals={skillImportDialog}
         provider={provider}
         providerName={providerName}
         promptToggle={{ shown: promptShown, setShown: setPromptShown }}
@@ -89,9 +91,8 @@ function SkillImportPromptSection() {
 function SkillImportDialogContent() {
   const { t } = useTranslation();
   const close = useSet(closeSkillImportDialog$);
-  const signals = useGet(skillImportDialogSignals$);
-  const bindDialog = useSet(signals.dialogRef$);
-  const results = useLoadable(signals.imported$);
+  const session = useGet(skillImportDialog.session$);
+  const results = useLoadable(skillImportDialog.imported$);
   const count = results.state === "hasData" ? results.data.length : 0;
 
   return (
@@ -110,19 +111,19 @@ function SkillImportDialogContent() {
       </DialogHeader>
       {/* The dialog body is a grid, whose items would otherwise grow to
             the prompt's widest line instead of the dialog's width. */}
-      <div ref={bindDialog} className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         <SkillImportPromptSection />
         {/* Until a skill arrives, the footer says the import is waiting;
               the list takes the room once there is one. */}
-        {results.state !== "hasData" || count > 0 ? (
+        {session && (results.state !== "hasData" || count > 0) ? (
           <div className="border-t border-border/60 pt-4">
-            <SkillImportResults signals={signals} scroll />
+            <SkillImportResults signals={skillImportDialog} scroll />
           </div>
         ) : null}
       </div>
       <DialogFooter>
         <div className="mr-auto min-w-0 self-center">
-          {results.state === "hasData" ? (
+          {session && results.state === "hasData" ? (
             <SkillImportStatus count={count} />
           ) : null}
         </div>

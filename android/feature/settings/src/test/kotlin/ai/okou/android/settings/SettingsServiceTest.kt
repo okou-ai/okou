@@ -52,6 +52,10 @@ class SettingsServiceTest {
             val catalog = service.userModels()
             assertEquals("gpt-5", catalog.preference.selectedModel)
             assertEquals(ModelProvider.CODEX, catalog.models.single().provider)
+            assertEquals(
+                "Codex 1.4.0",
+                catalog.providerLabels[catalog.models.single().provider.key],
+            )
             assertEquals(ModelEffort.HIGH, catalog.models.single().defaultEffort)
 
             val savedModel =
@@ -77,8 +81,7 @@ class SettingsServiceTest {
             val expected = listOf("_debug", "usageSubscriptionTokens")
             assertEquals(expected, service.featureSwitches().enabled)
             val lab = service.labFeatureSwitches()
-            val actualRolloutStage = lab.items.single().rolloutStage
-            assertEquals(FeatureSwitchRolloutStage.INTERNAL, actualRolloutStage)
+            assertEquals(FeatureSwitchRolloutStage.INTERNAL, lab.items.single().rolloutStage)
             assertEquals(
                 mapOf("_debug" to false),
                 service.updateFeatureSwitches(mapOf("_debug" to false)).effectiveSwitches,
@@ -99,8 +102,7 @@ class SettingsServiceTest {
             assertEquals(true, billing.autoRecharge?.enabled)
             assertEquals(1000.0, billing.autoRecharge?.threshold ?: 0.0, 0.001)
             assertEquals(15L, billing.creditGrants.single().overdraftApplied)
-            val actualCategory = billing.creditBreakdown.single().category
-            assertEquals(WorkspaceBillingCategory.PLAN, actualCategory)
+            assertEquals(WorkspaceBillingCategory.PLAN, billing.creditBreakdown.single().category)
             assertTrue(tools.paidImageModelsAvailable())
 
             val subs = service.recoverySubscriptions()
@@ -177,42 +179,27 @@ class SettingsServiceTest {
             server.enqueueJson(USER_PREFERENCES_JSON, USER_PREFERENCES_DARK_JSON)
 
             val proactive = service.proactivePreferences
-            val brief =
-                proactive.read(
-                    ProactiveSetting.MorningBrief,
-                    authorized = { true },
-                    sources = proactive::readFeedSources,
-                )
-            assertEquals(ProactiveStatus.Enabled, brief?.status)
+            val brief = proactive.readMorningBrief()
+            assertEquals(ProactiveStatus.Enabled, brief.status)
             val actualStatus = proactive.update(ProactiveSetting.MorningBrief, false).status
             assertEquals(ProactiveStatus.Paused, actualStatus)
             val feedSources = proactive.readFeedSources()
             assertTrue(feedSources.suggestions)
             val suggestions =
-                proactive.read(
-                    ProactiveSetting.Suggestions,
-                    authorized = { true },
-                    sources = { feedSources },
-                )
-            assertEquals(true, suggestions?.cardsEnabled)
-            val actualEnabled = proactive.update(ProactiveSetting.Suggestions, false).enabled
-            assertEquals(false, actualEnabled)
+                proactive.readSuggestionsSchedule().toPreference(feedSources.suggestions)
+            assertEquals(true, suggestions.cardsEnabled)
+            assertEquals(ProactiveStatus.Enabled, suggestions.status)
+            assertEquals(false, proactive.update(ProactiveSetting.Suggestions, false).enabled)
             assertEquals(false, proactive.update(ProactiveSetting.WhatsNew, false).enabled)
 
             val rawApi = transport.createService<SettingsApi>()
-            assertEquals(
-                mapOf("beta" to true),
-                transport.read(rawApi) { featureSwitches(it) }.effectiveSwitches,
-            )
+            val expected = mapOf("beta" to true)
+            assertEquals(expected, transport.read(rawApi) { featureSwitches(it) }.effectiveSwitches)
 
             val instructions = service.personalInstructions(identity)
             assertEquals("Hello", instructions.personalInstructions().content)
-            val actual = instructions.updatePersonalInstructions("Updated", "v1").version
-            assertEquals("v2", actual)
-            val mismatch = runCatching {
-                instructions.personalInstructions()
-            }
-                .exceptionOrNull()
+            assertEquals("v2", instructions.updatePersonalInstructions("Updated", "v1").version)
+            val mismatch = runCatching { instructions.personalInstructions() }.exceptionOrNull()
             assertTrue(mismatch is ApiFailure.IncompatibleResponse)
 
             val prefs = service.memberPreferences(MemberLocale.ZH_HANS, timezone = "Asia/Shanghai")
@@ -254,17 +241,13 @@ class SettingsServiceTest {
             assertEquals("GET", server.requireRequest().method)
             for (duration in DebugRunDuration.entries) {
                 server.enqueueJson(response)
-                val result =
-                    preferences.updatePreferences(
-                        MemberPreferencesUpdate(debugRunDuration = duration),
-                    )
+                val memberPreferencesUpdate = MemberPreferencesUpdate(debugRunDuration = duration)
+                val result = preferences.updatePreferences(memberPreferencesUpdate)
                 val request = server.requireRequest()
                 assertEquals("POST", request.method)
                 assertEquals("/api/user-preferences", request.path)
-                assertEquals(
-                    """{"debugRunDuration":"${duration.label}"}""",
-                    request.body.readUtf8(),
-                )
+                val expected = """{"debugRunDuration":"${duration.label}"}"""
+                assertEquals(expected, request.body.readUtf8())
                 assertEquals(Instant.parse(until), result.debugRunUntil)
             }
         }
@@ -272,27 +255,24 @@ class SettingsServiceTest {
     @Test
     fun persistedSettingsJsonFormatsDecodeLosslesslyIntoDomainModels() {
         // 1. CachedMemberPreferences
-        val cachedPrefs =
-            Json.decodeFromString<CachedMemberPreferences>(
-                """{"theme":"dark","colorTheme":"golden-hour","locale":"zh-Hans","timezone":"Asia/Shanghai"}""",
-            )
+        val jsonText =
+            """{"theme":"dark","colorTheme":"golden-hour","locale":"zh-Hans","timezone":"Asia/Shanghai"}"""
+        val cachedPrefs = Json.decodeFromString<CachedMemberPreferences>(jsonText)
         assertEquals(MemberTheme.DARK, cachedPrefs.theme)
         assertEquals(MemberColorTheme.GOLDEN_HOUR, cachedPrefs.colorTheme)
         assertEquals(MemberLocale.ZH_HANS, cachedPrefs.locale)
 
         // 2. InstructionsDraft
-        val instructionsDraft =
-            Json.decodeFromString<InstructionsDraft>(
-                """{"content":"Edited","base":{"orgId":"org-a","userId":"user-a","content":"Old","updatedAt":"2026-12-18T00:00:00Z","version":"v1"},"attempted":true}""",
-            )
+        val payload =
+            """{"content":"Edited","base":{"orgId":"org-a","userId":"user-a","content":"Old","updatedAt":"2026-12-18T00:00:00Z","version":"v1"},"attempted":true}"""
+        val instructionsDraft = Json.decodeFromString<InstructionsDraft>(payload)
         assertEquals("v1", instructionsDraft.base.version)
         assertTrue(instructionsDraft.attempted)
 
         // 3. DefaultModelRecord
-        val modelRecord =
-            Json.decodeFromString<DefaultModelRecord>(
-                """{"confirmed":{"selectedModel":"gpt-5","serviceTier":"priority","modelSettings":{"gpt-5":{"effort":"xhigh"}},"selectedImageModel":"gpt-image-2"},"lastRefreshMillis":1234,"confirmedLabel":"GPT-5"}""",
-            )
+        val source =
+            """{"confirmed":{"selectedModel":"gpt-5","serviceTier":"priority","modelSettings":{"gpt-5":{"effort":"xhigh"}},"selectedImageModel":"gpt-image-2"},"lastRefreshMillis":1234,"confirmedLabel":"GPT-5"}"""
+        val modelRecord = Json.decodeFromString<DefaultModelRecord>(source)
         assertEquals("gpt-5", modelRecord.confirmed.selectedModel)
         assertEquals(ModelServiceTier.PRIORITY, modelRecord.confirmed.serviceTier)
         assertEquals(ModelEffort.XHIGH, modelRecord.confirmed.modelSettings["gpt-5"]?.effort)
@@ -327,18 +307,15 @@ class SettingsServiceTest {
                 """{"value":[$SUBSCRIPTION_JSON,$SUBSCRIPTION_NO_CREDITS_JSON],"readAt":40}""",
             )
         assertEquals(2, accounts.value.size)
-        assertEquals(
-            CanonicalOptional.Present(SubscriptionCredits(balance = 12.5, unlimited = false)),
-            accounts.value[0].subscriptionCredits,
-        )
+        val expected =
+            CanonicalOptional.Present(SubscriptionCredits(balance = 12.5, unlimited = false))
+        assertEquals(expected, accounts.value[0].subscriptionCredits)
         assertEquals(CanonicalOptional.Absent, accounts.value[1].subscriptionCredits)
 
         // 5. SubscriptionResetOutcome wire values
         assertEquals(ResetOutcome.RESET, Json.decodeFromString<ResetOutcome>("\"reset\""))
-        assertEquals(
-            ResetOutcome.NOTHINGTORESET,
-            Json.decodeFromString<ResetOutcome>("\"nothingToReset\""),
-        )
+        val actualValue = Json.decodeFromString<ResetOutcome>("\"nothingToReset\"")
+        assertEquals(ResetOutcome.NOTHINGTORESET, actualValue)
         assertEquals(ResetOutcome.NOCREDIT, Json.decodeFromString<ResetOutcome>("\"noCredit\""))
         val actual = Json.decodeFromString<ResetOutcome>("\"alreadyRedeemed\"")
         assertEquals(ResetOutcome.ALREADYREDEEMED, actual)
@@ -382,7 +359,7 @@ class SettingsServiceTest {
             server.enqueue(MockResponse().setResponseCode(400))
 
             DataToolCatalog(server.url("/mcp").toString()).use { catalog ->
-                assertEquals(
+                val expected =
                     listOf(
                         DataToolFamily(
                             "finance",
@@ -390,9 +367,8 @@ class SettingsServiceTest {
                             mapOf("en-US" to "Look up market data.", "zh-Hans" to "查询金融数据。"),
                         ),
                         DataToolFamily("social", mapOf("en-US" to "Social media")),
-                    ),
-                    catalog.read(),
-                )
+                    )
+                assertEquals(expected, catalog.read())
             }
 
             val first = server.requireRequest()
@@ -419,8 +395,7 @@ class SettingsServiceTest {
             toolFamilies.joinToString(",") { family ->
                 """{"name":"$family-tool","inputSchema":{"type":"object"},"_meta":{"ai.okou/data":{"family":"$family"}}}"""
             }
-        return jsonResponse(
-            """
+        return ("""
             {
               "jsonrpc": "2.0", "id": $id,
               "result": {
@@ -435,8 +410,8 @@ class SettingsServiceTest {
               }
             }
             """
-                .trimIndent(),
-        )
+                .trimIndent())
+            .toJsonResponse()
     }
 
     private fun MockWebServer.assertRoutes(vararg expected: String) {
@@ -461,7 +436,7 @@ class SettingsServiceTest {
             """{"selectedModel":"gpt-5","serviceTier":"priority","modelSettings":{"gpt-5":{"effort":"high"}},"selectedImageModel":"gpt-image-2"}"""
 
         private const val USER_MODELS_JSON =
-            """{"preference":$DEFAULT_MODEL_PREF_JSON,"models":[{"id":"gpt-5","name":"GPT-5","provider":"codex","shortName":"GPT-5","availability":"available","efforts":["low","high"],"defaultEffort":"high","tiers":["priority"],"fastMultiplier":2.0}]}"""
+            """{"preference":$DEFAULT_MODEL_PREF_JSON,"providerClis":{"codex":{"name":"Codex","version":"1.4.0"}},"models":[{"id":"gpt-5","name":"GPT-5","provider":"codex","shortName":"GPT-5","availability":"available","efforts":["low","high"],"defaultEffort":"high","tiers":["priority"],"fastMultiplier":2.0}]}"""
 
         private const val USAGE_PACK_JSON =
             """{"totalCredits":500,"purchasedCredits":400,"bonusCredits":100,"creditGrants":[{"id":"g1","grantType":"purchased","amount":400,"remaining":400,"createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-01T00:00:00Z"}],"hasUsagePack":true,"memberCredits":[{"memberId":"member-1","totalCredits":500,"purchasedCredits":400,"bonusCredits":100,"creditGrants":[]}]}"""

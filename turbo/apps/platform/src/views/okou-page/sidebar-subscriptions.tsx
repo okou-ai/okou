@@ -1,5 +1,10 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { useGet, useLastResolved, useLoadable } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadableState,
+} from "ccstate-react";
 import {
   Button,
   DropdownMenuItem,
@@ -14,11 +19,9 @@ import { useTranslation } from "react-i18next";
 
 import {
   ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS,
-  accountMenuSubscriptionUsageRowsRefreshPromise$,
-  accountMenuSubscriptionUsageRowsCache$,
+  sidebarSubscriptionUsage$,
   type AccountMenuSubscriptionUsageRow,
   type AccountMenuSubscriptionUsageWindow,
-  type AccountMenuSubscriptionUsageRowsCacheKey,
 } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
@@ -42,22 +45,12 @@ type SubscriptionUsageWindow = AccountMenuSubscriptionUsageWindow;
 /** Below this much left, a window uses the low-usage color. */
 const LOW_REMAINING_PERCENT = 20;
 
-export function useSubscriptionUsageRows({
-  cacheKey,
-}: {
-  readonly cacheKey: AccountMenuSubscriptionUsageRowsCacheKey;
-}) {
-  const rowsCache = useGet(accountMenuSubscriptionUsageRowsCache$);
-  const refreshLoadable = useLoadable(
-    accountMenuSubscriptionUsageRowsRefreshPromise$,
-  );
-  const cachedRows =
-    cacheKey !== null && rowsCache.key === cacheKey ? rowsCache.rows : null;
-  const hasCachedRows = cachedRows !== null;
-  const loading = refreshLoadable.state === "loading" && !hasCachedRows;
-  const rows = cachedRows ?? [];
-
-  return { loading, rows };
+export function useSubscriptionUsageRows() {
+  const usage = useLastLoadable(sidebarSubscriptionUsage$);
+  return {
+    loading: usage.state === "loading",
+    rows: usage.state === "hasData" ? usage.data.rows : [],
+  };
 }
 
 export function AccountMenuSubscriptionsPanel({
@@ -437,6 +430,9 @@ function AccountMenuCodexResetControl({
   readonly onReset: () => void;
 }) {
   const { t } = useTranslation();
+  // The rows keep the last usage during a refresh. Only the reset action
+  // needs to know whether the displayed credits are current.
+  const status = useLoadableState(sidebarSubscriptionUsage$);
   const resetAction = (
     <>
       <RotateCcw strokeWidth={1.5} />
@@ -456,7 +452,7 @@ function AccountMenuCodexResetControl({
               className="w-full justify-center font-normal"
             />
           }
-          disabled={resetPending}
+          disabled={resetPending || status !== "hasData"}
           onClick={onReset}
         >
           {resetAction}
@@ -465,7 +461,7 @@ function AccountMenuCodexResetControl({
         <Button
           variant="outline"
           className="w-full font-normal"
-          disabled={resetPending}
+          disabled={resetPending || status !== "hasData"}
           onClick={onReset}
         >
           {resetAction}

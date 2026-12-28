@@ -7,7 +7,10 @@ import { renderMermaidDiagramFile } from "../mermaid-renderer.ts";
 import { prepareSvgImage } from "./svg.ts";
 import type { PdfAssets, PdfRasterImage } from "./types.ts";
 import { imageResourceUrl, readPdfResource } from "./urls.ts";
-import { createHtmlPreviewTemplate } from "../markdown/html-preview.ts";
+import {
+  type CssTreeRuntime,
+  createHtmlPreviewTemplate,
+} from "../markdown/html-preview.ts";
 import { renderHtmlPreviewImages } from "../markdown/html-preview-image.ts";
 
 async function rasterizeImage(
@@ -75,13 +78,31 @@ async function rasterizeImage(
   };
 }
 
-export function markdownImageSources(tree: Root, baseUrl: string): string[] {
+export function hasHtmlPreviewNodes(tree: Root): boolean {
+  let found = false;
+  visit(tree, "element", (node) => {
+    if (node.data?.htmlPreview) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+export function markdownImageSources(
+  tree: Root,
+  baseUrl: string,
+  cssTree?: CssTreeRuntime,
+): string[] {
   const sources = new Set<string>();
   visit(tree, "element", (node) => {
     if (node.data?.htmlPreview) {
+      if (!cssTree) {
+        throw new Error("css-tree runtime is required for HTML preview images");
+      }
       for (const source of createHtmlPreviewTemplate(
         node.data.htmlPreview,
         baseUrl,
+        cssTree,
       ).images) {
         sources.add(source);
       }
@@ -93,13 +114,19 @@ export function markdownImageSources(tree: Root, baseUrl: string): string[] {
   return [...sources];
 }
 
+export interface PreparePdfAssetsOptions {
+  readonly baseUrl?: string;
+  readonly mermaidRuntime?: Promise<MermaidLiteApi>;
+  readonly cssTreeRuntime?: Promise<CssTreeRuntime>;
+}
+
 export async function preparePdfAssets(
   tree: Root,
   imageUrls: ReadonlyMap<string, string>,
   signal: AbortSignal,
-  baseUrl = location.href,
-  mermaidRuntime?: Promise<MermaidLiteApi>,
+  options: PreparePdfAssetsOptions = {},
 ): Promise<PdfAssets> {
+  const { baseUrl = location.href, mermaidRuntime, cssTreeRuntime } = options;
   const htmlPreviews = new Map<string, readonly PdfRasterImage[]>();
   const assets: PdfAssets = {
     images: new Map(),
@@ -121,6 +148,11 @@ export async function preparePdfAssets(
     if (node.data?.htmlPreview) {
       const html = node.data.htmlPreview.html;
       if (!htmlPreviews.has(html)) {
+        if (!cssTreeRuntime) {
+          throw new Error("css-tree runtime is required for PDF HTML previews");
+        }
+        const cssTree = await cssTreeRuntime;
+        signal.throwIfAborted();
         htmlPreviews.set(
           html,
           await renderHtmlPreviewImages(
@@ -128,6 +160,7 @@ export async function preparePdfAssets(
             imageUrls,
             baseUrl,
             signal,
+            cssTree,
           ),
         );
         signal.throwIfAborted();

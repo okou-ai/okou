@@ -186,7 +186,7 @@ private fun MemberApprovalFacts(
     }
     OkouApprovalSection {
         val name = entry?.branding?.label ?: action.connector.takeUnless { action.custom }
-        name?.let { OkouApprovalDetailRow(stringResource(ConnectorsR.string.approval_service), it) }
+        name?.let { OkouApprovalDetailRow(stringResource(UiR.string.approval_service), it) }
         member?.let {
             OkouApprovalDetailRow(
                 stringResource(ConnectorsR.string.approval_member),
@@ -213,7 +213,7 @@ private fun PermissionFacts(action: Permissions, entry: ConnectorPolicyApprovalS
     for (rows in entry.permissions.groupBy { it.permission.slug }.values) {
         OkouApprovalSection {
             OkouApprovalDetailRow(
-                stringResource(ConnectorsR.string.approval_service),
+                stringResource(UiR.string.approval_service),
                 rows.first().connectorLabel,
             )
             for (row in rows) {

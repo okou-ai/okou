@@ -1,6 +1,8 @@
 package ai.okou.android.settings
 
 import ai.okou.android.EqualWidthTabs
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalActivityDates
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -25,6 +27,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowClickable
 import androidx.annotation.StringRes
@@ -33,6 +36,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -52,7 +56,9 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -65,12 +71,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -93,8 +101,17 @@ import kotlinx.coroutines.flow.filter
 
 private val CreditUsageTailThreshold = 240.dp
 
-private data class CreditUsageDetailSelection(
-    val key: String,
+@Immutable
+private sealed interface CreditUsageSelectionKey {
+    data class Thread(val threadId: String) : CreditUsageSelectionKey
+
+    data object UnavailableThread : CreditUsageSelectionKey
+
+    data class Member(val userId: String) : CreditUsageSelectionKey
+}
+
+private data class CreditUsageRowDetail(
+    val key: CreditUsageSelectionKey,
     val title: String,
     val subtitle: String?,
     val totalCredits: Double,
@@ -103,7 +120,7 @@ private data class CreditUsageDetailSelection(
 )
 
 @Composable
-fun CreditUsagePage(
+fun ColumnScope.CreditUsagePage(
     workspaceName: String,
     model: CreditUsageSettings?,
     timezone: String,
@@ -180,7 +197,7 @@ fun CreditUsagePage(
 }
 
 @Composable
-internal fun CreditUsageContent(
+internal fun ColumnScope.CreditUsageContent(
     workspaceName: String,
     state: CreditUsageState,
     showTeamTab: Boolean,
@@ -198,12 +215,44 @@ internal fun CreditUsageContent(
             CreditUsageTab.Mine -> state.myRange
             CreditUsageTab.Team -> state.teamRange
         }
-    val hasPersonalRows =
-        activeTab == CreditUsageTab.Mine && !state.myData.value?.rows.isNullOrEmpty()
-    var selectedDetail by
-        remember(activeTab, activeRange, state.timezone, hasPersonalRows) {
-            mutableStateOf<CreditUsageDetailSelection?>(null)
+    var selectedKey by
+        remember(activeTab, activeRange, state.timezone) {
+            mutableStateOf<CreditUsageSelectionKey?>(null)
         }
+    val personalRows =
+        if (activeTab == CreditUsageTab.Mine) state.myData.value?.rows.orEmpty() else emptyList()
+    val teamMembers =
+        if (activeTab == CreditUsageTab.Team) {
+            val snapshot = state.teamData.value
+            val hasPeriod =
+                state.teamRange != ModelUsageRange.BillingPeriod || snapshot?.period != null
+            if (hasPeriod) snapshot?.members.orEmpty() else emptyList()
+        } else {
+            emptyList()
+        }
+    val dates = if (personalRows.isNotEmpty()) rememberLocalActivityDates() else null
+    val profilesById =
+        if (teamMembers.isNotEmpty()) {
+            remember(orgMembers) { orgMembers.associateBy { it.userId } }
+        } else {
+            emptyMap()
+        }
+    val selectedPersonalRow = selectedKey?.let { key ->
+        personalRows.firstOrNull { key.matches(it) }
+    }
+    val selectedTeamMember =
+        (selectedKey as? CreditUsageSelectionKey.Member)?.let { key ->
+            teamMembers.firstOrNull { it.userId == key.userId }
+        }
+    val hasSelection = selectedPersonalRow != null || selectedTeamMember != null
+    if (selectedKey != null && !hasSelection) {
+        SideEffect { selectedKey = null }
+    }
+    var returning by remember(selectedKey) { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val rowModifier: (CreditUsageSelectionKey) -> Modifier = { key ->
+        if (returning && key == selectedKey) Modifier.focusRequester(focus) else Modifier
+    }
     SettingsDetailStatus(stringResource(R.string.settings_credit_usage_scope, workspaceName))
     if (showTeamTab) {
         CreditUsageTabBar(current = activeTab, onSelect = onSelectTab)
@@ -222,28 +271,52 @@ internal fun CreditUsageContent(
             MyCreditUsageBody(
                 range = state.myRange,
                 read = state.myData,
+                dates = dates,
                 positions = myRowPositions,
                 loadingMore = state.loadingMore,
                 loadMoreFailed = state.loadMoreFailed,
                 waitingForWorkspace = waitingForWorkspace,
                 startupReadFailed = startupReadFailed,
-                onSelectDetail = { selectedDetail = it },
+                rowModifier = rowModifier,
+                onSelectDetail = { selectedKey = it },
             )
         CreditUsageTab.Team ->
             TeamCreditUsageBody(
                 range = state.teamRange,
                 read = state.teamData,
-                orgMembers = orgMembers,
+                members = teamMembers,
+                profilesById = profilesById,
                 waitingForWorkspace = waitingForWorkspace,
                 startupReadFailed = startupReadFailed,
-                onSelectDetail = { selectedDetail = it },
+                rowModifier = rowModifier,
+                onSelectDetail = { selectedKey = it },
             )
     }
-    selectedDetail?.let { detail ->
+    if (hasSelection && returning) {
+        val input = LocalInputModeManager.current
+        LaunchedWhenInteractive(selectedKey, enabled = LocalWindowInfo.current.isWindowFocused) {
+            focus.restoreFocusIfKeyboard(input)
+            selectedKey = null
+        }
+    } else {
+        val detail =
+            when {
+                selectedPersonalRow != null ->
+                    rememberSelectedPersonalCreditUsageDetail(selectedPersonalRow, dates)
+                selectedTeamMember != null ->
+                    rememberSelectedTeamCreditUsageDetail(
+                        selectedTeamMember,
+                        profilesById[selectedTeamMember.userId],
+                    )
+                else -> return
+            }
         CreditUsageBreakdownSheet(
             detail = detail,
-            onDismiss = { selectedDetail = null },
-            onOpenChat = onOpenChat,
+            onDismiss = { returning = true },
+            onOpenChat = {
+                selectedKey = null
+                onOpenChat(it)
+            },
         )
     }
 }
@@ -294,16 +367,105 @@ private fun CreditUsageTabBar(current: CreditUsageTab, onSelect: (CreditUsageTab
     }
 }
 
+private fun CreditUsageRecordRow.selectionKey(): CreditUsageSelectionKey =
+    if (threadId == null) CreditUsageSelectionKey.UnavailableThread
+    else CreditUsageSelectionKey.Thread(threadId)
+
+private fun CreditUsageSelectionKey.matches(row: CreditUsageRecordRow): Boolean =
+    when (this) {
+        is CreditUsageSelectionKey.Thread -> row.threadId == threadId
+        CreditUsageSelectionKey.UnavailableThread -> row.threadId == null
+        is CreditUsageSelectionKey.Member -> false
+    }
+
+private fun personalRowTitle(
+    row: CreditUsageRecordRow,
+    unavailableTitle: String,
+    untitledTitle: String,
+): String =
+    if (row.threadId == null) {
+        unavailableTitle
+    } else {
+        row.title?.trim()?.takeIf(String::isNotEmpty) ?: untitledTitle
+    }
+
+private fun formatCreditUsageTimestamp(
+    lastActivityAt: String,
+    dates: LocalActivityDates,
+): String? = Instant.parseOrNull(lastActivityAt)?.let { dates.timestamp(it.toEpochMilliseconds()) }
+
+private fun formatTeamMemberHeader(
+    member: TeamMemberUsageItem,
+    profile: WorkspaceMemberProfile?,
+): Pair<String, String?> {
+    val displayName =
+        profile?.let(::formatMemberDisplayName) ?: member.email.trim().ifEmpty { member.userId }
+    return displayName to formatMemberSecondaryEmail(displayName, member.email)
+}
+
+@Composable
+private fun rememberSelectedPersonalCreditUsageDetail(
+    row: CreditUsageRecordRow,
+    dates: LocalActivityDates?,
+): CreditUsageRowDetail {
+    val unavailableTitle = stringResource(R.string.settings_credit_usage_unavailable_thread)
+    val untitledTitle = stringResource(R.string.settings_credit_usage_untitled)
+    val segments = remember(row.breakdown) { buildCreditUsageDisplaySegments(row.breakdown) }
+    val title =
+        remember(row.threadId, row.title, unavailableTitle, untitledTitle) {
+            personalRowTitle(
+                row,
+                unavailableTitle = unavailableTitle,
+                untitledTitle = untitledTitle,
+            )
+        }
+    val subtitle =
+        remember(row.lastActivityAt, dates) {
+            dates?.let { formatCreditUsageTimestamp(row.lastActivityAt, it) }
+        }
+    return remember(row.threadId, title, subtitle, row.credits, segments) {
+        CreditUsageRowDetail(
+            key = row.selectionKey(),
+            title = title,
+            subtitle = subtitle,
+            totalCredits = row.credits,
+            segments = segments,
+            threadId = row.threadId,
+        )
+    }
+}
+
+@Composable
+private fun rememberSelectedTeamCreditUsageDetail(
+    member: TeamMemberUsageItem,
+    profile: WorkspaceMemberProfile?,
+): CreditUsageRowDetail {
+    val segments = remember(member.breakdown) { buildCreditUsageDisplaySegments(member.breakdown) }
+    val header =
+        remember(member.userId, member.email, profile) { formatTeamMemberHeader(member, profile) }
+    return remember(member.userId, header, member.creditsCharged, segments) {
+        CreditUsageRowDetail(
+            key = CreditUsageSelectionKey.Member(member.userId),
+            title = header.first,
+            subtitle = header.second,
+            totalCredits = member.creditsCharged,
+            segments = segments,
+        )
+    }
+}
+
 @Composable
 private fun MyCreditUsageBody(
     range: ModelUsageRange,
     read: SettingsRead<CreditUsageRecordPage>,
+    dates: LocalActivityDates?,
     positions: UsageRowPositions?,
     loadingMore: Boolean,
     loadMoreFailed: Boolean,
     waitingForWorkspace: Boolean,
     startupReadFailed: Boolean,
-    onSelectDetail: (CreditUsageDetailSelection) -> Unit,
+    rowModifier: (CreditUsageSelectionKey) -> Modifier,
+    onSelectDetail: (CreditUsageSelectionKey) -> Unit,
 ) {
     val page = read.value
     when {
@@ -335,7 +497,8 @@ private fun MyCreditUsageBody(
                 onDispose { positions?.release() }
             }
             val locale = LocalLocale.current.platformLocale
-            val dates = rememberLocalActivityDates()
+            val unavailableTitle = stringResource(R.string.settings_credit_usage_unavailable_thread)
+            val untitledTitle = stringResource(R.string.settings_credit_usage_untitled)
             val maxCredits =
                 remember(page.rows) {
                     page.rows.maxOfOrNull { it.credits }?.coerceAtLeast(1.0) ?: 1.0
@@ -351,47 +514,36 @@ private fun MyCreditUsageBody(
                 CreditUsageSummaryHeader(totalCredits = page.totalCredits, countLabel = countText)
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
                 page.rows.forEachIndexed { index, row ->
-                    val rowKey = row.threadId ?: "unavailable"
+                    val rowKey = row.selectionKey()
                     key(rowKey) {
                         if (index > 0)
                             SettingsDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
-                        val segments =
-                            remember(row.breakdown) {
-                                buildCreditUsageDisplaySegments(row.breakdown)
-                            }
-                        val displayTitle =
-                            if (row.threadId == null) {
-                                stringResource(R.string.settings_credit_usage_unavailable_thread)
-                            } else {
-                                row.title?.trim()?.takeIf(String::isNotEmpty)
-                                    ?: stringResource(R.string.settings_credit_usage_untitled)
+                        val title =
+                            remember(row.threadId, row.title, unavailableTitle, untitledTitle) {
+                                personalRowTitle(
+                                    row,
+                                    unavailableTitle = unavailableTitle,
+                                    untitledTitle = untitledTitle,
+                                )
                             }
                         val timestamp =
                             remember(row.lastActivityAt, dates) {
-                                Instant.parseOrNull(row.lastActivityAt)?.let {
-                                    dates.timestamp(it.toEpochMilliseconds())
-                                }
+                                dates?.let { formatCreditUsageTimestamp(row.lastActivityAt, it) }
                             }
+                        val barSegments =
+                            remember(row.breakdown) { buildCreditUsageBarSegments(row.breakdown) }
+                        val onRowClick =
+                            remember(onSelectDetail, rowKey) { { onSelectDetail(rowKey) } }
                         CreditUsageRow(
+                            modifier = rowModifier(rowKey),
                             positions = positions,
-                            title = displayTitle,
+                            title = title,
                             subtitle = timestamp,
                             unavailable = row.threadId == null,
                             credits = row.credits,
                             maxCredits = maxCredits,
-                            segments = segments,
-                            onClick = {
-                                onSelectDetail(
-                                    CreditUsageDetailSelection(
-                                        key = rowKey,
-                                        title = displayTitle,
-                                        subtitle = timestamp,
-                                        totalCredits = row.credits,
-                                        segments = segments,
-                                        threadId = row.threadId,
-                                    ),
-                                )
-                            },
+                            segments = barSegments,
+                            onClick = onRowClick,
                         )
                     }
                 }
@@ -433,10 +585,12 @@ private fun MyCreditUsageBody(
 private fun TeamCreditUsageBody(
     range: ModelUsageRange,
     read: SettingsRead<TeamUsageSnapshot>,
-    orgMembers: List<WorkspaceMemberProfile>,
+    members: List<TeamMemberUsageItem>,
+    profilesById: Map<String, WorkspaceMemberProfile>,
     waitingForWorkspace: Boolean,
     startupReadFailed: Boolean,
-    onSelectDetail: (CreditUsageDetailSelection) -> Unit,
+    rowModifier: (CreditUsageSelectionKey) -> Modifier,
+    onSelectDetail: (CreditUsageSelectionKey) -> Unit,
 ) {
     val snapshot = read.value
     when {
@@ -455,7 +609,7 @@ private fun TeamCreditUsageBody(
                 body = stringResource(R.string.settings_credit_usage_no_billing_period_body),
             )
         }
-        snapshot.members.isEmpty() -> {
+        members.isEmpty() -> {
             CreditUsageEmptyState(
                 title =
                     stringResource(
@@ -470,14 +624,12 @@ private fun TeamCreditUsageBody(
         }
         else -> {
             val locale = LocalLocale.current.platformLocale
-            val profilesById = remember(orgMembers) { orgMembers.associateBy { it.userId } }
-            val totalCredits =
-                remember(snapshot.members) { snapshot.members.sumOf { it.creditsCharged } }
+            val totalCredits = remember(members) { members.sumOf { it.creditsCharged } }
             val maxCredits =
-                remember(snapshot.members) {
-                    snapshot.members.maxOfOrNull { it.creditsCharged }?.coerceAtLeast(1.0) ?: 1.0
+                remember(members) {
+                    members.maxOfOrNull { it.creditsCharged }?.coerceAtLeast(1.0) ?: 1.0
                 }
-            val count = snapshot.members.size
+            val count = members.size
             val countText =
                 pluralStringResource(
                     R.plurals.settings_credit_usage_member_count,
@@ -487,37 +639,31 @@ private fun TeamCreditUsageBody(
             SettingsGroup {
                 CreditUsageSummaryHeader(totalCredits = totalCredits, countLabel = countText)
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                snapshot.members.forEachIndexed { index, member ->
-                    key(member.userId) {
+                members.forEachIndexed { index, member ->
+                    val memberKey = CreditUsageSelectionKey.Member(member.userId)
+                    key(memberKey) {
                         if (index > 0)
                             SettingsDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
                         val profile = profilesById[member.userId]
-                        val displayName =
-                            profile?.let(::formatMemberDisplayName)
-                                ?: member.email.trim().ifEmpty { member.userId }
-                        val secondaryEmail = formatMemberSecondaryEmail(displayName, member.email)
-                        val segments =
-                            remember(member.breakdown) {
-                                buildCreditUsageDisplaySegments(member.breakdown)
+                        val (displayName, secondaryEmail) =
+                            remember(member.userId, member.email, profile) {
+                                formatTeamMemberHeader(member, profile)
                             }
+                        val barSegments =
+                            remember(member.breakdown) {
+                                buildCreditUsageBarSegments(member.breakdown)
+                            }
+                        val onRowClick =
+                            remember(onSelectDetail, memberKey) { { onSelectDetail(memberKey) } }
                         CreditUsageRow(
+                            modifier = rowModifier(memberKey),
                             title = displayName,
                             subtitle = secondaryEmail,
                             memberId = member.userId,
                             credits = member.creditsCharged,
                             maxCredits = maxCredits,
-                            segments = segments,
-                            onClick = {
-                                onSelectDetail(
-                                    CreditUsageDetailSelection(
-                                        key = member.userId,
-                                        title = displayName,
-                                        subtitle = secondaryEmail,
-                                        totalCredits = member.creditsCharged,
-                                        segments = segments,
-                                    ),
-                                )
-                            },
+                            segments = barSegments,
+                            onClick = onRowClick,
                         )
                     }
                 }
@@ -583,11 +729,12 @@ private fun CreditUsageSummaryHeader(totalCredits: Double, countLabel: String) {
 
 @Composable
 private fun CreditUsageRow(
+    modifier: Modifier,
     title: String,
     subtitle: String?,
     credits: Double,
     maxCredits: Double,
-    segments: List<CreditUsageDisplaySegment>,
+    segments: List<CreditUsageBarSegment>,
     onClick: () -> Unit,
     positions: UsageRowPositions? = null,
     memberId: String? = null,
@@ -599,7 +746,8 @@ private fun CreditUsageRow(
     val creditsText = formatBalance(credits)
     Row(
         modifier =
-            Modifier.fillMaxWidth()
+            modifier
+                .fillMaxWidth()
                 .heightIn(min = 72.dp)
                 .settingsRowClickable(enabled = true, onClick = onClick)
                 .semantics(mergeDescendants = true) {}
@@ -685,7 +833,7 @@ private fun CreditUsageRow(
 private fun CreditUsageRelativeBar(
     credits: Double,
     maxCredits: Double,
-    segments: List<CreditUsageDisplaySegment>,
+    segments: List<CreditUsageBarSegment>,
 ) {
     if (credits <= 0.0 || maxCredits <= 0.0 || segments.isEmpty()) return
     val dark = LocalOkouDarkMode.current
@@ -719,7 +867,7 @@ private fun CreditUsageEmptyState(title: String, body: String) {
 
 @Composable
 private fun CreditUsageBreakdownSheet(
-    detail: CreditUsageDetailSelection,
+    detail: CreditUsageRowDetail,
     onDismiss: () -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
@@ -749,11 +897,7 @@ private fun CreditUsageBreakdownSheet(
                 if (detail.threadId != null) {
                     OkouActionButton(
                         label = stringResource(R.string.settings_credit_usage_open_chat),
-                        onClick = {
-                            val id = detail.threadId
-                            onDismiss()
-                            onOpenChat(id)
-                        },
+                        onClick = { onOpenChat(detail.threadId) },
                         treatment = OkouActionTreatment.Primary,
                     )
                 }

@@ -284,23 +284,28 @@ function createMessageSharingSignals(
         [201, 400, 403, 404, 409, 413],
         signal,
       );
-      const [shared] = await Promise.allSettled([
-        Promise.all([copied, creation]),
+      const [clipboard, publication] = await Promise.allSettled([
+        copied,
+        creation,
       ]);
       signal.throwIfAborted();
-      if (shared.status === "rejected") {
-        if (!confirmationSignal.aborted) {
-          set(copiedMessageEventId$, null);
-        }
-        throw shared.reason;
-      }
-      const [copySucceeded, result] = shared.value;
       if (
-        (!copySucceeded || result.status !== 201) &&
+        (clipboard.status === "rejected" ||
+          !clipboard.value ||
+          publication.status === "rejected" ||
+          publication.value.status !== 201) &&
         !confirmationSignal.aborted
       ) {
         set(copiedMessageEventId$, null);
       }
+      if (clipboard.status === "rejected") {
+        throw clipboard.reason;
+      }
+      if (publication.status === "rejected") {
+        throw publication.reason;
+      }
+      const copySucceeded = clipboard.value;
+      const result = publication.value;
       if (!copySucceeded) {
         toast.error(
           i18n.t(($) => {

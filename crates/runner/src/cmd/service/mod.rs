@@ -40,8 +40,9 @@ use runner_host::service::{
 };
 use unit_file::{
     RUNNER_SERVICE_CONTROL_SUBGROUP_DIRECTIVE, RUNNER_SERVICE_CPU_DELEGATION_DIRECTIVE,
-    RUNNER_SERVICE_NOFILE_LIMIT_DIRECTIVE, ServiceLaunchPaths, cleanup_unit_staging_files,
-    remove_unit_file_if_exists, validate_env_vars, validate_systemd_path,
+    RUNNER_SERVICE_KILL_MODE_DIRECTIVE, RUNNER_SERVICE_NOFILE_LIMIT_DIRECTIVE, ServiceLaunchPaths,
+    cleanup_unit_staging_files, remove_unit_file_if_exists, validate_env_vars,
+    validate_systemd_path,
 };
 
 const SERVICE_CONFIG_SNAPSHOT_DIR: &str = "service-config-snapshots";
@@ -252,6 +253,9 @@ fn systemd_run_command(
             "--property=RestartSec=5",
             "--property=StandardOutput=journal",
             "--property=StandardError=journal",
+        ])
+        .arg(format!("--property={RUNNER_SERVICE_KILL_MODE_DIRECTIVE}"))
+        .args([
             "--property=KillSignal=SIGTERM",
             "--property=TimeoutStopSec=300",
         ])

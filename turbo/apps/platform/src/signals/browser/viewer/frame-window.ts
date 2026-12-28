@@ -11,13 +11,13 @@ const maximumWindow = 24;
 async function meanRoundTrip(
   client: CdpClient,
   signal: AbortSignal,
-): Promise<number> {
+): Promise<number | null> {
   await client.opened;
   signal.throwIfAborted();
   let total = 0;
   for (let sample = 0; sample < sampleCount; sample++) {
     const started = monotonicNow();
-    await client.request(
+    const sampleReply = await client.exchange(
       "Browser.getVersion",
       undefined,
       undefined,
@@ -25,6 +25,9 @@ async function meanRoundTrip(
       signal,
     );
     signal.throwIfAborted();
+    if (sampleReply instanceof CdpFault) {
+      return null;
+    }
     total += monotonicNow() - started;
   }
   return total / sampleCount;
@@ -45,16 +48,10 @@ export function createFrameWindow(client: CdpClient) {
     );
   });
   const measure$ = command(async ({ set }, signal: AbortSignal) => {
-    const [result] = await Promise.allSettled([meanRoundTrip(client, signal)]);
+    // Without a complete latency sample the frame socket uses its minimum window.
+    const mean = await meanRoundTrip(client, signal);
     signal.throwIfAborted();
-    if (result.status === "rejected") {
-      // An optional read cannot make an otherwise usable viewer unavailable.
-      if (result.reason instanceof CdpFault) {
-        return;
-      }
-      throw result.reason;
-    }
-    set(mean$, result.value);
+    set(mean$, mean);
   });
   return { client, maxFramesInFlight$, measure$ };
 }

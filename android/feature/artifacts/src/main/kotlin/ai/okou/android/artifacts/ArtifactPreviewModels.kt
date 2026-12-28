@@ -40,9 +40,9 @@ interface ArtifactCatalogCache {
 
     suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?)
 
-    suspend fun loadWorkflowResources(threadId: String): ConfirmedWorkflowResources?
+    suspend fun loadWorkflowResources(): ConfirmedWorkflowResources?
 
-    suspend fun saveWorkflowResources(threadId: String, data: ConfirmedWorkflowResources?)
+    suspend fun saveWorkflowResources(data: ConfirmedWorkflowResources?)
 
     suspend fun deleteRelatedResources(threadId: String?)
 }
@@ -82,8 +82,8 @@ data class ArtifactPreviewEntry(
     val isPdf: Boolean
         get() = knownKind == ArtifactKind.Pdf
 
-    val isHostedPresentation: Boolean
-        get() = knownKind == ArtifactKind.Presentation
+    val isHosted: Boolean
+        get() = knownKind?.isHostedWebKind == true
 
     val isImage: Boolean
         get() = knownKind == ArtifactKind.Image || (item == null && knownKind == null)
@@ -93,7 +93,7 @@ data class ArtifactPreviewEntry(
             when {
                 isVideo -> ArtifactPreviewMode.Video
                 isPdf -> ArtifactPreviewMode.Pdf
-                isHostedPresentation -> ArtifactPreviewMode.Presentation
+                isHosted -> ArtifactPreviewMode.HostedWeb
                 isImage -> ArtifactPreviewMode.Image
                 else -> ArtifactPreviewMode.Standard
             }
@@ -265,7 +265,10 @@ sealed interface ArtifactDocumentOverlay {
         val visit: ArtifactPreviewVisit,
         override val initiallyExpanded: Boolean,
         override val overlayId: Long = nextDocumentOverlayNumber.getAndIncrement(),
-    ) : ArtifactDocumentOverlay
+    ) : ArtifactDocumentOverlay {
+        // Opening an archive entry temporarily removes the linked page from composition.
+        internal val findStore = PreviewFindStore()
+    }
 
     data class Diagram(
         override val openerArtifactId: String,
@@ -350,4 +353,6 @@ interface ArtifactChatReturnChannel {
     )
 }
 
-fun artifactDocumentImageScope(id: String): String = "document:$id"
+internal const val DocumentImageScopePrefix = "document:"
+
+fun artifactDocumentImageScope(id: String): String = "$DocumentImageScopePrefix$id"

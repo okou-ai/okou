@@ -8,7 +8,6 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -71,11 +70,11 @@ fun Modifier.okouFloatingContainer(shape: Shape = OkouFloatingControlDefaults.sh
 /** The give of a floating control under a finger: iOS's interactive glass, without the glass. */
 @Composable
 private fun Modifier.floatingPress(pressed: Boolean, enabled: Boolean): Modifier {
+    if (rememberReducedMotion()) return this
     val scale =
         animateFloatAsState(
             if (pressed && enabled) OkouMotion.pressedScale else 1f,
-            if (rememberReducedMotion()) snap()
-            else if (pressed) OkouMotion.press() else OkouMotion.dock(),
+            if (pressed) OkouMotion.press() else OkouMotion.dock(),
             label = "Floating press",
         )
     return this.graphicsLayer {

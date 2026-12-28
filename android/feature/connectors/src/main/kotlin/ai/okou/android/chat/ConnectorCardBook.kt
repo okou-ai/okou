@@ -4,9 +4,11 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
+import ai.okou.android.connectors.isConnectorUnavailable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,9 +58,6 @@ interface ConnectorCardEntry {
         get() = request.prompt
 }
 
-internal fun ApiFailure.isConnectorUnavailable(): Boolean =
-    this is ApiFailure.Http && status in setOf(403, 404)
-
 internal class ConnectorCardBook<E : ConnectorCardEntry>(
     private val continuation: ConversationActionContinuation,
     private val onAccepted: (String) -> Unit,
@@ -66,6 +65,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     private val scope: CoroutineScope,
     private val claims: ConnectorCardClaims,
     private val withOutcome: (E, Phase, FollowupState) -> E,
+    private val onAccessLost: (String, E, Phase) -> E,
     private val onPrepare: (String, ConnectorConversationRequest) -> Unit,
     private val onPrune: (String) -> Unit,
     private val normalize: (E) -> E = { it },
@@ -130,12 +130,12 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         return true
     }
 
-    fun retryFollowup(id: String, load: suspend (E) -> E) {
+    fun retryFollowup(id: String, load: suspend (E, () -> Boolean) -> E) {
         val raw = entries.value[id] ?: return
         if (raw.followup != FollowupState.Failed) return
         val entry = put(id, raw)
         if (!entry.canRetryFollowup) return
-        launchRead(id, entry, ReadPurpose.Retry, load)
+        launchReadWithRetry(id, entry, ReadPurpose.Retry, load)
     }
 
     fun launchRead(
@@ -143,6 +143,38 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         entry: E,
         purpose: ReadPurpose = ReadPurpose.Refresh,
         load: suspend (E) -> E,
+    ) {
+        launchReadWithRetry(id, entry, purpose) { target, canRead ->
+            readWithRetry(id, canRead) { load(target) }
+        }
+    }
+
+    suspend fun <T> readWithRetry(id: String, canRead: () -> Boolean, load: suspend () -> T): T =
+        readWithBoundedRetry(canRead) {
+            // This attempt covers changes received before dispatch, including during backoff.
+            cards.clearPending(id)
+            load()
+        }
+
+    suspend fun readFailure(id: String, entry: E, error: ApiFailure): E {
+        val denied = error.isConnectorUnavailable()
+        val phase =
+            if (denied || entry.isRestoringAccess(id)) Phase.Unavailable else Phase.ReadFailed
+        return if (denied || error.isWorkspaceSessionFailure()) accessLost(id, entry, phase)
+        else withOutcome(entry, phase, entry.followup)
+    }
+
+    suspend fun accessLost(id: String, entry: E, phase: Phase = Phase.Unavailable): E {
+        currentCoroutineContext().ensureActive()
+        cards.clearPending(id)
+        return onAccessLost(id, entry, phase)
+    }
+
+    fun launchReadWithRetry(
+        id: String,
+        entry: E,
+        purpose: ReadPurpose = ReadPurpose.Refresh,
+        load: suspend (E, () -> Boolean) -> E,
     ) {
         launchExclusive(
             id,
@@ -156,10 +188,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 var loaded: E
                 do {
                     loaded =
-                        readWithBoundedRetry({
+                        load(entry) {
                             scope.isActive && (isConfirming(id) || cards.isVisible(id))
-                        }) {
-                            load(entry)
                         }
                     ensureActive()
                 } while (cards.takePending(id))
@@ -186,13 +216,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 if (current?.phase != Phase.Reading || !current.followup.canSend) {
                     return@launchExclusive
                 }
-                if (!publishRecorded(id, current)) {
-                    val phase =
-                        if (entry.phase == Phase.Unavailable || error.isConnectorUnavailable())
-                            Phase.Unavailable
-                        else Phase.ReadFailed
-                    put(id, withOutcome(current, phase, current.followup))
-                }
+                val failed = readFailure(id, current, error)
+                if (!publishRecorded(id, failed)) put(id, failed)
                 report(error)
             }
         }
@@ -225,10 +250,9 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     }
 
     fun refreshActive(matches: (String, E) -> Boolean) {
-        val visible = cards.visibleKeys
         for ((id, entry) in entries.value) {
             if (
-                (id in visible || isConfirming(id) || entry.phase == Phase.Applying) &&
+                (cards.isVisible(id) || isConfirming(id) || entry.phase == Phase.Applying) &&
                     matches(id, entry)
             ) {
                 onPrepare(id, entry.request)

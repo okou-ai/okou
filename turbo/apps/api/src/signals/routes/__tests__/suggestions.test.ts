@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  feedContract,
-  type SuggestionCreate,
-} from "@okouai/api-contracts/contracts/feed";
+import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
@@ -19,74 +16,10 @@ import {
   createChatEventsFixture,
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
+import { buildSuggestion, suggestionDraft } from "./helpers/suggestion";
 
 const ONE_MINUTE_MS = 60_000;
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
-
-function suggestionDraft(text: string) {
-  return {
-    draftUserMessage: {
-      version: 1 as const,
-      parts: [{ type: "text" as const, text }],
-    },
-    draftAttachments: null,
-  };
-}
-
-function buildSuggestion(
-  overrides: {
-    readonly id?: string;
-    readonly priority?: number;
-    readonly title?: string;
-    readonly rationale?: string;
-    readonly expiresAt?: string;
-    readonly threadId?: string | null;
-    readonly quote?: string;
-    readonly options?: SuggestionCreate["content"]["options"];
-  } = {},
-): SuggestionCreate {
-  const threadId = overrides.threadId ?? null;
-  return {
-    id: overrides.id ?? randomUUID(),
-    type: "suggestion",
-    priority: overrides.priority ?? 0,
-    ...(overrides.expiresAt === undefined
-      ? {}
-      : { expiresAt: overrides.expiresAt }),
-    content: {
-      title: overrides.title ?? "Review launch readiness",
-      rationale: overrides.rationale ?? "Release tasks need review",
-      options: overrides.options ?? [
-        {
-          id: "review",
-          label: "Review checklist",
-          description: "Inspect the current launch checklist",
-          threadId,
-          draft: suggestionDraft("Review the current launch checklist"),
-        },
-      ],
-      customOption: {
-        id: "custom",
-        threadId: null,
-        draft: {
-          draftUserMessage: {
-            version: 1,
-            parts: [
-              {
-                type: "feedback",
-                quote:
-                  overrides.quote ??
-                  "Background facts for the launch readiness check.",
-                note: [],
-              },
-            ],
-          },
-          draftAttachments: null,
-        },
-      },
-    },
-  };
-}
 
 describe("Agent suggestions", () => {
   const context = testContext();

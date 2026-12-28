@@ -47,7 +47,6 @@ import {
   relatedConnectorCatalog,
   withConnectorCompletion,
 } from "../../external/connectors.ts";
-import { pageSignal$ } from "../../page-signal.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import { resetSignal, waitLoopUntil, settle } from "../../utils.ts";
@@ -411,25 +410,24 @@ export const filteredConnectorCatalogItems$ = computed(async (get) => {
   });
 });
 
-export const setConnectorsSearch$ = command(({ get, set }, value: string) => {
-  const normalized = value.trim() ? value : "";
-  if (normalized === get(connectorsSearch$)) {
-    return;
-  }
-  const params = new URLSearchParams(get(searchParams$));
-  if (normalized) {
-    params.set(CONNECTORS_SEARCH_PARAM, normalized);
-    set(
-      connectorsSearchDebounce.scheduleKeyword$,
-      normalized,
-      get(pageSignal$),
-    );
-  } else {
-    params.delete(CONNECTORS_SEARCH_PARAM);
-    set(connectorsSearchDebounce.cancel$);
-  }
-  set(replaceSearchParams$, params);
-});
+export const setConnectorsSearch$ = command(
+  ({ get, set }, value: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const normalized = value.trim() ? value : "";
+    if (normalized === get(connectorsSearch$)) {
+      return;
+    }
+    const params = new URLSearchParams(get(searchParams$));
+    if (normalized) {
+      params.set(CONNECTORS_SEARCH_PARAM, normalized);
+      set(connectorsSearchDebounce.scheduleKeyword$, normalized, signal);
+    } else {
+      params.delete(CONNECTORS_SEARCH_PARAM);
+      set(connectorsSearchDebounce.cancel$);
+    }
+    set(replaceSearchParams$, params);
+  },
+);
 
 // ---------------------------------------------------------------------------
 // Selected connector for connect modal
@@ -1494,6 +1492,7 @@ const startConnectorBrowserAuthorization$ = command(
     const body = {
       account: options.account,
       authMethod: args.method.id,
+      completion: { mode: "web" as const },
     };
     const request = {
       params: { connectorSlug: args.connectorSlug },

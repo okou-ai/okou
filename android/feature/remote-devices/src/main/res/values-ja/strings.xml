@@ -136,6 +136,8 @@
     <string name="computer_viewer_exit_fullscreen">全画面表示を終了</string>
     <string name="computer_viewer_fit">全体表示</string>
     <string name="computer_viewer_keyboard">キーボード</string>
+    <string name="computer_viewer_paste_too_long">テキストを送信できませんでした。より短い範囲を貼り付けてください。</string>
+    <string name="computer_viewer_paste_busy">前の入力を処理中のためテキストを送信できませんでした。もう一度お試しください。</string>
     <string name="computer_viewer_touchpad">トラックパッド</string>
     <string name="computer_viewer_touchpad_help">スライドで移動、タップでクリック、長押しで右クリックします。</string>
     <string name="computer_viewer_mac_touchpad_help">長押しでドラッグ、2 本指でタップして右クリック、3 本指で左右にスワイプしてデスクトップを切り替えます。</string>

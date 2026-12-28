@@ -12,6 +12,7 @@ import { privateHostedDeploymentId } from "@okouai/core/private-hosted-artifact"
 import { getPlatformOrigin } from "../platform-url";
 import { getBaseUrl } from "../api/core/client-factory";
 import { getHostedSiteFiles } from "../api/domains/host";
+import { siteLabelForApi } from "./hosted-site-label";
 import { checkDirectoryStatus } from "../utils/file-utils";
 
 interface CloneHostedSiteProgress {
@@ -47,10 +48,10 @@ async function publicSlugFromSite(value: string): Promise<string> {
       return `dpl-${deploymentId}`;
     }
     const url = new URL(trimmed);
-    return url.hostname.split(".")[0] ?? trimmed;
+    return siteLabelForApi(url.hostname);
   }
   if (trimmed.includes(".")) {
-    return trimmed.split(".")[0] ?? trimmed;
+    return siteLabelForApi(trimmed);
   }
   return trimmed;
 }

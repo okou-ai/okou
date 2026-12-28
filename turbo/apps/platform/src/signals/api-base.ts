@@ -24,7 +24,12 @@ export function resolvePlatformOriginForTarget(
     return null;
   }
 
-  return trimTrailingSlash(derivePlatformServiceOrigin(origin, target));
+  return trimTrailingSlash(
+    derivePlatformServiceOrigin(origin, target, {
+      usePreviewGateway:
+        globalThis.window?.okouDesktop?.usePreviewGateway === true,
+    }),
+  );
 }
 
 export function resolveApiBaseForTarget(target: PlatformHostTarget): string {

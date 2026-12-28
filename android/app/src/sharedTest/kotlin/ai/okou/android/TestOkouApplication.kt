@@ -2,25 +2,28 @@ package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.*
+import ai.okou.android.artifacts.GatedAnimatedImageDecoderFactory
+import ai.okou.android.artifacts.isAnimatedSource
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.foryou.ForYouService
-import ai.okou.android.instructions.PersonalInstructionsDraftStore
-import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.instructions.*
 import ai.okou.android.preferences.*
 import ai.okou.android.push.*
 import ai.okou.android.settings.*
 import ai.okou.android.updates.*
-import ai.okou.android.widget.StatusChatsWidgetPublisher
-import ai.okou.android.widget.WidgetSnapshotStore
+import ai.okou.android.widget.*
 import ai.okou.android.workflows.WorkflowService
 import androidx.media3.common.Player
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
+import coil3.decode.Decoder
 import coil3.disk.DiskCache
-import coil3.imageDecoderEnabled
+import coil3.fetch.SourceFetchResult
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import java.io.File
 import java.util.UUID
@@ -55,6 +58,8 @@ open class TestOkouApplication : OkouApplication() {
     private val testPdfDirectory by lazy { cacheDir.resolve("test-pdfs-${UUID.randomUUID()}") }
     private val testZipDirectory by lazy { cacheDir.resolve("test-zips-${UUID.randomUUID()}") }
     var mediaPlayerFactory: ((android.content.Context, Boolean) -> Player)? = null
+    var onAnimatedImageSourceProbe: ((SourceFetchResult) -> Unit)? = null
+    var onImageRequestSuccess: ((ImageRequest, SuccessResult) -> Unit)? = null
 
     override fun mediaCacheDirectory(): File = testMediaDirectory
 
@@ -95,6 +100,8 @@ open class TestOkouApplication : OkouApplication() {
         widgetSnapshotStoreOverride = null
         widgetSnapshotPublisherOverride = null
         pushRegistrarOverride = null
+        onAnimatedImageSourceProbe = null
+        onImageRequestSuccess = null
         testPushScope?.cancel()
         testPushScope = null
         releaseMediaCacheIfInitialized()
@@ -106,15 +113,33 @@ open class TestOkouApplication : OkouApplication() {
         super.onTerminate()
     }
 
+    override fun createAnimatedImageDecoderFactory(): Decoder.Factory =
+        GatedAnimatedImageDecoderFactory { result ->
+            onAnimatedImageSourceProbe?.invoke(result)
+            isAnimatedSource(result)
+        }
+
     override fun configureImageLoader(
         builder: coil3.ImageLoader.Builder,
     ): coil3.ImageLoader.Builder =
-        builder.imageDecoderEnabled(false).allowHardware(false).diskCache {
-            DiskCache.Builder()
-                .directory(cacheDir.resolve("test-images-${UUID.randomUUID()}").toOkioPath())
-                .maxSizeBytes(256L * 1024 * 1024)
-                .build()
-        }
+        builder
+            .imageDecoderEnabled(false)
+            .allowHardware(false)
+            .eventListener(
+                object : EventListener() {
+                    override fun onSuccess(request: ImageRequest, result: SuccessResult) {
+                        onImageRequestSuccess?.invoke(request, result)
+                    }
+                },
+            )
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("test-images-${UUID.randomUUID()}").toOkioPath())
+                    .maxSizeBytes(256L * 1024 * 1024)
+                    .build()
+            }
+
+    override fun startBrandTypefacePrewarm() = Unit
 
     override fun startCrashReporting() = Unit
 
@@ -150,6 +175,7 @@ open class TestOkouApplication : OkouApplication() {
         val scope = ensureTestPushScope()
         return AndroidPushRegistrar(
             authentication = authentication,
+            updatesRequired = updates.required,
             store =
                 AndroidPushStore.create(scope) {
                     noBackupFilesDir.resolve("test-push-${UUID.randomUUID()}.preferences_pb")
@@ -167,6 +193,7 @@ open class TestOkouApplication : OkouApplication() {
     override fun createNotificationReconciler(): AndroidNotificationReconciler =
         AndroidNotificationReconciler(
             authentication = authentication,
+            updatesRequired = updates.required,
             service = testPushService,
             tray = notificationTray,
             scope = ensureTestPushScope(),
@@ -241,7 +268,6 @@ open class TestOkouApplication : OkouApplication() {
     var realtimeService: RealtimeService = TestRealtimeService()
     var composerService: ChatComposerService = TestChatComposerService()
     var journalStore: ComposerJournalStore? = null
-    var controlService: RunControlService? = null
     var recoveryService: ai.okou.android.chat.AssistantRecoveryService =
         TestAssistantRecoveryService()
     override val composerJournal
@@ -274,9 +300,6 @@ open class TestOkouApplication : OkouApplication() {
         val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
         fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
         val fixture = chatService
-        val chats =
-            if (fixture == null) testChats
-            else object : TestChatBackend, WorkspaceSession by fixture {}
         val canonical = lazy {
             CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
         }
@@ -284,13 +307,20 @@ open class TestOkouApplication : OkouApplication() {
             WorkspaceSession,
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,
             RealtimeService by realtimeService,
-            TestChatBackend by chats,
-            ai.okou.android.chat.WorkspaceSearchService by searchService,
-            ChatComposerService by composerService {
+            ai.okou.android.chat.WorkspaceSearchService by searchService {
 
+            override val chatList = fixture?.chatList ?: testChats
+            override val composer = composerService
             override val artifacts = (fixture ?: canonical.value).artifacts
             override val conversationSharing = fixture?.conversationSharing
             override val conversationRunUsage = fixture?.conversationRunUsage
+            override val conversation =
+                if (fixture == null) testChats
+                else
+                    object : RunControlService by fixture.conversation {
+                        override val responseFeedback = createResponseFeedback(identity)
+                    }
+            override val historyWarming = fixture?.historyWarming ?: testChats
             override val forYou = forYouService
             override val workflowService = workflows
             override val connectors = connectorService
@@ -366,10 +396,6 @@ open class TestOkouApplication : OkouApplication() {
                 checkNotNull(fixture) { "No email subscription backend in this fixture" }
                     .updateEmailSubscription(subscribed)
 
-            override suspend fun sendControl(request: SendRequest) =
-                checkNotNull(controlService) { "No control backend in this external fixture" }
-                    .sendControl(request)
-
             override suspend fun personalInstructions() =
                 checkNotNull(instructionsService).personalInstructions()
 
@@ -427,7 +453,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     }
     var cachedMembership: (NativeSession) -> WorkspaceMembership? = { null }
     var canCreateWorkspaceValue = false
-    var membershipsAction: suspend () -> List<WorkspaceMembership> = { available }
+    var membershipsAction: suspend (NativeSession) -> List<WorkspaceMembership> = { available }
     var pendingInvitationsList = emptyList<WorkspaceInvitation>()
     var pendingInvitationsAction: suspend (NativeSession) -> List<WorkspaceInvitation> = {
         pendingInvitationsList
@@ -438,7 +464,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
             pendingInvitationsList.firstOrNull { it.id == invitationId }
                 ?: error("Unknown invitation $invitationId")
         pendingInvitationsList = pendingInvitationsList.filterNot { it.id == invitationId }
-        if (available.none { it.id == invitation.workspaceId }) {
+        if (available.none { it.id == invitation.workspaceId })
             available =
                 available +
                     WorkspaceMembership(
@@ -447,17 +473,12 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
                         invitation.role,
                         invitation.uploadedImageUrl,
                     )
-        }
         invitation.workspaceId
     }
     var createWorkspaceAction: suspend (NativeSession, String, Boolean) -> WorkspaceMembership =
         { _, name, _ ->
             val created =
-                WorkspaceMembership(
-                    id = "org-created-${++createdWorkspaceSequence}",
-                    name = name,
-                    role = "org:admin",
-                )
+                WorkspaceMembership("org-created-${++createdWorkspaceSequence}", name, "org:admin")
             available = available + created
             created
         }
@@ -493,7 +514,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
 
     override fun canCreateWorkspace(expected: NativeSession): Boolean = canCreateWorkspaceValue
 
-    override suspend fun memberships(expected: NativeSession) = membershipsAction()
+    override suspend fun memberships(expected: NativeSession) = membershipsAction(expected)
 
     override suspend fun pendingInvitations(expected: NativeSession): List<WorkspaceInvitation> =
         pendingInvitationsAction(expected)

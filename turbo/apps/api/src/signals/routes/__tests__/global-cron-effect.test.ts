@@ -1,4 +1,5 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
   chatThreadDraftContract,
@@ -17,6 +18,7 @@ import {
   cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
+  cronExecuteWorkflowAutomationsContract,
   cronProcessUserExportsContract,
   cronProcessUsageEventsContract,
   cronProactiveContract,
@@ -48,6 +50,10 @@ import {
   webhookEventsContract,
   webhookNotionContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import {
+  workflowAutomationsContract,
+  type WorkflowSchedule,
+} from "@okouai/api-contracts/contracts/workflows";
 import {
   MCP_ELICITATION_MAX_MESSAGE_LENGTH,
   parseElicitationActionUrlParts,
@@ -86,6 +92,7 @@ import {
   mockNow,
   now,
   withMockNowForTest,
+  withNowScopeForTest,
 } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { prepareIsolatedBaseline } from "../../../test-fixtures/case-database";
@@ -105,6 +112,7 @@ import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
+import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
 import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
@@ -128,10 +136,8 @@ import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksNotionRoutes } from "../webhooks-notion";
-import {
-  captureAblyBatchPublications,
-  captureAblyPublications,
-} from "./helpers/ably-publications";
+import { workflowAutomationsRoutes } from "../workflow-automations";
+import { captureAblyBatchPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -145,7 +151,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
-import { MINUTE, START } from "./helpers/browser-fixture";
+import { MINUTE, PROVIDER_URL, START } from "./helpers/browser-fixture";
 import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
 import { createCatalogPublicationFixture } from "./helpers/catalog-publication-fixture";
 import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
@@ -4405,8 +4411,6 @@ describe("user export publication", () => {
           primaryEmailAddressId: "primary",
           emailAddresses: [{ id: "primary", emailAddress: owner.email }],
         });
-        // A missed UI hint cannot roll back the ZIP or its email handoff.
-        const publications = captureAblyPublications(context, { reject: true });
         const headers = signIn(owner);
         const [first, second] = await Promise.all([
           accept(exportsApi.post({ headers, body: undefined }), [202]),
@@ -4419,13 +4423,6 @@ describe("user export publication", () => {
           }),
           [200],
         );
-        expect(
-          publications.filter(({ name }) => {
-            return name === "userExportChanged";
-          }),
-        ).toStrictEqual([
-          { channel: `user:${owner.userId}`, name: "userExportChanged" },
-        ]);
         expect(emails).toMatchObject([
           { subject: "Your data export is ready" },
         ]);
@@ -4833,6 +4830,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   const context = testContext();
   const {
     CLAUDE_MODEL,
+    SESSION_HEADERS: headers,
     webhooksAgentCompleteApi,
     enableDebugRun,
     sandboxHeaders,
@@ -4840,20 +4838,161 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   } = createRunCompletionFixture(context);
 
   it(
-    "records a stale Run timeout through sandbox cleanup and preserves it on late completion",
+    "recalls a paused one-time schedule on edit and preserves loop outcomes and a stale Run timeout after late completion",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      // Sandbox cleanup expires Runner registrations across all groups.
-      const cronCleanupSandboxesApi = (
-        await setupApp({
-          context,
-          routes: cronCleanupSandboxesRoutes,
-          isolatePg: true,
-        })
-      )(cronCleanupSandboxesContract);
+      // Both the workflow poller and sandbox cleanup can advance other tenants' Runs.
+      const app = await setupApp({
+        context,
+        routes: [
+          ...cronCleanupSandboxesRoutes,
+          ...cronExecuteWorkflowAutomationsRoutes,
+          ...workflowAutomationsRoutes,
+        ],
+        isolatePg: true,
+      });
+      const cronCleanupSandboxesApi = app(cronCleanupSandboxesContract);
+      const scheduler = app(cronExecuteWorkflowAutomationsContract);
+      const automations = app(workflowAutomationsContract);
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      function tick() {
+        return accept(scheduler.execute({ headers: cronHeaders }), [200]);
+      }
+      function atMinute(minute: number) {
+        mockNow(Date.UTC(2019, 0, 1, 12, minute));
+      }
+
+      atMinute(0);
       const setup = await setupNativeRunMember();
+      const { actor, runner } = setup;
+      const workflows = createWorkflowsBddApi(context);
+      const workflowId = await workflows.createWorkflow(actor, {
+        name: `schedule-${randomUUID()}`,
+        visibility: "private",
+        instruction: "Summarize the latest changes.",
+      });
+      async function addSchedule(schedule: WorkflowSchedule) {
+        const { body } = await accept(
+          automations.create({
+            headers,
+            params: { workflowId },
+            body: { schedule },
+          }),
+          [201],
+        );
+        return { id: body.id };
+      }
+      async function pendingInput(threadId: string, createdAt: string) {
+        const events = await workflows.readThreadEvents(threadId);
+        const revoked = revokedChatEventIds(events);
+        const pending = events.filter((event) => {
+          return (
+            event.eventType === "input.automation" && !revoked.has(event.id)
+          );
+        });
+        expect(pending).toMatchObject([{ createdAt }]);
+        const [queued] = pending;
+        if (!queued) {
+          throw new Error("Expected a scheduled input behind the active Run");
+        }
+        return queued;
+      }
+
+      const loop = { type: "loop", intervalSeconds: 300 } as const;
+      const startedLoop = await addSchedule(loop);
+      await tick();
+      const scheduled = runner.nextAccepted(0);
+      atMinute(1);
+      await setup.cancelRun(scheduled.runId);
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(scheduled.sandboxToken),
+          body: { runId: scheduled.runId, exitCode: 1, error: "Run cancelled" },
+        }),
+        [200],
+      );
+      const triggeredAt = "2019-01-01T12:00:00.000Z";
+      const cancelled = { triggeredAt, status: "cancelled", started: true };
+      await expect(
+        workflows.readAutomation(startedLoop.id),
+      ).resolves.toMatchObject({
+        lastOccurrence: cancelled,
+        lastRunAt: triggeredAt,
+        nextRunAt: "2019-01-01T12:06:00.000Z",
+      });
+      atMinute(2);
+      await runner.register();
+      const manual = await accept(
+        automations.run({ headers, params: startedLoop }),
+        [201],
+      );
+      const manualRun = runner.nextAccepted(1);
+
+      // Pausing leaves the input queued behind the manual Run. Editing recalls it.
+      const once = {
+        type: "once",
+        atTime: "2019-01-01T12:03:00.000Z",
+        timezone: "UTC",
+      } as const;
+      const oneTime = await addSchedule(once);
+      atMinute(3);
+      await tick();
+      await accept(automations.disable({ headers, params: oneTime }), [200]);
+      const queuedOnce = await pendingInput(
+        manual.body.chatThreadId,
+        once.atTime,
+      );
+      atMinute(4);
+      const newTime = "2019-01-01T12:30:00.000Z";
+      const rescheduled = await accept(
+        automations.update({
+          headers,
+          params: oneTime,
+          body: { schedule: { ...once, atTime: newTime } },
+        }),
+        [200],
+      );
+      expect(rescheduled.body).toMatchObject({
+        enabled: false,
+        nextRunAt: null,
+      });
+      await expect(
+        workflows.readThreadEvents(manual.body.chatThreadId),
+      ).resolves.toContainEqual(
+        expect.objectContaining({
+          eventType: "control.revoke",
+          revokesEventId: queuedOnce.id,
+        }),
+      );
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(manualRun.sandboxToken),
+          body: { runId: manualRun.runId, exitCode: 0, completion: {} },
+        }),
+        [200],
+      );
+      const reenabled = await accept(
+        automations.enable({ headers, params: oneTime }),
+        [200],
+      );
+      expect(reenabled.body).toMatchObject({
+        enabled: true,
+        nextRunAt: newTime,
+      });
+      const afterManual = {
+        lastOccurrence: cancelled,
+        lastRunAt: "2019-01-01T12:02:00.000Z",
+        nextRunAt: "2019-01-01T12:09:00.000Z",
+      };
+      await expect(
+        workflows.readAutomation(startedLoop.id),
+      ).resolves.toMatchObject(afterManual);
+
+      // The second loop queues behind a Run in the same workflow thread.
+      const queuedLoop = await addSchedule(loop);
       await enableDebugRun(setup.actor);
       const launched = await setup.launchChatRun({
+        threadId: manual.body.chatThreadId,
         prompt: "A Run whose Runner stops sending heartbeats",
         model: CLAUDE_MODEL,
       });
@@ -4862,14 +5001,62 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         modelUsageProvider: CLAUDE_MODEL,
         debugRun: true,
       });
-      const cleanup = await withMockNowForTest(now() + 6 * 60_000, () => {
-        return accept(
-          cronCleanupSandboxesApi.cleanup({
-            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-          }),
-          [200],
-        );
+      atMinute(5);
+      await runner.register();
+      await tick();
+      const queued = await pendingInput(
+        launched.threadId,
+        "2019-01-01T12:05:00.000Z",
+      );
+      atMinute(6);
+      await createChatFilesBddApi(context).requestSendEvent(
+        actor,
+        { threadId: launched.threadId, revokesEventId: queued.id },
+        [201],
+      );
+      const recalled = {
+        triggeredAt: "2019-01-01T12:05:00.000Z",
+        status: "cancelled",
+        started: false,
+      };
+      await expect(
+        workflows.readAutomation(queuedLoop.id),
+      ).resolves.toMatchObject({
+        lastRunAt: null,
+        lastOccurrence: recalled,
+        nextRunAt: "2019-01-01T12:11:00.000Z",
       });
+      await accept(automations.disable({ headers, params: queuedLoop }), [200]);
+      atMinute(7);
+      const enabled = await accept(
+        automations.enable({ headers, params: queuedLoop }),
+        [200],
+      );
+      expect(enabled.body).toMatchObject({
+        lastRunAt: null,
+        lastOccurrence: recalled,
+        nextRunAt: "2019-01-01T12:10:00.000Z",
+      });
+      const edited = await accept(
+        automations.update({
+          headers,
+          params: queuedLoop,
+          body: { schedule: { type: "loop", intervalSeconds: 600 } },
+        }),
+        [200],
+      );
+      const afterEdit = {
+        lastRunAt: null,
+        schedule: { type: "loop", intervalSeconds: 600 },
+        nextRunAt: "2019-01-01T12:15:00.000Z",
+      };
+      expect(edited.body).toMatchObject(afterEdit);
+
+      atMinute(10);
+      const cleanup = await accept(
+        cronCleanupSandboxesApi.cleanup({ headers: cronHeaders }),
+        [200],
+      );
       expect(cleanup.body.results).toContainEqual(
         expect.objectContaining({ runId: launched.runId, status: "cleaned" }),
       );
@@ -4896,6 +5083,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       await expect(setup.terminalEvents(launched)).resolves.toStrictEqual(
         terminal,
       );
+      await expect(
+        workflows.readAutomation(startedLoop.id),
+      ).resolves.toMatchObject(afterManual);
+      await expect(
+        workflows.readAutomation(queuedLoop.id),
+      ).resolves.toMatchObject(afterEdit);
     },
   );
 });
@@ -4908,7 +5101,7 @@ describe("browser window reconciliation", () => {
     mockNow(START);
   });
   it(
-    "invalidates only the expired chat when reconciliation keeps a sibling window alive",
+    "bounds live probe concurrency and sweep budget, isolates due invalidation from shared socket failures, and recovers on subsequent sweeps",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const cronApp = await setupApp({
@@ -4917,35 +5110,312 @@ describe("browser window reconciliation", () => {
         isolatePg: true,
       });
       const cron = cronApp(cronBrowserReconcileContract);
-      const { owned, start, provider } = await fixtures.fixture();
-      const first = await start();
-      const sibling = await start();
-      const instanceId = activeInstance(await fixtures.open(first));
-      expect(activeInstance(await fixtures.open(sibling))).toBe(instanceId);
 
-      mockNow(START + 9 * MINUTE);
-      expect(activeInstance(await fixtures.renew(sibling))).toBe(instanceId);
-      mockNow(START + 11 * MINUTE);
-      const invalidationsBeforeClose: ReturnType<typeof invalidations>[] = [];
-      provider.native.beforeCloseWindowReply = () => {
-        invalidationsBeforeClose.push(invalidations());
+      const firstOwner = await fixtures.fixture(fixtures.profileProvider());
+      const expiredChat = await firstOwner.start();
+      const keptChat = await firstOwner.start();
+      mockNow(START);
+      const firstInstance = activeInstance(await fixtures.open(expiredChat));
+      expect(activeInstance(await fixtures.open(keptChat))).toBe(firstInstance);
+
+      const secondOwner = await fixtures.fixture(fixtures.profileProvider());
+      const liveChatA = await secondOwner.start();
+      const liveChatB = await secondOwner.start();
+      mockNow(START + 1);
+      const openedLiveA = await fixtures.open(liveChatA);
+      const secondInstance = activeInstance(openedLiveA);
+      const openedLiveB = await fixtures.open(liveChatB);
+      expect(activeInstance(openedLiveB)).toBe(secondInstance);
+      if (openedLiveA.status !== "active" || openedLiveB.status !== "active") {
+        throw new Error("Expected active Browser windows");
+      }
+      const liveWindowB = openedLiveB.window.primaryWindowId;
+
+      const thirdOwner = await fixtures.fixture(fixtures.profileProvider());
+      const thirdChat = await thirdOwner.start();
+      mockNow(START + 2);
+      const thirdInstance = activeInstance(await fixtures.open(thirdChat));
+
+      async function viewAs(
+        owner: typeof firstOwner,
+        chat: typeof expiredChat,
+      ) {
+        createRouteMocks(context).clerk.session(
+          owner.featureActor.userId,
+          owner.featureActor.orgId,
+        );
+        return await fixtures.view(chat);
+      }
+
+      async function renewAs(
+        owner: typeof firstOwner,
+        chat: typeof expiredChat,
+      ) {
+        createRouteMocks(context).clerk.session(
+          owner.featureActor.userId,
+          owner.featureActor.orgId,
+        );
+        return await fixtures.renew(chat);
+      }
+
+      const secondSessionId = [...secondOwner.provider.sessionIds][0];
+      if (!secondSessionId) {
+        throw new Error("Expected second Browser provider session");
+      }
+
+      // Sweep 1: 2 concurrent live probes, 15s budget defers thirdInstance,
+      // and a shared 15s timeout on firstInstance preserves both of its windows.
+      const firstWithheld = createDeferredPromise<void>(context.signal);
+      const secondStarted = createDeferredPromise<void>(context.signal);
+      const releaseSecond = createDeferredPromise<void>(context.signal);
+      const secondClosed = createDeferredPromise<void>(context.signal);
+      let latestDeadline: AbortController | undefined;
+      let firstWindowDeadline: AbortController | undefined;
+      let firstWithheldCount = 0;
+      firstOwner.provider.native.windowReply = "withhold";
+      firstOwner.provider.native.onWithheldReply = () => {
+        firstWindowDeadline = latestDeadline;
+        firstWithheldCount += 1;
+        if (firstWithheldCount === 2) {
+          firstWithheld.resolve();
+        }
       };
-      const result = await accept(
+      let secondStartedOnce = false;
+      secondOwner.provider.native.beforeNativeWindowReply = async () => {
+        if (!secondStartedOnce) {
+          secondStartedOnce = true;
+          secondStarted.resolve();
+        }
+        await releaseSecond.promise;
+      };
+      secondOwner.provider.native.onSocketClose = () => {
+        secondClosed.resolve();
+      };
+      server.use(
+        http.get(`${PROVIDER_URL}/browsers/${secondSessionId}`, async () => {
+          await firstWithheld.promise;
+        }),
+      );
+
+      const firstSweep = await withNowScopeForTest(
+        async () => {
+          const pending = accept(
+            cron.reconcile({
+              headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+            }),
+            [200],
+          );
+          await joinAll([firstWithheld.promise, secondStarted.promise]);
+          expect(
+            thirdOwner.provider.native.commands.filter((command) => {
+              return command.method === "Browser.getWindowBounds";
+            }),
+          ).toHaveLength(0);
+
+          mockNow(START + 1000 + 15_000);
+          releaseSecond.resolve();
+          await secondClosed.promise;
+
+          if (!firstWindowDeadline) {
+            throw new Error("Expected first Browser window deadline");
+          }
+          firstWindowDeadline.abort(
+            new DOMException("Provider timed out", "TimeoutError"),
+          );
+          return await pending;
+        },
+        {
+          value: START + 1000,
+          startDeadline(milliseconds) {
+            expect(milliseconds).toBe(15_000);
+            const controller = new AbortController();
+            latestDeadline = controller;
+            return controller.signal;
+          },
+        },
+      );
+
+      expect(firstSweep.body).toMatchObject({
+        checked: 4,
+        stopped: 0,
+        errors: 2,
+      });
+      expect(
+        thirdOwner.provider.native.commands.filter((command) => {
+          return command.method === "Browser.getWindowBounds";
+        }),
+      ).toHaveLength(0);
+      expect(activeInstance(await viewAs(firstOwner, expiredChat))).toBe(
+        firstInstance,
+      );
+      expect(activeInstance(await viewAs(firstOwner, keptChat))).toBe(
+        firstInstance,
+      );
+      expect(activeInstance(await viewAs(secondOwner, liveChatA))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await viewAs(secondOwner, liveChatB))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await viewAs(thirdOwner, thirdChat))).toBe(
+        thirdInstance,
+      );
+
+      // Sweep 2: deferred thirdInstance is checked and timed-out firstInstance recovers.
+      firstOwner.provider.native.windowReply = "reply";
+      firstOwner.provider.native.onWithheldReply = undefined;
+      secondOwner.provider.native.beforeNativeWindowReply = undefined;
+      secondOwner.provider.native.onSocketClose = undefined;
+      mockNow(START + MINUTE);
+
+      const secondSweep = await accept(
         cron.reconcile({
           headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
         }),
         [200],
       );
+      expect(secondSweep.body).toMatchObject({
+        checked: 5,
+        stopped: 0,
+        errors: 0,
+      });
+      expect(
+        thirdOwner.provider.native.commands.filter((command) => {
+          return command.method === "Browser.getWindowBounds";
+        }),
+      ).toHaveLength(1);
 
-      expect(result.body).toMatchObject({ stopped: 0, errors: 0 });
+      // Sweep 3: due retirement invalidates only the expired chat before closing
+      // its native window, isolated from a partial abnormal socket close (1011)
+      // on secondInstance's shared CDP health connection.
+      mockNow(START + 9 * MINUTE);
+      expect(activeInstance(await renewAs(firstOwner, keptChat))).toBe(
+        firstInstance,
+      );
+      expect(activeInstance(await renewAs(secondOwner, liveChatA))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await renewAs(secondOwner, liveChatB))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await renewAs(thirdOwner, thirdChat))).toBe(
+        thirdInstance,
+      );
+
+      const invalidationsBeforeClose: ReturnType<typeof invalidations>[] = [];
+      firstOwner.provider.native.beforeCloseWindowReply = () => {
+        invalidationsBeforeClose.push(invalidations());
+      };
+
+      let liveSocket: Pick<WebSocket, "close"> | undefined;
+      const liveSocketClosed = new AbortController();
+      const liveAReplied = createDeferredPromise<void>(context.signal);
+      const liveBWaiting = createDeferredPromise<void>(context.signal);
+      const holdLiveB = createDeferredPromise<void>(
+        AbortSignal.any([context.signal, liveSocketClosed.signal]),
+      );
+      secondOwner.provider.native.onSocketConnection = (socket) => {
+        liveSocket = socket;
+      };
+      secondOwner.provider.native.beforeNativeWindowReply = async (
+        windowId,
+      ) => {
+        if (windowId === liveWindowB) {
+          liveBWaiting.resolve();
+          await holdLiveB.promise;
+        }
+      };
+      secondOwner.provider.native.afterWindowBoundsReply = () => {
+        secondOwner.provider.native.afterWindowBoundsReply = undefined;
+        liveAReplied.resolve();
+      };
+      secondOwner.provider.native.onSocketClose = () => {
+        if (!liveSocketClosed.signal.aborted) {
+          liveSocketClosed.abort(
+            new DOMException("Live CDP socket closed", "AbortError"),
+          );
+        }
+      };
+
+      mockNow(START + 11 * MINUTE);
+      const partialCloseSweep = await (async () => {
+        const pending = accept(
+          cron.reconcile({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+        await joinAll([liveAReplied.promise, liveBWaiting.promise]);
+        liveSocket?.close(1011);
+        return await pending;
+      })();
+
+      expect(partialCloseSweep.body).toMatchObject({
+        checked: 5,
+        stopped: 0,
+        errors: 1,
+      });
       expect(invalidationsBeforeClose).toStrictEqual([
-        [invalidation(owned.runnerGroup, first.runId, instanceId)],
+        [
+          invalidation(
+            firstOwner.owned.runnerGroup,
+            expiredChat.runId,
+            firstInstance,
+          ),
+        ],
       ]);
       expect(invalidations()).toStrictEqual([
-        invalidation(owned.runnerGroup, first.runId, instanceId),
+        invalidation(
+          firstOwner.owned.runnerGroup,
+          expiredChat.runId,
+          firstInstance,
+        ),
       ]);
-      expect((await fixtures.view(first)).status).toBe("suspended");
-      expect(activeInstance(await fixtures.view(sibling))).toBe(instanceId);
+      expect((await viewAs(firstOwner, expiredChat)).status).toBe("suspended");
+      expect(activeInstance(await viewAs(firstOwner, keptChat))).toBe(
+        firstInstance,
+      );
+      expect(activeInstance(await viewAs(secondOwner, liveChatA))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await viewAs(secondOwner, liveChatB))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await viewAs(thirdOwner, thirdChat))).toBe(
+        thirdInstance,
+      );
+
+      // Sweep 4: secondInstance recovers cleanly on the next sweep.
+      firstOwner.provider.native.beforeCloseWindowReply = undefined;
+      secondOwner.provider.native.onSocketConnection = undefined;
+      secondOwner.provider.native.beforeNativeWindowReply = undefined;
+      secondOwner.provider.native.afterWindowBoundsReply = undefined;
+      secondOwner.provider.native.onSocketClose = undefined;
+      mockNow(START + 12 * MINUTE);
+
+      const recoverySweep = await accept(
+        cron.reconcile({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+      expect(recoverySweep.body).toMatchObject({
+        checked: 4,
+        stopped: 0,
+        errors: 0,
+      });
+      expect(activeInstance(await viewAs(firstOwner, keptChat))).toBe(
+        firstInstance,
+      );
+      expect(activeInstance(await viewAs(secondOwner, liveChatA))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await viewAs(secondOwner, liveChatB))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await viewAs(thirdOwner, thirdChat))).toBe(
+        thirdInstance,
+      );
     },
   );
 });

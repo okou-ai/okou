@@ -21,12 +21,11 @@ class ConversationMarkdownMathTest {
         val expectedList = List(4) { formula.substring(2, formula.length - 2) }
         assertEquals(expectedList, formulas.map { it.formula.source })
         assertTrue(formulas.all { it.firstChild == null })
-        assertEquals(
-            4,
+        val actual =
             Regex(Regex.escape(formula))
                 .findAll(conversationMarkdownForCopy(source, "Image"))
-                .count(),
-        )
+                .count()
+        assertEquals(4, actual)
     }
 
     @Test
@@ -65,14 +64,13 @@ class ConversationMarkdownMathTest {
                 parseWorkspaceSearchMarkdownDocument(source),
                 parseConversationMarkdownWithLinks(source),
             )) {
-            assertEquals(
-                expected,
+            val actual =
                 document
                     .descendants()
                     .filterIsInstance<MarkdownMathBlock>()
                     .map { it.formula.source }
-                    .toList(),
-            )
+                    .toList()
+            assertEquals(expected, actual)
         }
     }
 
@@ -114,8 +112,7 @@ class ConversationMarkdownMathTest {
     fun mathFencePreservesCopyAndFindWithoutExposingAFullCodeCard() {
         val formula = "\\sqrt{x_1}"
         val closed = "```MaTh\n$formula\n```"
-        val open = "```math\n$formula"
-        for (source in listOf(closed, open)) {
+        for (source in listOf(closed, "```math\n$formula")) {
             assertEquals(formula, conversationMarkdownForCopy(source, "Image"))
             assertEquals(
                 formula,
@@ -178,7 +175,12 @@ class ConversationMarkdownMathTest {
             """
                 .trimIndent()
         val reply = reply(body, runId = "run")
-        val markdown = ReplyMarkdown(reply.blocks, interactiveLinks = true)
+        val markdown =
+            ReplyMarkdown(
+                reply.blocks,
+                interactiveLinks = true,
+                artifactParser = WorkspaceArtifactParser,
+            )
         fun sources(enabled: Boolean) =
             markdown.previewPages(reply.id, reply.id) { enabled }.map { it.second.source }
         assertEquals(listOf(video), sources(true))
@@ -201,8 +203,12 @@ class ConversationMarkdownMathTest {
                 id = "earlier",
                 runId = "run-1",
             )
-        val candidates = earlierReplyArtifacts(listOf(earlier))
-        val expectedList = listOf(ReplyArtifact(chart, "Chart"), ReplyArtifact(diagram, "Diagram"))
+        val candidates = earlierReplyArtifacts(listOf(earlier), WorkspaceArtifactParser)
+        val expectedList =
+            listOf(
+                ReplyArtifact(chart, "Chart").toConversationReplyArtifact(),
+                ReplyArtifact(diagram, "Diagram").toConversationReplyArtifact(),
+            )
         assertEquals(expectedList, candidates)
 
         val latest =
@@ -216,8 +222,16 @@ class ConversationMarkdownMathTest {
                     .trimIndent(),
             )
         assertEquals(
-            ReplyArtifactGroup(listOf(ReplyArtifact(diagram, "Diagram"))),
-            ReplyMarkdown(listOf(latest), interactiveLinks = true, earlier = candidates).footer,
+            ReplyArtifactGroup(
+                listOf(ReplyArtifact(diagram, "Diagram").toConversationReplyArtifact()),
+            ),
+            ReplyMarkdown(
+                    listOf(latest),
+                    interactiveLinks = true,
+                    earlier = candidates,
+                    artifactParser = WorkspaceArtifactParser,
+                )
+                .footer,
         )
     }
 
@@ -286,7 +300,12 @@ class ConversationMarkdownMathTest {
         val image = "/artifacts/image00001.png"
         val message =
             reply("[![Chart]($image)](https://example.com/report)", id = "provisional-reply")
-        val markdown = ReplyMarkdown(message.blocks, interactiveLinks = true)
+        val markdown =
+            ReplyMarkdown(
+                message.blocks,
+                interactiveLinks = true,
+                artifactParser = WorkspaceArtifactParser,
+            )
         assertTrue(markdown.previewPages(message.id, message.id) { true }.isEmpty())
         val mailOnly =
             ConversationLinkActions(
@@ -382,16 +401,23 @@ class ConversationMarkdownMathTest {
             ReplyMarkdown(
                     latest.blocks,
                     interactiveLinks = true,
-                    earlier = earlierReplyArtifacts(listOf(first)),
+                    earlier = earlierReplyArtifacts(listOf(first), WorkspaceArtifactParser),
+                    artifactParser = WorkspaceArtifactParser,
                 )
                 .footer
-        assertEquals(listOf(ReplyArtifact(a2, "bbbbbbbbbb.pdf")), group.cards)
+        assertEquals(
+            listOf(ReplyArtifact(a2, "bbbbbbbbbb.pdf").toConversationReplyArtifact()),
+            group.cards,
+        )
         assertTrue(group.followsCard)
 
         val pages =
-            ReplyMarkdown(first.blocks, interactiveLinks = true).previewPages(first.id, first.id) {
-                true
-            }
+            ReplyMarkdown(
+                    first.blocks,
+                    interactiveLinks = true,
+                    artifactParser = WorkspaceArtifactParser,
+                )
+                .previewPages(first.id, first.id) { true }
         assertEquals(listOf(a1, a2), pages.map { it.second.source })
 
         // Copy reply preserves raw URL text without injecting card UI chrome

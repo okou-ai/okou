@@ -25,7 +25,7 @@
               OkouToolbarIcon("plus")
                 .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
             }
-            .buttonStyle(.plain).accessibilityLabel("Add attachments and tools")
+            .okouPlainButtonStyle(.circle).accessibilityLabel("Add attachments and tools")
           } trailing: {
             Button {
             } label: {
@@ -56,21 +56,21 @@
                 OkouToolbarIcon("plus")
                   .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
               }
-              .buttonStyle(.plain).accessibilityLabel("Add attachments and tools")
+              .okouPlainButtonStyle(.circle).accessibilityLabel("Add attachments and tools")
             } trailing: {
               HStack(spacing: OkouSpace.xs) {
                 Button {
                 } label: {
                   OkouComposerModelMark(mark: sample.mark)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Model settings")
+                .okouPlainButtonStyle(.circle).accessibilityLabel("Model settings")
                 .accessibilityValue(sample.draft.isEmpty ? "Okou" : "GPT 6.1 Sol · Fast mode")
                 Button {
                 } label: {
                   OkouToolbarIcon("mic")
                     .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Voice input")
+                .okouPlainButtonStyle(.circle).accessibilityLabel("Voice input")
                 Button {
                 } label: {
                   OkouToolbarIcon("arrow-up")
@@ -188,7 +188,7 @@
             } label: {
               OkouWorkspaceGlassLogo(workspaceID: workspace, name: name)
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle(.circle)
             Text(verbatim: name).font(.okou(.headline))
               .frame(maxWidth: .infinity, alignment: .leading)
             Button {
@@ -196,7 +196,7 @@
               OkouToolbarIcon("list-filter")
                 .modifier(OkouGlassControl(shape: .circle))
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle(.circle)
             .accessibilityLabel("Chat list")
           }
         }
@@ -226,14 +226,14 @@
                 .padding(.horizontal, OkouSpace.lg)
                 .modifier(OkouGlassControl(shape: .capsule))
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle(.capsule)
             .accessibilityLabel("New Message")
             Button {
             } label: {
               OkouToolbarIcon("search")
                 .modifier(OkouGlassControl(shape: .circle))
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle(.circle)
             .accessibilityLabel("Search chats")
           }
         }

@@ -10,7 +10,6 @@ import type {
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$ } from "../auth.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import { accept } from "../../lib/accept.ts";
 import { resetSignal } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
@@ -269,23 +268,26 @@ export const questIntroLastKey$ = computed((get) => {
   return get(internalQuestIntroLastKey$);
 });
 const resetConnectorQuestSubscription$ = resetSignal();
-export const setQuestIntroKey$ = command(
-  ({ get, set }, key: GetStartedQuestKey | null) => {
+export const closeQuestIntro$ = command(({ set }) => {
+  set(resetConnectorQuestSubscription$);
+  set(internalQuestIntroKey$, null);
+});
+export const openQuestIntro$ = command(
+  ({ get, set }, key: GetStartedQuestKey, pageSignal: AbortSignal) => {
+    pageSignal.throwIfAborted();
     if (key === "connector" && get(internalQuestIntroKey$) !== "connector") {
-      const signal = set(resetConnectorQuestSubscription$, get(pageSignal$));
+      const signal = set(resetConnectorQuestSubscription$, pageSignal);
       set(subscribeBuiltinConnectorChanges$, signal);
     } else if (key !== "connector") {
       set(resetConnectorQuestSubscription$);
     }
     set(internalQuestIntroKey$, key);
-    if (key !== null) {
-      set(internalQuestIntroLastKey$, key);
-    }
+    set(internalQuestIntroLastKey$, key);
   },
 );
 
 export const startQuestWorkflow$ = command(({ set }, prompt: string) => {
-  set(setQuestIntroKey$, null);
+  set(closeQuestIntro$);
   set(detachedNavigateTo$, ROUTES.home, {
     searchParams: new URLSearchParams({ prompt }),
   });
@@ -294,7 +296,7 @@ export const startQuestWorkflow$ = command(({ set }, prompt: string) => {
 export const inviteFromQuest$ = command(
   async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    set(setQuestIntroKey$, null);
+    set(closeQuestIntro$);
     await set(openSettingsDialogAt$, "people", signal);
   },
 );

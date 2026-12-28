@@ -6,7 +6,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -70,15 +69,22 @@ internal class DocumentStructurePreviewTest : ArtifactPreviewFixture() {
     @Test
     @Config(fontScale = 2f)
     fun structureNodeActionsCopyPathAndValueAndReturnToWrappedSource() {
-        val raw = "jobs:\n  - name: build\n  - name: deploy"
-        val yaml =
-            checkNotNull(parseArtifactStructuredText(ArtifactDocumentFormat.Code("yaml"), raw))
+        val raw = "jobs:\r\n  - name: build\r\n" + "    #\tgap\r\n".repeat(48) + "  - name: deploy"
+        val yaml = checkNotNull(prepareCodeForPreview(raw, "yaml"))
+        val start = yaml.displayText.lastIndexOf("name:")
         lateinit var find: PreviewFindController
         setThemedContent(dark = true) {
             find = rememberPreviewFindController(pageKey = "workflow")
             StructuredPreview("workflow", "workflow.yml", raw, yaml, find = find)
         }
         compose.onNodeWithContentDescription("Wrap lines").performClick()
+        val source = text(yaml.displayText)
+        fun targetVisible(): Boolean {
+            val node = source.fetchSemanticsNode()
+            val center = node.positionInRoot + source.textLayout().getBoundingBox(start).center
+            return node.boundsInRoot.contains(center)
+        }
+        assertFalse(targetVisible())
         text("Structure").performClick()
         text("[1]").performScrollTo().performClick()
         val value = text("name: deploy")
@@ -92,22 +98,14 @@ internal class DocumentStructurePreviewTest : ArtifactPreviewFixture() {
         compose.waitUntil(5_000) { clipboard() == "name: deploy" }
         value.performClick()
         text("View in source").performClick()
-        val source = text(raw)
-        source.assertIsDisplayed()
-        fun sourceLayout(): TextLayoutResult {
-            val layouts = mutableListOf<TextLayoutResult>()
-            source.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-            return layouts.single()
-        }
+        compose.waitUntil(5_000) { targetVisible() }
         fun hasSourceHighlight() =
-            sourceLayout().layoutInput.text.spanStyles.any {
-                it.start == raw.lastIndexOf("name:") &&
-                    it.end == raw.length &&
+            source.textLayout().layoutInput.text.spanStyles.any {
+                it.start == start &&
+                    it.end == yaml.displayText.length &&
                     it.item.background != Color.Unspecified
             }
-        assertTrue(sourceLayout().layoutInput.softWrap)
+        assertTrue(source.textLayout().layoutInput.softWrap)
         assertTrue(hasSourceHighlight())
         compose.runOnIdle { find.open() }
         assertFalse(hasSourceHighlight())
@@ -143,10 +141,16 @@ internal class DocumentStructurePreviewTest : ArtifactPreviewFixture() {
         val expected = listOf(content.indexOf("first"), content.indexOf("last"))
         assertEquals(expected, texts.map { it.sourceOffset })
         assertEquals("\n  \n  \n  first & second", texts.first().copy())
-        val multiline = "<x>\n  <item\n    title='literal id=value'\n    id='target'/>\n</x>"
-        val id = checkNotNull(documentStructure("xml", multiline)).nodes.last()
-        assertEquals(multiline.lastIndexOf("id="), id.sourceOffset)
+        val multiline =
+            "<x>\r\n\t<item\r\n\t\ttitle='literal id=value'\r\n\t\tid='target'/>\r\n</x>"
+        val xml = checkNotNull(prepareCodeForPreview(multiline, "xml"))
+        val id = checkNotNull(xml.structure).nodes.last()
+        assertEquals(xml.displayText.lastIndexOf("id="), id.sourceOffset)
         assertEquals("target", id.copy())
+        assertEquals(
+            "<item\n\t\ttitle='literal id=value'\n\t\tid='target'/>",
+            checkNotNull(id.parent).copy(),
+        )
         setThemedContent { StructuredPreview("manifest", "manifest.xml", raw, code) }
         text("Structure").performClick()
         text("item[2]").performClick()

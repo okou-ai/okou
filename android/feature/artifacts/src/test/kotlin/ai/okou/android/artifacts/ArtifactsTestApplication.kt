@@ -4,20 +4,16 @@ import android.app.Application
 import android.content.Context
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
-import coil3.ImageLoader
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
 import coil3.disk.DiskCache
-import coil3.imageDecoderEnabled
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowHardware
-import coil3.serviceLoaderEnabled
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
 import java.util.UUID
-import okhttp3.CookieJar
-import okhttp3.OkHttpClient
+import okhttp3.*
 import okio.Path.Companion.toOkioPath
 
 internal fun artifactsTestContext(): Context = ApplicationProvider.getApplicationContext()

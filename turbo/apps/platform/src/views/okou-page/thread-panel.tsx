@@ -1,6 +1,11 @@
+import {
+  useClosePanel,
+  useTogglePanelFullscreen,
+} from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import {
   openToolArtifact$,
+  toolAttachment$,
   type ToolPanel,
 } from "../../signals/chat-page/tool-panel.ts";
 import { ChatFeedbackSelection } from "./chat-feedback-selection.tsx";
@@ -80,8 +85,8 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
   const sidebar = thread.panel;
   const catalogLoadable = useLastLoadable(sidebar.artifactCatalog.catalog$);
   const fullscreen = useGet(sidebar.fullscreen$);
-  const toggleFullscreen = useSet(sidebar.toggleFullscreen$);
-  const close = useSet(sidebar.close$);
+  const toggleFullscreen = useTogglePanelFullscreen(sidebar.toggleFullscreen$);
+  const close = useClosePanel(sidebar.close$);
   const openCatalogArtifact = useSet(openToolArtifact$);
   const [paging, loadMore] = useLoadableSet(sidebar.artifactCatalog.loadMore$);
   const viewSignal = useViewSignal();
@@ -162,13 +167,9 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
   );
 }
 
-export function ThreadArtifactUnavailable({
-  thread,
-}: {
-  readonly thread: ToolPanel;
-}) {
+function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
-  const close = useSet(thread.panel.close$);
+  const close = useClosePanel(thread.panel.close$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
   return (
     <aside
@@ -230,8 +231,8 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
   const sidebar = thread.panel;
   const fullscreen = useGet(sidebar.fullscreen$);
-  const toggleFullscreen = useSet(sidebar.toggleFullscreen$);
-  const close = useSet(sidebar.close$);
+  const toggleFullscreen = useTogglePanelFullscreen(sidebar.toggleFullscreen$);
+  const close = useClosePanel(sidebar.close$);
   const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
   const detailLoadable = useLastLoadable(
@@ -287,9 +288,8 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   return (
     <>
       <ArtifactSidebarContent
-        artifactId={detail.id}
+        catalogDetail={detail}
         readOwner$={sidebar.readArtifactOwner$}
-        deletionOrigin={{ kind: "thread-sidebar", threadId: thread.threadId }}
         syncTarget={artifactSidebarSyncTarget({
           threadId: thread.threadId,
           file: {
@@ -429,7 +429,9 @@ function ThreadMailDraftPanel({
 
 function ThreadBrowserSessionPanel({ thread }: { readonly thread: ToolPanel }) {
   const fullscreen = useGet(thread.panel.fullscreen$);
-  const toggleFullscreen = useSet(thread.panel.toggleFullscreen$);
+  const toggleFullscreen = useTogglePanelFullscreen(
+    thread.panel.toggleFullscreen$,
+  );
   const presence = useGet(browserPresence$);
   const viewer = useGet(browserPanel$);
   if (!viewer || !presence || viewer.threadId !== thread.threadId) {
@@ -467,7 +469,7 @@ export function GitPanel({
 
 function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
-  const close = useSet(thread.panel.close$);
+  const close = useClosePanel(thread.panel.close$);
   const session = useGet(authenticatedSessionKey$);
   const title = t(($) => {
     return $.remoteDevices.title;
@@ -480,22 +482,23 @@ function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
   );
 }
 
-function AttachmentPanel({
-  thread,
-  target,
-}: {
-  thread: ToolPanel;
-  target: ThreadPanelTarget;
-}) {
+function AttachmentPanel({ thread }: { thread: ToolPanel }) {
+  const attachment = useLastLoadable(toolAttachment$);
   const active = useGet(thread.panel.fullscreen$);
-  const toggle = useSet(thread.panel.toggleFullscreen$);
-  const close = useSet(thread.panel.close$);
-  if (target.type !== "artifact" || target.source.kind !== "attachment") {
+  const toggle = useTogglePanelFullscreen(thread.panel.toggleFullscreen$);
+  const close = useClosePanel(thread.panel.close$);
+  if (
+    attachment.state === "hasError" ||
+    (attachment.state === "hasData" && attachment.data === null)
+  ) {
+    return <ThreadArtifactUnavailable thread={thread} />;
+  }
+  if (attachment.state !== "hasData" || !attachment.data) {
     return null;
   }
   return (
     <ArtifactSidebar
-      artifactRef={target.source.ref}
+      artifactRef={attachment.data}
       readOwner$={thread.panel.readArtifactOwner$}
       thread={thread}
       fullscreenState={{ active, toggle }}
@@ -517,8 +520,8 @@ export function ThreadPanelSlot({
     case "artifact": {
       return (
         <>
-          {target.source.kind === "attachment" ? (
-            <AttachmentPanel thread={thread} target={target} />
+          {target.source === "attachment" ? (
+            <AttachmentPanel thread={thread} />
           ) : (
             <ThreadArtifactDetail key={thread.threadId} thread={thread} />
           )}

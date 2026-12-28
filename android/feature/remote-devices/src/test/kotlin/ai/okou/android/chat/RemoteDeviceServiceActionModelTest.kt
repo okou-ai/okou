@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
 import ai.okou.android.chat.RemoteDeviceActionModel.CardState
@@ -7,6 +8,7 @@ import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.chat.RemoteDeviceService as DeviceService
 import ai.okou.android.chat.RemoteWireAction as WireAction
+import ai.okou.android.completeOnExit
 import ai.okou.android.remotedevices.runStep
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -76,19 +78,16 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             assertEquals(Status.Allowed, fixture.status(fsRequest))
 
             fixture.approveAndReconcileDirectory(execRequest, RemoteDeviceAccessTarget.EXEC) {
-                fixture.directory(
-                    "Build Mac",
-                    granted = true,
-                    services =
-                        listOf(
-                            servicePolicy(RemoteWireService.FS, WireAction.ALLOW),
-                            servicePolicy(
-                                RemoteWireService.EXEC,
-                                WireAction.ALLOW,
-                                authoritativeExpiry.toString(),
-                            ),
+                val remoteWireServices =
+                    listOf(
+                        servicePolicy(RemoteWireService.FS, WireAction.ALLOW),
+                        servicePolicy(
+                            RemoteWireService.EXEC,
+                            WireAction.ALLOW,
+                            authoritativeExpiry.toString(),
                         ),
-                )
+                    )
+                fixture.directory("Build Mac", granted = true, services = remoteWireServices)
             }
             assertEquals(2, fixture.directoryReads)
 
@@ -488,6 +487,268 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             assertEquals(Status.Allowed, fixture.status(macReq))
             assertEquals(1, fixture.serviceGrants.size)
         }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
+    private fun execDevice(id: String, name: String, action: WireAction) =
+        RemoteDeviceDirectoryEntry(
+            id = id,
+            displayName = name,
+            accessAllowed = action == WireAction.ALLOW,
+            services = listOf(servicePolicy(RemoteWireService.EXEC, action)),
+        )
+
+    private val deviceB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+
+    private val cardA = serviceRequest(actionId = "card-a")
+    private val cardB = serviceRequest(actionId = "card-b").copy(deviceId = deviceB)
+
+    private fun pendingDirectory() =
+        directorySnapshot(
+            execDevice(request.deviceId, "Device A", WireAction.ASK),
+            execDevice(deviceB, "Device B", WireAction.ASK),
+        )
+
+    private fun afterFirstApproval(second: WireAction) =
+        directorySnapshot(
+            execDevice(request.deviceId, "Device A", WireAction.ALLOW),
+            execDevice(deviceB, "B2", second),
+        )
+
+    @Test
+    fun supersededPostApprovalRefreshFailurePreservesNewerReadyDirectoryInBothCompletionOrders() =
+        runTest {
+            suspend fun verifyOrder(newerReadFirst: Boolean) = withFixture { fixture ->
+                val retryGate = SuspendGate()
+                val newerGate = SuspendGate()
+                fixture.readDirectory = {
+                    when (fixture.directoryReads) {
+                        1 -> pendingDirectory()
+                        2,
+                        3 -> throw httpError(503, retryAfter = 0)
+                        4 -> {
+                            retryGate.hold()
+                            throw httpError(503, retryAfter = 0)
+                        }
+                        5 -> {
+                            if (!newerReadFirst) {
+                                newerGate.hold()
+                            }
+                            afterFirstApproval(WireAction.ASK)
+                        }
+                        else -> afterFirstApproval(WireAction.ALLOW)
+                    }
+                }
+
+                fun assertReadyDirectory() {
+                    assertEquals(5, fixture.directoryReads)
+                    assertEquals(
+                        fixture.directoryReads.toLong(),
+                        fixture.model.state.value.lastPublishedEpoch,
+                    )
+                    assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+                    assertEquals("B2", fixture.state(cardB).deviceName)
+                    assertTrue(fixture.state(cardB).canAllow)
+                }
+
+                fun assertSentOnce() {
+                    assertEquals(FollowupState.Sent, fixture.followup(cardA))
+                    assertEquals(1, fixture.serviceGrants.size)
+                    assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
+                }
+
+                fixture.activate(cardA, cardB)
+                assertEquals(Status.Ready, fixture.status(cardA))
+                assertEquals(Status.Ready, fixture.status(cardB))
+                fixture.allow(cardA)
+                assertTrue(retryGate.started.isCompleted)
+                assertEquals(Status.Approving, fixture.status(cardA))
+                assertEquals(4, fixture.directoryReads)
+                fixture.emitDirectoryChange()
+                if (newerReadFirst) assertReadyDirectory()
+                else {
+                    assertTrue(newerGate.started.isCompleted)
+                    assertEquals(5, fixture.directoryReads)
+                    assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+                }
+
+                runStep { retryGate.release.complete(Unit) }
+                if (!newerReadFirst) {
+                    assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+                    assertEquals(1, fixture.serviceGrants.size)
+                    assertTrue(fixture.sends.isEmpty())
+                    runStep { newerGate.release.complete(Unit) }
+                }
+                assertReadyDirectory()
+                assertEquals(Status.Allowed, fixture.status(cardA))
+                assertFalse(fixture.state(cardB).directoryFailed)
+                if (newerReadFirst) assertSentOnce()
+                else {
+                    assertTrue(fixture.state(cardA).canContinue)
+                    assertEquals(1, fixture.serviceGrants.size)
+                    assertTrue(fixture.sends.isEmpty())
+                }
+                fixture.allow(cardA)
+                fixture.continueAccess(cardA)
+                assertSentOnce()
+                fixture.allow(cardB)
+                assertEquals(Status.Allowed, fixture.status(cardB))
+                assertEquals(FollowupState.Sent, fixture.followup(cardB))
+                assertEquals(2, fixture.serviceGrants.size)
+                assertEquals(
+                    listOf(cardA.actionId, cardB.actionId),
+                    fixture.sends.map { it.clientEventId },
+                )
+            }
+            verifyOrder(newerReadFirst = true)
+            verifyOrder(newerReadFirst = false)
+        }
+
+    private suspend fun Fixture.retryPostApprovalReadAfterBackgroundRefresh(
+        retry: () -> RemoteDeviceDirectorySnapshot,
+    ) {
+        readDirectory = {
+            when (directoryReads) {
+                1 -> pendingDirectory()
+                2 -> throw httpError(503)
+                3 -> afterFirstApproval(WireAction.ASK)
+                else -> retry()
+            }
+        }
+        activate(cardA, cardB)
+        allow(cardA)
+        advance(1_000L)
+        emitDirectoryChange()
+        assertEquals("B2", state(cardB).deviceName)
+        assertTrue(state(cardB).canAllow)
+        advance(2_000L)
+        assertEquals(4, directoryReads)
+        assertEquals(1, serviceGrants.size)
+        assertTrue(sends.isEmpty())
+    }
+
+    @Test
+    fun postApprovalRetrySeesRevokedGrantBeforeSendingFollowup() = runFixture { fixture ->
+        fixture.retryPostApprovalReadAfterBackgroundRefresh { pendingDirectory() }
+        assertEquals(Status.Ready, fixture.status(cardA))
+        assertTrue(fixture.state(cardA).canAllow)
+    }
+
+    @Test
+    fun postApprovalRetryDenialEvictsDirectoryLoadedDuringBackoff() = runFixture { fixture ->
+        fixture.retryPostApprovalReadAfterBackgroundRefresh { throw httpError(403) }
+        assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
+        assertFalse(fixture.state(cardA).hasLoadedDirectory)
+        assertFalse(fixture.state(cardB).canAllow)
+    }
+
+    @Test
+    fun supersededDirectoryDenialDoesNotDropAChangeAfterGrant() = runFixture { fixture ->
+        val grant = SuspendGate()
+        val background = SuspendGate()
+        fixture.beforeServiceGrant = { grant.hold() }
+        fixture.readDirectory = {
+            when (fixture.directoryReads) {
+                1 -> pendingDirectory()
+                2 -> {
+                    background.hold()
+                    throw httpError(403)
+                }
+                3 -> afterFirstApproval(WireAction.ASK)
+                else -> afterFirstApproval(WireAction.DENY)
+            }
+        }
+        completeOnExit(grant.release, background.release) {
+            fixture.activate(cardA, cardB)
+            fixture.allow(cardA)
+            fixture.emitDirectoryChange()
+            assertTrue(background.started.isCompleted)
+            runStep { grant.release.complete(Unit) }
+            assertEquals("B2", fixture.state(cardB).deviceName)
+            assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+            // The next policy change is newer than both the held read and the grant.
+            repeat(2) { fixture.emitDirectoryChange() }
+        }
+        runCurrent()
+        assertEquals(Status.Unavailable, fixture.status(cardB))
+        assertFalse(fixture.state(cardB).canAllow)
+        assertEquals(4, fixture.directoryReads)
+        assertEquals(1, fixture.serviceGrants.size)
+    }
+
+    @Test
+    fun postApprovalAccessLossEvictsAndOlderBackgroundReadCannotRestoreReady() = runTest {
+        // Current post-approval 403 evicts cached devices and stays Failed after an older read.
+        withFixture { fixture ->
+            val writeGate = CompletableDeferred<Unit>()
+            val backgroundGate = SuspendGate()
+            fixture.beforeServiceGrant = { writeGate.await() }
+            fixture.readDirectory = {
+                when (fixture.directoryReads) {
+                    1 -> pendingDirectory()
+                    2 -> {
+                        backgroundGate.hold()
+                        pendingDirectory()
+                    }
+                    else -> throw httpError(403)
+                }
+            }
+            fixture.activate(cardA, cardB)
+            fixture.allow(cardA)
+            assertEquals(Status.Approving, fixture.status(cardA))
+
+            fixture.emitDirectoryChange()
+            assertTrue(backgroundGate.started.isCompleted)
+            assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+
+            fun assertEvicted() {
+                assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
+                assertFalse(fixture.state(cardA).hasLoadedDirectory)
+                assertFalse(fixture.state(cardB).hasLoadedDirectory)
+                assertFalse(fixture.state(cardB).canAllow)
+                assertTrue(fixture.sends.isEmpty())
+            }
+            runStep { writeGate.complete(Unit) }
+            assertEvicted()
+
+            runStep { backgroundGate.release.complete(Unit) }
+            assertEvicted()
+            assertEquals(1, fixture.serviceGrants.size)
+        }
+
+        // Superseded post-approval 403 after a newer Ready read leaves the newer directory intact.
+        withFixture { fixture ->
+            val postGrantGate = SuspendGate()
+            fixture.readDirectory = {
+                when (fixture.directoryReads) {
+                    1 -> pendingDirectory()
+                    2 -> {
+                        postGrantGate.hold()
+                        throw httpError(403)
+                    }
+                    else -> afterFirstApproval(WireAction.ASK)
+                }
+            }
+            fixture.activate(cardA, cardB)
+            fixture.allow(cardA)
+            assertTrue(postGrantGate.started.isCompleted)
+
+            fixture.emitDirectoryChange()
+            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+            assertEquals("B2", fixture.state(cardB).deviceName)
+
+            runStep { postGrantGate.release.complete(Unit) }
+            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+            assertEquals(Status.Allowed, fixture.status(cardA))
+            assertTrue(fixture.state(cardA).canContinue)
+            assertEquals("B2", fixture.state(cardB).deviceName)
+            assertTrue(fixture.state(cardB).canAllow)
+            assertFalse(fixture.state(cardB).directoryFailed)
+            assertEquals(1, fixture.serviceGrants.size)
+            assertTrue(fixture.sends.isEmpty())
+        }
+    }
 
     @Test
     fun observeIsolatesSiblingUpdatesAndReconcilesHistoryReceiptsInModel() = runFixture { fixture ->

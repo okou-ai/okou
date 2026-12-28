@@ -226,7 +226,7 @@ function FriendReferralContent({
 export function FriendReferralDialog({
   trigger,
   ...content
-}: FriendReferralContentProps & { readonly trigger: ReactNode }) {
+}: FriendReferralContentProps & { readonly trigger?: ReactNode }) {
   const open = useGet(friendReferralOpen$);
   const setOpen = useSet(setFriendReferralOpen$);
   return (

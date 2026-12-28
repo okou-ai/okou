@@ -5,7 +5,6 @@ import ai.okou.android.artifacts.ArtifactChatReturn
 import ai.okou.android.artifacts.ArtifactChatReturnChannel
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
@@ -17,7 +16,6 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.rememberListedChat
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowConnectorVisit
@@ -254,7 +252,7 @@ internal fun workspaceDetailTransition(
     from: WorkspaceDetailRoute,
     to: WorkspaceDetailRoute,
     stackDirection: WorkspacePageDirection?,
-): WorkspacePageTransition? {
+): WorkspacePageDirection? {
     if (from.key == to.key) return null
     if (from.linkGeneration != to.linkGeneration) return null
     val source = from.page
@@ -269,29 +267,13 @@ internal fun workspaceDetailTransition(
     ) {
         return null
     }
-    val direction =
-        stackDirection
-            ?: when {
-                to.linkDepth > from.linkDepth -> WorkspacePageDirection.Push
-                to.linkDepth < from.linkDepth -> WorkspacePageDirection.Pop
-                else -> return null
-            }
-    val moving = if (direction == WorkspacePageDirection.Push) destination else source
-    return if (moving.isPreview) artifactPreviewTransition(direction)
-    else WorkspacePageTransition(direction)
-}
-
-private val WorkspaceDetailPage.isPreview: Boolean
-    get() =
-        when (this) {
-            is WorkspaceDetailPage.InlineArtifact,
-            is WorkspaceDetailPage.DraftPreview -> true
-            is WorkspaceDetailPage.Hub -> kind == HubDetailKind.Artifact
-            is WorkspaceDetailPage.Main,
-            is WorkspaceDetailPage.Find,
-            is WorkspaceDetailPage.Resources,
-            is WorkspaceDetailPage.FullCode -> false
+    return stackDirection
+        ?: when {
+            to.linkDepth > from.linkDepth -> WorkspacePageDirection.Push
+            to.linkDepth < from.linkDepth -> WorkspacePageDirection.Pop
+            else -> null
         }
+}
 
 /**
  * Transient pending return signal delivered to the active artifact document after popping back from

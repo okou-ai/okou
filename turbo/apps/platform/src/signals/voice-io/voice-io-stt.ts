@@ -2,7 +2,6 @@ import { now as currentTimeMs } from "../../lib/time.ts";
 import { command, computed, state } from "ccstate";
 import { voiceIoQuotaContract } from "@okouai/api-contracts/client/voice-io-quota";
 import type { AudioInputQuotaResponse } from "@okouai/api-contracts/contracts/voice-io-quota";
-import { pageSignal$ } from "../page-signal.ts";
 import { isOrgAdmin$ } from "../org.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
@@ -259,6 +258,24 @@ export const refreshAudioInputQuota$ = command(({ set }) => {
   });
 });
 
+const showQuotaPlans$ = state<(() => Promise<void>) | null>(null);
+
+export const installVoiceQuotaPlans$ = command(
+  ({ set }, show: () => Promise<void>) => {
+    set(showQuotaPlans$, () => {
+      return show;
+    });
+  },
+);
+
+export const openVoiceQuotaPlans$ = command(
+  async ({ set }, pageSignal: AbortSignal) => {
+    pageSignal.throwIfAborted();
+    set(setBillingSubPage$, true, "voice_quota");
+    await set(openSettingsDialogAt$, "billing", pageSignal);
+  },
+);
+
 export const openAudioInputQuotaRecovery$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -275,8 +292,11 @@ export const openAudioInputQuotaRecovery$ = command(
     if (!isAdmin || waitsForReset) {
       return;
     }
-    set(setBillingSubPage$, true, "voice_quota");
-    await set(openSettingsDialogAt$, "billing", get(pageSignal$));
+    const showPlans = get(showQuotaPlans$);
+    if (!showPlans) {
+      throw new Error("Voice quota recovery requires application setup");
+    }
+    await showPlans();
   },
 );
 

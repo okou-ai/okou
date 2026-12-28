@@ -4,7 +4,7 @@ import {
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
@@ -175,10 +175,7 @@ async function confirmSelection(panel: HTMLElement, numbers: number[]) {
   click(await findMailButton("Send", dialog));
 }
 
-async function answerReview(
-  number: number,
-  action: "Allow and continue" | "Deny",
-) {
+async function answerReview(number: number, action: "Allow once" | "Deny") {
   const dialog = await screen.findByRole("dialog", {
     name: "Review permissions",
   });
@@ -192,6 +189,27 @@ function selection(panel: HTMLElement, number: number) {
   });
 }
 
+test("a blocked session store still allows review and honors a denied draft", async () => {
+  const { panel } = await reviewBatch("standalone");
+  const unavailable = vi
+    .spyOn(window, "sessionStorage", "get")
+    .mockImplementation(() => {
+      throw new DOMException("Storage disabled", "SecurityError");
+    });
+  try {
+    await confirmSelection(panel, [1, 2, 3]);
+    await answerReview(1, "Allow once");
+    await answerReview(2, "Deny");
+    await answerReview(3, "Allow once");
+    await findBatchStatus(panel, first, "Sent");
+    await findBatchStatus(panel, third, "Sent");
+    await within(panel).findByText("2 completed · 0 failed · 1 skipped");
+    expect(selection(panel, 2)).not.toBeChecked();
+  } finally {
+    unavailable.mockRestore();
+  }
+});
+
 test.each(routes)(
   "%s preserves exclusions before confirmation and resumes only the remaining reviewed draft",
   async (route) => {
@@ -204,7 +222,7 @@ test.each(routes)(
     expect(selection(restored, 2)).not.toBeChecked();
     expect(requests).toStrictEqual([]);
     await confirmSelection(restored, [1, 3]);
-    await answerReview(1, "Allow and continue");
+    await answerReview(1, "Allow once");
     await screen.findByText("Review Proposal 3");
 
     const interrupted = await reload();
@@ -217,7 +235,7 @@ test.each(routes)(
     expect(answers).toStrictEqual([[first, "ALLOW_ONCE"]]);
 
     await confirmOne(interrupted, 3);
-    await answerReview(3, "Allow and continue");
+    await answerReview(3, "Allow once");
     await findBatchStatus(interrupted, third, "Sent");
     expect(requests).toStrictEqual([first, third, third]);
     expect(answers).toStrictEqual([
@@ -262,10 +280,10 @@ test.each([
       selectMail(panel, 3);
     }
     await confirmSelection(panel, includeThird ? [1, 2, 3] : [1, 2]);
-    await answerReview(1, "Allow and continue");
+    await answerReview(1, "Allow once");
     await answerReview(2, "Deny");
     if (includeThird) {
-      await answerReview(3, "Allow and continue");
+      await answerReview(3, "Allow once");
     }
     await within(panel).findByText(
       includeThird
@@ -300,7 +318,7 @@ test.each([
     expect(answers).toStrictEqual(decisions);
     selectMail(restored, 2);
     await confirmOne(restored, 2);
-    await answerReview(2, "Allow and continue");
+    await answerReview(2, "Allow once");
     await findBatchStatus(restored, second, "Sent");
     expect(requests).toStrictEqual(
       includeThird ? [first, second, third, second] : [first, second, second],
@@ -398,7 +416,7 @@ test.each(routes)(
     expect(sent).toStrictEqual([]);
 
     await confirmOne(restored, 3);
-    await answerReview(3, "Allow and continue");
+    await answerReview(3, "Allow once");
     await findBatchStatus(restored, third, "Sent");
     expect(requests).toStrictEqual([second, third]);
     expect(answers).toStrictEqual([

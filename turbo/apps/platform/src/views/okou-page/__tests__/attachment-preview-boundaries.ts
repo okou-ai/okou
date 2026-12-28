@@ -1,3 +1,8 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import {
+  artifactSummary,
+  hostedSiteArtifactDetail,
+} from "./chat-navigation-artifact-test-helpers.ts";
 import {
   artifactReferencePath,
   artifactReferencesContract,
@@ -12,6 +17,34 @@ import {
   ATTACHMENT_THREAD_ID,
   type AttachmentChatEvent,
 } from "./chat-attachment-test-helpers.ts";
+
+export function listedSite(context: TestContext, url: string, title: string) {
+  const summary = artifactSummary(crypto.randomUUID(), "hosted-site", title);
+  const siteId = crypto.randomUUID();
+  const slug = new URL(url).hostname.split(".")[0]!;
+  context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
+    return params.artifactId === summary.id
+      ? respond(
+          200,
+          hostedSiteArtifactDetail(
+            { ...summary, aliasUrl: url },
+            { siteId, slug, url },
+          ),
+        )
+      : respond(404, {
+          error: { code: "ARTIFACT_NOT_FOUND", message: "Missing site" },
+        });
+  });
+  return artifactFile(slug + ".html", {
+    id: siteId,
+    artifactId: summary.id,
+    url,
+    title,
+    aliasUrl: url,
+    artifactKind: "hosted-site",
+    contentType: "text/html",
+  });
+}
 
 export function attachment(
   filename: string,
@@ -30,7 +63,9 @@ export function attachment(
       "?revision=first",
   };
 }
-type PreviewFile = ReturnType<typeof attachment>;
+type PreviewFile = ReturnType<typeof attachment> & {
+  voiceDurationSeconds?: number;
+};
 export function fileParts(files: PreviewFile[]) {
   return files.map((f) => {
     return {
@@ -67,6 +102,7 @@ export function serveUploaded(context: TestContext, files: PreviewFile[]) {
     return respond(200, {
       url: file.url,
       downloadUrl: file.url,
+      voiceDurationSeconds: file.voiceDurationSeconds,
       expiresAt: "2099-01-01T00:00:00.000Z",
       publicUrl: null,
     });

@@ -1,6 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { R2Bucket } from "@cloudflare/workers-types";
+import type {
+  DurableObjectNamespace,
+  R2Bucket,
+} from "@cloudflare/workers-types";
 
 import type { SignedApnsNotification } from "./apns-transport";
 import type { ApiDb } from "./db-types";
@@ -19,6 +22,7 @@ export type RequestRoute =
   | { readonly request_kind: "cors_preflight" | "client_upgrade" | "unknown" };
 
 export interface StorageBindings {
+  readonly VOICE_UPLOADS?: DurableObjectNamespace;
   readonly USER_STORAGES_BUCKET?: R2Bucket;
   readonly PUBLIC_ARTIFACTS_BUCKET?: R2Bucket;
   readonly PRIVATE_ARTIFACTS_BUCKET?: R2Bucket;

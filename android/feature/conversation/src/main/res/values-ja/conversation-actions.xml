@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="options_action_select_option">オプション</string>
+    <string name="options_action_confirmed">選択を送信しました</string>
+    <string name="options_action_read_failed">このリクエストを確認できませんでした。このまま送信できます。</string>
+    <string name="options_action_write_failed">選択を送信できませんでした。もう一度お試しください。</string>
+    <string name="gmail_run_attachment_scope">今回の実行のみ</string>
+</resources>

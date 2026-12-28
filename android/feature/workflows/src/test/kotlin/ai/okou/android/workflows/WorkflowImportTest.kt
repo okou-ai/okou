@@ -170,6 +170,28 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
         }
 
     @Test
+    fun importSignalDuringBackoffIsCoveredByTheRetry() = workflowTest {
+        showDirectory()
+        val imports = model.imports
+        service.startImport = { importSession("live") }
+        imports.open()
+        imports.copy {}
+        var reads = 0
+        service.results = {
+            if (++reads == 1) throw httpError(429, retryAfter = 8)
+            summaryList
+        }
+        val watching = watch(imports, "live")
+        act { model.realtimeChanged(skillImport = true) }
+        advance(7_999)
+        assertEquals(1, reads)
+        advance(1)
+        assertEquals(2, reads)
+        assertEquals(setOf(workflowId), imports.progress.value?.imported?.keys)
+        watching.cancelAndJoin()
+    }
+
+    @Test
     fun burstDuringAReadConvergesAndAResumeRecoversAfterFailure() = workflowTest {
         service.catalogRead = { emptyList() }
         showDirectory()
@@ -221,27 +243,25 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
 
     @Test
     fun privateImportOverridesACachedSharedCommandInAnyChat() {
-        for (pickerOpen in listOf(false, true)) {
-            workflowTest {
-                val imported = catalogList.single().command
-                service.commandRead = { listOf(imported.copy(id = "shared")) }
-                val visit = scope.launch { model.repository.showSuggestions("one") }
-                try {
-                    runCurrent()
-                    if (!pickerOpen) visit.cancelAndJoin()
-                    service.commandRead = { listOf(imported) }
-                    model.realtimeChanged(skillImport = true)
-                    runCurrent()
-                    if (pickerOpen) assertEquals(listOf(imported), commands)
-                    else assertEquals(1, service.commandReads)
-                    model.repository.recordUse(setOf(imported.name))
-                    runCurrent()
-                    assertEquals(listOf(listOf(imported.id)), service.usageWrites)
-                    assertEquals(2, service.commandReads)
-                    assertEquals(0, service.catalogReads)
-                } finally {
-                    visit.cancelAndJoin()
-                }
+        for (pickerOpen in listOf(false, true)) workflowTest {
+            val imported = catalogList.single().command
+            service.commandRead = { listOf(imported.copy(id = "shared")) }
+            val visit = scope.launch { model.repository.showSuggestions("one") }
+            try {
+                runCurrent()
+                if (!pickerOpen) visit.cancelAndJoin()
+                service.commandRead = { listOf(imported) }
+                model.realtimeChanged(skillImport = true)
+                runCurrent()
+                if (pickerOpen) assertEquals(listOf(imported), commands)
+                else assertEquals(1, service.commandReads)
+                model.repository.recordUse(setOf(imported.name))
+                runCurrent()
+                assertEquals(listOf(listOf(imported.id)), service.usageWrites)
+                assertEquals(2, service.commandReads)
+                assertEquals(0, service.catalogReads)
+            } finally {
+                visit.cancelAndJoin()
             }
         }
     }

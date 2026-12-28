@@ -104,10 +104,10 @@ function renderStringEnum(values: readonly string[], name: string): string {
 }
 
 /** A union must have one provable wire selector per object; no try-each decoding. */
-function unionSelectors(
+function renderUnionSelection(
   variants: readonly JsonObject[],
   name: string,
-): string[] {
+): string {
   const properties = variants.map((variant) => {
     if (variant.type !== "object" || !schemaObject(variant.properties))
       throw new Error(`${name}: unsupported object union`);
@@ -175,8 +175,9 @@ function unionSelectors(
       });
     });
   }
+  const reject = `throw SerializationException("Unknown or ambiguous ${name} variant")`;
   const guarded = (selectors: string[], constrainScalars = false) => {
-    return selectors.map((selector, index) => {
+    const matches = selectors.map((selector, index) => {
       const guards = Object.entries(properties[index]!).flatMap(
         ([field, schema]) => {
           const access = `value[${kotlinQuote(field)}]`;
@@ -212,6 +213,8 @@ function unionSelectors(
             })
             .join(" && ");
     });
+    return `val matches = listOf(${matches.join(", ")})
+      if (matches.count { it } != 1) ${reject}`;
   };
   for (const field of Object.keys(properties[0]!)) {
     const tags = properties.map((fields, index) => {
@@ -281,7 +284,7 @@ function unionSelectors(
   }
   // Prove each pair disjoint with required tags or forbidden fields. A closed
   // object also forbids a required peer field it does not declare.
-  function compositeSelectors(useClosedFields: boolean): string[] | undefined {
+  function compositeSelectors(useClosedFields: boolean): string | undefined {
     const closedField = (index: number, field: string) => {
       return (
         useClosedFields &&
@@ -322,12 +325,22 @@ function unionSelectors(
       });
     });
     if (!disjoint) return undefined;
+    // Only presence is shared. Tags and scalar constraints still distinguish variants.
+    const sharedKeys = requiredFields[0]!.filter((field) => {
+      return requiredFields.every((fields, index) => {
+        return (
+          fields.includes(field) &&
+          stringValues(properties[index]![field]) === undefined
+        );
+      });
+    });
     const peerFields = useClosedFields
       ? [...new Set(requiredFields.flat())]
       : [];
-    return guarded(
+    const selection = guarded(
       properties.map((fields, index) => {
-        const predicates = requiredFields[index]!.map((field) => {
+        const predicates = requiredFields[index]!.flatMap((field) => {
+          if (sharedKeys.includes(field)) return [];
           const values = stringValues(fields[field]);
           if (values !== undefined)
             return `(value[${kotlinQuote(field)}] as? JsonPrimitive)?.let { it.isString && it.content in setOf(${values.map(kotlinQuote).join(", ")}) } == true`;
@@ -342,6 +355,12 @@ function unionSelectors(
       }),
       true,
     );
+    if (sharedKeys.length === 0) return selection;
+    const missing = sharedKeys.map((field) => {
+      return `!value.containsKey(${kotlinQuote(field)})`;
+    });
+    return `if (${missing.join(" || ")}) ${reject}
+      ${selection}`;
   }
   const composite = compositeSelectors(false);
   if (composite) return composite;
@@ -943,22 +962,32 @@ object ${name}Serializer : KSerializer<${name}> {
         jsonEncoder: true,
         jsonPrimitive: true,
       });
-      imports.add("kotlinx.serialization.json.doubleOrNull");
-      imports.add("kotlinx.serialization.json.booleanOrNull");
-      imports.add("kotlinx.serialization.json.double");
-      imports.add("kotlinx.serialization.json.boolean");
       const variants = schemas.map((variant, index) => {
         const type = render(variant, `${name}Variant${index + 1}`);
-        if (!["String", "Long", "Boolean"].includes(type))
+        if (type === "Long") {
+          imports.add("kotlinx.serialization.json.doubleOrNull");
+          imports.add("kotlinx.serialization.json.double");
+        }
+        if (type === "Boolean") {
+          imports.add("kotlinx.serialization.json.booleanOrNull");
+          imports.add("kotlinx.serialization.json.boolean");
+        }
+        const accessor = {
+          String: "content",
+          Long: "double.toLong()",
+          Boolean: "boolean",
+        }[type];
+        if (!accessor && !stringValues(variant))
           throw new Error(`${name}: unsupported scalar union variant`);
         return {
           name: `Variant${index + 1}`,
           type,
-          accessor: {
-            String: "content",
-            Long: "double.toLong()",
-            Boolean: "boolean",
-          }[type],
+          decode: accessor
+            ? `value.${accessor}`
+            : `input.json.decodeFromJsonElement(${type}.serializer(), value)`,
+          encode: accessor
+            ? "JsonPrimitive(value.value)"
+            : `output.json.encodeToJsonElement(${type}.serializer(), value.value)`,
           predicate: scalarPredicate(variant, "value"),
         };
       });
@@ -979,7 +1008,7 @@ override fun deserialize(decoder: Decoder): ${name} {
     return when {
 ${variants
   .map((variant) => {
-    return `            ${variant.predicate} -> ${name}.${variant.name}(value.${variant.accessor})`;
+    return `            ${variant.predicate} -> ${name}.${variant.name}(${variant.decode})`;
   })
   .join("\n")}
         else -> throw SerializationException("Unknown ${name} variant")
@@ -990,7 +1019,7 @@ override fun serialize(encoder: Encoder, value: ${name}) {
     output.encodeJsonElement(when (value) {
 ${variants
   .map((variant) => {
-    return `            is ${name}.${variant.name} -> JsonPrimitive(value.value)`;
+    return `            is ${name}.${variant.name} -> ${variant.encode}`;
   })
   .join("\n")}
     })
@@ -1006,24 +1035,12 @@ ${variants
     if (scalar) return scalar;
     const variants = objectUnionVariants(union);
     if (variants.length < 2) throw new Error(`${name}: unsupported union`);
-    const selectors = unionSelectors(variants, name);
-    if (
-      selectors.some((selector) => {
-        return selector.includes("doubleOrNull");
-      })
-    )
+    const selection = renderUnionSelection(variants, name);
+    if (selection.includes("doubleOrNull"))
       imports.add("kotlinx.serialization.json.doubleOrNull");
-    if (
-      selectors.some((selector) => {
-        return selector.includes("booleanOrNull");
-      })
-    )
+    if (selection.includes("booleanOrNull"))
       imports.add("kotlinx.serialization.json.booleanOrNull");
-    if (
-      selectors.some((selector) => {
-        return selector.includes("JsonNull");
-      })
-    )
+    if (selection.includes("JsonNull"))
       imports.add("kotlinx.serialization.json.JsonNull");
     reserve(name);
     reserve(`${name}Serializer`);
@@ -1072,8 +1089,7 @@ ${variants
   override fun deserialize(decoder: Decoder): ${name} {
       val input = decoder as? JsonDecoder ?: throw SerializationException("Expected JSON object for ${name}")
       val value = input.decodeJsonElement() as? JsonObject ?: throw SerializationException("Expected object for ${name}")
-      val matches = listOf(${selectors.join(", ")})
-      if (matches.count { it } != 1) throw SerializationException("Unknown or ambiguous ${name} variant")
+      ${selection}
       return when (matches.indexOf(true)) {
 ${types
   .map((type, index) => {

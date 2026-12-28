@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouSurfaceCard
 import android.app.Dialog
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -42,11 +43,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     private fun backButton() = compose.onNodeWithContentDescription("Back")
 
     private fun textBounds(label: String): DpRect = text(label).assertIsDisplayed().bounds()
-
-    private fun advanceAndSettle(ms: Long) {
-        compose.mainClock.advanceTimeBy(ms)
-        compose.waitForIdle()
-    }
 
     private fun verticalScrollOffset(): Float =
         compose
@@ -193,25 +189,22 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val loaded = mutableStateOf(false)
         lateinit var window: Window
         compose.setOkouContent {
-            if (open.value) {
+            if (open.value)
                 SettingsModal(onDismiss = { open.value = false }) { centered ->
                     check(centered)
                     CaptureDialogWindow { window = it }
-                    Column(
+                    val modifier =
                         Modifier.fillMaxWidth()
                             .animateContentSize(alignment = Alignment.Center)
-                            .testTag("settings-modal-panel"),
-                    ) {
+                            .testTag("settings-modal-panel")
+                    Column(modifier) {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
-                            if (loaded.value) {
+                            if (loaded.value)
                                 repeat(30) { Text("Item ${it + 1}", Modifier.height(48.dp)) }
-                            } else {
-                                Text("Loading", Modifier.height(120.dp))
-                            }
+                            else Text("Loading", Modifier.height(120.dp))
                         }
                     }
                 }
-            }
         }
 
         val panel = tag("settings-modal-panel")
@@ -296,10 +289,9 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
             compose.mainClock.advanceTimeBy(1_000)
             val linkBounds = link.bounds()
             val settledHeight = sheet.bounds().height
-            assertTrue(
-                "Expected a height between $previewHeight and $settledHeight, saw $growingHeight",
-                growingHeight > previewHeight && growingHeight < settledHeight,
-            )
+            val message =
+                "Expected a height between $previewHeight and $settledHeight, saw $growingHeight"
+            assertTrue(message, growingHeight > previewHeight && growingHeight < settledHeight)
 
             show("Access")
             link.assertDoesNotExist()
@@ -353,16 +345,14 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                 val modifier = Modifier.testTag("options")
                 TwoPageSheet(detail, "Options", "Details", modifier = modifier) { entryDetail ->
                     lifecycle.Track(entryDetail)
-                    if (entryDetail) {
-                        Text("Detail body", Modifier.height(72.dp))
-                    } else {
+                    if (entryDetail) Text("Detail body", Modifier.height(72.dp))
+                    else
                         TextButton(
                             onClick = { detail.value = true },
                             modifier = Modifier.height(216.dp).testTag("options-body"),
                         ) {
                             Text("Open details")
                         }
-                    }
                 }
             }
         }
@@ -486,10 +476,8 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                 if (entryDetail) Text("Account", Modifier.height(72.dp))
                 else
                     Box(Modifier.height(1_200.dp)) {
-                        TextButton(
-                            onClick = { detail.value = true },
-                            modifier = Modifier.align(Alignment.BottomStart),
-                        ) {
+                        val modifier = Modifier.align(Alignment.BottomStart)
+                        TextButton(onClick = { detail.value = true }, modifier = modifier) {
                             Text("Open accounts")
                         }
                     }
@@ -575,7 +563,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                 lifecycle.assertState(setOf(false), setOf(false, true))
                 text("Open model").performClick()
                 compose.drawFrames(1)
-                advanceAndSettle(256)
+                compose.advanceAndSettle(256)
                 lifecycle.assertState(setOf(true), setOf(true))
                 assertTrue(verticalScrollOffset() > 0f)
                 focusedChoice.assertIsDisplayed().assertIsFocused()
@@ -599,14 +587,12 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                 retainedRootScroll = overviewScroll,
             ) { entryDetail ->
                 lifecycle.Track(entryDetail)
-                if (entryDetail) {
-                    Text("Account", Modifier.height(48.dp))
-                } else {
+                if (entryDetail) Text("Account", Modifier.height(48.dp))
+                else
                     Column(Modifier.fillMaxWidth()) {
                         Box(Modifier.height(240.dp))
                         TextButton({ detail.value = true }) { Text("Open accounts") }
                     }
-                }
             }
         }
 
@@ -628,13 +614,13 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
             manage.assertDoesNotExist()
             text("Account").assertExists()
 
-            advanceAndSettle(200)
+            compose.advanceAndSettle(200)
             lifecycle.assertState(setOf(true), setOf(true))
             text("Account").assertIsDisplayed()
             backButton().performClick()
             compose.drawFrames(3)
             assertScroll(setOf(false), setOf(false, true))
-            advanceAndSettle(200)
+            compose.advanceAndSettle(200)
             assertScroll(setOf(false), setOf(false))
             open.assertIsDisplayed()
         }
@@ -678,9 +664,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                 onDismiss = {},
                 modifier = Modifier.testTag("wide-sheet"),
                 feedback = SettingsSheetFeedback(snackbar),
-                actions = {
-                    TextButton({}, Modifier.testTag("sheet-cancel")) { Text("Cancel") }
-                },
+                actions = { TextButton({}, Modifier.testTag("sheet-cancel")) { Text("Cancel") } },
             ) {
                 CaptureDialogWindow { dialogWindow = it }
                 listOf("Reason 1", "Reason 2").forEach { Text(it, Modifier.height(48.dp)) }
@@ -700,6 +684,23 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         text("Could not submit feedback.").assertIsDisplayed()
         assertEquals(sheetBounds, sheet.bounds())
         assertEquals(cancelBounds, cancel.bounds())
+    }
+
+    @Test
+    fun surfaceCardStacksDetailsBelow312DpEvenOnAWideScreen() {
+        var width by mutableStateOf(311.dp)
+        compose.setOkouContent {
+            OkouSurfaceCard(Modifier.width(width)) {
+                SettingsDetailRow("Total", "42")
+                SettingsDetailRow("Remaining", "20")
+            }
+        }
+        fun bounds(label: String) = compose.onNodeWithText(label, useUnmergedTree = true).bounds()
+        assertTrue(bounds("42").top >= bounds("Total").bottom)
+        assertTrue(bounds("Remaining").top >= bounds("42").bottom)
+        compose.runOnIdle { width = 312.dp }
+        assertEquals(bounds("Total").top, bounds("42").top)
+        assertTrue(bounds("Remaining").top >= bounds("42").bottom)
     }
 
     @Test
@@ -860,13 +861,11 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                                 .takeUnless { showingConnectors.value }
                                 ?.let { SettingsSheetFeedback(it, manageTimeout = false) },
                     ) {
-                        if (showingConnectors.value) {
-                            Text("Google Calendar", Modifier.height(72.dp))
-                        } else {
+                        if (showingConnectors.value) Text("Google Calendar", Modifier.height(72.dp))
+                        else
                             listOf("Add photos", "Add files", "Workflows", "Connectors").forEach {
                                 Text(it, Modifier.height(56.dp))
                             }
-                        }
                     }
             }
         }
@@ -926,7 +925,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         lateinit var scope: CoroutineScope
         compose.setOkouContent {
             scope = rememberCoroutineScope()
-            if (open.value) {
+            if (open.value)
                 SettingsChoiceSheet(
                     title = "Image model",
                     dismiss = {},
@@ -943,7 +942,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                         modifier = position,
                     )
                 }
-            }
         }
         showFailureAndWait(scope, snackbar, "Could not save image model.")
         compose.runOnIdle { open.value = true }
@@ -961,10 +959,16 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     @Test
     fun wideCenteredModalSeparatesOutsideDismissAndEscapeFromSystemBack() {
         val modal = ModalState()
+        val allowDismiss = mutableStateOf(false)
         lateinit var window: Window
         compose.setOkouContent {
-            if (modal.open.value) {
-                SettingsModal(onDismiss = modal.onDismiss, onBack = modal.onBack()) { centered ->
+            if (modal.open.value)
+                SettingsModal(
+                    onDismiss = modal.onDismiss,
+                    onBack = modal.onBack(),
+                    confirmDismiss = { allowDismiss.value },
+                    confirmBack = null,
+                ) { centered ->
                     check(centered)
                     CaptureDialogWindow { window = it }
                     Text(
@@ -972,7 +976,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                         Modifier.height(96.dp).testTag("modal-content"),
                     )
                 }
-            }
         }
 
         val initialDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
@@ -983,7 +986,10 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         compose.runOnIdle { assertSame(initialDialog, ShadowDialog.getLatestDialog()) }
 
         // Outside tap and hardware Escape both invoke onDismiss rather than onBack.
-        compose.runOnIdle { modal.subpage.value = true }
+        compose.runOnIdle {
+            allowDismiss.value = true
+            modal.subpage.value = true
+        }
         text("Subpage").assertIsDisplayed()
         tapOutside(window)
         tag("modal-content").assertDoesNotExist()
@@ -1010,7 +1016,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val keyboardInput = keyboardInputModeManager()
         compose.setOkouContent {
             CompositionLocalProvider(LocalInputModeManager provides keyboardInput) {
-                if (modal.open.value) {
+                if (modal.open.value)
                     SettingsModal(
                         onDismiss = modal.onDismiss,
                         dismissible = dismissible.value,
@@ -1038,7 +1044,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                             Text(if (modal.subpage.value) "Subpage" else "Parent")
                         }
                     }
-                }
             }
         }
 

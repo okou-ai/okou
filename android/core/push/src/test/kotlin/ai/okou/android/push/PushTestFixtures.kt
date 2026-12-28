@@ -1,13 +1,13 @@
 package ai.okou.android.push
 
 import ai.okou.android.auth.*
-import android.app.Activity
-import android.app.Application
+import android.app.*
 import android.content.Intent
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import okhttp3.mockwebserver.*
 
 internal const val TEST_PUSH_APP_VERSION = "1.2.3"
@@ -104,9 +104,11 @@ internal fun testPushRegistrar(
     notificationsEnabled: () -> Boolean = { true },
     ensureChannel: () -> Unit = {},
     diagnostics: PushDiagnostics? = null,
+    updatesRequired: StateFlow<Boolean?> = MutableStateFlow(false),
 ): AndroidPushRegistrar =
     AndroidPushRegistrar(
         authentication = authentication,
+        updatesRequired = updatesRequired,
         store = store,
         service = service,
         tokenProvider = tokenProvider,
@@ -165,11 +167,8 @@ class TestPushHostApplication : Application(), PushMessagingHost {
     override val pushForeground = PushForegroundTracker()
     override val pushDiagnostics by lazy { PushDiagnostics(authentication, scope) }
     override val notificationTray by lazy {
-        AndroidNotificationTray(
-            authentication,
-            SystemNotificationTrayStore(this) { Intent(it, Activity::class.java) },
-            pushForeground,
-        )
+        val store = SystemNotificationTrayStore(this) { Intent(it, Activity::class.java) }
+        AndroidNotificationTray(authentication, store, pushForeground)
     }
     private val defaultRegistrar by lazy {
         testPushRegistrar(

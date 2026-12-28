@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_attachment_camera">相機</string>
+    <string name="chat_attachment_camera_unavailable">無法開啟相機應用程式</string>
+    <string name="chat_attachment_checking">正在檢查上傳的檔案…</string>
+    <string name="chat_attachment_count">%1$d 個附件</string>
+    <string name="chat_attachment_failed">上傳失敗</string>
+    <string name="chat_attachment_files">選擇檔案</string>
+    <string name="chat_attachment_photos">所有照片</string>
+    <string name="chat_attachment_remove">移除 %1$s</string>
+    <string name="chat_attachment_reselect">重新選擇檔案</string>
+    <string name="chat_attachment_retry">重試附件</string>
+    <string name="chat_attachment_uploading">上傳 %1$d%%</string>
+    <string name="chat_attachment_waiting">等待上傳…</string>
+</resources>

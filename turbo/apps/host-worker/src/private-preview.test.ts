@@ -450,6 +450,43 @@ describe("Site preview resource capabilities", () => {
     };
   }
 
+  it("isolates private grants and assets across PRs and staging on one wildcard", async () => {
+    const { env, objects } = capabilityFixture();
+    for (const [key, value] of new Map(objects)) {
+      objects.set(`previews/pr-60216/${key}`, value);
+    }
+    const read = (ref: string, hostRef = ref) => {
+      const api = `https://okou-api-preview-${ref}.vm0.workers.dev`;
+      server.use(
+        http.get(`${api}/api/host/aliases/:publicSlug`, ({ request }) => {
+          return request.headers.get("x-vercel-protection-bypass") ===
+            "test-preview-only"
+            ? HttpResponse.json({ pointer: null })
+            : new HttpResponse(null, { status: 403 });
+        }),
+      );
+      return fetchWorker(
+        new Request(
+          `https://pv-${token}--${hostRef}.sites.vm7.io/assets/site.css`,
+        ),
+        {
+          ...env,
+          HOST_DOMAIN: "sites.vm7.io",
+          OKOU_HOST_DOMAIN: "sites.vm7.io",
+          OKOU_PREVIEW_JOB_REF: ref,
+          HOSTED_SITE_API_ORIGIN: api,
+          VERCEL_AUTOMATION_BYPASS_SECRET: "test-preview-only",
+        },
+      );
+    };
+    const own = await read("pr-60216");
+    expect(own.status).toBe(200);
+    expect(await own.text()).toBe("h1 { color: green }");
+    expect((await read("pr-60216", "pr-60217")).status).toBe(404);
+    expect((await read("pr-60217")).status).toBe(404);
+    expect((await read("staging")).status).toBe(404);
+  });
+
   it("renders an isolated iframe and its assets without a browser session", async () => {
     const f = capabilityFixture();
     for (const path of [

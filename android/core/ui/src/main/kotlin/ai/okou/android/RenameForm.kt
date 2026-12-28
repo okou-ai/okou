@@ -34,12 +34,12 @@ class RenameDraft(
 ) {
     private var confirmed by mutableStateOf(initialName)
 
-    private val pristine: Boolean
-        get() = canAdoptConfirmedForm(input.text.toString() != confirmed, input)
+    fun canAdopt(readOnly: Boolean = false): Boolean =
+        !readOnly && canAdoptConfirmedForm(input.text.toString() != confirmed, input)
 
     fun receive(name: String, readOnly: Boolean = false): Boolean {
         if (name == confirmed) return false
-        val replaceInput = !readOnly && pristine
+        val replaceInput = canAdopt(readOnly)
         if (replaceInput) input.replaceTextPreservingSelection(name)
         confirmed = name
         return replaceInput
@@ -47,7 +47,7 @@ class RenameDraft(
 
     fun form(name: String?, enabled: Boolean, maxLength: Int?): RenameForm {
         val baseline = name ?: confirmed
-        return renameForm(if (pristine) baseline else input.text, baseline, enabled, maxLength)
+        return renameForm(if (canAdopt()) baseline else input.text, baseline, enabled, maxLength)
     }
 }
 
@@ -85,6 +85,7 @@ fun RenameTextField(
     placeholder: String? = null,
     submit: (() -> Unit)? = null,
     inputTransformation: InputTransformation? = null,
+    focusOnOpen: Boolean = true,
 ) {
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
@@ -115,7 +116,7 @@ fun RenameTextField(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = inputVerticalPadding),
     )
     LaunchedEffect(input) {
-        focus.requestFocus()
+        if (focusOnOpen) focus.requestFocus()
         // Window teardown can collapse a selection after the editor has lost focus.
         input.restoreFormSelection(retainedSelection())
         input.collectFocusedSelection({ focused }, retainSelection)

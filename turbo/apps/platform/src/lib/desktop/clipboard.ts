@@ -6,6 +6,7 @@ import {
   detach,
   Reason,
   onDomEventFn,
+  throwIfAbort,
 } from "../../signals/utils.ts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -60,15 +61,17 @@ function filename(name: string) {
   return name.replaceAll(/[/:\\]/gu, "_").replace(/^\.+/u, "_");
 }
 
-async function localContent() {
+async function localContent(signal: AbortSignal) {
   // Focus must never prompt for permission or select a local file.
-  const permission = await navigator.permissions.query({
+  const permission = await navigator.permissions?.query({
     name: "clipboard-read" as PermissionName,
   });
-  if (permission.state !== "granted") {
+  signal.throwIfAborted();
+  if (permission?.state !== "granted" || !navigator.clipboard?.read) {
     return;
   }
   const [item] = await navigator.clipboard.read();
+  signal.throwIfAborted();
   if (item?.types.includes("image/png")) {
     return item.getType("image/png");
   }
@@ -159,13 +162,29 @@ class Transfer {
   }
   // Socket writes only enqueue bytes. The request ends at the host's
   // acknowledgement or when the complete download has been saved.
-  private begin() {
+  private async begin(write: () => Promise<void>) {
     this.action = undefined;
-    this.request = createDeferredPromise<Result>(
+    const receipt = createDeferredPromise<Result>(
       { rejection: "owner" },
       this.signal,
     );
-    this.options.publish(this.request.promise);
+    this.request = receipt;
+    const exchange = async () => {
+      await write();
+      return receipt.promise;
+    };
+    // The caller and the loadable share the complete operation, including
+    // preparation and write failures. The reader stays free to deliver the reply.
+    const operation = exchange();
+    this.options.publish(operation);
+    await operation.finally(() => {
+      this.signal.throwIfAborted();
+      if (this.request === receipt && !receipt.settled()) {
+        // A failed write leaves no reply to wait for. Retire just its receipt.
+        this.fail(new Error("Clipboard request not sent"));
+      }
+    });
+    await this.sendQueued();
   }
   private complete(value: Result, run?: () => Promise<void>) {
     if (!this.active) {
@@ -202,7 +221,13 @@ class Transfer {
   }
   private async copy(kind: number, data: Bytes) {
     const rev = this.revision;
+    // A browser may require a user gesture. Keep the remote stream alive
+    // and offer an explicit copy for this revision only.
     const [result] = await Promise.allSettled([writeLocal(kind, data)]);
+    this.signal.throwIfAborted();
+    if (result.status === "rejected") {
+      throwIfAbort(result.reason);
+    }
     if (!this.active || rev !== this.revision) {
       return;
     }
@@ -251,7 +276,6 @@ class Transfer {
       if (!this.upload.paste) {
         this.upload = undefined;
         this.complete(null);
-        await this.sendQueued();
         return;
       }
       // The host clipboard can change before the next poll. Validate the
@@ -300,11 +324,9 @@ class Transfer {
   ) {
     this.revision++;
     this.upload = { paste };
-    this.begin();
-    const [result] = await Promise.allSettled([this.uploadItem(value, file)]);
-    if (this.active && result.status === "rejected") {
-      this.fail(result.reason);
-    }
+    await this.begin(() => {
+      return this.uploadItem(value, file);
+    });
   }
   private async focus() {
     if (
@@ -316,14 +338,10 @@ class Transfer {
       return;
     }
     const rev = this.revision;
-    const [result] = await Promise.allSettled([localContent()]);
-    if (
-      this.focused &&
-      rev === this.revision &&
-      result.status === "fulfilled" &&
-      result.value
-    ) {
-      await this.send(result.value, false);
+    const value = await localContent(this.signal);
+    this.signal.throwIfAborted();
+    if (value && this.active && this.focused && rev === this.revision) {
+      await this.send(value, false);
     }
   }
   listen() {
@@ -406,17 +424,13 @@ class Transfer {
         return;
       }
       this.download = { name, size };
-      this.begin();
-      await this.requestItem(4, data.subarray(0, 4));
+      await this.begin(() => {
+        return this.requestItem(4, data.subarray(0, 4));
+      });
     });
   }
-  private async requestItem(kind: 4 | 13, id: Bytes) {
-    const [result] = await Promise.allSettled([
-      this.channel.write(Uint8Array.of(...header(kind, 4), ...id)),
-    ]);
-    if (this.active && result.status === "rejected") {
-      this.fail(result.reason);
-    }
+  private requestItem(kind: 4 | 13, id: Bytes) {
+    return this.channel.write(Uint8Array.of(...header(kind, 4), ...id));
   }
   private async file(size: number) {
     const item = this.download;
@@ -435,7 +449,7 @@ class Transfer {
     this.download = undefined;
     this.complete(null);
   }
-  private async acknowledge(stamp: Bytes) {
+  private acknowledge(stamp: Bytes) {
     const sent = this.upload;
     if (!sent) {
       throw new Error("Unexpected clipboard acknowledgement");
@@ -456,13 +470,13 @@ class Transfer {
       this.complete({ kind: "paste" }, async () => {
         this.options.canvas.focus();
         this.upload = { paste: this.options.input.holdPaste() };
-        this.begin();
-        await this.requestItem(13, stamp);
+        await this.begin(() => {
+          return this.requestItem(13, stamp);
+        });
       });
     } else {
       this.complete(null);
     }
-    await this.sendQueued();
   }
   async receive() {
     while (this.active) {
@@ -475,7 +489,7 @@ class Transfer {
       if (kind === 6 && size === 4) {
         const stamp = await this.channel.read(4);
         if (this.active) {
-          await this.acknowledge(stamp);
+          this.acknowledge(stamp);
         }
         continue;
       }
@@ -566,26 +580,26 @@ async function connect(options: Options, signal: AbortSignal) {
     signal,
     authorization: { desktop: grantId },
   });
-  const channel = interactiveChannel(stream);
   signal.throwIfAborted();
-  const transfer = new Transfer(options, channel, signal);
+  const transfer = new Transfer(options, interactiveChannel(stream), signal);
   transfer.listen();
   options.ready(transfer);
-  const [result] = await Promise.allSettled([transfer.receive()]);
-  if (!signal.aborted) {
-    transfer.stop();
-    options.ready(undefined);
-    stream.reset("closed", "Clipboard ended");
-    if (result.status === "rejected") {
-      throw result.reason;
+  await transfer.receive().finally(() => {
+    if (!signal.aborted) {
+      transfer.stop();
+      options.ready(undefined);
+      stream.reset("closed", "Clipboard ended");
     }
-  }
+  });
+  signal.throwIfAborted();
   return null;
 }
 async function runClipboard(options: Options, signal: AbortSignal) {
   const session = connect(options, signal);
   const [result] = await Promise.allSettled([session]);
-  if (!signal.aborted && result.status === "rejected") {
+  signal.throwIfAborted();
+  if (result.status === "rejected") {
+    throwIfAbort(result.reason);
     // An idle channel isn't a pending transfer. Surface a failed connection
     // through the same loadable only once the session has actually failed.
     options.publish(session);

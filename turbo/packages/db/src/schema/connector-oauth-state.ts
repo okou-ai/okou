@@ -14,6 +14,10 @@ import {
 import { sql } from "drizzle-orm";
 
 import type { StoredConnectorAccountMutation } from "@okouai/db/jsonb-contracts/connector-account-mutation";
+import type {
+  ConnectorOAuthBinding,
+  ConnectorOAuthReturns,
+} from "@okouai/db/jsonb-contracts/connector-oauth";
 import { orgCustomConnectors } from "./org-custom-connector";
 import { connectors } from "./connector";
 
@@ -56,6 +60,10 @@ export const connectorOauthStates = pgTable(
     oauthRequestedScopes: text("oauth_requested_scopes"),
     codeVerifier: text("code_verifier"),
     oauthContext: text("oauth_context"),
+    // Kept on the attempt so a single claim or expiry removes every return.
+    completionBinding:
+      jsonb("completion_binding").$type<ConnectorOAuthBinding>(),
+    pendingReturns: jsonb("pending_returns").$type<ConnectorOAuthReturns>(),
     accountMutation: jsonb("account_mutation")
       .$type<StoredConnectorAccountMutation>()
       .notNull(),

@@ -10,10 +10,10 @@ note: the lint level is defined here
    |
  1 | #![deny(unused_must_use)]
    |         ^^^^^^^^^^^^^^^
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
    |
-14 |     let _ = process_handle().unwrap();
-   |     +++++++
+14 |     let _unused = process_handle().unwrap();
+   |     +++++++++++++
 
 error: unused `GuestProcessHandle` that must be used
   --> tests/ui/guest_process_handles_must_use.rs:18:5
@@ -22,10 +22,10 @@ error: unused `GuestProcessHandle` that must be used
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: retain this process handle and complete supervision with Sandbox::wait_process
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
    |
-18 |     let _ = process_handle().expect("process start should succeed");
-   |     +++++++
+18 |     let _unused = process_handle().expect("process start should succeed");
+   |     +++++++++++++
 
 error: unused `GuestProcessHandle` that must be used
   --> tests/ui/guest_process_handles_must_use.rs:22:5
@@ -34,10 +34,10 @@ error: unused `GuestProcessHandle` that must be used
    |     ^^^^^^^^^^^^^^^^^
    |
    = note: retain this process handle and complete supervision with Sandbox::wait_process
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
    |
-22 |     let _ = process_handle()?;
-   |     +++++++
+22 |     let _unused = process_handle()?;
+   |     +++++++++++++
 
 error: unused `GuestAgentProcessHandle` that must be used
   --> tests/ui/guest_process_handles_must_use.rs:27:5
@@ -46,10 +46,10 @@ error: unused `GuestAgentProcessHandle` that must be used
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: retain this Agent process handle and complete supervision with Sandbox::wait_process
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
    |
-27 |     let _ = agent_process_handle().unwrap();
-   |     +++++++
+27 |     let _unused = agent_process_handle().unwrap();
+   |     +++++++++++++
 
 error: unused `GuestAgentProcessHandle` that must be used
   --> tests/ui/guest_process_handles_must_use.rs:31:5
@@ -58,10 +58,10 @@ error: unused `GuestAgentProcessHandle` that must be used
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: retain this Agent process handle and complete supervision with Sandbox::wait_process
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
    |
-31 |     let _ = agent_process_handle().expect("Agent process start should succeed");
-   |     +++++++
+31 |     let _unused = agent_process_handle().expect("Agent process start should succeed");
+   |     +++++++++++++
 
 error: unused `GuestAgentProcessHandle` that must be used
   --> tests/ui/guest_process_handles_must_use.rs:35:5
@@ -70,7 +70,7 @@ error: unused `GuestAgentProcessHandle` that must be used
    |     ^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: retain this Agent process handle and complete supervision with Sandbox::wait_process
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _unused = ...` to ignore the resulting value without dropping it immediately
    |
-35 |     let _ = agent_process_handle()?;
-   |     +++++++
+35 |     let _unused = agent_process_handle()?;
+   |     +++++++++++++

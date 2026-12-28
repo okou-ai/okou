@@ -1,6 +1,10 @@
 import {
-  PermissionReviewDialogContent,
+  ChatActionCardBody,
+  ChatActionCardFacts,
+} from "../okou-page/components/chat-action-card.tsx";
+import {
   PermissionIcon,
+  PermissionReviewDialogContent,
 } from "../okou-page/components/permission-card.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
@@ -12,13 +16,9 @@ import {
   Dialog,
   DialogTrigger,
   Skeleton,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
   useDialogActionsRef,
 } from "@okouai/ui";
-import { AlertCircle, Check, Loader2, ShieldCheck } from "lucide-react";
+import { Check, ShieldCheck } from "lucide-react";
 import type { PermissionBatchSignals } from "../../signals/chat-page/permission-batch-signals.ts";
 import { user$ } from "../../signals/auth.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -482,176 +482,121 @@ function BatchActions({
   );
 }
 
-function BatchCardError({ batch }: BatchViewProps) {
+function useBatchCardError(batch: BatchViewProps["batch"]): string | null {
   const { t } = useTranslation();
-  const { callbackFailed, complete, loadFailed, ready } = batch;
-  const description =
-    loadFailed || (ready && !complete)
-      ? t(($) => {
-          return $.authorization.permissionBatch.loadFailed;
-        })
-      : callbackFailed
-        ? t(($) => {
-            return $.authorization.permissionBatch.continueFailed;
-          })
-        : t(($) => {
-            return $.authorization.permission.errors.updateFailed;
-          });
-  return (
-    <p role="alert" className="line-clamp-2 text-sm leading-5 text-destructive">
-      {description}
-    </p>
-  );
+  const { callbackFailed, complete, loadFailed, ready, saveFailed } = batch;
+  if (loadFailed || (ready && !complete)) {
+    return t(($) => {
+      return $.authorization.permissionBatch.loadFailed;
+    });
+  }
+  return saveFailed
+    ? t(($) => {
+        return callbackFailed
+          ? $.authorization.permissionBatch.continueFailed
+          : $.authorization.permission.errors.updateFailed;
+      })
+    : null;
 }
 
-function BatchCardLogos({ batch }: BatchViewProps) {
+function useBatchConnectors({ descriptor, metadata }: BatchViewProps["batch"]) {
   const slugs = [
     ...new Set(
-      batch.descriptor.items.map((item) => {
+      descriptor.items.map((item) => {
         return item.connectorSlug;
       }),
     ),
   ];
-  const labels = slugs
-    .map((slug) => {
-      return (
-        batch.metadata.find((connector) => {
-          return connector.connectorSlug === slug;
-        })?.label ?? slug
-      );
-    })
-    .join(", ");
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger
-          type="button"
-          aria-label={labels}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {slugs.slice(0, 3).map((slug) => {
-            const connector = batch.metadata.find((entry) => {
-              return entry.connectorSlug === slug;
-            });
-            return (
-              <span
-                key={slug}
-                aria-hidden="true"
-                className="flex size-5 items-center justify-center"
-              >
-                {connector ? (
-                  <ConnectorIcon icon={connector.icon} size={18} />
-                ) : (
-                  <Skeleton className="size-[18px]" />
-                )}
-              </span>
-            );
-          })}
-          {slugs.length > 3 && (
-            <span className="rounded bg-muted px-1 text-xs leading-5 text-muted-foreground">
-              +{slugs.length - 3}
-            </span>
-          )}
-        </TooltipTrigger>
-        <TooltipContent role="tooltip">{labels}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
+  return slugs.map((slug) => {
+    const connector = metadata.find((entry) => {
+      return entry.connectorSlug === slug;
+    });
+    return { icon: connector?.icon, label: connector?.label ?? slug };
+  });
 }
 
 function BatchCardStatus({ batch }: BatchViewProps) {
   const { t } = useTranslation();
   const { ready, busy, allowed, allowedCount, descriptor, continued } = batch;
-  return (
-    <>
-      <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
-        {batch.receipt ? (
-          <span role="status">{batch.receipt}</span>
-        ) : !ready ? (
-          <LoadingSkeleton
-            variant="text"
-            label={t(($) => {
-              return $.authorization.permissionBatch.loading;
-            })}
-          />
-        ) : busy ? (
-          t(($) => {
-            return $.authorization.permission.saving;
-          })
-        ) : allowed ? (
-          t(($) => {
-            return $.authorization.permissionBatch.allowed;
-          })
-        ) : (
-          t(
-            ($) => {
-              return $.authorization.permissionBatch.pending;
-            },
-            { count: descriptor.items.length - allowedCount },
-          )
-        )}
-      </div>
-      <div className="mt-0.5 flex h-5 min-w-0 items-center gap-2 text-sm leading-5 text-muted-foreground">
-        <BatchCardLogos batch={batch} />
-        {((allowed && continued) || (!allowed && allowedCount > 0)) && (
-          <>
-            <span aria-hidden="true">·</span>
-            <span className="truncate">
-              {allowed
-                ? t(($) => {
-                    return $.authorization.permissionBatch.continuedShort;
-                  })
-                : t(
-                    ($) => {
-                      return $.authorization.permissionBatch.alreadyAllowed;
-                    },
-                    { count: allowedCount },
-                  )}
-            </span>
-          </>
-        )}
-      </div>
-    </>
-  );
+  if (batch.receipt) {
+    return <span role="status">{batch.receipt}</span>;
+  }
+  if (!ready) {
+    return (
+      <LoadingSkeleton
+        variant="text"
+        label={t(($) => {
+          return $.authorization.permissionBatch.loading;
+        })}
+      />
+    );
+  }
+  if (busy) {
+    return t(($) => {
+      return $.authorization.permission.saving;
+    });
+  }
+  const status = allowed
+    ? t(($) => {
+        return $.authorization.permissionBatch.allowed;
+      })
+    : t(
+        ($) => {
+          return $.authorization.permissionBatch.pending;
+        },
+        { count: descriptor.items.length - allowedCount },
+      );
+  const progress = allowed
+    ? continued &&
+      t(($) => {
+        return $.authorization.permissionBatch.continuedShort;
+      })
+    : allowedCount > 0 &&
+      t(
+        ($) => {
+          return $.authorization.permissionBatch.alreadyAllowed;
+        },
+        { count: allowedCount },
+      );
+  return <ChatActionCardFacts facts={[status, progress]} />;
 }
 
 function BatchCardSummary({ batch }: BatchViewProps) {
   const { t } = useTranslation();
-  const { allowed, busy, complete, loadFailed, ready, saveFailed } = batch;
-  const failed = loadFailed || (ready && !complete) || saveFailed;
+  const connectors = useBatchConnectors(batch);
+  const error = useBatchCardError(batch);
+  const icon = connectors.length === 1 ? connectors[0]?.icon : undefined;
   return (
-    <div className="flex h-full w-full flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center">
-      <div className="flex min-w-0 items-center gap-3 @[640px]:flex-1">
-        <PermissionIcon>
-          {failed ? (
-            <AlertCircle size={22} className="text-destructive" />
-          ) : busy || !ready ? (
-            <Loader2 size={22} className="animate-spin" />
-          ) : allowed ? (
-            <Check size={22} className="text-green-600" />
-          ) : (
-            <ShieldCheck size={22} className="text-muted-foreground" />
-          )}
-        </PermissionIcon>
-        <div className="min-w-0 flex-1">
-          {failed ? (
-            <BatchCardError batch={batch} />
-          ) : (
-            <BatchCardStatus batch={batch} />
-          )}
-        </div>
-      </div>
+    <ChatActionCardBody
+      aria-busy={batch.busy || !batch.ready}
+      icon={
+        icon ? (
+          <ConnectorIcon icon={icon} size={22} />
+        ) : (
+          <ShieldCheck size={22} className="text-muted-foreground" />
+        )
+      }
+      title={t(
+        ($) => {
+          return $.chat.permissions.connectorTitle;
+        },
+        {
+          connectorName: connectors
+            .map(({ label }) => {
+              return label;
+            })
+            .join(", "),
+        },
+      )}
+      description={<BatchCardStatus batch={batch} />}
+      error={error}
+    >
       <DialogTrigger
         render={
-          <Button
-            type="button"
-            variant="neutral"
-            size="sm"
-            className="shrink-0 self-end @[640px]:self-auto"
-          />
+          <Button type="button" variant="neutral" className="shrink-0 px-3" />
         }
       >
-        {allowed || batch.receipt
+        {batch.allowed || batch.receipt
           ? t(($) => {
               return $.authorization.permissionBatch.details;
             })
@@ -659,7 +604,7 @@ function BatchCardSummary({ batch }: BatchViewProps) {
               return $.authorization.permissionBatch.review;
             })}
       </DialogTrigger>
-    </div>
+    </ChatActionCardBody>
   );
 }
 

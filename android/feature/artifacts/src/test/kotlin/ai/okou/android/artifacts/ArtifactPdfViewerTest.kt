@@ -2,14 +2,12 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.*
 import ai.okou.android.state.SavedStatePolicy
-import ai.okou.android.web.AuthenticatedWebOpener
-import ai.okou.android.web.LocalAuthenticatedWebOpener
+import ai.okou.android.web.*
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.Bundle
-import android.os.Parcelable
+import android.os.*
 import android.text.TextPaint
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,10 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.core.os.BundleCompat
 import androidx.lifecycle.ViewModelStore
-import androidx.pdf.PdfDocument
-import androidx.pdf.PdfPasswordException
+import androidx.pdf.*
 import androidx.pdf.content.ExternalLink
 import androidx.pdf.view.PdfView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -88,13 +86,12 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
                 if (documentOpener != null) add(LocalPdfDocumentOpener provides documentOpener)
                 if (unlock != null) add(LocalPdfPasswordUnlockSupported provides unlock)
                 if (linkLauncher != null) add(LocalPdfExternalLinkLauncher provides linkLauncher)
-                if (authenticatedWebOpener != null) {
+                if (authenticatedWebOpener != null)
                     add(LocalAuthenticatedWebOpener provides authenticatedWebOpener)
-                }
             }
             val body: @Composable () -> Unit = {
                 CompositionLocalProvider(*locals.toTypedArray()) {
-                    if (visible()) {
+                    if (visible())
                         PdfViewerPage(
                             source(),
                             description,
@@ -102,7 +99,6 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
                             onLockPagingChanged = onLockPaging,
                             chrome = chrome(),
                         )
-                    }
                 }
             }
             if (dark != null) OkouTheme(dark = dark(), content = body)
@@ -144,9 +140,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
         val _ = text(text).performClick()
     }
 
-    private fun assertNoText(vararg texts: String) = texts.forEach {
-        text(it).assertDoesNotExist()
-    }
+    private fun assertNoText(vararg texts: String) = texts.forEach { text(it).assertDoesNotExist() }
 
     private fun assertNoTag(tag: String) = tag(tag).assertDoesNotExist()
 
@@ -310,10 +304,9 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     @Test
     fun confirmedFirstPartyLinkRoutesThroughAuthenticatedWebOpenerAndThirdPartyUsesCustomTabs() {
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
-        val opener = recordingWebOpener(openedInApp)
         openReadyPdf(
             "routing.pdf",
-            authenticatedWebOpener = opener,
+            authenticatedWebOpener = recordingWebOpener(openedInApp),
             chrome = { ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }) },
         )
         val listener = requireLinkListener()
@@ -367,13 +360,11 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
         assertEquals(1, openCalls.get())
         assertFalse(handle.closed.get())
 
-        compose.runOnIdle { interactive.value = false }
-        compose.waitForIdle()
+        updateAndSettle { interactive.value = false }
         tag("artifact_pdf_surface").assertIsDisplayed()
         assertFalse(handle.closed.get())
 
-        compose.runOnIdle { visible.value = false }
-        compose.waitForIdle()
+        updateAndSettle { visible.value = false }
         assertTrue("Expected PdfDocument.close() on dispose", handle.closed.get())
     }
 
@@ -501,8 +492,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
             { localSource(file) },
             "Dispose Race PDF",
             opener = { _, _ ->
-                started.complete(Unit)
-                gate.await()
+                started.signalAndAwait { gate.await() }
             },
             visible = { mounted.value },
         )
@@ -587,8 +577,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
         }
 
         val (lightFill, lightText) = resolvedColors()
-        compose.runOnIdle { darkMode.value = true }
-        compose.waitForIdle()
+        updateAndSettle { darkMode.value = true }
         assertFalse("Expected PdfDocument to stay open on theme toggle", handle.closed.get())
         val (darkFill, darkText) = resolvedColors()
         assertNotEquals(lightFill, darkFill)
@@ -600,8 +589,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     fun largePdfDisablesPdfViewSavedStateAndStaysWithinActivityBudget() {
         val _ = openReadyPdf("large.pdf", pages = 2_500)
         val pdfView = compose.requirePdfView()
-        assertFalse(pdfView.isSaveEnabled)
-        assertFalse(pdfView.isSaveFromParentEnabled)
+        assertAllFalse(pdfView.isSaveEnabled, pdfView.isSaveFromParentEnabled)
 
         val savedState = Bundle()
         compose.runOnIdle {
@@ -646,13 +634,9 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     fun missingProblemShowsSourceUnavailableAndLockedCardAnnouncesPolitely() {
         val item = pdfItem("pdf-missing", "Missing.pdf")
         val lockedFile = temporary.tempPdf("locked-polite.pdf", "%PDF-locked")
-        val sourceState =
-            mutableStateOf<ViewerMediaSource>(
-                ViewerMediaSource.Artifact(
-                    problemState(item, ArtifactProblem.Missing),
-                    model = null,
-                ),
-            )
+        val preview = problemState(item, ArtifactProblem.Missing)
+        val artifact = ViewerMediaSource.Artifact(preview, model = null)
+        val sourceState = mutableStateOf<ViewerMediaSource>(artifact)
         val interactive = mutableStateOf(true)
         showPdf(
             { sourceState.value },
@@ -672,13 +656,10 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
         val card = text("This PDF is password-protected")
         card
             .assertIsDisplayed()
-            .assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
-            )
+            .assert(Matcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
 
-        compose.runOnIdle { interactive.value = false }
-        compose.waitForIdle()
-        card.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        updateAndSettle { interactive.value = false }
+        card.assert(Matcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
 
     @Test

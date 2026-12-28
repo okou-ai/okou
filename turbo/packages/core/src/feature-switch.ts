@@ -69,6 +69,18 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.LocalCodingAgents]: {
+    maintainer: "ethan@okou.ai",
+    description: "Open local coding agent sessions in the computer panel.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.WorkspaceComputers]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Separate remote devices from cloud computer usage and manage capacity in workspace settings.",
+    enabled: true,
+  },
   [FeatureSwitchKey.WorkspacePanelShortcut]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -87,6 +99,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Wait for each email draft to load before expanding its row in a batch.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ComposerVoiceOnly]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Keep recordings as audio and hide transcription in the chat composer.",
+    enabled: false,
   },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
@@ -138,10 +156,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show Git status under local projects and a shortcut to review changes in the chat header.",
     enabled: true,
   },
-  [FeatureSwitchKey.LocalCodingAgents]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show local coding agent status, approvals, and Desktop hook sync.",
+  [FeatureSwitchKey.ChatMediaQuote]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Quote images and website cards in chat replies.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -151,6 +168,20 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show images and videos in place with a thumbnail gallery in chat replies.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ImagePanelThumbnails]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Select images from a thumbnail strip in the chat preview panel.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ImagePreviewMode]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Open chat images in a dialog or the sidebar and remember the last view.",
+    enabled: false,
+    enabledUserHashes: ["3723789b"],
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
@@ -183,6 +214,19 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description: "Send committed template usage to PostHog.",
     enabled: true,
+  },
+  [FeatureSwitchKey.DesktopWebChat]: {
+    maintainer: "lancy@okou.ai",
+    description:
+      "Open Okou in a signed-in window from the Mac Desktop status page.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.DesktopOnboarding]: {
+    maintainer: "lancy@okou.ai",
+    description:
+      "Connect a subscription and open a local project during Mac setup.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
@@ -224,6 +268,25 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: true,
   },
+  [FeatureSwitchKey.HideChatReplyAvatar]: {
+    maintainer: "ethan@okou.ai",
+    description: "Hide Okou’s avatar in chat replies on Web, iOS and Android.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.ChatExternalLinkCopy]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Copy the destination of an external link in a chat reply on hover or keyboard focus.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.CollapseLongUserMessages]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Collapse long messages you send in chat and expand them to read the full text.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",
     description:
@@ -250,16 +313,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledUserHashes: ["4b458f22"],
   },
-  [FeatureSwitchKey.AuditPermissions]: {
-    maintainer: "tongx@okou.ai",
+  [FeatureSwitchKey.PresentationColorSwatches]: {
+    maintainer: "bingjie@okou.ai",
     description:
-      "Show current connector and device permissions in Settings under Access history.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.AuditPermissionSearch]: {
-    maintainer: "tongx@okou.ai",
-    description:
-      "Search connectors and devices on the Current permissions tab in Settings > Audit Logs.",
+      "Preview a presentation template by clicking its color swatches.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -274,6 +331,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",
     enabled: true,
+  },
+  [FeatureSwitchKey.ConnectorOAuthConfirmation]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Send delegated connector authorizations to the Okou confirmation page.",
+    enabled: false,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",

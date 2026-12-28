@@ -19,7 +19,7 @@ struct OkouSuggestionHeader: View {
           .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
           .contentShape(Rectangle())
       }
-      .buttonStyle(.plain)
+      .okouPlainButtonStyle(.circle)
       .accessibilityLabel(dismissLabel)
       .accessibilityIdentifier(dismissIdentifier)
     }

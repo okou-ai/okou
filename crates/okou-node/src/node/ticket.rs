@@ -17,7 +17,6 @@ const KEY_REFETCH_INTERVAL: Duration = Duration::from_secs(60);
 pub const SCOPE_RESOURCES: &str = "svc:resources";
 pub const SCOPE_META: &str = "svc:meta";
 pub const SCOPE_FS: &str = "svc:fs";
-pub const SCOPE_LOCAL_AGENT: &str = "svc:local-agent";
 pub const SCOPE_EXEC: &str = "svc:exec";
 pub const SCOPE_TERMINAL: &str = "svc:terminal";
 pub const SCOPE_SCREEN: &str = "svc:screen";
@@ -46,7 +45,6 @@ impl Service {
             (Self::Control, "chrome-profiles") => Some(SCOPE_CHROME_PROFILES),
             (Self::Control, "exec") => Some(SCOPE_EXEC),
             (Self::Control, "fs") => Some(SCOPE_FS),
-            (Self::Control, "local-agent") => Some(SCOPE_LOCAL_AGENT),
             (Self::Control, "resources") => Some(SCOPE_RESOURCES),
             (Self::Control, "desktop") => Some(SCOPE_SCREEN),
             (Self::Control, "terminal") => Some(SCOPE_TERMINAL),
@@ -201,6 +199,10 @@ pub(super) struct StreamGrant {
 }
 
 impl StreamGrant {
+    pub fn is_agent(&self) -> bool {
+        self.operation == "agent"
+    }
+
     pub fn matches(
         &self,
         host: &str,
@@ -214,7 +216,11 @@ impl StreamGrant {
             && self.sub == claims.sub
             && Some(self.eid.as_str()) == claims.endpoint_id.as_deref()
             && self.session_id == session
-            && Service::Control.operation(&self.operation) == Some(scope)
+            && (if self.is_agent() {
+                scope == SCOPE_TERMINAL
+            } else {
+                Service::Control.operation(&self.operation) == Some(scope)
+            })
             && claims.access_version.as_ref().is_some_and(|current| {
                 current.generation == self.access_version.generation
                     && current.member_id == self.access_version.member_id

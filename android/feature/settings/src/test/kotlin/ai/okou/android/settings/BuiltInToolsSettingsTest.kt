@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.settings
 
 import ai.okou.android.api.*
@@ -18,10 +20,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class BuiltInToolsSettingsTest {
-    @get:Rule val temporary = TemporaryFolder()
-
+internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
     @Test
     fun catalogFeedbackFollowsTheVisibleReadAndPreservesConfirmedRows() {
         val clock = TestTimeSource()
@@ -110,6 +109,65 @@ class BuiltInToolsSettingsTest {
             assertNull(ui.catalog.initialReadStartedAt)
             assertTrue(sessionFailures.isEmpty())
         }
+
+    @Test
+    fun reconnectAndImageNoticesDuringBackoffShareTheOriginalRetryBudget() =
+        toolsTest(open = false) {
+            val catalogAttempts = mutableListOf<Long>()
+            fixture.catalogOverride = {
+                catalogAttempts += testScheduler.currentTime
+                throw httpError(429, retryAfter = 8)
+            }
+            fixture.imageModelOverride = { throw httpError(429, retryAfter = 8) }
+            fixture.disabledToolsOverride = { throw httpError(429, retryAfter = 8) }
+            showAndRun()
+            val started = checkNotNull(ui.catalog.initialReadStartedAt)
+            repeat(2) { index ->
+                advance(1_000)
+                refreshAndRun()
+                settings.invalidateImagePreference()
+                advance(6_999)
+                assertEquals(index + 1, fixture.imageReads)
+                assertEquals(index + 1, fixture.disabledReads)
+                assertSame(started, ui.catalog.initialReadStartedAt)
+                advance(1)
+            }
+            advance(24_000)
+            assertEquals(listOf(0L, 8_000L, 16_000L), catalogAttempts)
+            assertEquals(3, fixture.imageReads)
+            assertEquals(3, fixture.disabledReads)
+            assertTrue(
+                ui.catalog.initialFailure && ui.imageUnavailable && ui.preferencesUnavailable,
+            )
+        }
+
+    @Test
+    fun preferenceReadsRateLimitedAfterASaveStillWaitForRetryAfter() = toolsTest {
+        val pending = CompletableDeferred<Unit>()
+        val rateLimited: suspend () -> Nothing = {
+            pending.await()
+            throw httpError(429, retryAfter = 8)
+        }
+        fixture.disabledToolsOverride = rateLimited
+        fixture.imageModelOverride = rateLimited
+        refreshAndRun()
+        toggleAndRun(webSearchTool, false)
+        chooseAndRun(otherImage)
+        fixture.disabledToolsOverride = null
+        fixture.imageModelOverride = null
+        release(pending)
+
+        advance(1_000)
+        refreshAndRun()
+        advance(6_999)
+        assertEquals(2, fixture.disabledReads)
+        assertEquals(2, fixture.imageReads)
+        assertEquals(false, ui.enabled(webSearchTool))
+        assertEquals(otherImage, ui.confirmedImage)
+        advance(1)
+        assertEquals(3, fixture.disabledReads)
+        assertEquals(3, fixture.imageReads)
+    }
 
     @Test
     fun catalogUsesServerOrderAndDisablingImageGenerationPreservesTheModel() =
@@ -223,8 +281,11 @@ class BuiltInToolsSettingsTest {
         settings.hidePage()
         val _ = fixture.applyEnabled(imageGenerationTool, false)
         showAndRun()
+        refreshAndRun()
+        assertEquals(1, fixture.disabledReads)
 
         release(pending)
+        assertEquals(2, fixture.disabledReads)
         assertEquals(false, ui.enabled(webSearchTool))
         assertEquals(false, ui.enabled(imageGenerationTool))
     }
@@ -291,6 +352,139 @@ class BuiltInToolsSettingsTest {
         assertEquals(1, fixture.imageReads)
         assertNull(ui.pendingImage)
         assertTrue(notices.isEmpty())
+    }
+
+    @Test
+    fun planChangeDuringPendingImageWritePreservesLatestEligibleChoice() {
+        verifyPlanChange(FirstImageWrite.Success, chooseFallback = true)
+        verifyPlanChange(FirstImageWrite.Rejected, chooseFallback = true)
+        verifyPlanChange(FirstImageWrite.Unresolved, chooseFallback = true)
+        verifyPlanChange(FirstImageWrite.Success, chooseFallback = false)
+        verifyPlanChange(FirstImageWrite.Rejected, chooseFallback = false)
+        verifyPlanChange(FirstImageWrite.Unresolved, chooseFallback = false)
+    }
+
+    private fun verifyPlanChange(firstWrite: FirstImageWrite, chooseFallback: Boolean) {
+        toolsTest(open = false) {
+            fixture.image = seedreamImage
+            fixture.paidModels = true
+            showAndRun()
+            assertEquals(true, ui.enabled(imageGenerationTool))
+            assertEquals(true, ui.paidImageModelsAvailable)
+            assertEquals(seedreamImage, ui.confirmedImage)
+            assertEquals(seedreamImage, ui.displayedImage)
+
+            val gate = CompletableDeferred<Unit>()
+            fixture.selectImageOverride = { id ->
+                if (id == initialImage) {
+                    if (firstWrite == FirstImageWrite.Unresolved) {
+                        val _ = fixture.applyImageModel(id)
+                    }
+                    gate.await()
+                    when (firstWrite) {
+                        FirstImageWrite.Success -> fixture.applyImageModel(id)
+                        FirstImageWrite.Rejected -> throw httpError(400)
+                        FirstImageWrite.Unresolved -> throw httpError(503)
+                    }
+                } else {
+                    fixture.applyImageModel(id)
+                }
+            }
+
+            chooseAndRun(initialImage)
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+            assertEquals(initialImage, ui.displayedImage)
+            assertEquals(initialImage, ui.pendingImage?.id)
+            assertEquals(seedreamImage, ui.confirmedImage)
+
+            fixture.paidModels = false
+            settings.invalidateBilling()
+            runCurrent()
+            assertEquals(false, ui.paidImageModelsAvailable)
+            assertEquals(initialImage, ui.displayedImage)
+            assertEquals(initialImage, ui.pendingImage?.id)
+            assertEquals(seedreamImage, ui.confirmedImage)
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+
+            // Eligibility change still blocks new paid selections while a write is pending.
+            chooseAndRun(otherImage)
+            assertEquals(initialImage, ui.displayedImage)
+            assertEquals(initialImage, ui.pendingImage?.id)
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+
+            if (chooseFallback) {
+                chooseAndRun(nanoBananaImage)
+                assertEquals(nanoBananaImage, ui.displayedImage)
+                assertEquals(nanoBananaImage, ui.pendingImage?.id)
+                assertEquals(listOf(initialImage), fixture.imageWrites)
+            }
+
+            release(gate)
+
+            if (chooseFallback) {
+                assertEquals(listOf(initialImage, nanoBananaImage), fixture.imageWrites)
+                assertEquals(nanoBananaImage, ui.confirmedImage)
+                assertEquals(nanoBananaImage, ui.displayedImage)
+                assertEquals(nanoBananaImage, fixture.defaultImageModel())
+                assertNull(ui.pendingImage)
+                assertTrue(notices.isEmpty())
+
+                fixture.paidModels = true
+                settings.invalidateBilling()
+                runCurrent()
+                assertEquals(true, ui.paidImageModelsAvailable)
+                assertEquals(nanoBananaImage, ui.confirmedImage)
+                assertEquals(nanoBananaImage, ui.displayedImage)
+                assertEquals(listOf(initialImage, nanoBananaImage), fixture.imageWrites)
+                return@toolsTest
+            }
+
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+            assertNull(ui.pendingImage)
+            when (firstWrite) {
+                FirstImageWrite.Success -> {
+                    assertEquals(initialImage, ui.confirmedImage)
+                    assertEquals(nanoBananaImage, ui.displayedImage)
+                    assertTrue(notices.isEmpty())
+                }
+                FirstImageWrite.Rejected,
+                FirstImageWrite.Unresolved -> {
+                    assertEquals(seedreamImage, ui.confirmedImage)
+                    assertEquals(seedreamImage, ui.displayedImage)
+                    assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
+                }
+            }
+
+            fixture.paidModels = true
+            settings.invalidateBilling()
+            runCurrent()
+            assertEquals(true, ui.paidImageModelsAvailable)
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+            val expectedAfterPaidReturn =
+                if (firstWrite == FirstImageWrite.Success) initialImage else seedreamImage
+            assertEquals(expectedAfterPaidReturn, ui.confirmedImage)
+            assertEquals(expectedAfterPaidReturn, ui.displayedImage)
+
+            if (firstWrite == FirstImageWrite.Unresolved) {
+                refreshAndRun()
+                assertEquals(initialImage, ui.confirmedImage)
+                assertEquals(initialImage, ui.displayedImage)
+                assertEquals(listOf(initialImage), fixture.imageWrites)
+
+                fixture.paidModels = false
+                settings.invalidateBilling()
+                runCurrent()
+                assertEquals(initialImage, ui.confirmedImage)
+                assertEquals(nanoBananaImage, ui.displayedImage)
+                assertEquals(listOf(initialImage), fixture.imageWrites)
+            }
+        }
+    }
+
+    private enum class FirstImageWrite {
+        Success,
+        Rejected,
+        Unresolved,
     }
 
     @Test
@@ -399,42 +593,9 @@ class BuiltInToolsSettingsTest {
         assertEquals(true, ui.enabled(webSearchTool))
         assertEquals(listOf(Notice.ToolSaveFailed), notices)
     }
+}
 
-    private fun toolsTest(
-        open: Boolean = true,
-        catalogClock: TimeSource = TimeSource.Monotonic,
-        withCache: Boolean = false,
-        block: suspend ToolsEnv.() -> Unit,
-    ) = runTest {
-        val dir = if (withCache) temporary.newFolder() else null
-        try {
-            val cache = dir?.let {
-                WorkspaceSettingsCache.create(backgroundScope) {
-                    it.resolve("settings.preferences_pb")
-                }
-            }
-            val fixture = ToolFixture()
-            val notices = mutableListOf<Notice>()
-            val sessionFailures = mutableListOf<Exception>()
-            val settings =
-                BuiltInToolsSettings(
-                    backgroundScope,
-                    fixture,
-                    testIdentity,
-                    cache = cache,
-                    authorized = { true },
-                    onSessionFailure = { sessionFailures += it },
-                    catalogClock = catalogClock,
-                    notice = { notices += it },
-                )
-            val env = ToolsEnv(this, fixture, settings, cache, notices, sessionFailures)
-            if (open) env.showAndRun()
-            env.block()
-        } finally {
-            if (withCache) cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
-        }
-    }
-
+internal class BuiltInToolsAccessTest : BuiltInToolsSettingsFixture() {
     @Test
     fun read403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() =
         toolsTest(open = false, withCache = true) {
@@ -527,8 +688,47 @@ class BuiltInToolsSettingsTest {
             assertNull(cachedDisabled())
             assertEquals(listOf(Notice.ImageModelSaveFailed, Notice.ToolSaveFailed), notices)
         }
+}
 
-    private inner class ToolsEnv(
+internal abstract class BuiltInToolsSettingsFixture {
+    @get:Rule val temporary = TemporaryFolder()
+
+    protected fun toolsTest(
+        open: Boolean = true,
+        catalogClock: TimeSource = TimeSource.Monotonic,
+        withCache: Boolean = false,
+        block: suspend ToolsEnv.() -> Unit,
+    ) = runTest {
+        val dir = if (withCache) temporary.newFolder() else null
+        try {
+            val cache = dir?.let {
+                WorkspaceSettingsCache.create(backgroundScope) {
+                    it.resolve("settings.preferences_pb")
+                }
+            }
+            val fixture = ToolFixture()
+            val notices = mutableListOf<Notice>()
+            val sessionFailures = mutableListOf<Exception>()
+            val settings =
+                BuiltInToolsSettings(
+                    backgroundScope,
+                    fixture,
+                    testIdentity,
+                    cache = cache,
+                    authorized = { true },
+                    onSessionFailure = { sessionFailures += it },
+                    catalogClock = catalogClock,
+                    notice = { notices += it },
+                )
+            val env = ToolsEnv(this, fixture, settings, cache, notices, sessionFailures)
+            if (open) env.showAndRun()
+            env.block()
+        } finally {
+            if (withCache) cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
+        }
+    }
+
+    protected class ToolsEnv(
         val scope: TestScope,
         val fixture: ToolFixture,
         val settings: BuiltInToolsSettings,
@@ -588,7 +788,7 @@ class BuiltInToolsSettingsTest {
         fun release(deferred: CompletableDeferred<Unit>) = release(deferred, Unit)
     }
 
-    private class ToolFixture : BuiltInToolsService {
+    protected class ToolFixture : BuiltInToolsService {
         val families =
             listOf(DataToolFamily("finance", emptyMap()), DataToolFamily("social", emptyMap()))
         val imageWrites = mutableListOf<String>()
@@ -609,7 +809,7 @@ class BuiltInToolsSettingsTest {
         var paidModelsOverride: (suspend () -> Boolean)? = null
         var selectImageOverride: (suspend (String) -> String)? = null
         private var disabled = emptySet<String>()
-        private var image = initialImage
+        var image = initialImage
 
         fun defaultDisabledTools() = disabled
 
@@ -653,10 +853,12 @@ class BuiltInToolsSettingsTest {
         }
     }
 
-    private companion object {
+    companion object {
         val testIdentity = WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a")
         val disabledSerializer = SetSerializer(String.serializer())
         const val initialImage = "openai/gpt-image-2.6-sunburst"
         const val otherImage = "recraft/recraft-v4.1-vector"
+        const val nanoBananaImage = "google/gemini-nano-banana-3"
+        const val seedreamImage = "bytedance-seed/seedream-5-5"
     }
 }

@@ -40,7 +40,7 @@ pub(super) async fn live(
 ) -> TestResult<()> {
     proof.require_full_lease()?;
     if context.budget.allocated() != (2, 4096, 1)
-        || futures_util::poll!(Box::pin(backing.exit_confirmed()).as_mut()).is_ready()
+        || futures_util::poll!(backing.exit_confirmed()).is_ready()
     {
         return Err(io::Error::other("speculative fault lost original live full owner").into());
     }

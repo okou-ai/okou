@@ -1,7 +1,6 @@
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
 import {
-  cn,
   Select,
   SelectContent,
   SelectItem,
@@ -66,22 +65,17 @@ export function GrantDurationSelect<T extends ComputerAccessDuration>({
   );
 }
 
-// Durations and provider scopes use the same control. Only values offered
-// by the current request can be selected.
-export function PermissionSelect<T extends string>({
+// Only values offered by the current request can be selected.
+function PermissionSelect<T extends string>({
   items,
   value,
   disabled,
   onValueChange,
   ariaLabel,
   placeholder,
-  valueLabel,
-  wide,
 }: Props<T> & {
   readonly items: { readonly value: T; readonly label: string }[];
   readonly placeholder?: string;
-  readonly valueLabel?: string;
-  readonly wide?: boolean;
 }) {
   const current = items.find((item) => {
     return item.value === value;
@@ -105,19 +99,9 @@ export function PermissionSelect<T extends string>({
       <SelectTrigger
         aria-label={ariaLabel}
         aria-description={current?.label}
-        className={cn(
-          "h-8 w-[116px] min-w-0 rounded-lg text-xs hover:bg-state-hover",
-          wide
-            ? "h-9 w-52 gap-1 px-2 py-0"
-            : "@max-xs:w-24 @max-xs:gap-1 @max-xs:px-2",
-        )}
+        className="h-8 w-[116px] min-w-0 rounded-lg text-xs hover:bg-state-hover @max-xs:w-24 @max-xs:gap-1 @max-xs:px-2"
       >
-        <SelectValue
-          placeholder={placeholder}
-          className={wide ? "line-clamp-2 leading-4 wrap-anywhere" : undefined}
-        >
-          {valueLabel}
-        </SelectValue>
+        <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent className="max-w-(--available-width) wrap-anywhere">
         {items.map((item) => {

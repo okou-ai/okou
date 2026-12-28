@@ -40,8 +40,6 @@ private val sqliteMimeTypes =
         "application/x-sqlite3",
         "application/sqlite3",
     )
-private val virtualTableCreatePattern =
-    Regex("^\\s*CREATE\\s+VIRTUAL\\s+TABLE\\b", RegexOption.IGNORE_CASE)
 
 private fun sqliteLowercaseExtension(filename: String): String {
     val name = filename.substringAfterLast('/').substringAfterLast('\\').trim()
@@ -84,6 +82,8 @@ data class SqliteSchemaObject(
     val rowCount: Int? = null,
     val rowCountCapped: Boolean = false,
     val hasMoreColumns: Boolean = false,
+    /** Excludes virtual columns and stops one past the preview limit to detect overflow. */
+    val storedColumnCount: Int = columns.size,
 ) {
     val key: String = "${kind.name}:$name"
 }
@@ -124,6 +124,13 @@ sealed interface SqliteCellValue {
     data class Text(val value: String) : SqliteCellValue
 }
 
+/** Rows that fit in a preview of the given number of stored columns. */
+fun sqlitePreviewRowLimit(
+    columnCount: Int,
+    maxRows: Int = MAX_SQLITE_ROWS,
+    maxCells: Int = MAX_SQLITE_CELLS,
+): Int = minOf(maxRows, maxOf(1, maxCells / columnCount))
+
 @Immutable
 data class SqliteTablePage(
     val columns: List<SqliteColumn>,
@@ -135,7 +142,7 @@ data class SqliteTablePage(
 sealed interface SqliteTableReadResult {
     data class Ready(val page: SqliteTablePage) : SqliteTableReadResult
 
-    data object UnsupportedVirtual : SqliteTableReadResult
+    data object Unsupported : SqliteTableReadResult
 
     data object Failed : SqliteTableReadResult
 }
@@ -246,7 +253,7 @@ object SqliteDatabaseReader {
                             )
                         }
                         SqliteObjectKind.Table -> {
-                            val (columns, hasMoreColumns) =
+                            val (columns, hasMoreColumns, storedColumnCount) =
                                 readColumnsQuietly(conn, raw.name, MAX_SQLITE_COLUMNS)
                             val (count, capped) =
                                 readBoundedRowCountQuietly(conn, raw.name, checkActive)
@@ -257,6 +264,7 @@ object SqliteDatabaseReader {
                                 rowCount = count,
                                 rowCountCapped = capped,
                                 hasMoreColumns = hasMoreColumns,
+                                storedColumnCount = storedColumnCount,
                             )
                         }
                     }
@@ -292,8 +300,8 @@ object SqliteDatabaseReader {
         maxTextChars: Int = MAX_SQLITE_TEXT_CELL_CHARS,
         checkActive: () -> Unit = {},
     ): SqliteTableReadResult {
-        if (schemaObject.kind == SqliteObjectKind.VirtualTable) {
-            return SqliteTableReadResult.UnsupportedVirtual
+        if (schemaObject.kind != SqliteObjectKind.Table) {
+            return SqliteTableReadResult.Unsupported
         }
         checkActive()
         if (checkSqliteHeader(file, maxBytes) !is SqliteHeaderCheck.Valid) {
@@ -302,17 +310,19 @@ object SqliteDatabaseReader {
         return try {
             openHardenedReadOnly(file).use { conn ->
                 checkActive()
-                val (columns, hasMoreColumns) =
-                    if (schemaObject.columns.isNotEmpty()) {
-                        val capped = schemaObject.columns.take(maxColumns)
-                        capped to
-                            (schemaObject.hasMoreColumns || schemaObject.columns.size > maxColumns)
-                    } else {
-                        readColumns(conn, schemaObject.name, maxColumns)
+                // The overview was read on a different connection. Only this file's stored
+                // columns may enter the projection, even if a name was reused by a view.
+                val tableQuoted = quoteSqliteIdentifier(schemaObject.name)
+                conn.prepare("PRAGMA main.table_list($tableQuoted)").use { stmt ->
+                    if (!stmt.step() || objectKind(stmt.getText(2)) != SqliteObjectKind.Table) {
+                        return SqliteTableReadResult.Unsupported
                     }
+                }
+                val (columns, hasMoreColumns) =
+                    readColumns(conn, schemaObject.name, maxColumns, storedOnly = true)
                 if (columns.isEmpty()) return SqliteTableReadResult.Failed
                 val colLimit = columns.size
-                val rowLimit = minOf(maxRows, maxOf(1, maxCells / colLimit))
+                val rowLimit = sqlitePreviewRowLimit(colLimit, maxRows, maxCells)
                 val projection =
                     columns.joinToString(", ") { column ->
                         val q = quoteSqliteIdentifier(column.name)
@@ -324,8 +334,7 @@ object SqliteDatabaseReader {
                             "ELSE $q " +
                             "END"
                     }
-                val tableQuoted = quoteSqliteIdentifier(schemaObject.name)
-                val sql = "SELECT $projection FROM $tableQuoted LIMIT ${rowLimit + 1}"
+                val sql = "SELECT $projection FROM main.$tableQuoted LIMIT ${rowLimit + 1}"
                 val rows = mutableListOf<List<SqliteCellValue>>()
                 var truncatedRows = false
                 conn.prepare(sql).use { stmt ->
@@ -431,53 +440,67 @@ object SqliteDatabaseReader {
 
     private data class RawSchemaObject(val name: String, val kind: SqliteObjectKind)
 
+    private fun objectKind(type: String): SqliteObjectKind? =
+        when (type) {
+            "table",
+            "shadow" -> SqliteObjectKind.Table
+            "view" -> SqliteObjectKind.View
+            "virtual" -> SqliteObjectKind.VirtualTable
+            else -> null
+        }
+
     private fun readMasterObjects(
         conn: SQLiteConnection,
         checkActive: () -> Unit,
     ): List<RawSchemaObject> {
+        // Resolve the built-in pragma outside the file's schema, which can define its own
+        // object named pragma_table_list. SQLite classifies objects regardless of DDL comments.
         val sql =
-            "SELECT name, type, sql FROM sqlite_master " +
-                "WHERE type IN ('table', 'view') " +
+            "SELECT name, type FROM temp.pragma_table_list() " +
+                "WHERE schema = 'main' " +
                 "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' " +
-                "ORDER BY CASE WHEN type = 'table' THEN 0 ELSE 1 END, lower(name), name " +
+                "ORDER BY type = 'view', lower(name), name " +
                 "LIMIT ${MAX_SQLITE_OBJECTS + 1}"
         val objects = mutableListOf<RawSchemaObject>()
         conn.prepare(sql).use { stmt ->
             while (stmt.step()) {
                 checkActive()
-                if (stmt.isNull(0) || stmt.isNull(1)) continue
-                val name = stmt.getText(0)
-                val type = stmt.getText(1)
-                val ddl = if (stmt.isNull(2)) "" else stmt.getText(2)
-                val kind =
-                    when {
-                        type.equals("view", ignoreCase = true) -> SqliteObjectKind.View
-                        virtualTableCreatePattern.containsMatchIn(ddl) ->
-                            SqliteObjectKind.VirtualTable
-                        else -> SqliteObjectKind.Table
-                    }
-                objects.add(RawSchemaObject(name = name, kind = kind))
+                val kind = objectKind(stmt.getText(1)) ?: continue
+                objects.add(RawSchemaObject(name = stmt.getText(0), kind = kind))
             }
         }
         return objects
     }
 
+    private data class ColumnRead(
+        val columns: List<SqliteColumn>,
+        val hasMore: Boolean,
+        val storedCount: Int,
+    )
+
     private fun readColumns(
         conn: SQLiteConnection,
         objectName: String,
         maxColumns: Int,
-    ): Pair<List<SqliteColumn>, Boolean> {
+        storedOnly: Boolean,
+    ): ColumnRead {
         val quoted = quoteSqliteIdentifier(objectName)
         val columns = mutableListOf<SqliteColumn>()
         var hasMore = false
-        conn.prepare("PRAGMA table_xinfo($quoted)").use { stmt ->
+        var storedCount = 0
+        conn.prepare("PRAGMA main.table_xinfo($quoted)").use { stmt ->
             while (stmt.step()) {
-                val hidden =
-                    if (stmt.getColumnCount() > 6 && !stmt.isNull(6)) stmt.getLong(6) else 0L
-                if (hidden == 1L) continue
+                when (stmt.getLong(6)) {
+                    0L,
+                    3L -> storedCount++ // Ordinary and STORED generated columns.
+                    2L -> if (storedOnly) continue // VIRTUAL generated columns are schema-only.
+                    else -> continue
+                }
                 if (columns.size >= maxColumns) {
                     hasMore = true
-                    break
+                    // The schema can fill up before the preview. Count only column kinds beyond it.
+                    if (storedCount > maxColumns) break
+                    continue
                 }
                 val name = if (stmt.isNull(1)) "" else stmt.getText(1)
                 val type = if (stmt.isNull(2)) "" else stmt.getText(2).trim()
@@ -485,20 +508,20 @@ object SqliteDatabaseReader {
                 columns.add(SqliteColumn(name = name, declaredType = type, isPrimaryKey = isPk))
             }
         }
-        return columns to hasMore
+        return ColumnRead(columns, hasMore, storedCount)
     }
 
     private fun readColumnsQuietly(
         conn: SQLiteConnection,
         objectName: String,
         maxColumns: Int,
-    ): Pair<List<SqliteColumn>, Boolean> =
+    ): ColumnRead =
         try {
-            readColumns(conn, objectName, maxColumns)
+            readColumns(conn, objectName, maxColumns, storedOnly = false)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: SQLiteException) {
-            emptyList<SqliteColumn>() to false
+            ColumnRead(emptyList(), hasMore = false, storedCount = 0)
         }
 
     private fun readBoundedRowCountQuietly(
@@ -508,18 +531,15 @@ object SqliteDatabaseReader {
     ): Pair<Int?, Boolean> =
         try {
             val quoted = quoteSqliteIdentifier(tableName)
-            var count = 0
-            conn.prepare("SELECT 1 FROM $quoted LIMIT ${MAX_SQLITE_ROW_COUNT_SCAN + 1}").use { stmt
-                ->
-                while (stmt.step()) {
-                    if (count and 63 == 0) checkActive()
-                    count++
-                    if (count > MAX_SQLITE_ROW_COUNT_SCAN) {
-                        return MAX_SQLITE_ROW_COUNT_SCAN to true
-                    }
+            val rows = "SELECT 1 FROM main.$quoted LIMIT ${MAX_SQLITE_ROW_COUNT_SCAN + 1}"
+            checkActive()
+            val count =
+                conn.prepare("SELECT count(*) FROM ($rows)").use { stmt ->
+                    stmt.step()
+                    stmt.getInt(0)
                 }
-            }
-            count to false
+            checkActive()
+            count.coerceAtMost(MAX_SQLITE_ROW_COUNT_SCAN) to (count > MAX_SQLITE_ROW_COUNT_SCAN)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: SQLiteException) {

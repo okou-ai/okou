@@ -5,7 +5,8 @@ import { initSentry } from "./sentry.ts";
 import { captureFirstSkeletonPaint, initPostHog } from "./posthog.ts";
 import { createRoot } from "react-dom/client";
 import { createStore } from "ccstate";
-import { bootstrap$ } from "../signals/bootstrap.ts";
+import { bootstrap$, createPageRoutes } from "../signals/bootstrap.ts";
+import { captureConnectorOAuth$ } from "../signals/connectors-page/connector-oauth-continuation.ts";
 import { captureDiscordApprovalFragment$ } from "../signals/okou-page/discord-oauth-approval.ts";
 import { ASSISTANT_NAME } from "../signals/branding.ts";
 import { detach, Reason } from "../signals/utils.ts";
@@ -28,6 +29,7 @@ function startApplication(
   async function main() {
     await store.set(
       bootstrap$,
+      createPageRoutes(rootSignal),
       (view) => {
         setupRouter(store, view, (el) => {
           const rootEl = document.getElementById("root");
@@ -55,6 +57,7 @@ export function startPlatformEntrypoint(): void {
   }
   rootSignal.throwIfAborted();
   const store = createStore();
+  store.set(captureConnectorOAuth$);
   store.set(captureDiscordApprovalFragment$, rootSignal);
   window.__appBootstrapModuleReady = performance.now();
   const browserUpgrade = browserUpgradeRequired();

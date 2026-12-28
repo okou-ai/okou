@@ -170,14 +170,19 @@ async fn native_request_failure_retains_evidence_and_progress_without_claiming_r
                 .and_then(|d| d.codex_failure),
             expected
         );
-        let diagnostic_path = tmp.path().join("native-failure.json");
-        guest_agent::failure_diagnostics::write_guest_failure_diagnostic(
-            diagnostic_path.to_str().ok_or("invalid fixture path")?,
-            &failure.diagnostic,
+        let report_path = tmp.path().join("native-failure.json");
+        guest_agent::failure_diagnostics::write_guest_failure_report(
+            report_path.to_str().ok_or("invalid fixture path")?,
+            "run-codex-failure",
+            Some(&failure.message),
+            Some(failure.diagnostic.clone()),
         );
-        let restored: guest_contracts::diagnostics::FailureDiagnostic =
-            serde_json::from_slice(&std::fs::read(&diagnostic_path)?)?;
-        assert_eq!(restored, failure.diagnostic);
+        let restored = guest_contracts::failure_report::GuestFailureReport::decode(
+            &std::fs::read(&report_path)?,
+            "run-codex-failure",
+        )
+        .ok_or("missing guest failure report")?;
+        assert_eq!(restored.diagnostic, Some(failure.diagnostic.clone()));
 
         if matches!(
             scenario,

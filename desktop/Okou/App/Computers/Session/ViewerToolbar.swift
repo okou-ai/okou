@@ -90,6 +90,12 @@ struct ViewerToolbar<Navigation: View, Panel: View>: View {
       ToolButton("Clipboard", icon: "clipboard", stacked: stacked) { panel(.clipboard) }
         .disabled(input?.hasVideo != true)
       ToolButton("Display", icon: "display", stacked: stacked) { panel(.display) }
+        .overlay(alignment: .topTrailing) {
+          if input?.privacyScreen?.enabled == true {
+            Circle().fill(.green).frame(width: 7, height: 7)
+              .allowsHitTesting(false).accessibilityHidden(true)
+          }
+        }
       if input?.controlling == true && (canPan || hand) {
         Button {
           hand.toggle()

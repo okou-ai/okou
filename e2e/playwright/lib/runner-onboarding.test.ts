@@ -10,7 +10,7 @@ import {
   completeRunnerOnboarding,
   createRunnerCheckout,
   enableRunnerDebugCapture,
-  readRunnerPaidEntitlement,
+  readRunnerSubscription,
 } from "./runner-onboarding";
 
 test("runner setup completes free onboarding and creates checkout through public authenticated APIs", async () => {
@@ -132,29 +132,48 @@ test("checkout failure reports its request ID and Retry-After without replaying 
   );
 });
 
-test("runner entitlement requires settled Pro and unrestricted models", async () => {
-  let state = {
-    tier: "limited-free-1",
-    onboardingPaymentPending: false,
-    restrictedBuiltInModels: true,
+test("runner entitlement requires settled Pro, unrestricted models and the purchasing member's credits", async () => {
+  const status = {
+    orgId: "org_runner",
+    tier: "pro",
+    status: "active",
+    hasSubscription: true,
+    subscriptionStatus: "active",
+    onboardingPaymentPending: true,
+    restrictedBuiltInModels: false,
   };
+  let memberId = "user_other";
   await withApi(
     (request, response) => {
       assert.equal(request.method, "GET");
-      assert.equal(request.url, "/api/billing/status");
-      send(response, state);
+      if (request.url === "/api/billing/status") {
+        send(response, status);
+        return;
+      }
+      assert.equal(request.url, "/api/billing/usage-pack-credits");
+      send(response, {
+        purchasedCredits: 20_000,
+        hasUsagePack: true,
+        memberCredits: [{ memberId, purchasedCredits: 20_000 }],
+      });
     },
     async (apiUrl) => {
-      const options = { apiUrl, clerkSessionToken: "session-token" };
-      assert.equal(await readRunnerPaidEntitlement(options), false);
-      state = {
-        tier: "pro",
-        onboardingPaymentPending: true,
-        restrictedBuiltInModels: false,
+      const options = {
+        apiUrl,
+        clerkSessionToken: "session-token",
+        organizationId: status.orgId,
+        memberId: "user_runner",
       };
-      assert.equal(await readRunnerPaidEntitlement(options), false);
-      state.onboardingPaymentPending = false;
-      assert.equal(await readRunnerPaidEntitlement(options), true);
+      assert.equal(await readRunnerSubscription(options), "pending");
+      memberId = options.memberId;
+      assert.equal(await readRunnerSubscription(options), "pending");
+      status.onboardingPaymentPending = false;
+      status.restrictedBuiltInModels = true;
+      assert.equal(await readRunnerSubscription(options), "pending");
+      status.restrictedBuiltInModels = false;
+      assert.equal(await readRunnerSubscription(options), "ready");
+      memberId = "user_other";
+      assert.equal(await readRunnerSubscription(options), "pending");
     },
   );
 });

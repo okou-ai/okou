@@ -112,13 +112,14 @@ export const deleteArtifact$ = command(
       .set({ deletedAt, updatedAt: deletedAt })
       .where(ownership)
       .returning({
-        authorUserId: artifacts.authorUserId,
+        id: artifacts.id,
         chatThreadId: artifacts.chatThreadId,
       });
     signal.throwIfAborted();
     if (deleted && !artifact.deletedAt) {
       await set(notifyArtifactCatalogChanged$, {
         ...deleted,
+        authorUserId: args.userId,
         orgId: args.orgId,
       });
       signal.throwIfAborted();

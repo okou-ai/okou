@@ -1,5 +1,14 @@
 import SwiftUI
 
+extension GeometryProxy {
+  // Measure outside the scroll view. Its content doesn't inherit the window's
+  // corner insets, and a centered sign-in column may already clear the controls.
+  var signInHeaderInset: CGFloat {
+    let margin = max(OkouControl.pageInset, (size.width - OkouControl.readableWidth) / 2)
+    return max(0, containerCornerInsets.topLeading.width - margin)
+  }
+}
+
 struct SignInPage<Content: View>: View {
   let webURL: URL
   @ViewBuilder let content: () -> Content
@@ -11,6 +20,7 @@ struct SignInPage<Content: View>: View {
           Link(destination: webURL) { OkouWordmark(width: 96) }
             .accessibilityLabel("Okou home")
             .frame(minHeight: OkouControl.minimumTarget)
+            .padding(.leading, geometry.signInHeaderInset)
           Spacer(minLength: OkouSpace.xl)
           content()
           Spacer(minLength: OkouSpace.xl)

@@ -46,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -111,7 +110,6 @@ fun ChatResourcesScreen(
     val state by
         remember(model, query) { model.observeCatalog(query) }.collectAsStateWithLifecycle()
     val focusReturn = remember(model, threadId) { DirectoryReturnFocus() }
-    val inputMode = LocalInputModeManager.current
     val position = rememberLazyListState()
     val matchesQuery = state.query == query
     val failure = state.failedRead.takeIf { matchesQuery }
@@ -157,8 +155,6 @@ fun ChatResourcesScreen(
         if (selected == null && resourceFocusKey != null) {
             focusReturn.returningFrom(
                 resourceFocusKey,
-                inputMode.inputMode,
-                keyboardOnly = false,
                 previousIndex = page.openingRow?.index,
                 rowOffset = page.openingRow?.offset,
             )
@@ -172,8 +168,6 @@ fun ChatResourcesScreen(
         else {
             focusReturn.returningFrom(
                 selected,
-                inputMode.inputMode,
-                keyboardOnly = false,
                 previousIndex = page.openingRow?.index,
                 rowOffset = page.openingRow?.offset,
             )
@@ -213,9 +207,6 @@ fun ChatResourcesScreen(
         contentKey = { if (it is ResourcesPage.Preview) it.id else it },
         onBack = if (showingPreview) ::back else null,
         pauseOnDrag = showingPreview,
-        transition = { _, _, stackDirection ->
-            stackDirection?.let { artifactPreviewTransition(it) }
-        },
     ) { entry ->
         when (entry) {
             is ResourcesPage.Unavailable ->

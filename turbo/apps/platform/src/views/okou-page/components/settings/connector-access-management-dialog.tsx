@@ -1,18 +1,21 @@
 import { useGet } from "ccstate-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import { managedConnectorAccessSignals$ } from "../../../../signals/okou-page/settings/connector-access-management.ts";
-import { ConnectorPermissionsDialog } from "./connector-permissions-dialog.tsx";
+import { authenticatedSessionKey$ } from "../../../../signals/auth.ts";
+import { PermissionsDialog } from "./permissions-dialog.tsx";
 
-export function ConnectorAccessManagementDialog(props: {
+export function ConnectorAccessManagementDialog({
+  connectorSlug,
+  connectorLabel,
+}: {
   readonly connectorSlug: ConnectorSlug;
   readonly connectorLabel: string;
 }) {
-  const signals = useGet(managedConnectorAccessSignals$);
-  const entry = {
-    target: { kind: "builtin" as const, connectorSlug: props.connectorSlug },
-    label: props.connectorLabel,
-  };
+  const owner = useGet(authenticatedSessionKey$);
   return (
-    signals && <ConnectorPermissionsDialog entry={entry} signals={signals} />
+    <PermissionsDialog
+      scopeKey={`${owner}:${connectorSlug}`}
+      connectorSlug={connectorSlug}
+      connectorLabel={connectorLabel}
+    />
   );
 }

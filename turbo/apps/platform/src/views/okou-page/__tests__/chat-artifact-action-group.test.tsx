@@ -5,6 +5,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { findComposer } from "./chat-message-experience-test-helpers.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   setupPage,
@@ -341,24 +342,16 @@ test("chat-artifact-action-group-012 a read-only viewer copies the reference wit
 });
 
 test.each(["sharing", "deletion"] as const)(
-  "Closing a preview cancels its %s permission read and reopening recovers",
+  "A late %s permission failure from a closed preview leaves the reopened actions available",
   async (kind) => {
     const began = context.mocks.deferred<void>();
-    const aborted = context.mocks.deferred<void>();
     const release = context.mocks.deferred<void>();
     const responded = context.mocks.deferred<void>();
     let pending = true;
-    const hold = async (request: Request) => {
+    const hold = async () => {
       if (!pending) {
         return false;
       }
-      request.signal.addEventListener(
-        "abort",
-        () => {
-          aborted.resolve();
-        },
-        { once: true },
-      );
       began.resolve();
       await release.promise;
       responded.resolve();
@@ -369,8 +362,8 @@ test.each(["sharing", "deletion"] as const)(
         if (kind === "sharing") {
           context.mocks.api(
             artifactAccessContract.getVisibility,
-            async ({ request, respond }) => {
-              return (await hold(request))
+            async ({ respond }) => {
+              return (await hold())
                 ? respond(500, {
                     error: {
                       code: "FAILED",
@@ -391,8 +384,8 @@ test.each(["sharing", "deletion"] as const)(
         } else {
           context.mocks.api(
             artifactCatalogContract.get,
-            async ({ request, respond }) => {
-              return (await hold(request))
+            async ({ respond }) => {
+              return (await hold())
                 ? respond(500, {
                     error: {
                       code: "FAILED",
@@ -410,16 +403,22 @@ test.each(["sharing", "deletion"] as const)(
     await waitFor(() => {
       expect(panel).not.toBeInTheDocument();
     });
-    await aborted.promise;
     pending = false;
+    click(button);
+    const current = await screen.findByTestId("artifact-sidebar");
+    await ready(current);
     await act(async () => {
       release.resolve();
       await responded.promise;
     });
-    click(button);
-    const current = await screen.findByTestId("artifact-sidebar");
-    await ready(current);
-    expect(getAction("button", "Share artifact", current)).toBeVisible();
+    const action =
+      kind === "sharing" ? "Share artifact" : "More artifact actions";
+    click(getAction("button", action, current));
+    const target =
+      kind === "sharing"
+        ? screen.findByRole("dialog", { name: /Share/ })
+        : findNamedMenuItem("Delete");
+    await expect(target).resolves.toBeVisible();
     expect(
       screen.queryByText("Closed preview permission read failed"),
     ).not.toBeInTheDocument();
@@ -510,8 +509,10 @@ test.each([
     });
     click(await findAction("button", "Delete", confirm));
     await screen.findByText("Artifact deleted");
+    const composer = await findComposer();
     await waitFor(() => {
       expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+      expect(composer).toHaveFocus();
     });
   },
 );

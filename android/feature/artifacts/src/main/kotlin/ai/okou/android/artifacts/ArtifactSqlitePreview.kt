@@ -3,7 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouSegmentedItem
-import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -30,7 +30,6 @@ import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberSavedBoolean
 import android.content.Context
 import android.text.format.Formatter
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -40,15 +39,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
@@ -61,14 +58,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -81,6 +79,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -93,6 +92,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.text.NumberFormat
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -186,10 +186,54 @@ fun ArtifactSqliteOverviewBody(
     modifier: Modifier = Modifier,
     returnFocusKey: String? = null,
     onReturnFocusConsumed: () -> Unit = {},
+    problem: ArtifactProblem? = null,
+    horizontalInset: Dp = 0.dp,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
+    var selectedView by remember(index, active) { mutableStateOf<SqliteSchemaObject?>(null) }
+    val position = rememberLazyListState()
+    val returnKey = returnFocusKey.takeIf { active }
+    val currentOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
+    if (returnKey != null) {
+        LaunchedWhenInteractive(returnKey, index) {
+            val layout = snapshotFlow { position.layoutInfo }.first { it.totalItemsCount > 0 }
+            if (layout.visibleItemsInfo.none { it.key == returnKey }) {
+                // Only tables open detail. The summary precedes them and headings share row zero.
+                val table = index.tables.indexOfFirst { it.key == returnKey }
+                if (table < 0) currentOnReturnFocusConsumed() else position.scrollToItem(table + 1)
+            }
+        }
+    }
+    ReadingList(position, modifier, horizontalInset, problem) {
+        item(key = "summary", contentType = "summary") { SqliteOverviewSummary(index) }
+        for (group in listOf(index.tables, index.views, index.unsupportedObjects)) {
+            itemsIndexed(group, key = { _, item -> item.key }) { i, item ->
+                if (i == 0) SqliteObjectHeading(item.kind)
+                val top = if (i == 0) 0.dp else ListItemDefaults.SegmentedGap
+                SqliteObjectRow(
+                    item,
+                    SegmentedRowPosition(i, group.size),
+                    Modifier.padding(top = top)
+                        .readingRowFocus(item.key, returnKey, onReturnFocusConsumed),
+                ) {
+                    if (interactiveActive) {
+                        when (item.kind) {
+                            SqliteObjectKind.Table -> onOpenObject(item)
+                            SqliteObjectKind.View -> selectedView = item
+                            SqliteObjectKind.VirtualTable -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+    selectedView?.let { view -> SqliteSchemaSheet(view, onDismiss = { selectedView = null }) }
+}
+
+@Composable
+private fun SqliteOverviewSummary(index: SqliteDatabaseIndex) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             sqliteDatabaseSummaryText(index),
             modifier = Modifier.testTag("artifact_sqlite_summary"),
@@ -207,150 +251,100 @@ fun ArtifactSqliteOverviewBody(
                 textModifier = Modifier.testTag("artifact_sqlite_truncated_objects"),
             )
         }
-        if (index.tables.isNotEmpty()) {
-            SqliteObjectSection(
-                heading = stringResource(R.string.artifact_sqlite_tables_section),
-                sectionTag = "artifact_sqlite_section_tables",
-                objects = index.tables,
-                iconRes = R.drawable.okou_ic_table_chart,
-                enabled = true,
-                active = active,
-                interactiveActive = interactiveActive,
-                returnFocusKey = returnFocusKey,
-                onReturnFocusConsumed = onReturnFocusConsumed,
-                onOpenObject = onOpenObject,
-            )
-        }
-        if (index.views.isNotEmpty()) {
-            SqliteObjectSection(
-                heading = stringResource(R.string.artifact_sqlite_views_section),
-                sectionTag = "artifact_sqlite_section_views",
-                objects = index.views,
-                iconRes = UiR.drawable.okou_ic_visibility,
-                enabled = true,
-                active = active,
-                interactiveActive = interactiveActive,
-                returnFocusKey = returnFocusKey,
-                onReturnFocusConsumed = onReturnFocusConsumed,
-                onOpenObject = onOpenObject,
-            )
-        }
-        if (index.unsupportedObjects.isNotEmpty()) {
-            SqliteObjectSection(
-                heading = stringResource(R.string.artifact_sqlite_unsupported_section),
-                sectionTag = "artifact_sqlite_section_unsupported",
-                objects = index.unsupportedObjects,
-                iconRes = UiR.drawable.okou_ic_block,
-                enabled = false,
-                active = active,
-                interactiveActive = interactiveActive,
-                returnFocusKey = returnFocusKey,
-                onReturnFocusConsumed = onReturnFocusConsumed,
-                onOpenObject = onOpenObject,
-            )
-        }
     }
 }
 
 @Composable
-private fun SqliteObjectSection(
-    heading: String,
-    sectionTag: String,
-    objects: List<SqliteSchemaObject>,
-    @DrawableRes iconRes: Int,
-    enabled: Boolean,
-    active: Boolean,
-    interactiveActive: Boolean,
-    returnFocusKey: String?,
-    onReturnFocusConsumed: () -> Unit,
-    onOpenObject: (SqliteSchemaObject) -> Unit,
+private fun SqliteObjectHeading(kind: SqliteObjectKind) {
+    val (label, tag) =
+        when (kind) {
+            SqliteObjectKind.Table ->
+                R.string.artifact_sqlite_tables_section to "artifact_sqlite_section_tables"
+            SqliteObjectKind.View ->
+                R.string.artifact_sqlite_views_section to "artifact_sqlite_section_views"
+            SqliteObjectKind.VirtualTable ->
+                R.string.artifact_sqlite_unsupported_section to
+                    "artifact_sqlite_section_unsupported"
+        }
+    Text(
+        stringResource(label),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(top = 16.dp, bottom = 6.dp)
+                .semantics { heading() }
+                .testTag(tag),
+        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun SqliteObjectRow(
+    item: SqliteSchemaObject,
+    position: SegmentedRowPosition,
+    modifier: Modifier,
+    onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val input = LocalInputModeManager.current
-    val latestOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            heading,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .semantics { heading() }
-                    .testTag(sectionTag),
-            // iOS `okouSectionHeader()`: 15sp medium in the text colour.
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            objects.forEachIndexed { indexInGroup, item ->
-                key(item.key) {
-                    val focusRequester = remember { FocusRequester() }
-                    val bringIntoView = remember { BringIntoViewRequester() }
-                    if (enabled && active && returnFocusKey == item.key) {
-                        LaunchedWhenInteractive(item.key) {
-                            bringIntoView.bringIntoView()
-                            focusRequester.restoreFocusIfKeyboard(input)
-                            latestOnReturnFocusConsumed()
-                        }
-                    }
-                    val subtitle = sqliteObjectSubtitle(item)
-                    OkouSegmentedItem(
-                        position = SegmentedRowPosition(indexInGroup, objects.size),
-                        onClick = { if (enabled && interactiveActive) onOpenObject(item) },
-                        enabled = enabled,
-                        modifier =
-                            Modifier.bringIntoViewRequester(bringIntoView)
-                                .focusRequester(focusRequester)
-                                .testTag("artifact_sqlite_object_${item.name}"),
-                        applyRowPadding = false,
-                        // The iOS archive row: a muted 20dp glyph in the 28dp leading slot, a
-                        // 17sp name over a muted 13sp line, and a muted 16dp chevron.
-                        leadingContent = {
-                            Box(
-                                Modifier.width(OkouListDefaults.LeadingSlot),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painterResource(iconRes),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(OkouIconSize.standard),
-                                    tint =
-                                        if (enabled) colors.onSurfaceVariant
-                                        else colors.onSurface.copy(alpha = 0.38f),
-                                )
-                            }
-                        },
-                        supportingContent =
-                            subtitle
-                                .takeIf { it.isNotEmpty() }
-                                ?.let { text ->
-                                    {
-                                        Text(
-                                            text,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                    }
-                                },
-                        trailingContent =
-                            if (enabled) {
-                                {
-                                    OkouRowChevron()
-                                }
-                            } else null,
-                    ) {
+    val enabled = item.kind != SqliteObjectKind.VirtualTable
+    val iconRes =
+        when (item.kind) {
+            SqliteObjectKind.Table -> UiR.drawable.okou_ic_table_chart
+            SqliteObjectKind.View -> UiR.drawable.okou_ic_visibility
+            SqliteObjectKind.VirtualTable -> UiR.drawable.okou_ic_block
+        }
+    val subtitle = sqliteObjectSubtitle(item)
+    OkouSegmentedItem(
+        position = position,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.testTag("artifact_sqlite_object_${item.name}"),
+        applyRowPadding = false,
+        // The iOS archive row: a muted 20dp glyph in the 28dp leading slot, a
+        // 17sp name over a muted 13sp line, and a muted 16dp chevron.
+        leadingContent = {
+            Box(
+                Modifier.width(OkouListDefaults.LeadingSlot),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(OkouIconSize.standard),
+                    tint =
+                        if (enabled) colors.onSurfaceVariant
+                        else colors.onSurface.copy(alpha = 0.38f),
+                )
+            }
+        },
+        supportingContent =
+            subtitle
+                .takeIf { it.isNotEmpty() }
+                ?.let { text ->
+                    {
                         Text(
-                            item.name,
-                            maxLines = 2,
+                            text,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                },
+        trailingContent =
+            if (enabled) {
+                {
+                    OkouRowChevron()
                 }
-            }
-        }
+            } else null,
+    ) {
+        Text(
+            item.name,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
 
@@ -419,14 +413,12 @@ private fun SqliteTableDetailContent(
         loadState =
             when (val result = currentReadPage(overlay.databaseFile, overlay.schemaObject)) {
                 is SqliteTableReadResult.Ready -> SqliteTableLoadState.Ready(result.page)
-                SqliteTableReadResult.UnsupportedVirtual,
+                SqliteTableReadResult.Unsupported,
                 SqliteTableReadResult.Failed -> SqliteTableLoadState.Failed
             }
     }
 
     val readyPage = (loadState as? SqliteTableLoadState.Ready)?.page
-    val effectiveColumns = readyPage?.columns ?: overlay.schemaObject.columns
-    val hasTruncatedColumns = readyPage?.truncatedColumns ?: overlay.schemaObject.hasMoreColumns
     val nullLabel = stringResource(R.string.artifact_sqlite_null_cell)
     val locale = LocalLocale.current
     val textRows =
@@ -584,7 +576,8 @@ private fun SqliteTableDetailContent(
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (val state = loadState) {
-                    SqliteTableLoadState.Loading -> SqliteTableLoadingSkeleton()
+                    SqliteTableLoadState.Loading ->
+                        SqliteTableLoadingSkeleton(overlay.schemaObject, canExport)
                     SqliteTableLoadState.Failed ->
                         Box(
                             Modifier.fillMaxSize().pageBottomInset(),
@@ -593,7 +586,7 @@ private fun SqliteTableDetailContent(
                             PreviewStatus(
                                 R.string.artifact_sqlite_table_load_failed,
                                 ratio = false,
-                                icon = R.drawable.okou_ic_table_chart,
+                                icon = UiR.drawable.okou_ic_table_chart,
                             )
                         }
                     is SqliteTableLoadState.Ready ->
@@ -605,7 +598,7 @@ private fun SqliteTableDetailContent(
                                 PreviewStatus(
                                     R.string.artifact_sqlite_table_empty,
                                     ratio = false,
-                                    icon = R.drawable.okou_ic_table_chart,
+                                    icon = UiR.drawable.okou_ic_table_chart,
                                 )
                             }
                         } else {
@@ -629,8 +622,7 @@ private fun SqliteTableDetailContent(
 
     if (showSchema) {
         SqliteSchemaSheet(
-            columns = effectiveColumns,
-            truncatedColumns = hasTruncatedColumns,
+            schemaObject = overlay.schemaObject,
             onDismiss = {
                 showSchema = false
                 restoreSchemaFocus = true
@@ -683,18 +675,11 @@ private fun SqliteFullScreenTableBody(
 
     val bottomInset = rememberPageBottomInset()
     Column(modifier.then(bottomInset.modifier)) {
-        if (page.truncatedRows || page.truncatedColumns) {
-            Text(
-                text = sqliteTableTruncationNotice(page, canExport),
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .testTag("artifact_sqlite_truncation_notice"),
-                style = bodyStyle,
-                color = colors.onSurfaceVariant,
-            )
-            HorizontalDivider(thickness = OkouSpace.hairline, color = colors.outlineVariant)
-        }
+        SqliteTableTruncationNotice(
+            rowLimit = page.rows.size.takeIf { page.truncatedRows },
+            columnLimit = page.columns.size.takeIf { page.truncatedColumns },
+            canExport = canExport,
+        )
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val widths =
                 structuredTableColumnWidths(
@@ -808,10 +793,10 @@ private fun SqliteFullScreenTableBody(
 
 @Composable
 private fun SqliteSchemaSheet(
-    columns: List<SqliteColumn>,
-    truncatedColumns: Boolean,
+    schemaObject: SqliteSchemaObject,
     onDismiss: () -> Unit,
 ) {
+    val columns = schemaObject.columns
     SettingsSheet(
         title = stringResource(R.string.artifact_sqlite_schema_title),
         onDismiss = onDismiss,
@@ -845,7 +830,7 @@ private fun SqliteSchemaSheet(
                         SettingsDivider(startInset = OkouListDefaults.DividerInset)
                 }
             }
-            if (truncatedColumns) {
+            if (schemaObject.hasMoreColumns) {
                 val locale = LocalLocale.current.platformLocale
                 val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
                 SettingsSheetDescription(
@@ -860,28 +845,63 @@ private fun SqliteSchemaSheet(
 }
 
 @Composable
-private fun SqliteTableLoadingSkeleton() {
+private fun SqliteTableLoadingSkeleton(table: SqliteSchemaObject, canExport: Boolean) {
     val visible = rememberPreparationSkeleton(preparing = true)
     if (!visible) return
     val interactive = LocalDestinationInteractive.current
     val loadingLabel = stringResource(MediaR.string.artifact_preview_loading)
+    val colors = MaterialTheme.colorScheme
+    val okou = LocalOkouColors.current
+    // Estimate the notice from the overview. Only the page can confirm the final projection.
+    val storedColumns = table.storedColumnCount.coerceIn(1, MAX_SQLITE_COLUMNS)
+    val rowLimit = sqlitePreviewRowLimit(storedColumns)
     Column(
         Modifier.fillMaxSize()
-            .padding(16.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = loadingLabel
                 if (interactive) liveRegion = LiveRegionMode.Polite
             }
             .testTag("artifact_sqlite_table_loading"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        for (width in SqliteSkeletonLineWidths) {
-            OkouSkeletonBlock(Modifier.fillMaxWidth(width).height(14.dp))
+        SqliteTableTruncationNotice(
+            rowLimit = rowLimit.takeIf { (table.rowCount ?: 0) > it },
+            columnLimit =
+                storedColumns.takeIf { table.storedColumnCount > it && table.rowCount != 0 },
+            canExport = canExport,
+            loading = true,
+        )
+        // Bound work on wide tables until actual cell values determine the column widths.
+        val columns = storedColumns.coerceAtMost(4)
+        repeat(6) { index ->
+            val header = index == 0
+            if (!header)
+                HorizontalDivider(thickness = OkouSpace.hairline, color = colors.outlineVariant)
+            val fill =
+                when {
+                    header -> okou.fillSelected
+                    index % 2 == 0 -> okou.fillHover
+                    else -> colors.background
+                }
+            val row = if (header) Modifier.testTag("artifact_sqlite_loading_header") else Modifier
+            Row(
+                row.fillMaxWidth()
+                    .background(fill)
+                    .heightIn(
+                        min = if (header && table.rowCount != 1) TableHeaderMinHeight else 0.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(columns) {
+                    OkouSkeletonLine(
+                        MaterialTheme.typography.bodyMedium.lineHeight,
+                        Modifier.weight(1f).padding(StructuredTableCellPadding),
+                        Modifier.fillMaxWidth(if (header) .55f else .8f),
+                    )
+                }
+            }
         }
     }
 }
-
-private val SqliteSkeletonLineWidths = listOf(0.55f, 0.92f, 0.84f, 0.90f, 0.72f, 0.86f)
 
 private fun formatSqliteCellText(
     cell: SqliteCellValue,
@@ -937,32 +957,55 @@ private fun sqliteTableDetailSubtitle(
 }
 
 @Composable
-private fun sqliteTableTruncationNotice(page: SqliteTablePage, canExport: Boolean): String {
+private fun SqliteTableTruncationNotice(
+    rowLimit: Int?,
+    columnLimit: Int?,
+    canExport: Boolean,
+    loading: Boolean = false,
+) {
+    val firstLimit = rowLimit ?: columnLimit ?: return
     val locale = LocalLocale.current.platformLocale
     val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    val rowsLabel = numberFormat.format(page.rows.size)
-    val columnsLabel = numberFormat.format(page.columns.size)
-    return when {
-        page.truncatedRows && page.truncatedColumns && canExport ->
-            stringResource(
-                R.string.artifact_sqlite_truncated_rows_and_columns_exportable,
-                rowsLabel,
-                columnsLabel,
-            )
-        page.truncatedRows && page.truncatedColumns ->
-            stringResource(
-                R.string.artifact_sqlite_truncated_rows_and_columns,
-                rowsLabel,
-                columnsLabel,
-            )
-        page.truncatedRows && canExport ->
-            stringResource(R.string.artifact_table_truncated_exportable, rowsLabel)
-        page.truncatedRows -> stringResource(R.string.artifact_table_truncated, rowsLabel)
-        canExport ->
-            stringResource(
-                R.string.artifact_sqlite_truncated_columns_exportable,
-                columnsLabel,
-            )
-        else -> stringResource(R.string.artifact_sqlite_truncated_columns, columnsLabel)
+    val firstLabel = numberFormat.format(firstLimit)
+    val notice =
+        when {
+            rowLimit != null && columnLimit != null ->
+                stringResource(
+                    if (canExport) R.string.artifact_sqlite_truncated_rows_and_columns_exportable
+                    else R.string.artifact_sqlite_truncated_rows_and_columns,
+                    firstLabel,
+                    numberFormat.format(columnLimit),
+                )
+            rowLimit != null ->
+                stringResource(
+                    if (canExport) R.string.artifact_table_truncated_exportable
+                    else R.string.artifact_table_truncated,
+                    firstLabel,
+                )
+            else ->
+                stringResource(
+                    if (canExport) R.string.artifact_sqlite_truncated_columns_exportable
+                    else R.string.artifact_sqlite_truncated_columns,
+                    firstLabel,
+                )
+        }
+    val style = MaterialTheme.typography.bodyMedium
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = notice,
+            modifier =
+                if (loading) Modifier.clearAndSetSemantics {}.alpha(0f)
+                else Modifier.testTag("artifact_sqlite_truncation_notice"),
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (loading) OkouSkeletonLine(style.lineHeight, Modifier.fillMaxWidth(.8f))
     }
+    HorizontalDivider(
+        thickness = OkouSpace.hairline,
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
 }

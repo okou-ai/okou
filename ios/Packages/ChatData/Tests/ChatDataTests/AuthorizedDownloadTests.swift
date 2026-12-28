@@ -60,6 +60,62 @@ final class AuthorizedDownloadTests: XCTestCase {
     XCTAssertEqual(trace.all.count, 2)
   }
 
+  func testPreviewAndExportStaySeparateWhenFilePermissionsChange() async throws {
+    let host = try await storage { request in
+      .init(body: Data((request.url?.path == "/old" ? "preview" : "original").utf8))
+    }
+    let allowed = Mutex(false)
+    let api = ChatHTTPFixture.api { request in
+      try request.require("GET", "/api/artifact-references/abcde12345.csv")
+      return .init(
+        body: """
+          {"url":"\(host)/old","downloadUrl":"\(host)/current","filename":"report.csv",
+           "contentType":"text/csv","downloadAllowed":\(allowed.withLock { $0 }),
+           "target":{"kind":"file","id":"\(fixtureRun)"}}
+          """)
+    }
+    let commands = api.commands
+    defer { commands.closeFileCache() }
+    let files = commands.artifacts
+    let report = ChatArtifact(
+      source: .reference("abcde12345.csv", fragment: ""), filename: "report.csv")
+    let (_, preview) = try await files.previewFile(files.resolve(report), maximumSize: 128)
+    XCTAssertEqual(try Data(contentsOf: XCTUnwrap(preview).url), Data("preview".utf8))
+    allowed.withLock { $0 = true }
+    let (_, original) = try await files.download(report)
+    XCTAssertEqual(try Data(contentsOf: original.url), Data("original".utf8))
+    allowed.withLock { $0 = false }
+    let (access, reopened) = try await files.previewFile(files.resolve(report), maximumSize: 128)
+    XCTAssertEqual(try Data(contentsOf: XCTUnwrap(reopened).url), Data("preview".utf8))
+    do {
+      _ = try await files.download(access)
+      XCTFail("The previous download outlived its permission")
+    } catch APIClientError.downloadFailed(let status) { XCTAssertEqual(status, 403) }
+  }
+
+  func testOversizedPreviewKeepsTheDownloadRestrictionFromTheRenewedGrant() async throws {
+    let host = try await storage { request in
+      request.url?.path == "/old" ? .init(status: 403) : .init(body: Data(count: 256))
+    }
+    let trace = RequestEvidence()
+    let api = trace.server { request in
+      try request.require("GET", "/api/artifact-references/abcde12345.txt")
+      return .init(
+        body: """
+          {"url":"\(host)/current","downloadUrl":"\(host)/old","filename":"notes.txt",
+           "contentType":"text/plain","downloadAllowed":\(trace.all.count == 1)}
+          """)
+    }
+    let commands = api.commands
+    defer { commands.closeFileCache() }
+    let files = commands.artifacts
+    let notes = ChatArtifact(
+      source: .reference("abcde12345.txt", fragment: ""), filename: "notes.txt")
+    let (access, file) = try await files.previewFile(files.resolve(notes), maximumSize: 128)
+    XCTAssertNil(file)
+    XCTAssertFalse(access.downloadAllowed)
+  }
+
   func testARevokedUserCannotReopenPreviouslyCachedContent() async throws {
     let trace = RequestEvidence()
     let host = try await storage { _ in .init(body: Data("scoped".utf8)) }

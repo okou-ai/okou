@@ -2,17 +2,12 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isTransientApiFailure
-import ai.okou.android.api.retryAfterDelayMillis
-import ai.okou.android.api.retryAfterSeconds
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -22,12 +17,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
-
-private class ReceiptAccountReadSuperseded : CancellationException()
-
-internal fun interface ConnectorDirectoryRefresher {
-    fun refresh(browse: Boolean)
-}
 
 internal class ConnectorAuthorizationController(
     private val service: ConnectorService,
@@ -39,15 +28,14 @@ internal class ConnectorAuthorizationController(
     private val isForeground: () -> Boolean,
     private val onAccountChanged: ((target: ConnectorTarget, connectionId: String?) -> Unit)?,
     private val reportSessionFailure: (Exception, Job?) -> Unit,
-    private val readAccounts: suspend (ConnectorTarget) -> List<ConnectorSavedAccount>,
+    private val readReceiptAccounts: suspend (ConnectorTarget) -> List<ConnectorSavedAccount>,
     private val publishAccounts: (ConnectorTarget, List<ConnectorSavedAccount>) -> Unit,
     private val invalidateConnectionReads: () -> Unit,
-    private val cancelAccountReads: () -> Unit,
-    private val refreshDirectory: ConnectorDirectoryRefresher,
-    private val refreshDetail: () -> Unit,
+    private val pauseAccountReads: () -> Unit,
+    private val resumeAccountReads: () -> Unit,
+    private val refreshConnections: () -> Unit,
     private val cancelPolicyAccount: (target: ConnectorTarget, connectionId: String) -> Unit,
 ) {
-    private var receiptAccountRead: Job? = null
     private var deviceJob: Job? = null
     private var pendingExternalCode: String? = null
 
@@ -84,6 +72,17 @@ internal class ConnectorAuthorizationController(
                         state.copy(action = current.copy(busy = busy))
                     } else {
                         state
+                    }
+                }
+                if (!busy) {
+                    val state = mutableState.value
+                    val current = state.action
+                    if (
+                        current != null &&
+                            !current.reconciling &&
+                            current.target.target != state.target
+                    ) {
+                        dismissAction()
                     }
                 }
             },
@@ -123,8 +122,8 @@ internal class ConnectorAuthorizationController(
 
     fun refreshPendingVerification() = runner.refreshPendingVerification()
 
-    fun onNativeAuthorizationReturn(attemptId: String): Boolean =
-        runner.onNativeAuthorizationReturn(attemptId)
+    fun onNativeAuthorizationReturn(attemptId: String, ticket: String? = null): Boolean =
+        runner.onNativeAuthorizationReturn(attemptId, ticket)
 
     fun change(
         target: ConnectorAccountTarget,
@@ -150,10 +149,7 @@ internal class ConnectorAuthorizationController(
                 null
             },
             afterSuccess = {
-                if (isOpen() && isForeground()) {
-                    refreshDirectory.refresh(browse = true)
-                    refreshDetail()
-                }
+                if (isOpen() && isForeground()) refreshConnections()
             },
             write = write,
         )
@@ -202,19 +198,16 @@ internal class ConnectorAuthorizationController(
             method.grantKind == ConnectorAuthGrantKind.Manual ||
                 method.grantKind == ConnectorAuthGrantKind.None ||
                 method.grantKind == ConnectorAuthGrantKind.Automatic
+        // Stop reads before they can observe a grant without its receipt.
+        pauseAccountReads()
         runAuthorization(
             action = ConnectorAction(target, startsAuthorization = true, addedAccount = id == null),
             classifyFailure = { error -> error.directStartFailure(mayAuthorize) },
         ) {
-            // A directory read can observe the grant before its receipt reaches this action.
-            cancelAccountReads()
-            mutableState.update { current ->
-                if (current.connected.startedAt == null) current
-                else current.copy(connected = current.connected.copy(startedAt = null))
-            }
+            val proof = ConnectorOAuthProof()
             when (
                 val step = runner.fenced {
-                    service.start(target, method, values, allowNativeApp)
+                    service.start(target, method, values, proof, allowNativeApp)
                 }
             ) {
                 is ConnectorAuthorization.Receipt ->
@@ -230,6 +223,11 @@ internal class ConnectorAuthorizationController(
                             is ConnectorAuthorization.External -> step.expiresIn
                             else -> OAUTH_AUTHORIZATION_WINDOW
                         }
+                    if (
+                        step is ConnectorAuthorization.Browser ||
+                            step is ConnectorAuthorization.NativeApp
+                    )
+                        runner.retainProof(proof)
                     val deadline = runner.setDeadline(duration)
                     updateAction { it.copy(authorization = step) }
                     if (step is ConnectorAuthorization.Device) {
@@ -352,9 +350,13 @@ internal class ConnectorAuthorizationController(
                 ),
             classifyFailure = { error -> error.directStartFailure(mayAuthorize = false) },
         ) {
+            // The native attempt is over even if starting the browser attempt fails.
+            runner.resetTracking()
+            val proof = ConnectorOAuthProof()
             val browser = runner.fenced {
-                service.startBrowserOAuthFallback(action.target, step.methodId)
+                service.startBrowserOAuthFallback(action.target, step.methodId, proof)
             }
+            runner.retainProof(proof)
             runner.setDeadline(OAUTH_AUTHORIZATION_WINDOW)
             updateAction {
                 it.copy(
@@ -399,7 +401,10 @@ internal class ConnectorAuthorizationController(
             onStart = { startBusyAction(action) },
             onFailure = { error -> handleGoogleNativeFailure(action.target, error) },
         ) {
-            runner.fenced { service.completeGoogleNative(slug, step.state, trimmed) }
+            val proof = runner.takeProof() ?: throw ApiFailure.IncompatibleResponse()
+            runner.fenced {
+                service.completeOAuth(proof.google(step.attemptId, step.state, trimmed))
+            }
             runner.clearDeadline()
             updateAction {
                 it.copy(
@@ -432,13 +437,14 @@ internal class ConnectorAuthorizationController(
                 return@launchAuxiliary
             }
             var interval = step.interval
-            var nextWaitOverride: Duration? = null
+            var retryNotBefore: TimeMark? = null
             var outcomeUncertain = false
             while (runner.isAuthorized() && !deadline.hasPassedNow()) {
-                val plannedWait = nextWaitOverride ?: interval.coerceAtLeast(1.seconds)
-                nextWaitOverride = null
+                val plannedWait =
+                    retryNotBefore?.let { -it.elapsedNow() } ?: interval.coerceAtLeast(1.seconds)
                 delay(minOf(plannedWait, -deadline.elapsedNow()))
                 if (!runner.ensureAuthorized() || deadline.hasPassedNow()) break
+                retryNotBefore = null
                 try {
                     when (val result = runner.fenced { service.pollDevice(slug, step) }) {
                         is ConnectorDeviceResult.Waiting -> interval = result.interval
@@ -465,12 +471,8 @@ internal class ConnectorAuthorizationController(
                         endDeviceAuthorization(step, ConnectorProblem.DeviceAuthorizationFailed)
                         return@launchAuxiliary
                     }
-                    val retryAfter = retryAfterDelayMillis(error.retryAfterSeconds())?.milliseconds
-                    if (retryAfter != null) {
-                        nextWaitOverride = retryAfter
-                    } else {
-                        interval = maxOf(interval, 5.seconds)
-                    }
+                    retryNotBefore = runner.retryAfterDeadline(error)
+                    if (retryNotBefore == null) interval = maxOf(interval, 5.seconds)
                 }
             }
             if (!runner.ensureAuthorized()) return@launchAuxiliary
@@ -483,7 +485,8 @@ internal class ConnectorAuthorizationController(
                         problem = ConnectorProblem.VerificationPending,
                     )
                 }
-                checkAuthorization()
+                // Verification polls the same session even after the displayed code expires.
+                runner.refreshPendingVerification(retryNotBefore)
             } else {
                 endDeviceAuthorization(step, ConnectorProblem.DeviceCodeExpired)
             }
@@ -581,6 +584,7 @@ internal class ConnectorAuthorizationController(
                 runner.runExclusive(
                     onStart = { startBusyAction(action) },
                     onFailure = { error ->
+                        runner.recordRetryAfter(error)
                         updateAction {
                             it.copy(
                                 problem =
@@ -620,6 +624,8 @@ internal class ConnectorAuthorizationController(
         if (!action.browserOpened) return
         val slug = action.target.slug ?: return
         runner.checkBrowserCompletion(
+            service = service,
+            attemptId = attemptId,
             onStart = { startBusyAction(action) },
             readCompletion = { service.oauthCompletion(slug, attemptId) },
             onReceipt = { receipt -> finishAuthorization(action.target, receipt) },
@@ -711,44 +717,14 @@ internal class ConnectorAuthorizationController(
                     ConnectorResult.Authorized,
                     addedAccount = target.connectionId == null,
                 )
-                if (isOpen()) {
-                    refreshDirectory.refresh(browse = true)
-                    refreshDetail()
-                }
+                if (isOpen()) refreshConnections()
             },
             onFailure = { outcome -> applyAuthorizationFailure(target, outcome) },
         )
     }
 
-    private suspend fun readReceiptAccounts(target: ConnectorTarget): List<ConnectorSavedAccount> {
-        while (true) {
-            try {
-                return coroutineScope {
-                    val job = coroutineContext.job
-                    receiptAccountRead = job
-                    try {
-                        readAccounts(target)
-                    } finally {
-                        if (receiptAccountRead === job) receiptAccountRead = null
-                    }
-                }
-            } catch (_: ReceiptAccountReadSuperseded) {
-                // The grant already completed. Only its account read needs to run again.
-                currentCoroutineContext().ensureActive()
-            }
-        }
-    }
-
-    fun invalidateReceiptAccountRead(target: ConnectorTarget) {
-        val read = receiptAccountRead ?: return
-        if (mutableState.value.action?.target?.target == target) {
-            read.cancel(ReceiptAccountReadSuperseded())
-        }
-    }
-
     fun dismissAction() {
-        val state = mutableState.value
-        val action = state.action
+        val action = mutableState.value.action
         if (action?.busy == true) return
         if (action?.reconciling == true) {
             val receipt = action.authorization as? ConnectorAuthorization.Receipt
@@ -761,19 +737,7 @@ internal class ConnectorAuthorizationController(
         deviceJob = null
         pendingExternalCode = null
         mutableState.update { it.copy(action = null) }
-        if (action?.startsAuthorization == true && isOpen() && isForeground()) {
-            // Complete reads deferred by authorization when the screen is still waiting for them.
-            if (state.connected.data == null && state.connected.failure == null) {
-                refreshDirectory.refresh(browse = false)
-            }
-            if (
-                state.target == action.target.target &&
-                    state.accounts.data == null &&
-                    state.accounts.failure == null
-            ) {
-                refreshDetail()
-            }
-        }
+        if (action?.startsAuthorization == true) resumeAccountReads()
     }
 
     private fun startBusyAction(action: ConnectorAction) {
@@ -818,10 +782,7 @@ internal class ConnectorAuthorizationController(
                     problem = ConnectorProblem.VerificationPending,
                 )
             }
-            if (isOpen() && isForeground()) {
-                refreshDirectory.refresh(browse = true)
-                refreshDetail()
-            }
+            if (isOpen() && isForeground()) refreshConnections()
             return
         }
         if (
@@ -888,10 +849,7 @@ internal class ConnectorAuthorizationController(
                     )
             }
         }
-        if (isOpen() && isForeground()) {
-            refreshDirectory.refresh(browse = true)
-            refreshDetail()
-        }
+        if (isOpen() && isForeground()) refreshConnections()
     }
 
     private fun classifyExternalCodeFailure(

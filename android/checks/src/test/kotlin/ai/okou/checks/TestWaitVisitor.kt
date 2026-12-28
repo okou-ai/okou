@@ -1,27 +1,7 @@
 package ai.okou.checks
 
-import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtClass
-import org.jetbrains.kotlin.psi.KtDeclaration
-import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
-import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtForExpression
-import org.jetbrains.kotlin.psi.KtFunction
-import org.jetbrains.kotlin.psi.KtLambdaExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.jetbrains.kotlin.psi.KtParameter
-import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtPsiUtil
-import org.jetbrains.kotlin.psi.KtSimpleNameExpression
-import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
-import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
-import org.jetbrains.kotlin.psi.psiUtil.getQualifiedElementSelector
-import org.jetbrains.kotlin.psi.psiUtil.getQualifiedExpressionForSelector
-import org.jetbrains.kotlin.psi.psiUtil.getReceiverExpression
-import org.jetbrains.kotlin.psi.psiUtil.topParenthesizedParentOrMe
+import org.jetbrains.kotlin.psi.*
+import org.jetbrains.kotlin.psi.psiUtil.*
 
 private const val UI_AUTOMATOR = "androidx.test.uiautomator"
 
@@ -67,9 +47,8 @@ internal class TestWaitVisitor(private val report: (KtExpression, String) -> Uni
 
     override fun visitParameter(parameter: KtParameter) {
         super.visitParameter(parameter)
-        if (parameter.isLoopParameter || parameter.ownerFunction is KtFunction) {
+        if (parameter.isLoopParameter || parameter.ownerFunction is KtFunction)
             parameter.name?.let { bindings[it] = Binding() }
-        }
     }
 
     override fun visitDestructuringDeclaration(declaration: KtDestructuringDeclaration) {
@@ -102,10 +81,9 @@ internal class TestWaitVisitor(private val report: (KtExpression, String) -> Uni
         val name = expression.getReferencedName()
         if (name != "UiSelector" && name != "UiObject") return
         if (expression.isUiAutomatorReference()) {
-            report(
-                expression,
-                "replace $name with By and UiObject2, then use a bounded wait for the expected UI change",
-            )
+            val message =
+                "replace $name with By and UiObject2, then use a bounded wait for the expected UI change"
+            report(expression, message)
         }
     }
 
@@ -131,9 +109,8 @@ internal class TestWaitVisitor(private val report: (KtExpression, String) -> Uni
         if (
             expression.calleeExpression.name() == "takeRequest" &&
                 expression.valueArguments.isEmpty()
-        ) {
+        )
             report(expression, "use takeRequest(timeout, unit) and check for a missing request")
-        }
         // The receiver has run, but runOnIdle must wait before its lambda runs.
         val access = expression.getQualifiedExpressionForSelector() as? KtDotQualifiedExpression
         if (access != null) checkCall(access, expression)
@@ -149,10 +126,9 @@ internal class TestWaitVisitor(private val report: (KtExpression, String) -> Uni
                         (receiver as? KtDotQualifiedExpression)?.receiverExpression.lastName() ==
                             "TimeUnit"
                 ) {
-                    report(
-                        call,
-                        "replace blocking sleep with a signal, bounded condition or test clock",
-                    )
+                    val message =
+                        "replace blocking sleep with a signal, bounded condition or test clock"
+                    report(call, message)
                 }
             }
             "moveToState" -> {
@@ -178,11 +154,9 @@ internal class TestWaitVisitor(private val report: (KtExpression, String) -> Uni
                 val rule = receiver.binding() ?: return
                 val block = expression.getParentOfType<KtBlockExpression>(true) ?: return
                 val pause = pausedIn[rule]
-                if (pause != null && (block == pause || block.polls(rule, pause))) {
+                if (pause != null && (block == pause || block.polls(rule, pause)))
                     report(call, "use runOnUiThread for paused state or wait until RESUMED")
-                } else {
-                    idleWaits.getOrPut(rule) { mutableListOf() }.add(call)
-                }
+                else idleWaits.getOrPut(rule) { mutableListOf() }.add(call)
             }
         }
     }

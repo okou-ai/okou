@@ -150,6 +150,7 @@
     <string name="settings_auto_model_detail">Okou가 사용 가능한 모델을 선택</string>
     <string name="settings_model_plan_restricted">요금제 제한</string>
     <string name="settings_model_fast_usage">Fast mode는 ChatGPT 구독 한도를 %1$s배 사용합니다.</string>
+    <string name="settings_model_fast_usage_generic">Fast mode는 구독 한도를 더 많이 사용합니다.</string>
     <string name="settings_model_save_failed">기본 모델 변경을 확인하지 못했습니다.</string>
     <string name="settings_model_effort">추론 강도</string>
     <string name="settings_model_effort_low">낮음</string>
@@ -314,4 +315,5 @@
     <string name="settings_model_speed">속도</string>
     <string name="settings_model_speed_standard">표준</string>
     <string name="settings_model_speed_fast">빠름</string>
+    <string name="settings_model_speed_ultrafast">매우 빠름</string>
 </resources>

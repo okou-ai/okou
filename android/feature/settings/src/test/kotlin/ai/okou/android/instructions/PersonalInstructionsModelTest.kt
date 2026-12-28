@@ -4,6 +4,7 @@ package ai.okou.android.instructions
 
 import ai.okou.android.api.*
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.instructions.PersonalInstructionsDraftStore as DraftStore
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import androidx.test.core.app.ApplicationProvider
@@ -52,9 +53,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
         }
 
         fun updateSaved(content: String, version: String): PersonalInstructions =
-            saved.copy(content = content, version = version).also {
-                saved = it
-            }
+            saved.copy(content = content, version = version).also { saved = it }
 
         fun holdRead() =
             CompletableDeferred<PersonalInstructions>().also { deferred ->
@@ -78,7 +77,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
     protected inner class InstructionsEnv(
         private val scope: TestScope,
         val service: Service,
-        val store: PersonalInstructionsDraftStore,
+        val store: DraftStore,
         val failures: MutableList<Exception>,
         private val viewModels: MutableList<ViewModelStore>,
     ) {
@@ -178,7 +177,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
         try {
             val service = Service()
             val store =
-                PersonalInstructionsDraftStore(
+                DraftStore(
                     ApplicationProvider.getApplicationContext(),
                     directory(),
                     dispatcher,
@@ -959,8 +958,7 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         openWindow.openNow()
         assertEquals(InstructionsPhase.Ready, openWindow.state.phase)
 
-        val grantedScope = identity.copy(authorizationScope = "s2")
-        val granted = model(secondary, "granted", grantedScope)
+        val granted = model(secondary, "granted", identity.copy(authorizationScope = "s2"))
         assertEquals(InstructionsPhase.Failed, openWindow.state.phase)
         assertEquals(InstructionsPhase.Idle, granted.state.phase)
 
@@ -970,8 +968,7 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         granted.saveNow()
         assertEquals(InstructionsPhase.Unavailable, granted.state.phase)
 
-        val recoveredScope = identity.copy(authorizationScope = "s3")
-        val recovered = model(owners, "recovered", recoveredScope)
+        val recovered = model(owners, "recovered", identity.copy(authorizationScope = "s3"))
         assertEquals(InstructionsPhase.Idle, recovered.state.phase)
         assertEquals("Draft survives 403 and rescope", recovered.state.draft?.content)
 
@@ -1004,18 +1001,14 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
     }
 
     private fun withStore(
-        block:
-            suspend TestScope.(
-                open: suspend () -> PersonalInstructionsDraftStore,
-                dir: File,
-            ) -> Unit,
+        block: suspend TestScope.(open: suspend () -> DraftStore, dir: File) -> Unit,
     ) = runTest {
         val dir = temporary.newFolder()
         val dispatcher = StandardTestDispatcher(testScheduler)
-        var current: PersonalInstructionsDraftStore? = null
-        suspend fun open(): PersonalInstructionsDraftStore {
+        var current: DraftStore? = null
+        suspend fun open(): DraftStore {
             current?.close()
-            return PersonalInstructionsDraftStore(
+            return DraftStore(
                     ApplicationProvider.getApplicationContext(),
                     dir,
                     dispatcher,

@@ -30,7 +30,10 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ChatCard } from "./components/chat-card.tsx";
+import {
+  ChatActionCard,
+  ChatActionCardIcon,
+} from "./components/chat-action-card.tsx";
 import {
   formatAccountUsageReset,
   SubscriptionResetCreditExpiry,
@@ -47,12 +50,9 @@ export function SubscriptionResetCard({
 }) {
   return (
     <div className="@container w-full">
-      <ChatCard
-        data-testid="subscription-reset-card-shell"
-        className="h-[136px] w-full @[640px]:h-[88px]"
-      >
+      <ChatActionCard data-testid="subscription-reset-card-shell">
         <SubscriptionResetCardContent signals={signals} />
-      </ChatCard>
+      </ChatActionCard>
     </div>
   );
 }
@@ -167,7 +167,7 @@ function SubscriptionResetCardContent({
       <div
         data-testid="subscription-reset-card"
         aria-busy={refreshing || operation.state === "loading"}
-        className="flex h-full w-full flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center"
+        className="flex h-full w-full flex-col justify-between gap-3 p-4 text-left @[640px]:flex-row @[640px]:items-center"
       >
         <SubscriptionResetIdentity
           account={account}
@@ -291,15 +291,15 @@ function SubscriptionResetIdentityContent({
 }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-gray-50">
+      <ChatActionCardIcon>
         {account ? (
           <ProviderIcon type={account.type} size={22} />
         ) : (
           <Skeleton className="size-5 rounded-md" />
         )}
-      </div>
+      </ChatActionCardIcon>
       <div className="min-w-0">
-        <div className="flex h-5 min-w-0 items-center gap-2 text-sm font-medium">
+        <div className="flex h-5 min-w-0 items-center gap-2 text-[0.9375rem] font-medium">
           {loading ? (
             <Skeleton className="h-3 w-40 max-w-full" />
           ) : (
@@ -317,7 +317,7 @@ function SubscriptionResetIdentityContent({
             </Badge>
           ) : null}
         </div>
-        <div className="mt-0.5 flex h-5 min-w-0 items-center gap-1 text-xs leading-5 text-muted-foreground">
+        <div className="flex h-5 min-w-0 items-center gap-1 text-sm leading-5 text-muted-foreground">
           {loading ? (
             <LoadingSkeleton variant="text" label={notice ?? title} />
           ) : notice ? (
@@ -336,7 +336,7 @@ function SubscriptionResetIdentityContent({
               <ConnectorEntryStatus
                 label={connected}
                 tone="success"
-                className="shrink-0 gap-1 text-xs"
+                className="shrink-0 gap-1 text-sm"
               />
               {recovery ? (
                 <span aria-description={absolute} className="min-w-0 truncate">

@@ -15,6 +15,7 @@ export type CopyButtonProps = Omit<
   useRender.ComponentProps<"button", { copied: boolean }>,
   "children"
 > & {
+  onCopyFailed?: () => void;
   resetDelay?: number;
   showTooltip?: boolean;
 } & (
@@ -27,6 +28,7 @@ const CopyButton = React.forwardRef<HTMLButtonElement, CopyButtonProps>(
     {
       text,
       copyAction,
+      onCopyFailed,
       resetDelay = 2000,
       showTooltip = true,
       render,
@@ -64,6 +66,7 @@ const CopyButton = React.forwardRef<HTMLButtonElement, CopyButtonProps>(
       const finishCopy = (success: boolean) => {
         if (copyRequest.current === request) {
           setCopiedRequest(success ? request : null);
+          if (!success) onCopyFailed?.();
         }
       };
       const copy = async () => {

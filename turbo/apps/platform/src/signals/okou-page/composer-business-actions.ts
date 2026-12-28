@@ -12,7 +12,6 @@ import type {
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { pastedTextFile$ } from "../pasted-text.ts";
 import { ROUTES } from "../route-paths.ts";
 import { detachedNavigateTo$ } from "../route.ts";
@@ -223,7 +222,12 @@ function createFileTransferCommand(
   // A synchronous decision lets the DOM preserve native paste and selection
   // when the text is short or cannot be attached.
   return command(
-    ({ get, set }, transfer: FileTransfer, signal: AbortSignal) => {
+    (
+      { set },
+      transfer: FileTransfer,
+      rootSignal: AbortSignal,
+      signal: AbortSignal,
+    ) => {
       signal.throwIfAborted();
       let files = transfer.files;
       let text = "";
@@ -244,14 +248,13 @@ function createFileTransferCommand(
       if (text) {
         set(editor.insertPromptMarkdown$, text);
       }
-      const root = get(rootSignal$);
       const uploads = files.filter(allowUpload).map((file) => {
-        return set(draft.uploadAttachment$, file, root);
+        return set(draft.uploadAttachment$, file, rootSignal);
       });
       if (uploads.length === 0 && !text) {
         return;
       }
-      // Upload commands insert the chips synchronously. Start one page-owned
+      // Upload commands insert the chips synchronously. Start one view-owned
       // save for the batch, while each upload keeps its existing root lifetime.
       return Promise.all([...uploads, set(saveDraft$, signal)]);
     },

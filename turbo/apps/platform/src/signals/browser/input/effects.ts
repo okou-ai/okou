@@ -1,6 +1,11 @@
 import { command, state, type State } from "ccstate";
 import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
-import { detach, Reason } from "../../utils.ts";
+import {
+  createDeferredPromise,
+  detach,
+  Reason,
+  type DeferredPromise,
+} from "../../utils.ts";
 import type { CdpClient } from "../cdp/client.ts";
 import { CdpFault, requestDetails } from "../cdp/errors.ts";
 
@@ -16,9 +21,6 @@ type Params<M extends Method> = ProtocolMapping.Commands[M]["paramsType"][0];
 export type InputOperation<M extends Method = Method> = {
   [K in M]: { readonly method: K; readonly params: Params<K> };
 }[M];
-export type InputReceipt<T = unknown> =
-  | { readonly ok: true; readonly result: T }
-  | { readonly ok: false; readonly error: unknown };
 type EffectPhase = "input" | "cleanup";
 type CompletionPhase = "completion" | "suspension" | "retirement";
 
@@ -72,26 +74,26 @@ function receiptFault(
 }
 
 interface PendingEffect {
-  readonly promise: Promise<InputReceipt>;
+  readonly done: DeferredPromise<void>;
   readonly neutralHover: boolean;
 }
 
 function pendingRequiredReceipts(
-  receipts: ReadonlyMap<object, PendingEffect>,
-): readonly Promise<InputReceipt>[] {
+  receipts: ReadonlySet<PendingEffect>,
+): readonly Promise<void>[] {
   return [...receipts.values()]
     .filter((receipt) => {
       return !receipt.neutralHover;
     })
     .map((receipt) => {
-      return receipt.promise;
+      return receipt.done.promise;
     });
 }
 
 interface EffectState {
   readonly client: CdpClient;
   readonly sessionId: string;
-  readonly receipts$: State<ReadonlyMap<object, PendingEffect>>;
+  readonly receipts$: State<ReadonlySet<PendingEffect>>;
   readonly failed$: State<CdpFault | null>;
   readonly imeSupported$: State<boolean>;
   readonly imeUnsupported$: State<CdpFault | null>;
@@ -109,68 +111,64 @@ function createEffectReceipts(graph: EffectState) {
   const receive$ = command(
     async (
       { get, set },
-      token: object,
+      receipt: PendingEffect,
       operation: InputOperation,
       phase: EffectPhase,
       signal: AbortSignal,
-    ): Promise<InputReceipt> => {
+    ): Promise<unknown> => {
       using _receipt = {
         [Symbol.dispose]: () => {
-          const remaining = new Map(get(receipts$));
-          remaining.delete(token);
+          const remaining = new Set(get(receipts$));
+          remaining.delete(receipt);
+          if (!receipt.done.settled()) {
+            receipt.done.resolve();
+          }
           set(receipts$, remaining);
         },
       };
-      const [result] = await Promise.allSettled([
-        client.request(
-          operation.method,
-          operation.params,
-          sessionId,
-          undefined,
-          signal,
-        ),
-      ]);
+      const result = await client.exchange(
+        operation.method,
+        operation.params,
+        sessionId,
+        undefined,
+        signal,
+      );
       signal.throwIfAborted();
-      if (result.status === "fulfilled") {
-        if (operation.method === "Input.imeSetComposition") {
-          set(imeSupported$, true);
-        }
-      } else if (
-        operation.method === "Input.imeSetComposition" &&
-        result.reason instanceof CdpFault &&
-        result.reason.code === -32_601
-      ) {
-        set(
-          imeUnsupported$,
-          get(imeUnsupported$) ??
-            receiptFault(operation.method, phase, result.reason),
-        );
-      } else {
-        const rejectedNavigation =
-          (operation.method === "Page.navigate" ||
-            operation.method === "Page.reload" ||
-            operation.method === "Page.navigateToHistoryEntry") &&
-          result.reason instanceof CdpFault &&
-          result.reason.code !== undefined;
-        // A native navigation error response settles that command, not the
-        // document's outcome. An unconfirmed neutral hover whose target
-        // detached or connection closed creates no held-input cleanup
-        // obligation, but its request still rejects below. Independent release
-        // failures and every earlier failed receipt remain sticky.
+      if (result instanceof CdpFault) {
+        const fault = result;
         if (
-          !rejectedNavigation &&
-          !isUnconfirmedNeutralHover(operation, phase, result.reason)
+          operation.method === "Input.imeSetComposition" &&
+          fault.code === -32_601
         ) {
           set(
-            failed$,
-            get(failed$) ??
-              receiptFault(operation.method, phase, result.reason),
+            imeUnsupported$,
+            get(imeUnsupported$) ??
+              receiptFault(operation.method, phase, fault),
           );
+        } else {
+          const rejectedNavigation =
+            (operation.method === "Page.navigate" ||
+              operation.method === "Page.reload" ||
+              operation.method === "Page.navigateToHistoryEntry") &&
+            fault.code !== undefined;
+          // Neither a rejected navigation nor a lost neutral hover leaves
+          // held input. Every earlier failed release remains sticky.
+          if (
+            !rejectedNavigation &&
+            !isUnconfirmedNeutralHover(operation, phase, fault)
+          ) {
+            set(
+              failed$,
+              get(failed$) ?? receiptFault(operation.method, phase, fault),
+            );
+          }
         }
+        return fault;
       }
-      return result.status === "fulfilled"
-        ? { ok: true, result: result.value }
-        : { ok: false, error: result.reason };
+      if (operation.method === "Input.imeSetComposition") {
+        set(imeSupported$, true);
+      }
+      return result;
     },
   );
   const issue$ = command(
@@ -178,7 +176,7 @@ function createEffectReceipts(graph: EffectState) {
       { get, set },
       operation: InputOperation,
       phase: EffectPhase,
-    ): Promise<InputReceipt> => {
+    ): Promise<unknown> => {
       if (get(receipts$).size >= 128) {
         set(
           failed$,
@@ -192,26 +190,16 @@ function createEffectReceipts(graph: EffectState) {
         );
         const error = new CdpFault("input", "Too many pending input effects.");
         client.close(error);
-        return Promise.resolve({ ok: false, error });
+        return Promise.reject(error);
       }
-      const token = Object.freeze({});
-      // Resolve the fixed native wire owner when work is admitted, never while
-      // constructing this graph inside an identity-derived computed.
-      const receipt = set(
-        receive$,
-        token,
-        operation,
-        phase,
-        graph.client.signal,
-      );
-      set(
-        receipts$,
-        new Map(get(receipts$)).set(token, {
-          promise: receipt,
-          neutralHover: isNeutralHover(operation, phase),
-        }),
-      );
-      return receipt;
+      // The drain tracks native lifetime only. The actual response belongs
+      // to the issuer and may reject before a later cleanup joins this set.
+      const receipt = {
+        done: createDeferredPromise<void>(graph.client.signal),
+        neutralHover: isNeutralHover(operation),
+      };
+      set(receipts$, new Set(get(receipts$)).add(receipt));
+      return set(receive$, receipt, operation, phase, graph.client.signal);
     },
   );
   return { issue$ };
@@ -223,23 +211,9 @@ function createEffectRequests(
 ) {
   const { receipts$, failed$, imeSupported$, imeUnsupported$ } = graph;
   const { issue$ } = receipts;
-  const awaitRequest$ = command(
-    async (
-      { set },
-      operation: InputOperation,
-      signal: AbortSignal,
-    ): Promise<unknown> => {
-      const outcome = await set(issue$, operation, "input");
-      signal.throwIfAborted();
-      if (!outcome.ok) {
-        throw outcome.error;
-      }
-      return outcome.result;
-    },
-  );
   const request$ = command(
     ({ set }, operation: InputOperation): Promise<unknown> => {
-      return set(awaitRequest$, operation, graph.client.signal);
+      return set(issue$, operation, "input");
     },
   );
   const notify$ = command(({ set }, operation: InputOperation): void => {
@@ -254,11 +228,11 @@ function createEffectRequests(
       { get },
       phase: CompletionPhase,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<void | CdpFault> => {
       while (get(receipts$).size) {
         await Promise.all(
           [...get(receipts$).values()].map((receipt) => {
-            return receipt.promise;
+            return receipt.done.promise;
           }),
         );
         signal.throwIfAborted();
@@ -267,7 +241,7 @@ function createEffectRequests(
       const failure =
         get(failed$) ?? (get(imeSupported$) ? get(imeUnsupported$) : null);
       if (failure) {
-        throw new CdpFault(
+        return new CdpFault(
           "input",
           "Original input cleanup is unconfirmed.",
           undefined,
@@ -282,11 +256,23 @@ function createEffectRequests(
       }
     },
   );
-  const completion$ = command(
-    ({ set }, phase: CompletionPhase = "completion"): Promise<void> => {
-      return set(awaitCompletion$, phase, graph.client.signal);
+  const requireCompletion$ = command(
+    async ({ set }, phase: CompletionPhase, signal: AbortSignal) => {
+      const fault = await set(awaitCompletion$, phase, signal);
+      signal.throwIfAborted();
+      if (fault) {
+        throw fault;
+      }
     },
   );
+  const completion$ = command(
+    ({ set }, phase: CompletionPhase = "completion"): Promise<void> => {
+      return set(requireCompletion$, phase, graph.client.signal);
+    },
+  );
+  const suspension$ = command(({ set }) => {
+    return set(awaitCompletion$, "suspension", graph.client.signal);
+  });
   const awaitDrain$ = command(
     async ({ get }, signal: AbortSignal): Promise<void> => {
       for (
@@ -303,7 +289,7 @@ function createEffectRequests(
   const drain$ = command(({ set }): Promise<void> => {
     return set(awaitDrain$, graph.client.signal);
   });
-  return { request$, notify$, completion$, drain$ };
+  return { request$, notify$, completion$, suspension$, drain$ };
 }
 
 /** Native receipts retain their original session, independently of input admission. */
@@ -311,7 +297,7 @@ export function createInputEffects(client: CdpClient, sessionId: string) {
   const graph: EffectState = {
     client,
     sessionId,
-    receipts$: state(new Map()),
+    receipts$: state(new Set()),
     failed$: state(null),
     imeSupported$: state(false),
     imeUnsupported$: state(null),

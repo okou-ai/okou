@@ -34,7 +34,7 @@ final class MessageAttachmentVideoTests: XCTestCase {
     let url = try XCTUnwrap(content.contentURL)
     XCTAssertTrue(url.isFileURL)
     XCTAssertEqual(try Data(contentsOf: url), data)
-    XCTAssertEqual(content.file?.url, url)
+    XCTAssertEqual(content.shareableFile?.url, url)
   }
 
   func testRemoteVideoStreamsUntilSharingAndRechecksAccessBeforeReusingTheDownload() async throws {

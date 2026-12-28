@@ -930,11 +930,8 @@ async fn initial_refresh_cancels_in_flight_attempt() {
         let attempts = Arc::clone(&attempts_for_refresh);
         async move {
             attempts.fetch_add(1, Ordering::SeqCst);
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => Err::<(), _>(initial_refresh_cancelled_error()),
-                () = std::future::pending::<()>() => unreachable!(),
-            }
+            cancel.cancelled().await;
+            Err::<(), _>(initial_refresh_cancelled_error())
         }
     };
 
@@ -970,11 +967,8 @@ async fn periodic_refresh_cancels_in_flight_attempt() {
         let attempts = Arc::clone(&attempts_for_refresh);
         async move {
             attempts.fetch_add(1, Ordering::SeqCst);
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => Err(initial_refresh_cancelled_error()),
-                () = std::future::pending::<()>() => unreachable!(),
-            }
+            cancel.cancelled().await;
+            Err(initial_refresh_cancelled_error())
         }
     };
 

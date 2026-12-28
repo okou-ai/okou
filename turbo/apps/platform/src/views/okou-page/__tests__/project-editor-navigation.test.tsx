@@ -669,6 +669,37 @@ test("The Project page offers F2 rename", async () => {
   expect(within(dialog).getByRole("textbox")).toHaveValue("Launch");
 });
 
+test("Navigating during a project shortcut cancels the old request and binds the next shortcut to the new page", async () => {
+  const launch = chatListProject("Launch", "a0");
+  const research = chatListProject("Research", "a1");
+  const started = context.mocks.deferred<AbortSignal>();
+  const finish = context.mocks.deferred<void>();
+  context.mocks.api(
+    projectsContract.update,
+    async ({ request, params, body, respond }) => {
+      const project = params.id === launch.id ? launch : research;
+      if (project === launch) {
+        started.resolve(request.signal);
+        await finish.promise;
+      }
+      return respond(200, { ...project, archived: body.archived });
+    },
+  );
+  await openProjectForArchiveShortcut(launch, research);
+  pressMacArchiveShortcut();
+  const request = await started.promise;
+  click(await findFastControl("link", "New chat in Research"));
+  await waitFor(() => {
+    expect(location.pathname).toBe(`/projects/${research.id}`);
+    expect(request.aborted).toBeTruthy();
+  });
+  finish.resolve();
+  pressMacArchiveShortcut();
+  await waitFor(() => {
+    expect(projectRows(research.id)).toHaveLength(0);
+  });
+});
+
 test("The Mac archive shortcut toggles the current Project and follows focus to another Project row", async () => {
   const launch = chatListProject("Launch", "a0");
   const research = chatListProject("Research", "a1");

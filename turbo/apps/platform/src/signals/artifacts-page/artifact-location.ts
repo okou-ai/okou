@@ -1,4 +1,6 @@
-import { panelSearchParams$ } from "../route.ts";
+import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
+import { uuid } from "zod";
+import { panelSearchParams$, pathParams$ } from "../route.ts";
 import { artifactIdPathParamsSchema } from "@okouai/api-contracts/validators/artifact-catalog";
 import { computed } from "ccstate";
 
@@ -27,3 +29,11 @@ export function threadArtifactId(threadId: string) {
       : null;
   });
 }
+
+export const sharedArtifactReference$ = computed((get) => {
+  const requestedId = String(get(pathParams$)?.artifactShareId ?? "");
+  const legacyId = uuid().safeParse(requestedId);
+  return legacyId.success
+    ? artifactReferencePath(legacyId.data).slice("/artifacts/".length)
+    : requestedId;
+});

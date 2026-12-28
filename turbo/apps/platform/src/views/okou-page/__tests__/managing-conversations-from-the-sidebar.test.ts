@@ -5,7 +5,11 @@ import {
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadArchiveContract,
+  chatThreadMuteContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import {
   click,
   setupPage,
@@ -139,6 +143,37 @@ test("sidebar-chat-history-012 Undoing a mute restores the unread marker after e
     findFastControl("link", /Quiet task Unread/),
   ).resolves.toBeVisible();
 });
+test.each(["Archive", "Mute"] as const)(
+  "%s finishes after opening another conversation and Undo still targets the original chat",
+  async (operation) => {
+    await workspace([release, incident, quiet], route(release.id), quiet.id);
+    const sent = context.mocks.deferred<void>();
+    const receipt = context.mocks.deferred<void>();
+    const endpoint =
+      operation === "Archive"
+        ? chatThreadArchiveContract.archive
+        : chatThreadMuteContract.mute;
+    context.mocks.api(endpoint, async ({ respond }) => {
+      sent.resolve();
+      await receipt.promise;
+      return respond(204);
+    });
+
+    await action("Quiet task", operation);
+    await sent.promise;
+    click(await findFastControl("link", "Incident notes"));
+    await waitFor(() => {
+      expect(document.title).toContain("Incident notes");
+    });
+    receipt.resolve();
+    click(await findFastControl("button", "Undo"));
+    await expect(
+      findFastControl("link", /Quiet task Unread/),
+    ).resolves.toBeInTheDocument();
+    expect(location.pathname).toBe(route(incident.id));
+  },
+);
+
 test("sidebar-chat-history-018 Unmuting the only filtered chat empties Muted and Show all chats restores the inbox", async () => {
   await workspace([release, { ...quiet, muted: true }], route(release.id));
   await filter("Muted");

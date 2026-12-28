@@ -694,6 +694,7 @@ jobs:
         env: &android-build-env
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           # Match the Android CI workflow's 4-worker Gradle heap; checkReleaseBuilds = false
           # keeps lintVital out of assembleRelease so R8 runs without lint contention.
           GRADLE_OPTS: >-
@@ -1691,6 +1692,12 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add "$TARGET_TRIPLE"
+
+      - name: Prepare pinned local agent tools
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          TARGET_TRIPLE: ${{ matrix.target }}
+        run: python3 desktop/scripts/agent_tools.py "$TARGET_TRIPLE"
 
       - name: Build okou-node release binary
         env:

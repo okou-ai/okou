@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_use_project">Usar este proyecto</string>
+    <string name="composer_create_on_first_send">El proyecto se creará cuando envíes tu primer mensaje.</string>
+    <string name="project_folder">Carpeta del ordenador</string>
+    <string name="project_folder_optional">Opcional</string>
+    <string name="project_folder_choose_computer">Elegir ordenador</string>
+    <string name="project_folder_choose">Elegir carpeta</string>
+    <string name="project_folder_my">Mis ordenadores</string>
+    <string name="project_folder_shared">Compartidos conmigo</string>
+    <string name="project_folder_search">Buscar ordenadores</string>
+    <string name="project_folder_loading">Cargando…</string>
+    <string name="project_folder_offline">Sin conexión</string>
+    <string name="project_folder_none">No hay ordenadores disponibles. Puedes crear un proyecto sin carpeta.</string>
+    <string name="project_folder_load_computers">No se han podido cargar los ordenadores.</string>
+    <string name="project_folder_path">Ruta de la carpeta</string>
+    <string name="project_folder_open">Abrir carpeta</string>
+    <string name="project_folder_up">Carpeta superior</string>
+    <string name="project_folder_select">Seleccionar «%1$s»</string>
+    <string name="project_folder_clear">Quitar selección de carpeta</string>
+    <string name="project_folder_empty">Sin subcarpetas</string>
+    <string name="project_folder_truncated">Es posible que falten algunas carpetas. Escribe una ruta para abrir otra.</string>
+    <string name="project_folder_permanent">No podrás cambiar ni quitar la carpeta una vez creado el proyecto.</string>
+    <string name="project_folder_discard">Se descartarán el nombre y la selección de carpeta.</string>
+    <string name="project_folder_access">Ya no tienes acceso. Elige otro ordenador o quita la selección.</string>
+    <string name="project_folder_denied">No tienes permiso para abrir esta carpeta.</string>
+    <string name="project_folder_missing">Carpeta no encontrada. Comprueba la ruta.</string>
+    <string name="project_folder_disconnected">No se pudieron leer las carpetas. Comprueba la conexión y vuelve a intentarlo.</string>
+    <string name="project_folder_unsupported">Actualiza Okou en el ordenador para explorar carpetas.</string>
+    <string name="project_folder_invalid">Ruta no válida. Elige otra carpeta.</string>
+</resources>

@@ -506,9 +506,27 @@ test.each([
       "Add the event verification tokens",
       "Configure the OAuth redirect URL",
       "Import app and user scopes",
-      "Configure event delivery",
-      "Publish the app",
     ]) {
+      await press("Next");
+      await expect(screen.findByText(title)).resolves.toBeInTheDocument();
+    }
+    const imported: unknown = JSON.parse(
+      screen.getByTestId("feishu-scope-import-json").textContent,
+    );
+    const minutes = expect.arrayContaining([
+      "minutes:minutes.transcript:export",
+      "vc:note:read",
+    ]);
+    const noMinutes = expect.not.arrayContaining([
+      expect.stringMatching(/^(minutes|vc):/u),
+    ]);
+    expect(imported).toMatchObject({
+      scopes: {
+        tenant: noMinutes,
+        user: provider === "feishu" ? minutes : noMinutes,
+      },
+    });
+    for (const title of ["Configure event delivery", "Publish the app"]) {
       await press("Next");
       await expect(screen.findByText(title)).resolves.toBeInTheDocument();
     }

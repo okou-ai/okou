@@ -17,9 +17,7 @@ class SqliteDatabaseReaderTest {
 
     private fun createDatabase(name: String, vararg statements: String): File {
         val file = File(temporary.newFolder(), name)
-        BundledSQLiteDriver().open(file.path).use { connection ->
-            for (sql in statements) connection.execSQL(sql)
-        }
+        BundledSQLiteDriver().open(file.path).use { for (sql in statements) it.execSQL(sql) }
         return file
     }
 
@@ -54,6 +52,7 @@ class SqliteDatabaseReaderTest {
                 "mixed.sqlite",
                 "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
                 "INSERT INTO users VALUES (1, 'Ada'), (2, 'Grace')",
+                "CREATE TABLE pragma_table_list (entry TEXT)",
                 "CREATE VIEW active_users AS SELECT id, name FROM users",
                 "CREATE VIEW broken_view AS SELECT * FROM missing_table",
                 "CREATE VIRTUAL TABLE docs_fts USING fts5(title, body)",
@@ -65,17 +64,17 @@ class SqliteDatabaseReaderTest {
 
         val tableNames = index.tables.map { it.name }
         assertTrue("users" in tableNames)
+        assertTrue("pragma_table_list" in tableNames)
         assertFalse("docs_fts" in tableNames)
         val users = index.tables.first { it.name == "users" }
         assertEquals(2, users.rowCount)
         assertFalse(users.rowCountCapped)
-        assertEquals(
+        val expected =
             listOf(
                 SqliteColumn("id", "INTEGER", isPrimaryKey = true),
                 SqliteColumn("name", "TEXT", isPrimaryKey = false),
-            ),
-            users.columns,
-        )
+            )
+        assertEquals(expected, users.columns)
 
         assertEquals(listOf("active_users", "broken_view"), index.views.map { it.name })
         val activeView = index.views[0]
@@ -90,7 +89,49 @@ class SqliteDatabaseReaderTest {
         assertEquals(SqliteObjectKind.VirtualTable, virtual.kind)
         assertTrue(virtual.columns.isEmpty())
         assertNull(virtual.rowCount)
-        assertEquals(TableResult.UnsupportedVirtual, DatabaseReader.readTablePage(db, virtual))
+        assertEquals(TableResult.Unsupported, DatabaseReader.readTablePage(db, virtual))
+        assertEquals(TableResult.Unsupported, DatabaseReader.readTablePage(db, activeView))
+
+        val refreshed = inspectReady(db).tables.first { it.name == "users" }
+        val page = (DatabaseReader.readTablePage(db, refreshed) as TableResult.Ready).page
+        assertEquals(SqliteCellValue.Text("Ada"), page.rows.first()[1])
+    }
+
+    @Test
+    fun refusesAViewThatReplacedAnInspectedTable() = runTest {
+        val db = createDatabase("changed.db", "CREATE TABLE items (label TEXT)")
+        val items = inspectReady(db).tables.single()
+        BundledSQLiteDriver().open(db.path).use { conn ->
+            conn.execSQL("DROP TABLE items")
+            conn.execSQL("CREATE VIEW items AS SELECT 'view' AS label")
+        }
+
+        assertEquals(TableResult.Unsupported, DatabaseReader.readTablePage(db, items))
+    }
+
+    @Test
+    fun recognizesVirtualTablesWithCommentsInStoredSql() = runTest {
+        val ddl = "CREATE /* search */ VIRTUAL -- index\n TABLE docs USING fts5(title)"
+        // SQLite normalizes CREATE prefixes. Preserve the comments in this fixture on disk.
+        val db =
+            createDatabase(
+                "commented.db",
+                "CREATE VIRTUAL TABLE docs USING fts5(title)",
+                "PRAGMA writable_schema = ON",
+                "UPDATE sqlite_schema SET sql = '$ddl' WHERE name = 'docs'",
+                "PRAGMA writable_schema = OFF",
+            )
+        BundledSQLiteDriver().open(db.path).use { conn ->
+            conn.prepare("SELECT sql FROM sqlite_schema WHERE name = 'docs'").use { stmt ->
+                assertTrue(stmt.step())
+                assertEquals(ddl, stmt.getText(0))
+            }
+        }
+
+        val virtual = inspectReady(db).unsupportedObjects.single()
+        assertEquals("docs", virtual.name)
+        assertNull(virtual.rowCount)
+        assertEquals(TableResult.Unsupported, DatabaseReader.readTablePage(db, virtual))
     }
 
     @Test
@@ -99,23 +140,27 @@ class SqliteDatabaseReaderTest {
             createDatabase(
                 "counts.sqlite",
                 "CREATE TABLE many (id INTEGER PRIMARY KEY)",
-                "WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM cnt WHERE x < 1005) " +
+                "WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM cnt WHERE x < 1001) " +
                     "INSERT INTO many SELECT x FROM cnt",
-                "CREATE TABLE few (id INTEGER PRIMARY KEY)",
-                "INSERT INTO few VALUES (1), (2), (3)",
+                "CREATE TABLE at_limit AS SELECT id FROM many LIMIT 1000",
+                "CREATE TABLE few AS SELECT id FROM many LIMIT 3",
+                "CREATE TABLE empty_table (id INTEGER PRIMARY KEY)",
                 "CREATE VIEW many_view AS SELECT id FROM many",
             )
 
         val index = inspectReady(db)
-        val few = index.tables.first { it.name == "few" }
-        val many = index.tables.first { it.name == "many" }
-        val view = index.views.single()
+        val tables = index.tables.associateBy { it.name }
+        fun assertCount(name: String, expected: Int, capped: Boolean) {
+            val table = tables.getValue(name)
+            assertEquals(name, expected, table.rowCount)
+            assertEquals(name, capped, table.rowCountCapped)
+        }
 
-        assertEquals(3, few.rowCount)
-        assertFalse(few.rowCountCapped)
-        assertEquals(MAX_SQLITE_ROW_COUNT_SCAN, many.rowCount)
-        assertTrue(many.rowCountCapped)
-        assertNull(view.rowCount)
+        assertCount("empty_table", 0, capped = false)
+        assertCount("few", 3, capped = false)
+        assertCount("at_limit", 1_000, capped = false)
+        assertCount("many", 1_000, capped = true)
+        assertNull(index.views.single().rowCount)
     }
 
     @Test
@@ -132,8 +177,7 @@ class SqliteDatabaseReaderTest {
         File(dir, "wal.sqlite-shm").delete()
         File(dir, "wal.sqlite-journal").delete()
 
-        val table = inspectReady(db).tables.single()
-        val page = DatabaseReader.readTablePage(db, table)
+        val page = DatabaseReader.readTablePage(db, inspectReady(db).tables.single())
         assertEquals(1, (page as TableResult.Ready).page.rows.size)
 
         assertFalse(File(dir, "wal.sqlite-wal").exists())
@@ -201,6 +245,7 @@ class SqliteDatabaseReaderTest {
 
         val table = inspectReady(db).tables.single()
         assertEquals("order \"items\" 2026", table.name)
+        assertEquals(1, table.rowCount)
         assertEquals(listOf("select", "用户 名称"), table.columns.map { it.name })
 
         val ready = DatabaseReader.readTablePage(db, table) as TableResult.Ready
@@ -256,12 +301,33 @@ class SqliteDatabaseReaderTest {
     }
 
     @Test
+    fun schemaOverflowOnlyTruncatesThePreviewWhenStoredColumnsExceedTheLimit() = runTest {
+        val columns = (1 until MAX_SQLITE_COLUMNS).joinToString(", ") { "c$it INTEGER" }
+        val schema = "$columns, computed AS (c1 + 1) VIRTUAL, last_stored INTEGER"
+        val db =
+            createDatabase(
+                "computed.sqlite",
+                "CREATE TABLE fits ($schema)",
+                "CREATE TABLE over ($schema, extra INTEGER)",
+            )
+        val tables = inspectReady(db).tables.associateBy { it.name }
+        for (name in listOf("fits", "over")) {
+            val table = tables.getValue(name)
+            assertTrue(table.hasMoreColumns)
+            assertEquals("computed", table.columns.last().name)
+            val page = (DatabaseReader.readTablePage(db, table) as TableResult.Ready).page
+            assertEquals("last_stored", page.columns.last().name)
+            assertEquals(name == "over", page.truncatedColumns)
+            assertEquals(page.truncatedColumns, table.storedColumnCount > MAX_SQLITE_COLUMNS)
+        }
+    }
+
+    @Test
     fun capsInspectedObjectsAtTwoHundred() = runTest {
         val statements =
             (1..202).map { "CREATE TABLE t_${it.toString().padStart(3, '0')} (id INT)" }
-        val db = createDatabase("many_tables.sqlite", *statements.toTypedArray())
 
-        val index = inspectReady(db)
+        val index = inspectReady(createDatabase("many_tables.sqlite", *statements.toTypedArray()))
         assertEquals(MAX_SQLITE_OBJECTS, index.objects.size)
         assertTrue(index.truncatedObjects)
     }
@@ -317,27 +383,41 @@ class SqliteDatabaseReaderTest {
     }
 
     @Test
-    fun excludesSqliteInternalTablesAndIncludesGeneratedColumns() = runTest {
+    fun excludesInternalTablesAndOnlyProjectsStoredValuesWithinThePageBudget() = runTest {
         val db =
             createDatabase(
                 "internal.sqlite",
                 "CREATE TABLE orders (" +
                     "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
                     "qty INTEGER, " +
+                    "doubled INTEGER GENERATED ALWAYS AS (qty * 2) VIRTUAL, " +
                     "price INTEGER, " +
                     "total INTEGER GENERATED ALWAYS AS (qty * price) STORED" +
                     ")",
-                "INSERT INTO orders (qty, price) VALUES (3, 15)",
+                "INSERT INTO orders (qty, price) VALUES (3, 15), (4, 20)",
             )
 
         val index = inspectReady(db)
         assertEquals(listOf("orders"), index.tables.map { it.name })
         val orders = index.tables.single()
-        assertNotNull(orders.columns.firstOrNull { it.name == "total" })
+        assertEquals(
+            listOf("id", "qty", "doubled", "price", "total"),
+            orders.columns.map { it.name },
+        )
         assertTrue(orders.columns.first { it.name == "id" }.isPrimaryKey)
 
-        val page = (DatabaseReader.readTablePage(db, orders) as TableResult.Ready).page
-        assertEquals(SqliteCellValue.Number("45"), page.rows.single().last())
+        val page =
+            (DatabaseReader.readTablePage(db, orders, maxColumns = 4, maxCells = 8)
+                    as TableResult.Ready)
+                .page
+        assertEquals(listOf("id", "qty", "price", "total"), page.columns.map { it.name })
+        assertEquals(page.columns.size, orders.storedColumnCount)
+        assertEquals(
+            listOf(listOf("1", "3", "15", "45"), listOf("2", "4", "20", "80")),
+            page.rows.map { row -> row.map { (it as SqliteCellValue.Number).value } },
+        )
+        assertFalse(page.truncatedRows)
+        assertFalse(page.truncatedColumns)
     }
 
     @Test

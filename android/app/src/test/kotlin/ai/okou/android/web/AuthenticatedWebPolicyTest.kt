@@ -1,17 +1,14 @@
 package ai.okou.android.web
 
 import ai.okou.android.web.AuthenticatedWebNavigationDecision as NavigationDecision
+import ai.okou.android.web.AuthenticatedWebPopupDecision as PopupDecision
 import java.util.Base64
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
 class AuthenticatedWebPolicyTest {
-    private val policy =
-        AuthenticatedWebPolicy(
-            webOrigin = "https://app.okou.ai".toHttpUrl(),
-            clerkFrontendApiHost = "clerk.okou.ai",
-        )
+    private val policy = AuthenticatedWebPolicy("https://app.okou.ai".toHttpUrl(), "clerk.okou.ai")
 
     private fun encodedKey(kind: String, env: String, payload: String): String =
         "${kind}_${env}_" +
@@ -50,13 +47,10 @@ class AuthenticatedWebPolicyTest {
     fun canOpenInAppAuthWebChecksVersionBeforeLoadingMultiProfileFeature() {
         var multiProfileChecks = 0
         fun check(version: String?, multiProfile: Boolean) =
-            canOpenInAppAuthWeb(
-                resolveVersionName = { version },
-                checkMultiProfileSupported = {
-                    multiProfileChecks++
-                    multiProfile
-                },
-            )
+            canOpenInAppAuthWeb(resolveVersionName = { version }) {
+                multiProfileChecks++
+                multiProfile
+            }
         assertFalse(check("137.0.7151.115", true))
         assertFalse(check(null, true))
         assertEquals(0, multiProfileChecks)
@@ -106,15 +100,13 @@ class AuthenticatedWebPolicyTest {
     fun decidePopupNavigationBlocksClerkHostsUnsafeSchemesAndStripsClerkParams() =
         listOf(
                 "https://docs.example.com/guide?tab=1&__clerk_handshake=secret" to
-                    AuthenticatedWebPopupDecision.OpenExternal(
+                    PopupDecision.OpenExternal(
                         "https://docs.example.com/guide?tab=1".toHttpUrl(),
                     ),
-                "https://clerk.okou.ai/v1/client/sessions/s1/transfer" to
-                    AuthenticatedWebPopupDecision.Block,
-                "mailto:support@okou.ai" to
-                    AuthenticatedWebPopupDecision.OpenMailto("mailto:support@okou.ai"),
-                "javascript:user@example.com" to AuthenticatedWebPopupDecision.Block,
-                "https://user:pass@docs.example.com/guide" to AuthenticatedWebPopupDecision.Block,
+                "https://clerk.okou.ai/v1/client/sessions/s1/transfer" to PopupDecision.Block,
+                "mailto:support@okou.ai" to PopupDecision.OpenMailto("mailto:support@okou.ai"),
+                "javascript:user@example.com" to PopupDecision.Block,
+                "https://user:pass@docs.example.com/guide" to PopupDecision.Block,
             )
             .forEach { (url, expected) ->
                 assertEquals(expected, policy.decidePopupNavigation(url))

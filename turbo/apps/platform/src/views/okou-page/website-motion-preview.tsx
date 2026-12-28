@@ -53,6 +53,7 @@ export function TemplateCoverImage({
       {previewVideoUrl &&
         (ambient ? (
           <span
+            key={previewVideoUrl}
             data-ambient-slot=""
             data-preview-url={previewVideoUrl}
             aria-hidden="true"

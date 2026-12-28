@@ -72,10 +72,14 @@ Feishu) are excluded from the catalog, search, and detail views.
        built-in and custom services (`Services` section, using `plug` fallback
        for built-in and `puzzle` fallback for custom; local `Find connectors`
        search appears above 20 services or when active), a trailing
-       `Add connectors` row pushing `Discover`, and a per-chat `Cloud browser`
-       toggle (`globe` icon, amber tint) below `Services`. Tapping a connected
-       service opens chat-scoped account policies with links to `Permissions`
-       (`sliders-horizontal`) and `Manage accounts` (`users`).
+       `Add connectors` row pushing `Discover`, and a `Cloud Browser` row
+       (`globe` icon) below `Services`. New and existing chats show
+       `Available in this workspace` or
+       `Unavailable in this workspace` as read-only detail. Users approve
+       [browser requests](conversation-cards.md#cloud-browser-authorization-and-usage-resets)
+       in the conversation. Tapping a connected service opens chat-scoped
+       account policies with links to `Permissions` (`sliders-horizontal`)
+       and `Manage accounts` (`users`).
 
 ### Catalog cards
 
@@ -138,6 +142,11 @@ connectors).
 ### Platform differences (Service detail and accounts)
 
 - **Android:**
+  - Reserve the action area in the loading card below the service description.
+    Size the account action for both `Connect` and `Add account` at the current
+    text scale and width. When the buttons stack, keep `Permissions` in place
+    while the account list loads. If the full card placeholder was already
+    visible, keep the account placeholder visible as the details arrive.
   - Direct opens from a workflow use
     [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
     Keep
@@ -228,6 +237,13 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
 ### Platform differences (Firewall permissions)
 
 - **Android:**
+  - Keep the search field above the scope row and segmented permission
+    placeholders during the first read. Once account access is known, reserve
+    the full height of the localized scope note, including any lines that
+    wrap beside the reset button. For editable permissions, reserve
+    the row menu chevrons, reset action and footer with inert placeholders
+    in the same positions as the actions. Omit them for read-only access.
+    If the read fails, keep the field disabled above the failure message.
   - Child page with `Permissions` `TopAppBar`, `720dp` cap,
     [360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back),
     and predictive Back when clean/read-only (discard confirmation when dirty;
@@ -312,6 +328,10 @@ cancel, or exit.
 ### Platform differences (Authorization)
 
 - **Android:**
+  - While built-in authorization is pending, keep the last confirmed account
+    data visible. On cancellation, refresh the overview and the selected
+    service's account list once each if their reads were interrupted or
+    deferred. Resume only for the current selection when the screen is active.
   - Connect, Add, Reconnect, and Update permissions open one
     [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
     headed by action, service, and known account name. Single methods open
@@ -329,8 +349,15 @@ cancel, or exit.
     directly. Preserve step breaks and inline emphasis. Only absolute HTTP(S)
     links without credentials open via
     [External links](../shared/layout-and-navigation.md#external-links).
-  - Browser OAuth uses Chrome Custom Tabs and dismisses the Custom Tab on
-    verified App Link (or custom-scheme) return.
+  - If the authorization panel closes while account verification continues,
+    return keyboard focus to `Connect` or `Add account` when it becomes
+    available again, unless the user has moved to another control.
+  - Browser OAuth uses Chrome Custom Tabs. Only a matching verified App Link
+    can supply a return ticket. A custom-scheme link can wake a receipt check.
+    The initiating session keeps a separate proof in memory for each start,
+    submits the ticket or Google SDK result once, then reads the matching
+    account receipt. Switching workspace, cancellation, expiry or exit clears
+    the proof. An unavailable provider app starts a fresh browser attempt.
   - Surface failures (including browser launch failures and specific MCP
     `Automatic` OAuth discovery, unsupported-authorization, registration,
     unsafe-URL, temporary provider-unavailability, and binding-change failures,
@@ -346,8 +373,14 @@ cancel, or exit.
   - Launches browser OAuth in the user's default external browser via the system
     URL handler (never an in-app authentication session; an in-app Safari view
     is used only for managed-only web fallbacks).
-  - Supports native provider apps for **Strava, TikTok, and Dropbox** with
-    automatic browser fallback.
+  - **Strava** uses the same Universal Link ticket as browser OAuth.
+    **TikTok and Dropbox** return provider results directly. The initiating
+    session completes the registered mode with its in-memory proof and checks
+    the exact attempt receipt before reporting success. A bare attempt link
+    can only refresh the receipt. The browser needs no Okou login.
+    An unavailable provider app starts a fresh browser attempt. Cancellation
+    ends the flow. Clear proof on completion, expiry (ten minutes), exit or
+    workspace change.
   - Copy differences vs. Android: `Submit code` (iOS) vs. `Confirm code`
     (Android), and `Open authorization page` (iOS) vs. `Continue to provider`
     (Android).
@@ -392,6 +425,16 @@ closing and reopening a modal:
 
 ## Verification
 
+- On Android, check cold detail and permissions opens. The search field stays
+  in place and no placeholder can change permissions or connect an account.
+  On a cold open, let the details arrive while accounts are still loading.
+  Check that the action placeholder stays visible until the account result.
+  At `320dp` with large text, delay the account response and check the bounds
+  of `Permissions` before and after both empty and populated results.
+  Delay the account response and then the grants. Check that the rows stay
+  visible while the editor waits and that the pinned footer keeps its position.
+  On a narrow screen with large text, check that the first group stays in
+  place when the scope note appears.
 - Verify shared detail hero presentation in light and dark on both Android and
   iOS: `64` logo tile, `Title 3` name, primary filled amber `Connect` vs.
   secondary `Add account` and `Permissions` (tonal on Android, outline on iOS),
@@ -416,11 +459,18 @@ closing and reopening a modal:
   preset chips, exclusions, concurrent readbacks), and Firewall Permissions
   read-only vs. editable modes, `Ask every time` default, category batch menus,
   `Reset`, exit/discard state, Back while saving, and `320dp` / `200%` wrapping.
+- On Android, close the panel during a pending account check. Verify that
+  focus returns when the action becomes available and stays in Search if
+  the user has moved there.
+- With an Android keyboard, close an account panel and check that focus
+  returns to its row once the detail window regains focus. Cancel a custom
+  connector deletion and verify the same timing for the More button.
 - On iOS: verify Settings → Connections → `Connectors` (`Connected` /
   `Discover`, `Needs attention` split, `36pt` short category chips, direct `+`
   connect vs. card detail), Composer `+` → `Connectors` sheet (built-in +
-  connected custom services with `puzzle` fallback, `Cloud browser` toggle,
-  `Confirm settings` badge), pushed `Manage accounts` pagination/search and
+  connected custom services with `puzzle` fallback, read-only `Cloud Browser`
+  workspace availability in new and existing chats, `Confirm settings` badge),
+  pushed `Manage accounts` pagination/search and
   blocking policy writes, `Connection methods` card for multi-method services,
   direct browser OAuth launch when no inputs/notices exist, native provider app
   fallback for Strava/TikTok/Dropbox, and pushed Firewall Permissions

@@ -3,9 +3,9 @@ import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artif
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
-import { chatResponseFeedbackContract } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { chatRelationsContract } from "@okouai/api-contracts/contracts/chat-relations";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
+import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import {
@@ -93,10 +93,6 @@ export const chatThreadHandlers = [
     respond(200, { runs: [] }),
   ),
 
-  mockApi(chatResponseFeedbackContract.list, ({ respond }) =>
-    respond(200, { feedback: [] }),
-  ),
-
   // POST /api/chat/events/catch-up
   mockApi(chatThreadEventsContract.catchUp, ({ body, respond }) => {
     return respond(200, {
@@ -126,6 +122,10 @@ export const chatThreadHandlers = [
       cursor: { lastEventId: null, lastSeqId: 0 },
       hasMore: false,
     });
+  }),
+
+  mockApi(artifactMentionCandidatesContract.search, ({ respond }) => {
+    return respond(200, { artifacts: [] });
   }),
 
   // Canonical directory list, including thread-scoped resource panels.

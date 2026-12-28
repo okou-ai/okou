@@ -56,7 +56,7 @@ struct MessageActionBar: View {
       .accessibilityLabel("Share response")
       .accessibilityIdentifier("message-share")
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .foregroundStyle(OkouColor.gray600)
     // The first glyph lines up with the answer text instead of its touch target.
     .padding(.leading, -(OkouControl.messageActionPitch - OkouIconSize.inline) / 2)

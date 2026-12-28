@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -66,11 +67,11 @@ internal fun WorkspaceToolbarActions(
     returnToChat: (() -> Unit)? = null,
 ) {
     val inputMode = LocalInputModeManager.current
+    val focusManager = LocalFocusManager.current
     val canOpenFilter = selectFilter != null || openProjectCreation != null
     var menu by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
     var filterFocused by remember { mutableStateOf(false) }
-    var restoreMenuAnchor by remember { mutableStateOf(false) }
     val filter by
         remember(listState) {
             derivedStateOf(structuralEqualityPolicy()) { listState.value.filter }
@@ -101,7 +102,7 @@ internal fun WorkspaceToolbarActions(
             val named = filter != ChatListFilter.Inbox
             OkouFloatingSurface(
                 onClick = {
-                    restoreMenuAnchor = filterFocused
+                    if (filterFocused) focusManager.clearFocus()
                     menu = true
                 },
                 enabled = canOpenFilter,
@@ -171,7 +172,7 @@ internal fun WorkspaceToolbarActions(
                                 enabled = openProjectCreation != null,
                             ) {
                                 menu = false
-                                openProjectCreation?.invoke(restoreMenuAnchor)
+                                openProjectCreation?.invoke(true)
                             },
                         )
                     }

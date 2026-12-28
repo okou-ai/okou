@@ -267,7 +267,7 @@ export async function downloadAttachmentUrl(
   options:
     | {
         readonly onProgress: DownloadProgress | undefined;
-        readonly downloadOwner: () => AbortSignal;
+        readonly save: (blob: Blob, filename: string) => void;
       }
     | undefined,
   signal: AbortSignal,
@@ -284,7 +284,11 @@ export async function downloadAttachmentUrl(
   const blob = await fetchBlobForDownload(url, options?.onProgress, signal);
   if (blob !== null) {
     signal.throwIfAborted();
-    triggerBlobDownload(blob, filename, options?.downloadOwner() ?? signal);
+    if (options) {
+      options.save(blob, filename);
+    } else {
+      triggerBlobDownload(blob, filename, signal);
+    }
     return;
   }
   toast.error(

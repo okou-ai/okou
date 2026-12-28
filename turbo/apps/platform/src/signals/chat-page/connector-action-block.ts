@@ -3,6 +3,7 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 import { uuid } from "zod";
 import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
+import { resetSignal } from "../utils.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   connectorSlugSchema,
@@ -36,7 +37,10 @@ import {
   defaultBuiltinConnectorAccountOptions,
   defaultCustomConnectorAccountOptions,
 } from "../okou-page/settings/connector-account-dialogs.ts";
-import { readConnectorAccountPage } from "../okou-page/settings/connector-accounts.ts";
+import {
+  connectorAccountSetup,
+  readConnectorAccountPage,
+} from "../okou-page/settings/connector-accounts.ts";
 import {
   chatActionCallbackFromUrl,
   recordedCardCallback$,
@@ -187,8 +191,30 @@ export const activeChatConnectorAction$ = computed((get) => {
   return get(activeChatConnectorActionState$);
 });
 
+const resetConnectorDialog$ = resetSignal();
+const setActiveChatConnectorAction$ = command(
+  (
+    { get, set },
+    action: ActiveChatConnectorAction | null,
+    owner?: AbortSignal,
+  ): void => {
+    const dialog = set(resetConnectorDialog$);
+    if (get(activeChatConnectorActionState$)?.kind === "custom") {
+      set(connectorAccountSetup.clearTarget$);
+    }
+    set(activeChatConnectorActionState$, action);
+    owner?.addEventListener(
+      "abort",
+      () => {
+        set(setActiveChatConnectorAction$, null);
+      },
+      { once: true, signal: dialog },
+    );
+  },
+);
+
 export const closeChatConnectorActionConnectDialog$ = command(({ set }) => {
-  set(activeChatConnectorActionState$, null);
+  set(setActiveChatConnectorAction$, null);
 });
 
 function parseConnectorActionCallback(
@@ -528,7 +554,7 @@ function createCatalogConnectorActivation(
     );
     if (!directConnectMethod) {
       set(resetBuiltinManualGrantForm$, connector.slug);
-      set(activeChatConnectorActionState$, {
+      set(setActiveChatConnectorAction$, {
         ...descriptor,
         catalogItem: connector,
         readAccount$,
@@ -700,7 +726,7 @@ function createExactReconnectConnectorSignals(
       return;
     }
     set(resetBuiltinManualGrantForm$, descriptor.connectorSlug);
-    set(activeChatConnectorActionState$, {
+    set(setActiveChatConnectorAction$, {
       ...descriptor,
       catalogItem: status.connector,
       account: status.account,
@@ -719,14 +745,16 @@ export function createCustomReconnectConnectorSignals(
   descriptor: CustomReconnectConnectorActionDescriptor,
   shared: ThreadConnectorSignals,
 ): CustomReconnectConnectorSignals {
-  const { connection$ } = shared
-    .target({ kind: "custom", customConnectorId: descriptor.customConnectorId })
-    .connection(descriptor.connectionId);
+  const targetSignals = shared.target({
+    kind: "custom",
+    customConnectorId: descriptor.customConnectorId,
+  });
+  const { connection$ } = targetSignals.connection(descriptor.connectionId);
   const status$ = computed(async (get) => {
     const connector = (await get(customConnectors$)).find((candidate) => {
       return candidate.id.toLowerCase() === descriptor.customConnectorId;
     });
-    if (!connector || isIntegrationManagedCustomConnector(connector)) {
+    if (!connector) {
       return { kind: "unavailable" as const };
     }
     const account = await get(connection$);
@@ -754,25 +782,39 @@ export function createCustomReconnectConnectorSignals(
       );
       if (result) {
         result.attemptSignal.throwIfAborted();
+        set(targetSignals.invalidate$);
         await set(finishConnection$, result.attemptSignal);
       }
       return;
     }
     set(resetCustomConnectorConnectInput$);
-    const active = { ...descriptor, connector, account, finishConnection$ };
-    set(activeChatConnectorActionState$, active);
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(activeChatConnectorActionState$) === active) {
-          set(activeChatConnectorActionState$, null);
-        }
-      },
-      { once: true },
+    set(
+      setActiveChatConnectorAction$,
+      { ...descriptor, connector, account, finishConnection$ },
+      signal,
     );
   });
   return { ...descriptor, status$, activate$ };
 }
+
+const openCustomAccountDialog$ = command(
+  (
+    { set },
+    active: ActiveCustomConnectorAction,
+    customConnectorId: string | null,
+    signal: AbortSignal,
+  ) => {
+    set(resetCustomConnectorConnectInput$);
+    set(setActiveChatConnectorAction$, active, signal);
+    if (customConnectorId) {
+      set(
+        connectorAccountSetup.setTarget$,
+        { kind: "custom", customConnectorId },
+        signal,
+      );
+    }
+  },
+);
 
 function createCustomConnectorSignals(
   descriptor: CustomConnectorActionDescriptor,
@@ -888,12 +930,12 @@ function createCustomConnectorSignals(
       return;
     }
 
-    set(resetCustomConnectorConnectInput$);
-    set(activeChatConnectorActionState$, {
-      ...descriptor,
-      recordConnection$,
-      finishConnection$,
-    });
+    set(
+      openCustomAccountDialog$,
+      { ...descriptor, recordConnection$, finishConnection$ },
+      accountPage ? connector.id : null,
+      signal,
+    );
   });
 
   return {

@@ -141,7 +141,7 @@ struct ChatFeedbackSurface: View {
       .padding(.horizontal, OkouSpace.six)
       .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
       .contentShape(Rectangle())
-      .buttonStyle(.plain)
+      .okouPlainButtonStyle()
       .disabled(!actionEnabled || isWorking)
       .accessibilityIdentifier(actionIdentifier)
       .accessibilityHint(Text(actionHint))
@@ -154,7 +154,7 @@ struct ChatFeedbackSurface: View {
         .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .accessibilityLabel("Dismiss feedback")
     .accessibilityIdentifier("dismiss-chat-feedback")
   }

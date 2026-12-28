@@ -18,7 +18,6 @@ import { accept } from "../../lib/accept.ts";
 
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { searchParams$ } from "../route.ts";
 import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
 import { createDraftSignals } from "./chat-draft.ts";
@@ -170,9 +169,9 @@ function createSuggestionEntry(
       return result;
     },
   );
-  const retry$ = command(({ get, set }, pageSignal: AbortSignal) => {
-    pageSignal.throwIfAborted();
-    const result = set(persist$, get(rootSignal$));
+  const retry$ = command(({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const result = set(persist$, signal);
     set(result$, result);
     return result;
   });
@@ -240,21 +239,13 @@ function createFeedPage(
   const client = apiClient(feedContract);
   async function read(signal?: AbortSignal) {
     const result = await accept(
-      client.list({ query: { creditExpiry: "1" }, fetchOptions: { signal } }),
+      client.list({ fetchOptions: { signal } }),
       [200, 403],
       signal,
       { showErrorToast: false },
     );
     signal?.throwIfAborted();
-    const cards: ActiveFeedItem[] = [];
-    if (result.status === 200) {
-      cards.push(...result.body.items);
-      for (const { position, item } of result.body.creditExpiryReminders ??
-        []) {
-        cards.splice(position, 0, item);
-      }
-    }
-    return cards.map(entryFor);
+    return result.status === 200 ? result.body.items.map(entryFor) : [];
   }
   const readImmediately$ = state(Boolean(target));
   const list$ = computed(async (get) => {
@@ -547,8 +538,14 @@ const refreshAfterUnavailableSuggestion$ = command(
 
 /** Sends a card's unsaved writes again with their original identities. */
 export const retryAgentSuggestion$ = command(
-  async ({ set }, entry: AgentSuggestionEntry, pageSignal: AbortSignal) => {
-    await set(entry.retry$, pageSignal);
+  async (
+    { set },
+    entry: AgentSuggestionEntry,
+    rootSignal: AbortSignal,
+    pageSignal: AbortSignal,
+  ) => {
+    pageSignal.throwIfAborted();
+    await set(entry.retry$, rootSignal);
     await set(refreshAfterUnavailableSuggestion$, entry, pageSignal);
     pageSignal.throwIfAborted();
   },
@@ -621,6 +618,7 @@ const submitAgentSuggestionFeedback$ = command(
     { get, set },
     entry: AgentSuggestionEntry,
     kind: FeedbackKind,
+    rootSignal: AbortSignal,
     pageSignal: AbortSignal,
   ) => {
     pageSignal.throwIfAborted();
@@ -654,7 +652,7 @@ const submitAgentSuggestionFeedback$ = command(
           note: "",
         },
       },
-      get(rootSignal$),
+      rootSignal,
     );
     await set(refreshAfterUnavailableSuggestion$, entry, pageSignal);
     pageSignal.throwIfAborted();
@@ -664,6 +662,7 @@ const undoSuggestionFeedback$ = command(
   async (
     { get, set },
     entry: AgentSuggestionEntry,
+    rootSignal: AbortSignal,
     pageSignal: AbortSignal,
   ) => {
     pageSignal.throwIfAborted();
@@ -686,7 +685,7 @@ const undoSuggestionFeedback$ = command(
           note: "",
         },
       },
-      get(rootSignal$),
+      rootSignal,
     );
   },
 );
@@ -697,13 +696,14 @@ export const submitSuggestionFeedbackWithUndo$ = command(
     { get, set },
     entry: AgentSuggestionEntry,
     kind: FeedbackKind,
+    rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     const session = get(suggestionSession$);
     if (!session) {
       return;
     }
-    await set(submitAgentSuggestionFeedback$, entry, kind, signal);
+    await set(submitAgentSuggestionFeedback$, entry, kind, rootSignal, signal);
     signal.throwIfAborted();
     if (
       get(entry.unavailable$) ||
@@ -731,7 +731,7 @@ export const submitSuggestionFeedbackWithUndo$ = command(
         label: messages.undoFeedback,
         onClick: onDomEventFn(async () => {
           signal.throwIfAborted();
-          await set(undoSuggestionFeedback$, entry, signal);
+          await set(undoSuggestionFeedback$, entry, rootSignal, signal);
         }),
       },
     });

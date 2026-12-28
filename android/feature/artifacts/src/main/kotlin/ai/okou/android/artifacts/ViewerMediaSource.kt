@@ -262,7 +262,7 @@ fun AudioArtifactPreview(
 }
 
 @Composable
-fun PresentationViewerPage(
+fun HostedWebViewerPage(
     preview: ArtifactPreviewState?,
     description: String?,
     modifier: Modifier,
@@ -273,10 +273,10 @@ fun PresentationViewerPage(
     scrollPosition: MutableIntState = rememberSavedInt(),
 ) {
     val content = preview?.content
-    PresentationViewerPage(
+    HostedWebViewerPage(
         source =
-            MediaPresentationSource(
-                presentation = (content as? ArtifactContent.HostedPresentation)?.presentation,
+            MediaHostedWebSource(
+                document = (content as? ArtifactContent.HostedWeb)?.document,
                 problem = preview?.problem,
                 unsupported = content == ArtifactContent.Unsupported,
                 hasContent = content != null,

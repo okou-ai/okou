@@ -686,6 +686,7 @@ fn systemd_run_preserves_literal_dollar_paths_and_environment() {
             "--property=RestartSec=5",
             "--property=StandardOutput=journal",
             "--property=StandardError=journal",
+            "--property=KillMode=mixed",
             "--property=KillSignal=SIGTERM",
             "--property=TimeoutStopSec=300",
             "--property=LimitNOFILE=524288:524288",

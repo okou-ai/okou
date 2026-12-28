@@ -11,10 +11,23 @@ general rules; ESLint owns the custom lifecycle and import boundaries.
 
 ## Signals and Commands
 
-Construct commands once in the module or the owning signal factory. When an
-identity selects a graph, let a `computed` derive that instance. Constructing a
-command inside another command is prohibited by `ccstate/no-command-in-command`.
-Pass changing values as arguments to an existing sub-command instead.
+Create writable state and commands once per owner. Use the module for shared
+state or call the factory from the setup that owns the page, thread or dialog.
+A `computed` can select an existing instance by ID. Creating a new group on
+each recomputation can reset a draft or replace subscriptions on an unrelated refresh.
+Keep changing IDs and query parameters as inputs to the read. A read can
+run again, so put writes such as creating a remote session in a command.
+
+- `ccstate/no-state-in-computed` rejects direct `state()` calls in a computed
+  callback. Check factories and per-row callbacks in review. A new instance
+  needs its own [identity and lifetime](../react.md#own-signals-outside-render).
+- `ccstate/no-mutate-computed-input` rejects property assignments, updates and
+  deletes on a computed's `get()` result, including through simple `const`
+  aliases. Treat inputs as read-only even through helpers and collections.
+  Return derived data or have a command update the owning state.
+- `ccstate/no-command-in-command` prohibits constructing a command inside
+  another command. Pass changing values as arguments to an existing command.
+
 Call `get` and `set` directly inside their callback. Never pass them to a
 helper, even through an object or closure.
 
@@ -58,9 +71,10 @@ an existing marker to another function.
 
 ## Requests
 
-- Application API calls use `apiClient$`, an existing typed contract, `accept`,
-  and the owning signal. Multipart bodies are supported by the contract client;
-  they are not an exception. STT and Web Push both have contracts.
+- Application API calls use `apiClient$`, an existing typed contract and
+  `accept`. Commands pass their owner's signal to the operation. Pure computed
+  reads use the ordinary client directly. Multipart bodies, STT and Web Push
+  all have contracts.
 - Public assets use `fetchResource`; presigned object uploads use
   `uploadResource` from the same transport boundary for native byte progress.
   Neither injects application tokens, client headers, or preview bypass headers.
@@ -104,15 +118,18 @@ signal as the final positional argument to asynchronous commands. Use the client
 `fetchOptions.signal` at the HTTP boundary. After an uncancellable await,
 call `signal.throwIfAborted()` before starting more work or committing effects.
 
-Code under `signals/` receives the owner's signal as an argument. Do not read
-`pageSignal$` or `rootSignal$` with `get` there, because callers can no longer
-see or choose the lifetime. An `onRef` follow-up that must outlive its element is
-the exception; see
+Pass the owner's signal into code under `signals/`. Do not read `pageSignal$`
+or `rootSignal$` with `get` there, even in setup commands, lifecycle helpers or
+`onRef` callbacks. The caller must be able to choose the lifetime.
+`ccstate/no-get-signal` checks reads of locally declared signal state. Under
+`signals/` it also checks direct imports of these two signals, including
+renamed imports and static namespace members.
+
+Use the signal supplied by `onRef` for work tied to the mounted element. When
+the element leaves, that signal has already aborted. If removal triggers a
+follow-up such as measuring the remaining list, have the page or app pass its
+signal into the ref factory and use it for that follow-up. See
 [Use the owner that outlives the change](resize-observer.md#use-the-owner-that-outlives-the-change).
-`ccstate/no-get-signal` checks local signal declarations and direct imports of
-`pageSignal$` and `rootSignal$` in `signals/`, including renamed imports and
-namespace members. It does not exempt a callback based on its name. Review
-the lifetime of any follow-up that needs to run after unmount.
 
 Do not add arbitrary application deadlines or wrap requests in `Promise.race`
 to simulate cancellation. A race can stop the caller waiting while the
@@ -126,14 +143,64 @@ to the page. A cancel action may call `set(reset$)` without starting work.
 A parentless attempt needs an explicit owner that cancels the last attempt.
 Long-running loops always need a parent.
 
-For an initial read that a command already knows it needs, await the load
-command with the owner's signal. When the read must stay lazy, declare
-`createDemandReader(load)` in the owning factory and open it from setup,
-selection or mount with `set(openReader$, signal)`. The computed reads its
-reactive inputs and calls `reader.request(input)`; it never reads a signal. Only
-the command passes the signal to the loader. Independent requests can overlap, so
-keep any concurrency limits and stale-result checks at the relevant resource
-boundary.
+### Pure reads
+
+Read business inputs and the reload version in an async `computed`. Use the
+ordinary client without an `AbortSignal`. Keep clients bound to a lifetime,
+pending promises and loading flags out of state. ccstate tracks the current
+computation, so a superseded response cannot replace the current result.
+
+```ts
+const reload$ = state(0);
+const batch$ = computed(async (get) => {
+  get(reload$);
+  const client = get(apiClient$)(mailContract);
+  const result = await accept(client.getBatch({ params: { batchId } }), [200]);
+  return result.body;
+});
+```
+
+The Platform type-aware lint pass also runs `ccstate/no-client-in-state`.
+Keep API clients, factories and request functions that take an API client
+factory out of writable state, including request methods on a stored object.
+A closure can capture a lifetime even if the computed never mentions it.
+
+An Ably event, a successful mutation or an explicit retry can increment
+`reload$`. The view reads the result with `useLoadable`. Use `useLastLoadable`
+or `useLastResolved` to keep the last value visible while refreshing the same
+resource. Key the view by resource when switching items must clear the old
+value. Register transcript card signals once per resource. Scrolling a card
+out of the render window does not invalidate shared data.
+
+### Reload scope
+
+A consumer's first read loads its data. Mounting a page or attaching an Ably
+subscription does not by itself make that data stale. Reload on attach only
+when a gap could have missed a change and the protocol requires a catch-up.
+
+Trace each reload dependency to the event that changes the result. List
+membership, one item's details and its contents can change independently.
+For an event with a resource ID, let each interested consumer match the ID
+before reloading. A new item in a list should not refetch every open detail.
+A broad invalidation is appropriate when the event really affects the whole
+query, such as a change in workspace access.
+
+When freshness matters, check both directions. A relevant change must become
+visible, including during an in-flight read. An unrelated change should leave
+the current request and view alone.
+
+### Effects
+
+A command owns writes, OAuth, live connections and DOM resources. Pass its
+signal explicitly. If a command awaits a computed before committing a side
+effect, check that the operation and selection still apply. A Git panel owns
+its Iroh connection. Incoming messages and completed runs invalidate the
+status and selected diff. Scrolling the transcript leaves both reads alone.
+
+Reserve refs for work that needs the DOM element, such as painting an iframe
+or measuring a viewport. Start background work in the command that opens
+the relevant feature. A browser viewer starts its lease loop when opened.
+A summary in chat needs no lease.
 
 Await or return finite work. At a DOM callback that cannot await, use
 `detach(save(signal), Reason.DomCallback)`. An empty catch or `void` leaves

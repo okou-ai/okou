@@ -30,24 +30,21 @@ class AblyRealtimeConnectionTest {
             val customId = "44444444-4444-4444-8444-444444444444"
             remote.output(memberChannel, "connector:changed", """{"connectorSlug":"github"}""")
             remote.output(memberChannel, "connector:changed", """{"connectorSlug":"gmail"}""")
-            remote.output(
-                memberChannel,
-                "connector:changed",
-                """{"customConnectorId":"${customId.uppercase()}"}""",
-            )
+            val jsonText = """{"customConnectorId":"${customId.uppercase()}"}"""
+            remote.output(memberChannel, "connector:changed", jsonText)
             remote.message(memberChannel, "connectorPermissionUpdated")
             remote.message(memberChannel, "billing:changed")
             sdk.state.first { it.revision >= connected.revision + 5 }
 
-            sdk.assertChanges(
+            val chatChanges =
                 ChatChanges(
                     resync = true,
                     mailConnectorSlugs = setOf("gmail"),
                     connectorSlugs = setOf("github", "gmail", "custom:$customId"),
                     connectorPermissions = true,
                     billing = true,
-                ),
-            )
+                )
+            sdk.assertChanges(chatChanges)
         }
 
     @Test
@@ -86,32 +83,22 @@ class AblyRealtimeConnectionTest {
     fun memberPreferencesAccumulateSupportedKindsAndInstructionsAcrossPayloads() =
         withAblyConnection { remote, sdk ->
             val revision = sdk.takeObservation().revision
-            remote.output(
-                memberChannel,
-                "userPreferenceChanged",
-                """{"kinds":["future","defaultModel","defaultModel"]}""",
-            )
+            val jsonText = """{"kinds":["future","defaultModel","defaultModel"]}"""
+            remote.output(memberChannel, "userPreferenceChanged", jsonText)
             remote.message(memberChannel, "personalInstructionsChanged")
-            remote.output(
-                memberChannel,
-                "userPreferenceChanged",
-                """{"kinds":["defaultImageModel","future"]}""",
-                encoded = false,
-            )
+            val payload = """{"kinds":["defaultImageModel","future"]}"""
+            remote.output(memberChannel, "userPreferenceChanged", payload, encoded = false)
             sdk.state.first { it.revision >= revision + 3 }
-            sdk.assertChanges(
+            val chatChanges =
                 ChatChanges(
                     personalInstructions = true,
                     defaultModel = true,
                     defaultImageModel = true,
-                ),
-            )
+                )
+            sdk.assertChanges(chatChanges)
 
-            remote.output(
-                memberChannel,
-                "userPreferenceChanged",
-                """{"kinds":["defaultModel","future","defaultImageModel"]}""",
-            )
+            val source = """{"kinds":["defaultModel","future","defaultImageModel"]}"""
+            remote.output(memberChannel, "userPreferenceChanged", source)
             sdk.state.first { it.revision >= revision + 4 }
             sdk.assertChanges(ChatChanges(defaultModel = true, defaultImageModel = true))
         }
@@ -150,9 +137,8 @@ class AblyRealtimeConnectionTest {
                         entered.complete(Unit)
                         release.await()
                     }
-                    if (it is RunOutputSignal.Delta && it.value.chunkIndex == 100L) {
+                    if (it is RunOutputSignal.Delta && it.value.chunkIndex == 100L)
                         delivered.complete(Unit)
-                    }
                 }
             }
             assertEquals(outputChannel, remote.attachments.receive())
@@ -219,14 +205,12 @@ class AblyRealtimeConnectionTest {
     fun outputDecoderMatchesCanonicalIdentityTimeAndNumericSemantics() {
         val wire = runOutputWire(0, delta = "")
         assertEquals("", decodeRunOutput(wire).delta)
-        assertEquals(
-            0L,
-            decodeRunOutput(wire.replace("\"chunkIndex\":0", "\"chunkIndex\":0.0")).chunkIndex,
-        )
-        assertEquals(
-            1L,
-            decodeRunOutput(wire.replace("\"chunkIndex\":0", "\"chunkIndex\":1e0")).chunkIndex,
-        )
+        val actual =
+            decodeRunOutput(wire.replace("\"chunkIndex\":0", "\"chunkIndex\":0.0")).chunkIndex
+        assertEquals(0L, actual)
+        val actualValue =
+            decodeRunOutput(wire.replace("\"chunkIndex\":0", "\"chunkIndex\":1e0")).chunkIndex
+        assertEquals(1L, actualValue)
         assertEquals("", decodeRunOutput(wire.replace("00:00:00Z", "00:00:00.123456789123Z")).delta)
         for (invalid in
             listOf(
@@ -310,7 +294,7 @@ class AblyRealtimeConnectionTest {
             remote.output(memberChannel, "browserSessionChanged", """{"threadId":"$threadId"}""")
             val revision = baseline + topics.size + 6
             sdk.state.first { it.revision >= revision }
-            sdk.assertChanges(
+            val chatChanges =
                 ChatChanges(
                     list = true,
                     indicators = true,
@@ -325,8 +309,8 @@ class AblyRealtimeConnectionTest {
                     connectorSlugs = setOf("gmail"),
                     browserSessionThreads = setOf(threadId),
                     bankingAccess = true,
-                ),
-            )
+                )
+            sdk.assertChanges(chatChanges)
             sdk.assertChanges(ChatChanges())
             remote.message(userOrgChannel, "chatThreadMessageCreated:$second")
             sdk.state.first { it.revision > revision }
@@ -378,9 +362,7 @@ class AblyRealtimeConnectionTest {
                         workspaceId = "org-a",
                         target = target,
                         output = { selected, signal -> outputDelta.complete(selected to signal) },
-                        observe = { snapshot ->
-                            if (snapshot.phase == Phase.Connected) connected.complete(snapshot)
-                        },
+                        observe = { if (it.phase == Phase.Connected) connected.complete(it) },
                         clientFactory = remote::client,
                         token = remote::jwt,
                     )

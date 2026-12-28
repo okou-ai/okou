@@ -653,7 +653,7 @@ test("chat-mentions-003 revised Home draft retains the selected conversation aft
   expect(location.pathname).toBe("/");
 });
 
-test("The greeting shows its complete sentence, one box per word", async () => {
+test("The greeting shows its complete sentence, one box per word, and collapses to plain text after settling", async () => {
   // A desktop window whose user asks for reduced motion.
   context.mocks.browser.matchMedia((query) => {
     return [
@@ -669,11 +669,80 @@ test("The greeting shows its complete sentence, one box per word", async () => {
   const heading = within(greeting).getByRole("heading");
   const sentence = heading.getAttribute("aria-label") ?? "";
   expect(sentence.trim()).not.toBe("");
-  const boxes = [
+  const boxElements = [
     ...heading.querySelectorAll<HTMLElement>('[data-slot="chat-tagline-word"]'),
-  ].map((box) => {
+  ];
+  const boxes = boxElements.map((box) => {
     return box.textContent ?? "";
   });
   expect(boxes).toStrictEqual(sentence.split(" "));
+  expect(heading.textContent).toBe(sentence);
   expect(heading).toHaveAccessibleName(sentence);
+
+  const lastBox = boxElements.at(-1);
+  if (!lastBox) {
+    throw new Error("Expected at least one greeting word box");
+  }
+  fireEvent.animationEnd(lastBox);
+  expect(
+    heading.querySelectorAll('[data-slot="chat-tagline-word"]'),
+  ).toHaveLength(0);
+  expect(heading.textContent).toBe(sentence);
+});
+
+test("The greeting segments CJK and hyphenated words losslessly and caps stagger span", async () => {
+  const name = "今天有什么新想法，明天继续努力，Jean-Luc";
+  context.mocks.browser.cookie("__Secure-okou-locale=v1.zh-Hans");
+  await setupPage({
+    context,
+    path: "/",
+    locale: "zh-Hans",
+    auth: {
+      user: { id: "user_cjk", fullName: name, firstName: name },
+    },
+  });
+  await waitFor(() => {
+    expect(document.documentElement).toHaveAttribute("lang", "zh-Hans");
+  });
+
+  const greeting = await screen.findByTestId("chat-greeting");
+  const heading = within(greeting).getByRole("heading");
+  const sentence = heading.getAttribute("aria-label") ?? "";
+  expect(sentence).toContain(name);
+  expect(heading.textContent).toBe(sentence);
+  expect(heading).toHaveAccessibleName(sentence);
+
+  const boxElements = [
+    ...heading.querySelectorAll<HTMLElement>('[data-slot="chat-tagline-word"]'),
+  ];
+  const boxes = boxElements.map((box) => {
+    return box.textContent ?? "";
+  });
+  expect(
+    boxes.filter((box) => {
+      return /[\u4E00-\u9FFF]/u.test(box);
+    }).length,
+  ).toBeGreaterThanOrEqual(6);
+  expect(
+    boxes.some((box) => {
+      return box.includes("Jean-Luc");
+    }),
+  ).toBeTruthy();
+  expect(
+    boxes.filter((box) => {
+      return /^[\p{P}]+$/u.test(box);
+    }),
+  ).toStrictEqual([]);
+
+  const firstDelay = Number.parseInt(
+    boxElements.at(0)?.style.animationDelay ?? "",
+    10,
+  );
+  const lastDelay = Number.parseInt(
+    boxElements.at(-1)?.style.animationDelay ?? "",
+    10,
+  );
+  expect(firstDelay).toBeGreaterThan(0);
+  expect(firstDelay).toBeLessThan(70);
+  expect(lastDelay).toBeLessThanOrEqual(560);
 });

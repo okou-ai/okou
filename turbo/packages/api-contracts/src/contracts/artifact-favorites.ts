@@ -33,6 +33,7 @@ export const artifactFavoritesListQuerySchema = object({
   limit: coerce.number().int().positive().max(50).optional(),
   cursor: string().max(2048).optional(),
   category: zEnum(ARTIFACT_CATALOG_CATEGORIES).optional(),
+  // Legacy clients only. Project-scoped requests return an empty page.
   projectId: uuid().optional(),
   keyword: string().trim().min(1).max(256).optional(),
 });

@@ -19,6 +19,7 @@ import ai.okou.android.settingsDetailsStacked
 import android.app.NotificationManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -49,7 +50,7 @@ internal data class DevicePushStatus(
 )
 
 @Composable
-fun PushDiagnosticsSettings(diagnostics: PushDiagnostics, foregroundRevision: Int) {
+fun ColumnScope.PushDiagnosticsSettings(diagnostics: PushDiagnostics, foregroundRevision: Int) {
     val context = LocalContext.current
     val events by diagnostics.snapshots.collectAsStateWithLifecycle(PushDiagnosticSnapshot())
     var device by remember(context) { mutableStateOf<DevicePushStatus?>(null) }
@@ -77,7 +78,10 @@ fun PushDiagnosticsSettings(diagnostics: PushDiagnostics, foregroundRevision: In
 }
 
 @Composable
-internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagnosticSnapshot) {
+internal fun ColumnScope.PushDiagnosticsContent(
+    device: DevicePushStatus?,
+    events: PushDiagnosticSnapshot,
+) {
     val checking = stringResource(UiR.string.chat_project_checking)
     SettingsSection(stringResource(R.string.settings_push_diagnostics)) {
         // iOS value rows: one row each, the state a step lighter at the trailing edge.

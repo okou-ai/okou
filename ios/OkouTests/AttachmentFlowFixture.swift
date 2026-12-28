@@ -41,8 +41,7 @@ final class AttachmentFlowFixture: Sendable {
     fileChecks: [String: HTTPResponseGate] = [:],
     threadList: ChatHTTPFixture.Handler? = nil,
     feed: ChatHTTPFixture.Handler? = nil,
-    computerDirectory: ChatHTTPFixture.Handler? = nil,
-    mentionCandidates: ChatHTTPFixture.Handler? = nil
+    computerDirectory: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
     http = ChatHTTPFixture.api { request in
@@ -57,7 +56,7 @@ final class AttachmentFlowFixture: Sendable {
       if request.httpMethod == "GET",
         let response = try await Self.supportResponse(
           request, id: id, computerDirectory: computerDirectory,
-          mentionCandidates: mentionCandidates, projectSkills: projectSkills)
+          projectSkills: projectSkills)
       {
         return response
       }
@@ -67,7 +66,8 @@ final class AttachmentFlowFixture: Sendable {
         guard let voiceInput else { throw URLError(.unsupportedURL) }
         return try await voiceInput(request)
       case "/api/chat-threads/snapshot", "/api/chat-threads/events", "/api/indicators":
-        return try await Self.navigationResponse(request, path: path, threadList: threadList)
+        return try await Self.navigationResponse(
+          request, path: path, threadList: threadList, state: state)
       case "/api/workflows/for-composer" where request.httpMethod == "GET":
         guard request.url?.query == nil, let workflows else { throw URLError(.unsupportedURL) }
         return try await workflows(request)
@@ -154,13 +154,18 @@ final class AttachmentFlowFixture: Sendable {
   }
 
   private static func navigationResponse(
-    _ request: URLRequest, path: String, threadList: ChatHTTPFixture.Handler?
+    _ request: URLRequest, path: String, threadList: ChatHTTPFixture.Handler?,
+    state: AttachmentFlowState
   ) async throws -> ChatHTTPResponse {
     guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
     if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
     if let threadList { return try await threadList(request) }
     switch path {
     case "/api/chat-threads/snapshot":
+      // A lost acknowledgement does not remove a committed first post from the chat list.
+      if let id = state.value.withLock({ $0.accepted.first?.message.clientThreadId }) {
+        return threadSnapshot(title: "New chat", threadIDs: [id])
+      }
       return ChatHTTPResponse(
         body: #"{"chatThreads":[],"latestEventId":null,"latestSeqId":null}"#)
     case "/api/chat-threads/events":
@@ -173,14 +178,11 @@ final class AttachmentFlowFixture: Sendable {
   /// Shared navigation/metadata responses, independent of uploads, drafts and delivery.
   private static func supportResponse(
     _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?,
-    mentionCandidates: ChatHTTPFixture.Handler?, projectSkills: ChatHTTPFixture.Handler?
+    projectSkills: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse? {
     if let url = request.url, url.path.hasPrefix("/api/projects/"), url.path.hasSuffix("/skills") {
       guard url.query == nil, let projectSkills else { throw URLError(.unsupportedURL) }
       return try await projectSkills(request)
-    }
-    if request.url?.path.hasSuffix("/artifact-mention-candidates") == true {
-      return try await mentionCandidates?(request)
     }
     switch request.url?.path {
     case "/api/remote-devices/directory":
@@ -381,6 +383,12 @@ final class AttachmentFlowFixture: Sendable {
   func sentMessages() throws -> [Message] {
     try state.value.withLock { $0.messages }.map {
       try JSONDecoder().decode(Message.self, from: $0)
+    }
+  }
+
+  func sentEvents() throws -> [MessageJSON] {
+    try state.value.withLock { $0.messages }.map {
+      try JSONDecoder().decode(MessageJSON.self, from: $0)
     }
   }
 

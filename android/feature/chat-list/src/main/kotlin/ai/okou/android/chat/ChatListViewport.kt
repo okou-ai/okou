@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ChatPaneBottomInset
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingCapsule
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -31,7 +32,6 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.flow.first
 
 internal val ChatListRowShape = RoundedCornerShape(8.dp)
-val ChatPaneBottomInset = 16.dp
 
 internal fun Density.chatInlineFeedbackHeight() = maxOf(216.dp, 16.sp.toDp() * 9)
 

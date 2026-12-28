@@ -4,6 +4,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
@@ -32,7 +33,7 @@ class NativeTextSendTest {
                 if (containsCreatedChat) showCreatedChat.await()
             }
             fixture.beforeSendReturn = showCreatedChat::countDown
-            replace(app::chatService, fixture.service)
+            replace(app::chatService, fixture.workspace)
             replace(app::composerService, fixture.service)
             replace(app::journalStore, journal)
             authentication.state.value = testAuthenticationState()
@@ -128,7 +129,7 @@ class NativeTextSendTest {
                 }
                 accepted
             }
-            text(R.string.conversation_run_queued)
+            text(ConversationR.string.conversation_run_queued)
             text("Native first message\n你好")
             text("Native follow-up")
             assertEquals("", activeEditor().text)

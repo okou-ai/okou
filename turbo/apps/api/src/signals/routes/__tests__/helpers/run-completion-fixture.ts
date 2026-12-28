@@ -485,6 +485,7 @@ export function createRunCompletionFixture(context: TestContext) {
     return {
       actor,
       group,
+      runner,
       launchChatRun,
       readRunOutcome,
       terminalEvents,

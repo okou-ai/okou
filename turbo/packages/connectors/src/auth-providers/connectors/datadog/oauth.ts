@@ -1,11 +1,11 @@
-import { number, object, string } from "zod";
+import { number, object, string, enum as zEnum } from "zod";
 
 import type { ConnectorAuthCodeGrantConfig } from "@okouai/connectors/connector-config";
 import { throwOAuthError } from "../../oauth/error";
 import { effectiveOAuthScopes, reportedOAuthScopes } from "../../oauth/scope";
 
 const AUTHORIZATION_URL = "https://app.datadoghq.com/oauth2/v1/authorize";
-const DATADOG_DOMAINS = new Set([
+const datadogDomain = zEnum([
   "datadoghq.com",
   "us3.datadoghq.com",
   "us5.datadoghq.com",
@@ -45,28 +45,19 @@ async function codeChallenge(codeVerifier: string): Promise<string> {
   return base64Url(new Uint8Array(digest));
 }
 
-function parseDatadogDomain(oauthContext: string | undefined): string {
-  if (!oauthContext) {
-    throw new Error("Datadog domain missing from OAuth callback");
-  }
-  let context: unknown;
-  try {
-    context = JSON.parse(oauthContext);
-  } catch {
-    throw new Error("Datadog domain missing from OAuth callback");
-  }
-  const parsed = object({ domain: string() }).passthrough().safeParse(context);
-  if (!parsed.success || !DATADOG_DOMAINS.has(parsed.data.domain)) {
-    throw new Error("Unsupported Datadog domain in OAuth callback");
-  }
-  return parsed.data.domain;
-}
-
-function tokenUrl(domain: string): string {
-  if (!DATADOG_DOMAINS.has(domain)) {
+function parseDomain(domain: string) {
+  const parsed = datadogDomain.safeParse(domain);
+  if (!parsed.success) {
     throw new Error("Unsupported Datadog domain");
   }
-  return `https://api.${domain}/oauth2/v1/token`;
+  return parsed.data;
+}
+
+export function parseDatadogCallback(query: { readonly domain?: string }) {
+  if (!query.domain) {
+    throw new Error("Datadog domain missing from OAuth callback");
+  }
+  return { domain: parseDomain(query.domain) };
 }
 
 export async function buildDatadogAuthorizationUrl(
@@ -89,13 +80,13 @@ export async function buildDatadogAuthorizationUrl(
 
 async function requestToken(
   args: {
-    readonly domain: string;
+    readonly domain: ReturnType<typeof parseDomain>;
     readonly body: URLSearchParams;
     readonly operation: "exchange" | "refresh";
   },
   signal?: AbortSignal,
 ) {
-  const response = await fetch(tokenUrl(args.domain), {
+  const response = await fetch(`https://api.${args.domain}/oauth2/v1/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: args.body,
@@ -114,12 +105,12 @@ export async function exchangeDatadogCode(args: {
   readonly code: string;
   readonly redirectUri: string;
   readonly codeVerifier: string | undefined;
-  readonly oauthContext: string | undefined;
+  readonly oauthContext: ReturnType<typeof parseDatadogCallback>;
 }) {
   if (!args.codeVerifier) {
     throw new Error("Datadog requires a PKCE code verifier");
   }
-  const domain = parseDatadogDomain(args.oauthContext);
+  const { domain } = args.oauthContext;
   const token = await requestToken({
     domain,
     operation: "exchange",
@@ -152,7 +143,7 @@ export async function refreshDatadogToken(
 ) {
   const token = await requestToken(
     {
-      domain: args.domain,
+      domain: parseDomain(args.domain),
       operation: "refresh",
       body: new URLSearchParams({
         grant_type: "refresh_token",

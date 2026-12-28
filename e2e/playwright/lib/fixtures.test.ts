@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 const require = createRequire(import.meta.url);
 const testDir = fileURLToPath(new URL("./fixtures", import.meta.url));
@@ -116,6 +117,48 @@ for (const scenario of ["success", "body-failure", "route-failure"]) {
     },
   );
 }
+
+test("hosted Checkout keeps a failed payment and safe diagnostics without exposing the session or field value", async (context) => {
+  const directory = await mkdtemp(join(tmpdir(), "checkout-report-"));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const config = join(directory, "playwright.config.cjs");
+  const blob = join(directory, "blob");
+  await writeFile(
+    config,
+    `module.exports = ${JSON.stringify({
+      testDir,
+      testMatch: "checkout-report.spec.ts",
+      projects: [{ name: "hosted-checkout" }],
+      outputDir: join(directory, "results"),
+      use: { baseURL: "https://app.example.test" },
+      reporter: [
+        [join(testDir, "../hosted-checkout-reporter.ts")],
+        ["list"],
+        ["blob", { outputDir: blob }],
+      ],
+    })};`,
+  );
+  const result = await runPlaywright(config, "payment-field-failure");
+  assert.equal(result.code, 1);
+  const output = result.stdout + result.stderr;
+  assert.match(output, /Hosted Checkout failed/);
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      require.resolve("@playwright/test/cli"),
+      "merge-reports",
+      "--reporter=json",
+      blob,
+    ],
+    { timeout: 20_000 },
+  );
+  assert.match(stdout, /hosted-checkout\.json/);
+  assert.match(stdout, /"unexpected": 1/);
+  assert.doesNotMatch(
+    output + stdout,
+    /sensitiveFieldFixture|cs_test_|error-context/,
+  );
+});
 
 function runPlaywright(config: string, scenario: string): Promise<RunResult> {
   return new Promise((resolve, reject) => {

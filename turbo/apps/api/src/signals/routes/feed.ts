@@ -1,13 +1,16 @@
+import { feedConsumeArtifactTransforms } from "@okouai/api-contracts/client-transforms/artifact-mentions";
 import {
-  feedListArtifactTransforms,
-  feedSummaryArtifactTransforms,
-  feedConsumeArtifactTransforms,
-} from "@okouai/api-contracts/client-transforms/artifact-mentions";
+  feedListIosTransforms,
+  feedSummaryIosTransforms,
+} from "@okouai/api-contracts/client-transforms/feed-credit-expiry";
+import {
+  CLIENT_TYPE_ANDROID,
+  CLIENT_TYPE_APP,
+  CLIENT_TYPE_CLI,
+  CLIENT_TYPE_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
+import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { command } from "ccstate";
-import {
-  feedContract,
-  isPurchasedCreditExpiryEvent,
-} from "@okouai/api-contracts/contracts/feed";
 import {
   readReflection$,
   readActiveFeedCards$,
@@ -18,7 +21,7 @@ import { authRoute } from "../auth/auth-route";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { proactivePreferenceAccess$ } from "../services/proactive-preference-access";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
-import { setResHeader$ } from "../context/hono";
+import { request$, setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import {
   suggestionAccess$,
@@ -36,6 +39,19 @@ import {
   markFeedItemRead$,
 } from "../services/feed-sources.service";
 
+// Web and Android floors cover reminder readers. Keep the opt-in for older
+// iOS and unidentified readers before selecting the page and counting (#60107).
+function supportsCreditExpiry(
+  clientType: string | undefined,
+  optIn: "1" | undefined,
+) {
+  return (
+    clientType === CLIENT_TYPE_APP ||
+    clientType === CLIENT_TYPE_ANDROID ||
+    (clientType !== CLIENT_TYPE_CLI && optIn === "1")
+  );
+}
+
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const owner = await set(suggestionAccess$, signal);
@@ -46,7 +62,10 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   const includeCreditExpiry =
     get(organizationAuthContext$).tokenType === "session" &&
     query.type !== "suggestion" &&
-    query.creditExpiry === "1";
+    supportsCreditExpiry(
+      get(request$).header(CLIENT_TYPE_HEADER),
+      query.creditExpiry,
+    );
   return await set(
     readFeedItems$,
     owner,
@@ -181,7 +200,7 @@ export const feedRoutes: readonly RouteEntry[] = [
   },
   {
     route: feedContract.summary,
-    responseTransforms: feedSummaryArtifactTransforms,
+    responseTransforms: feedSummaryIosTransforms,
     handler: authRoute(
       { accept: ["session"], requireOrganization: true },
       command(async ({ get, set }, signal: AbortSignal) => {
@@ -190,8 +209,10 @@ export const feedRoutes: readonly RouteEntry[] = [
         if ("status" in owner) {
           return owner;
         }
-        const includeCreditExpiry =
-          get(queryOf(feedContract.summary)).creditExpiry === "1";
+        const includeCreditExpiry = supportsCreditExpiry(
+          get(request$).header(CLIENT_TYPE_HEADER),
+          get(queryOf(feedContract.summary)).creditExpiry,
+        );
         const [unreadCount, page] = await Promise.all([
           set(feedUnreadCount$, includeCreditExpiry, signal),
           set(
@@ -202,15 +223,12 @@ export const feedRoutes: readonly RouteEntry[] = [
           ),
         ]);
         signal.throwIfAborted();
-        const first = page.items[0];
         return {
           status: 200 as const,
           body: {
             unreadCount,
             hasUnread: unreadCount > 0,
-            ...(first && isPurchasedCreditExpiryEvent(first)
-              ? { firstItem: null, firstCreditExpiryReminder: first }
-              : { firstItem: first ?? null }),
+            firstItem: page.items[0] ?? null,
           },
         };
       }),
@@ -294,7 +312,7 @@ export const feedRoutes: readonly RouteEntry[] = [
   {
     route: feedContract.list,
     handler: authRoute(sessionOrAgentAuth, list$),
-    responseTransforms: feedListArtifactTransforms,
+    responseTransforms: feedListIosTransforms,
   },
   { route: feedContract.create, handler: authRoute(agentAuth, create$) },
   { route: feedContract.update, handler: authRoute(agentAuth, update$) },

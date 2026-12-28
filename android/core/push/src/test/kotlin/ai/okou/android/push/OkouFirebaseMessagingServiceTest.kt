@@ -4,14 +4,10 @@ import ai.okou.android.auth.*
 import ai.okou.android.push.NotificationPostResult as PostResult
 import ai.okou.android.push.PushNotificationRenderer as Renderer
 import android.Manifest
-import android.app.Activity
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.content.Context
-import android.content.Intent
+import android.app.*
+import android.content.*
 import android.content.res.Configuration
-import android.os.Build
-import android.os.LocaleList
+import android.os.*
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.*
@@ -420,14 +416,12 @@ class OkouFirebaseMessagingServiceTest {
         val threadId = "11111111-1111-4111-8111-111111111111"
         val run1 = "22222222-2222-4222-8222-222222222222"
         val run2 = "33333333-3333-4333-8333-333333333333"
-        assertEquals(
-            PostResult.Posted,
+        val actual =
             app.notificationTray.post(
                 samplePushPayload(threadId = threadId, runId = run1, body = "First run finished"),
-            ),
-        )
-        assertEquals(
-            PostResult.Posted,
+            )
+        assertEquals(PostResult.Posted, actual)
+        val actualValue =
             app.notificationTray.post(
                 samplePushPayload(
                     threadId = threadId,
@@ -435,8 +429,8 @@ class OkouFirebaseMessagingServiceTest {
                     status = AndroidPushRunStatus.Failed,
                     body = "Second run failed",
                 ),
-            ),
-        )
+            )
+        assertEquals(PostResult.Posted, actualValue)
 
         val recreated =
             AndroidNotificationTray(

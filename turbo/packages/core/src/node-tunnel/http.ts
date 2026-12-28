@@ -14,6 +14,7 @@ import {
 const encoder = new TextEncoder();
 const endOfHead = encoder.encode("\r\n\r\n");
 const MAX_HEAD_BYTES = 64 * 1024;
+const NODE_HOST = "okou-node";
 
 export interface NodeTunnelResponse {
   readonly status: number;
@@ -44,7 +45,7 @@ export function encodeRequestHead(
   path: string,
   headers: ReadonlyArray<readonly [string, string]>,
 ): Uint8Array {
-  const lines = [`${method} ${path} HTTP/1.1`, "Host: okou-node"];
+  const lines = [`${method} ${path} HTTP/1.1`, `Host: ${NODE_HOST}`];
   for (const [name, value] of headers) {
     lines.push(`${name}: ${headerValue(value)}`);
   }
@@ -219,12 +220,107 @@ async function writeBody(
   await writer.write(encoder.encode("0\r\n\r\n"));
 }
 
+function fileOption(params: URLSearchParams, name: string) {
+  const values = params.getAll(name);
+  if (values.length > 1) {
+    throw new NodeTunnelError("bad_request", `Duplicate ${name} option`);
+  }
+  return values[0];
+}
+
+function fileConditionFeature(
+  { method, headers }: NodeTunnelRequest,
+  { pathname, searchParams }: URL,
+) {
+  const write = method === "PUT" && pathname === "/v1/fs/write";
+  const read = method === "GET" && pathname === "/v1/fs/read";
+  // Older peers ignore conditions they don't understand.
+  const expected = fileOption(searchParams, "expectedVersion");
+  const conditions = Object.entries(headers ?? {}).filter(([name]) => {
+    return name.toLowerCase().startsWith("if-");
+  });
+  const condition = conditions[0];
+  if (condition) {
+    if (
+      !write ||
+      conditions.length !== 1 ||
+      condition[0].toLowerCase() !== "if-none-match" ||
+      condition[1].trim() !== "*" ||
+      expected !== undefined ||
+      searchParams.has("overwrite")
+    ) {
+      throw new NodeTunnelError("bad_request", "Unsupported file condition");
+    }
+    return "writeConditional";
+  }
+  if (expected !== undefined) {
+    if (!expected || (!read && !write) || searchParams.has("overwrite")) {
+      throw new NodeTunnelError("bad_request", "Invalid expectedVersion");
+    }
+    return "fileVersion";
+  }
+  return undefined;
+}
+
+function requiredFileFeature(request: NodeTunnelRequest) {
+  // The node routes both origin-form and absolute-form targets by pathname.
+  const url = new URL(request.path, `http://${NODE_HOST}`);
+  const { pathname, searchParams } = url;
+  if (request.method === "PUT" || request.method === "POST") {
+    if (pathname === "/v1/fs/rename") {
+      fileOption(searchParams, "source");
+      fileOption(searchParams, "destination");
+    } else {
+      fileOption(searchParams, "path");
+    }
+  }
+  const condition = fileConditionFeature(request, url);
+  if (condition) return condition;
+  function flag(name: string, defaultValue = false) {
+    const value = fileOption(searchParams, name);
+    if (value === undefined) return defaultValue;
+    if (value !== "true" && value !== "false") {
+      throw new NodeTunnelError("bad_request", `Invalid ${name} option`);
+    }
+    return value === "true";
+  }
+  switch (pathname) {
+    case "/v1/fs/write":
+      return request.method === "PUT" && !flag("overwrite", true)
+        ? "writeNoOverwrite"
+        : undefined;
+    case "/v1/fs/mkdir":
+      return flag("parents") ? "mkdirParents" : "mkdir";
+    case "/v1/fs/remove":
+      return flag("recursive") ? "removeRecursive" : "remove";
+    case "/v1/fs/rename":
+      return flag("overwrite") ? "renameOverwrite" : "rename";
+    case "/v1/fs/stat":
+      return "stat";
+    case "/v1/fs/entries":
+      return "entries";
+    default:
+      return undefined;
+  }
+}
+
 /** Sends one HTTP request to a `svc:*` target and returns the response. */
 export async function nodeTunnelFetch(
   session: NodeTunnelSession,
-  target: "svc:meta" | "svc:fs" | "svc:resources" | "svc:local-agent",
+  target: "svc:meta" | "svc:fs" | "svc:resources",
   request: NodeTunnelRequest,
 ): Promise<NodeTunnelResponse> {
+  const { method, path } = request;
+  const extra: Record<string, string> = { ...request.headers };
+  if (target === "svc:fs") {
+    const feature = requiredFileFeature({ method, path, headers: extra });
+    if (feature && !session.welcome.fsFeatures?.includes(feature)) {
+      throw new NodeTunnelError(
+        "unsupported",
+        `Node does not support ${feature}`,
+      );
+    }
+  }
   const stream: NodeTunnelStream = await session.openStream(target, {
     signal: request.signal,
     pipelined: true,
@@ -236,18 +332,13 @@ export async function nodeTunnelFetch(
   try {
     const writer = stream.writable.getWriter();
     const body = request.body;
-    const extra: Record<string, string> = { ...request.headers };
     if (body instanceof Uint8Array) {
       extra["Content-Length"] = String(body.byteLength);
     } else if (body) {
       extra["Transfer-Encoding"] = "chunked";
     }
     await writer.write(
-      encodeRequestHead(
-        request.method,
-        request.path,
-        requestHeaders(request, extra),
-      ),
+      encodeRequestHead(method, path, requestHeaders(request, extra)),
     );
     if (body instanceof Uint8Array) {
       if (body.byteLength > 0) await writer.write(body);

@@ -32,6 +32,7 @@ export const googleDriveProvider: AuthCodeConnectorAuthProvider<"google-drive"> 
           clientSecret,
           code,
           redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

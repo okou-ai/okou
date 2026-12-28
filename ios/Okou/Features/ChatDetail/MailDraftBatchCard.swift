@@ -92,7 +92,7 @@ private struct MailDraftBatchLinkValue: View {
               title: String(localized: "Batch email"), icon: "mail", subtitle: nil,
               status: String(localized: "Tap to try again"))
           }
-          .buttonStyle(.plain)
+          .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
         }
       }
     }
@@ -121,7 +121,7 @@ private struct MailBatchHeader: View {
     HStack(spacing: OkouSpace.ten) {
       OkouLogoTile(size: OkouSpace.section) {
         if let icon {
-          MailBatchLogo(icon: icon)
+          MailProviderLogo(icon: icon)
         } else {
           ConnectorLogo(icon: nil, fallback: "mail")
         }
@@ -159,7 +159,7 @@ private struct MailBatchHeader: View {
   }
 }
 
-private struct MailBatchLogo: View {
+struct MailProviderLogo: View {
   @LoadableValue private var icon: Loadable<ChatConnectorIcon?>
 
   init(icon: Computed<Task<ChatConnectorIcon?, Error>>) {
@@ -265,7 +265,7 @@ private struct MailDraftBatchCard: View {
     } label: {
       MailBatchHeader(title: store.title, status: summaryStatus, icon: icon)
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("mail-draft-batch")
     .sheet(isPresented: $showsDetails, onDismiss: store.dismissReview) {
       sheetContent

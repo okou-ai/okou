@@ -1,5 +1,6 @@
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import type { ConnectorCheckPolicy } from "@okouai/api-contracts/contracts/connector-check";
+import { listCustomConnectors } from "../../lib/api/domains/connectors";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import {
   buildConnectorUrlDiagnosticRequest,
@@ -10,6 +11,7 @@ import {
 import {
   customConnectorIdFromSelector,
   customConnectorSettingsGuidance,
+  managedCustomConnectorLandingAction,
 } from "./custom-connector-guidance";
 import { diagnoseWithConnectorSelector } from "./diagnostic-connector-selector";
 import { GMAIL_MCP_REQUIRED, requiresGmailMcp } from "./gmail-guidance";
@@ -68,12 +70,25 @@ export async function diagnosePermissionRequest(
     async (connector) => {
       const customId = customConnectorIdFromSelector(connector);
       if (customId !== undefined) {
+        const [connectors, origin] = await Promise.all([
+          listCustomConnectors(),
+          getPlatformOrigin(),
+        ]);
+        const definition =
+          connectors.find((candidate) => {
+            return candidate.id === customId;
+          }) ?? null;
+        const managedAction =
+          definition !== null
+            ? managedCustomConnectorLandingAction(definition, origin)
+            : null;
+        if (managedAction) {
+          throw new Error(
+            `Custom connector ${customId} is managed by its integration and hidden from Connectors settings, so it does not use builtin permission requests. If authorization is missing or expired, renew it at [${managedAction.label}](${managedAction.url}).`,
+          );
+        }
         throw new Error(
-          customConnectorSettingsGuidance(
-            customId,
-            await getPlatformOrigin(),
-            permission,
-          ),
+          customConnectorSettingsGuidance(customId, origin, permission),
         );
       }
       if (options.url === undefined) {

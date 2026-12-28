@@ -45,21 +45,27 @@ Settings, search, or More control and no divider:
     [Workspace search](workspace-search.md) hub alongside their contextual
     entries.
 - **iOS:**
-  - The Sidebar and the active conversation are always two separate full-screen
-    pages on one native navigation stack (edge-swipe right pops from the chat
-    back to the Sidebar; VoiceOver escape returns to the chat).
+  - Follow the [window and pane rules](../shared/layout-and-navigation.md#window-and-pane-rules).
+    In a stack, an edge swipe returns from the chat to the Sidebar and
+    VoiceOver escape returns to the chat. In two columns, selecting a row
+    updates the conversation in place. When the list slides in or out, the
+    transcript and composer move together to the center of the available pane
+    in one [transition](../shared/motion.md#timing-curves-and-reduced-motion).
+    Preserve the reading position and apply the final layout immediately
+    under Reduce Motion.
   - Rows scroll under the header with the native `.soft` top scroll-edge blur
     (bottom scroll edge hidden) and start below the header so selection never
     touches the Liquid Glass controls. As rows scroll under the header, the
-    workspace name beside the logo fades out while both Liquid Glass controls
+    workspace name beside the logo fades out while the Liquid Glass controls
     stay visible.
   - **Workspace switcher:** `28pt` circular logo inside a `44pt` circular
     Liquid Glass control (accessible label `Workspace: <name>`, with the
     adjacent name hidden from VoiceOver and placeholder-redacted until known).
-  - **List menu:** Trailing Liquid Glass capsule containing only the
-    `list-filter` control (accessible label `Chat list`, value the active
-    filter; no `Back to chat` button because the active chat is reached by
-    navigating forward or tapping a row).
+  - **List menu:** The trailing Liquid Glass capsule holds `list-filter`
+    (accessible label `Chat list`, value the active filter). In two columns,
+    `panel-left-close` (`Hide sidebar`) shares that capsule unless a fold
+    separates the panes. Each action has its own minimum `44pt` target.
+    A named filter takes precedence over the workspace name when space is tight.
   - Connectors and Computers live inside
     [Settings](settings.md#platform-differences-settings-layout) rather than in
     Search; hardware keyboard shortcuts `⌘1–⌘9` open the first nine chats
@@ -101,12 +107,16 @@ at the end. The bar has no divider or opaque shelf behind it.
     and safe bottom), place the bar inline at the start of the scrolling list
     (`8dp` vertical padding) and anchor Snackbars `8dp` above the safe bottom.
 - **iOS:**
+  - Align the `New Message` icon and text to the leading edge with `16pt`
+    insets when they fit. In a narrow capsule, center them together with at
+    least `8pt` on each side. Keep the gaps between controls unchanged.
   - Uses `44pt` Liquid Glass controls for the `New Message` capsule (tap only;
     no long-press `New project`) and trailing circular `search` button
     (accessible label `Search chats`, opening the Search modal sheet), beside
     the `44pt` account avatar (no app-update dot).
-  - Pinned in the bottom safe-area bar; floating feedback overlays anchor above
-    it.
+  - Pin the controls to the bottom safe area with floating feedback above them.
+    On iPad, keep the bar transparent and anchored to the sidebar's bottom
+    edge even when the conversation keyboard covers it.
 
 ## Filters and bulk read
 
@@ -137,12 +147,17 @@ list readiness.
 
 ### Loading and empty states
 
+The inbox is empty only when there are no visible Projects and no visible
+chats outside Projects. A Project counts even when collapsed or empty. When
+only Projects remain, the list ends there without a divider, empty message
+or `Show archived chats` row.
+
 Each state is one quiet line on the titles' edge under For You, with no
 illustration:
 
 | State                         | Line                                                                              | Below it                  |
 | ----------------------------- | --------------------------------------------------------------------------------- | ------------------------- |
-| First read, after the delay   | Shared loading row: a small spinner in the status column and `Loading chats…`     | —                         |
+| First read (`250ms` delayed on Android; immediate on iOS) | Shared loading row: a small spinner in the status column and `Loading chats…` | — |
 | First read failed             | `Your chats could not be loaded. Try updating again.` (with inline `Retry` on Android) | —                    |
 | No chats at all               | `Your chats will appear here.`                                                    | —                         |
 | Only archived chats           | `Your inbox is empty`                                                             | `Show archived chats` row |
@@ -192,6 +207,18 @@ regular (`400`).
     collapsed Projects announce nonzero unmuted unread/running child counts
     within the active filter; expanded Projects keep focus on the header as
     children appear or disappear.
+  - **Trailing status mark animation:** Live trailing mark changes on mounted
+    chat and For You rows animate within `150ms` ease-out (`press`) using
+    weight-calibrated scale (`0.4×` for the `8dp` unread dot, `0.65×` for the
+    `14dp` working spinner, `0.78×` for `20dp` muted/draft/pinned icons) and
+    `0%` ↔ `100%` opacity. Swaps between two visible marks stagger inside the
+    same `150ms` window (departing exits over `0–65ms`, entering starts after a
+    `35ms` delay over `115ms`), unmounting a departing working spinner as soon
+    as its exit completes while preserving the dynamic trailing column (released
+    once an exit settles to none). Mid-flight interruptions continue from live
+    visible values. Initial load, scroll-in, row-identity switches,
+    filter-leaving swipes, and reduced motion settle immediately; unread title
+    weight switches directly without per-frame reflow.
   - **Folder cover animation:** Uses the
     [shared Project expansion timing](../shared/motion.md#timing-curves-and-reduced-motion)
     for child list height and both header icons. The Lucide `folder` opens into
@@ -266,16 +293,16 @@ expose icon-only capsules with accessible names:
     from the row), first action at the outer edge. Short of the open width the
     capsules grow from dots; past it they stretch. On release the row rests open
     past half the open width (or when flung outward), else closes (`250ms`
-    decelerating). Tapping a capsule performs it (`Delete chat` asks first) and
+    `standard` easing). Tapping a capsule performs it (`Delete chat` asks first) and
     closes the row; tapping the open row, scrolling, or swiping another row
     closes it (one row open at a time). Past half the row (`>= 1.5×` vertical
     travel, or one capsule past open capsules up to `80%`), the first action
     arms with threshold haptics while covering the reveal over `150ms`;
     releasing commits it. Committed swipes staying in the filter (including
-    Project `New chat`) return over `250ms` decelerating; swipes leaving the
+    Project `New chat`) return over `250ms` (`standard` easing); swipes leaving the
     filter (`Chats` archive, `Archived` restore outside archived Projects,
     `Unread` mark read) slide out while fading and closing their slot on one
-    `250ms` decelerating progress (clearing unread dot and Medium title on
+    `250ms` (`standard` easing) progress (clearing unread dot and Medium title on
     release for `Unread` mark read, closing empty `Unread`/`Archived` Project
     headers with their last child, reversing if interrupted/undone, and updating
     directly under reduced motion).
@@ -311,9 +338,10 @@ expose icon-only capsules with accessible names:
 
 ### Manage chat
 
-Currently implemented on Android (iOS exposes all chat actions directly in the
-flat native long-press context menu and open-chat `•••` menu without an
-intermediate panel).
+Currently implemented on Android (iOS exposes chat management actions directly
+in the flat native long-press context menu and open-chat `…` menu without an
+intermediate panel, keeping `Delete chat` and `Mark as read` on Inbox row
+swipes and `Move up`/`Move down` in the Inbox context menu).
 
 On Android, both the row menu and
 [conversation More](conversation.md#transcript-and-app-bar) offer `Manage chat`
@@ -391,8 +419,9 @@ present; run, mute, and unread indicators remain independent.
 ## Reads and local state
 
 Show scoped cached chats, Projects, and unread snapshots immediately on entry or
-resume regardless of age, syncing list and indicators independently with
-[ongoing backoff](../shared/state-and-feedback.md#automatic-retries) and
+resume regardless of age, syncing list and indicators independently under each
+platform's [automatic retry policy](../shared/state-and-feedback.md#automatic-retries)
+(ongoing backoff on Android; bounded `1s`/`3s` read recovery on iOS) and
 [list refresh priority](../shared/state-and-feedback.md#refresh-priority).
 Persist Project expansion and scroll positions locally per account and workspace
 (defaulting to `Chats` with collapsed Projects); local persistence errors stay
@@ -424,27 +453,59 @@ silent while preserving in-memory state.
 - **Concurrency:** Pending deletion of one Project blocks only conflicting
   actions on that same Project and hides `Move to project` for its member chats
   until settled, leaving other Projects editable.
-- **Create & rename:** Trim ends and require nonblank input across both
-  platforms; enforce `<= 120` characters on Project names (`New project` and
-  `Rename project`), with no `120`-character client cap on chat titles.
-  - **Android:** `New project` and `Rename project` use the
-    [shared dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
-    over one outlined field, focused on open, prompting `Project name`
-    (`Project name must be 120 characters or fewer.`), while `Rename chat` opens
-    as a [nested page](#manage-chat) inside `Manage chat` prompting `Chat title`
-    without the `120`-character Project cap. The
-    keyboard's Done submits. Standalone creation shows `Creating…` /
-    `Checking…`, keeps the name on failure (`Couldn’t create the project. Your
-    name is kept.`), replays with the same Project identity if the same trimmed
-    name is resubmitted after an uncertain result, and on confirmation switches
-    to `Chats`, expands the new Project, scrolls to it, and restores keyboard
-    focus to its header. Rename shows `Saving…` and `Couldn’t save. Your changes
-    are kept.` on failure.
-  - **iOS:** `New project`, `Rename project`, and `Rename` (alert title
-    `Rename chat`, placeholder `Chat title`) use a native alert dialog—enforcing
-    the `120`-character cap on `Project name` only—and reopen with the entered
-    name and error message if saving fails. A newly created Project joins the
-    end of the Projects list expanded.
+- **New project** in Inbox and `Create and move` share a
+  [mixed form](../shared/components.md#mixed-form-sheets) with `Project name`
+  and an optional `Computer folder` row. Android uses the adaptive panel and iOS
+  uses an inset-grouped sheet. Opening the form requires no computer access.
+  Trim the name using the API's ECMAScript whitespace rules. Require 1–120
+  Unicode code points on Android and 1–120 UTF-16 code units on iOS.
+  - Open the folder row to search accessible personal and shared computers.
+    Show offline computers disabled. Use the computer's file service without
+    enabling Agent access. Start at its home directory (`~`) or reopen the
+    selected folder. Make ancestors in the current path tappable and include
+    a parent row and subfolders. If the list is truncated, show an incomplete
+    list notice even when there are no results. Show the empty state only for
+    a complete listing. Keep the previous directory visible but unselectable
+    during a read and after a failure. If a child fails to open, bring the
+    error and retry action into view even from the end of a long list.
+    Allow retrying or opening a different folder. Send a typed path as
+    entered, preserving spaces. If the computer returns a different directory,
+    treat the read as failed. Allow expansion of `~` and a single trailing
+    slash, but keep folder names byte-exact.
+    Only a successful read can make the returned path selectable. The absolute
+    path must fit the API limit of 1,024 Unicode code points and survive
+    trimming unchanged.
+  - Show a typed path's read error and retry action only while the input
+    still matches that path. Use `~` only for the computer's exact home
+    directory and its descendants, comparing paths by UTF-8 bytes.
+    Cancelling path entry restores the previous directory, error and retry
+    target without another read. Ignore late results from the cancelled entry.
+    Losing computer access clears both the listing and the edit.
+  - Entering a folder only browses. Select the current folder explicitly to
+    return to the form without reopening the keyboard. Back inside the picker
+    preserves the previous choice.
+    Show the computer and path, a clear action, and a warning that the binding
+    cannot change after creation. Suggest a name from the folder only when the
+    name is blank. Android uses the first 120 Unicode code points of the
+    folder name. Changing or clearing the folder preserves an entered name.
+    Ask before discarding unsaved edits.
+  - On access loss, hide the path and block creation until the user chooses a
+    folder with access or clears it. Submit the computer and absolute path
+    together, or omit both. Preserve the draft on failure. Reuse a pending
+    creation ID only for the same trimmed name, source chat and binding.
+    Compare the submitted name by its UTF-8 bytes without Unicode normalization.
+  - Android reserves space above the actions for creation status. Show a
+    rejected creation in the error color and an unconfirmed result in muted
+    text. Keep the draft editable in both cases.
+  - Android shows `Creating…` / `Checking…`. Standalone success switches to
+    `Chats`, expands the new Project, scrolls to it and restores keyboard focus
+    to its header. On iOS the new Project joins the list expanded.
+- **Rename** trims input, requires a nonblank name and applies the same length
+  limit to Projects only. Android keeps the single-field
+  [dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) for
+  `Rename project` and the [nested page](#manage-chat) for `Rename chat`. Done
+  submits. Show `Saving…` and keep edits on failure. iOS uses a native alert
+  for either rename and reopens it with the name and error on failure.
 - **Delete Project:** Uses the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
   (`"Delete project?"` / `"Your chats will be kept and moved out of this
@@ -465,12 +526,13 @@ actions on the same object and rolling back failed unconfirmed projections.
     `Search projects` above eight Projects, then a card with `New project` and,
     inside a Project, `Remove from project`. `Create and move` creates the
     Project and moves the chat atomically with idempotent retry on uncertain
-    outcomes. Moving into a collapsed Project focuses its header; global pin
-    order stays intact across moves and Project deletions.
+    outcomes. Moving into a collapsed Project reveals its header and restores
+    focus there for keyboard navigation. Global pin order stays intact across
+    moves and Project deletions.
   - **iOS:** Opens a modal picker listing workspace Projects with
-    `Search projects`, `New project` (`folder-plus`, creating and moving the
-    chat via the native name dialog), and `Remove from project` (`folder-minus`)
-    when the chat belongs to a Project.
+    `Search projects`, `New project` (`folder-plus`, opening the same creation
+    form to create and move atomically), and `Remove from project`
+    (`folder-minus`) when the chat belongs to a Project.
 - **Delete chat:** Requires destructive confirmation (`"Delete chat?"` /
   destructive `Delete`, explaining that running tasks stop immediately, linked
   automations pause, and the action cannot be undone). Leaves an open deleted
@@ -504,6 +566,9 @@ actions on the same object and rolling back failed unconfirmed projections.
   archived chats`.
 - Verify the bottom bar: avatar opens Settings, `New Message` fills the middle
   in `Placeholder` grey, and `search` opens Workspace search.
+- On iOS, compare the full-width list with a `320pt` sidebar. Check both gaps
+  against the bottom bar spacing and confirm the full English `New Message`
+  label fits at the default text size in both layouts.
 - Verify Inbox rows: status emoji or quiet `message-circle`, Medium titles only
   while unread, one trailing mark in Web order (working → muted → unread → draft
   → pinned) in `QuietMark`, sky `Running` unread dot, `For you` `hand-heart`,
@@ -513,17 +578,35 @@ actions on the same object and rolling back failed unconfirmed projections.
 - Verify LTR/RTL chat swipes (sky read/unread, brand dark gray archive/restore,
   system red delete), status presets + `Clear status`, Project create/rename/
   archive/delete, `Move to project`, and Delete chat confirmation.
+- On Android, verify a Project name ending in an emoji at the limit survives
+  folder selection, creation, rename and reload alongside other Projects.
+- After a subfolder fails to open, edit the path and cancel. Check that the
+  parent stays unselectable and retry opens the failed subfolder.
+- On Android, switch between touch and keyboard while a row menu, Manage chat,
+  rename, delete confirmation, or New project from Filter is open. Check the
+  originating row or Filter on dismissal and the collapsed Project header after
+  a move. Apply the [return rule](../shared/components.md) when the target is
+  ready. Switching to keyboard after a touch return must leave focus alone.
 - On Android: verify `Switch workspace, <name>`, `Filter`, `Back to chat` (and
   its absence beside two-pane chats), rows dissolving behind the header, avatar
   `New version` dot, long-press `New Message` -> `New project`, regular vs.
   short-height bottom bar + Snackbar clearance, TalkBack `Active`/`Has draft`/
   `Pinned`, `14dp` row selection shape and full-pill swipe clip, `250ms`
-  swipe/list motion, animated folder
+  swipe/list motion, `150ms` chat/For You trailing mark transitions (including
+  `65ms`/`35ms` staggered swaps, dynamic slot release, and immediate settlement
+  on filter-leaving swipes and reduced motion), animated folder
   cover fold + `150ms` collapsed badge transition, `Manage chat` from both
   origins + nested Back/focus, leading-token-only status rules (`Current
   status`, `Remove first emoji`, BOM, panel Snackbar retry), `Move up`/`Move
   down` Project reorder, `Create and move`, and `Chat marked as read` Undo at
   `200%` font scale.
+- On iPad, rotate and resize with a draft, switch chats, and hide and restore
+  the list. Verify the active chat, reading position, draft, and selected filter.
+- In tiled and floating iPad windows, verify that the workspace switcher
+  stays aligned with the list and opens independently of the window controls.
+- On iPad, scroll rows behind the bottom controls and check that they remain
+  visible between the buttons. Show and dismiss the chat keyboard. The composer
+  follows the keyboard while the sidebar controls stay in place.
 - On iOS: verify `.soft` top scroll-edge blur and workspace name fade on scroll,
   `Workspace: <name>` and `Chat list` labels, collapsing status column when a
   section has no emojis/Projects, `14pt` translucent row selection, long-press

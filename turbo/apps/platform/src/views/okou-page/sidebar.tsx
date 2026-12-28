@@ -1,3 +1,5 @@
+import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
@@ -122,6 +124,7 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 // signals via these instead of receiving anything from a parent through props.
 
 function useManageNavItems() {
+  const separate = useGet(workspaceComputers$);
   const { t } = useTranslation();
 
   const manageLabel = (id: ManageNavId): string => {
@@ -133,7 +136,7 @@ function useManageNavItems() {
       }
       case "computers": {
         return t(($) => {
-          return $.computers.title;
+          return separate ? $.computers.devices : $.computers.title;
         });
       }
       case "connectors": {
@@ -266,13 +269,14 @@ function ThreeColumnChatListToggle({
   hidden: boolean;
 }) {
   const onToggle = useSet(toggleSidebarOff$);
+  const page = useGet(pageSignal$);
 
   return (
     <Button
       {...props}
       type="button"
       onClick={() => {
-        onToggle();
+        onToggle(page);
       }}
       aria-keyshortcuts={
         GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.ariaKeyShortcuts

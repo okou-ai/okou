@@ -1,9 +1,15 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
+import ai.okou.android.api.ApiFailure
+import java.net.ConnectException
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
@@ -24,12 +30,17 @@ class ModelAccountAccessTest {
 
     private var state = WorkspaceSettingsState(accounts = SettingsRead(listOf(google)))
     private val changes = mutableListOf<String?>()
+    private val tokenSteps = ConcurrentLinkedQueue<suspend () -> Unit>()
 
     private fun withAccess(block: suspend TestScope.(MockWebServer, ModelAccountAccess) -> Unit) =
         runTest {
-            withMockApiTransport(tokens = { "workspace-token" }, version = "0.134.1") {
-                server,
-                transport ->
+            withMockApiTransport(
+                tokens = {
+                    tokenSteps.poll()?.invoke()
+                    "workspace-token"
+                },
+                version = "0.134.1",
+            ) { server, transport ->
                 CanonicalWorkspaceSettingsService(transport, server.url("/")).use { service ->
                     val access =
                         ModelAccountAccess(
@@ -62,19 +73,16 @@ class ModelAccountAccessTest {
     private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
         prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
 
-    private fun chatGptSession() =
-        jsonResponse(
-            """{"sessionToken":"first","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":60,"browserUrl":"https://auth.example/device"}""",
-        )
+    private fun chatGptSession(token: String = "first", expiresIn: Int = 60) =
+        """{"sessionToken":"$token","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":$expiresIn,"browserUrl":"https://auth.example/device"}"""
+            .toJsonResponse()
 
     @Test
     fun chatGptWaitsForThePollIntervalAndRequiresACompletionReceipt() =
         withAccess { server, access ->
             server.enqueue(chatGptSession())
-            server.enqueueJson(
-                """{"status":"pending","errorMessage":null}""",
-                """{"status":"complete","created":true}""",
-            )
+            val jsonText = """{"status":"pending","errorMessage":null}"""
+            server.enqueueJson(jsonText, """{"status":"complete","created":true}""")
             access.connect(ModelAccountProvider.ChatGPT, null)
             val session = checkNotNull(access.awaitLink(LinkPhase.Waiting).session)
             assertEquals("ABCD-EFGH", session.verificationCode)
@@ -84,10 +92,8 @@ class ModelAccountAccessTest {
             access.prompt.first { it == null }
             assertTrue(testScheduler.currentTime >= 8000L)
             repeat(2) {
-                server.expectPost(
-                    "codex/device-auth/sessions/complete",
-                    """{"sessionToken":"first"}""",
-                )
+                val payload = """{"sessionToken":"first"}"""
+                server.expectPost("codex/device-auth/sessions/complete", payload)
             }
             assertEquals(listOf<String?>(null), changes)
         }
@@ -95,10 +101,9 @@ class ModelAccountAccessTest {
     @Test
     fun supersededChatGptSessionStopsPollingAndClearsTheCode() = withAccess { server, access ->
         server.enqueue(chatGptSession())
-        server.enqueueJson(
-            """{"status":"pending","errorMessage":"Codex device auth session was superseded"}""",
-            """{"status":"cancelled"}""",
-        )
+        val jsonText =
+            """{"status":"pending","errorMessage":"Codex device auth session was superseded"}"""
+        server.enqueueJson(jsonText, """{"status":"cancelled"}""")
         access.connect(ModelAccountProvider.ChatGPT, null)
         access.awaitLink(LinkPhase.Waiting)
         server.requireRequest()
@@ -110,10 +115,123 @@ class ModelAccountAccessTest {
         server.expectPost("codex/device-auth/sessions/cancel", token)
     }
 
-    private fun googleSession() =
-        jsonResponse(
-            """{"sessionToken":"g","type":"antigravity","status":"pending","expiresIn":60,"browserUrl":"https://accounts.example/start"}""",
+    private fun googleSession(token: String = "g", expiresIn: Int = 60) =
+        """{"sessionToken":"$token","type":"antigravity","status":"pending","expiresIn":$expiresIn,"browserUrl":"https://accounts.example/start"}"""
+            .toJsonResponse()
+
+    private fun retryCrossesExpiry(provider: ModelAccountProvider, retryAfter: Int? = null) =
+        withAccess { server, access ->
+            val polling = provider == ModelAccountProvider.ChatGPT
+            val path =
+                if (polling) "codex/device-auth/sessions" else "antigravity/device-auth/sessions"
+            val token = if (polling) "first" else "g"
+            val account = if (polling) null else google
+            // At 4s the default 3s delay crosses 5s, but only Retry-After reaches 9s.
+            val expiry = if (retryAfter == null) 5 else 9
+            fun session(token: String, expiresIn: Int) =
+                if (polling) chatGptSession(token, expiresIn) else googleSession(token, expiresIn)
+            server.enqueue(session(token, expiry))
+            access.connect(provider, account?.id)
+            access.awaitLink(LinkPhase.Waiting)
+            server.requireRequest()
+            if (retryAfter != null) {
+                server.enqueue(
+                    errorResponse("RATE_LIMITED", "Wait", 429).setHeader("Retry-After", retryAfter),
+                )
+            } else {
+                tokenSteps.add { throw ApiFailure.Network(ConnectException()) }
+            }
+            server.enqueueJson("""{"status":"cancelled"}""")
+            advanceTimeBy(4_000)
+            if (!polling) access.submit("original")
+
+            val expired = access.prompt.first { it !is AccountPrompt.Link || it.session == null }
+            assertEquals(expiry * 1_000L, testScheduler.currentTime)
+            assertEquals(AccountPrompt.Link(provider, account, LinkPhase.Expired), expired)
+            assertTrue(changes.isEmpty())
+            runCurrent()
+            if (retryAfter != null)
+                server.requireRequest("POST", "/api/model-providers/$path/complete")
+            server.expectPost("$path/cancel", """{"sessionToken":"$token"}""")
+
+            server.enqueue(session("new", 60))
+            access.restart()
+            access.awaitLink(LinkPhase.Waiting)
+            server.requireRequest("POST", "/api/model-providers/$path")
+            server.enqueueJson("""{"status":"complete","created":true}""")
+            advanceTimeBy(4_000)
+            if (!polling) access.submit("fresh")
+            access.prompt.first { it == null }
+            val payload =
+                if (polling) """{"sessionToken":"new"}"""
+                else """{"sessionToken":"new","authorizationCode":"fresh"}"""
+            server.expectPost("$path/complete", payload)
+            assertEquals(listOf<String?>(null), changes)
+        }
+
+    @Test
+    fun chatGptExpiresDuringConnectionBackoff() = retryCrossesExpiry(ModelAccountProvider.ChatGPT)
+
+    @Test
+    fun chatGptExpiresDuringRetryAfter() =
+        retryCrossesExpiry(ModelAccountProvider.ChatGPT, retryAfter = 7)
+
+    @Test
+    fun submittedCodeExpiresDuringConnectionBackoff() =
+        retryCrossesExpiry(ModelAccountProvider.GoogleAi)
+
+    @Test
+    fun submittedCodeExpiresDuringRetryAfter() =
+        retryCrossesExpiry(ModelAccountProvider.GoogleAi, retryAfter = 7)
+
+    @Test
+    fun retryAtTheDeadlineDoesNotPollAgain() =
+        retryCrossesExpiry(ModelAccountProvider.ChatGPT, retryAfter = 5)
+
+    @Test
+    fun tokenResolvedAfterExpiryCannotSubmitTheCode() = withAccess { server, access ->
+        server.enqueue(googleSession(expiresIn = 5))
+        server.enqueueJson("""{"status":"cancelled"}""")
+        access.connect(ModelAccountProvider.GoogleAi, google.id)
+        access.awaitLink(LinkPhase.Waiting)
+        server.requireRequest()
+        val token = CompletableDeferred<Unit>()
+        tokenSteps.add { token.await() }
+        access.submit("old")
+        access.awaitLink(LinkPhase.Submitting)
+        advanceTimeBy(5_000)
+        token.complete(Unit)
+        val expired = access.prompt.first { it !is AccountPrompt.Link || it.session == null }
+        assertEquals(
+            AccountPrompt.Link(ModelAccountProvider.GoogleAi, google, LinkPhase.Expired),
+            expired,
         )
+        runCurrent()
+        server.expectPost("antigravity/device-auth/sessions/cancel", """{"sessionToken":"g"}""")
+        assertTrue(changes.isEmpty())
+    }
+
+    @Test
+    fun retrySentBeforeExpiryCanStillConfirmAfterExpiry() = withAccess { server, access ->
+        server.enqueue(googleSession(expiresIn = 5))
+        access.connect(ModelAccountProvider.GoogleAi, google.id)
+        access.awaitLink(LinkPhase.Waiting)
+        server.requireRequest()
+        val retry = CompletableDeferred<Unit>()
+        tokenSteps.add { throw ApiFailure.Network(ConnectException()) }
+        tokenSteps.add { retry.complete(Unit) }
+        access.submit("valid")
+        retry.await()
+        assertEquals(3_000L, testScheduler.currentTime)
+        server.expectPost(
+            "antigravity/device-auth/sessions/complete",
+            """{"sessionToken":"g","authorizationCode":"valid"}""",
+        )
+        advanceTimeBy(3_000)
+        server.enqueueJson("""{"status":"complete","created":false}""")
+        access.prompt.first { it == null }
+        assertEquals(listOf<String?>(null), changes)
+    }
 
     @Test
     fun restrictedGoogleCanRepairItsOwnIdAndCorrectTheRedirectWithoutRestarting() =
@@ -125,10 +243,8 @@ class ModelAccountAccessTest {
             server.enqueueJson("""{"status":"complete","created":false}""")
             access.connect(ModelAccountProvider.GoogleAi, google.id)
             access.awaitLink(LinkPhase.Waiting)
-            server.expectPost(
-                "antigravity/device-auth/sessions",
-                """{"mode":"reconnect","modelProviderId":"${google.id}"}""",
-            )
+            val jsonText = """{"mode":"reconnect","modelProviderId":"${google.id}"}"""
+            server.expectPost("antigravity/device-auth/sessions", jsonText)
             access.submit("  wrong  ")
             access.awaitLink(LinkPhase.InvalidCode)
             assertTrue(changes.isEmpty())
@@ -136,10 +252,8 @@ class ModelAccountAccessTest {
             access.submit(redirect)
             access.prompt.first { it == null }
             for (code in listOf("wrong", redirect)) {
-                server.expectPost(
-                    "antigravity/device-auth/sessions/complete",
-                    """{"sessionToken":"g","authorizationCode":"$code"}""",
-                )
+                val payload = """{"sessionToken":"g","authorizationCode":"$code"}"""
+                server.expectPost("antigravity/device-auth/sessions/complete", payload)
             }
             assertEquals(listOf<String?>(null), changes)
         }
@@ -152,10 +266,8 @@ class ModelAccountAccessTest {
         server.enqueueJson("""{"status":"cancelled"}""")
         access.connect(ModelAccountProvider.Claude, null)
         access.awaitLink(LinkPhase.Waiting)
-        server.expectPost(
-            "claude-code/device-auth/sessions",
-            """{"mode":"add","scope":"personal"}""",
-        )
+        val jsonText = """{"mode":"add","scope":"personal"}"""
+        server.expectPost("claude-code/device-auth/sessions", jsonText)
         advanceTimeBy(5000)
         runCurrent()
         assertNull(access.awaitLink(LinkPhase.Expired).session)
@@ -192,6 +304,83 @@ class ModelAccountAccessTest {
         assertTrue(changes.isEmpty())
     }
 
+    @Test
+    fun disconnectRequiresTheReviewedIdentityEvenBeforeReconciliation() =
+        withAccess { server, access ->
+            val original = google.copy(accountEmail = "first@example.com")
+            val replacement = google.copy(accountEmail = "second@example.com")
+            state = state.copy(accounts = SettingsRead(listOf(original)))
+            access.requestDisconnect(original.id)
+            state =
+                state.copy(accounts = SettingsRead(listOf(original.copy(needsReconnect = false))))
+            access.reconcileAccounts()
+            assertEquals(AccountPrompt.Disconnect(original), access.prompt.value)
+
+            state = state.copy(accounts = SettingsRead(listOf(replacement)))
+            access.reconcileAccounts()
+            assertNull(access.prompt.value)
+
+            access.requestDisconnect(replacement.id)
+            state = state.copy(accounts = SettingsRead(listOf(original)))
+            access.disconnect()
+            runCurrent()
+            assertNull(access.prompt.value)
+            assertEquals(0, server.requestCount)
+            assertTrue(changes.isEmpty())
+        }
+
+    private suspend fun ModelAccountAccess.replaceDuringTokenLookup(submit: () -> Unit) {
+        val resolving = CompletableDeferred<Unit>()
+        val token = CompletableDeferred<Unit>()
+        tokenSteps.add {
+            resolving.complete(Unit)
+            token.await()
+        }
+        submit()
+        resolving.await()
+        val replacement = google.copy(accountEmail = "replacement@example.com")
+        state = state.copy(accounts = SettingsRead(listOf(replacement)))
+        reconcileAccounts()
+        token.complete(Unit)
+        assertNull(prompt.value)
+        assertTrue(changes.isEmpty())
+    }
+
+    @Test
+    fun disconnectDuringTokenLookupRequiresFreshConfirmationForTheReplacement() =
+        withAccess { server, access ->
+            access.requestDisconnect(google.id)
+            access.replaceDuringTokenLookup { access.disconnect() }
+            assertEquals(0, server.requestCount)
+
+            server.enqueue(MockResponse().setResponseCode(204))
+            access.requestDisconnect(google.id)
+            access.disconnect()
+            access.prompt.first { it == null }
+            server.requireRequest("DELETE", "/api/me/model-provider-accounts/${google.id}")
+            assertEquals(1, server.requestCount)
+            assertEquals(listOf(google.id), changes)
+        }
+
+    @Test
+    fun reconnectDuringTokenLookupCancelsTheOldSessionWithoutSubmittingTheCode() =
+        withAccess { server, access ->
+            server.enqueue(googleSession())
+            server.enqueueJson("""{"status":"cancelled"}""")
+            access.connect(ModelAccountProvider.GoogleAi, google.id)
+            access.awaitLink(LinkPhase.Waiting)
+            server.requireRequest()
+            access.replaceDuringTokenLookup { access.submit("old") }
+            // Let the owner finish cancellation and launch session cleanup while we wait.
+            withContext(Dispatchers.IO) {
+                server.expectPost(
+                    "antigravity/device-auth/sessions/cancel",
+                    """{"sessionToken":"g"}""",
+                )
+            }
+            assertEquals(2, server.requestCount)
+        }
+
     private fun refreshDuringDisconnect(status: Int, expectedChanges: List<String?>) =
         withAccess { server, access ->
             access.requestDisconnect(google.id)
@@ -221,8 +410,7 @@ class ModelAccountAccessTest {
         access.dismiss()
         assertEquals(0, server.requestCount)
         server.enqueue(
-            jsonResponse("""{"error":{"message":"Try again","code":"CONFLICT"}}""")
-                .setResponseCode(409),
+            """{"error":{"message":"Try again","code":"CONFLICT"}}""".toJsonResponse(409),
         )
         server.enqueue(MockResponse().setResponseCode(204))
         access.requestDisconnect(google.id)

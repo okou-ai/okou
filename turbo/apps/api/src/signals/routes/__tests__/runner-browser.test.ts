@@ -316,24 +316,33 @@ describe("Official Runner Browser connections", () => {
       const chat = await start();
       const prefix = `${provider.cdpUrl}?token=`;
       const oversizedCdpUrl = `${prefix}${"x".repeat(RUNNER_BROWSER_CDP_URL_MAX_LENGTH + 1 - prefix.length)}`;
+      const oversizedSession = (id: string) => {
+        return {
+          id,
+          status: "active",
+          startedAt: new Date(START).toISOString(),
+          timeoutAt: new Date(START + 240 * MINUTE).toISOString(),
+          finishedAt: null,
+          liveUrl: "https://live.browser-use.com/owned-fixture",
+          cdpUrl: oversizedCdpUrl,
+          extensions: [
+            {
+              ...TEST_BROWSER_EXTENSION,
+              id:
+                provider.sessionExtensionIds.get(id) ??
+                TEST_BROWSER_EXTENSION.id,
+            },
+          ],
+        };
+      };
       server.use(
+        http.post(`${PROVIDER_URL}/browsers`, () => {
+          const id = randomUUID();
+          provider.sessionIds.add(id);
+          return HttpResponse.json(oversizedSession(id), { status: 201 });
+        }),
         http.get(`${PROVIDER_URL}/browsers/:id`, ({ params }) => {
-          const id = String(params.id);
-          return HttpResponse.json({
-            id,
-            status: "active",
-            startedAt: new Date(START).toISOString(),
-            timeoutAt: new Date(START + 240 * MINUTE).toISOString(),
-            finishedAt: null,
-            liveUrl: "https://live.browser-use.com/owned-fixture",
-            cdpUrl: oversizedCdpUrl,
-            extensions: [
-              {
-                ...TEST_BROWSER_EXTENSION,
-                id: provider.sessionExtensionIds.get(id),
-              },
-            ],
-          });
+          return HttpResponse.json(oversizedSession(String(params.id)));
         }),
       );
 

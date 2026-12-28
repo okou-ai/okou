@@ -38,7 +38,7 @@ struct MessageMermaidView: View {
                 )
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle(.circle)
             .accessibilityLabel("Copy diagram source")
           }
           Button {
@@ -62,7 +62,7 @@ struct MessageMermaidView: View {
                   OkouColor.mutedForeground)
             }
           }
-          .buttonStyle(.plain)
+          .okouPlainButtonStyle()
           .disabled(image == nil)
           .accessibilityLabel("Expand diagram")
           DisclosureGroup("Diagram source") {

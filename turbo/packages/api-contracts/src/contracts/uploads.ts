@@ -16,6 +16,7 @@ import {
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import { MAX_TOTAL_AUDIO_BYTES } from "./voice-clips";
 
 const c = initContract();
 
@@ -132,6 +133,40 @@ const creationRoute = {
 } as const;
 
 export const uploadsContract = c.router({
+  // Offsets count Opus packets, not bytes. A final PATCH includes the number
+  // of 16 kHz input samples so encoder padding can be trimmed exactly.
+  voice: {
+    method: "PATCH",
+    path: "/api/uploads/voice",
+    headers: authHeadersSchema,
+    body: object({
+      recordingId: uuid(),
+      offset: number().int().min(0).max(42000),
+      packets: array(string().min(4).max(1700)).max(256),
+      samples: number()
+        .int()
+        .min(1)
+        .max((MAX_TOTAL_AUDIO_BYTES - 44) / 2)
+        .optional(),
+      preSkip: number().int().min(0).max(3840).optional(),
+      discard: boolean().optional(),
+    }).strict(),
+    responses: {
+      200: object({
+        offset: number().int().nonnegative(),
+        fileId: uuid().optional(),
+        size: number().int().positive().optional(),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      402: apiErrorSchema,
+      403: apiErrorSchema,
+      409: apiErrorSchema,
+      500: apiErrorSchema,
+      503: apiErrorSchema,
+    },
+    summary: "Append Opus packets, finish or discard a private recording",
+  },
   prepare: creationRoute,
   preparePrivate: {
     ...creationRoute,

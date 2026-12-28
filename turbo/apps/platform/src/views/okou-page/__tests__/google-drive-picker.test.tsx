@@ -3,17 +3,27 @@ import {
   type MemberConnectorOverviewEntry,
 } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
+import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
   click,
+  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
+import {
+  continuitySidebarLink,
+  continuityThread,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
 import { RUN_PATH, RUN_THREAD_ID } from "./chat-capability-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -852,3 +862,109 @@ test("an inaccessible Drive selection reports a Drive download failure", async (
   ).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Remove Planning brief")).toBeNull();
 });
+
+function holdDriveDownload() {
+  installGoogleSdk(context);
+  configurePicker();
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.http.get(selectedDriveUrl, async ({ request }) => {
+    started.resolve(request.signal);
+    await release.promise;
+    return new HttpResponse(selectedBytes);
+  });
+  return { started, release };
+}
+
+test("A picked Drive file keeps uploading for its original chat after switching chats", async () => {
+  const first = continuityThread(989, 1, "Planning");
+  const second = continuityThread(989, 2, "Unrelated notes");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 989,
+    threads: [first, second],
+  });
+  const { started, release } = holdDriveDownload();
+  const uploaded = context.mocks.deferred<string>();
+  context.mocks.upload.success(selectedFile);
+  context.mocks.http.put(
+    `https://mock-upload.r2.test/${selectedFile.id}`,
+    async ({ request }) => {
+      uploaded.resolve(await request.text());
+      return new HttpResponse(null, { status: 200 });
+    },
+  );
+  await setupPage({
+    context,
+    ...workspace.pageOptions,
+    path: "/chats/" + first.id,
+  });
+  const picker = await launchPicker();
+  click(await findFastControl("button", "Select Planning brief", picker));
+  try {
+    const download = await started.promise;
+    await findFastControl("button", "Cancel upload Planning brief");
+    click(continuitySidebarLink(second.id));
+    await screen.findByText("Unrelated notes", {
+      selector: '[data-testid="chat-thread-header-title"]',
+    });
+    expect(download.aborted).toBeFalsy();
+    expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
+    await fill(await findComposerEditor(), "Notes for this chat only");
+  } finally {
+    release.resolve();
+  }
+  await expect(uploaded.promise).resolves.toBe(selectedBytes);
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Notes for this chat only",
+  );
+  expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
+  click(continuitySidebarLink(first.id));
+  await screen.findByText("Planning", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  await expect(
+    findFastControl("button", "Remove Planning brief"),
+  ).resolves.toBeEnabled();
+});
+
+const driveRuntime = createTestRuntime(context);
+
+test.each(["Drive download", "upload preparation"] as const)(
+  "Exiting the application cancels the pending %s for a picked Drive file",
+  async (phase) => {
+    const download = holdDriveDownload();
+    const preparing = context.mocks.deferred<AbortSignal>();
+    const release = context.mocks.deferred<void>();
+    context.mocks.api(
+      uploadsContract.prepare,
+      async ({ request, respond, withSignal }) => {
+        preparing.resolve(request.signal);
+        await withSignal(release.promise);
+        return respond(200, {
+          ...selectedFile,
+          uploadUrl: `https://mock-upload.r2.test/${selectedFile.id}`,
+          uploadHeaders: {},
+        });
+      },
+    );
+    await setupPage({ context: driveRuntime, path: "/" });
+    const picker = await launchPicker();
+    click(await findFastControl("button", "Select Planning brief", picker));
+    try {
+      const request = await download.started.promise;
+      if (phase === "upload preparation") {
+        download.release.resolve();
+      }
+      const pending =
+        phase === "Drive download" ? request : await preparing.promise;
+      expect(pending.aborted).toBeFalsy();
+      driveRuntime.dispose();
+      expect(pending.aborted).toBeTruthy();
+    } finally {
+      if (!download.release.settled()) {
+        download.release.resolve();
+      }
+      release.resolve();
+    }
+  },
+);

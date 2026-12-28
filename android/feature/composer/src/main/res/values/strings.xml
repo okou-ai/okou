@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_options_clear_draft">Clear draft</string>
+    <string name="chat_options_model">Model</string>
+    <string name="chat_options_open">Add attachments and tools</string>
+    <string name="chat_options_title">Add to chat</string>
+    <plurals name="composer_skip_attachments_message">
+        <item quantity="one">%1$d attachment will be removed from this draft before sending:</item>
+        <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
+    </plurals>
+    <string name="composer_accept_followup">Accept suggestion</string>
+    <string name="composer_empty_prompt">What can I help with?</string>
+    <string name="composer_message">Message</string>
+    <string name="composer_model_attention">Model settings need attention</string>
+    <string name="composer_model_settings">Model settings</string>
+    <string name="composer_project_destination">%1$s. Send to %2$s</string>
+    <string name="composer_project_target_unavailable">This Project is unavailable. Choose another destination.</string>
+    <string name="composer_send_to">Send to</string>
+    <string name="composer_skip_attachments_edit">Return to editing</string>
+    <string name="composer_skip_attachments_send">Continue sending</string>
+    <string name="composer_skip_attachments_title">Skip attachments that didn’t upload?</string>
+    <string name="composer_stopping">Stopping…</string>
+    <string name="controls_stop">Stop task</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d quote</item>
+        <item quantity="other">%1$d quotes</item>
+    </plurals>
+    <string name="composer_quote_note_hint">Ask or comment on this quote</string>
+    <string name="composer_quote_remove">Remove quote</string>
+</resources>

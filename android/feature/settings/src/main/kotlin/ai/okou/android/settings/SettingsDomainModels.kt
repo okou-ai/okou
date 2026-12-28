@@ -25,11 +25,11 @@ enum class ModelServiceTier {
     @SerialName("priority") PRIORITY,
 }
 
-enum class ModelProvider {
-    BUILT_IN,
-    CODEX,
-    CLAUDE,
-    ANTIGRAVITY,
+enum class ModelProvider(val key: String) {
+    BUILT_IN("built-in"),
+    CODEX("codex"),
+    CLAUDE("claude"),
+    ANTIGRAVITY("antigravity"),
 }
 
 enum class ModelAvailability {
@@ -80,6 +80,7 @@ data class ModelCatalogItem(
 data class UserModelCatalog(
     val preference: DefaultModelPreference,
     val models: List<ModelCatalogItem>,
+    val providerLabels: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -197,7 +198,14 @@ data class ModelAccountSubscription(
     val subscriptionResetCreditsNextExpiresAt: String? = null,
     val needsReconnect: Boolean,
     val lastRefreshErrorCode: String?,
-)
+) {
+    val visibleName: String?
+        get() =
+            accountEmail?.takeIf(String::isNotBlank) ?: workspaceName?.takeIf(String::isNotBlank)
+
+    fun matchesReviewedAccount(reviewed: ModelAccountSubscription): Boolean =
+        id == reviewed.id && visibleName == reviewed.visibleName
+}
 
 data class ModelAccountSubscriptions(val subscriptions: List<ModelAccountSubscription>)
 

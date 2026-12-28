@@ -237,7 +237,11 @@ describe("DeferredIconButton", () => {
     const user = userEvent.setup();
     const onClick = vi.fn();
     const { container } = render(
-      <DeferredIconButton aria-label="Preview template Deck" onClick={onClick}>
+      <DeferredIconButton
+        aria-label="Preview template Deck"
+        title="Native tooltip"
+        onClick={onClick}
+      >
         <span>Eye</span>
       </DeferredIconButton>,
     );
@@ -245,6 +249,7 @@ describe("DeferredIconButton", () => {
     const button = screen.getByRole("button", {
       name: "Preview template Deck",
     });
+    expect(button).not.toHaveAttribute("title");
     expect(container.querySelector('[data-slot="tooltip-trigger"]')).toBeNull();
     expect(screen.queryByRole("tooltip")).toBeNull();
 

@@ -1,4 +1,9 @@
-import type { Ref, KeyboardEventHandler, PointerEventHandler } from "react";
+import type {
+  Ref,
+  KeyboardEventHandler,
+  MouseEventHandler,
+  PointerEventHandler,
+} from "react";
 import { cn } from "@okouai/ui";
 
 /**
@@ -18,6 +23,7 @@ export function ResizeSeam({
   ref,
   orientation = "vertical",
   onPointerDown,
+  onDoubleClick,
   onKeyDown,
   label,
   valueMin,
@@ -28,6 +34,7 @@ export function ResizeSeam({
 }: {
   readonly orientation?: "horizontal" | "vertical";
   readonly onPointerDown?: PointerEventHandler<HTMLDivElement>;
+  readonly onDoubleClick?: MouseEventHandler<HTMLDivElement>;
   readonly onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   readonly ref?: Ref<HTMLDivElement>;
   readonly label: string;
@@ -44,6 +51,7 @@ export function ResizeSeam({
       tabIndex={0}
       aria-orientation={orientation}
       onPointerDown={onPointerDown}
+      onDoubleClick={onDoubleClick}
       onKeyDown={onKeyDown}
       aria-label={label}
       aria-valuemin={valueMin}

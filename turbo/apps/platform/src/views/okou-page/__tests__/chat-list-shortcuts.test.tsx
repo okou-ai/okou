@@ -105,6 +105,27 @@ test("chat-list-entry-navigation-002 traverses New chat, For you and the most re
   });
 });
 
+test("Clicking a different chat supersedes a shortcut still looking up the adjacent row", async () => {
+  await openHistory("/chats/" + newest.id);
+  await screen.findByText("Release notes", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  const fieldNotes = await findFastControl("link", "Field notes");
+  const unhandled = fireEvent.keyDown(document, {
+    key: "ArrowDown",
+    code: "ArrowDown",
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  expect(unhandled).toBeFalsy();
+  click(fieldNotes);
+  await screen.findByText("Field notes", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  await findComposerEditor();
+  expect(location.pathname).toBe("/chats/" + older.id);
+});
+
 test("chat-list-entry-navigation-003 moves the focused side chat while keeping the main conversation open", async () => {
   const path = `/chats/${older.id}`;
   await openHistory(`${path}?pnl_type=chat&pnl_threadId=${newest.id}`);

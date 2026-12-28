@@ -1,7 +1,6 @@
 import { command, computed, state } from "ccstate";
 import type { BuiltinPresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { fetchResource } from "../../lib/resource-fetch.ts";
-import { onDomEventFn, onRef } from "../utils.ts";
 import { readableAttachmentResourceUrl } from "../../views/okou-page/attachment-url.ts";
 import {
   applyPresentationBeatStep,
@@ -60,6 +59,50 @@ async function loadTemplatePreview(item: BuiltinPresentationTemplateItem) {
   return { item, draft };
 }
 
+function equalNumberLists(
+  previous: readonly number[] | undefined,
+  next: readonly number[],
+): boolean {
+  return (
+    previous !== undefined &&
+    previous.length === next.length &&
+    previous.every((value, index) => {
+      return value === next[index];
+    })
+  );
+}
+
+function pruneDisconnectedFrames(
+  thumbnails: Set<HTMLIFrameElement>,
+  stageFrames: Map<number, HTMLIFrameElement>,
+): void {
+  for (const frame of thumbnails) {
+    if (!frame.isConnected) {
+      thumbnails.delete(frame);
+    }
+  }
+  for (const [index, frame] of stageFrames) {
+    if (!frame.isConnected) {
+      stageFrames.delete(index);
+    }
+  }
+}
+
+function connectedStageDocument(
+  stageFrames: Map<number, HTMLIFrameElement>,
+  slideIndex: number,
+): Document | null {
+  const frame = stageFrames.get(slideIndex);
+  if (frame === undefined) {
+    return null;
+  }
+  if (!frame.isConnected) {
+    stageFrames.delete(slideIndex);
+    return null;
+  }
+  return frame.contentDocument;
+}
+
 function resolveSlideBeats(
   stageSlideBeats: ReadonlyMap<number, readonly number[]>,
   slideIndex: number,
@@ -79,7 +122,7 @@ function createAdvanceBeatCommand({
   readonly internalSelection$: ReturnType<
     typeof state<TemplatePreviewSelection | null>
   >;
-  readonly stageFrames: ReadonlyMap<number, HTMLIFrameElement>;
+  readonly stageFrames: Map<number, HTMLIFrameElement>;
   readonly stageSlideBeats$: ReturnType<
     typeof state<ReadonlyMap<number, readonly number[]>>
   >;
@@ -92,8 +135,7 @@ function createAdvanceBeatCommand({
         return;
       }
       const slideIndex = selection.index;
-      const frameDocument =
-        stageFrames.get(slideIndex)?.contentDocument ?? null;
+      const frameDocument = connectedStageDocument(stageFrames, slideIndex);
       if (frameDocument === null) {
         return;
       }
@@ -119,8 +161,7 @@ function createAdvanceBeatCommand({
       if (nextSlideIndex < 0 || nextSlideIndex >= slideCount) {
         return;
       }
-      const nextDocument =
-        stageFrames.get(nextSlideIndex)?.contentDocument ?? null;
+      const nextDocument = connectedStageDocument(stageFrames, nextSlideIndex);
       const nextBeats =
         nextDocument !== null
           ? resolveSlideBeats(
@@ -151,8 +192,8 @@ function createAdvanceBeatCommand({
 function createPreviewFrameSignals(
   internalSelection$: ReturnType<typeof state<TemplatePreviewSelection | null>>,
 ) {
-  // Only loaded frames participate in repaint and beat navigation. Their
-  // lifetime belongs to this preview's refs, not to reactive selection state.
+  // Only loaded frames participate in repaint and beat navigation. They are
+  // registered on iframe load, pruned once disconnected, and cleared on reset.
   const thumbnails = new Set<HTMLIFrameElement>();
   const stageFrames = new Map<number, HTMLIFrameElement>();
   const stageSlideBeats$ = state<ReadonlyMap<number, readonly number[]>>(
@@ -163,28 +204,40 @@ function createPreviewFrameSignals(
     const index = get(internalSelection$)?.index ?? 0;
     return (get(stageSlideBeats$).get(index)?.length ?? 0) > 0;
   });
-  const syncLoad$ = command(
+  const onFrameLoad$ = command(
     (
       { get, set },
       frame: HTMLIFrameElement,
       slideIndex: number | undefined,
     ) => {
+      frame.dataset.loaded = "true";
       const selection = get(internalSelection$);
       const frameDocument = applyFrameTheme(frame, selection?.themeCss ?? "");
       if (frameDocument === null) {
         return;
       }
+      pruneDisconnectedFrames(thumbnails, stageFrames);
       if (slideIndex === undefined) {
         thumbnails.add(frame);
         return;
       }
       stageFrames.set(slideIndex, frame);
       const beats = collectPresentationBeats(frameDocument);
-      set(stageSlideBeats$, (previous) => {
-        const next = new Map(previous);
-        next.set(slideIndex, beats);
-        return next;
-      });
+      const previousBeats = get(stageSlideBeats$).get(slideIndex);
+      if (
+        (beats.length > 0 || previousBeats !== undefined) &&
+        !equalNumberLists(previousBeats, beats)
+      ) {
+        set(stageSlideBeats$, (previous) => {
+          const next = new Map(previous);
+          if (beats.length === 0) {
+            next.delete(slideIndex);
+          } else {
+            next.set(slideIndex, beats);
+          }
+          return next;
+        });
+      }
       if (beats.length === 0) {
         return;
       }
@@ -200,29 +253,8 @@ function createPreviewFrameSignals(
       );
     },
   );
-  const setFrameRef$ = onRef(
-    command(({ set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
-      const slideIndex =
-        frame.dataset.slideIndex === undefined
-          ? undefined
-          : Number(frame.dataset.slideIndex);
-      frame.addEventListener(
-        "load",
-        onDomEventFn(() => {
-          set(syncLoad$, frame, slideIndex);
-        }),
-        { signal },
-      );
-      signal.addEventListener("abort", () => {
-        if (slideIndex === undefined) {
-          thumbnails.delete(frame);
-        } else if (stageFrames.get(slideIndex) === frame) {
-          stageFrames.delete(slideIndex);
-        }
-      });
-    }),
-  );
   const repaint$ = command((_, themeCss: string) => {
+    pruneDisconnectedFrames(thumbnails, stageFrames);
     for (const frame of thumbnails) {
       applyFrameTheme(frame, themeCss);
     }
@@ -230,13 +262,21 @@ function createPreviewFrameSignals(
       applyFrameTheme(frame, themeCss);
     }
   });
-  const resetAll$ = command(({ set }) => {
-    set(stageSlideBeats$, new Map());
-    set(beatIndex$, 0);
+  const resetAll$ = command(({ get, set }) => {
+    thumbnails.clear();
+    stageFrames.clear();
+    if (get(stageSlideBeats$).size > 0) {
+      set(stageSlideBeats$, new Map());
+    }
+    if (get(beatIndex$) !== 0) {
+      set(beatIndex$, 0);
+    }
   });
   const resetSlide$ = command(({ get, set }, slideIndex: number) => {
-    set(beatIndex$, 0);
-    const frameDocument = stageFrames.get(slideIndex)?.contentDocument ?? null;
+    if (get(beatIndex$) !== 0) {
+      set(beatIndex$, 0);
+    }
+    const frameDocument = connectedStageDocument(stageFrames, slideIndex);
     if (frameDocument === null) {
       return;
     }
@@ -257,7 +297,7 @@ function createPreviewFrameSignals(
   });
   return {
     activeSlideHasBeats$,
-    setFrameRef$,
+    onFrameLoad$,
     repaint$,
     resetAll$,
     resetSlide$,
@@ -287,7 +327,7 @@ function createTemplatePreviewSignals() {
     return item === null ? null : loadTemplatePreview(item);
   });
   // One document per slide, without a theme. A theme is applied to the frames
-  // showing them in place (`setFrameRef$`), so switching it repaints
+  // showing them in place (`onFrameLoad$`), so switching it repaints
   // the slides instead of reloading every frame.
   const slideDocuments$ = computed(async (get) => {
     const template = await get(template$);
@@ -338,7 +378,7 @@ function createTemplatePreviewSignals() {
     selection$,
     slideDocuments$,
     activeSlideHasBeats$: frames.activeSlideHasBeats$,
-    setFrameRef$: frames.setFrameRef$,
+    onFrameLoad$: frames.onFrameLoad$,
     select$,
     advanceBeat$: frames.advanceBeat$,
     clear$,
@@ -353,7 +393,7 @@ export function createPresentationTemplatePreviewSignals() {
     openedTemplateSelection$: opened.selection$,
     openedTemplateSlideDocuments$: opened.slideDocuments$,
     openedTemplateActiveSlideHasBeats$: opened.activeSlideHasBeats$,
-    setOpenedTemplateFrameRef$: opened.setFrameRef$,
+    onOpenedTemplateFrameLoad$: opened.onFrameLoad$,
     openPresentationTemplate$: opened.select$,
     selectOpenedTemplate$: opened.select$,
     advanceOpenedTemplateBeat$: opened.advanceBeat$,

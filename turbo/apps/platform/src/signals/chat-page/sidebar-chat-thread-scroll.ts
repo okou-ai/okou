@@ -19,10 +19,8 @@ import {
   type ChatThreadListRow,
   type ThreadChatThreadListRow,
 } from "./chat-thread-list-rows.ts";
-import {
-  sidebarChatThreadItemSignalsRegistry$,
-  type SidebarChatThreadItemSignals,
-} from "./sidebar-chat-thread-item.ts";
+import type { SidebarChatThreadItemSignals } from "./sidebar-chat-thread-item.ts";
+import { chatListBindings$ } from "./chat-list-bindings.ts";
 import { chatThreadFilter$ } from "../okou-page/chat-thread-filter.ts";
 import {
   createProjectFoldMotionSignals,
@@ -272,7 +270,7 @@ export const unreadSidebarChatThreadRows$ = computed(async (get) => {
   const rows = await get(list.rows$);
   return attachItemSignals(
     rows,
-    get(sidebarChatThreadItemSignalsRegistry$).reconcile(listedThreadIds(rows)),
+    get(chatListBindings$).items.reconcile(listedThreadIds(rows)),
   );
 });
 
@@ -373,9 +371,7 @@ function createSidebarChatThreadViewportSignals(
       const rows = await get(list.rows$);
       return attachItemSignals(
         rows,
-        get(sidebarChatThreadItemSignalsRegistry$).reconcile(
-          listedThreadIds(rows),
-        ),
+        get(chatListBindings$).items.reconcile(listedThreadIds(rows)),
       );
     },
   );

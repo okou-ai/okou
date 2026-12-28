@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -84,12 +85,27 @@ fun CustomConnectorAuthorizationHost(
     authorization: CustomConnectorAuthorization,
     close: () -> Unit,
     presented: Boolean = true,
+    accessLost: State<Boolean>? = null,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { authorization.pause() }
     if (!presented) return
     val state by authorization.state.collectAsStateWithLifecycle()
     val current = state ?: return
+    if (accessLost?.value == true) {
+        ConnectorSheetHost(
+            verificationOnlySheetSpec(
+                cancel = close,
+                canDismiss = current.canDismissConversationPanel,
+                busy = current.busy,
+                verify =
+                    if (current.reconciling || current.awaitingBrowserReceipt)
+                        authorization::checkAuthorization
+                    else null,
+            ),
+        )
+        return
+    }
     CustomConnectorAuthorizationSheet(
         authorization = authorization,
         state = current,

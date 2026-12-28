@@ -1,7 +1,9 @@
 import { cn } from "@okouai/ui";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { MarkdownHtmlPreviewSignals } from "../../signals/markdown-html-preview.ts";
+import { isAbortError } from "../../signals/utils.ts";
 import { MarkdownCodeBlock } from "./markdown-code-block.tsx";
 
 export function MarkdownHtmlPreview({
@@ -12,9 +14,17 @@ export function MarkdownHtmlPreview({
   const { t } = useTranslation();
   const block = useGet(signals.block$);
   const chatTheme = useGet(signals.chatTheme$);
-  const ready = useLoadable(signals.ready$);
-  const setFrame = useSet(signals.frameRef$);
-  if (ready.state === "hasError") {
+  const layout = useGet(signals.layout$);
+  const [painting, paint] = useLoadableSet(signals.paint$);
+  const setFrame = signals.frameRefFor(useSet(signals.frameRef$), paint);
+  // Incomplete streamed markup can be invalid. Keep the last frame until
+  // the final revision either renders or falls back to its original source.
+  if (
+    layout === "failed" ||
+    (!block.streaming &&
+      painting.state === "hasError" &&
+      !isAbortError(painting.error))
+  ) {
     return (
       <div data-markdown-ui data-html-preview-status="error">
         <p role="status" className="text-sm text-muted-foreground">
@@ -28,7 +38,7 @@ export function MarkdownHtmlPreview({
       </div>
     );
   }
-  const isReady = ready.state === "hasData" && ready.data;
+  const isReady = layout === "ready";
   const pending = block.streaming && !isReady;
   return (
     <div

@@ -60,7 +60,7 @@ internal fun bankingStatusFixture(
                             ),
                         ) +
                             if (repair) {
-                                listOf(
+                                val bankingAccount =
                                     BankingAccount(
                                         id = BANK_REPAIR_ACCOUNT,
                                         name = "Savings",
@@ -68,43 +68,37 @@ internal fun bankingStatusFixture(
                                         type = "Savings",
                                         last4 = "4567",
                                         repairRequired = true,
-                                    ),
-                                )
+                                    )
+                                listOf(bankingAccount)
                             } else {
                                 emptyList()
                             },
                     repairInstitutions =
-                        if (repair) {
+                        if (repair)
                             listOf(BankingRepairInstitution("institution-login", "Other Bank"))
-                        } else {
-                            emptyList()
-                        },
+                        else emptyList(),
                 )
             } else {
                 null
             },
         session =
-            if (pending) {
+            if (pending)
                 BankingSession(
                     id = BANK_SESSION,
                     mode = BankingSessionMode.CONNECT,
                     status = BankingSessionStatus.PENDING,
                     institutionLoginId = null,
                 )
-            } else {
-                null
-            },
+            else null,
         grant =
-            if (granted) {
+            if (granted)
                 BankingGrant(
                     status = BankingGrantStatus.ACTIVE,
                     accountIds = listOf(BANK_ACCOUNT),
                     purpose = BANK_REASON,
                     expiresAt = (Clock.System.now() + 1.days).toString(),
                 )
-            } else {
-                null
-            },
+            else null,
     )
 
 internal fun BankingWorkspaceSnapshot.toWireJson(): String = buildJsonObject {
@@ -116,49 +110,41 @@ internal fun BankingWorkspaceSnapshot.toWireJson(): String = buildJsonObject {
             put("id", conn.id)
             put("status", conn.status.name.lowercase(Locale.ROOT))
             putJsonArray("accounts") {
-                for (account in conn.accounts) {
-                    addJsonObject {
-                        put("id", account.id)
-                        put("name", account.name)
-                        put("institutionName", account.institutionName)
-                        put("type", account.type)
-                        put("last4", account.last4)
-                        put("repairRequired", account.repairRequired)
-                    }
+                for (account in conn.accounts) addJsonObject {
+                    put("id", account.id)
+                    put("name", account.name)
+                    put("institutionName", account.institutionName)
+                    put("type", account.type)
+                    put("last4", account.last4)
+                    put("repairRequired", account.repairRequired)
                 }
             }
             putJsonArray("repairInstitutions") {
-                for (inst in conn.repairInstitutions) {
-                    addJsonObject {
-                        put("institutionLoginId", inst.institutionLoginId)
-                        put("institutionName", inst.institutionName)
-                    }
+                for (inst in conn.repairInstitutions) addJsonObject {
+                    put("institutionLoginId", inst.institutionLoginId)
+                    put("institutionName", inst.institutionName)
                 }
             }
         }
     }
     val sess = session
-    if (sess == null) {
-        put("session", JsonNull)
-    } else {
+    if (sess == null) put("session", JsonNull)
+    else
         putJsonObject("session") {
             put("id", sess.id)
             put("mode", sess.mode.name.lowercase(Locale.ROOT))
             put("status", sess.status.name.lowercase(Locale.ROOT))
             put("institutionLoginId", sess.institutionLoginId)
         }
-    }
     val g = grant
-    if (g == null) {
-        put("grant", JsonNull)
-    } else {
+    if (g == null) put("grant", JsonNull)
+    else
         putJsonObject("grant") {
             put("status", g.status.name.lowercase(Locale.ROOT))
             putJsonArray("accountIds") { g.accountIds.forEach(::add) }
             put("purpose", g.purpose)
             put("expiresAt", g.expiresAt)
         }
-    }
 }
     .toString()
 
@@ -242,16 +228,14 @@ internal class BankingTestServer(reverify: suspend () -> Unit = {}) : Closeable 
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.requestUrl?.encodedPath.orEmpty()
-                    if (!path.startsWith("/api/banking/")) {
+                    if (!path.startsWith("/api/banking/"))
                         return MockResponse().setResponseCode(404)
-                    }
                     requests += request
                     if (request.method == "GET") {
                         beforeRead()
-                        if (readStatus != 200) {
+                        if (readStatus != 200)
                             return errorResponse(readErrorCode, "Unavailable", readStatus)
-                        }
-                        return jsonResponse(status.toWireJson())
+                        return status.toWireJson().toJsonResponse()
                     }
                     beforeWrite()
                     if (mutationStatus == 200) {
@@ -271,17 +255,14 @@ internal class BankingTestServer(reverify: suspend () -> Unit = {}) : Closeable 
                                         BankingGrantDuration.VALUE_7D -> 7.days
                                         BankingGrantDuration.VALUE_30D -> 30.days
                                     }
-                                status =
-                                    status.copy(
-                                        grant =
-                                            BankingGrant(
-                                                status = BankingGrantStatus.ACTIVE,
-                                                accountIds = parsed.accountIds,
-                                                purpose = parsed.purpose,
-                                                expiresAt =
-                                                    (Clock.System.now() + lifetime).toString(),
-                                            ),
+                                val bankingGrant =
+                                    BankingGrant(
+                                        status = BankingGrantStatus.ACTIVE,
+                                        accountIds = parsed.accountIds,
+                                        purpose = parsed.purpose,
+                                        expiresAt = (Clock.System.now() + lifetime).toString(),
                                     )
+                                status = status.copy(grant = bankingGrant)
                             }
                             path.endsWith("/connect-sessions") ->
                                 status =
@@ -299,24 +280,21 @@ internal class BankingTestServer(reverify: suspend () -> Unit = {}) : Closeable 
                         }
                     }
                     if (mutationStatus != 200) {
-                        return jsonResponse(
-                                if (mutationStatus == 403)
-                                    """{"error":{"code":"FORBIDDEN","message":"Banking is not enabled"}}"""
-                                else
-                                    """{"error":{"code":"REQUEST_FAILED","message":"Request failed"}}""",
-                            )
-                            .setResponseCode(mutationStatus)
+                        return (if (mutationStatus == 403)
+                                """{"error":{"code":"FORBIDDEN","message":"Banking is not enabled"}}"""
+                            else
+                                """{"error":{"code":"REQUEST_FAILED","message":"Request failed"}}""")
+                            .toJsonResponse(mutationStatus)
                     }
                     return if (path.endsWith("/connect-sessions")) {
-                        jsonResponse(
-                            buildJsonObject {
-                                put("sessionId", BANK_SESSION)
-                                put("url", connectUrl)
-                            }
-                                .toString(),
-                        )
+                        val jsonObject = buildJsonObject {
+                            put("sessionId", BANK_SESSION)
+                            put("url", connectUrl)
+                        }
+                            .toString()
+                        jsonObject.toJsonResponse()
                     } else {
-                        jsonResponse(status.toWireJson())
+                        status.toWireJson().toJsonResponse()
                     }
                 }
             }
@@ -355,8 +333,7 @@ private fun parseSavedGrant(raw: String): SavedGrantPayload {
             "30d" -> BankingGrantDuration.VALUE_30D
             else -> error("Unexpected duration: $wire")
         }
-    val purpose = obj.getValue("purpose").jsonPrimitive.content
-    return SavedGrantPayload(accountIds, duration, purpose)
+    return SavedGrantPayload(accountIds, duration, obj.getValue("purpose").jsonPrimitive.content)
 }
 
 internal class BankingTestGate(private val timeoutSeconds: Long = 5) {

@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
 import ai.okou.android.OkouActionButton
@@ -21,8 +22,10 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.state.rememberArtifactPageHolder
+import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.state.rememberPageStateHolder
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedFloat
 import ai.okou.android.state.rememberSavedLong
@@ -50,6 +53,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -65,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -75,11 +82,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -91,10 +101,98 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 
 const val PreviewAspectRatio = 16f / 9f
+
+internal val LocalReadingScroll = compositionLocalOf<ScrollState?> { null }
+internal val ReadingTopPadding = 16.dp
+internal val ReadingBottomPadding = 24.dp
+
+/** A file can use the full reading width for a list or opt into the scrolling column. */
+internal data class ReadingViewport(
+    val frame: Modifier,
+    val horizontalInset: Dp,
+    val footerProblem: ArtifactProblem?,
+    val active: Boolean,
+    private val scrollState: ScrollState?,
+) {
+    @Composable
+    fun ReadingColumn(content: @Composable ColumnScope.() -> Unit) {
+        Column(
+            frame
+                .then(if (scrollState != null) Modifier.verticalScroll(scrollState) else Modifier)
+                .pageBottomInset()
+                .padding(
+                    start = horizontalInset,
+                    end = horizontalInset,
+                    top = ReadingTopPadding,
+                    bottom = ReadingBottomPadding + LocalViewerCountHeight.current,
+                ),
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        ) {
+            content()
+            footerProblem?.let { PreviewFeedback(it.previewLabel()) }
+        }
+    }
+
+    @Composable
+    fun ReadingStatus(content: @Composable () -> Unit) {
+        ReadingColumn {
+            Box(Modifier.fillMaxWidth().testTag("artifact_preview_surface")) { content() }
+        }
+    }
+}
+
+@Composable
+internal fun ReadingList(
+    state: LazyListState,
+    modifier: Modifier,
+    horizontalInset: Dp,
+    problem: ArtifactProblem?,
+    content: LazyListScope.() -> Unit,
+) {
+    val bottomInset = rememberPageBottomInset()
+    // Keep both side insets on the scrolling surface.
+    LazyColumn(
+        modifier = modifier.fillMaxWidth().then(bottomInset.modifier),
+        state = state,
+        contentPadding =
+            bottomInset.contentPadding(
+                top = ReadingTopPadding,
+                bottom = ReadingBottomPadding + LocalViewerCountHeight.current,
+                horizontal = horizontalInset,
+            ),
+    ) {
+        content()
+        if (problem != null) {
+            item(key = "feedback", contentType = "feedback") {
+                PreviewFeedback(problem.previewLabel(), Modifier.padding(top = OkouSpace.sm))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.readingRowFocus(
+    key: String,
+    returnKey: String?,
+    onReturnFocusConsumed: () -> Unit,
+): Modifier {
+    if (key != returnKey) return this
+    val requester = remember { FocusRequester() }
+    val reveal = remember { BringIntoViewRequester() }
+    val input = LocalInputModeManager.current
+    val consume by rememberUpdatedState(onReturnFocusConsumed)
+    LaunchedWhenInteractive(key) {
+        reveal.bringIntoView()
+        requester.restoreFocusIfKeyboard(input)
+        consume()
+    }
+    return bringIntoViewRequester(reveal).focusRequester(requester)
+}
 
 @Composable
 fun ArtifactReadingPreviewFrame(
@@ -104,20 +202,50 @@ fun ArtifactReadingPreviewFrame(
     shareSnackbar: SnackbarHostState?,
     modifier: Modifier = Modifier,
     opening: Boolean = false,
-    scrollState: ScrollState = rememberScrollState(),
-    scrollEnabled: Boolean = true,
-    htmlViewport: ConversationHtmlViewport? = null,
     structured: ArtifactStructuredText? = null,
     active: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val horizontalInset = if (wide) 32.dp else 20.dp
+    ArtifactReadingViewport(
+        wide = wide,
+        chrome =
+            ViewerPageChrome(
+                saveResult = saveResult,
+                sharing = sharing,
+                opening = opening,
+                shareSnackbar = shareSnackbar,
+            ),
+        modifier = modifier,
+        structured = structured,
+        active = active,
+    ) {
+        ReadingColumn(content)
+    }
+}
+
+@Composable
+internal fun ArtifactReadingViewport(
+    wide: Boolean,
+    chrome: ViewerPageChrome,
+    modifier: Modifier,
+    active: Boolean,
+    scrollState: ScrollState = rememberScrollState(),
+    scrollEnabled: Boolean = true,
+    htmlViewport: ConversationHtmlViewport? = null,
+    structured: ArtifactStructuredText? = null,
+    footerProblem: ArtifactProblem? = null,
+    content: @Composable ReadingViewport.() -> Unit,
+) {
     val feedback =
-        resolveViewerActionFeedback(sharing = sharing, saveResult = saveResult, opening = opening)
+        resolveViewerActionFeedback(
+            sharing = chrome.sharing,
+            saveResult = chrome.saveResult,
+            opening = chrome.opening,
+        )
     CompositionLocalProvider(
-        LocalContentColor provides colors.onSurface,
+        LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         LocalHtmlViewport provides htmlViewport,
+        LocalReadingScroll provides scrollState,
     ) {
         Box(
             modifier
@@ -133,26 +261,20 @@ fun ArtifactReadingPreviewFrame(
                 active,
                 scrollState,
             ) { reading ->
-                Column(
-                    reading
-                        .widthIn(max = 768.dp)
-                        .fillMaxWidth()
-                        .then(if (scrollEnabled) Modifier.verticalScroll(scrollState) else Modifier)
-                        .pageBottomInset()
-                        .padding(
-                            start = horizontalInset,
-                            end = horizontalInset,
-                            top = 16.dp,
-                            bottom = 24.dp + LocalViewerCountHeight.current,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
-                    content = content,
-                )
+                val viewport =
+                    ReadingViewport(
+                        frame = reading.widthIn(max = 768.dp).fillMaxWidth(),
+                        horizontalInset = if (wide) 32.dp else 20.dp,
+                        footerProblem = footerProblem,
+                        active = active,
+                        scrollState = scrollState.takeIf { scrollEnabled },
+                    )
+                viewport.content()
             }
-            if (feedback != null || shareSnackbar != null) {
+            if (feedback != null || chrome.shareSnackbar != null) {
                 ViewerActionFeedbackOverlay(
                     feedback = feedback,
-                    snackbar = shareSnackbar,
+                    snackbar = chrome.shareSnackbar,
                     modifier = Modifier.align(Alignment.BottomCenter).pageBottomInset(),
                 )
             }
@@ -204,12 +326,9 @@ fun ArtifactPreview(
                 )
             }
         } else null
-    ArtifactReadingPreviewFrame(
+    ArtifactReadingViewport(
         wide = wide,
-        saveResult = chrome.saveResult,
-        sharing = chrome.sharing,
-        opening = chrome.opening,
-        shareSnackbar = chrome.shareSnackbar,
+        chrome = chrome,
         modifier =
             modifier
                 .focusProperties {
@@ -219,13 +338,13 @@ fun ArtifactPreview(
                 .focusGroup(),
         scrollState = position,
         scrollEnabled = scrollEnabled,
+        footerProblem = preview?.takeIf { it.hasReadableContent }?.problem,
         structured = (preview?.content as? ArtifactContent.Text)?.structured,
         active = active,
         htmlViewport = htmlViewport,
     ) {
         PreviewContent(
             source = source,
-            active = active,
             paging = paging,
             documentActions = documentActions,
             startupLoading = chrome.startupLoading,
@@ -242,14 +361,11 @@ fun ArtifactPreview(
             find = find,
             textSelectionModifier = textSelectionModifier,
         )
-        if (preview?.hasReadableContent == true) {
-            preview.problem?.let { PreviewFeedback(it.previewLabel()) }
-        }
     }
 }
 
 @Composable
-private fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier) {
+internal fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier) {
     Text(
         stringResource(label),
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -259,9 +375,8 @@ private fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun PreviewContent(
+private fun ReadingViewport.PreviewContent(
     source: ViewerMediaSource,
-    active: Boolean,
     paging: Boolean,
     documentActions: ArtifactDocumentActions?,
     startupLoading: Boolean?,
@@ -304,70 +419,16 @@ private fun PreviewContent(
     val interactiveActive = active && LocalDestinationInteractive.current
     val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
     // A page can briefly show a placeholder while leaving or reentering the pager's
-    // prepared range. Keep block state until the document itself is composed again.
-    val documentState = rememberArtifactPageHolder()
-    val supportsFindBranch = content is ArtifactContent.Text || content is ArtifactContent.Zip
-    if (active && !waiting && !supportsFindBranch) {
-        DisablePreviewFind(find)
-    }
-    when {
-        content is ArtifactContent.WebsiteCover && content.bitmap == null ->
-            Box(surface) {
-                OpenInBrowserStatus(
-                    label = R.string.artifact_website_no_cover,
-                    icon = preview.item?.kind?.icon() ?: UiR.drawable.okou_ic_description,
-                    onOpenInBrowser = onOpenInBrowser,
-                    focusable = interactiveActive,
-                )
-            }
-        content is ArtifactContent.WebsiteCover -> {
-            val cover = content.bitmap ?: return
-            Image(
-                remember(cover) { cover.asImageBitmap() },
-                contentDescription = stringResource(R.string.artifact_website_cover_description),
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .aspectRatio(cover.width.toFloat() / cover.height)
-                        .previewPictureFrame()
-                        .testTag("artifact_website_cover"),
-                contentScale = ContentScale.Fit,
-            )
-        }
-        content is ArtifactContent.Text ->
-            ArtifactTextPreviewBody(
-                text = content.text,
-                markdown = content.markdown,
-                interactiveActive = interactiveActive,
-                documentActions = documentActions,
-                modifier = surface,
-                structured = content.structured,
-                truncation = content.truncation,
-                canExport = preview.access?.save != null && !preview.access.previewOnly,
-                onCopyFeedback = onCopyFeedback,
-                wrapDocument = { body -> documentState.SaveableStateProvider("document", body) },
-                active = active,
-                find = find,
-                selectionKey = preview.id,
-                selectionModifier = textSelectionModifier,
-            )
-        content is ArtifactContent.Image ->
-            Image(
-                remember(content) { content.bitmap.asImageBitmap() },
-                preview.item?.title,
-                surface
-                    .aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height)
-                    .previewPictureFrame(),
-                contentScale = ContentScale.Fit,
-            )
-        content is ArtifactContent.FilePreview && content != ArtifactContent.Unsupported -> {
-            val archiveName =
-                preview.item?.title?.takeIf { it.isNotBlank() }
-                    ?: preview.access?.name?.takeIf { it.isNotBlank() }
-                    ?: stringResource(MediaR.string.artifact_zip)
+    // prepared range. Keep document blocks and archive scroll positions across that gap.
+    val pageState = rememberPageStateHolder()
+    if (content is ArtifactContent.FilePreview && content != ArtifactContent.Unsupported) {
+        val archiveName =
+            preview.item?.title?.takeIf { it.isNotBlank() }
+                ?: preview.access?.name?.takeIf { it.isNotBlank() }
+                ?: stringResource(MediaR.string.artifact_zip)
+        pageState.SaveableStateProvider("file") {
             FilePreviewBody(
                 content = content,
-                active = active,
-                modifier = surface,
                 onOpenEntry = { archive, index ->
                     onOpenZipEntry?.invoke(archiveName, archive.index, index)
                 },
@@ -379,62 +440,96 @@ private fun PreviewContent(
                 openWithEnabled = openWithEnabled,
             )
         }
-        !checkingLocalAudio &&
-            ((content is ArtifactContent.Media && !content.video) || readableLocalAudio) ->
-            key(preview?.id) {
-                val audioSource =
-                    if (
-                        source is ViewerMediaSource.Artifact &&
-                            !readableLocalAudio &&
-                            source.localFile != null
-                    ) {
-                        source.copy(localFile = null)
-                    } else source
-                AudioMediaPreview(
-                    source = audioSource,
-                    active = active,
-                    paging = paging,
-                    problem = problem,
-                    mediaState = mediaState,
-                    onRetry = onRetry,
+        return
+    }
+    if (active && !waiting && content !is ArtifactContent.Text) {
+        DisablePreviewFind(find)
+    }
+    ReadingColumn {
+        when {
+            content is ArtifactContent.Text ->
+                ArtifactTextPreviewBody(
+                    text = content.text,
+                    markdown = content.markdown,
+                    interactiveActive = interactiveActive,
+                    documentActions = documentActions,
                     modifier = surface,
+                    structured = content.structured,
+                    truncation = content.truncation,
+                    canExport = preview.access?.save != null && !preview.access.previewOnly,
+                    onCopyFeedback = onCopyFeedback,
+                    wrapDocument = { body -> pageState.SaveableStateProvider("document", body) },
+                    active = active,
+                    find = find,
+                    selectionKey = preview.id,
+                    selectionModifier = textSelectionModifier,
                 )
-            }
-        problem == null && content == ArtifactContent.Unsupported && onOpenInBrowser != null ->
-            Box(surface) {
-                OpenInBrowserStatus(
-                    label = MediaR.string.artifact_preview_unsupported,
-                    icon = preview.item?.kind?.icon() ?: UiR.drawable.okou_ic_description,
-                    onOpenInBrowser = onOpenInBrowser,
-                    focusable = interactiveActive,
+            content is ArtifactContent.Image ->
+                Image(
+                    remember(content) { content.bitmap.asImageBitmap() },
+                    preview.item?.title,
+                    surface
+                        .aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height)
+                        .previewPictureFrame(),
+                    contentScale = ContentScale.Fit,
                 )
-            }
-        !checkingLocalAudio && (problem != null || content == ArtifactContent.Unsupported) ->
-            Box(surface) {
-                PreviewStatus(
-                    problem?.previewLabel() ?: MediaR.string.artifact_preview_unsupported,
-                    icon = preview.item?.kind?.icon() ?: UiR.drawable.okou_ic_description,
-                    ratio = preview.item?.kind != ArtifactKind.Audio,
-                    onOpenWith =
-                        onOpenWith.takeIf {
-                            problem == ArtifactProblem.Unsupported || problem.canRetry
-                        },
-                    openWithEnabled = openWithEnabled,
-                    onRetry = onRetry.takeIf { problem != null && problem.canRetry },
-                    actionsFocusable = interactiveActive,
-                )
-            }
-        showLoading ->
-            Box(surface) {
-                PreviewLoading(
-                    Modifier.fillMaxWidth()
-                        .then(
-                            if (isAudioCandidate) Modifier.height(AudioPreviewHeight)
-                            else Modifier.aspectRatio(PreviewAspectRatio),
-                        ),
-                    announce = interactiveActive && waited,
-                )
-            }
+            !checkingLocalAudio &&
+                ((content is ArtifactContent.Media && !content.video) || readableLocalAudio) ->
+                key(preview?.id) {
+                    val audioSource =
+                        if (
+                            source is ViewerMediaSource.Artifact &&
+                                !readableLocalAudio &&
+                                source.localFile != null
+                        ) {
+                            source.copy(localFile = null)
+                        } else source
+                    AudioMediaPreview(
+                        source = audioSource,
+                        active = active,
+                        paging = paging,
+                        problem = problem,
+                        mediaState = mediaState,
+                        onRetry = onRetry,
+                        modifier = surface,
+                    )
+                }
+            problem == null && content == ArtifactContent.Unsupported && onOpenInBrowser != null ->
+                Box(surface) {
+                    OpenInBrowserStatus(
+                        label = MediaR.string.artifact_preview_unsupported,
+                        icon = preview.item?.kind?.icon() ?: UiR.drawable.okou_ic_description,
+                        onOpenInBrowser = onOpenInBrowser,
+                        focusable = interactiveActive,
+                    )
+                }
+            !checkingLocalAudio && (problem != null || content == ArtifactContent.Unsupported) ->
+                Box(surface) {
+                    PreviewStatus(
+                        problem?.previewLabel() ?: MediaR.string.artifact_preview_unsupported,
+                        icon = preview.item?.kind?.icon() ?: UiR.drawable.okou_ic_description,
+                        ratio = preview.item?.kind != ArtifactKind.Audio,
+                        onOpenWith =
+                            onOpenWith.takeIf {
+                                problem == ArtifactProblem.Unsupported || problem.canRetry
+                            },
+                        openWithEnabled = openWithEnabled,
+                        onRetry = onRetry.takeIf { problem != null && problem.canRetry },
+                        actionsFocusable = interactiveActive,
+                    )
+                }
+            showLoading ->
+                Box(surface) {
+                    PreviewLoading(
+                        Modifier.fillMaxWidth()
+                            .then(
+                                if (isAudioCandidate) Modifier.height(AudioPreviewHeight)
+                                else Modifier.aspectRatio(PreviewAspectRatio),
+                            ),
+                        announce = interactiveActive && waited,
+                    )
+                }
+        }
     }
 }
 
@@ -473,9 +568,8 @@ private fun OpenInBrowserStatus(
 }
 
 @Composable
-fun FilePreviewBody(
+internal fun ReadingViewport.FilePreviewBody(
     content: ArtifactContent.FilePreview,
-    active: Boolean,
     onOpenEntry: (ArtifactContent.Zip, Int) -> Unit,
     onOpenObject: (ArtifactContent.Sqlite, SqliteSchemaObject) -> Unit,
     returnFocusKey: String?,
@@ -483,18 +577,20 @@ fun FilePreviewBody(
     find: PreviewFindController?,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
-    modifier: Modifier = Modifier,
     @StringRes unsafeLabel: Int = R.string.artifact_zip_invalid,
 ) {
     val settled = LocalPagerSettled.current
+    if (active && content !is ArtifactContent.Zip) DisablePreviewFind(find)
     val status =
         when (content) {
             is ArtifactContent.Zip -> {
                 ArtifactZipArchiveBody(
                     index = content.index,
+                    problem = footerProblem,
                     active = active,
                     onOpenEntry = { if (settled) onOpenEntry(content, it) },
-                    modifier = modifier,
+                    modifier = frame.testTag("artifact_preview_surface"),
+                    horizontalInset = horizontalInset,
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,
                     find = find,
@@ -504,9 +600,11 @@ fun FilePreviewBody(
             is ArtifactContent.Sqlite -> {
                 ArtifactSqliteOverviewBody(
                     index = content.index,
-                    active = active,
-                    onOpenObject = { if (settled) onOpenObject(content, it) },
-                    modifier = modifier,
+                    active = active && settled,
+                    onOpenObject = { onOpenObject(content, it) },
+                    modifier = frame.testTag("artifact_preview_surface"),
+                    horizontalInset = horizontalInset,
+                    problem = footerProblem,
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,
                 )
@@ -534,7 +632,7 @@ fun FilePreviewBody(
             ArtifactContent.Unsupported -> UiR.drawable.okou_ic_description
             else -> UiR.drawable.okou_ic_folder_zip
         }
-    Box(modifier) {
+    ReadingStatus {
         PreviewStatus(
             status,
             icon = icon,

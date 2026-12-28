@@ -17,6 +17,7 @@ import {
   Check,
   ChevronRight,
   Coins,
+  Gift,
   Hash,
   Link2,
   Loader2,
@@ -48,7 +49,7 @@ import {
   getStartedQuests$,
   getStartedStreak$,
   rewardsNoteOpen$,
-  setQuestIntroKey$,
+  openQuestIntro$,
   inviteFromQuest$,
   setRewardsNoteOpen$,
   setGetStartedMenuOpen$,
@@ -58,7 +59,9 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { openAgentPhoneConnection$ } from "../../signals/okou-page/agentphone.ts";
+import { openFriendReferral$ } from "../../signals/friend-referrals.ts";
 import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
+import { FriendReferralDialog } from "./friend-referral-dialog.tsx";
 import { GetStartedCheckinDialog } from "./get-started-checkin-dialog.tsx";
 import {
   GetStartedQuestIntroDialog,
@@ -508,21 +511,22 @@ function useQuestActions(
   handoffs: ReturnType<typeof useQuestHandoffs>,
   checkIn: () => void,
 ): Record<GetStartedQuestKey, () => void> {
-  const setQuestIntroKey = useSet(setQuestIntroKey$);
+  const pageSignal = useGet(pageSignal$);
+  const openQuestIntro = useSet(openQuestIntro$);
   return {
     ...handoffs,
     checkin: checkIn,
     connector: () => {
-      setQuestIntroKey("connector");
+      openQuestIntro("connector", pageSignal);
     },
     slack: () => {
-      setQuestIntroKey("slack");
+      openQuestIntro("slack", pageSignal);
     },
     workflow: () => {
-      setQuestIntroKey("workflow");
+      openQuestIntro("workflow", pageSignal);
     },
     invite: () => {
-      setQuestIntroKey("invite");
+      openQuestIntro("invite", pageSignal);
     },
   };
 }
@@ -591,12 +595,48 @@ function QuestPanelSkeleton({ total }: { total: number }) {
   );
 }
 
+function FriendReferralRow({ onSelect }: { readonly onSelect: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenuItem
+      className={QUEST_ROW_CLASS}
+      onClick={onSelect}
+      data-testid="get-started-friend-referral"
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
+        <Gift className="text-muted-foreground" />
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate">
+          {t(($) => {
+            return $.friendReferrals.title;
+          })}
+        </span>
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+          {t(($) => {
+            return $.friendReferrals.dialogTitle;
+          })}
+        </span>
+      </span>
+      <span className="flex items-center justify-end">
+        <QuestAction
+          label={t(($) => {
+            return $.chat.homePage.getStarted.invite.action;
+          })}
+        />
+      </span>
+    </DropdownMenuItem>
+  );
+}
+
 function GetStartedPanel({
   handoffs,
   total,
+  onOpenFriendReferral,
 }: {
   total: number;
   handoffs: ReturnType<typeof useQuestHandoffs>;
+  onOpenFriendReferral: () => void;
 }) {
   const { quests, summary, hasCampaign, retry } = useQuestPanel();
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
@@ -610,6 +650,9 @@ function GetStartedPanel({
     detach(checkIn(pageSignal), Reason.DomCallback);
   });
   if (quests.length === 0) {
+    if (total === 0) {
+      return <FriendReferralRow onSelect={onOpenFriendReferral} />;
+    }
     return retry ? (
       <DropdownMenuItem
         onClick={() => {
@@ -683,6 +726,8 @@ function GetStartedPanel({
           );
         })}
       </div>
+      <div className="my-1.5 h-px bg-divider" />
+      <FriendReferralRow onSelect={onOpenFriendReferral} />
       {hasCampaign && <RewardsNote />}
     </>
   );
@@ -792,6 +837,18 @@ function PanelCounter({ fallback }: { fallback: GetStartedProgress }) {
 
 function ProgressCount({ counter }: { counter: GetStartedProgress }) {
   const { t } = useTranslation();
+  if (counter.total === 0) {
+    return (
+      <>
+        <Gift className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="text-[13px] font-medium">
+          {t(($) => {
+            return $.chat.homePage.getStarted.title;
+          })}
+        </span>
+      </>
+    );
+  }
   return (
     <>
       <QuestRing completed={counter.completed} total={counter.total} />
@@ -821,15 +878,15 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(
     openAgentPhoneConnection$,
   );
+  const [referral, openReferral] = useLoadableSet(openFriendReferral$);
   const pageSignal = useGet(pageSignal$);
   const requestConnectionCode = () => {
     detach(createConnectionCode(pageSignal), Reason.DomCallback);
   };
+  const openFriendReferral = () => {
+    detach(openReferral(pageSignal), Reason.DomCallback);
+  };
   const handoffs = useQuestHandoffs(requestConnectionCode);
-
-  if (counter.total === 0) {
-    return null;
-  }
 
   return (
     <>
@@ -851,7 +908,11 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
           align="end"
           className="w-[420px] rounded-[16px] p-2"
         >
-          <GetStartedPanel handoffs={handoffs} total={counter.total} />
+          <GetStartedPanel
+            handoffs={handoffs}
+            total={counter.total}
+            onOpenFriendReferral={openFriendReferral}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
       <GetStartedQuestIntroDialog onInvite={handoffs.invite} />
@@ -862,6 +923,12 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
             : null
         }
         connectionCodeFailed={connectionCodeLoadable.state === "hasError"}
+      />
+      <FriendReferralDialog
+        data={referral.state === "hasData" ? referral.data : null}
+        loading={referral.state === "loading"}
+        failed={referral.state === "hasError"}
+        onRetry={openFriendReferral}
       />
     </>
   );

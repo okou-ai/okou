@@ -3,7 +3,7 @@ import { useGet, useSet, useLastResolved } from "ccstate-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { user$ } from "../../signals/auth.ts";
-import { cn } from "@okouai/ui/lib/utils";
+import { wordSegmenter$ } from "../../signals/locale-formatters.ts";
 
 import {
   chatGreetingShouldAnimate$,
@@ -90,12 +90,6 @@ function localizedUserTaglines(
     ),
     t(
       ($) => {
-        return $.chat.homePage.taglines.goodToSeeYou;
-      },
-      { userName },
-    ),
-    t(
-      ($) => {
         return $.chat.homePage.taglines.savedYourSeat;
       },
       { userName },
@@ -166,63 +160,156 @@ function useTagline(
 }
 
 const GREETING_TOKEN_STEP_MS = 70;
+const GREETING_MAX_STAGGER_SPAN_MS = 560;
+const OPENING_PUNCTUATION = /^[\p{Ps}\p{Pi}¿¡]+$/u;
+const TRAILING_WHITESPACE = /\s+$/;
 
-/**
- * The greeting arrives one word at a time, and nothing is ever cut.
- *
- * Each word is its own `inline-block` sitting in its final position from the
- * first frame, so the only thing that changes is the word's own ink. The line
- * is therefore at its finished width immediately: the row does not re-centre,
- * no ancestor has to clip a line that is still growing, and no measurement
- * runs per frame. The alternative that reads well at display sizes - a line
- * rising through a stationary clip - puts a hard horizontal edge across the
- * glyphs for the length of the travel, which on one 30px line at the top of
- * the page reads as a rendering fault rather than as craft.
- *
- * The space belongs to the outer span, not to the animated box, so a word's
- * blur cannot smear into its neighbour's gap.
- */
-function GreetingTokens({ text }: { text: string }) {
-  const animate = useGet(chatGreetingShouldAnimate$);
+interface GreetingToken {
+  readonly start: number;
+  readonly word: string;
+  readonly trailingWhitespace: string;
+}
+
+function greetingStepMs(segmentCount: number): number {
+  if (segmentCount <= 0) {
+    return GREETING_TOKEN_STEP_MS;
+  }
+  const defaultSpan = segmentCount * GREETING_TOKEN_STEP_MS;
+  return defaultSpan <= GREETING_MAX_STAGGER_SPAN_MS
+    ? GREETING_TOKEN_STEP_MS
+    : Math.max(1, Math.floor(GREETING_MAX_STAGGER_SPAN_MS / segmentCount));
+}
+
+function isCompoundHyphenGap(gap: string): boolean {
+  return gap === "-" || gap === "\u2010" || gap === "\u2011";
+}
+
+function splitTrailingWhitespace(slice: string, start: number): GreetingToken {
+  const match = TRAILING_WHITESPACE.exec(slice);
+  if (!match) {
+    return { start, word: slice, trailingWhitespace: "" };
+  }
+  return {
+    start,
+    word: slice.slice(0, match.index),
+    trailingWhitespace: match[0],
+  };
+}
+
+function findSegmentSplit(
+  raw: readonly Intl.SegmentData[],
+  currentIdx: number,
+  nextIdx: number,
+): number {
+  let split = raw[nextIdx].index;
+  for (let g = nextIdx - 1; g > currentIdx; g -= 1) {
+    if (OPENING_PUNCTUATION.test(raw[g].segment)) {
+      split = raw[g].index;
+    } else {
+      break;
+    }
+  }
+  return split;
+}
+
+function segmentGreeting(
+  text: string,
+  segmenter: Intl.Segmenter,
+): GreetingToken[] {
+  if (text.length === 0) {
+    return [];
+  }
+  const raw = [...segmenter.segment(text)];
+  const wordIndices: number[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    if (raw[i].isWordLike) {
+      wordIndices.push(i);
+    }
+  }
+  if (wordIndices.length === 0) {
+    return [splitTrailingWhitespace(text, 0)];
+  }
+  const tokens: GreetingToken[] = [];
+  let segmentStart = 0;
+  for (let w = 0; w < wordIndices.length; w += 1) {
+    if (w === wordIndices.length - 1) {
+      tokens.push(
+        splitTrailingWhitespace(text.slice(segmentStart), segmentStart),
+      );
+      continue;
+    }
+    const currentIdx = wordIndices[w];
+    const nextIdx = wordIndices[w + 1];
+    const current = raw[currentIdx];
+    const next = raw[nextIdx];
+    const gapStart = current.index + current.segment.length;
+    if (isCompoundHyphenGap(text.slice(gapStart, next.index))) {
+      continue;
+    }
+    const split = findSegmentSplit(raw, currentIdx, nextIdx);
+    tokens.push(
+      splitTrailingWhitespace(text.slice(segmentStart, split), segmentStart),
+    );
+    segmentStart = split;
+  }
+  return tokens;
+}
+
+function AnimatingGreetingTokens({ text }: { text: string }) {
+  const segmenter = useGet(wordSegmenter$);
   const onAnimationComplete = useSet(finishChatGreetingEntrance$);
-  const words = text.split(" ");
+  const tokens = segmentGreeting(text, segmenter);
+  const stepMs = greetingStepMs(tokens.length);
 
   return (
-    <span
-      aria-hidden
-      data-slot="chat-tagline-text"
-      data-greeting-entering={animate || undefined}
-    >
-      {words.map((word, index) => {
+    <span aria-hidden data-slot="chat-tagline-text" data-greeting-entering>
+      {tokens.map((item, index) => {
         return (
-          <span key={`${String(index)}-${word}`}>
+          <span key={item.start}>
             <span
               data-slot="chat-tagline-word"
-              className={cn(
-                "inline-block",
-                animate && "motion-safe:animate-chat-greeting-token",
-              )}
-              style={
-                animate
-                  ? {
-                      animationDelay: `${String((index + 1) * GREETING_TOKEN_STEP_MS)}ms`,
-                    }
-                  : undefined
-              }
+              className="inline-block motion-safe:animate-chat-greeting-token"
+              style={{
+                animationDelay: `${String((index + 1) * stepMs)}ms`,
+              }}
               onAnimationEnd={
-                animate && index === words.length - 1
-                  ? onAnimationComplete
-                  : undefined
+                index === tokens.length - 1 ? onAnimationComplete : undefined
               }
             >
-              {word}
+              {item.word}
             </span>
-            {index < words.length - 1 ? " " : null}
+            {item.trailingWhitespace}
           </span>
         );
       })}
     </span>
   );
+}
+
+/**
+ * The greeting arrives one word at a time, and nothing is ever cut.
+ *
+ * Locale-aware word segmentation keeps punctuation attached to its word and
+ * omits synthetic spaces for scripts without word spaces (such as Chinese and
+ * Japanese). Each word is its own `inline-block` sitting in its final position
+ * from the first frame, so the only thing that changes is the word's own ink.
+ * Once the entrance settles, the greeting collapses to plain text with no extra
+ * spans or animation styles.
+ *
+ * Any trailing whitespace belongs to the outer span, not to the animated box,
+ * so a word's blur cannot smear into its neighbour's gap.
+ */
+function GreetingTokens({ text }: { text: string }) {
+  const animate = useGet(chatGreetingShouldAnimate$);
+  if (!animate) {
+    return (
+      <span aria-hidden data-slot="chat-tagline-text">
+        {text}
+      </span>
+    );
+  }
+
+  return <AnimatingGreetingTokens text={text} />;
 }
 
 function WorkspaceGreeting() {

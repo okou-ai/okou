@@ -12,6 +12,7 @@ use runner_host::service::RunnerServiceUnit;
 
 const UNIT_STAGING_MARKER: &str = ".tmp@";
 const UNIT_STAGING_MAX_ATTEMPTS: u64 = 32;
+pub(super) const RUNNER_SERVICE_KILL_MODE_DIRECTIVE: &str = "KillMode=mixed";
 pub(super) const RUNNER_SERVICE_NOFILE_LIMIT_DIRECTIVE: &str = "LimitNOFILE=524288:524288";
 pub(super) const RUNNER_SERVICE_CPU_DELEGATION_DIRECTIVE: &str = "Delegate=cpu";
 pub(super) const RUNNER_SERVICE_CONTROL_SUBGROUP_DIRECTIVE: &str = "DelegateSubgroup=control";
@@ -132,6 +133,7 @@ Type=simple
 ExecStart=:\"{exe}\" start --config \"{config}\"{local_flag}
 Restart=on-failure
 RestartSec=5
+{RUNNER_SERVICE_KILL_MODE_DIRECTIVE}
 KillSignal=SIGTERM
 TimeoutStopSec=300
 {RUNNER_SERVICE_NOFILE_LIMIT_DIRECTIVE}

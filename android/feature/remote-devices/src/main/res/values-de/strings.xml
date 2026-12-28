@@ -139,6 +139,8 @@
     <string name="computer_viewer_exit_fullscreen">Vollbild verlassen</string>
     <string name="computer_viewer_fit">Einpassen</string>
     <string name="computer_viewer_keyboard">Tastatur</string>
+    <string name="computer_viewer_paste_too_long">Text konnte nicht gesendet werden. Füge einen kürzeren Abschnitt ein.</string>
+    <string name="computer_viewer_paste_busy">Text konnte nicht gesendet werden, während frühere Eingaben noch verarbeitet werden. Versuche es erneut.</string>
     <string name="computer_viewer_touchpad">Trackpad</string>
     <string name="computer_viewer_touchpad_help">Zum Bewegen wischen, zum Klicken tippen, für Rechtsklick gedrückt halten.</string>
     <string name="computer_viewer_mac_touchpad_help">Zum Ziehen gedrückt halten. Für Rechtsklick mit zwei Fingern tippen. Mit drei Fingern den Schreibtisch wechseln.</string>

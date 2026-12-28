@@ -32,8 +32,6 @@ import { reflectionEnabled } from "./proactive-reflection";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import {
   FEED_PAGE_SIZE,
-  isPurchasedCreditExpiryEvent,
-  type PurchasedCreditExpiryEvent,
   SUGGESTION_RETENTION_MS,
   suggestionReceiptSchema,
   suggestionSchema,
@@ -280,22 +278,10 @@ export const readFeedItems$ = command(
       type === "event" ? [] : set(recentSuggestionReceipts$, owner, signal),
     ]);
     signal.throwIfAborted();
-    const creditExpiryReminders: {
-      position: number;
-      item: PurchasedCreditExpiryEvent;
-    }[] = [];
-    const items = page.items.flatMap((item, position) => {
-      if (isPurchasedCreditExpiryEvent(item)) {
-        creditExpiryReminders.push({ position, item });
-        return [];
-      }
-      return [item];
-    });
     return {
       status: 200 as const,
       body: {
-        items,
-        ...(creditExpiryReminders.length ? { creditExpiryReminders } : {}),
+        items: page.items,
         receipts: receipts.map((receipt) => {
           return { ...receipt, state: cardState(receipt.state) };
         }),

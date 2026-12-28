@@ -225,6 +225,14 @@ extension ChatSync {
   }
 
   public func indicators() async throws -> Indicators {
+    if let result = try await liveIndicators() { return result }
+    guard let current = await cachedIndicators() else { throw CancellationError() }
+    return current.indicators
+  }
+
+  /// A superseded read cannot establish which runs are active. Only unread
+  /// timestamps survive in the shared cache, even when the winning read was live.
+  public func liveIndicators() async throws -> Indicators? {
     let localRequest = indicatorState.beginRead()
     let request: ChatIndicatorsRead?
     do { request = try await cache?.beginIndicatorsRead() } catch {
@@ -233,28 +241,16 @@ extension ChatSync {
     }
     let result: Indicators = try await client.request("/api/indicators")
     try Task.checkCancellation()
-    guard indicatorState.accepts(localRequest) else {
-      guard let current = await cachedIndicators() else { throw CancellationError() }
-      return current.indicators
-    }
+    guard indicatorState.accepts(localRequest) else { return nil }
     if let request, let cache {
       do {
-        let saved = try await cache.saveIndicators(result, request: request)
-        if !saved {
-          // A newer request or confirmed mutation won in the other process.
-          guard let current = try await cache.loadIndicators() else { throw CancellationError() }
-          indicatorState.snapshot = current
-          return current.indicators
-        }
+        guard try await cache.saveIndicators(result, request: request) else { return nil }
       } catch is CancellationError {
         throw CancellationError()
       } catch { logIndicatorCacheFailure(error) }
     }
     try Task.checkCancellation()
-    guard indicatorState.save(result, request: localRequest) else {
-      guard let current = await cachedIndicators() else { throw CancellationError() }
-      return current.indicators
-    }
+    guard indicatorState.save(result, request: localRequest) else { return nil }
     return result
   }
 

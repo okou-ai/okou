@@ -32,13 +32,17 @@ const KNOB_GLYPH_CLASS =
 const HIDDEN_KNOB_GLYPH_CLASS = "scale-50 opacity-0";
 
 function ClipMetadata({ track }: { track: VoicePlayer["tracks"][number] }) {
-  const url = useLoadable(track.resourceUrl$);
+  const source = useLoadable(track.presignedToken$);
   const recordDuration = useSet(track.recordDuration$);
+  const metadata = source.state === "hasData" ? source.data : null;
+  if (metadata?.voiceDurationSeconds !== undefined) {
+    return null;
+  }
   return (
     <audio
       hidden
       preload="metadata"
-      src={url.state === "hasData" ? url.data : undefined}
+      src={metadata?.token}
       onDurationChange={(event) => {
         recordDuration(event.currentTarget.duration);
       }}
@@ -101,7 +105,8 @@ export function VoiceMessagePlayer({
   const { t } = useTranslation();
   const playback = useGet(player.playback$);
   const elapsed = useGet(player.elapsed$);
-  const total = useGet(player.total$);
+  const duration = useLoadable(player.total$);
+  const total = duration.state === "hasData" ? duration.data : null;
   const signal = useViewSignal();
   const mount = useSet(player.mount$);
   const [operation, control] = useLoadableSet(player.control$);

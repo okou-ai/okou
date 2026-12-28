@@ -74,7 +74,7 @@ function setupAuthV1Page(mode: AuthV1PageMode) {
       set(updatePage$, createElement(AuthV1LoadError));
       return;
     }
-    const signals = createAuthV1ClerkSignals(clerk);
+    const signals = createAuthV1ClerkSignals(clerk, signal);
     set(updatePage$, createElement(AuthV1Page, { mode, signals }));
   });
 }

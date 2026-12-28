@@ -23,7 +23,7 @@ from pathlib import Path
 TEMP = Path(os.environ["RUNNER_TEMP"])
 TAR = shutil.which("gtar") or "tar"
 MAX_BYTES = 4 * 1024**3
-# Limit compressed history inherited by a new Release seed. Readers can
+# Limit compressed history inherited by a new Release or Staging seed. Readers can
 # still use the published archive while the main writer builds its replacement.
 MAX_INHERITED_ARCHIVE_BYTES = 768 * 1024**2
 # R2 expires ios-build-cache/ 14 days after upload, even on a busy branch.
@@ -243,13 +243,14 @@ def restore():
     warmer = os.environ["SKIP_RESTORE_ON_HIT"] == "true"
     if (
         warmer
-        and target == "archive"
+        and target in ("archive", "staging")
         and compiler
         and compiler["key"] != compilation
         and compiler["size"] > MAX_INHERITED_ARCHIVE_BYTES
     ):
+        configuration = "Release" if target == "archive" else "Staging"
         print(
-            f"Skipping {compiler['size']} bytes of Release compiler history "
+            f"Skipping {compiler['size']} bytes of {configuration} compiler history "
             f"(limit {MAX_INHERITED_ARCHIVE_BYTES} bytes)"
         )
         # Keep the receipt on disk so publish still selects the inactive slot.

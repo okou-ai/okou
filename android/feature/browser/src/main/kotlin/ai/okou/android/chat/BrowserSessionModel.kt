@@ -1,12 +1,14 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.boundedTransportRetryDelayMillis
 import ai.okou.android.api.imageVersion
 import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.isAuthorizationLostFailure
+import ai.okou.android.api.isTransientHttpStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.artifacts.ArtifactImageFiles
 import android.graphics.Bitmap
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class LoadedBrowserScreenshot(
@@ -33,7 +36,7 @@ data class LoadedBrowserScreenshot(
 class BrowserSessionModel(
     private val service: BrowserSessionService,
     private val onSessionFailure: (ApiFailure) -> Unit,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     val images: ArtifactImageFiles? = null,
     private val allowLoopbackCleartext: Boolean = false,
 ) {
@@ -44,14 +47,17 @@ class BrowserSessionModel(
         val screenshot: LoadedBrowserScreenshot? = null,
     )
 
-    private data class ScreenshotTarget(val version: String, val edge: Int)
+    private class ScreenshotRequest(val version: String, val edge: Int, var url: HttpUrl)
 
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
     val state = mutable.asStateFlow()
-    private val cards = ConversationCardTracker<String>(scope)
+    private val visibleCards = VisibleConversationCards<String>()
+    private val reads = mutableMapOf<String, CoalescedRead<BrowserSessionSummary>>()
     private val screenshotJobs = ConversationCardTracker<String>(scope)
     private val screenshotEdges = mutableMapOf<String, Int>()
-    private val inFlightScreenshots = mutableMapOf<String, ScreenshotTarget>()
+    private val screenshotRequests = mutableMapOf<String, ScreenshotRequest>()
+
+    private fun isVisible(threadId: String): Boolean = threadId in visibleCards
 
     fun currentEntry(threadId: String): Entry = mutable.value[threadId] ?: Entry()
 
@@ -60,26 +66,28 @@ class BrowserSessionModel(
 
     fun onChatChanges(changes: ChatChanges) {
         if (!changes.resync && changes.browserSessionThreads.isEmpty()) return
-        for (id in cards.visibleKeys) {
+        for (id in visibleCards.keys) {
             if (changes.resync || id in changes.browserSessionThreads) refresh(id)
         }
     }
 
     fun activate(threadId: String, screenshotWidthPx: Int = 0) {
-        if (cards.activate(threadId)) {
+        if (visibleCards.enter(threadId)) {
             val edge = screenshotWidthPx.coerceAtMost(2048)
             if (edge > 0) screenshotEdges[threadId] = edge
             // Retain foreground handoff content without accumulating hidden conversations.
-            mutable.update { entries -> entries.filterKeys(cards::isVisible) }
-            screenshotEdges.keys.retainAll(cards.visibleKeys)
+            val visible = visibleCards.keys
+            mutable.update { entries -> entries.filterKeys(visible::contains) }
+            screenshotEdges.keys.retainAll(visible)
             refresh(threadId)
             syncScreenshot(threadId)
         }
     }
 
     fun deactivate(threadId: String) {
-        if (cards.deactivate(threadId)) {
-            cards.cancel(threadId)
+        visibleCards.leave(threadId)
+        if (!isVisible(threadId)) {
+            cancelRead(threadId)
             cancelScreenshot(threadId)
         }
     }
@@ -92,7 +100,7 @@ class BrowserSessionModel(
     }
 
     private fun cancelScreenshot(threadId: String) {
-        inFlightScreenshots.remove(threadId)
+        screenshotRequests.remove(threadId)
         screenshotJobs.cancel(threadId)
     }
 
@@ -114,15 +122,10 @@ class BrowserSessionModel(
             }
         val version = url?.let { imageVersion("browser-session:$threadId", it) }
         val edge = screenshotEdges[threadId] ?: 0
-        if (imageFiles == null || url == null || version == null) {
+        if (imageFiles == null || url == null || version == null || edge <= 0) {
             clearScreenshot(threadId)
             return
         }
-        if (edge <= 0) {
-            clearScreenshot(threadId)
-            return
-        }
-        val target = ScreenshotTarget(version, edge)
         val cached = imageFiles.cachedBitmap(version, edge)
         if (cached != null) {
             cancelScreenshot(threadId)
@@ -134,105 +137,116 @@ class BrowserSessionModel(
             }
             return
         }
-        if (!cards.isVisible(threadId)) return
+        if (!isVisible(threadId)) return
         val existing = mutable.value[threadId]?.screenshot
         if (existing != null && existing.version == version && existing.edge == edge) {
             cancelScreenshot(threadId)
             return
         }
-        if (screenshotJobs.hasJob(threadId) && inFlightScreenshots[threadId] == target) return
+        val previous = screenshotRequests[threadId]
+        if (previous?.version == version && previous.edge == edge) {
+            // A signed URL can rotate without changing the image. Let a usable download finish.
+            if (previous.url == url) return
+            if (screenshotJobs.hasJob(threadId)) {
+                previous.url = url
+                return
+            }
+        }
         cancelScreenshot(threadId)
+        val request = ScreenshotRequest(version, edge, url)
+        var rejected = false
         screenshotJobs.launchExclusive(
             key = threadId,
-            onStarted = { inFlightScreenshots[threadId] = target },
-            onFinally = {
-                if (inFlightScreenshots[threadId] == target) inFlightScreenshots.remove(threadId)
-            },
+            onStarted = { screenshotRequests[threadId] = request },
+            // An unchanged summary must not restart a rejected transfer on this mount.
+            onFinally = { if (!rejected) screenshotRequests.remove(threadId) },
         ) {
             var result: Bitmap? = null
-            val failure =
-                retryBoundedRead(
-                    canRead = { isActive && cards.isVisible(threadId) },
-                    retryDelay = { error, retries ->
-                        error.boundedTransportRetryDelayMillis(retries)
-                    },
-                ) {
-                    try {
-                        result = imageFiles.bitmap(url, version, edge)
-                        null
-                    } catch (error: IOException) {
-                        error
+            var attemptedUrl = url
+            var failure: IOException?
+            // Only a new URL received during the final attempt can start another bounded read.
+            do {
+                failure =
+                    retryBoundedRead(
+                        canRead = { isActive && isVisible(threadId) },
+                        retryDelay = { error, retries ->
+                            error.boundedTransportRetryDelayMillis(retries)
+                        },
+                    ) {
+                        attemptedUrl = request.url
+                        try {
+                            result = imageFiles.bitmap(attemptedUrl, version, edge)
+                            null
+                        } catch (error: IOException) {
+                            error
+                        }
                     }
-                }
-            ensureActive()
-            val loaded =
-                if (failure == null && result != null) {
-                    LoadedBrowserScreenshot(version, edge, checkNotNull(result), newlyLoaded = true)
-                } else {
-                    null
-                }
-            mutable.update { entries ->
-                val current = entries[threadId] ?: return@update entries
-                val currentUrl =
-                    current.summary?.screenshotUrl?.toHttpUrlOrNull()?.takeIf {
-                        isAllowedTransportUrl(it, allowLoopbackCleartext = allowLoopbackCleartext)
-                    }
-                val currentVersion = currentUrl?.let {
-                    imageVersion("browser-session:$threadId", it)
-                }
-                if (currentVersion != version || (screenshotEdges[threadId] ?: 0) != edge) {
-                    entries
-                } else {
-                    entries + (threadId to current.copy(screenshot = loaded))
-                }
+                ensureActive()
+            } while (result == null && request.url != attemptedUrl)
+            rejected =
+                failure is SignedTransferHttpException && !isTransientHttpStatus(failure.status)
+            val loaded = result?.let {
+                LoadedBrowserScreenshot(version, edge, it, newlyLoaded = true)
             }
+            updateEntry(threadId) { it.copy(screenshot = loaded) }
+        }
+    }
+
+    private fun cancelRead(threadId: String) {
+        reads.remove(threadId)?.cancel()
+    }
+
+    private fun updateEntry(threadId: String, transform: (Entry) -> Entry) {
+        mutable.update { entries ->
+            entries + (threadId to transform(entries[threadId] ?: Entry()))
+        }
+    }
+
+    private fun clearAccessLost(threadId: String) {
+        cancelScreenshot(threadId)
+        updateEntry(threadId) {
+            it.copy(summary = null, reading = false, failed = true, screenshot = null)
         }
     }
 
     private fun refresh(threadId: String) {
-        if (!cards.isVisible(threadId)) return
-        var accessCleared = false
-        cards.launchCoalesced(
-            key = threadId,
-            shouldContinue = { !accessCleared && cards.isVisible(threadId) },
-        ) {
-            mutable.update {
-                it + (threadId to (it[threadId] ?: Entry()).copy(reading = true, failed = false))
-            }
-            try {
-                val result =
-                    readWithBoundedRetry({ isActive && cards.isVisible(threadId) }) {
-                        service.read(threadId)
+        if (!isVisible(threadId) || !scope.isActive) return
+        val slot = reads.getOrPut(threadId) { createRead(threadId) }
+        slot.refresh()
+        if (!slot.running && reads[threadId] === slot) reads.remove(threadId)
+    }
+
+    private fun createRead(threadId: String): CoalescedRead<BrowserSessionSummary> {
+        lateinit var slot: CoalescedRead<BrowserSessionSummary>
+        slot =
+            CoalescedRead(
+                scope = scope,
+                canRead = { isVisible(threadId) },
+                onStart = { updateEntry(threadId) { it.copy(reading = true, failed = false) } },
+                read = { service.read(threadId) },
+                onSuccess = { result ->
+                    updateEntry(threadId) {
+                        it.copy(summary = result, reading = false, failed = false)
                     }
-                ensureActive()
-                mutable.update {
-                    val previous = it[threadId] ?: Entry()
-                    it +
-                        (threadId to
-                            previous.copy(summary = result, reading = false, failed = false))
-                }
-                syncScreenshot(threadId)
-            } catch (error: ApiFailure) {
-                ensureActive()
-                val sessionFailure = error.isWorkspaceSessionFailure()
-                val clearCached = error.isAuthorizationLostFailure()
-                if (clearCached) cancelScreenshot(threadId)
-                mutable.update {
-                    it +
-                        (threadId to
-                            (it[threadId] ?: Entry()).copy(
-                                summary = it[threadId]?.summary.takeUnless { clearCached },
-                                reading = false,
-                                failed = true,
-                                screenshot = it[threadId]?.screenshot.takeUnless { clearCached },
-                            ))
-                }
-                if (clearCached) {
-                    accessCleared = true
-                    cards.clearPending(threadId)
-                }
-                if (sessionFailure) onSessionFailure(error)
-            }
-        }
+                    syncScreenshot(threadId)
+                },
+                onFailure = { error, denied ->
+                    when {
+                        error !is ApiFailure -> throw error
+                        error.isWorkspaceSessionFailure() -> Unit
+                        denied -> clearAccessLost(threadId)
+                        else -> updateEntry(threadId) { it.copy(reading = false, failed = true) }
+                    }
+                },
+                onFinish = { if (reads[threadId] === slot) reads.remove(threadId) },
+                onSessionFailure = { error ->
+                    if (error is ApiFailure) {
+                        clearAccessLost(threadId)
+                        onSessionFailure(error)
+                    }
+                },
+                isAccessDenied = Throwable::isAuthorizationLostFailure,
+            )
+        return slot
     }
 }

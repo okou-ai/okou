@@ -41,9 +41,11 @@ internal data class ReplyArtifact(val link: String, val title: String) {
 
     fun previewEntry() =
         ArtifactPreviewEntry(link, title, item = ArtifactItem(link, title, kind, null))
+
+    fun toConversationReplyArtifact() = ConversationReplyArtifact(link, title, identity)
 }
 
-private fun turnCardFocusKey(turnKey: String, focusId: String) = "$turnKey/artifact/$focusId"
+internal fun ConversationReplyArtifact.toReplyArtifact(): ReplyArtifact = ReplyArtifact(link, title)
 
 internal fun ChatArtifactActions.withReplyCardFocus(
     entry: ConversationMessage,
@@ -55,9 +57,6 @@ internal fun ChatArtifactActions.withReplyCardFocus(
     return copy(restoreKey = turnCardFocusKey(entry.key, focus.substringAfterLast('/')))
 }
 
-internal fun imageFocusKey(messageBlock: String, path: String, source: String?) =
-    "image/$messageBlock/$path/${source.hashCode()}"
-
 internal fun replyArtifactIdentity(source: String): String? =
     when (val target = parsePreviewTarget(source)) {
         is PreviewTarget.ExternalMedia -> messageArtifactIdentity(target.rawUrl)
@@ -68,17 +67,7 @@ internal fun replyArtifactIdentity(source: String): String? =
 internal fun MarkdownInsert.Card.toReplyArtifact(): ReplyArtifact = ReplyArtifact(link, title)
 
 internal fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): String =
-    when (this) {
-        is MarkdownInsert.Card ->
-            inlineKey ?: "image/$messageBlock/$path/card/${toReplyArtifact().focusId}"
-        is MarkdownInsert.Image -> imageFocusKey(messageBlock, "$path/$ordinal", source)
-        is MarkdownInsert.Action ->
-            imageFocusKey(
-                messageBlock,
-                "$path/action/$start",
-                (payload as ConversationActionBlock).originalUrl,
-            )
-    }
+    viewerFocusKey(messageBlock, path, WorkspaceArtifactParser)
 
 internal fun Sequence<Pair<String, MarkdownInsert>>.previewPages(
     messageBlock: String,
@@ -139,7 +128,7 @@ internal fun ReplyMarkdown.previewPages(
         )
     }
     for (card in footer.cards) {
-        add(card.turnFocusKey(turnKey) to card.previewEntry())
+        add(card.turnFocusKey(turnKey) to card.toReplyArtifact().previewEntry())
     }
 }
 

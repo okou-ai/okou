@@ -14,6 +14,7 @@ import androidx.compose.ui.test.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
@@ -29,108 +30,105 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
-    fun builtinConnectorOAuthStartUsesInButtonPendingStateRetainsFocusAndReservesFooterSpace() =
-        compose.withKeyboardInput {
-            ConnectorApiFixture().use { fixture ->
-                val target = ConnectorAccountTarget(ConnectorTarget.Builtin("sample"), null)
-                val detail =
-                    ConnectorServiceDetail(
-                        entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
-                        methods = listOf(oauthMethod()),
-                        hasPermissions = false,
-                    )
-                var detailRead by mutableStateOf(ConnectorRead(data = detail))
-                var action by mutableStateOf<ConnectorAction?>(null)
-                var canModify by mutableStateOf(true)
-                compose.setContent {
-                    val model = viewModel {
-                        ConnectorModel(
-                            fixture.service,
-                            authorized = { true },
-                            sessionFailure = { throw it },
-                        )
-                    }
-                    OkouTheme(dark = false) {
-                        ConnectorAuthorizationSheet(
-                            model = model,
-                            service = "Sample",
-                            detail = detailRead,
-                            account = null,
-                            addingAccount = false,
-                            canModify = canModify,
-                            action = action,
-                            cancel = {},
-                            readFeedback = remember { SnackbarHostState() },
-                        )
-                    }
-                }
-
-                assertOAuthSubmittingFooter(
-                    startBusy = {
-                        canModify = false
-                        action = ConnectorAction(target, busy = true, startsAuthorization = true)
-                    },
-                    failWithNetwork = {
-                        canModify = true
-                        action = ConnectorAction(target, problem = ConnectorProblem.Network)
-                    },
-                    verifyNoContinueWhileBusy = true,
+    @KeyboardInput
+    fun builtinConnectorOAuthStartUsesInButtonPendingStateRetainsFocusAndReservesFooterSpace() {
+        ConnectorApiFixture().use { fixture ->
+            val target = ConnectorAccountTarget(ConnectorTarget.Builtin("sample"), null)
+            val detail =
+                ConnectorServiceDetail(
+                    entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
+                    methods = listOf(oauthMethod()),
+                    hasPermissions = false,
                 )
-
-                // A busy action without any loaded auth method must not render a Submitting button.
-                compose.runOnIdle {
-                    detailRead = ConnectorRead()
-                    canModify = false
-                    action = ConnectorAction(target, busy = true)
+            var detailRead by mutableStateOf(ConnectorRead(data = detail))
+            var action by mutableStateOf<ConnectorAction?>(null)
+            var canModify by mutableStateOf(true)
+            compose.setContent {
+                val model = viewModel {
+                    ConnectorModel(fixture.service, { true }, sessionFailure = { throw it })
                 }
-                node(hasText("Submitting…") and inActions).assertDoesNotExist()
-                node(hasText("Cancel") and inActions).assertIsDisplayed()
+                OkouTheme(dark = false) {
+                    ConnectorAuthorizationSheet(
+                        model = model,
+                        service = "Sample",
+                        detail = detailRead,
+                        account = null,
+                        addingAccount = false,
+                        canModify = canModify,
+                        action = action,
+                        cancel = {},
+                        readFeedback = remember { SnackbarHostState() },
+                    )
+                }
             }
+
+            assertOAuthSubmittingFooter(
+                startBusy = {
+                    canModify = false
+                    action = ConnectorAction(target, busy = true, startsAuthorization = true)
+                },
+                failWithNetwork = {
+                    canModify = true
+                    action = ConnectorAction(target, problem = ConnectorProblem.Network)
+                },
+                verifyNoContinueWhileBusy = true,
+            )
+
+            // A busy action without any loaded auth method must not render a Submitting button.
+            compose.runOnIdle {
+                detailRead = ConnectorRead()
+                canModify = false
+                action = ConnectorAction(target, busy = true)
+            }
+            node(hasText("Submitting…") and inActions).assertDoesNotExist()
+            node(hasText("Cancel") and inActions).assertIsDisplayed()
         }
+    }
 
     @Test
-    fun customConnectorOAuthStartUsesInButtonPendingStateRetainsFocusAndReservesFooterSpace() =
-        compose.withKeyboardInput {
-            ConnectorApiFixture().use { fixture ->
-                val connector =
-                    CustomConnectorDefinition(
-                        id = "44444444-4444-4444-8444-444444444444",
-                        slug = "_crm",
-                        displayName = "Internal CRM",
-                        iconDataUrl = null,
-                        authMode = CustomConnectorAuthMode.OAuth,
-                        fields = emptyList(),
-                        integrationManaged = false,
-                        managedStatus = null,
-                    )
-                var state by
-                    mutableStateOf(
-                        CustomConnectorAuthorizationState(
-                            connector = connector,
-                            connectionId = null,
-                            accountLabel = null,
-                            missingRequiredFields = emptyList(),
-                            configuredFieldKeys = emptyList(),
-                        ),
-                    )
-                compose.setContent {
-                    val scope = rememberCoroutineScope()
-                    val authorization = remember {
-                        CustomConnectorAuthorization(fixture.service, scope, { throw it })
-                    }
-                    OkouTheme(dark = false) {
-                        CustomConnectorAuthorizationSheet(authorization, state, cancel = {})
-                    }
-                }
-
-                assertOAuthSubmittingFooter(
-                    startBusy = { state = state.copy(busy = true) },
-                    failWithNetwork = {
-                        state = state.copy(busy = false, problem = ConnectorProblem.Network)
-                    },
+    @KeyboardInput
+    fun customConnectorOAuthStartUsesInButtonPendingStateRetainsFocusAndReservesFooterSpace() {
+        ConnectorApiFixture().use { fixture ->
+            val connector =
+                CustomConnectorDefinition(
+                    id = "44444444-4444-4444-8444-444444444444",
+                    slug = "_crm",
+                    displayName = "Internal CRM",
+                    iconDataUrl = null,
+                    authMode = CustomConnectorAuthMode.OAuth,
+                    fields = emptyList(),
+                    integrationManaged = false,
+                    managedStatus = null,
+                    updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
                 )
+            var state by
+                mutableStateOf(
+                    CustomConnectorAuthorizationState(
+                        connector = connector,
+                        connectionId = null,
+                        accountLabel = null,
+                        missingRequiredFields = emptyList(),
+                        configuredFieldKeys = emptyList(),
+                    ),
+                )
+            compose.setContent {
+                val scope = rememberCoroutineScope()
+                val authorization = remember {
+                    CustomConnectorAuthorization(fixture.service, scope, { throw it })
+                }
+                OkouTheme(dark = false) {
+                    CustomConnectorAuthorizationSheet(authorization, state, cancel = {})
+                }
             }
+
+            assertOAuthSubmittingFooter(
+                startBusy = { state = state.copy(busy = true) },
+                failWithNetwork = {
+                    state = state.copy(busy = false, problem = ConnectorProblem.Network)
+                },
+            )
         }
+    }
 
     @Test
     fun connectorAccountAuthorizationHostKeepsSingleSheetAcrossLoadingReadyUnavailableAndFailure() {
@@ -181,11 +179,9 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             connectionId = "missing-account-id",
         )
         // Detail read failure renders load-failed notice inside the same connector-sheet.
-        assertUnavailableSheet(
-            key = "host-failure",
-            expectedNotice = "Couldn’t load connectors.",
-            configure = { it.denyCatalogDetail = true },
-        )
+        assertUnavailableSheet(key = "host-failure", expectedNotice = "Couldn’t load connectors.") {
+            it.denyCatalogDetail = true
+        }
     }
 
     @Test
@@ -243,14 +239,10 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
 
             compose.setContent {
                 val model = viewModel {
-                    ConnectorModel(
-                        fixture.service,
-                        authorized = { true },
-                        sessionFailure = { throw it },
-                    )
+                    ConnectorModel(fixture.service, { true }, sessionFailure = { throw it })
                 }
                 OkouTheme(dark = false) {
-                    if (visible) {
+                    if (visible)
                         ConnectorAuthorizationSheet(
                             model = model,
                             service = "Sample",
@@ -270,7 +262,6 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                             cancel = {},
                             readFeedback = remember { SnackbarHostState() },
                         )
-                    }
                 }
             }
 
@@ -317,9 +308,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         BankingApiFixture().use { api ->
             compose.setContent {
                 val scope = rememberCoroutineScope()
-                val model = remember {
-                    api.actionModel(scope)
-                }
+                val model = remember { api.actionModel(scope) }
                 OkouTheme(dark = false) {
                     BankingAccessSheet(
                         model = model,
@@ -344,77 +333,76 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun conversationResourceCardAndMessageArtifactCardGateFocusAndClicksOnInteractive() =
-        compose.withKeyboardInput {
-            var interactive by mutableStateOf(false)
-            var cardClicks = 0
-            val openedArtifacts = mutableListOf<String>()
-            var restored = 0
-            val artifact =
-                ReplyArtifact(link = "https://files.example/report.pdf", title = "Quarterly report")
-            val turnKey = "turn-1"
-            val actions =
-                ChatArtifactActions(
-                    open = { link, _ -> openedArtifacts += link },
-                    restoreKey = artifact.turnFocusKey(turnKey),
-                    restored = { restored++ },
-                    threadId = CHAT_PERSONAL,
-                )
+    @KeyboardInput
+    fun conversationResourceCardAndMessageArtifactCardGateFocusAndClicksOnInteractive() {
+        var interactive by mutableStateOf(false)
+        var cardClicks = 0
+        val openedArtifacts = mutableListOf<String>()
+        var restored = 0
+        val artifact =
+            ReplyArtifact(link = "https://files.example/report.pdf", title = "Quarterly report")
+        val turnKey = "turn-1"
+        val actions =
+            ChatArtifactActions(
+                open = { link, _ -> openedArtifacts += link },
+                restoreKey = artifact.turnFocusKey(turnKey),
+                restored = { restored++ },
+                threadId = CHAT_PERSONAL,
+            )
 
-            compose.setOkouContent {
-                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                    Column {
-                        ConversationResourceCard(
-                            contentModifier = Modifier.testTag("clickable-resource-card"),
-                            onClick = { cardClicks++ },
-                        ) { cardContent ->
-                            ConversationResourceCardHeader(
-                                modifier = cardContent,
-                                leading = {},
-                                trailing = {},
-                            ) {
-                                Text("Clickable card")
-                            }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                Column {
+                    ConversationResourceCard(
+                        contentModifier = Modifier.testTag("clickable-resource-card"),
+                        onClick = { cardClicks++ },
+                    ) { cardContent ->
+                        ConversationResourceCardHeader(
+                            modifier = cardContent,
+                            leading = {},
+                            trailing = {},
+                        ) {
+                            Text("Clickable card")
                         }
-                        val contentModifier = Modifier.testTag("deleted-resource-card")
-                        ConversationResourceCard(contentModifier = contentModifier) { cardContent ->
-                            ConversationResourceCardHeader(
-                                modifier = cardContent,
-                                leading = {},
-                                trailing = {},
-                            ) {
-                                Text("Deleted card")
-                            }
-                        }
-                        MessageArtifactCard(artifact, turnKey, actions)
                     }
+                    val contentModifier = Modifier.testTag("deleted-resource-card")
+                    ConversationResourceCard(contentModifier = contentModifier) { cardContent ->
+                        ConversationResourceCardHeader(
+                            modifier = cardContent,
+                            leading = {},
+                            trailing = {},
+                        ) {
+                            Text("Deleted card")
+                        }
+                    }
+                    MessageArtifactCard(artifact, turnKey, actions)
                 }
             }
-
-            val clickableCard = tag("clickable-resource-card")
-            val deletedCard = tag("deleted-resource-card")
-            val artifactCard = node(hasText("Quarterly report") and hasClickAction())
-
-            for (card in listOf(clickableCard, deletedCard, artifactCard)) {
-                card.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
-                card.assertIsNotFocused()
-            }
-            clickThrough(clickableCard, artifactCard)
-            assertEquals(0, cardClicks)
-            assertEquals(0, restored)
-            assertTrue(openedArtifacts.isEmpty())
-
-            compose.runOnIdle { interactive = true }
-            artifactCard.assertIsFocused()
-            assertEquals(1, restored)
-
-            clickThrough(clickableCard, artifactCard)
-            assertEquals(1, cardClicks)
-            assertEquals(listOf("https://files.example/report.pdf"), openedArtifacts)
-
-            deletedCard.focus()
-            deletedCard.assertIsFocused()
         }
+
+        val clickableCard = tag("clickable-resource-card")
+        val deletedCard = tag("deleted-resource-card")
+        val artifactCard = node(hasText("Quarterly report") and hasClickAction())
+
+        for (card in listOf(clickableCard, deletedCard, artifactCard)) {
+            card.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
+            card.assertIsNotFocused()
+        }
+        clickThrough(clickableCard, artifactCard)
+        assertEachCount(0, cardClicks, restored)
+        assertTrue(openedArtifacts.isEmpty())
+
+        compose.runOnIdle { interactive = true }
+        artifactCard.assertIsFocused()
+        assertEquals(1, restored)
+
+        clickThrough(clickableCard, artifactCard)
+        assertEquals(1, cardClicks)
+        assertEquals(listOf("https://files.example/report.pdf"), openedArtifacts)
+
+        deletedCard.focus()
+        deletedCard.assertIsFocused()
+    }
 
     @Test
     fun mailBounceDetailsExpandsAndCollapsesUnderNormalAndReducedMotion() {
@@ -474,9 +462,8 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         assertEquals(idleBounds, submittingButton.bounds())
         compose.onAllNodes(hasText("Submitting…") and inActions).assertCountEquals(1)
         compose.onAllNodes(anyProgress and inActions).assertCountEquals(0)
-        if (verifyNoContinueWhileBusy) {
+        if (verifyNoContinueWhileBusy)
             node(hasText("Continue to provider") and inActions).assertDoesNotExist()
-        }
 
         compose.runOnIdle(failWithNetwork)
         val restored = node(hasText("Continue to provider") and inActions)
@@ -494,8 +481,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         assertTrue(latestDialogHasFlagSecure())
         val submit = node(hasText(submitLabel) and hasClickAction() and inActions)
         submit.assertIsNotEnabled()
-        input.performTextReplacement(secretValue)
-        submit.assertIsEnabled()
+        input.replaceTextAndExpect(secretValue) { submit.assertIsEnabled() }
 
         updateAndSettle { setVisible(false) }
         compose.runOnIdle { setVisible(true) }
@@ -514,15 +500,10 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         compose.setContent {
             model =
                 viewModel(key = key) {
-                    ConnectorModel(
-                            fixture.service,
-                            authorized = { true },
-                            sessionFailure = { throw it },
-                        )
-                        .apply {
-                            setOpen(true, loadBrowse = false)
-                            select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
-                        }
+                    ConnectorModel(fixture.service, { true }, sessionFailure = { throw it }).apply {
+                        setOpen(true, loadBrowse = false)
+                        select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
+                    }
                 }
             OkouTheme(dark = false) {
                 ConnectorAccountAuthorizationHost(model, CONNECTOR_CALENDAR, connectionId, {})

@@ -91,13 +91,13 @@ test("chat-official-template-previews-001 the saved launch deck shows its origin
     return link;
   });
   expect(document.querySelector("iframe")).toBeNull();
+  const before = location.href;
   click(coverLink);
-  const frame = await screen.findByTestId("artifact-sidebar-body-html");
-  await waitFor(() => {
-    return expect(new URL(frame.getAttribute("src")!, location.href).href).toBe(
-      new URL(url).href,
-    );
-  });
+  const dialog = await screen.findByTestId("attachment-lightbox-panel");
+  const frame = await findFrame(url);
+  expect(dialog).toContainElement(frame);
+  expect(frame).toBeVisible();
+  expect(location.href).toBe(before);
 });
 
 test.each([

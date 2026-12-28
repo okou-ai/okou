@@ -62,7 +62,7 @@ private struct MessageAttachmentRows: View {
             }
           }
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
         .accessibilityLabel("\(files.count) images")
         .accessibilityIdentifier("message-image-stack-\(first.id)")
       } else {
@@ -148,7 +148,7 @@ private struct MessageAttachmentContent: View {
         OkouResultCard(title: attachment.filename, detail: result.subtitle, icon: result.symbol)
       }
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityLabel("Preview \(attachment.filename)")
     .accessibilityHint(thumbnailMessage(for: result) ?? result.subtitle)
     .accessibilityIdentifier("message-attachment-\(attachment.id)")

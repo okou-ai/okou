@@ -31,6 +31,7 @@ import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/comput
 import {
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
+  NODE_AGENT_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   supportsTunnelV3,
   supportsV3ServiceSessions,
@@ -205,7 +206,12 @@ function terminalFeatures(
   return !runActive &&
     supportsTunnelV3(capabilities) &&
     capabilities.includes(NODE_TERMINAL_CAPABILITY)
-    ? { supportsTerminal: true }
+    ? {
+        supportsTerminal: true,
+        ...(capabilities.includes(NODE_AGENT_CAPABILITY)
+          ? { supportsAgent: true }
+          : {}),
+      }
     : {};
 }
 

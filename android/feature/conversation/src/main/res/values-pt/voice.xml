@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_loading">Carregando gravação de voz</string>
+    <string name="voice_play">Reproduzir gravação de voz</string>
+    <string name="voice_pause">Pausar gravação de voz</string>
+    <string name="voice_retry">Tentar novamente a gravação de voz</string>
+</resources>

@@ -3,6 +3,7 @@ package ai.okou.android.remotedevices
 import ai.okou.android.api.OkouJson
 import ai.okou.android.chat.isStrictUuid
 import java.nio.ByteBuffer
+import java.util.Locale
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
@@ -53,5 +54,5 @@ internal suspend fun ComputerStream.readChromeProfiles(): List<ChromeProfile> {
             if (!it.compatible || it.name.isEmpty()) null
             else ChromeProfile(it.profileId, it.name).also { profile -> require(profile.valid) }
         }
-        .distinctBy { it.profileId }
+        .distinctBy { it.profileId.lowercase(Locale.ROOT) }
 }

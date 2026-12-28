@@ -22,8 +22,7 @@ class ChatUpdatesModelTest {
         val initial = reads
         repeat(100) { external.invalidate() }
         external.snapshot.value = external.snapshot.value.copy(phase = Phase.Unavailable)
-        runCurrent()
-        assertEquals(Phase.Unavailable, owner.phase.value)
+        expectCurrent { assertEquals(Phase.Unavailable, owner.phase.value) }
         assertTrue(reads > initial)
         val disconnected = reads
         external.snapshot.value =
@@ -32,8 +31,7 @@ class ChatUpdatesModelTest {
                 revision = external.snapshot.value.revision + 1,
                 changes = ChatChanges(resync = true),
             )
-        runCurrent()
-        assertEquals(Phase.Connected, owner.phase.value)
+        expectCurrent { assertEquals(Phase.Connected, owner.phase.value) }
         assertEquals(disconnected + 1, reads)
         assertEquals(1, external.opened.get())
         runStep { owner.close() }
@@ -80,8 +78,7 @@ class ChatUpdatesModelTest {
         val before = reads
         active = false
         observers.last()(RealtimeSnapshot(Phase.Unavailable, 2, ApiFailure.Unauthenticated()))
-        runCurrent()
-        assertEquals(before, reads)
+        expectCurrent { assertEquals(before, reads) }
         owner.close()
         assertEquals(Phase.Stopped, owner.phase.value)
     }
@@ -143,20 +140,14 @@ class ChatUpdatesModelTest {
         runStep { owner.foreground(true) }
         assertEquals(1, closed)
         assertEquals(Phase.Unavailable, owner.phase.value)
-        advanceAndRun(4_999)
-        assertEquals(1, opened)
-        assertEquals(1, reads)
-        advanceAndRun(1)
-        assertEquals(2, opened)
-        assertEquals(2, reads)
+        expectAfter(4_999) { assertEachCount(1, opened, reads) }
+        expectAfter(1) { assertEachCount(2, opened, reads) }
         assertEquals(Phase.Connected, owner.phase.value)
 
         runStep { nextFailure.complete(Unit) }
         assertEquals(2, errors.size)
         owner.foreground(false)
-        advanceAndRun(48_000)
-        assertEquals(2, opened)
-        assertEquals(2, closed)
+        expectAfter(48_000) { assertEachCount(2, opened, closed) }
         assertEquals(Phase.Stopped, owner.phase.value)
         owner.close()
     }
@@ -185,8 +176,7 @@ class ChatUpdatesModelTest {
             visit.showRunActivity("run-a")
             advanceTimeBy(14_999)
             assertEquals(listOf(CHAT_PERSONAL to "run-a"), requests)
-            advanceAndRun(1)
-            assertEquals(2, requests.size)
+            expectAfter(1) { assertEquals(2, requests.size) }
 
             runStep { visit.showRunActivity("run-b") }
             assertTrue(firstRunCancelled)
@@ -215,11 +205,9 @@ class ChatUpdatesModelTest {
             runStep { visit.showFollowup("input-b") }
             firstKey.complete(ConversationFollowup("Older key", ConversationFollowupKind.Talk))
             runCurrent()
-            val current =
-                ConversationFollowupResult(
-                    "input-b",
-                    ConversationFollowup("Next after input-b", ConversationFollowupKind.Talk),
-                )
+            val conversationFollowup =
+                ConversationFollowup("Next after input-b", ConversationFollowupKind.Talk)
+            val current = ConversationFollowupResult("input-b", conversationFollowup)
             assertEquals(current, visit.followup.value)
 
             // A new message clears the key without discarding the resolved suggestion.
@@ -281,7 +269,7 @@ class ChatUpdatesModelTest {
         assertEquals(Entrance.Row, presented.arrivals(starts)?.rows?.get(first.key)?.entrance)
         presented.record(starts)
 
-        val longer = ConversationMessage(first.message.copy(blocks = motionText("More content")))
+        val longer = ConversationMessage(first.message.copy(blocks = textBlocks("More content")))
         val growing =
             starts.copy(
                 timeline = listOf(longer),
@@ -290,8 +278,7 @@ class ChatUpdatesModelTest {
         assertNull(presented.arrivals(growing))
         presented.record(growing)
 
-        val noStream = motionFrame()
-        presented.record(noStream)
+        presented.record(motionFrame())
         val confirmed = ConversationMessage(first.message.copy(streaming = false, sourceSeqId = 2))
         assertNull(presented.arrivals(motionFrame(listOf(confirmed), liveAfter = 1)))
     }
@@ -300,11 +287,11 @@ class ChatUpdatesModelTest {
     fun acceptingAnOptimisticSendKeepsItsDisplayedEntranceIdentity() {
         val presented = PresentedConversation()
         presented.record(motionFrame())
-        val input = HistoryMessage("preview", "run", HistoryRole.User, motionText("Hello"))
+        val input = HistoryMessage("preview", "run", HistoryRole.User, textBlocks("Hello"))
         val preview =
             ConversationMessage(
                 listOf(input),
-                preview = ComposerMessagePreview(input.id, CHAT_PERSONAL, "Hello"),
+                preview = ConversationLocalMessage(input.id, "Hello"),
             )
         val sent = motionFrame(listOf(preview), preview = input.id)
         assertEquals(Entrance.Row, presented.arrivals(sent)?.rows?.get(preview.key)?.entrance)
@@ -391,18 +378,10 @@ class ChatUpdatesModelTest {
                 .filterIsInstance<ConversationMessage>()
                 .map { it.message }
                 .filter { it.sourceSeqId != null }
-        return ConversationMotionFrame(
-            rows,
-            HistoryTranscript(
-                confirmed,
-                HistoryExecution.Idle,
-                0,
-                persistedIds = confirmed.mapTo(hashSetOf()) { it.id },
-            ),
-            liveAfter,
-            output,
-            preview,
-        )
+        val persistedIds = confirmed.mapTo(hashSetOf()) { it.id }
+        val historyTranscript =
+            HistoryTranscript(confirmed, HistoryExecution.Idle, 0, persistedIds = persistedIds)
+        return ConversationMotionFrame(rows, historyTranscript, liveAfter, output, preview)
     }
 
     private fun motionReply(id: String, sequence: Long? = null, streaming: Boolean = false) =
@@ -411,11 +390,9 @@ class ChatUpdatesModelTest {
                 id,
                 "run",
                 HistoryRole.Assistant,
-                motionText(id),
+                textBlocks(id),
                 sourceSeqId = sequence,
                 streaming = streaming,
             ),
         )
-
-    private fun motionText(content: String) = listOf(HistoryBlock(HistoryBlockKind.Text, content))
 }

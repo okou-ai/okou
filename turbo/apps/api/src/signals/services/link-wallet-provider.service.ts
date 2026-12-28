@@ -308,6 +308,17 @@ function validateLinkResponse(
       response: link.response,
       ...read,
     });
+    if (
+      diagnostic.operation === "spend_create" &&
+      link.response.status === 429 &&
+      diagnostic.providerErrorCode === "spend_request_rate_limited"
+    ) {
+      throw new LinkWalletError(
+        409,
+        "WALLET_CREATION_UNCERTAIN",
+        `Link limited this purchase request. Its outcome is unknown. Check recorded requests with okou wallet spend list. Keep the same intent ID and do not create a replacement purchase. ${linkDiagnosticMessage(diagnostic)}`,
+      );
+    }
     const reconnect = ["invalid_token", "invalid_grant"].includes(
       diagnostic.providerErrorCode,
     );

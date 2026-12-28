@@ -35,7 +35,7 @@ extension View {
               switch presentation.content {
               case .mentions(let draft, let source, let devices):
                 StoreProvider(draft.store) {
-                  ProjectMentionMenu(
+                  WorkspaceMentionMenu(
                     draft: draft, source: source, devices: devices, availableHeight: availableHeight
                   )
                 }

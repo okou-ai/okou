@@ -7,7 +7,7 @@ import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 import { resetSignal } from "../utils.ts";
 import { isFreeBillingPlan$ } from "./billing.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
-import { updatePresentationFormat$ } from "./settings/presentation-format-preference.ts";
+import { updateUserPreference$ } from "./settings/user-preferences.ts";
 import {
   rememberPresentationCheckout$,
   takePresentationCheckoutReturn$,
@@ -120,7 +120,7 @@ export function createComposerCreateSignals(
   const selectPresentationFormat$ = command(
     async ({ set }, format: PresentationOutputFormat, signal: AbortSignal) => {
       set(internalPresentationFormat$, format);
-      await set(updatePresentationFormat$, format, signal);
+      await set(updateUserPreference$, { presentationFormat: format }, signal);
     },
   );
   const image = createImageSizeSignals();

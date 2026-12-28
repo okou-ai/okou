@@ -38,7 +38,12 @@ sealed interface PreviewTarget {
             when (this) {
                 is ChatAttachment -> kind
                 is ExternalMedia -> kind
-                is MessageLink,
+                is MessageLink ->
+                    when (artifact) {
+                        is MessageArtifact.HostedSite,
+                        is MessageArtifact.PublishedSite -> ArtifactKind.Website
+                        else -> null
+                    }
                 is Artifact -> null
             }
 

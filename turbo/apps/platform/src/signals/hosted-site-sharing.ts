@@ -1,3 +1,4 @@
+import { hostedSiteLabel } from "@okouai/core/hosted-site-preview";
 import { debounceCommand, resetSignal, throttleCommand } from "./utils.ts";
 import { createHostedSiteDomainSignals } from "./hosted-site-domains.ts";
 import {
@@ -64,6 +65,8 @@ function createSiteVisibilitySignals(
         fetchOptions: { cache: "no-store" },
       }),
       [200, 404],
+      undefined,
+      { showErrorToast: false },
     );
     return result.status === 200
       ? {
@@ -286,13 +289,13 @@ function createSiteUrlSignals(
       return {
         ...saved,
         url: currentUrl,
-        publicSlug: new URL(currentUrl).hostname.split(".")[0]!,
+        publicSlug: hostedSiteLabel(new URL(currentUrl).hostname),
       };
     }
     const url = new URL(currentUrl);
     const result = await accept(
       get(apiClient$)(hostContract).siteUrl({
-        params: { publicSlug: url.hostname.split(".")[0]! },
+        params: { publicSlug: hostedSiteLabel(url.hostname) },
         query: { hostname: url.hostname },
         fetchOptions: { cache: "no-store" },
       }),
@@ -382,7 +385,7 @@ function createHostedSiteSaveCommand(args: {
         set(saved$, {
           ...details,
           url,
-          publicSlug: new URL(url).hostname.split(".")[0]!,
+          publicSlug: hostedSiteLabel(new URL(url).hostname),
           effectiveUrl: result.effectiveUrl,
         });
         set(cancel$);
@@ -413,7 +416,7 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
     }
   });
   const cancel$ = command(({ get, set }) => {
-    set(domains.back$);
+    set(domains.stop$);
     set(editor.cancel$, get(open$));
   });
   const { visibility, people, banner, hasSettings$ } =
@@ -434,7 +437,7 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
   });
   const show$ = command(async ({ get, set }, parentSignal: AbortSignal) => {
     const signal = set(resetOpenSignal$, parentSignal);
-    set(people.open$, signal);
+    set(people.reload$);
     set(open$, true);
     const hasSettings = await get(hasSettings$);
     signal.throwIfAborted();
@@ -528,7 +531,7 @@ function createHostedSiteShareScope() {
         ...(selection.artifactId ? { artifactId: selection.artifactId } : {}),
       };
       set(source$, source);
-      set(get(session$)!.domains.initialize$, signal);
+
       signal.addEventListener(
         "abort",
         () => {

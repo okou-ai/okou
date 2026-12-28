@@ -353,6 +353,7 @@ const artifactCatalogListQuerySchema = object({
   cursor: string().optional(),
   kind: artifactListQueryKindSchema.optional(),
   category: artifactCategorySchema.optional(),
+  // Legacy clients only. Project-scoped requests return an empty page.
   projectId: uuid().optional(),
   chatThreadId: uuid().optional(),
   keyword: string().trim().min(1).max(256).optional(),

@@ -1,8 +1,4 @@
-import { command, type Computed } from "ccstate";
-import {
-  artifactPreviewDeletionScope,
-  type ArtifactDeletionIdentity,
-} from "./artifact-deletion.ts";
+import { command } from "ccstate";
 import {
   getArtifactShareScope,
   isShareableArtifactReference,
@@ -16,9 +12,6 @@ import {
 } from "./artifact-favorites.ts";
 
 interface ArtifactPreviewSelection extends ArtifactShareSource {
-  readonly deletionIdentity:
-    | ArtifactDeletionIdentity
-    | Computed<Promise<ArtifactDeletionIdentity | null>>;
   readonly shareAvailable?: boolean;
   readonly managementAvailable?: boolean;
   readonly favoriteTarget?: ArtifactFavoriteSource;
@@ -36,20 +29,6 @@ function sameShareSource(
   );
 }
 
-function sameDeletionIdentity(
-  current: ArtifactPreviewSelection["deletionIdentity"] | undefined,
-  identity: ArtifactPreviewSelection["deletionIdentity"],
-) {
-  return (
-    current === identity ||
-    (current &&
-      "artifactId" in current &&
-      "artifactId" in identity &&
-      current.artifactId === identity.artifactId &&
-      current.sourceKind === identity.sourceKind)
-  );
-}
-
 const selectArtifactPreviewFavorite$ = command(
   (
     { get, set },
@@ -61,7 +40,7 @@ const selectArtifactPreviewFavorite$ = command(
     const favoriteSource =
       source.favoriteTarget ??
       (source.shareAvailable !== false ? { url: source.url } : null);
-    const currentFavorite = get(favorites.session$)?.source;
+    const currentFavorite = get(favorites.source$);
     const sameFavorite =
       favoriteSource &&
       currentFavorite &&
@@ -103,7 +82,7 @@ export const selectArtifactPreviewSessions$ = command(
       );
     }
     const sharing = getArtifactShareScope(surface);
-    const currentShare = get(sharing.session$)?.source;
+    const currentShare = get(sharing.view$)?.source;
     const shareable =
       managementAvailable &&
       source.shareAvailable !== false &&
@@ -123,16 +102,6 @@ export const selectArtifactPreviewSessions$ = command(
       }
     } else if (currentShare) {
       set(sharing.select$, null, signal);
-    }
-    const deletion = artifactPreviewDeletionScope(surface);
-    const currentDeletion = get(deletion.source$);
-    const identity = managementAvailable ? source.deletionIdentity : null;
-    if (identity === null) {
-      if (currentDeletion) {
-        set(deletion.select$, null, signal);
-      }
-    } else if (!sameDeletionIdentity(currentDeletion?.identity, identity)) {
-      set(deletion.select$, identity, signal);
     }
   },
 );

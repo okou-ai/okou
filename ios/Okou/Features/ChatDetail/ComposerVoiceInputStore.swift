@@ -17,10 +17,22 @@ struct ComposerVoiceInputContent: Equatable {
   var error: String?
   var microphoneDenied = false
   var asVoiceMessage = false
+  var voiceOnly = false
+  let allowsVoiceMessages: Bool
   var audioUpload: ComposerVoiceAudioUpload?
   var recordingID: UUID?
   var hasSession = false
 
+  func presented(with switches: SidebarFeatureSwitches?) -> Self {
+    var presented = self
+    presented.voiceOnly = switches?.isEnabled("composerVoiceOnly") == true
+    return presented
+  }
+
+  var canRecord: Bool { allowsVoiceMessages || !voiceOnly }
+  var canDictateLive: Bool { !asVoiceMessage && !voiceOnly }
+  // A restored dictation can be sent as audio only by explicitly choosing Send.
+  var canSendAudio: Bool { asVoiceMessage || (phase == .saved && voiceOnly && allowsVoiceMessages) }
   var isWorking: Bool { phase == .starting || phase == .recording || phase == .processing }
   var canUseRecording: Bool { hasSession && recordingID != nil }
 }
@@ -59,7 +71,6 @@ final class ComposerVoiceInputStore {
     set { update { $0.microphoneDenied = newValue } }
   }
   var isWorking: Bool { snapshot.isWorking }
-  var canUseRecording: Bool { snapshot.canUseRecording }
   weak var composer: ComposerDraftStore?
   private let store: CCState.Store
   private let content: CCState.State<Content>
@@ -88,10 +99,6 @@ final class ComposerVoiceInputStore {
   func resumePendingStart() { startActivation?.yield(()) }
 
   private var quotaTask: Task<Void, Error>?
-  private(set) var asVoiceMessage: Bool {
-    get { snapshot.asVoiceMessage }
-    set { update { $0.asVoiceMessage = newValue } }
-  }
   private var quotaAllowed = false
   private var captureTask: Task<Void, Error>?
   private var transcriptionTask: Task<Void, Never>?
@@ -104,6 +111,7 @@ final class ComposerVoiceInputStore {
     capture: any VoiceAudioCapture = NativeVoiceAudioCapture(),
     store: CCState.Store,
     allowsVoiceMessages: Bool = true,
+    featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil,
     didRequireUpgrade: @escaping @MainActor (Error) -> Void
   ) {
     self.client = client
@@ -112,15 +120,18 @@ final class ComposerVoiceInputStore {
     self.allowsVoiceMessages = allowsVoiceMessages
     self.didRequireUpgrade = didRequireUpgrade
     self.store = store
-    let content = CCState.State(Content())
+    let content = CCState.State(Content(allowsVoiceMessages: allowsVoiceMessages))
     self.content = content
-    value = Computed { get in try get(content) }
+    value = Computed { get in
+      let switches = try featureSwitches.flatMap { try get($0).switches }
+      return try get(content).presented(with: switches)
+    }
     phaseValue = Computed { get in try get(content).phase }
     restore()
   }
 
   var snapshot: Content {
-    do { return try store.get(content) } catch {
+    do { return try store.get(value) } catch {
       preconditionFailure("Cannot read the voice input graph: \(error)")
     }
   }
@@ -147,9 +158,11 @@ final class ComposerVoiceInputStore {
       let session = try VoiceDraftSession(
         client: client, storage: storage, activityDetection: NativeVoiceActivityDetection())
       self.session = session
-      update { $0.hasSession = true }
+      update {
+        $0.hasSession = true
+        $0.asVoiceMessage = allowsVoiceMessages && session.restoredAsVoiceMessage
+      }
       recordingID = session.restoredRecordingID
-      asVoiceMessage = allowsVoiceMessages && session.restoredAsVoiceMessage
       duration = session.restoredDuration
       phase = storage.hasRecording ? .saved : .idle
     } catch {
@@ -181,7 +194,9 @@ final class ComposerVoiceInputStore {
   }
 
   private func beginStart() -> Task<Void, Never>? {
-    guard phase == .idle, startingTask == nil, let composer, composer.canEditVoice else {
+    guard phase == .idle, snapshot.canRecord, startingTask == nil, let composer,
+      composer.canEditVoice
+    else {
       return nil
     }
     guard let target = composer.editor.voiceInsertion() else {
@@ -220,7 +235,7 @@ final class ComposerVoiceInputStore {
       guard await canStartCapture(in: composer, activations: activations, owner: owner) else {
         return
       }
-      asVoiceMessage = allowsVoiceMessages
+      update { $0.asVoiceMessage = allowsVoiceMessages }
       quotaTask = allowsVoiceMessages ? nil : checkQuota()
       try await capture.requestPermission()
       // Allow can arrive before the scene becomes active again. Keep the same tap,
@@ -231,14 +246,14 @@ final class ComposerVoiceInputStore {
       }
       startActivation = nil
       let stream = try await capture.start()
-      guard generation == owner, composer.canEditVoice else {
+      guard generation == owner, composer.canEditVoice, snapshot.canRecord else {
         quotaTask?.cancel()
         capture.stop()
         if generation == owner { phase = .idle }
         return
       }
       guard let session else { throw VoiceDraftError.unavailable }
-      let id = try await session.begin(context: target.context, asVoiceMessage: asVoiceMessage)
+      let id = try await session.begin(context: target.context, asVoiceMessage: allowsVoiceMessages)
       recordingID = id
       insertion = target
       duration = 0
@@ -294,7 +309,7 @@ final class ComposerVoiceInputStore {
     while generation == owner, !Task.isCancelled, !composer.isForeground {
       guard await iterator.next() != nil else { return false }
     }
-    return generation == owner && !Task.isCancelled && composer.canEditVoice
+    return generation == owner && !Task.isCancelled && composer.canEditVoice && snapshot.canRecord
   }
 
   /// Returns the original stream Task to the draft owner for cancellation and draining.
@@ -347,7 +362,8 @@ final class ComposerVoiceInputStore {
   }
 
   private func transcribeAvailable(id: UUID, owner: UUID) {
-    guard !asVoiceMessage, quotaAllowed, transcriptionTask == nil, !transcriptionFailed, let session
+    guard snapshot.canDictateLive, quotaAllowed, transcriptionTask == nil, !transcriptionFailed,
+      let session
     else { return }
     transcriptionTask = Task { [weak self] in
       defer { self?.transcriptionTask = nil }
@@ -363,7 +379,10 @@ final class ComposerVoiceInputStore {
       }
     }
   }
+}
 
+// Finishing, discarding and suspending an active recording.
+extension ComposerVoiceInputStore {
   private func insertUploadedRecording(
     _ fileID: String, session: VoiceDraftSession, id: UUID, composer: ComposerDraftStore,
     owner: UUID
@@ -395,6 +414,31 @@ final class ComposerVoiceInputStore {
     if generation == owner, phase == .idle { await send?() }
   }
 
+  private func prepareTextInsertion(in composer: ComposerDraftStore) -> Bool {
+    if phase == .saved { insertion = composer.editor.voiceInsertion() }
+    guard insertion != nil else {
+      error = "Finish editing and place the cursor where you want to insert the recording."
+      return false
+    }
+    return true
+  }
+
+  private func checkTranscriptionQuota(refresh: Bool, owner: UUID) async throws -> Bool {
+    if refresh || quotaTask == nil {
+      quotaTask?.cancel()
+      quotaTask = checkQuota()
+      quotaAllowed = false
+    }
+    guard let quotaTask else { throw VoiceDraftError.unavailable }
+    do { try await quotaTask.value } catch {
+      guard generation == owner else { return false }
+      phase = .saved
+      reportQuotaFailure(error)
+      return false
+    }
+    return generation == owner
+  }
+
   func finish(
     asAudio: Bool? = nil,
     send: (@MainActor () async -> Void)? = nil
@@ -402,15 +446,11 @@ final class ComposerVoiceInputStore {
     guard phase == .recording || phase == .saved,
       let composer, composer.canEditVoice, let session, let id = recordingID
     else { return }
-    let uploadsAudio = allowsVoiceMessages && asVoiceMessage && asAudio != false
+    let state = snapshot
+    let uploadsAudio = state.canSendAudio && (asAudio ?? state.asVoiceMessage)
+    guard uploadsAudio || !state.voiceOnly else { return }
+    guard uploadsAudio || prepareTextInsertion(in: composer) else { return }
     let usingSavedRecording = phase == .saved
-    if !uploadsAudio {
-      if usingSavedRecording { insertion = composer.editor.voiceInsertion() }
-      guard insertion != nil else {
-        error = "Finish editing and place the cursor where you want to insert the recording."
-        return
-      }
-    }
     let owner = generation
     update {
       $0.phase = .processing
@@ -432,27 +472,19 @@ final class ComposerVoiceInputStore {
         return
       }
       _ = await preparationTask?.result
+      await session.discardStaging(recordingID: id)
       let hasPreparedText = await session.hasPreparedText
-      guard generation == owner, composer.canEditVoice else { return }
+      guard generation == owner, composer.canEditVoice, !snapshot.voiceOnly else { return }
       if !hasPreparedText {
-        if usingSavedRecording || quotaTask == nil {
-          quotaTask?.cancel()
-          quotaTask = checkQuota()
-          quotaAllowed = false
-        }
-        guard let quotaTask else { throw VoiceDraftError.unavailable }
-        do { try await quotaTask.value } catch {
-          guard generation == owner else { return }
-          phase = .saved
-          reportQuotaFailure(error)
-          return
-        }
-        guard generation == owner, composer.canEditVoice else { return }
+        guard
+          try await checkTranscriptionQuota(refresh: usingSavedRecording, owner: owner),
+          generation == owner, composer.canEditVoice, !snapshot.voiceOnly
+        else { return }
       }
       let preparation = Task { try await session.finish(recordingID: id) }
       preparationTask = preparation
       let text = try await preparation.value
-      guard generation == owner, composer.canEditVoice else { return }
+      guard generation == owner, composer.canEditVoice, !snapshot.voiceOnly else { return }
       if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
         let insertion, !composer.insertVoiceText(text, id: id, at: insertion)
       {

@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.conversation.R as ConversationR
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
@@ -25,7 +26,8 @@ import org.robolectric.annotation.*
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     @Test
-    fun predictiveBackRestoresFocusToTheDocumentImage() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun predictiveBackRestoresFocusToTheDocumentImage() {
         assertPredictiveBack("Back to artifact preview", openDocumentImage())
     }
 
@@ -37,11 +39,9 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         val viewport = tag("artifact_preview_surface")
         val paneWidth = viewport.bounds().width
         val expand = desc("Expand image viewer")
-        expand.performClick()
-        desc("Collapse image viewer").assertIsDisplayed()
+        expand.clickAndExpect { desc("Collapse image viewer").assertIsDisplayed() }
         assertTrue(viewport.bounds().width > paneWidth)
-        back()
-        assertDisplayed(expand, viewer)
+        compose.pressBackAndExpect { assertDisplayed(expand, viewer) }
         assertEquals(paneWidth, viewport.bounds().width)
         PredictiveBackGesture(compose).apply {
             assertSlides(desc("Back to artifact preview"))
@@ -51,7 +51,14 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun documentImagesPageInOrderAndRefocusTheOpeningOccurrence() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun documentImagesPageInOrderAndRefocusTheOpeningOccurrence() {
+        fun assertPreviewTitle(title: String) {
+            // The image can appear while the bar still shows the document media scope.
+            awaitPreview(title)
+            tag("artifact_preview_title").assertTextEquals(title)
+        }
+
         val fixture = openDocument()
         awaitMatch(hasContentDescription("Release badge") and hasClickAction()).performClick()
         val actualDataString = shadowOf(compose.activity).nextStartedActivity.dataString
@@ -61,17 +68,29 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         val transform = hasTestTag("artifact_image_transform")
         val original = transform and hasContentDescription("Launch measurement")
         waitExists(original)
-        val scope = tag("artifact_preview_title").assertTextEquals("release-readiness.png")
+        assertPreviewTitle("release-readiness.png")
         val actions = node(original).fetchSemanticsNode().config[SemanticsActions.CustomActions]
         compose.runOnIdle { assertTrue(actions.single { it.label == "Next image" }.action()) }
         waitExists(transform and hasContentDescription("Comparison image"))
-        scope.assertTextEquals("staging-baseline.png")
+        assertPreviewTitle("staging-baseline.png")
         clickPreviewBack()
         waitExists(first and isFocused())
-        scope.assertTextEquals(fixture.summary.title)
+        assertPreviewTitle(fixture.summary.title)
         node(first).assertIsDisplayed()
         clickPreviewBack("Back to artifacts")
         tag("artifact_catalog").assertIsDisplayed()
+    }
+
+    @Test
+    fun realtimeRevocationClearsTheImageOpenInsideADocument() {
+        val images = InlineImageFixture(app.fixture)
+        openDocumentImage(images)
+        images.readyReferenceDenied = true
+        realtime.invalidate(ChatChanges(artifactThreads = setOf(CHAT_IN_PROJECT)))
+        awaitText("Image unavailable")
+        tag("artifact_image_transform").assertDoesNotExist()
+        clickPreviewBack()
+        awaitUnavailableImage()
     }
 
     @Test
@@ -115,25 +134,22 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             else {
                 val id = "77777777-7777-4777-8777-777777777777"
                 val second = chatEventWire(id, 23, CHAT_IN_PROJECT, title = "Second chat")
-                jsonResponse(
-                    """{"events":[${chatEventWire(title = fixture.sourceTitle)},$second],"hasMore":false}""",
-                )
+                """{"events":[${chatEventWire(title = fixture.sourceTitle)},$second],"hasMore":false}"""
+                    .toJsonResponse()
             }
         }
         awaitSourceChat(fixture.sourceTitle)
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         awaitSource()
-        desc("Expand preview").performClick()
-        desc("Collapse preview").assertIsDisplayed()
+        desc("Expand preview").clickAndExpect { desc("Collapse preview").assertIsDisplayed() }
         openSource()
         waitTag("conversation")
         tag("chat_search").assertDoesNotExist()
         clickPreviewBack()
         awaitDescription("Collapse preview").assertIsDisplayed()
         clickPreviewBack("Back to artifacts")
-        text(fixture.checklist.title).performClick()
-        waitDesc("Expand preview")
+        text(fixture.checklist.title).clickAndExpect { waitDesc("Expand preview") }
         desc("Collapse preview").assertDoesNotExist()
         clickPreviewBack("Back to artifacts")
         text(fixture.summary.title).performClick()
@@ -144,30 +160,29 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun secondArtifactLinkReplacesSingleOverlayAndReturnsToOpeningDocument() =
-        compose.withKeyboardInput {
-            val secondUrl = app.fixture.server.url("/artifact-bytes/second")
-            openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
-            interceptCommands { request, respond ->
-                when (request.requestUrl?.encodedPath) {
-                    "/artifact-bytes/checklist" ->
-                        MockResponse().setBody("[Second doc](/artifacts/seconddoc1.md)")
-                    "/api/artifact-references/seconddoc1.md" ->
-                        jsonResponse(
-                            """{"artifactId":"10000000-1000-4000-8000-000000000098","url":"$secondUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$secondUrl","downloadAllowed":true,"filename":"seconddoc1.md","contentType":"text/markdown","target":{"kind":"file","id":"10000000-1000-4000-8000-000000000098"}}""",
-                        )
-                    "/artifact-bytes/second" -> MockResponse().setBody("Second linked file body")
-                    else -> respond(request)
-                }
+    @KeyboardInput
+    fun secondArtifactLinkReplacesSingleOverlayAndReturnsToOpeningDocument() {
+        val secondUrl = app.fixture.server.url("/artifact-bytes/second")
+        openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
+        interceptCommands { request, respond ->
+            when (request.requestUrl?.encodedPath) {
+                "/artifact-bytes/checklist" ->
+                    MockResponse().setBody("[Second doc](/artifacts/seconddoc1.md)")
+                "/api/artifact-references/seconddoc1.md" ->
+                    """{"artifactId":"10000000-1000-4000-8000-000000000098","url":"$secondUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$secondUrl","downloadAllowed":true,"filename":"seconddoc1.md","contentType":"text/markdown","target":{"kind":"file","id":"10000000-1000-4000-8000-000000000098"}}"""
+                        .toJsonResponse()
+                "/artifact-bytes/second" -> MockResponse().setBody("Second linked file body")
+                else -> respond(request)
             }
-            openLink("Checklist")
-            openLink("Second doc")
-            awaitText("Second linked file body")
-            // Back returns directly to the opening document rather than stepping through a deep
-            // stack.
-            clickPreviewBack()
-            assertLinkFocused("Checklist")
         }
+        openLink("Checklist")
+        openLink("Second doc")
+        awaitText("Second linked file body")
+        // Back returns directly to the opening document rather than stepping through a deep
+        // stack.
+        clickPreviewBack()
+        assertLinkFocused("Checklist")
+    }
 
     @Test
     fun unavailableSourceConversationReturnsToDocumentWithFeedback() {
@@ -219,12 +234,11 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {
                 "/api/chat-drafts/composer" ->
-                    if (request.method == "GET") jsonResponse(draftDocument)
+                    if (request.method == "GET") draftDocument.toJsonResponse()
                     else httpStatusResponse(204)
                 "/api/web/file-url" ->
-                    jsonResponse(
-                        """{"url":"$draftUrl","downloadUrl":"$draftUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                    )
+                    """{"url":"$draftUrl","downloadUrl":"$draftUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                        .toJsonResponse()
                 "/draft-bytes" -> MockResponse().setBody(draftBody)
                 "/artifact-bytes/checklist" ->
                     MockResponse().setBody("[Overlay chat](/chats/$CHAT_PERSONAL)")
@@ -242,7 +256,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         assertUnavailableWithoutReturn()
         partialText("Checklist").performFirstLinkClick()
         awaitText("Overlay chat", partial = true)
-        text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        text(app.getString(ConversationR.string.conversation_link_unavailable)).assertDoesNotExist()
         partialText("Overlay chat").performFirstLinkClick()
         assertUnavailableWithoutReturn()
         clickPreviewBack()
@@ -250,37 +264,37 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun hubDocumentChatDetourSurvivesActivityRecreation() =
         verifyChatDetour("Original chat", "Native history") {
             openDocument(markdown = "[Original chat](/chats/$CHAT_PERSONAL#event-output)")
         }
 
     @Test
+    @KeyboardInput
     fun inlineDocumentChatDetourSurvivesActivityRecreation() =
         verifyChatDetour("Self chat") {
             openSummaryDocument(markdown = "[Self chat](/chats/$CHAT_PERSONAL)", inline = true)
         }
 
-    private fun verifyChatDetour(linkLabel: String, body: String? = null, open: () -> Unit) =
-        compose.withKeyboardInput {
-            open()
-            openLink(linkLabel, partial = true)
-            waitTag("conversation")
-            if (body != null) awaitText(body, partial = true)
-            compose.activityRule.scenario.recreate()
-            waitTag("conversation")
-            if (body != null) awaitText(body, partial = true)
-            clickPreviewBack()
-            assertLinkFocused(linkLabel)
-        }
+    private fun verifyChatDetour(linkLabel: String, body: String? = null, open: () -> Unit) {
+        open()
+        openLink(linkLabel, partial = true)
+        waitTag("conversation")
+        if (body != null) awaitText(body, partial = true)
+        compose.activityRule.scenario.recreate()
+        waitTag("conversation")
+        if (body != null) awaitText(body, partial = true)
+        clickPreviewBack()
+        assertLinkFocused(linkLabel)
+    }
 
     private fun openDocumentImage(
         images: InlineImageFixture = InlineImageFixture(app.fixture),
     ): SemanticsMatcher {
         openDocument(images)
         val image = hasContentDescription("Launch measurement") and hasClickAction()
-        awaitMatch(image).performClick()
-        waitTag("artifact_image_transform")
+        awaitMatch(image).clickAndExpect { waitTag("artifact_image_transform") }
         return image
     }
 
@@ -313,18 +327,16 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         expandMermaidSource()
         val end = text("Document end")
         // Revealing the last line still leaves the bottom padding outside the viewport.
-        val document =
-            node(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
-                    hasAnyDescendant(hasText("Document end")),
-            )
+        val matcher =
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+                hasAnyDescendant(hasText("Document end"))
+        val document = node(matcher)
         fun range() =
             document.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         val bottom = range().maxValue()
         assertTrue(bottom > 0f)
         document.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, bottom)) }
-        compose.waitForIdle()
-        assertEquals(bottom, range().value(), 0f)
+        compose.expectAfterIdle { assertEquals(bottom, range().value(), 0f) }
         val original = end.displayedBounds()
         val pager = tag("image_viewer_pager")
         end.performTouchInput { swipeLeft() }
@@ -344,15 +356,15 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun returnFromLinkedFileKeepsTheOpenerBelowLocalizedTimesInPlace() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun returnFromLinkedFileKeepsTheOpenerBelowLocalizedTimesInPlace() {
         val localTimes =
             hasText("Timeline starts", substring = true) and hasText("2026", substring = true)
         val event = "<time datetime=\"2026-02-02T18:30:00Z\">then</time>"
         val intro = "Introduction\n\n".repeat(18)
-        openDocument(
-            markdown =
-                "${intro}Timeline starts at $event and continues at $event. Last update at $event.\n\n[Checklist](/artifacts/checklist1.md)",
-        )
+        val source =
+            "${intro}Timeline starts at $event and continues at $event. Last update at $event.\n\n[Checklist](/artifacts/checklist1.md)"
+        openDocument(markdown = source)
         waitExists(localTimes)
         val link = text("Checklist").scrollAndAssertDisplayed()
         val original = link.bounds()
@@ -405,8 +417,9 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w1100dp-h850dp")
-    fun fullCodeUsesTheDetailPaneAndRestoresSelectionScrollAndFocus() = compose.withKeyboardInput {
+    fun fullCodeUsesTheDetailPaneAndRestoresSelectionScrollAndFocus() {
         val source = (1..16).joinToString("\n", postfix = "\n") { "val item$it = $it" }
         openDocument(markdown = "Notes\n\n".repeat(14) + "~~~kotlin\n$source~~~")
         awaitText("Showing 12 / 16 lines")
@@ -423,31 +436,25 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         full.performSemanticsAction(SemanticsActions.SetSelection) {
             assertTrue(it(selection.start, selection.end, false))
         }
-        desc("Expand code viewer").performClick()
-        assertTrue(viewer.bounds().width > pane.width)
-        desc("Collapse code viewer").performClick()
-        assertEquals(pane, viewer.bounds())
+        desc("Expand code viewer").clickAndExpect { assertTrue(viewer.bounds().width > pane.width) }
+        desc("Collapse code viewer").clickAndExpect { assertEquals(pane, viewer.bounds()) }
         assertEquals(selection, full.selectionRange())
-        back()
-        waitExists(hasText("View full code") and isFocused())
+        compose.pressBackAndExpect { waitExists(hasText("View full code") and isFocused()) }
         assertEquals(origin, open.bounds())
     }
 
     @Test
-    fun mermaidTogglesSourceAndReturnsFromTheZoomViewer() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun mermaidTogglesSourceAndReturnsFromTheZoomViewer() {
         openDocument(markdown = MERMAID_LR)
         val diagram = hasTestTag("conversation_mermaid_preview")
         waitExists(diagram)
-        node(diagramSource).performClick()
-        partialText("flowchart LR").assertExists()
-        node(openDiagramSource).performClick()
-        partialText("flowchart LR").assertDoesNotExist()
-        node(diagram).performClick()
-        waitTag("artifact_image_transform")
+        node(diagramSource).clickAndExpect { partialText("flowchart LR").assertExists() }
+        node(openDiagramSource).clickAndExpect { partialText("flowchart LR").assertDoesNotExist() }
+        node(diagram).clickAndExpect { waitTag("artifact_image_transform") }
         clickPreviewBack("Back")
         waitExists(diagram and isFocused())
-        node(diagram).performClick()
-        waitTag("artifact_image_transform")
+        node(diagram).clickAndExpect { waitTag("artifact_image_transform") }
         assertPredictiveBack("Back", diagram)
     }
 
@@ -470,7 +477,8 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun multipleLinksRestoreTheActivatedLinkInTableAndParagraph() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun multipleLinksRestoreTheActivatedLinkInTableAndParagraph() {
         fun activateLink(label: String, index: Int) =
             compose
                 .onAllNodes(
@@ -488,8 +496,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         awaitText("Checklist", partial = true)
         val checklist = activateLink("Checklist", 1)
         awaitText("Check the release notes")
-        back()
-        awaitText("Checklist", partial = true)
+        compose.pressBackAndExpect { awaitText("Checklist", partial = true) }
         checklist.assertIsFocused()
         val paragraph = partialText("same chat").performScrollTo()
         val original = paragraph.bounds()
@@ -502,43 +509,43 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun overlayDocumentStaysTerminalWithoutNestedViewersOrChatNavigation() =
-        compose.withKeyboardInput {
-            val code = (1..16).joinToString("\n", postfix = "\n") { "val overlayLine$it = $it" }
-            val overlayMd =
-                "~~~kotlin\n$code~~~\n\n~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n[Overlay chat](/chats/$CHAT_PERSONAL)"
-            openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
-            interceptPath("/artifact-bytes/checklist") { _, _ -> MockResponse().setBody(overlayMd) }
-            openLink("Checklist")
-            awaitText("val overlayLine16 = 16", partial = true)
-            assertMissing(text("View source conversation"), text("View full code"))
-            awaitTagNode("conversation_mermaid_preview").performScrollTo().clickAndSettle()
-            tag("artifact_image_transform").assertDoesNotExist()
-            node(diagramSource).scrollAndClick()
-            node(openDiagramSource).assertExists()
-            partialText("Overlay chat").performScrollTo().performFirstLinkClick()
-            assertConversationUnavailable()
-            assertNull(artifactModel.previewStore.documentReturn)
-            clickPreviewBack()
-            assertLinkFocused("Checklist")
-        }
+    @KeyboardInput
+    fun overlayDocumentStaysTerminalWithoutNestedViewersOrChatNavigation() {
+        val code = (1..16).joinToString("\n", postfix = "\n") { "val overlayLine$it = $it" }
+        val overlayMd =
+            "~~~kotlin\n$code~~~\n\n~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n[Overlay chat](/chats/$CHAT_PERSONAL)"
+        openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
+        interceptPath("/artifact-bytes/checklist") { _, _ -> MockResponse().setBody(overlayMd) }
+        openLink("Checklist")
+        awaitText("val overlayLine16 = 16", partial = true)
+        assertMissing(text("View source conversation"), text("View full code"))
+        awaitTagNode("conversation_mermaid_preview").performScrollTo().clickAndSettle()
+        tag("artifact_image_transform").assertDoesNotExist()
+        node(diagramSource).scrollAndClick()
+        node(openDiagramSource).assertExists()
+        partialText("Overlay chat").performScrollTo().performFirstLinkClick()
+        assertConversationUnavailable()
+        assertNull(artifactModel.previewStore.documentReturn)
+        clickPreviewBack()
+        assertLinkFocused("Checklist")
+    }
 
     @Test
-    fun returningFromChatPreservesExpandedSourceAndScrollAtDocumentEnd() =
-        compose.withKeyboardInput {
-            val intro = "Introduction\n\n".repeat(12)
-            openDocument(markdown = "$intro$MERMAID_TD\n\n[Discussion](/chats/$CHAT_PERSONAL)")
-            expandMermaidSource()
-            val link = partialText("Discussion").scrollAndAssertDisplayed()
-            val original = link.bounds()
-            link.performFirstLinkClick()
-            waitTag("conversation")
-            clickPreviewBack()
-            awaitText("Discussion", partial = true)
-            waitTag("conversation_mermaid_preview")
-            assertEquals(original, link.bounds())
-            assertExists(node(openDiagramSource), partialText("flowchart TD"))
-        }
+    @KeyboardInput
+    fun returningFromChatPreservesExpandedSourceAndScrollAtDocumentEnd() {
+        val intro = "Introduction\n\n".repeat(12)
+        openDocument(markdown = "$intro$MERMAID_TD\n\n[Discussion](/chats/$CHAT_PERSONAL)")
+        expandMermaidSource()
+        val link = partialText("Discussion").scrollAndAssertDisplayed()
+        val original = link.bounds()
+        link.performFirstLinkClick()
+        waitTag("conversation")
+        clickPreviewBack()
+        awaitText("Discussion", partial = true)
+        waitTag("conversation_mermaid_preview")
+        assertEquals(original, link.bounds())
+        assertExists(node(openDiagramSource), partialText("flowchart TD"))
+    }
 
     @Test
     fun messageCardOpensRichDocumentAndAccessLossRetiresItsDiagram() {
@@ -563,8 +570,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         awaitText("Proposal")
         val axis = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
         val table = axis and hasAnyDescendant(hasText("Proposal")) and inTag("image_viewer_pager")
-        val code = axis and inTag("conversation_code_card")
-        for (matcher in listOf(table, code)) {
+        for (matcher in listOf(table, axis and inTag("conversation_code_card"))) {
             val scroll = node(matcher)
             fun range() =
                 scroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
@@ -585,8 +591,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             assertTrue(range().maxValue() > 0f)
             // Inward drag scrolls the block and stays on the document.
             scroll.performTouchInput { swipeLeft() }
-            compose.waitForIdle()
-            assertDisplayed("Swipe here")
+            compose.expectAfterIdle { assertDisplayed("Swipe here") }
             assertTrue(range().value() > 0f)
             // Dragging/flinging across the far edge and start edge stays on the document.
             assertEdgeSwipeStays(range().maxValue() - 20f, range().maxValue()) {
@@ -605,43 +610,44 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun missingEventReturnsToTheDocumentWithFeedback() = compose.withKeyboardInput {
-        openDocument(
-            markdown =
-                "[Missing event](/chats/$CHAT_PERSONAL#event-missing)\n\n" +
-                    "[Hidden chat](/chats/$CHAT_IN_PROJECT)",
-        )
+    @KeyboardInput
+    fun missingEventReturnsToTheDocumentWithFeedback() {
+        val linkSource =
+            "[Missing event](/chats/$CHAT_PERSONAL#event-missing)\n\n" +
+                "[Hidden chat](/chats/$CHAT_IN_PROJECT)"
+        openDocument(markdown = linkSource)
         openLink("Missing event", partial = true)
         assertConversationUnavailable()
         assertLinkFocused("Missing event")
         advance(5_500)
-        text(str(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        text(str(ConversationR.string.conversation_link_unavailable)).assertDoesNotExist()
         openLink("Hidden chat", partial = true)
         assertConversationUnavailable()
     }
 
     @Test
-    fun missingRunReturnsToTheMessageCardDocumentWithFeedback() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun missingRunReturnsToTheMessageCardDocumentWithFeedback() {
         val markdown = "[Missing run](/chats/$CHAT_PERSONAL#run-missing)"
         openSummaryDocument(markdown = markdown, inline = true)
         openLink("Missing run", partial = true)
-        awaitText(app.getString(R.string.conversation_link_unavailable))
+        awaitText(app.getString(ConversationR.string.conversation_link_unavailable))
         assertLinkFocused("Missing run")
         clickPreviewBack("Back")
         waitTag("conversation")
-        text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        text(app.getString(ConversationR.string.conversation_link_unavailable)).assertDoesNotExist()
     }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun missingRunFromCatalogReturnsToSameChatDocumentWithFeedback() = compose.withKeyboardInput {
+    fun missingRunFromCatalogReturnsToSameChatDocumentWithFeedback() {
         val fixture = ArtifactApiFixture(app.fixture).apply { install() }
         interceptPath("/artifact-bytes/summary") { _, _ ->
             MockResponse().setBody("[Missing run](/chats/$CHAT_PERSONAL#run-missing)")
         }
         awaitSourceChat(fixture.sourceTitle)
-        text(fixture.sourceTitle).performClick()
-        waitTag("conversation")
+        text(fixture.sourceTitle).clickAndExpect { waitTag("conversation") }
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         openLink("Missing run", partial = true)
@@ -651,23 +657,23 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun inlineDocumentReturnSurvivesOpeningAnotherArtifactInLinkedChat() =
-        compose.withKeyboardInput {
-            val fixture =
-                openSummaryDocument(
-                    markdown = "[Self chat](/chats/$CHAT_PERSONAL)",
-                    inline = true,
-                    extraReply = { "\n\n[${it.checklist.title}](/artifacts/checklist1.md)" },
-                )
-            openLink("Self chat", partial = true)
-            waitTag("conversation")
-            clickAfter(fixture.checklist.title)
-            awaitText("Check the release notes")
-            clickPreviewBack("Back")
-            waitTag("conversation")
-            clickPreviewBack()
-            assertLinkFocused("Self chat")
-        }
+    @KeyboardInput
+    fun inlineDocumentReturnSurvivesOpeningAnotherArtifactInLinkedChat() {
+        val fixture =
+            openSummaryDocument(
+                markdown = "[Self chat](/chats/$CHAT_PERSONAL)",
+                inline = true,
+                extraReply = { "\n\n[${it.checklist.title}](/artifacts/checklist1.md)" },
+            )
+        openLink("Self chat", partial = true)
+        waitTag("conversation")
+        clickAfter(fixture.checklist.title)
+        awaitText("Check the release notes")
+        clickPreviewBack("Back")
+        waitTag("conversation")
+        clickPreviewBack()
+        assertLinkFocused("Self chat")
+    }
 
     private fun expandMermaidSource() {
         awaitMatch(diagramSource).scrollAndClick()
@@ -714,7 +720,7 @@ private fun ArtifactMarkdownRootFixture.openLink(label: String, partial: Boolean
 }
 
 private fun ArtifactMarkdownRootFixture.assertConversationUnavailable() {
-    awaitText(app.getString(R.string.conversation_link_unavailable))
+    awaitText(app.getString(ConversationR.string.conversation_link_unavailable))
     tag("conversation").assertDoesNotExist()
 }
 

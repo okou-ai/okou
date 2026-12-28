@@ -11,14 +11,9 @@ import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
-import ai.okou.android.chat.ConversationCodeTarget
-import ai.okou.android.chat.ConversationCodeVisit
-import ai.okou.android.chat.ConversationFindTarget
-import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
-import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.ProjectCreationEditor
+import ai.okou.android.chat.ProjectFolder
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
@@ -29,26 +24,19 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.retain.retain
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import java.util.UUID
@@ -79,24 +67,6 @@ internal enum class SearchRoute {
         get() = this == Open || this == OpenBeforeLink
 }
 
-@Composable
-internal fun rememberWorkspacePresentationState(): SaveableStateHolder =
-    rememberSaveableStateHolder()
-
-internal enum class ForYouFocusReturn {
-    Source,
-    Feedback,
-    Direction,
-}
-
-@Composable
-internal fun rememberForYouCardPositions() =
-    rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES, saveOnlyOpened = true)
-
-@Composable
-internal fun rememberForYouEditorState() =
-    rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES)
-
 internal sealed interface ComposerDestinationPanel {
     data object Picker : ComposerDestinationPanel
 
@@ -115,12 +85,19 @@ private val ComposerDestinationPanelSaver =
                     if (name.length > ComposerProjectNameInputLimit) emptyList()
                     else {
                         val selection = field.focusedSelection
-                        listOf(
-                            name,
-                            selection.start.coerceIn(0, name.length),
-                            selection.end.coerceIn(0, name.length),
-                            field.overlongSubmission == name.trim(),
-                        )
+                        buildList {
+                            add(name)
+                            add(selection.start.coerceIn(0, name.length))
+                            add(selection.end.coerceIn(0, name.length))
+                            add(field.overlongSubmission == field.normalizedName)
+                            panel.editor.folder?.let {
+                                add(it.connectionId)
+                                add(it.path)
+                                add(it.home)
+                                add(it.computerName)
+                                add(panel.editor.revoked)
+                            }
+                        }
                     }
                 }
             }
@@ -139,6 +116,16 @@ private val ComposerDestinationPanelSaver =
                                 restoreFocus = false,
                                 initialName = name,
                                 initialSelection = TextRange(start, end),
+                                initialFolder =
+                                    (saved.getOrNull(4) as? String)?.let { id ->
+                                        ProjectFolder(
+                                            id,
+                                            saved[5] as String,
+                                            saved[6] as String,
+                                            saved[7] as String,
+                                        )
+                                    },
+                                initiallyRevoked = saved.getOrNull(8) == true,
                             )
                         if (saved.getOrNull(3) == true) editor.field.submitProjectName()
                         ComposerDestinationPanel.NewProject(editor)
@@ -156,234 +143,6 @@ internal fun rememberComposerDestinationPanel(
         rememberSaveable(stateSaver = ComposerDestinationPanelSaver) {
             mutableStateOf<ComposerDestinationPanel?>(null)
         }
-    }
-
-internal data class UploadedAttachmentReturn(
-    val selection: TextRange,
-    val focused: Boolean,
-    val keyboard: Boolean,
-)
-
-@Composable
-internal fun rememberUploadedAttachmentReturn(
-    targetKey: String,
-): MutableState<UploadedAttachmentReturn?> =
-    rememberSaveable(
-        targetKey,
-        stateSaver =
-            listSaver<UploadedAttachmentReturn?, Any>(
-                save = { value ->
-                    value?.let {
-                        listOf(it.selection.start, it.selection.end, it.focused, it.keyboard)
-                    } ?: emptyList()
-                },
-                restore = {
-                    if (it.isEmpty()) null
-                    else
-                        UploadedAttachmentReturn(
-                            TextRange(it[0] as Int, it[1] as Int),
-                            it[2] as Boolean,
-                            it[3] as Boolean,
-                        )
-                },
-            ),
-    ) {
-        mutableStateOf<UploadedAttachmentReturn?>(null)
-    }
-
-internal data class ConversationSharePosition(
-    val key: String?,
-    val index: Int,
-    val offset: Int,
-    val selectionPresented: Boolean = false,
-)
-
-@Composable
-internal fun rememberConversationSharePosition(): MutableState<ConversationSharePosition?> =
-    rememberSaveable(
-        stateSaver =
-            listSaver<ConversationSharePosition?, Any>(
-                save = { position ->
-                    position
-                        ?.let {
-                            listOf(it.key.orEmpty(), it.index, it.offset, it.selectionPresented)
-                        }
-                        .orEmpty()
-                },
-                restore = { saved ->
-                    saved
-                        .takeIf { it.isNotEmpty() }
-                        ?.let {
-                            ConversationSharePosition(
-                                (it[0] as String).ifEmpty { null },
-                                it[1] as Int,
-                                it[2] as Int,
-                                it[3] as Boolean,
-                            )
-                        }
-                },
-            ),
-    ) {
-        mutableStateOf(null)
-    }
-
-/** A first-send receipt can move the draft while the external activity is open. */
-@Composable
-private fun <T : Any> rememberPendingResult(fallback: Saver<T?, Any>): MutableState<T?> {
-    // Across rotation the composer still owns the live DraftInput. Only process death needs
-    // the saved keys, which may predate the receipt.
-    val saver = retain {
-        var live: T? = null
-        Saver<T?, Any>(
-            save = { value ->
-                live = value
-                with(fallback) { save(value) }
-            },
-            restore = { live ?: fallback.restore(it) },
-        )
-    }
-    return rememberSaveable(stateSaver = saver) { mutableStateOf(null) }
-}
-
-internal data class AttachmentPickerSelection(val draft: DraftInput, val replacing: String?)
-
-@Composable
-internal fun rememberAttachmentPickerSelection(): MutableState<AttachmentPickerSelection?> =
-    rememberPendingResult(
-        fallback =
-            listSaver<AttachmentPickerSelection?, String>(
-                save = { selection ->
-                    if (selection == null) emptyList()
-                    else
-                        listOf(
-                            selection.draft.key,
-                            selection.draft.source,
-                            selection.replacing.orEmpty(),
-                        )
-                },
-                restore = { values ->
-                    values.firstOrNull()?.let {
-                        AttachmentPickerSelection(
-                            DraftInput(it, values[1]),
-                            values[2].ifEmpty { null },
-                        )
-                    }
-                },
-            ),
-    )
-
-internal data class PendingCameraCapture(
-    val workspaceKey: String,
-    val draft: DraftInput,
-    val captureId: String,
-    val filename: String,
-    val captured: Boolean = false,
-)
-
-@Composable
-internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?> =
-    rememberPendingResult(
-        fallback =
-            listSaver<PendingCameraCapture?, String>(
-                save = { pending ->
-                    if (pending == null) emptyList()
-                    else
-                        listOf(
-                            pending.workspaceKey,
-                            pending.draft.key,
-                            pending.draft.source,
-                            pending.captureId,
-                            pending.filename,
-                            pending.captured.toString(),
-                        )
-                },
-                restore = { values ->
-                    val captured = values.getOrNull(5)?.toBooleanStrictOrNull()
-                    if (
-                        values.size == 6 &&
-                            captured != null &&
-                            values.take(5).all { it.isNotEmpty() }
-                    ) {
-                        PendingCameraCapture(
-                            workspaceKey = values[0],
-                            draft = DraftInput(values[1], values[2]),
-                            captureId = values[3],
-                            filename = values[4],
-                            captured = captured,
-                        )
-                    } else null
-                },
-            ),
-    )
-
-internal enum class ComposerOptionsPage {
-    Closed,
-    Options,
-    Model,
-    ModelList,
-    Templates,
-    TemplateSettings,
-    ChromeProfiles,
-    Visualization,
-}
-
-internal data class ComposerOptionsPresentation(
-    val page: ComposerOptionsPage = ComposerOptionsPage.Closed,
-    val restoreEditor: Boolean = false,
-    val restoreKeyboard: Boolean = false,
-    val direct: Boolean = false,
-    val blockId: String? = null,
-    val presentationId: String? = null,
-    val pptx: Boolean = false,
-    val theme: String? = null,
-)
-
-@Composable
-internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOptionsPresentation> =
-    rememberSaveable(
-        targetKey,
-        stateSaver =
-            listSaver<ComposerOptionsPresentation, Any>(
-                save = { value ->
-                    listOf(
-                        value.page.name,
-                        value.restoreEditor,
-                        value.restoreKeyboard,
-                        value.direct,
-                        value.blockId.orEmpty(),
-                        value.presentationId.orEmpty(),
-                        value.pptx,
-                        value.theme.orEmpty(),
-                    )
-                },
-                restore = { values ->
-                    ComposerOptionsPresentation(
-                        ComposerOptionsPage.entries.firstOrNull { it.name == values[0] }
-                            ?: ComposerOptionsPage.Closed,
-                        values[1] as Boolean,
-                        values[2] as Boolean,
-                        values.getOrNull(3) == true,
-                        (values.getOrNull(4) as? String)?.ifEmpty { null },
-                        (values.getOrNull(5) as? String)?.ifEmpty { null },
-                        values.getOrNull(6) == true,
-                        (values.getOrNull(7) as? String)?.ifEmpty { null },
-                    )
-                },
-            ),
-    ) {
-        mutableStateOf(ComposerOptionsPresentation())
-    }
-
-@Composable
-internal fun rememberDismissedComposerOptions(): MutableState<List<String>> =
-    rememberSaveable(
-        stateSaver =
-            listSaver<List<String>, String>(
-                save = { it.takeLast(SavedStatePolicy.CONVERSATION_STATES) },
-                restore = { it.takeLast(SavedStatePolicy.CONVERSATION_STATES) },
-            ),
-    ) {
-        mutableStateOf(emptyList())
     }
 
 /** Evict closed visits after their provider has saved the last frame and detached. */
@@ -511,13 +270,11 @@ internal class ChatSearchState(
         commitQuery("")
     }
 
-    fun returnToResult(key: String, inputMode: InputMode) {
+    fun returnToResult(key: String) {
         cancelComposition()
         pendingAnchor = savedAnchor()
         returnFocus.returningFrom(
             key,
-            inputMode,
-            keyboardOnly = false,
             previousIndex =
                 position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index,
         )
@@ -583,7 +340,6 @@ internal fun rememberChatSearchHost(
     initialType: WorkspaceSearchType = WorkspaceSearchType.All,
     uptimeMillis: () -> Long = SystemClock::uptimeMillis,
 ): ChatSearchHost {
-    val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         saver =
             Saver<ChatSearchHost, Map<*, *>>(
@@ -608,7 +364,6 @@ internal fun rememberChatSearchHost(
                             "type" to search.type.name,
                             "returnKey" to request?.rowKey,
                             "anchorIndex" to anchor?.index,
-                            "returnByKeyboard" to (request?.inputMode == InputMode.Keyboard),
                             "scopeStartMillis" to search.savedScopeStartMillis(),
                         )
                     } else if (search.type != initialType) {
@@ -647,17 +402,11 @@ internal fun rememberChatSearchHost(
                             uptimeMillis = uptimeMillis,
                         )
                         .also { search ->
-                            val mode =
-                                when (fields["returnByKeyboard"] as? Boolean) {
-                                    true -> InputMode.Keyboard
-                                    false -> InputMode.Touch
-                                    null -> inputMode.inputMode
-                                }
                             val target =
                                 (fields["returnKey"] as? String)?.takeIf {
                                     it.isNotEmpty() && it.length <= MAX_SAVED_SEARCH_QUERY_CHARS
                                 }
-                            search.returnFocus.returningFrom(target, mode, keyboardOnly = false)
+                            search.returnFocus.returningFrom(target)
                         }
                         .let { ChatSearchHost(initialType, uptimeMillis, it) }
                 },
@@ -893,225 +642,6 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
         mutableStateOf(emptyList())
     }
 
-private const val MAX_SAVED_CONVERSATION_EVENT_ID_CHARS = 36
-
-@Composable
-internal fun rememberConversationCodeVisit(): MutableState<ConversationCodeVisit?> =
-    rememberSaveable(
-        stateSaver =
-            Saver<ConversationCodeVisit?, Map<*, *>>(
-                save = { visit ->
-                    val target = visit?.target
-                    if (
-                        visit == null ||
-                            target == null ||
-                            target.messageId.length > MAX_SAVED_CONVERSATION_EVENT_ID_CHARS ||
-                            target.path.length > 512
-                    ) {
-                        null
-                    } else
-                        savedRecord(
-                            "threadId" to visit.threadId,
-                            "messageId" to target.messageId,
-                            "bodyIndex" to target.bodyIndex,
-                            "path" to target.path,
-                            "anchorId" to visit.anchor?.eventId,
-                            "anchorOffset" to visit.anchor?.offsetDp,
-                            "previewOffset" to visit.previewOffsetPx,
-                            "expanded" to visit.expanded,
-                        )
-                },
-                restore = { fields ->
-                    ConversationCodeVisit(
-                        fields["threadId"] as String,
-                        ConversationCodeTarget(
-                            fields["messageId"] as String,
-                            fields["bodyIndex"] as Int,
-                            fields["path"] as String,
-                        ),
-                        (fields["anchorId"] as? String)?.takeIf(String::isNotEmpty)?.let {
-                            ConversationAnchor(it, fields["anchorOffset"] as Float)
-                        },
-                        fields["previewOffset"] as Int,
-                        fields["expanded"] as Boolean,
-                    )
-                },
-            ),
-    ) {
-        mutableStateOf(null)
-    }
-
-@Composable
-internal fun rememberConversationLinkPosition(): MutableState<ConversationLinkPosition?> =
-    rememberSaveable(
-        stateSaver =
-            listSaver<ConversationLinkPosition?, Any>(
-                save = { position ->
-                    val target = position?.destination
-                    // Chat event and run IDs are UUIDs. Link fragments arrive as text.
-                    if (
-                        target == null ||
-                            target.positioned ||
-                            target.id.length > MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
-                    ) {
-                        emptyList()
-                    } else listOf(target.id, target.isRun)
-                },
-                restore = { (eventId, isRun) ->
-                    ConversationLinkPosition(
-                        destination =
-                            ConversationFindTarget(eventId as String, null, isRun as Boolean),
-                    )
-                },
-            ),
-    ) {
-        mutableStateOf(null)
-    }
-
-internal class ConversationFindHost(savedVisit: ConversationFindVisit? = null) {
-    var visit by mutableStateOf(savedVisit)
-}
-
-@Composable
-internal fun rememberConversationFindHost(): ConversationFindHost {
-    val inputMode = LocalInputModeManager.current
-    return rememberSaveable(
-        saver =
-            Saver<ConversationFindHost, Map<*, *>>(
-                save = { host ->
-                    val visit = host.visit ?: return@Saver null
-                    val query = visit.savedQuery()
-                    val target = visit.target
-                    if (
-                        visit.threadId.isEmpty() ||
-                            visit.threadId.length > MAX_SAVED_CONVERSATION_EVENT_ID_CHARS ||
-                            query.text.length > MAX_SAVED_SEARCH_QUERY_CHARS ||
-                            (target != null &&
-                                target.id.length > MAX_SAVED_CONVERSATION_EVENT_ID_CHARS)
-                    ) {
-                        return@Saver null
-                    }
-                    val focusedResult =
-                        visit.focusedResult?.takeIf {
-                            it.isNotEmpty() && it.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
-                        }
-                    val pendingReturn =
-                        visit.returnFocus.pending?.takeIf {
-                            it.rowKey.isNotEmpty() &&
-                                it.rowKey.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
-                        }
-                    savedRecord(
-                        "threadId" to visit.threadId,
-                        "query" to query.text,
-                        "selectionStart" to query.selection.start,
-                        "selectionEnd" to query.selection.end,
-                        "firstIndex" to visit.position.firstVisibleItemIndex,
-                        "firstOffset" to visit.position.firstVisibleItemScrollOffset,
-                        "focusedResult" to focusedResult,
-                        "openingIndex" to visit.openingRow?.index,
-                        "openingOffset" to visit.openingRow?.offset,
-                        "returnKey" to pendingReturn?.rowKey,
-                        "returnByKeyboard" to
-                            pendingReturn?.let { it.inputMode == InputMode.Keyboard },
-                        "returnPreviousIndex" to pendingReturn?.previousIndex,
-                        "returnRowOffset" to pendingReturn?.rowOffset,
-                        "restoreActionsFocus" to visit.restoreActionsFocus.takeIf { it },
-                        "focusOnEntry" to visit.focusOnEntry.takeIf { it },
-                        "hasTarget" to true.takeIf { target != null },
-                        "targetId" to target?.id?.takeIf { it.isNotEmpty() },
-                        "markdownBlockPath" to
-                            target?.markdownBlockPath?.takeIf {
-                                it.isNotEmpty() && it.length <= 128
-                            },
-                        "isRun" to true.takeIf { target?.isRun == true },
-                        "bodyIndex" to target?.bodyIndex,
-                        "markdownImage" to
-                            target?.markdownImage?.takeIf { it.isNotEmpty() && it.length <= 512 },
-                        "positioned" to true.takeIf { target?.positioned == true },
-                    )
-                },
-                restore = { fields ->
-                    val threadId = (fields["threadId"] as? String)?.ifEmpty { null }
-                    if (threadId == null) ConversationFindHost()
-                    else {
-                        val text = fields["query"] as? String ?: ""
-                        val start =
-                            (fields["selectionStart"] as? Int ?: text.length).coerceIn(
-                                0,
-                                text.length,
-                            )
-                        val end =
-                            (fields["selectionEnd"] as? Int ?: text.length).coerceIn(0, text.length)
-                        val firstIndex = (fields["firstIndex"] as? Int ?: 0).coerceAtLeast(0)
-                        val firstOffset = (fields["firstOffset"] as? Int ?: 0).coerceAtLeast(0)
-                        val focusedResult = (fields["focusedResult"] as? String)?.ifEmpty { null }
-                        val openingRow =
-                            (fields["openingIndex"] as? Int)?.let { index ->
-                                DirectoryOpeningRow(index, fields["openingOffset"] as? Int)
-                            }
-                        val returnKey = (fields["returnKey"] as? String)?.ifEmpty { null }
-                        val returnMode =
-                            when (fields["returnByKeyboard"] as? Boolean) {
-                                true -> InputMode.Keyboard
-                                false -> InputMode.Touch
-                                null -> inputMode.inputMode
-                            }
-                        val returnPreviousIndex = fields["returnPreviousIndex"] as? Int
-                        val returnRowOffset = fields["returnRowOffset"] as? Int
-                        val restoreActionsFocus = fields["restoreActionsFocus"] as? Boolean ?: false
-                        val focusOnEntry = fields["focusOnEntry"] as? Boolean ?: false
-                        val hasTarget = fields["hasTarget"] as? Boolean ?: false
-                        val targetId = (fields["targetId"] as? String)?.ifEmpty { null }
-                        val target =
-                            if (hasTarget && targetId != null) {
-                                ConversationFindTarget(
-                                    id = targetId,
-                                    markdownBlockPath =
-                                        (fields["markdownBlockPath"] as? String)?.ifEmpty { null },
-                                    isRun = fields["isRun"] as? Boolean ?: false,
-                                    bodyIndex = fields["bodyIndex"] as? Int,
-                                    markdownImage =
-                                        (fields["markdownImage"] as? String)?.ifEmpty { null },
-                                    initiallyPositioned = fields["positioned"] as? Boolean ?: false,
-                                )
-                            } else null
-                        ConversationFindHost(
-                            ConversationFindVisit(
-                                    transcript = null,
-                                    rows = emptyList(),
-                                    artifactCards = false,
-                                    restoreActionsFocus = restoreActionsFocus,
-                                    threadId = threadId,
-                                    initialQuery = text,
-                                    initialSelection = TextRange(start, end),
-                                    initialFirstVisibleItemIndex = firstIndex,
-                                    initialFirstVisibleItemScrollOffset = firstOffset,
-                                    initialFocusedResult = focusedResult,
-                                    initialOpeningRow = openingRow,
-                                    initialTarget = target,
-                                    initialFocusOnEntry = focusOnEntry,
-                                    awaitingSnapshot = true,
-                                )
-                                .also { visit ->
-                                    if (returnKey != null) {
-                                        visit.returnFocus.returningFrom(
-                                            returnKey,
-                                            returnMode,
-                                            keyboardOnly = false,
-                                            previousIndex = returnPreviousIndex,
-                                            rowOffset = returnRowOffset,
-                                        )
-                                    }
-                                },
-                        )
-                    }
-                },
-            ),
-    ) {
-        ConversationFindHost()
-    }
-}
-
 internal class HubArtifactVisit(
     val search: ChatSearchHost,
     val page: ArtifactPageState,
@@ -1228,7 +758,7 @@ internal fun rememberHubArtifactNavigation(
         ) {
             mutableStateOf<HubArtifactDetour?>(null)
         }
-    val workspaceVisit = rememberSaveable { mutableStateOf(false) }
+    val workspaceVisit = rememberSavedBoolean()
     val first = rememberHubArtifactVisit(resolvedPreviewKind)
     val second = rememberHubArtifactVisit(resolvedPreviewKind)
     return remember(detour, workspaceVisit, first, second) {
@@ -1247,7 +777,7 @@ internal data class WorkflowsRoute(
     val id: String? = null,
     val tab: WorkflowTab = WorkflowTab.Instructions,
     val scope: WorkflowScope = WorkflowScope.All,
-    val draftReturn: WorkflowDraftReturn? = null,
+    val draftReturn: WorkflowDraftAction? = null,
     val sourceReturnRow: String? = null,
     val triggerSource: ConversationLinkSource? = null,
 )
@@ -1299,8 +829,7 @@ private fun WorkflowsRoute.savedFields(): HashMap<String, Any> {
         "id" to id,
         "tab" to tab.name,
         "scope" to scope.name,
-        "draftAction" to draftReturn?.action?.name,
-        "draftRestoreFocus" to draftReturn?.restoreFocus?.takeIf { it },
+        "draftAction" to draftReturn?.name,
         "sourceReturnRow" to sourceReturnRow,
         "triggerKey" to savedTrigger?.key,
         "triggerAnchorId" to savedTrigger?.anchor?.eventId,
@@ -1315,12 +844,9 @@ private fun restoreWorkflowsRoute(fields: Map<*, *>): WorkflowsRoute {
         tab = WorkflowTab.valueOf(fields["tab"] as String),
         scope = WorkflowScope.valueOf(fields["scope"] as String),
         draftReturn =
-            (fields["draftAction"] as? String)?.takeIf(String::isNotEmpty)?.let { action ->
-                WorkflowDraftReturn(
-                    WorkflowDraftAction.valueOf(action),
-                    fields["draftRestoreFocus"] == true,
-                )
-            },
+            (fields["draftAction"] as? String)
+                ?.takeIf(String::isNotEmpty)
+                ?.let(WorkflowDraftAction::valueOf),
         sourceReturnRow = (fields["sourceReturnRow"] as? String)?.ifEmpty { null },
         triggerSource =
             (fields["triggerKey"] as? String)
@@ -1335,64 +861,6 @@ private fun restoreWorkflowsRoute(fields: Map<*, *>): WorkflowsRoute {
                     ConversationLinkSource(key, anchor)
                 },
     )
-}
-
-internal class SavedUiIds(private val state: MutableState<List<String>>, private val limit: Int) {
-    val lastId: String?
-        get() = state.value.lastOrNull()
-
-    operator fun contains(id: String): Boolean = id in state.value
-
-    fun record(id: String): List<String> {
-        val next = (state.value - id) + id
-        val evicted = next.dropLast(limit)
-        state.value = next.takeLast(limit)
-        return evicted
-    }
-}
-
-@Composable
-private fun rememberUiIds(limit: Int): SavedUiIds {
-    val state = rememberSaveable { mutableStateOf(emptyList<String>()) }
-    return remember(state, limit) { SavedUiIds(state, limit) }
-}
-
-internal class RecentPageState(
-    private val holder: SaveableStateHolder,
-    private val recent: SavedUiIds,
-    private val saveOnlyOpened: Boolean,
-) {
-    val lastId: String?
-        get() = recent.lastId
-
-    fun open(id: String): List<String> = recent.record(id).onEach(::remove)
-
-    fun remove(id: String) {
-        holder.removeState(id)
-    }
-
-    @Composable
-    fun Content(id: String, content: @Composable () -> Unit) {
-        if (saveOnlyOpened) {
-            holder.SaveableStateProvider(id) {
-                val registry = checkNotNull(LocalSaveableStateRegistry.current)
-                val openedRegistry =
-                    remember(registry, recent, id) {
-                        object : SaveableStateRegistry by registry {
-                            // A page can be composed before the user selects it.
-                            override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                                registry.registerProvider(key) {
-                                    if (id in recent) valueProvider() else null
-                                }
-                        }
-                    }
-                CompositionLocalProvider(
-                    LocalSaveableStateRegistry provides openedRegistry,
-                    content = content,
-                )
-            }
-        } else holder.SaveableStateProvider(id, content)
-    }
 }
 
 internal class ConversationUiState(
@@ -1463,148 +931,4 @@ internal fun rememberConversationUiState(): ConversationUiState {
             mutableStateOf(emptyMap())
         }
     return remember(pages, composerSlots) { ConversationUiState(pages, composerSlots) }
-}
-
-@Composable
-private fun rememberRecentPageState(limit: Int, saveOnlyOpened: Boolean = false): RecentPageState {
-    val holder = rememberSaveableStateHolder()
-    val recent = rememberUiIds(limit)
-    return remember(holder, recent, saveOnlyOpened) {
-        RecentPageState(holder, recent, saveOnlyOpened)
-    }
-}
-
-internal class JournalEditor(val state: TextFieldState) {
-    // A first-send receipt can rename the draft while this editor is waiting for focus.
-    var keyboardRequested by mutableStateOf(false)
-    internal var attached = false
-    internal var hydrated = false
-    internal var externalRevision = 0
-        private set
-
-    private var lastSyncedText: String? = null
-    val text: String
-        get() = state.text.toString()
-
-    val selection: TextRange
-        get() = state.selection
-
-    val composition: TextRange?
-        get() = state.composition
-
-    fun recordCommittedText(text: String) {
-        lastSyncedText = text
-    }
-
-    fun replace(text: String, selection: TextRange = TextRange(text.length)) {
-        val clamped = clampSelection(selection, text.length)
-        state.edit {
-            replace(0, length, text)
-            this.selection = clamped
-        }
-        lastSyncedText = text
-    }
-
-    fun select(selection: TextRange) {
-        val clamped = clampSelection(selection, state.text.length)
-        if (state.selection == clamped) return
-        state.edit { this.selection = clamped }
-    }
-
-    internal fun hydrate(text: String, saved: IntArray?, replacementSelection: TextRange) {
-        if (hydrated) return
-        hydrated = true
-        lastSyncedText = text
-        val current = state.text.toString()
-        if (current == text && text.isNotEmpty()) return
-        val restored =
-            if (
-                saved != null &&
-                    saved.size == 4 &&
-                    saved[2] == text.length &&
-                    saved[3] == text.hashCode()
-            ) {
-                TextRange(saved[0].coerceIn(0, text.length), saved[1].coerceIn(0, text.length))
-            } else {
-                clampSelection(replacementSelection, text.length)
-            }
-        if (current != text || state.selection != restored) {
-            if (current != text) externalRevision++
-            state.edit {
-                replace(0, length, text)
-                selection = restored
-            }
-        }
-    }
-
-    internal fun adoptExternal(text: String, replacementSelection: TextRange) {
-        if (text == lastSyncedText) return
-        lastSyncedText = text
-        externalRevision++
-        if (state.text.toString() == text) return
-        val clamped = clampSelection(replacementSelection, text.length)
-        state.edit {
-            replace(0, length, text)
-            selection = clamped
-        }
-    }
-
-    private fun clampSelection(selection: TextRange, length: Int): TextRange =
-        TextRange(selection.start.coerceIn(0, length), selection.end.coerceIn(0, length))
-}
-
-private class SavedJournalSelection(
-    val state: TextFieldState,
-    var text: String,
-    var replacementSelection: TextRange,
-    val restored: IntArray?,
-)
-
-/** Wait for journal hydration before consuming the restored native selection. */
-@Composable
-internal fun rememberJournalEditor(
-    text: String?,
-    target: Any = Unit,
-    replacementSelection: TextRange = TextRange(text?.length ?: 0),
-): JournalEditor {
-    val editor = remember(target) { JournalEditor(TextFieldState()) }
-    if (text == null) {
-        SideEffect { editor.attached = true }
-        return editor
-    }
-    val saved =
-        rememberSaveable(
-            target,
-            saver =
-                listSaver(
-                    save = { holder ->
-                        val current = holder.text
-                        val selection =
-                            if (holder.state.text.toString() == current) holder.state.selection
-                            else holder.replacementSelection
-                        listOf(selection.start, selection.end, current.length, current.hashCode())
-                    },
-                    restore = { ints ->
-                        SavedJournalSelection(
-                            editor.state,
-                            text,
-                            replacementSelection,
-                            ints.takeIf { it.size == 4 }?.toIntArray(),
-                        )
-                    },
-                ),
-        ) {
-            SavedJournalSelection(editor.state, text, replacementSelection, null)
-        }
-    saved.text = text
-    saved.replacementSelection = replacementSelection
-    if (!editor.attached && !editor.hydrated) {
-        editor.hydrate(text, saved.restored, replacementSelection)
-    }
-    SideEffect {
-        editor.attached = true
-        if (!editor.hydrated) editor.hydrate(text, saved.restored, replacementSelection)
-        else editor.adoptExternal(text, replacementSelection)
-    }
-    return editor
 }

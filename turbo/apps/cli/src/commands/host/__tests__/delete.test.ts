@@ -49,6 +49,7 @@ describe("okou host delete command", () => {
 
   it.each([
     ["demo-site", "demo-site"],
+    ["https://demo-site--staging.okou.app/", "demo-site--staging"],
     ["https://demo-site.sites.example.com/", "demo-site"],
     // Only dpl-<uuid> is a version address; other dpl- names are sites.
     ["dpl-report", "dpl-report"],
@@ -71,6 +72,21 @@ describe("okou host delete command", () => {
     expect(stdout).toContain(`Offline: ${ALIAS_URL}`);
     expect(stdout).toContain(`Offline: ${VERSION_URL}`);
     expect(stdout).toContain("okou host <dir> --site demo-site");
+  });
+
+  it("refuses a preview URL when the active API belongs to another environment", async () => {
+    await expect(
+      hostCommand.parseAsync([
+        "node",
+        "cli",
+        "delete",
+        "https://demo-site--pr-60216.sites.vm7.io/",
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(deletedSlugs).toStrictEqual([]);
+    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+      "another preview environment",
+    );
   });
 
   it("rejects a version URL instead of deleting its whole site", async () => {

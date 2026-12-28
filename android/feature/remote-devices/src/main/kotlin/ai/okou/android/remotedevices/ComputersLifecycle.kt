@@ -4,19 +4,39 @@ import ai.okou.android.LocalActivityDates
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
+import ai.okou.android.state.ComputersDirectoryState
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Instant
 
 @Composable
-fun ComputersVisibilityLifecycle(model: RemoteDeviceDirectoryModel?, open: Boolean) {
-    if (!open || model == null || !LocalDestinationInteractive.current) return
+fun ComputersVisibilityLifecycle(
+    model: RemoteDeviceDirectoryModel?,
+    open: Boolean,
+    directory: ComputersDirectoryState,
+) {
+    if (!open || model == null) return
+    // Search or a restored selection may arrive before this installation has been identified.
+    val selected = directory.deviceId
+    val link =
+        if (selected != null && selected != ThisPhoneId)
+            model.phone?.link?.collectAsStateWithLifecycle()?.value
+        else null
+    LaunchedEffect(model, directory, selected, link?.savedId) {
+        if (directory.deviceId != selected) return@LaunchedEffect
+        if (selected != null && link != null)
+            directory.deviceId = link.resolveRoute(selected, model.uiState.value)
+        model.select(directory.deviceId)
+    }
+    if (!LocalDestinationInteractive.current) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(model, lifecycle) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {

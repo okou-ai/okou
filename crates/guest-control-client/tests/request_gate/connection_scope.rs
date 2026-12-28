@@ -24,7 +24,7 @@ async fn listener_readiness_is_sandbox_scoped_and_retained_until_observed() -> T
             )),
         );
         pending_once(other.as_mut()).await;
-        pending_once(Box::pin(scope.wait_for_listener()).as_mut()).await;
+        pending_once(std::pin::pin!(scope.wait_for_listener())).await;
         drop(other);
         assert!(!std::path::Path::new(&path).exists());
 

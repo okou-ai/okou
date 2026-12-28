@@ -43,10 +43,10 @@ test("wechat-client-001 keeps a uint64 message ID whole and the message text unc
   ]);
 });
 
-test("wechat-client-002 rejects a send that WeChat refuses with HTTP 200", async () => {
+test("wechat-client-002 preserves the provider explanation when WeChat refuses a send with HTTP 200", async () => {
   server.use(
     http.post(`${WECHAT_ORIGIN}/ilink/bot/sendmessage`, () => {
-      return HttpResponse.json({ ret: -1, errmsg: "private provider detail" });
+      return HttpResponse.json({ ret: -2, errmsg: "context token is expired" });
     }),
   );
 
@@ -62,7 +62,13 @@ test("wechat-client-002 rejects a send that WeChat refuses with HTTP 200", async
     context.signal,
   );
 
-  await expect(sent).rejects.toThrow("WeChat rejected the request");
+  await expect(sent).rejects.toMatchObject({
+    name: "WechatRequestError",
+    message: "WeChat rejected the request (ret=-2, errcode=0)",
+    statusCode: 200,
+    ret: -2,
+    errmsg: "context token is expired",
+  });
 });
 
 test("wechat-client-003 reports an expired WeChat session distinctly", async () => {

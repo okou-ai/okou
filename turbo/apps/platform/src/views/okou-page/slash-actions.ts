@@ -44,6 +44,7 @@ import {
   unpinChatThread$,
 } from "../../signals/chat-page/chat-event.ts";
 import { chatThreadMetaMap$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat-thread-archive.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import { startComposerThreadSharing$ } from "../../signals/okou-page/slash-actions.ts";
@@ -396,6 +397,7 @@ function useThreadActions(
   const openRename = useSet(openRenameChatThreadDialogForThreadId$);
   const pin = useSet(pinChatThread$);
   const unpin = useSet(unpinChatThread$);
+  const rootSignal = useGet(rootSignal$);
   const setArchived = useSet(setChatThreadArchivedWithFeedback$);
   const startSharing = useSet(startComposerThreadSharing$);
   const meta = useGet(chatThreadMetaMap$);
@@ -462,7 +464,7 @@ function useThreadActions(
     run: () => {
       leave();
       detach(
-        setArchived({ threadId, archived: true }, viewSignal),
+        setArchived({ threadId, archived: true }, rootSignal),
         Reason.DomCallback,
       );
     },

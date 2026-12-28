@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
 import { BrandOpenAI, Button, RadioGroup, cn } from "@okouai/ui";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import {
   OnboardingCompliance,
   OnboardingSecurityLink,
@@ -43,6 +44,7 @@ export function OnboardingIndustryPage() {
   const selectIndustry = useSet(selectSourcesFirstIndustry$);
   const catalog = useLastLoadable(onboardingSourceConnectors$);
   const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const [continueLoadable, continueToSources] = useLoadableSet(
     continueSourcesFirstIndustry$,
   );
@@ -70,7 +72,7 @@ export function OnboardingIndustryPage() {
         return $.onboarding.sourcesFirst.common.continue;
       })}
       onPrimary={() => {
-        detach(continueToSources(pageSignal), Reason.DomCallback);
+        detach(continueToSources(pageSignal, rootSignal), Reason.DomCallback);
       }}
       primaryDisabled={
         flow.draft.industry === null || catalog.state === "hasError"

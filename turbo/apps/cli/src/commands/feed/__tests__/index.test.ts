@@ -475,7 +475,10 @@ it("lists platform events without treating their content as suggestion text", as
   };
   server.use(
     http.get("http://localhost:3000/api/feed/items", ({ request }) => {
-      expect(new URL(request.url).searchParams.get("type")).toBe("event");
+      expect(request.headers.get("x-client-type")).toBe("CLI");
+      const { searchParams } = new URL(request.url);
+      expect(searchParams.get("type")).toBe("event");
+      expect(searchParams.has("creditExpiry")).toBe(false);
       return HttpResponse.json({ items: [event], receipts: [] });
     }),
   );

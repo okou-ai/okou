@@ -1,8 +1,8 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.findActivity
 import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentSender
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -171,10 +171,3 @@ internal object PlayServicesGoogleNativeAuthorizer : GoogleNativeAuthorizer {
         }
     }
 }
-
-internal tailrec fun Context.findActivity(): Activity? =
-    when (this) {
-        is Activity -> this
-        is ContextWrapper -> baseContext.findActivity()
-        else -> null
-    }

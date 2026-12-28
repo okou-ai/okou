@@ -4,7 +4,4 @@
     <string name="artifact_scope_message_attachments">Adjuntos del mensaje</string>
     <string name="artifact_scope_unsent_images">Imágenes sin enviar</string>
     <string name="artifact_return_preview">Volver a la vista previa</string>
-    <string name="chat_resources_wechat">WeChat</string>
-    <string name="chat_resources_feishu">Feishu</string>
-    <string name="chat_resources_messages">Mensajes</string>
 </resources>

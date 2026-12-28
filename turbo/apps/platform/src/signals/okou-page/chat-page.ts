@@ -7,7 +7,7 @@ import {
 } from "./model-default-selection.ts";
 import { createPersonalModelProviderAuthSignals } from "./personal-model-provider-auth.ts";
 
-const internalTaglineIndex$ = state(Math.floor(Math.random() * 17));
+const internalTaglineIndex$ = state(Math.floor(Math.random() * 16));
 const internalChatGreetingHasEntered$ = state(false);
 const internalChatGreetingShouldAnimate$ = state(false);
 
@@ -21,7 +21,7 @@ export const startChatGreetingVisit$ = command(({ get, set }): void => {
   const shouldAnimate = !get(internalChatGreetingHasEntered$);
   set(internalChatGreetingHasEntered$, true);
   set(internalChatGreetingShouldAnimate$, shouldAnimate);
-  set(internalTaglineIndex$, Math.floor(Math.random() * 17));
+  set(internalTaglineIndex$, Math.floor(Math.random() * 16));
 });
 
 export const finishChatGreetingEntrance$ = command(({ set }) => {

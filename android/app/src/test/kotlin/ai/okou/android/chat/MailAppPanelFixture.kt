@@ -55,7 +55,7 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         extraProviders: List<ProvidedValue<*>> = emptyList(),
     ) = compose.setOkouContent {
         val providers = buildList {
-            add(LocalConversationActionCards provides fixture.cards)
+            addAll(conversationActionCardLocals(fixture.cards))
             if (keyboard) add(LocalInputModeManager provides WorkspaceKeyboardInputModeManager)
             addAll(extraProviders)
         }
@@ -93,9 +93,8 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
                         ),
                     actionContext = ConversationActionContext("thread"),
                 )
-                if (fixture.showReview) {
+                if (fixture.showReview)
                     linkHost.Overlay(missing = false, onLink = onLink, onQuoteSelection = null)
-                }
             }
             ConversationCardOverlayHost(fixture.cards)
         }
@@ -175,21 +174,27 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         override fun reviewBatch(id: String): Flow<MailReviewItem> {
             val members = drafts + (unavailableMailId to null)
             return flow {
-                for ((memberId, draft) in members) {
-                    emit(MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()))
-                }
+                for ((memberId, draft) in members) emit(
+                    MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()),
+                )
             }
         }
 
-        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
+        override suspend fun downloadPart(
+            id: String,
+            partId: String,
+            file: File,
+            maxBytes: Long,
+        ): String {
             val handler = downloadPartHandler
             if (handler != null) {
                 handler(id, partId, file, maxBytes)
-                return
+            } else {
+                val bytes = partBytes
+                if (bytes != null) file.writeBytes(bytes)
+                else file.writeText(checkNotNull(partText) { "Unexpected part download" })
             }
-            val bytes = partBytes
-            if (bytes != null) file.writeBytes(bytes)
-            else file.writeText(checkNotNull(partText) { "Unexpected part download" })
+            return file.testMailPartDigest()
         }
 
         override fun close() = owners.clear()

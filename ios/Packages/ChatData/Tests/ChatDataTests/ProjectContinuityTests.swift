@@ -88,9 +88,35 @@ final class ProjectContinuityTests: XCTestCase {
     let project = try await ChatProjects(client: api.client).create(
       name: "Field notes", eventID: key, fromThreadID: fixtureThread)
     let fields = try trace.single().fields()
+    XCTAssertNil(fields["connectionId"])
+    XCTAssertNil(fields["path"])
     XCTAssertEqual(fields["fromThreadId"]?.string, fixtureThread)
     XCTAssertEqual(fields["id"]?.string, project.id)
     XCTAssertEqual(fields["eventId"]?.string, project.id)
+  }
+
+  func testCreatingAndMovingIntoABoundProjectUsesOneRequest() async throws {
+    let trace = RequestEvidence()
+    let key = ChatProjects.operationID()
+    let host = UUID()
+    let connection = host.uuidString.lowercased()
+    let path = "/Users/you/资料 + Test"
+    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: path))
+    let api = trace.server { req in
+      try req.require("POST", "/api/projects")
+      return try .init(json: [
+        "id": key, "name": "Notes", "createdAt": fixtureDate, "updatedAt": fixtureDate,
+        "connectionId": connection, "path": path
+      ])
+    }
+    let created = try await ChatProjects(client: api.client).create(
+      name: "Notes", eventID: key, fromThreadID: fixtureThread, folder: folder)
+    let fields = try trace.single().fields()
+    XCTAssertEqual(fields["fromThreadId"]?.string, fixtureThread)
+    XCTAssertEqual(fields["connectionId"]?.string, connection)
+    XCTAssertEqual(fields["path"]?.string, path)
+    XCTAssertEqual(created.connectionId, host)
+    XCTAssertEqual(created.path, path)
   }
 
   func testMovingBackToTheInboxExplicitlyClearsMembership() async throws {

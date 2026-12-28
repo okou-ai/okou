@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
 import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
 import { AlertCircle, ChevronRight } from "lucide-react";
@@ -252,6 +253,7 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   const draftLoadable = useLastLoadable(signals.draft$);
   const selectedMailDraftId = useGet(activePanelMailDraftId$);
   const openSidebar = useSet(openThreadMailDraft$);
+  const page = useGet(pageSignal$);
   const { connectorIcon, reconnect, reconnectDisabled, reconnecting } =
     useMailReconnect(
       draftLoadable.state === "hasData" ? draftLoadable.data : null,
@@ -292,7 +294,7 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
       return $.chat.mail.noSubjectPlain;
     });
   const openDraft = () => {
-    openSidebar(signals.threadId, signals.mailDraftId);
+    openSidebar(signals.threadId, signals.mailDraftId, page);
   };
   const content = (
     <MailDraftCardContent

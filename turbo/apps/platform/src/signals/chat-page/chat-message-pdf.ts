@@ -1,7 +1,10 @@
 import { chatThreadPdfFilenameContract } from "@okouai/api-contracts/client/chat-thread-pdf-filename";
 import { command } from "ccstate";
 import type { Root } from "hast";
-import { markdownImageSources } from "../../lib/message-pdf/assets.ts";
+import {
+  hasHtmlPreviewNodes,
+  markdownImageSources,
+} from "../../lib/message-pdf/assets.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
@@ -11,9 +14,10 @@ import { apiClient$ } from "../api-client.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { eventBodyPlan } from "./parse-body-blocks.ts";
-import { onRef } from "../utils.ts";
+import { onRef, throwIfAbort } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { hasMermaidNodes, mermaidRuntime$ } from "../mermaid-diagram.ts";
+import { cssTreeRuntime$ } from "../markdown-html-preview.ts";
 
 /** Pass the committed DOM owner's lifetime directly to the click action. */
 export class GenerateMessagePdfEvent extends Event {
@@ -56,22 +60,18 @@ const requestPdfFilename$ = command(
     eventIds: readonly string[],
     signal: AbortSignal,
   ): Promise<string> => {
-    const [name] = await Promise.allSettled([
-      accept(
-        get(apiClient$)(chatThreadPdfFilenameContract).generate({
-          params: { threadId: threadId },
-          body: { eventIds: [...eventIds] },
-          fetchOptions: { signal: signal },
-        }),
-        [200],
-        signal,
-        { showErrorToast: false },
-      ),
-    ]);
+    const name = await accept(
+      get(apiClient$)(chatThreadPdfFilenameContract).generate({
+        params: { threadId },
+        body: { eventIds: [...eventIds] },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+      { showErrorToast: false },
+    );
     signal.throwIfAborted();
-    return name.status === "fulfilled" && name.value.body
-      ? `${name.value.body}.pdf`
-      : "okou-message.pdf";
+    return name.body ? `${name.body}.pdf` : "okou-message.pdf";
   },
 );
 
@@ -81,9 +81,14 @@ const generatePdfContent$ = command(
     input: Pick<MessagePdfInput, "contents" | "trees">,
     signal: AbortSignal,
   ): Promise<Blob> => {
+    const cssTreeRuntime = input.trees.some(hasHtmlPreviewNodes)
+      ? get(cssTreeRuntime$)
+      : undefined;
+    const cssTree = cssTreeRuntime ? await cssTreeRuntime : undefined;
+    signal.throwIfAborted();
     const imageSources = new Set<string>();
     for (const tree of input.trees) {
-      for (const source of markdownImageSources(tree, location.href)) {
+      for (const source of markdownImageSources(tree, location.href, cssTree)) {
         if (!source.startsWith("data:")) {
           imageSources.add(source);
         }
@@ -112,13 +117,24 @@ const generatePdfContent$ = command(
     const mermaidRuntime = input.trees.some(hasMermaidNodes)
       ? get(mermaidRuntime$)
       : undefined;
+    const htmlPreview =
+      features[FeatureSwitchKey.MarkdownHtmlPreview] && "chat";
+    const pdfCssTreeRuntime =
+      cssTreeRuntime ??
+      (htmlPreview &&
+      sources.some((source) => {
+        return source.includes("html-preview");
+      })
+        ? get(cssTreeRuntime$)
+        : undefined);
     return await generateMessagePdfBlob(
       sources,
       {
         imageUrls,
         fileCards,
-        htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview] && "chat",
+        htmlPreview,
         mermaidRuntime,
+        cssTreeRuntime: pdfCssTreeRuntime,
       },
       signal,
     );
@@ -140,11 +156,20 @@ export const generateMessagePdf$ = command(
       signal,
     );
     const fileContent = set(generatePdfContent$, input, signal);
-    const [name, blob] = await Promise.all([filename, fileContent]);
+    // Filename generation is optional. A failed render must never produce
+    // a download, and cancellation of either operation ends this click.
+    const [name, content] = await Promise.allSettled([filename, fileContent]);
     signal.throwIfAborted();
+    if (content.status === "rejected") {
+      throw content.reason;
+    }
+    if (name.status === "rejected") {
+      throwIfAbort(name.reason);
+    }
+    const blob = content.value;
     const transferFocus = document.activeElement === input.trigger;
     return {
-      filename: name,
+      filename: name.status === "fulfilled" ? name.value : "okou-message.pdf",
       // Acquire the URL only when the download link commits. Each attachment
       // gets its own resource, including a React Strict Mode reattachment.
       ref: (element) => {

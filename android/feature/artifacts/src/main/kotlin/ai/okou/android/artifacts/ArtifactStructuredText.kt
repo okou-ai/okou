@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.chat.codeDisplayText
 import ai.okou.android.chat.codeLanguageName
+import ai.okou.android.chat.codeTabWidth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -264,7 +265,7 @@ fun prepareCodeForPreview(
                     else 1
             }
             '\t' -> {
-                val spaces = 4 - column % 4
+                val spaces = codeTabWidth(column)
                 expandedChars += spaces
                 if (expandedChars > MAX_CODE_PREVIEW_CHARS) return null
                 column += spaces

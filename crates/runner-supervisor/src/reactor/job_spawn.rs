@@ -35,7 +35,7 @@ use crate::idle_lifecycle::{IdleDestroyTracker, SharedIdlePool};
 use crate::idle_pool::{ParkingGate, ReusableIdleSandbox};
 use crate::job_lifecycle::{
     ActiveBudgetLease, CompletionPayload, FinalizedJob, RunCleanupState, completion_failure_reason,
-    recover_panicked_run,
+    recover_panicked_run, resolve_deferred_completion_outcome,
 };
 use crate::network_log_drain::NetworkLogDrainCoordinator;
 use crate::network_logs;
@@ -737,18 +737,31 @@ pub(super) async fn run_job(
         let mut executor_result = executor.execute().await;
         let startup_report = executor_result.outcome.startup_report.take();
         let cancelled_for_log = job_cancel.is_cancelled();
+        let deferred_completion = executor_result.outcome.deferred_completion.take();
+        let failure_reason = completion_failure_reason(
+            executor_result.exit_code,
+            cancelled_for_log,
+            executor_result.outcome.failure.as_ref(),
+        );
+        let (_, resolved_failure_reason) = resolve_deferred_completion_outcome(
+            executor_result.exit_code,
+            failure_reason,
+            deferred_completion.as_ref(),
+        );
+        let deferred_guest_failure_reason = matches!(
+            deferred_completion,
+            Some(runner_types::types::DeferredCompletion::Guest { .. })
+        )
+        .then_some(resolved_failure_reason)
+        .flatten();
         log_terminal_job_outcome(
             run_id,
             executor_result.exit_code,
             reused,
             cancelled_for_log,
             executor_result.outcome.failure.as_ref(),
+            deferred_guest_failure_reason,
             diagnostic_error_tail_max_bytes,
-        );
-        let failure_reason = completion_failure_reason(
-            executor_result.exit_code,
-            cancelled_for_log,
-            executor_result.outcome.failure.as_ref(),
         );
 
         let mut completion_payload = CompletionPayload::new(
@@ -759,7 +772,7 @@ pub(super) async fn run_job(
             active_sandbox.current(),
             completion_auth,
         );
-        completion_payload.deferred_completion = executor_result.outcome.deferred_completion.take();
+        completion_payload.deferred_completion = deferred_completion;
         let warm_memory = executor_result.outcome.memory_published
             && executor_result.exit_code == 0
             && !cancelled_for_log;

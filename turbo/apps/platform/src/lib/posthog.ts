@@ -1,3 +1,4 @@
+import type { ChatResponseFeedbackRequest } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { BILLING_FEEDBACK_SURVEYS } from "@okouai/core/billing-feedback";
 import type { SuggestionFeedbackRequest } from "@okouai/api-contracts/contracts/feed";
 import type { SuggestionPreset } from "@okouai/api-contracts/validators/chat-threads";
@@ -28,7 +29,7 @@ const APP_FIRST_SKELETON_PAINT_DISTINCT_ID = "app-bootstrap";
 function redactProofUrlProperties(
   properties: Record<string, unknown>,
 ): Record<string, unknown> {
-  return Object.fromEntries(
+  const sanitized = Object.fromEntries(
     Object.entries(properties).map(([name, value]) => {
       if (typeof value === "string") {
         return [name, redactProofUrl(value)];
@@ -48,6 +49,27 @@ function redactProofUrlProperties(
       return [name, value];
     }),
   );
+  delete sanitized.prompt;
+  return sanitized;
+}
+
+type FlagClient = Parameters<
+  typeof SurveysExtensions.featureFlags.prototype.setup
+>[0];
+
+// The flags endpoint reads cached first-touch URLs independently of before_send.
+class UrlRedactingFeatureFlags extends SurveysExtensions.featureFlags {
+  override setup(client: FlagClient) {
+    return super.setup(
+      new Proxy(client, {
+        get(target, key) {
+          return key === "initialPersonProperties"
+            ? redactProofUrlProperties(target.initialPersonProperties)
+            : Reflect.get(target, key);
+        },
+      }),
+    );
+  }
 }
 
 function finiteNonNegativeNumber(value: unknown): number | undefined {
@@ -113,7 +135,10 @@ export function initPostHog(): void {
   runPostHog((key, host) => {
     posthog.init(key, {
       // The slim SDK requires the survey and targeting-flag extensions explicitly.
-      __extensionClasses: SurveysExtensions,
+      __extensionClasses: {
+        ...SurveysExtensions,
+        featureFlags: UrlRedactingFeatureFlags,
+      },
       // First-party reverse proxy (Cloudflare-fronted): forwards /static assets,
       // /flags, ingest and replay (/s) to PostHog US so ad blockers do not drop
       // events. Shared with the website through one ingest domain.
@@ -246,9 +271,60 @@ export function captureKeyboardShortcut(shortcut: string): void {
   });
 }
 
+export type CapabilitySurface = "home" | "project" | "empty_thread";
+export type CapabilityCard = "find_people" | "research" | "create" | "workflow";
+export type CapabilityAction =
+  | "card"
+  | "explore"
+  | "presentation"
+  | "image"
+  | "document"
+  | "website"
+  | "chart"
+  | "scheduled"
+  | "triggers"
+  | "advanced";
+
+export function captureCapabilityCard(properties: {
+  surface: CapabilitySurface;
+  card: CapabilityCard;
+  impression_id: string;
+  action?: CapabilityAction;
+}): void {
+  runPostHog(() => {
+    posthog.capture(
+      properties.action ? "capability_card_clicked" : "capability_card_shown",
+      properties,
+    );
+  });
+}
+
 export function captureTaskCompletedSuccessfully(): void {
   runPostHog(() => {
     posthog.capture("task_completed_successfully", { surface: "chat_thread" });
+  });
+}
+
+export function captureChatResponseFeedback(
+  orgId: string,
+  threadId: string,
+  runId: string,
+  feedback: ChatResponseFeedbackRequest | null,
+): void {
+  runPostHog(() => {
+    posthog.capture("chat_response_feedback_changed", {
+      org_id: orgId,
+      thread_id: threadId,
+      run_id: runId,
+      operation: feedback ? "set" : "remove",
+      rating: feedback?.rating ?? null,
+      reasons: feedback?.reasons ?? [],
+      comment: feedback?.comment ?? "",
+      source: "web",
+      surface: "chat_thread",
+      environment: RUNTIME_CONFIG.environment,
+      $geoip_disable: true,
+    });
   });
 }
 

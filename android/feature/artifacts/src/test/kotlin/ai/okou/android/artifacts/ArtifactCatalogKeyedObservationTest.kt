@@ -3,20 +3,19 @@ package ai.okou.android.artifacts
 import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactItem as Item
 import ai.okou.android.artifacts.ArtifactKind as Kind
+import ai.okou.android.artifacts.ArtifactQuery as Query
 import ai.okou.android.chat.ChatAttachmentReference
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
-import coil3.asImage
-import coil3.imageLoader
+import coil3.*
 import coil3.memory.MemoryCache
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
+import kotlin.time.*
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
@@ -36,11 +35,11 @@ import org.robolectric.annotation.Config
 class ArtifactCatalogKeyedObservationTest {
     private val chatA = TEST_CHAT_PERSONAL
     private val chatB = TEST_CHAT_IN_PROJECT
-    private val qA = ArtifactQuery(chatThreadId = chatA)
-    private val qB = ArtifactQuery(chatThreadId = chatB)
-    private val qAll = ArtifactQuery(ArtifactFilter.All)
-    private val qFiles = ArtifactQuery(ArtifactFilter.Files)
-    private val qImages = ArtifactQuery(ArtifactFilter.Images)
+    private val qA = Query(chatThreadId = chatA)
+    private val qB = Query(chatThreadId = chatB)
+    private val qAll = Query(ArtifactFilter.All)
+    private val qFiles = Query(ArtifactFilter.Files)
+    private val qImages = Query(ArtifactFilter.Images)
     private val pDenied = ArtifactProblem.Denied
     private val pMissing = ArtifactProblem.Missing
     private val pUnavail = ArtifactProblem.Unavailable
@@ -87,7 +86,7 @@ class ArtifactCatalogKeyedObservationTest {
             model.resume()
         }
 
-        fun reenter(query: ArtifactQuery) {
+        fun reenter(query: Query) {
             model.setActive(false)
             model.setActive(true, query)
         }
@@ -100,22 +99,22 @@ class ArtifactCatalogKeyedObservationTest {
 
         fun problem(id: String) = preview(id)?.problem
 
-        fun catalog(query: ArtifactQuery) = model.observeCatalog(query).value
+        fun catalog(query: Query) = model.observeCatalog(query).value
 
         fun detailCount(id: String) = detailRequests.count { it == id }
 
-        suspend fun openCatalog(query: ArtifactQuery) {
+        suspend fun openCatalog(query: Query) {
             model.setActive(true, query)
             awaitCatalog(query)
         }
 
-        suspend fun awaitCatalog(query: ArtifactQuery, clear: Boolean = false) =
+        suspend fun awaitCatalog(query: Query, clear: Boolean = false) =
             model.observeCatalog(query).first {
                 it.page != null && it.reading == null && (!clear || it.failedRead == null)
             }
 
         suspend fun awaitFailure(
-            query: ArtifactQuery,
+            query: Query,
             failure: ArtifactCatalogFailure,
             settled: Boolean = false,
         ) {
@@ -125,15 +124,12 @@ class ArtifactCatalogKeyedObservationTest {
                 }
         }
 
-        suspend fun reenterFailure(query: ArtifactQuery, failure: ArtifactCatalogFailure) {
+        suspend fun reenterFailure(query: Query, failure: ArtifactCatalogFailure) {
             reenter(query)
             awaitFailure(query, failure)
         }
 
-        suspend fun switchCatalog(
-            query: ArtifactQuery,
-            clear: Boolean = false,
-        ): ArtifactCatalogState {
+        suspend fun switchCatalog(query: Query, clear: Boolean = false): ArtifactCatalogState {
             model.query(query, debounce = false)
             return awaitCatalog(query, clear)
         }
@@ -235,9 +231,8 @@ class ArtifactCatalogKeyedObservationTest {
                                 val status = catalogStatus(key)
                                 if (status != 200) MockResponse().setResponseCode(status)
                                 else
-                                    jsonResponse(
-                                        singleArtifactCatalogJson("art-${key ?: catalogFallback}"),
-                                    )
+                                    singleArtifactCatalogJson("art-${key ?: catalogFallback}")
+                                        .toJsonResponse()
                             }
                             fileSource != null && path.startsWith("/api/artifacts/catalog/") -> {
                                 val id = path.removePrefix("/api/artifacts/catalog/")
@@ -279,9 +274,8 @@ class ArtifactCatalogKeyedObservationTest {
         size: Int = 40,
     ): MockResponse {
         val source = sourceChatId?.let { """"$it"""" } ?: "null"
-        return jsonResponse(
-            """{"id":"$id","title":"$title","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":$source,"file":{"id":"$fileId","filename":"$filename","contentType":"$contentType","size":$size,"url":"$fileUrl","previewImageUrl":null}}""",
-        )
+        return """{"id":"$id","title":"$title","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":$source,"file":{"id":"$fileId","filename":"$filename","contentType":"$contentType","size":$size,"url":"$fileUrl","previewImageUrl":null}}"""
+            .toJsonResponse()
     }
 
     private fun siteMetaRoute(path: String, sitesBySlug: Map<String, String>): MockResponse? =
@@ -294,9 +288,8 @@ class ArtifactCatalogKeyedObservationTest {
             path.startsWith("/api/host/sites/") && path.endsWith("/url") -> {
                 val slug = path.removePrefix("/api/host/sites/").removeSuffix("/url")
                 val id = checkNotNull(sitesBySlug[slug])
-                jsonResponse(
-                    """{"siteId":"$id","artifactId":"$id","publicSlug":"$slug","url":"https://$slug.okou.app/","isActive":true,"effectiveUrl":"https://$slug.okou.app/"}""",
-                )
+                """{"siteId":"$id","artifactId":"$id","publicSlug":"$slug","url":"https://$slug.okou.app/","isActive":true,"effectiveUrl":"https://$slug.okou.app/"}"""
+                    .toJsonResponse()
             }
             path.startsWith("/api/artifacts/") && path.endsWith("/visibility") -> {
                 val id = path.removePrefix("/api/artifacts/").removeSuffix("/visibility")
@@ -317,14 +310,13 @@ class ArtifactCatalogKeyedObservationTest {
             fileSource = { chatA },
             routes = { _, path ->
                 if (path.endsWith("/relations/communications")) {
-                    jsonResponse(
-                        """{"items":[{"threadId":"$chatB","title":"Related to $path","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
-                    )
+                    """{"items":[{"threadId":"$chatB","title":"Related to $path","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}"""
+                        .toJsonResponse()
                 } else null
             },
         ) {
             val ids = (1..9).map { "10000000-1000-4000-8000-" + it.toString().padStart(12, '0') }
-            val queries = ids.map { ArtifactQuery(chatThreadId = it) }
+            val queries = ids.map { Query(chatThreadId = it) }
             openCatalog(queries[0])
             for (i in 1..7) switchCatalog(queries[i])
 
@@ -514,7 +506,8 @@ class ArtifactCatalogKeyedObservationTest {
             routes = { _, path ->
                 val bytesUrl = server.url("/artifact-bytes/$checklistId").toString()
                 when (path) {
-                    "/api/artifacts/catalog" -> jsonResponse(singleArtifactCatalogJson(checklistId))
+                    "/api/artifacts/catalog" ->
+                        singleArtifactCatalogJson(checklistId).toJsonResponse()
                     "/api/artifacts/catalog/$checklistId" ->
                         fileDetailResponse(
                             checklistId,
@@ -523,13 +516,11 @@ class ArtifactCatalogKeyedObservationTest {
                             fileUrl = "/artifacts/$ref",
                         )
                     "/api/artifact-references/$ref" ->
-                        jsonResponse(
-                            """{"artifactId":"$checklistId","url":"$bytesUrl","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":true,"filename":"checklist.md","contentType":"text/markdown","target":{"kind":"file","id":"$checklistId"}}""",
-                        )
+                        """{"artifactId":"$checklistId","url":"$bytesUrl","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":true,"filename":"checklist.md","contentType":"text/markdown","target":{"kind":"file","id":"$checklistId"}}"""
+                            .toJsonResponse()
                     "/api/artifact-references/$ref/download" ->
-                        jsonResponse(
-                            """{"kind":"file","filename":"checklist.md","contentType":"text/markdown","url":"$bytesUrl"}""",
-                        )
+                        """{"kind":"file","filename":"checklist.md","contentType":"text/markdown","url":"$bytesUrl"}"""
+                            .toJsonResponse()
                     "/api/artifacts/catalog/$summaryId" -> fileDetailResponse(summaryId, "Summary")
                     "/artifact-bytes/$checklistId" -> MockResponse().setBody(checklistBody)
                     else -> null
@@ -581,7 +572,7 @@ class ArtifactCatalogKeyedObservationTest {
             defaultBytes = "content",
             routes = { _, path ->
                 when (path) {
-                    "/api/artifacts/catalog" -> jsonResponse(singleArtifactCatalogJson("seq-3"))
+                    "/api/artifacts/catalog" -> singleArtifactCatalogJson("seq-3").toJsonResponse()
                     "/api/artifacts/catalog/art-fail" -> MockResponse().setResponseCode(400)
                     else -> null
                 }
@@ -734,10 +725,10 @@ class ArtifactCatalogKeyedObservationTest {
                 model.setActive(true, showCatalog = false)
                 model.select(cachedId, sourceChatId = chatA)
                 val cachedSrc =
-                    checkNotNull(awaitContent<ArtifactContent.WebsiteCover>(cachedId)?.linkSource)
+                    checkNotNull(awaitContent<ArtifactContent.HostedWeb>(cachedId)?.linkSource)
                 model.select(healthyId, sourceChatId = chatB)
                 val healthySrc =
-                    checkNotNull(awaitContent<ArtifactContent.WebsiteCover>(healthyId)?.linkSource)
+                    checkNotNull(awaitContent<ArtifactContent.HostedWeb>(healthyId)?.linkSource)
 
                 val cachedEd = readyEditor(cachedSrc)
                 val healthyEd = readyEditor(healthySrc)
@@ -1014,8 +1005,7 @@ class ArtifactCatalogKeyedObservationTest {
                 runCurrent()
                 val revoked = checkNotNull(states.last())
                 assertEquals(pDenied, revoked.problem)
-                assertNull(revoked.content)
-                assertNull(revoked.access)
+                assertAllNull(revoked.content, revoked.access)
             }
 
             val cachedId = loadAndRetain("upload-cached", "cached.png", "test-revoked-cached")
@@ -1049,7 +1039,7 @@ class ArtifactCatalogKeyedObservationTest {
             routes = { _, path ->
                 when {
                     path == "/api/artifacts/catalog" ->
-                        jsonResponse(singleArtifactCatalogJson("art-hidden-file"))
+                        singleArtifactCatalogJson("art-hidden-file").toJsonResponse()
                     path == "/api/artifacts/catalog/art-hidden-file" ->
                         fileDetailResponse("art-hidden-file", "Hidden File", chatA)
                     path == "/api/artifacts/catalog/$siteId" ->
@@ -1078,13 +1068,8 @@ class ArtifactCatalogKeyedObservationTest {
             assertNull(awaitProblem("art-hidden-file", pMissing)?.content)
             assertTrue(bytesReqs.isEmpty())
 
-            val siteSrc =
-                ArtifactLinkSource.Website(
-                    "https://secret-site.okou.app/".toHttpUrl(),
-                    siteId,
-                    1,
-                    artifactId = siteId,
-                )
+            val address = "https://secret-site.okou.app/".toHttpUrl()
+            val siteSrc = ArtifactLinkSource.Website(address, siteId, 1, artifactId = siteId)
             val siteEd = readyEditor(siteSrc)
             model.select(siteId)
             assertNull(awaitProblem(siteId, pMissing)?.content)
@@ -1093,10 +1078,9 @@ class ArtifactCatalogKeyedObservationTest {
 
             setUnavailable()
             pauseResume()
-            assertEquals(
-                "Hidden Site",
-                awaitContent<ArtifactContent.WebsiteCover>(siteId, clear = true)?.info?.item?.title,
-            )
+            val actualValue =
+                awaitContent<ArtifactContent.HostedWeb>(siteId, clear = true)?.info?.item?.title
+            assertEquals("Hidden Site", actualValue)
             val actual = selectText("art-hidden-file", clear = true).textContent()
             assertEquals("Sensitive body", actual)
             assertEquals(listOf("/artifact-bytes/art-hidden-file"), bytesReqs)
@@ -1155,8 +1139,7 @@ class ArtifactCatalogKeyedObservationTest {
                 runCurrent()
                 assertNotSame(mainThread, closeThread)
                 assertSame(mainThread, clearThread)
-                assertNull(previewFlow.value?.content)
-                assertNull(previewFlow.value?.readStartedAt)
+                assertAllNull(previewFlow.value?.content, previewFlow.value?.readStartedAt)
 
                 model.resume()
                 val secondSrc =
@@ -1307,10 +1290,90 @@ class ArtifactCatalogKeyedObservationTest {
             runCurrent()
             renewGate.awaitEntered()
             setUnavailable(chatA)
-            renewGate.release.countDown()
-            assertNull(inFlight.await())
+            renewGate.release.signalAndAwait { assertNull(inFlight.await()) }
             runCurrent()
             assertMissing("art-video")
+            model.setActive(false)
+        }
+    }
+
+    @Test
+    fun hostedWebMetadataDoesNotEvictCachedTextDocumentsWhileFourthDocumentStillEvictsLru() {
+        val siteId = "10000000-1000-4000-8000-000000000301"
+        val slidesId = "10000000-1000-4000-8000-000000000302"
+        val bySlug = mapOf("site-one" to siteId, "slides-two" to slidesId)
+        val gateDocOne = AtomicBoolean(false)
+        val gateDocTwo = AtomicBoolean(false)
+        val docOneGate = LatchGate()
+        val docTwoGate = LatchGate()
+        withKeyedCatalog(
+            fileSource = { chatA },
+            gates = listOf(docOneGate, docTwoGate),
+            routes = { _, path ->
+                when {
+                    path == "/api/artifacts/catalog/$siteId" ->
+                        websiteDetail(siteId, "Site One", "site-one", chatA)
+                    path == "/api/artifacts/catalog/$slidesId" ->
+                        websiteDetail(
+                            slidesId,
+                            "Slides Two",
+                            "slides-two",
+                            chatA,
+                            kind = "presentation",
+                        )
+                    path == "/api/artifacts/catalog/doc-1" && gateDocOne.get() -> {
+                        docOneGate.hold(8)
+                        null
+                    }
+                    path == "/api/artifacts/catalog/doc-2" && gateDocTwo.get() -> {
+                        docTwoGate.hold(8)
+                        null
+                    }
+                    path == "/artifact-bytes/doc-1" && gateDocOne.get() ->
+                        MockResponse().setBody("Updated body for doc-1")
+                    path.startsWith("/artifact-bytes/") ->
+                        MockResponse().setBody("Body for ${path.removePrefix("/artifact-bytes/")}")
+                    else -> siteMetaRoute(path, bySlug)
+                }
+            },
+        ) {
+            model.setActive(true, showCatalog = false)
+            assertEquals("Body for doc-1", selectText("doc-1", chatA).textContent())
+            assertEquals("Body for doc-2", selectText("doc-2", chatA).textContent())
+            assertEquals("Body for doc-3", selectText("doc-3", chatA).textContent())
+
+            model.select(siteId, sourceChatId = chatA)
+            val siteSrc = checkNotNull(awaitContent<ArtifactContent.HostedWeb>(siteId)?.linkSource)
+            model.select(slidesId, sourceChatId = chatA)
+            assertNotNull(awaitContent<ArtifactContent.HostedWeb>(slidesId))
+            val siteEditor = readyEditor(siteSrc)
+
+            gateDocOne.set(true)
+            model.select("doc-1", sourceChatId = chatA)
+            assertEquals("Body for doc-1", preview("doc-1").textContent())
+            runCurrent()
+            docOneGate.awaitEntered()
+            assertEquals("Body for doc-1", preview("doc-1").textContent())
+            docOneGate.release.countDown()
+            val refreshed =
+                model.observePreview("doc-1").first { it.textContent() == "Updated body for doc-1" }
+            assertEquals("Updated body for doc-1", refreshed.textContent())
+
+            assertEquals("Body for doc-4", selectText("doc-4", chatA).textContent())
+            gateDocTwo.set(true)
+            model.select("doc-2", sourceChatId = chatA)
+            assertNull(preview("doc-2").textContent())
+            runCurrent()
+            docTwoGate.awaitEntered()
+            assertNull(preview("doc-2").textContent())
+            docTwoGate.release.countDown()
+            assertEquals(
+                "Body for doc-2",
+                awaitContent<ArtifactContent.Text>("doc-2").textContent(),
+            )
+
+            setUnavailable(chatA)
+            assertEditorEvicted(siteEditor, siteSrc)
             model.setActive(false)
         }
     }

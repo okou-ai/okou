@@ -3,13 +3,13 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ComposerMessagePreview
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLinkPosition
+import ai.okou.android.chat.ConversationLocalMessage
 import ai.okou.android.chat.ConversationReadSession
 import ai.okou.android.chat.ConversationRunControlVerification
 import ai.okou.android.chat.ConversationRunControls
@@ -18,6 +18,7 @@ import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.NewProjectChild
 import ai.okou.android.chat.PendingComposerEntry
 import ai.okou.android.chat.RunControlsModel
@@ -35,6 +36,7 @@ import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.remotedevices.ComputersVisibilityLifecycle
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.share.IncomingShare
+import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsMode
@@ -106,11 +108,13 @@ internal data class WorkspaceConversationSession(
 internal fun rememberConversationPreviews(
     input: State<ComposerState>?,
     threadId: String,
-): List<ComposerMessagePreview> {
+): List<ConversationLocalMessage> {
     val previews by
         remember(input, threadId) {
             derivedStateOf(structuralEqualityPolicy()) {
-                input?.value?.messagesFor(threadId).orEmpty()
+                input?.value?.messagesFor(threadId).orEmpty().map {
+                    it.toConversationLocalMessage()
+                }
             }
         }
     return previews
@@ -404,7 +408,13 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     val artifactPosition = artifactVisit.position
     val artifactReturnFocus = artifactVisit.returnFocus
 
-    LaunchedEffect(workflows, workflowRoute.id, workflowRoute.tab, hub.workflowsFullVisible) {
+    LaunchedEffect(
+        workflows,
+        workflowRoute.mode,
+        workflowRoute.id,
+        workflowRoute.tab,
+        hub.workflowsFullVisible,
+    ) {
         state.actions.syncWorkflowDestination(workflowRoute, hub.workflowsFullVisible)
     }
     if (workflows != null) {
@@ -515,7 +525,9 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         computers,
         hub.computersHubOpen,
         hub.computersDirectoryVisible,
-        hub.hubSelectedComputerId,
+        hub.computersCatalogOpen,
+        state.computersDirectory,
+        folderPicker = state.projectFolderPickerOpen,
     )
     WorkspaceSearchLifecycleEffect(
         models.workspaceSearch,
@@ -617,18 +629,13 @@ internal fun WorkspaceNavigationEffects(
         if (listOwner != null) state.codeReading.retainChat(activeChatId)
     }
     DisposableEffect(forYou, forYouVisible) {
-        forYou?.visible(forYouVisible, chrome.forYouPositions.lastId)
+        forYou?.visible(forYouVisible, chrome.forYouPages.lastCardId)
         onDispose { if (forYouVisible) forYou?.visible(false) }
     }
-    LaunchedEffect(selectedForYouCard) {
-        selectedForYouCard?.let {
-            chrome.forYouPositions.open(it)
-            chrome.forYouEditorState.open(it)
-        }
-    }
+    LaunchedEffect(selectedForYouCard) { selectedForYouCard?.let(chrome.forYouPages::open) }
     LaunchedEffect(state.showChatList, state.restoreForYouEntry) {
         if (state.showChatList && state.restoreForYouEntry) {
-            chrome.listUndoFocus.returningFrom(ForYouRowKey, platform.returnInputMode.inputMode)
+            chrome.listUndoFocus.returningFrom(ForYouRowKey)
             state.restoreForYouEntry = false
         }
     }
@@ -699,6 +706,7 @@ internal fun WorkspaceNavigationEffects(
         chrome.conversations.open(ComposerTarget().key)
         state.navigation = state.navigation.copy(target = WorkspaceTarget.NewChat(null))
     }
+    val actionCards by rememberUpdatedState(LocalConversationActionCards.current)
     fun currentNotificationRouteOrigin() =
         NotificationRouteOrigin(
             navigation = state.navigation,
@@ -737,6 +745,9 @@ internal fun WorkspaceNavigationEffects(
         actions.dismissOverlaysForDeepLink()
         when (resolved) {
             is ThreadResolution.Found -> {
+                if (state.activeChatId == resolved.chat.id) {
+                    actionCards?.onConversationReopened(resolved.chat.id)
+                }
                 actions.openChat(resolved.chat, refreshIfSame = true)
                 afterOpen(consumed)
             }
@@ -874,6 +885,7 @@ internal fun WorkspaceNavigationEffects(
         chrome.conversations.open(ComposerTarget().key)
         state.workflowOrigin = originNavigation
         chrome.restoreModelAccountsFailureId = null
+        chrome.restoreConversationActionsThreadId = null
         state.navigation =
             state.navigation.copy(
                 target = WorkspaceTarget.NewChat(null),
@@ -1144,7 +1156,7 @@ internal fun rememberWorkspaceBackNavigation(
     val phoneHubBack = if (phonePage) hub.selectedHubDetail else null
     val hubWorkflowHandlesBack = hub.searchActive && hub.selectedHubDetail == HubDetailKind.Workflow
     val workflowGuards =
-        if (hub.searchActive || hub.showingDirectWorkflow) {
+        if (hub.showingDirectWorkflow || hubWorkflowHandlesBack) {
             workflows?.let { model ->
                 key(model) {
                     val read = model.state.collectAsStateWithLifecycle()
@@ -1503,13 +1515,21 @@ internal fun WorkspaceComputersLifecycle(
     computers: RemoteDeviceDirectoryModel?,
     open: Boolean,
     catalogOpen: Boolean,
-    selectedId: String?,
+    catalogInScope: Boolean,
+    directory: ComputersDirectoryState,
+    folderPicker: Boolean = false,
 ) {
-    ComputersVisibilityLifecycle(computers, open)
-    LaunchedEffect(computers, open, catalogOpen) {
-        computers?.setOpen(open, catalogOpen)
+    val active = open || folderPicker
+    ComputersVisibilityLifecycle(computers, active, directory)
+    LaunchedEffect(computers, open, catalogOpen, catalogInScope, folderPicker) {
+        computers?.setOpen(
+            active,
+            catalogOpen,
+            catalogInScope,
+            folderPickerOnly = !open && folderPicker,
+        )
     }
-    if (open) {
+    if (active) {
         val activity = LocalActivity.current
         DisposableEffect(computers, activity) {
             onDispose {
@@ -1517,8 +1537,5 @@ internal fun WorkspaceComputersLifecycle(
                 if (activity?.isChangingConfigurations != true) computers?.setOpen(false)
             }
         }
-    }
-    LaunchedEffect(computers, open, selectedId) {
-        if (open) computers?.select(selectedId)
     }
 }

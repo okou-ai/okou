@@ -3,6 +3,10 @@
 import { globSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
+import {
+  checkClientState,
+  clientStateMessage,
+} from "../packages/eslint-rules/src/ccstate/client-state.ts";
 import { createStateReturnCheck } from "../packages/eslint-rules/src/ccstate/state-return.ts";
 
 const [pattern = "src/**/*.{ts,tsx}", ...exclude] = process.argv.slice(2);
@@ -34,6 +38,19 @@ let errors = 0;
 for (const file of files) {
   const source = program.getSourceFile(resolve(file));
   if (!source) throw new Error(`Missing source: ${file}`);
+  if (
+    /[/\\]apps[/\\]platform[/\\]src[/\\]/.test(source.fileName) &&
+    !file.includes("__tests__")
+  ) {
+    checkClientState(program.getTypeChecker(), source, (position) => {
+      const { line, character } =
+        source.getLineAndCharacterOfPosition(position);
+      console.error(
+        `${file}:${line + 1}:${character + 1} ccstate/no-client-in-state: ${clientStateMessage}`,
+      );
+      errors++;
+    });
+  }
   check(source, (position, path) => {
     const { line, character } = source.getLineAndCharacterOfPosition(position);
     const message =

@@ -1,5 +1,6 @@
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { resetSignal } from "../../utils.ts";
+import { CdpFault } from "../cdp/errors.ts";
 import type { createInputSession } from "../input/session.ts";
 import type { createDisplayViewport } from "../display/viewport.ts";
 import type { AttachedSelection } from "./selection.ts";
@@ -78,7 +79,7 @@ interface PresentationNodes {
   readonly input: ReturnType<typeof createInputSession>;
   readonly stream: ReturnType<typeof createScreencast>;
   readonly geometry: ReturnType<typeof createDisplayViewport>;
-  readonly prepareRetry$: Command<Promise<void>, [AbortSignal]>;
+  readonly prepareRetry$: Command<Promise<void | CdpFault>, [AbortSignal]>;
 }
 type WaitForDisplay = Command<Promise<void>, [AbortSignal]> | null;
 
@@ -117,11 +118,9 @@ export function createSelectedPresentation(nodes: PresentationNodes) {
     return completion;
   });
   const retry$ = command(
-    async ({ set }, starting$: Command<void, []>, signal: AbortSignal) => {
+    ({ set }, starting$: Command<void, []>, signal: AbortSignal) => {
       const operation = set(scope.scope$, signal);
-      await set(stream.retry$, nodes.prepareRetry$, starting$, operation);
-      signal.throwIfAborted();
-      operation.throwIfAborted();
+      return set(stream.retry$, nodes.prepareRetry$, starting$, operation);
     },
   );
   const resume$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -132,18 +131,19 @@ export function createSelectedPresentation(nodes: PresentationNodes) {
       signal.throwIfAborted();
       operation.throwIfAborted();
       if (result.status === "rejected") {
+        if (result.reason instanceof CdpFault) {
+          return result.reason;
+        }
         throw result.reason;
       }
     }
-    await set(retry$, geometry.resumePresentation$, operation);
+    const refusal = await set(retry$, geometry.resumePresentation$, operation);
     signal.throwIfAborted();
+    if (refusal) {
+      return refusal;
+    }
     operation.throwIfAborted();
-  });
-  const start$ = command(async ({ set }, signal: AbortSignal) => {
-    const operation = set(scope.scope$, signal);
-    await set(stream.start$, operation);
-    signal.throwIfAborted();
-    operation.throwIfAborted();
+    return undefined;
   });
   const configure$ = command(
     async ({ set }, settings: CaptureSettings, signal: AbortSignal) => {
@@ -153,5 +153,5 @@ export function createSelectedPresentation(nodes: PresentationNodes) {
       operation.throwIfAborted();
     },
   );
-  return { ...scope, pause$, resume$, retry$, start$, configure$ };
+  return { ...scope, pause$, resume$, retry$, configure$ };
 }

@@ -22,6 +22,10 @@ import {
 } from "./utils.ts";
 import { ROUTES } from "./route-paths.ts";
 import {
+  integrationPath,
+  isConnectorOAuthPath,
+} from "./integration-continuation.ts";
+import {
   automationEventDestination,
   automationEventLocation,
 } from "../lib/automation-event-location.ts";
@@ -617,15 +621,20 @@ export const switchWorkspaceAndRetry$ = command(
       }
     };
     signal.addEventListener("abort", clear, { once: true });
-    const [activation] = await Promise.allSettled([
-      clerk.setActive({ organization: orgId }),
-    ]);
-    signal.throwIfAborted();
-    if (activation.status === "rejected") {
-      clear();
-      signal.removeEventListener("abort", clear);
-      throw activation.reason;
-    }
+    // An accepted switch transfers the retry to the Clerk listener, which
+    // can run either before or after setActive returns.
+    let activated = false;
+    const activate = async () => {
+      await clerk.setActive({ organization: orgId });
+      signal.throwIfAborted();
+      activated = true;
+    };
+    await activate().finally(() => {
+      if (!activated) {
+        signal.removeEventListener("abort", clear);
+        clear();
+      }
+    });
   },
 );
 
@@ -681,9 +690,12 @@ export const watchOrgSwitch$ = command(
       prevOrgId = newOrgId;
       prevUserId = userId;
       setPostHogOrganization(newOrgId);
-      const retry = set(consumeWorkspaceRetry$, clerk);
+      // Switching back to the initiating account can also change workspaces.
+      // The OAuth page rechecks this tab's attempt under the new member.
+      const retry =
+        set(consumeWorkspaceRetry$, clerk) ||
+        isConnectorOAuthPath(integrationPath(location.pathname));
       if ((!workspaceChanged || retry) && !needsOnboarding) {
-        // Keep the URL on sign-in, same-workspace changes and explicit retries.
         // Reload so the replacement member starts with a clean in-memory state
         // and database connection.
         if (hadMember) {

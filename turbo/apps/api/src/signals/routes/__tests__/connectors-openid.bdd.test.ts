@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   connectorAccountsContract,
   type ConnectorAccountMutationIntent,
@@ -12,6 +12,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
+import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
@@ -38,9 +40,10 @@ function signIn(actor: ApiTestUser) {
 
 /** Steam's check_authentication answer; flip `valid` to model Steam rejecting assertions. */
 function steamVerifies() {
-  const verification = { valid: true };
+  const verification = { valid: true, requests: 0 };
   server.use(
     http.post(STEAM_ENDPOINT, () => {
+      verification.requests++;
       return HttpResponse.text(
         `ns:http://specs.openid.net/auth/2.0\nis_valid:${String(verification.valid)}\n`,
       );
@@ -53,6 +56,7 @@ function startRequest(
   actor: ApiTestUser,
   account: ConnectorAccountMutationIntent,
   nativeCallback?: "ios-https" | "android-https",
+  proofHash?: string,
 ) {
   return setupApp({ context, routes: builtinConnectorsRoutes })(
     builtinConnectorOpenIdStartContract,
@@ -61,6 +65,7 @@ function startRequest(
     headers: signIn(actor),
     body: {
       authMethod: "openid",
+      completion: proofHash ? { mode: "native", proofHash } : undefined,
       account,
       ...(nativeCallback ? { nativeCallback } : {}),
     },
@@ -138,7 +143,155 @@ async function connectSteam(actor: ApiTestUser) {
   return await connectors.readDefaultBuiltinAccount(actor, "steam");
 }
 
+async function boundSteamAttempt() {
+  mockEnv("APP_URL", "https://app.okou.ai");
+  const verification = steamVerifies();
+  const actor = bdd.user();
+  const proof = randomBytes(32).toString("base64url");
+  const started = await accept(
+    startRequest(
+      actor,
+      { intent: "add" },
+      "ios-https",
+      createHash("sha256").update(proof).digest("hex"),
+    ),
+    [200],
+  );
+  const client = setupApp({
+    context,
+    routes: connectorOAuthCompletionRoutes,
+  })(connectorOAuthCompletionContract);
+  return {
+    actor,
+    verification,
+    client,
+    query: steamAssertion(started.body.authorizationUrl),
+    body: {
+      kind: "return",
+      attemptId: started.body.oauthAttemptId,
+      proof,
+    } as const,
+  };
+}
+
 describe("Steam OpenID connector", () => {
+  it("checks the bound OpenID purpose and assertion before consuming the Steam attempt", async () => {
+    const { actor, client, query, body, verification } =
+      await boundSteamAttempt();
+    const headers = signIn(actor);
+    await accept(
+      client.submitReturn({
+        body: {
+          target: STEAM_TARGET,
+          query: { state: query.state, code: "wrong-purpose" },
+        },
+      }),
+      [400],
+    );
+    const { "openid.response_nonce": _nonce, ...withoutNonce } = query;
+    const mismatches: Record<string, string>[] = [
+      withoutNonce,
+      { ...query, "openid.assoc_handle": "" },
+      { ...query, "openid.return_to": "https://other.example" },
+      { ...query, "openid.op_endpoint": "https://other.example/openid" },
+      { ...query, "openid.realm": "https://other.example/" },
+      {
+        state: query.state,
+        "openid.mode": "cancel",
+        "openid.return_to": "https://other.example",
+      },
+    ];
+    for (const mismatch of mismatches) {
+      const invalid = await accept(
+        client.submitReturn({
+          body: { target: STEAM_TARGET, query: mismatch },
+        }),
+        [200],
+      );
+      await accept(
+        client.complete({
+          headers,
+          body: { ...body, ticket: invalid.body.ticket },
+        }),
+        [400],
+      );
+    }
+    expect(verification.requests).toBe(0);
+    await accept(completionRequest(actor, body.attemptId), [404]);
+    const staged = await accept(
+      client.submitReturn({ body: { target: STEAM_TARGET, query } }),
+      [200],
+    );
+    const complete = () => {
+      return accept(
+        client.complete({
+          headers,
+          body: { ...body, ticket: staged.body.ticket },
+        }),
+        [200, 400],
+      );
+    };
+    const results = await Promise.all([complete(), complete()]);
+    expect(
+      results
+        .map(({ status }) => {
+          return status;
+        })
+        .sort(),
+    ).toStrictEqual([200, 400]);
+    expect(
+      results.find(({ status }) => {
+        return status === 200;
+      })?.body,
+    ).toMatchObject({ status: "success" });
+    expect(verification.requests).toBe(1);
+    await accept(completionRequest(actor, body.attemptId), [200]);
+  });
+
+  it("accepts a Steam browser cancellation without assertion fields and retires the pending return", async () => {
+    const { actor, client, query, body, verification } =
+      await boundSteamAttempt();
+    const pending = await accept(
+      client.submitReturn({ body: { target: STEAM_TARGET, query } }),
+      [200],
+    );
+    const redirect = await accept(
+      callbackClient().callback({
+        params: { connectorSlug: "steam" },
+        query: {
+          state: query.state,
+          "openid.ns": query["openid.ns"],
+          "openid.mode": "cancel",
+        },
+        headers: {},
+      }),
+      [307],
+    );
+    const location = new URL(redirect.headers.get("location") ?? "");
+    const ticket = new URLSearchParams(location.hash.slice(1)).get("ticket");
+    if (!ticket) {
+      throw new Error("Missing Steam cancellation ticket");
+    }
+    const headers = signIn(actor);
+    const cancelled = await accept(
+      client.complete({ headers, body: { ...body, ticket } }),
+      [200],
+    );
+    expect(cancelled.body).toStrictEqual({
+      status: "error",
+      message: "Connector authorization cancelled",
+    });
+    await accept(
+      client.complete({
+        headers,
+        body: { ...body, ticket: pending.body.ticket },
+      }),
+      [400],
+    );
+    expect(verification.requests).toBe(0);
+    await accept(completionRequest(actor, body.attemptId), [404]);
+  });
+
   it("connectors-openid.bdd-001 returns the native attempt after Steam verifies the assertion", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
     steamVerifies();

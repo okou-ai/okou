@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
@@ -12,6 +13,7 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 
 data class RemoteBatchItem(
@@ -183,9 +186,31 @@ class RemoteDeviceActionModel(
 
     private val mutable = MutableStateFlow(Snapshot(evaluatedAt = clock.now()))
     private val directoryEpoch = AtomicLong(0L)
+    private var activeDirectoryReadEpoch: Long? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
     private val retained = ConversationCardTracker<Pair<String, String>>(scope)
-    private val directoryReads = ConversationCardTracker<Unit>(scope)
+    private val directoryRead =
+        CoalescedRead(
+            scope = scope,
+            canRead = ::hasVisibleRequest,
+            onStart = { mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) } },
+            read = {
+                activeDirectoryReadEpoch = directoryEpoch.incrementAndGet()
+                remoteDevices.remoteDeviceDirectory()
+            },
+            onSuccess = { publishDirectory(it) },
+            // A superseded 403 cannot discard changes queued after a newer grant.
+            isAccessDenied = { error ->
+                error.isAuthorizationLostFailure() &&
+                    checkNotNull(activeDirectoryReadEpoch) >= mutable.value.lastPublishedEpoch
+            },
+            onFailure = { error, denied ->
+                if (error !is ApiFailure) throw error
+                publishDirectory(null, clearCached = denied)
+                reportSessionFailure(error)
+            },
+            onFinish = ::finishDirectoryRead,
+        )
     private val presenceReads = ConversationCardTracker<String>(scope)
     val state = mutable.asStateFlow()
 
@@ -215,7 +240,7 @@ class RemoteDeviceActionModel(
     }
 
     fun onDirectoryInvalidated() {
-        if (hasVisibleRequest()) refreshDirectory()
+        directoryRead.refresh()
     }
 
     fun activate(request: RemoteDeviceRequest) {
@@ -225,12 +250,8 @@ class RemoteDeviceActionModel(
         advanceClock()
         val snapshot = mutable.value
         if (snapshot.isPermanentlyUnavailable(request)) return
-        if (
-            firstVisibleCard ||
-                (snapshot.directoryStatus == DirectoryStatus.Initial &&
-                    !directoryReads.hasJob(Unit))
-        ) {
-            refreshDirectory()
+        if (firstVisibleCard || snapshot.directoryStatus == DirectoryStatus.Initial) {
+            directoryRead.join()
         } else if (snapshot.directoryStatus == DirectoryStatus.Ready) {
             syncHostPresence()
         }
@@ -240,18 +261,13 @@ class RemoteDeviceActionModel(
     fun deactivate(request: RemoteDeviceRequest) {
         visible.leave(request)
         syncHostPresence()
-        if (!hasVisibleRequest()) {
-            directoryReads.cancel(Unit)
-            mutable.update { snapshot ->
-                if (snapshot.directoryStatus != DirectoryStatus.Loading) snapshot
-                else snapshot.copy(directoryStatus = DirectoryStatus.Initial)
-            }
-        }
+        if (!hasVisibleRequest()) directoryRead.cancel()
         pruneInactive(request.key)
     }
 
-    private fun hasVisibleRequest(): Boolean =
-        visible.keys.any { !mutable.value.isPermanentlyUnavailable(it) }
+    private fun hasVisibleRequest(): Boolean = visible.any {
+        !mutable.value.isPermanentlyUnavailable(it)
+    }
 
     private fun syncHostPresence(refresh: Boolean = false) {
         val snapshot = mutable.value
@@ -295,93 +311,100 @@ class RemoteDeviceActionModel(
         }
     }
 
-    private fun refreshDirectory() {
-        if (!scope.isActive) return
-        var accessDenied = false
-        directoryReads.launchCoalesced(
-            key = Unit,
-            shouldContinue = { !accessDenied && hasVisibleRequest() },
-        ) {
-            mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
-            val epoch = directoryEpoch.incrementAndGet()
-            var clearCached = false
-            val directory =
-                try {
-                    readWithBoundedRetry({ scope.isActive && hasVisibleRequest() }) {
-                        remoteDevices.remoteDeviceDirectory()
-                    }
-                } catch (failure: ApiFailure) {
-                    ensureActive()
-                    clearCached = failure.isAuthorizationLostFailure()
-                    if (clearCached) {
-                        accessDenied = true
-                        directoryReads.clearPending(Unit)
-                    }
-                    reportSessionFailure(failure)
-                    null
-                }
-            ensureActive()
-            val readAgain =
-                !clearCached && isActive && directoryReads.hasPending(Unit) && hasVisibleRequest()
-            val now = clock.now()
-            mutable.update { snapshot ->
-                val current = epoch >= snapshot.lastPublishedEpoch
-                val devices =
-                    when {
-                        !current -> snapshot.devices
-                        clearCached -> emptyMap()
-                        directory != null -> directory.devices.associateBy { it.id }
-                        else -> snapshot.devices
-                    }
-                val nextEpoch =
-                    if ((directory != null || clearCached) && current) epoch
-                    else snapshot.lastPublishedEpoch
-                val status =
-                    when {
-                        readAgain -> DirectoryStatus.Loading
-                        !hasVisibleRequest() && current -> DirectoryStatus.Initial
-                        directory == null && current -> DirectoryStatus.Failed
-                        else -> DirectoryStatus.Ready
-                    }
-                snapshot.copy(
-                    devices = devices,
-                    directoryStatus = status,
-                    evaluatedAt = maxOf(snapshot.evaluatedAt, now),
-                    lastPublishedEpoch = nextEpoch,
-                )
-            }
-            // A concurrent grant can supersede the directory but not the host change.
-            if (!readAgain) syncHostPresence(refresh = true)
-        }
-    }
-
-    private suspend fun refreshDirectoryNow(): Map<String, RemoteDeviceDirectoryEntry> {
-        val epoch = directoryEpoch.incrementAndGet()
-        val fetched =
-            try {
-                readWithBoundedRetry({ scope.isActive }) { remoteDevices.remoteDeviceDirectory() }
-                    .devices
-                    .associateBy { it.id }
-            } catch (failure: ApiFailure) {
-                if (failure.isAuthorizationLostFailure()) {
-                    directoryReads.clearPending(Unit)
-                    mutable.update { snapshot ->
-                        if (epoch < snapshot.lastPublishedEpoch) return@update snapshot
-                        snapshot.copy(
-                            devices = emptyMap(),
-                            directoryStatus = DirectoryStatus.Failed,
-                            lastPublishedEpoch = epoch,
-                        )
-                    }
-                    syncHostPresence()
-                }
-                throw failure
-            }
+    private fun publishDirectory(
+        directory: RemoteDeviceDirectorySnapshot?,
+        clearCached: Boolean = false,
+    ) {
+        val epoch = checkNotNull(activeDirectoryReadEpoch)
         val now = clock.now()
         mutable.update { snapshot ->
             if (epoch < snapshot.lastPublishedEpoch) return@update snapshot
+            snapshot.copy(
+                devices =
+                    when {
+                        clearCached -> emptyMap()
+                        directory != null -> directory.devices.associateBy { it.id }
+                        else -> snapshot.devices
+                    },
+                // Keep grants disabled across an in-flight invalidation and its follow-up.
+                directoryStatus =
+                    if (directory == null) DirectoryStatus.Failed else DirectoryStatus.Loading,
+                evaluatedAt = maxOf(snapshot.evaluatedAt, now),
+                lastPublishedEpoch = epoch,
+            )
+        }
+    }
+
+    private fun finishDirectoryRead() {
+        val epoch = activeDirectoryReadEpoch
+        activeDirectoryReadEpoch = null
+        val visible = scope.isActive && hasVisibleRequest()
+        mutable.update { snapshot ->
+            if (snapshot.directoryStatus != DirectoryStatus.Loading) return@update snapshot
+            // Cancellation also finishes the burst. Only a published result can enable grants.
+            val ready = visible && epoch != null && snapshot.lastPublishedEpoch >= epoch
+            snapshot.copy(
+                directoryStatus = if (ready) DirectoryStatus.Ready else DirectoryStatus.Initial,
+            )
+        }
+        // A concurrent grant can supersede the directory but not the host change.
+        if (visible) syncHostPresence(refresh = true)
+    }
+
+    private suspend fun refreshDirectoryNow(): Map<String, RemoteDeviceDirectoryEntry>? {
+        var epoch = 0L
+        val fetched =
+            try {
+                readWithBoundedRetry({ scope.isActive }) {
+                        // A retry starts after any background refresh issued during backoff.
+                        epoch = directoryEpoch.incrementAndGet()
+                        remoteDevices.remoteDeviceDirectory()
+                    }
+                    .devices
+                    .associateBy { it.id }
+            } catch (failure: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                val clearCached = failure.isAuthorizationLostFailure()
+                val backgroundActive = directoryRead.running && hasVisibleRequest()
+                val olderBackgroundActive = activeDirectoryReadEpoch.let {
+                    it != null && it < epoch
+                }
+                val updated = mutable.updateAndGet { snapshot ->
+                    when {
+                        epoch < snapshot.lastPublishedEpoch -> snapshot
+                        clearCached ->
+                            snapshot.copy(
+                                devices = emptyMap(),
+                                directoryStatus = DirectoryStatus.Failed,
+                                lastPublishedEpoch = epoch,
+                            )
+                        backgroundActive -> snapshot
+                        else ->
+                            snapshot.copy(
+                                directoryStatus = DirectoryStatus.Failed,
+                                lastPublishedEpoch = epoch,
+                            )
+                    }
+                }
+                if (clearCached && updated.lastPublishedEpoch == epoch) {
+                    if (olderBackgroundActive) directoryRead.cancel()
+                    syncHostPresence()
+                } else if (olderBackgroundActive && epoch >= updated.lastPublishedEpoch) {
+                    directoryRead.refresh()
+                }
+                reportSessionFailure(failure)
+                val supersededReady =
+                    !clearCached &&
+                        epoch < updated.lastPublishedEpoch &&
+                        updated.directoryStatus != DirectoryStatus.Failed
+                return if (supersededReady) updated.devices else null
+            }
+        currentCoroutineContext().ensureActive()
+        val now = clock.now()
+        val updated = mutable.updateAndGet { snapshot ->
+            if (epoch < snapshot.lastPublishedEpoch) return@updateAndGet snapshot
             val loading =
-                directoryReads.hasJob(Unit) && snapshot.directoryStatus == DirectoryStatus.Loading
+                directoryRead.running && snapshot.directoryStatus == DirectoryStatus.Loading
             snapshot.copy(
                 devices = fetched,
                 directoryStatus = if (loading) DirectoryStatus.Loading else DirectoryStatus.Ready,
@@ -389,8 +412,8 @@ class RemoteDeviceActionModel(
                 lastPublishedEpoch = epoch,
             )
         }
-        if (mutable.value.lastPublishedEpoch == epoch) syncHostPresence(refresh = true)
-        return mutable.value.devices
+        if (updated.lastPublishedEpoch == epoch) syncHostPresence(refresh = true)
+        return updated.devices.takeIf { updated.directoryStatus != DirectoryStatus.Failed }
     }
 
     fun selectDuration(request: RemoteDeviceRequest, duration: RemoteDeviceDuration) {
@@ -441,36 +464,8 @@ class RemoteDeviceActionModel(
                         request.takeIf { it.batch != null },
                     )
                     onDirectoryChanged()
-                    val freshDevices =
-                        try {
-                            refreshDirectoryNow()
-                        } catch (readFailure: ApiFailure) {
-                            val clearCached = readFailure.isAuthorizationLostFailure()
-                            if (!clearCached) {
-                                if (directoryReads.hasJob(Unit) && hasVisibleRequest()) {
-                                    directoryReads.requestPending(Unit)
-                                } else {
-                                    mutable.update {
-                                        it.copy(directoryStatus = DirectoryStatus.Failed)
-                                    }
-                                }
-                            }
-                            if (!publishRecorded(request)) {
-                                updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
-                            }
-                            reportSessionFailure(readFailure)
-                            return@launchExclusive
-                        }
-                    if (
-                        request.batch?.items?.all {
-                            freshDevices[it.deviceId]?.hasActiveAccess(it.service, clock.now()) ==
-                                true
-                        }
-                            ?: (freshDevices[request.deviceId]?.hasActiveAccess(
-                                request.service,
-                                clock.now(),
-                            ) == true)
-                    ) {
+                    val freshDevices = refreshDirectoryNow()
+                    if (freshDevices != null && hasActiveGrant(request, freshDevices)) {
                         settleGrant(request)
                     } else if (!publishRecorded(request)) {
                         updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
@@ -521,6 +516,19 @@ class RemoteDeviceActionModel(
                 }
                 reportSessionFailure(failure)
             }
+        }
+    }
+
+    private fun hasActiveGrant(
+        request: RemoteDeviceRequest,
+        devices: Map<String, RemoteDeviceDirectoryEntry>,
+    ): Boolean {
+        val now = clock.now()
+        val items = request.batch?.items
+        return if (items != null) {
+            items.all { devices[it.deviceId]?.hasActiveAccess(it.service, now) == true }
+        } else {
+            devices[request.deviceId]?.hasActiveAccess(request.service, now) == true
         }
     }
 
@@ -623,7 +631,7 @@ class RemoteDeviceActionModel(
     private fun pruneInactive(key: Pair<String, String>) {
         val snapshot = mutable.value
         val entry = snapshot.entries[key] ?: return
-        if (visible.keys.any { it.key == key }) return
+        if (visible.any { it.key == key }) return
         if (
             retained.hasJob(key) ||
                 entry.approval == ApprovalState.Submitting ||

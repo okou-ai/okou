@@ -9,10 +9,6 @@
     <string name="conversation_reset_done">Uso de Codex restablecido</string>
     <string name="conversation_reset_nothing">No había uso que restablecer.</string>
     <string name="conversation_reset_already_redeemed">Esta solicitud de restablecimiento ya se ha canjeado.</string>
-    <string name="options_action_select_option">Opción</string>
-    <string name="options_action_confirmed">Selección enviada</string>
-    <string name="options_action_read_failed">No se pudo comprobar esta solicitud. Aún puedes enviarla.</string>
-    <string name="options_action_write_failed">No se pudo enviar tu selección. Inténtalo de nuevo.</string>
     <string name="gmail_attachment_title">Añadir adjunto de Gmail</string>
     <string name="gmail_attachment_hint">Elige un archivo guardado y revísalo en el chat antes de enviarlo.</string>
     <string name="gmail_run_attachment_approve">Permitir una vez y continuar</string>
@@ -22,7 +18,6 @@
     <string name="gmail_run_attachment_review">Okou descargará estos archivos de Gmail y continuará en este chat. Solo la siguiente ejecución tendrá acceso a las copias privadas, durante un máximo de 24 horas.</string>
     <string name="gmail_run_attachment_submitted">Archivos enviados para una sola ejecución.</string>
     <string name="gmail_run_attachment_title">¿Leer los adjuntos de Gmail?</string>
-    <string name="gmail_run_attachment_scope">Solo para esta ejecución</string>
     <string name="gmail_run_attachment_unavailable">No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total).</string>
     <string name="gmail_run_attachment_from">De: %1$s</string>
     <string name="gmail_trigger_title">Activador de Gmail</string>

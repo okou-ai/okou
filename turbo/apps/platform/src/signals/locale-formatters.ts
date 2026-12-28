@@ -178,6 +178,11 @@ export const naturalCollator$ = computed((get) => {
   return new Intl.Collator(get(locale$), { numeric: true });
 });
 
+/** Locale-aware word segmenter for multilingual text animation. */
+export const wordSegmenter$ = computed((get) => {
+  return new Intl.Segmenter(get(locale$), { granularity: "word" });
+});
+
 // Numbers.
 
 export const numberFormat$ = appNumberFormat({});

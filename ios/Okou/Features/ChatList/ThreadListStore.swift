@@ -381,6 +381,7 @@ final class ThreadListStore {
       guard !Task.isCancelled, refreshGeneration == generation else { return }
       await restoreCached()
       guard !closed, !Task.isCancelled, refreshGeneration == generation else { return }
+      var revalidated = false
       repeat {
         indicatorsAgain = false
         do {
@@ -389,7 +390,7 @@ final class ThreadListStore {
           indicatorsBootstrap?.didScheduleRead()
           let revision = readRevision
           let result = try await ChatReadRecovery.read("chat indicators", sleep: readRetrySleep) {
-            try await sync.indicators()
+            try await sync.liveIndicators()
           }
           try Task.checkCancellation()
           guard !closed, refreshGeneration == generation else { return }
@@ -397,18 +398,18 @@ final class ThreadListStore {
             indicatorsAgain = true
             continue
           }
-          activeThreadIDs = Set(result.threads.filter { $0.value == .active }.map(\.key))
-          unreadThreadIDs = Set(result.threads.compactMap { $0.value == .unread ? $0.key : nil })
-          threads = threads.map { thread in
-            var updated = thread
-            updated.indicator = result.threads[thread.id]
-            updated.unreadAt = result.unreadAt[thread.id]
-            if thread.isMuted && updated.indicator == .unread { updated.indicator = nil }
-            return updated
+          guard let result else {
+            // A read receipt or a push prefetch won. Apply only cached unread
+            // changes and recheck once in case this refresh carried a run change.
+            await restoreCached()
+            guard !closed, !Task.isCancelled, refreshGeneration == generation else { return }
+            if !revalidated {
+              revalidated = true
+              indicatorsAgain = true
+            }
+            continue
           }
-          syncError = nil
-          // Indicators cannot establish list membership before metadata arrives.
-          if hasLoadedThreads { didRefresh(threads) }
+          applyLiveIndicators(result)
         } catch is CancellationError {
           return
         } catch {
@@ -684,6 +685,21 @@ extension ThreadListStore {
     appliedIndicatorsRevision = cached.revision
     unreadThreadIDs = Set(cached.unreadAt.keys)
     threads = ThreadListReadProjection.readState(threads, unreadAt: cached.unreadAt)
+    if hasLoadedThreads { didRefresh(threads) }
+  }
+
+  private func applyLiveIndicators(_ result: Indicators) {
+    activeThreadIDs = Set(result.threads.filter { $0.value == .active }.map(\.key))
+    unreadThreadIDs = Set(result.threads.compactMap { $0.value == .unread ? $0.key : nil })
+    threads = threads.map { thread in
+      var updated = thread
+      updated.indicator = result.threads[thread.id]
+      updated.unreadAt = result.unreadAt[thread.id]
+      if thread.isMuted && updated.indicator == .unread { updated.indicator = nil }
+      return updated
+    }
+    syncError = nil
+    // Indicators cannot establish list membership before metadata arrives.
     if hasLoadedThreads { didRefresh(threads) }
   }
 

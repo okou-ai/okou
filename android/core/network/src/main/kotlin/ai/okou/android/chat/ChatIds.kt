@@ -1,9 +1,7 @@
 package ai.okou.android.chat
 
-private val strictUuidPattern =
-    Regex(
-        "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-    )
+private const val NIL_UUID = "00000000-0000-0000-0000-000000000000"
+private const val MAX_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
 
 fun isChatId(value: String): Boolean = isUuidHex(value)
 
@@ -23,4 +21,20 @@ fun isUuidHex(value: String): Boolean {
 }
 
 /** Validates RFC 9562 (versions 1-8), nil, and canonical lowercase max UUIDs. */
-fun isStrictUuid(value: String?): Boolean = value != null && strictUuidPattern.matches(value)
+fun isStrictUuid(value: String?): Boolean {
+    if (value == null || !isUuidHex(value)) return false
+    val version = value[14]
+    val variant = value[19]
+    if (
+        version in '1'..'8' &&
+            (variant == '8' ||
+                variant == '9' ||
+                variant == 'a' ||
+                variant == 'b' ||
+                variant == 'A' ||
+                variant == 'B')
+    ) {
+        return true
+    }
+    return value == NIL_UUID || value == MAX_UUID
+}

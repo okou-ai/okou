@@ -7,12 +7,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.height
-import coil3.EventListener
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
 import coil3.decode.Decoder
-import coil3.request.ImageRequest
-import coil3.request.Options
+import coil3.request.*
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.*
@@ -119,8 +117,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         swapCover(serverUrl("/artifacts/${poster.deniedReference}")) {
             poster.deniedReference in poster.references && thumbnail() == null
         }
-        text(fixture.image.title).performClick()
-        awaitImage(fixture.image.title)
+        text(fixture.image.title).clickAndExpect { awaitImage(fixture.image.title) }
         waitIdle { originalImage(fixture.image.id)?.fallback != null }
         assertEquals(1, originalReads.get())
     }
@@ -136,9 +133,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                     when (request.requestUrl?.encodedPath) {
                         "/api/artifact-references/newcover01.png" -> {
                             coverRequests.incrementAndGet()
-                            jsonResponse(unavailable)
-                                .setResponseCode(503)
-                                .setHeader("Retry-After", "0")
+                            unavailable.toJsonResponse(503).setHeader("Retry-After", "0")
                         }
                         "/artifact-bytes/image-preview-edited" ->
                             imageResponse().also { editedReads.incrementAndGet() }
@@ -155,16 +150,17 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             coverRequests.get() > 0 && cachedThumbnail(fixture.image.id) == null
         }
         assertEquals(0, editedReads.get())
-        text(fixture.image.title).performClick()
-        awaitImage(fixture.image.title)
+        text(fixture.image.title).clickAndExpect { awaitImage(fixture.image.title) }
         assertEquals(1, editedReads.get())
     }
 
     @Test
+    @KeyboardInput
     fun returningBeyondTheAdjacentRangeReusesTheDecodedImageAndOriginal() =
         verifyReturningToImage(replaced = false)
 
     @Test
+    @KeyboardInput
     fun returningToAReplacedFileDropsItsCachedImage() = verifyReturningToImage(replaced = true)
 
     private fun verifyReturningToImage(replaced: Boolean) {
@@ -194,7 +190,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val distant = fixture.galleryImages[2]
         openHubItem(opening.title, filter = "Images", awaitImg = true)
         val openingPreview = artifactModel.observePreview(opening.id)
-        val original = compose.runOnIdle { checkNotNull(originalImage(opening.id)).source }
+        val original = onIdle { checkNotNull(originalImage(opening.id)).source }
         listOf(neighbor, distant).forEach { pageTo(it.title) }
         // The fitted bitmap may stay cached after the original leaves the pager window.
         waitIdle { original.pin()?.use { false } ?: true }
@@ -248,18 +244,19 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val heading = tag("artifact_preview_title")
         awaitImage(fixture.image.title)
         heading.assertTextEquals(fixture.image.title)
-        pageTo(fixture.galleryImages.last().title)
+        tag("image_viewer_pager").performTouchInput { swipeLeft() }
+        awaitImage(fixture.galleryImages.last().title)
         heading.assertTextEquals(fixture.galleryImages.last().title)
         openSourceFromImageActions()
         desc("Back to artifact preview").performClick()
         awaitImage(fixture.galleryImages.last().title)
         heading.assertTextEquals(fixture.galleryImages.last().title)
         desc("Image actions").assertIsNotFocused()
-        desc("Back to artifacts").performClick()
-        text(fixture.image.title).assertIsDisplayed()
+        desc("Back to artifacts").clickAndExpect { text(fixture.image.title).assertIsDisplayed() }
     }
 
     @Test
+    @KeyboardInput
     fun imageDeniedOnSourceReturnKeepsKeyboardPagingAvailable() {
         val fixture = installGallery()
         val denied = fixture.galleryImages.last()
@@ -275,6 +272,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun authorizedImageKeepsDetailsAndPagingWhenSourceDisappears() {
         val fixture = installGallery()
         val remote = app.fixture.rowEventTail()
@@ -288,7 +286,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             val wire =
                 chatEventWire(id, sequence, kind = "sort_touched", extra = ",\"hidden\":$hidden")
             remote.add(sequence to wire)
-            compose.runOnIdle { ready.chats.refresh() }
+            onIdle { ready.chats.refresh() }
         }
         setSourceHidden(24, true)
         waitGone(hasContentDescription("Back to artifact preview"))
@@ -296,13 +294,13 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         waitExists(image)
         waitExists(actions)
         node(image).assertIsFocused()
-        node(actions).performClick()
-        awaitText("Image details")
+        node(actions).clickAndExpect { awaitText("Image details") }
         assertMissing("View source conversation")
         setSourceHidden(25, false)
         awaitText("View source conversation")
         closeArtifactActions()
-        node(image).assertIsFocused()
+        node(actions).assertIsFocused()
+        node(image).focus().assertIsFocused()
         pageTo(fixture.image.title, Key.DirectionLeft)
     }
 
@@ -311,8 +309,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val fileBackedImage = installGallery().galleryImages.first()
         openHubItem(fileBackedImage.title, filter = "Files", awaitImg = true)
         tag("artifact_preview_title").assertTextEquals(fileBackedImage.title)
-        desc("Back to artifacts").performClick()
-        assertArtifactFilterSelected("Files")
+        desc("Back to artifacts").clickAndExpect { assertArtifactFilterSelected("Files") }
         text(fileBackedImage.title).assertIsDisplayed()
     }
 
@@ -322,8 +319,11 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val (first, last) = fixture.galleryImages
         openChatResources(fixture, first.title, awaitImg = true)
         val heading = tag("artifact_preview_title").assertTextEquals(first.title)
-        pageTo(fixture.slides.title, image = false)
-        pageTo(last.title)
+        val pager = tag("image_viewer_pager")
+        pager.performTouchInput { swipeLeft() }
+        waitExists(hasContentDescription(fixture.slides.title))
+        pager.performTouchInput { swipeLeft() }
+        awaitImage(last.title)
         heading.assertTextEquals(last.title)
         backToResources()
         text(first.title).assertIsDisplayed().assertIsNotFocused()
@@ -356,8 +356,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             fixture.removedCatalogIds = emptySet()
             fixture.beforeCatalog = { request ->
                 if (request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL) {
-                    refreshStarted.countDown()
-                    releaseRefresh.waitOrFail()
+                    refreshStarted.signalAndAwait { releaseRefresh.waitOrFail() }
                 }
             }
             resumeArtifactRoute()
@@ -366,18 +365,16 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
             val back = desc("Back to chat resources")
             if (closeDuringRefresh) {
-                back.performClick()
-                opened.assertIsDisplayed().assertIsNotFocused()
+                back.clickAndExpect { opened.assertIsDisplayed().assertIsNotFocused() }
             }
             releaseRefresh.countDown()
             waitIdle("resource catalog refresh finished", 8_000) { catalog.value.reading == null }
             val refreshed = catalog.value
             val refreshedRows = refreshed.page?.items.orEmpty()
-            assertTrue(
+            val message =
                 "Expected the opening row below the old viewport after refresh. " +
-                    "Read failure: ${refreshed.failedRead}. Rows: ${refreshedRows.map { it.title }}",
-                refreshedRows.indexOfFirst { it.id == opening.id } >= 16,
-            )
+                    "Read failure: ${refreshed.failedRead}. Rows: ${refreshedRows.map { it.title }}"
+            assertTrue(message, refreshedRows.indexOfFirst { it.id == opening.id } >= 16)
             if (!closeDuringRefresh) back.performClick()
             opened.assertIsDisplayed().assertIsNotFocused()
             assertEquals(openingOffset, rowOffset(list, opened))
@@ -393,8 +390,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val list = tag("chat_resources_list")
         val opened = text(opening.title)
         val openingOffset = rowOffset(list, opened)
-        opened.performClick()
-        awaitImage(opening.title)
+        opened.clickAndExpect { awaitImage(opening.title) }
         RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h280dp")
         recreate()
         waitDesc("Back to chat resources")
@@ -404,7 +400,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun removedResourceReturnsKeyboardFocusToTheNextArtifact() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun removedResourceReturnsKeyboardFocusToTheNextArtifact() {
         val fixture = installGallery()
         val opened = fixture.galleryImages.first()
         openChatResources(fixture, opened.title, awaitImg = true)
@@ -418,14 +415,16 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun chatResourcesHandsOffFocusWhenAnInFlightRefreshRemovesTheOpeningRow() =
         verifyResourceFocusAfterRefresh(moveFocus = false)
 
     @Test
+    @KeyboardInput
     fun chatResourcesKeepsManualFocusWhenAnInFlightRefreshRemovesTheOpeningRow() =
         verifyResourceFocusAfterRefresh(moveFocus = true)
 
-    private fun verifyResourceFocusAfterRefresh(moveFocus: Boolean) = compose.withKeyboardInput {
+    private fun verifyResourceFocusAfterRefresh(moveFocus: Boolean) {
         val releaseRefresh = CountDownLatch(1)
         releaseLatches(releaseRefresh) {
             val fixture = installGallery()
@@ -434,9 +433,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             val opened = text(opening.title)
             fixture.removedCatalogIds = setOf(opening.id)
             fixture.beforeCatalog = { request ->
-                if (request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL) {
+                if (request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL)
                     releaseRefresh.waitOrFail()
-                }
             }
             resumeArtifactRoute()
             val catalog = chatCatalog
@@ -445,13 +443,13 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             opened.assertIsFocused()
             val expected = text(if (moveFocus) fixture.checklist.title else fixture.slides.title)
             if (moveFocus) expected.focus().assertIsFocused()
-            releaseRefresh.countDown()
-            waitGone(hasText(opening.title), 8_000)
+            releaseRefresh.signalAndAwait { waitGone(hasText(opening.title), 8_000) }
             expected.assertIsFocused()
         }
     }
 
     @Test
+    @KeyboardInput
     fun searchKeepsTheQueryAndResultScopeAfterPaging() {
         val fixture = installGallery()
         desc("Search").performClick()
@@ -466,8 +464,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         pageTo(fixture.slides.title, image = false)
         pageTo(fixture.image.title)
         heading.assertTextEquals(fixture.image.title)
-        desc("Back to artifacts").performClick()
-        query.assertTextContains("Launch")
+        desc("Back to artifacts").clickAndExpect { query.assertTextContains("Launch") }
         scope.assertIsSelected()
         text(first.title).assertIsDisplayed()
     }
@@ -532,6 +529,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun returningToAnAuthorizedPreviewResumesPreparingItsNeighbor() {
         val fixture = installGallery()
         val releaseChecklist = CountDownLatch(1)
@@ -566,8 +564,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun catalogAccessLossClosesTheOpenPreviewSequence() {
-        val fixture = installGallery()
-        openHubItem(fixture.checklist.title)
+        openHubItem(installGallery().checklist.title)
         awaitText("Check the release notes", partial = true)
         failPath("/api/artifacts/catalog", 403)
         resumeArtifactRoute()
@@ -611,11 +608,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
 
-    private fun cachedThumbnail(id: String, query: ArtifactQuery = ArtifactQuery()) =
-        compose.runOnIdle {
-            val item = artifactModel.observeCatalog(query).value.page?.items?.find { it.id == id }
-            item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
-        }
+    private fun cachedThumbnail(id: String, query: ArtifactQuery = ArtifactQuery()) = onIdle {
+        val item = artifactModel.observeCatalog(query).value.page?.items?.find { it.id == id }
+        item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
+    }
 
     private fun originalImage(id: String) =
         artifactModel.observePreview(id).value?.content as? ArtifactContent.OriginalImage
@@ -648,9 +644,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
 
     private fun awaitGallerySource(fixture: ArtifactApiFixture) {
-        val session = compose.runOnUiThread {
-            compose.activity.sessionModel().uiState
-        }
+        val session = compose.runOnUiThread { compose.activity.sessionModel().uiState }
         val api = app.fixture
         val events = api.events
         val initialResponses = AtomicInteger()
@@ -668,9 +662,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 if (
                     list?.listPhase == ChatReadPhase.Failed &&
                         list.listReadFailure == ChatListReadFailure.Retrying
-                ) {
+                )
                     shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
-                }
                 hasAny(hasText(fixture.sourceTitle))
             }
         } catch (error: ComposeTimeoutException) {
@@ -693,8 +686,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         clickTitle: String? = null,
         awaitImg: Boolean = false,
     ) {
-        text(fixture.sourceTitle).performClick()
-        desc("Chat actions").performClick()
+        clickThrough(text(fixture.sourceTitle), desc("Chat actions"))
         clickAfter("Chat resources")
         if (clickTitle != null) {
             clickAfter(clickTitle)

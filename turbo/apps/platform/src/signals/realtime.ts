@@ -211,6 +211,7 @@ async function subscribeChannel(
       return result.status === "rejected";
     });
     if (failure?.status === "rejected") {
+      throwIfAbort(failure.reason);
       L.warn("realtime channel cleanup failed", failure.reason);
     }
   });

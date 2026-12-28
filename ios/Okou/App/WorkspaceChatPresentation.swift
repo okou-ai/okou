@@ -8,6 +8,7 @@ final class WorkspaceChatPresentation {
   private(set) var allowsFocus = false
   private(set) var isTransitioning = false
   private(set) var keepsComposerExpanded = false
+  @ObservationIgnored var didBeginEditing: (() -> Void)?
   @ObservationIgnored private weak var focusedInput: ComposerTextView?
   @ObservationIgnored private weak var deferredInput: ComposerTextView?
   @ObservationIgnored private weak var departingInput: ComposerTextView?
@@ -18,6 +19,8 @@ final class WorkspaceChatPresentation {
 
   func didFocus(_ input: ComposerTextView) {
     focusedInput = input
+    // Editing a detail first shown alongside the list should keep it in front on collapse.
+    didBeginEditing?()
   }
 
   func beginTransition(showsChat: Bool) {
@@ -27,6 +30,9 @@ final class WorkspaceChatPresentation {
       keepsComposerExpanded = departingInput != nil
       deferredInput = nil
       allowsFocus = false
+      // Resign while the editor still has a window. After the pop, a retained text view
+      // cannot dismiss the keyboard or release the area over the list's bottom controls.
+      departingInput?.setFocused(false)
     }
   }
 
@@ -40,7 +46,9 @@ final class WorkspaceChatPresentation {
   func finishTransition(showsChat: Bool) {
     allowsFocus = showsChat
     if showsChat {
-      cancelDeparture()
+      // A cancelled pop has settled. Restore the same editor and its native selection
+      // once, after UIKit has finished rolling back the keyboard transition.
+      departingInput?.setFocused(true)
     } else {
       focusedInput?.setFocused(false)
       deferredInput = nil
@@ -50,12 +58,6 @@ final class WorkspaceChatPresentation {
     isTransitioning = false
   }
 
-  func cancelDeparture() {
-    // Restore focus as UIKit starts the interactive rollback, keeping the native selection.
-    allowsFocus = true
-    departingInput?.setFocused(true)
-  }
-
   func disappear() {
     allowsFocus = false
   }
@@ -63,33 +65,4 @@ final class WorkspaceChatPresentation {
 
 extension EnvironmentValues {
   @Entry var workspaceChatPresentation: WorkspaceChatPresentation?
-}
-
-final class WorkspaceChatHostingController: UIHostingController<AnyView> {
-  let presentation: WorkspaceChatPresentation
-
-  init(presentation: WorkspaceChatPresentation) {
-    self.presentation = presentation
-    super.init(rootView: AnyView(EmptyView()))
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    view.backgroundColor = UIColor(OkouColor.background)
-  }
-
-  override func viewIsAppearing(_ animated: Bool) {
-    super.viewIsAppearing(animated)
-    // The incoming page has its final geometry, before UIKit starts its transition.
-    view.layoutIfNeeded()
-    presentation.appear()
-  }
-
-  override func viewDidDisappear(_ animated: Bool) {
-    super.viewDidDisappear(animated)
-    presentation.disappear()
-  }
 }

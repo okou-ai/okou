@@ -33,6 +33,7 @@ export const youtubeProvider: AuthCodeConnectorAuthProvider<"youtube"> = {
         clientSecret,
         code,
         redirectUri,
+        args.codeVerifier,
       );
       return {
         outputs: {

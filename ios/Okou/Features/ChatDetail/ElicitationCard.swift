@@ -117,7 +117,7 @@ private struct ElicitationReview: View {
         }
       } else if let approval = state.googleApproval {
         WorkspaceApprovalCard(
-          form: form, approval: approval, state: state, pending: pending
+          form: form, approval: approval, state: state, pending: pending, gmailIcon: store.gmailIcon
         ) { choice in
           respond(.accept, choice: choice)
         } status: {
@@ -130,7 +130,7 @@ private struct ElicitationReview: View {
           ChatCardSummary(
             title: form.heading, icon: "file-text", subtitle: form.source, status: summaryStatus)
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
         .accessibilityHint("Review and answer this form")
         .accessibilityIdentifier("elicitation-review")
       } else {

@@ -33,8 +33,7 @@ class EmailSubscriptionSettingsTest {
     fun ambiguousHttpWriteRollsBackUntilThePanelReadsNormally() = runChatApiTest { api ->
         val fixture = SettingsApiFixture(api)
         val model = model(api)
-        runCurrent()
-        assertEquals(0, fixture.emailReads.get())
+        expectCurrent { assertEquals(0, fixture.emailReads.get()) }
         assertNull(model.state.value.checked)
 
         model.setOpen(true)
@@ -54,8 +53,7 @@ class EmailSubscriptionSettingsTest {
         assertNull(model.state.value.saveFailure)
         model.setOpen(true)
         val confirmed = model.state.first { it.read.value?.subscribed == true }
-        assertNull(confirmed.desired)
-        assertNull(confirmed.saveFailure)
+        assertAllNull(confirmed.desired, confirmed.saveFailure)
         assertEquals(listOf(true), fixture.emailWrites)
         assertEquals(2, fixture.emailReads.get())
         assertTrue(notices.isEmpty())
@@ -237,15 +235,12 @@ class EmailSubscriptionSettingsTest {
             val model = model(api, service, otherWorkspace, cache) { 600_002L }
             model.setOpen(true)
             assertEquals(initial, model.state.first { it.read.value != null }.read.value)
-            runCurrent()
-            assertTrue(model.state.value.read.refreshing)
+            expectCurrent { assertTrue(model.state.value.read.refreshing) }
             assertNull(model.state.value.read.refreshFailure)
-            advanceAndRun(5_999)
-            assertEquals(listOf(0L, 3_000L), reads)
+            expectAfter(5_999) { assertEquals(listOf(0L, 3_000L), reads) }
             assertTrue(model.state.value.read.refreshing)
             assertEquals(initial, model.state.value.read.value)
-            advanceAndRun(1)
-            assertEquals(listOf(0L, 3_000L, 6_000L), reads)
+            expectAfter(1) { assertEquals(listOf(0L, 3_000L, 6_000L), reads) }
             assertTrue(model.state.value.read.unavailable)
             assertFalse(model.state.value.read.refreshing)
             assertEquals(initial, model.state.value.read.value)
@@ -256,8 +251,7 @@ class EmailSubscriptionSettingsTest {
             readFailure = 403
             runStep { model.setOpen(true) }
             assertTrue(model.state.value.read.initialFailure)
-            assertNull(model.state.value.read.refreshFailure)
-            assertNull(model.state.value.checked)
+            assertAllNull(model.state.value.read.refreshFailure, model.state.value.checked)
             assertNull(cache.loadEmail(otherWorkspace))
         }
 
@@ -333,10 +327,8 @@ class EmailSubscriptionSettingsTest {
     private fun assertSettled(model: EmailSettings, checked: Boolean) {
         val state = model.state.value
         assertEquals(checked, state.checked)
-        assertNull(state.desired)
-        assertNull(state.saveFailure)
-        assertTrue(state.canChange)
-        assertTrue(notices.isEmpty())
+        assertAllNull(state.desired, state.saveFailure)
+        assertAllTrue(state.canChange, notices.isEmpty())
     }
 
     private suspend fun assertForbiddenWrite(

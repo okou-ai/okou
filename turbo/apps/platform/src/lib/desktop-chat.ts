@@ -1,0 +1,59 @@
+import type { BrowserClerk } from "@clerk/shared/types";
+
+type Desktop = NonNullable<Window["okouDesktop"]>;
+
+/** A Web session has its own ID. Pin it only after the native owner agrees. */
+export async function verifyDesktopSession(
+  clerk: BrowserClerk,
+  loaded: Promise<void>,
+  desktop: Desktop,
+): Promise<void> {
+  await loaded;
+  const { session, user, organization } = clerk;
+  if (
+    !user ||
+    !organization ||
+    session?.status !== "active" ||
+    session.currentTask ||
+    new URLSearchParams(location.search).get("__clerk_status") ===
+      "session_transfer_failed"
+  ) {
+    desktop.failed();
+    throw new Error("Desktop sign-in did not complete");
+  }
+  const check = (
+    snapshot: Partial<Pick<BrowserClerk, "session" | "user" | "organization">>,
+  ) => {
+    // An in-flight token refresh transiently clears resources to undefined.
+    if (
+      snapshot.session === undefined ||
+      snapshot.user === undefined ||
+      snapshot.organization === undefined
+    ) {
+      return;
+    }
+    if (
+      snapshot.session?.id !== session.id ||
+      snapshot.session?.status !== "active" ||
+      snapshot.user?.id !== user.id ||
+      snapshot.organization?.id !== organization.id
+    ) {
+      desktop.failed();
+    }
+  };
+  const unsubscribe = clerk.addListener(check);
+  window.addEventListener("pagehide", unsubscribe, { once: true });
+  if (!(await desktop.verify(user.id, organization.id))) {
+    throw new Error("Desktop identity changed");
+  }
+  check(clerk);
+}
+
+/** Switching the host workspace can stop live work. Only Native may do it. */
+export function managedByDesktop(): boolean {
+  if (!window.okouDesktop) {
+    return false;
+  }
+  window.okouDesktop.manageAccount();
+  return true;
+}

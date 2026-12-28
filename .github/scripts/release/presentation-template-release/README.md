@@ -222,8 +222,6 @@ deploying this code.
 
 ```bash
 node --test .github/scripts/__tests__/publish-presentation-template-archives.test.mjs
-bash .github/scripts/tests/verify-registry-publisher-cutover-test.sh
-bash .github/scripts/tests/resolve-production-rollback-target-test.sh
 
 # From turbo/packages/db, with a disposable local PostgreSQL database:
 DATABASE_URL=postgresql://user@127.0.0.1:5432/publication_test \

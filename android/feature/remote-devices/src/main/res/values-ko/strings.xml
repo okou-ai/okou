@@ -136,6 +136,8 @@
     <string name="computer_viewer_exit_fullscreen">전체 화면 종료</string>
     <string name="computer_viewer_fit">맞춤</string>
     <string name="computer_viewer_keyboard">키보드</string>
+    <string name="computer_viewer_paste_too_long">텍스트를 보낼 수 없습니다. 더 짧은 내용을 붙여넣으세요.</string>
+    <string name="computer_viewer_paste_busy">이전 입력을 처리하는 중이라 텍스트를 보낼 수 없습니다. 다시 시도하세요.</string>
     <string name="computer_viewer_touchpad">트랙패드</string>
     <string name="computer_viewer_touchpad_help">밀어서 이동하고, 탭하여 클릭하고, 길게 눌러 오른쪽 클릭하세요.</string>
     <string name="computer_viewer_mac_touchpad_help">길게 눌러 드래그하고, 두 손가락으로 탭해 우클릭하세요. 세 손가락으로 좌우로 쓸어 데스크탑을 전환하세요.</string>

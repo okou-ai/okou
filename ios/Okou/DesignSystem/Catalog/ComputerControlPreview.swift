@@ -3,9 +3,9 @@
 
   extension ComputerPicturePreview {
     // Both simulated monitors carry the same locally encoded 112 × 64 stream.
-    static func displays(id: Int, selection: Int) throws -> ComputerDisplays {
+    static func displays(id: Int, selection: Int, epoch: Int = 1) throws -> ComputerDisplays {
       var data = Data()
-      for value in [selection + 1, selection, id] {
+      for value in [epoch, selection, id] {
         data.append(contentsOf: withUnsafeBytes(of: UInt32(value).bigEndian) { Array($0) })
       }
       data.append(contentsOf: [0, 112, 0, 64])

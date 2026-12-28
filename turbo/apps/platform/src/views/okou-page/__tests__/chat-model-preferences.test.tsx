@@ -159,7 +159,6 @@ test("chat-composer-model-panel-003 the model panel groups linked models and lis
   await findModelOption("GPT 6 Astra", panel);
   expect(ui.getByText(/Claude plan/i)).toBeInTheDocument();
   expect(ui.getByText("Connect")).toBeInTheDocument();
-  expect(ui.getByText("Manage plans")).toBeInTheDocument();
 });
 
 test("the composer trigger displays shortName while the panel list keeps the full model name", async () => {

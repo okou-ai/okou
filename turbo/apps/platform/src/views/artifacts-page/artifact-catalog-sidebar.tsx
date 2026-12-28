@@ -1,5 +1,9 @@
+import {
+  useClosePanel,
+  useTogglePanelFullscreen,
+} from "../okou-page/use-panel-actions.ts";
 import type { ReactNode } from "react";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import { panelSurfaceClassName } from "@okouai/ui";
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
 import { Loader2 } from "lucide-react";
@@ -32,11 +36,10 @@ export function ArtifactCatalogSidebar() {
   const open = useGet(artifactCatalogSidebar.open$);
   const detail = useLoadable(artifactCatalogSidebar.detail$);
   const fullscreen = useGet(artifactCatalogSidebar.fullscreen$);
-  const toggleFullscreen = useSet(artifactCatalogSidebar.toggleFullscreen$);
-  const closePreview = useSet(closeArtifactCatalogPreview$);
-  const close = () => {
-    closePreview();
-  };
+  const toggleFullscreen = useTogglePanelFullscreen(
+    artifactCatalogSidebar.toggleFullscreen$,
+  );
+  const close = useClosePanel(closeArtifactCatalogPreview$);
   if (!open) {
     return null;
   }
@@ -79,10 +82,7 @@ export function ArtifactCatalogSidebar() {
   return (
     <ArtifactCatalogSidebarEntry>
       <ArtifactSidebarContent
-        artifactId={detail.data.id}
-        viewerOnly={
-          detail.data.accessRole === "editor" || detail.data.isOwner === false
-        }
+        catalogDetail={detail.data}
         artifactRef={{
           url: preview.url,
           filename: preview.filename,
@@ -107,7 +107,6 @@ export function ArtifactCatalogSidebar() {
         text$={artifactCatalogSidebar.preview.text$}
         markdownTree$={artifactCatalogSidebar.preview.markdownTree$}
         onClose={close}
-        deletionOrigin={{ kind: "catalog-sidebar" }}
       />
       <ArtifactDiagramLightbox signals={artifactCatalogSidebar.diagram} />
     </ArtifactCatalogSidebarEntry>

@@ -1,7 +1,6 @@
 import { panelParams } from "./panel-location.ts";
 import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import { detach, Reason } from "../utils.ts";
 import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
 import { command, computed } from "ccstate";
@@ -107,16 +106,18 @@ export const threadMailLocation$ = computed(
 );
 
 export const closeThreadMailLocation$ = command(
-  ({ get, set }, threadId?: string) => {
+  ({ get, set }, threadId: string, signal: AbortSignal) => {
+    // A delayed popup dismissal must not close the detail that replaced it.
     const location = get(threadMailLocation$);
-    if (!location || (threadId && location.threadId !== threadId)) {
+    if (
+      signal.aborted ||
+      location?.view !== "list" ||
+      location.threadId !== threadId
+    ) {
       return;
     }
     set(updatePanelParams$, new URLSearchParams());
-    detach(
-      set(restoreNarrowPanelScroll$, get(pageSignal$)),
-      Reason.DomCallback,
-    );
+    detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
     document
       .getElementById(`mail-trigger-${location.threadId}`)
       ?.focus({ preventScroll: true });

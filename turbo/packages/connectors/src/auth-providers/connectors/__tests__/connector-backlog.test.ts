@@ -12,6 +12,7 @@ import {
 import {
   buildDatadogAuthorizationUrl,
   exchangeDatadogCode,
+  parseDatadogCallback,
   refreshDatadogToken,
 } from "../datadog/oauth";
 import { refreshNetSuiteAccessToken } from "../netsuite/api-token";
@@ -196,7 +197,7 @@ describe("connector backlog auth providers", () => {
         code: "code",
         redirectUri: "https://example.com/callback",
         codeVerifier: authorization.codeVerifier,
-        oauthContext: JSON.stringify({ domain: "us2.ddog-gov.com" }),
+        oauthContext: parseDatadogCallback({ domain: "us2.ddog-gov.com" }),
       }),
     ).resolves.toMatchObject({
       accessToken: "datadog-access-token",
@@ -217,17 +218,21 @@ describe("connector backlog auth providers", () => {
     ).resolves.toMatchObject({ accessToken: "datadog-refreshed-token" });
   });
 
-  it("rejects an untrusted Datadog callback domain", async () => {
+  it("rejects an untrusted Datadog site on callback and refresh", async () => {
+    const domain = "other.example";
+    expect(() => {
+      return parseDatadogCallback({ domain });
+    }).toThrow("Unsupported Datadog domain");
     await expect(
-      exchangeDatadogCode({
-        grant: DATADOG_GRANT,
-        clientId: "client-id",
-        clientSecret: "client-secret",
-        code: "code",
-        redirectUri: "https://example.com/callback",
-        codeVerifier: "a".repeat(64),
-        oauthContext: JSON.stringify({ domain: "attacker.example" }),
-      }),
+      refreshDatadogToken(
+        {
+          clientId: "client-id",
+          clientSecret: "client-secret",
+          refreshToken: "refresh-token",
+          domain,
+        },
+        signal,
+      ),
     ).rejects.toThrow("Unsupported Datadog domain");
   });
 

@@ -139,15 +139,7 @@ fun FeatureSwitchContent(
     var confirmDebugOff by remember { mutableStateOf(false) }
     ObserveCommittedSearchInput(input) { query = it }
     val catalog = state.catalog.value
-    if (catalog == null) {
-        if (state.catalog.initialFailure) SettingsReadError()
-        else
-            SettingsPlaceholder(
-                visible = rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt),
-            )
-        return
-    }
-    val maintainers = catalog.items.map { it.maintainer }.distinct().sorted()
+    val maintainers = catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted()
     val selectedMaintainer = maintainer.takeIf { it in maintainers }
     val all = stringResource(R.string.settings_feature_switches_all_maintainers)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,10 +148,12 @@ fun FeatureSwitchContent(
             stringResource(R.string.settings_feature_switches_search),
             onClear = searchClearAction(inputFocus) { input.clearText() },
             modifier = Modifier.focusRequester(inputFocus),
+            enabled = catalog != null,
         )
         // A filter chip opening a themed menu of maintainers, the selected one checked.
         Box {
             SettingsMenuTrigger(
+                enabled = catalog != null,
                 menu = { expanded, dismiss ->
                     WorkspaceMenu(
                         expanded = expanded,
@@ -191,6 +185,7 @@ fun FeatureSwitchContent(
             ) { modifier, open ->
                 OkouFilterChip(
                     selected = selectedMaintainer != null,
+                    enabled = catalog != null,
                     onClick = open,
                     label = {
                         Text(
@@ -205,6 +200,15 @@ fun FeatureSwitchContent(
                 )
             }
         }
+    }
+    if (catalog == null) {
+        if (state.catalog.initialFailure) SettingsReadError()
+        else if (rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt)) {
+            SettingsSection(title = null) {
+                SettingsSwitchGroupPlaceholder(leading = false)
+            }
+        }
+        return
     }
     val needle = query.trim()
     val filtered =
@@ -254,6 +258,7 @@ fun FeatureSwitchContent(
         OkouConfirmationDialog(
             stringResource(R.string.settings_feature_switches_debug_off_title),
             stringResource(R.string.settings_feature_switches_debug_off),
+            destructive = true,
             onDismiss = { confirmDebugOff = false },
             onConfirm = {
                 confirmDebugOff = false

@@ -80,7 +80,7 @@ fun OkouLinearProgressIndicator(
     modifier: Modifier,
     reducedMotion: Boolean = rememberReducedMotion(),
 ) {
-    if (!reducedMotion) {
+    if (rememberAnimationActive(reducedMotion)) {
         LinearProgressIndicator(
             modifier = modifier,
             strokeCap = StrokeCap.Round,

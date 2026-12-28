@@ -92,13 +92,22 @@ import { slackInteractiveRoutes } from "../../slack-interactive";
 import { slackOauthRoutes } from "../../slack-oauth";
 import { userModelPreferenceRoutes } from "../../user-model-preference";
 
+function slackUserInfo(context: TestContext, userId: string) {
+  const user = context.mocks.slack.users.identities.get(userId);
+  return user
+    ? { ok: true, user: { tz: "UTC", ...user } }
+    : { ok: false, error: "user_not_found" };
+}
+
 export function mockSlackIdentityLookup(
   context: TestContext,
   identity?: SlackFixtureIdentity,
 ): void {
-  const users = context.mocks.slack.users.identities;
   if (identity) {
-    users.set(identity.id, identity);
+    context.mocks.slack.users.identities.set(identity.id, identity);
+  }
+  if (context.mocks.slack.useRealClient() === true) {
+    return;
   }
   context.mocks.slack.users.info.mockImplementation((...args: unknown[]) => {
     const request = args[0];
@@ -110,12 +119,7 @@ export function mockSlackIdentityLookup(
     ) {
       throw new Error("Expected Slack user identity request");
     }
-    const user = users.get(request.user);
-    return Promise.resolve(
-      user
-        ? { ok: true, user: { tz: "UTC", ...user } }
-        : { ok: false, error: "user_not_found" },
-    );
+    return Promise.resolve(slackUserInfo(context, request.user));
   });
 }
 
@@ -201,6 +205,7 @@ const AGENTPHONE_API_BASE_URL = "https://api.agentphone.test";
 const AGENTPHONE_AGENT_ID = "agt-bdd-agentphone";
 const AGENTPHONE_PHONE_NUMBER = "+19039853128";
 const SLACK_SIGNING_SECRET = "slack-bdd-signing-secret";
+const SLACK_CLIENT_SECRET = "slack-bdd-client-secret";
 
 export function agentPhoneBddWebhookSecret(): string {
   return ["agentphone", "bdd", "webhook", "secret"].join("-");
@@ -293,6 +298,62 @@ function slackOauthStateFromRedirect(location: string | null): string {
     throw new Error("Expected a signed Slack OAuth state in the redirect");
   }
   return state;
+}
+
+function acceptSlackInstallCode(
+  location: string | null,
+  code: string,
+  exchange: Record<string, unknown>,
+) {
+  const authorization = new URL(location ?? "").searchParams;
+  server.use(
+    http.post(
+      "https://slack.com/api/oauth.v2.access",
+      async ({ request }) => {
+        const form = new URLSearchParams(await request.text());
+        if (
+          form.get("code") !== code ||
+          form.get("client_id") !== authorization.get("client_id") ||
+          form.get("client_secret") !== SLACK_CLIENT_SECRET ||
+          form.get("redirect_uri") !== authorization.get("redirect_uri")
+        ) {
+          return HttpResponse.json({ ok: false, error: "invalid_code" });
+        }
+        return HttpResponse.json(exchange);
+      },
+      { once: true },
+    ),
+  );
+}
+
+function acceptSlackInstallRequests(context: TestContext, installerId: string) {
+  server.use(
+    http.post("https://slack.com/api/users.info", async ({ request }) => {
+      const form = new URLSearchParams(await request.text());
+      return HttpResponse.json(slackUserInfo(context, form.get("user") ?? ""));
+    }),
+    http.post("https://slack.com/api/chat.postMessage", async ({ request }) => {
+      const form = new URLSearchParams(await request.text());
+      if (form.get("channel") !== installerId) {
+        return;
+      }
+      return HttpResponse.json({
+        ok: true,
+        channel: "D_INSTALLER",
+        ts: form.has("thread_ts") ? "1710000000.000002" : "1710000000.000001",
+      });
+    }),
+    http.post("https://slack.com/api/views.publish", async ({ request }) => {
+      const form = new URLSearchParams(await request.text());
+      if (form.get("user_id") !== installerId) {
+        return;
+      }
+      return HttpResponse.json({
+        ok: true,
+        view: { id: "V_INSTALLER", type: "home" },
+      });
+    }),
+  );
 }
 
 function slackCommandRequestBody(args: SlackCommandRequest): string {
@@ -901,7 +962,7 @@ export function createBddIntegrationApi(context: TestContext) {
 
     configureSlackOauthProvider(): void {
       mockEnv("SLACK_OAUTH_CLIENT_ID", "slack-bdd-client-id");
-      mockOptionalEnv("SLACK_OAUTH_CLIENT_SECRET", "slack-bdd-client-secret");
+      mockOptionalEnv("SLACK_OAUTH_CLIENT_SECRET", SLACK_CLIENT_SECRET);
     },
 
     configureSlackSigningSecret(): void {
@@ -918,7 +979,7 @@ export function createBddIntegrationApi(context: TestContext) {
     configureSlackAppMocks(): void {
       mockOptionalEnv("SLACK_SIGNING_SECRET", SLACK_SIGNING_SECRET);
       mockEnv("SLACK_OAUTH_CLIENT_ID", "slack-bdd-client-id");
-      mockOptionalEnv("SLACK_OAUTH_CLIENT_SECRET", "slack-bdd-client-secret");
+      mockOptionalEnv("SLACK_OAUTH_CLIENT_SECRET", SLACK_CLIENT_SECRET);
       mockEnv("APP_URL", "https://app.okou.test");
       mockEnv("OKOU_API_BACKEND_URL", SLACK_APP_INTERNAL_API_URL);
       context.mocks.s3.send.mockResolvedValue({ ContentLength: 1024 });
@@ -1104,64 +1165,71 @@ export function createBddIntegrationApi(context: TestContext) {
           profile: { email: actor.email, display_name: "Slack User" },
         });
       }
-      if (options.run) {
-        let consumed = false;
-        context.mocks.slack.oauth.v2.access.mockImplementation(
-          (...args: unknown[]) => {
-            const request = args[0];
-            if (
-              consumed ||
-              typeof request !== "object" ||
-              request === null ||
-              !("code" in request) ||
-              request.code !== `bdd-install-${teamId}`
-            ) {
-              throw new Error("Unexpected Slack installation exchange");
-            }
-            consumed = true;
-            return Promise.resolve(exchange);
-          },
-        );
-      } else {
-        context.mocks.slack.oauth.v2.access.mockResolvedValueOnce(exchange);
-      }
-      await run(() => {
-        return accept(
-          client.callback({
-            extraHeaders: extraHeaders(authHeaders(actor)),
-            query: {
-              code: `bdd-install-${teamId}`,
-              state: slackOauthStateFromRedirect(
-                started.headers.get("location"),
-              ),
+      async function completeInstall(
+        phase: "install" | "reinstall",
+        location: string | null,
+      ) {
+        const installer = phase === "install" ? actor : null;
+        const code = `bdd-${phase}-${teamId}`;
+        const grant =
+          phase === "install"
+            ? exchange
+            : {
+                ...exchange,
+                authed_user: { id: installerSlackUserId },
+                scope: undefined,
+              };
+        const useHttp = context.mocks.slack.useRealClient() === true;
+        if (useHttp) {
+          acceptSlackInstallCode(location, code, grant);
+          if (installer) {
+            acceptSlackInstallRequests(context, installerSlackUserId);
+          }
+        } else if (options.run && phase === "install") {
+          let consumed = false;
+          context.mocks.slack.oauth.v2.access.mockImplementation(
+            (...args: unknown[]) => {
+              const request = args[0];
+              if (
+                consumed ||
+                typeof request !== "object" ||
+                request === null ||
+                !("code" in request) ||
+                request.code !== code
+              ) {
+                throw new Error("Unexpected Slack installation exchange");
+              }
+              consumed = true;
+              return Promise.resolve(grant);
             },
-          }),
-          [307],
-        );
-      });
+          );
+        } else {
+          context.mocks.slack.oauth.v2.access.mockResolvedValueOnce(grant);
+        }
+        const callback = await run(() => {
+          return accept(
+            client.callback({
+              extraHeaders: extraHeaders(authHeaders(installer)),
+              query: { code, state: slackOauthStateFromRedirect(location) },
+            }),
+            [307],
+          );
+        });
+        if (useHttp && installer) {
+          const redirect = new URL(callback.headers.get("location") ?? "");
+          if (redirect.searchParams.get("status") !== "connected") {
+            throw new Error("Slack OAuth did not connect the installer");
+          }
+        }
+      }
+
+      await completeInstall("install", started.headers.get("location"));
       if (actor && botScopes === null) {
         // Bot-only reauthorization can legitimately omit its scope metadata.
         const anonymous = await run(() => {
           return accept(client.install({ query: {} }), [307]);
         });
-        context.mocks.slack.oauth.v2.access.mockResolvedValueOnce({
-          ...exchange,
-          authed_user: { id: installerSlackUserId },
-          scope: undefined,
-        });
-        await run(() => {
-          return accept(
-            client.callback({
-              query: {
-                code: `bdd-reinstall-${teamId}`,
-                state: slackOauthStateFromRedirect(
-                  anonymous.headers.get("location"),
-                ),
-              },
-            }),
-            [307],
-          );
-        });
+        await completeInstall("reinstall", anonymous.headers.get("location"));
       }
       return { teamId, botUserId, installerSlackUserId };
     },

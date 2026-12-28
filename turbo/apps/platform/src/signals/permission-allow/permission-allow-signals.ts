@@ -30,7 +30,9 @@ import {
   memberPermissionClientOptions,
   verifyPermissionCallbackThread,
 } from "./permission-action-target.ts";
-import { firewallPermissionMetadataByConnector } from "../firewall-permission-metadata.ts";
+import { builtinConnectorsReloadVersion$ } from "../external/connectors.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
+import { readFirewallPermissionMetadata } from "../firewall-permission-metadata.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import {
   isActiveUserPermissionGrant,
@@ -38,7 +40,10 @@ import {
   supportsUnknownEndpoints,
   resolveActiveUserPermissionGrantPolicy,
 } from "../user-permission-grants.ts";
-import { parseUserPermissionGrantExpiresIn } from "./permission-grant-expiration.ts";
+import {
+  parseUserPermissionGrantExpiresIn,
+  setPermissionGrantExpiresIn$,
+} from "./permission-grant-expiration.ts";
 import { i18n } from "../../i18n/index.ts";
 import type {
   PlatformConnectorPermissionMetadata,
@@ -138,9 +143,11 @@ const internalUserPermissionGrantsReload$ = state(0);
 
 /** Newly approved tools can add names to the member’s catalog. */
 export function permissionMetadataForApproval(connectorSlug: string) {
-  return computed((get) => {
+  return computed(async (get) => {
     get(internalUserPermissionGrantsReload$);
-    return get(firewallPermissionMetadataByConnector({ connectorSlug }));
+    get(builtinConnectorsReloadVersion$);
+    await get(featureSwitches$);
+    return readFirewallPermissionMetadata(get(apiClient$), connectorSlug);
   });
 }
 
@@ -359,5 +366,21 @@ export const applyPermissionAndResumeChat$ = command(
       );
     }
     return grant;
+  },
+);
+
+/** Answers a chat request. Its scope keeps the duration that was picked. */
+export const answerPermissionRequest$ = command(
+  async (
+    { set },
+    durationScope: string,
+    params: ApplyUserPermissionGrantParams & { owner: PermissionActionOwner },
+    callback: ChatActionCallback,
+    signal: AbortSignal,
+  ): Promise<PlatformUserPermissionGrant | null> => {
+    if (params.expiresIn) {
+      set(setPermissionGrantExpiresIn$, durationScope, params.expiresIn);
+    }
+    return await set(applyPermissionAndResumeChat$, params, callback, signal);
   },
 );

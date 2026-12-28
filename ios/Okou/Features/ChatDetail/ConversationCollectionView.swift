@@ -13,6 +13,7 @@ struct ConversationCollectionView<Content: View>: UIViewControllerRepresentable 
   let scroll: ConversationCollectionScroll
   let followsBottom: Bool
   var sendTransition: ConversationSendTransition?
+  var showsReplyAvatars = true
   var isLoadingHistory = false
   let phaseChanged: (ScrollPhase) -> Void
   let metricsChanged: (ConversationCollectionMetrics) -> Void

@@ -47,17 +47,9 @@ export const restoreNarrowPanelScroll$ = command(
     ) {
       return;
     }
-    const [paint] = await Promise.allSettled([
-      waitForBrowserPaint(restoreSignal),
-    ]);
+    // The page owns the frame. A reopen only invalidates the restoration.
+    await waitForBrowserPaint(signal);
     signal.throwIfAborted();
-    if (paint.status === "rejected") {
-      // Reopen cancels this layout step without ending its adopting page.
-      if (restoreSignal.aborted && paint.reason === restoreSignal.reason) {
-        return;
-      }
-      throw paint.reason;
-    }
     if (restoreSignal.aborted) {
       return;
     }

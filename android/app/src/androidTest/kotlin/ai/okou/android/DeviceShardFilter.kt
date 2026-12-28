@@ -16,9 +16,8 @@ class DeviceShardFilter(arguments: Bundle) : AbstractFilter() {
 
     override fun evaluateTest(description: Description): Boolean {
         if (count == 3) {
-            // Keep the update installation test pinned to shard 0 across renames.
+            // Balance the ~10-19s tests off shard 1 so all three shards finish together.
             if (runsOnShardZero(description)) return index == 0
-            // Keep these cases off shard 1 so all three shards finish together.
             if (runsOnShardTwo(description)) return index == 2
         }
         // Match AndroidJUnitRunner's partition, widening before abs to handle Int.MIN_VALUE.
@@ -26,28 +25,23 @@ class DeviceShardFilter(arguments: Bundle) : AbstractFilter() {
     }
 
     private fun runsOnShardZero(description: Description): Boolean =
-        description.className == NativeUpdateTest::class.java.name &&
+        description.className == NativeTextSendTest::class.java.name &&
             description.methodName ==
-                NativeUpdateTest::
-                        updateSharesProgressPreservesSearchAndKeepsTheRequiredGateAcrossRecreation
+                NativeTextSendTest::
+                        newAndExistingTextKeepNativeImeBackRecreationAndCanonicalAcceptance
                     .name
 
     private fun runsOnShardTwo(description: Description): Boolean =
         when (description.className) {
-            NativeChatListTest::class.java.name ->
+            NativeMediaPlaybackTest::class.java.name ->
                 description.methodName ==
-                    NativeChatListTest::
-                            pendingTransportAllowsSettingsAndLoadedProjectsSurviveActivityRecreation
+                    NativeMediaPlaybackTest::
+                            exoPlayerStreamsVideoCachesAcrossSignatureRotationAndPlaysAudioOnApi35
                         .name
-            NativePdfPreviewTest::class.java.name ->
+            NativeShellTest::class.java.name ->
                 description.methodName ==
-                    NativePdfPreviewTest::
-                            sandboxedPdfLoaderOpensMultiPagePdfInIsolatedProcessAndCachesAcrossSignatureRotation
-                        .name
-            NativeTextSendTest::class.java.name ->
-                description.methodName ==
-                    NativeTextSendTest::
-                            newAndExistingTextKeepNativeImeBackRecreationAndCanonicalAcceptance
+                    NativeShellTest::
+                            paletteAndLanguageChangesRecreateTheListAndReloadMemberPreferences
                         .name
             else -> false
         }

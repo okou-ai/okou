@@ -13,6 +13,8 @@ import { Loader2 } from "lucide-react";
 
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
+import { ConnectorIcon } from "./connector-icons.tsx";
+import { settingsIcon } from "./settings-icon-assets.ts";
 import { ProviderIcon } from "./provider-icons.tsx";
 
 export function DeviceAuthDialogShell({
@@ -48,9 +50,19 @@ export function DeviceAuthDialogShell({
         })}
       >
         <DialogHeader>
-          <div className="flex items-center gap-3">
+          <div
+            className={
+              iconType === "antigravity"
+                ? "flex items-center gap-3 pr-7 text-left"
+                : "flex items-center gap-3"
+            }
+          >
             <div className="flex h-5 w-5 shrink-0 items-center justify-center">
-              <ProviderIcon type={iconType} size={20} />
+              {iconType === "antigravity" ? (
+                <ConnectorIcon icon={settingsIcon("gemini")} size={20} />
+              ) : (
+                <ProviderIcon type={iconType} size={20} />
+              )}
             </div>
             <DialogTitle>{title}</DialogTitle>
           </div>

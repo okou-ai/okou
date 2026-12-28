@@ -7,12 +7,10 @@ fn guest_paths_derives_runtime_files_from_run_dir() {
 
     assert_eq!(paths.runtime_dir(), runtime_dir.as_path());
     assert_eq!(
-        paths.finalization_error_file(),
-        guest_contracts::runtime_paths::finalization_error_file(&runtime_dir).to_string_lossy()
-    );
-    assert_eq!(
-        paths.failure_diagnostic_file(),
-        guest_contracts::runtime_paths::failure_diagnostic_file(&runtime_dir).to_string_lossy()
+        paths.failure_report_file(),
+        runtime_dir
+            .join(guest_contracts::failure_report::FAILURE_REPORT_FILE)
+            .to_string_lossy()
     );
     assert_eq!(
         paths.pi_launch_payload_file(),
@@ -101,5 +99,24 @@ fn guest_paths_from_captured_env_rejects_missing_process_home() {
     assert_eq!(
         err,
         guest_contracts::runtime_paths::RuntimePathError::MissingHome
+    );
+}
+
+#[test]
+fn canonical_home_runtime_places_failure_report_in_dev_shm() {
+    let paths = GuestPaths::from_home(CANONICAL_GUEST_HOME_DIR, "run-123").unwrap();
+    assert_eq!(
+        paths.failure_report_file(),
+        guest_contracts::failure_report::failure_report_path()
+    );
+
+    let canonical_runtime =
+        guest_contracts::runtime_paths::run_dir_for_home(CANONICAL_GUEST_HOME_DIR, "run-123")
+            .unwrap();
+    let captured =
+        GuestPaths::from_captured_env("run-123", Some(&canonical_runtime), None).unwrap();
+    assert_eq!(
+        captured.failure_report_file(),
+        guest_contracts::failure_report::failure_report_path()
     );
 }

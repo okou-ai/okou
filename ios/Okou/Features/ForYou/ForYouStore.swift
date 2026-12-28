@@ -22,8 +22,6 @@ final class ForYouStore {
     let direction: ComposerDraft?
     var model: ChatModelSelection?
     var effort: String?
-    var options: ChatComposerOptions?
-    var computerAccess: ChatComputerAccess?
     let newThreadID = UUID().uuidString
     let messageID = UUID().uuidString
     let sortID = UUID().uuidString
@@ -255,8 +253,7 @@ final class ForYouStore {
     let attempt = Selection(
       cardID: card.id, optionID: optionID, direction: direction,
       model: models.flatMap { $0.models.configuration == nil ? nil : $0.selection },
-      effort: models?.requestedEffort, options: models?.connectors.submissionOptions,
-      computerAccess: models?.connectors.currentComputerAccess)
+      effort: models?.requestedEffort)
     selections[card.id] = attempt
     return attempt
   }
@@ -280,7 +277,7 @@ final class ForYouStore {
     if destination == nil {
       let thread = try await commands.createThread(
         modelSelection: attempt.model,
-        reasoningEffort: attempt.effort, composerOptions: attempt.options,
+        reasoningEffort: attempt.effort,
         clientThreadID: attempt.newThreadID)
       try Task.checkCancellation()
       workspace.list.insertCreated(thread)
@@ -291,8 +288,7 @@ final class ForYouStore {
     _ = try await commands.send(
       threadID: destination, text: document.text,
       attachments: (draft.draftAttachments ?? []).map(\.attachment),
-      document: document, clientEventID: attempt.messageID, chatThreadSortEventID: attempt.sortID,
-      computerAccess: attempt.computerAccess)
+      document: document, clientEventID: attempt.messageID, chatThreadSortEventID: attempt.sortID)
     workspace.requestRefresh(.threadList)
   }
 

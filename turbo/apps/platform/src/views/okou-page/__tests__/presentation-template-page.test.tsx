@@ -20,6 +20,7 @@ import {
   captureTemplateSubmission,
   deck,
   presentationPart,
+  serveDeck,
 } from "./template-submission-fixtures.ts";
 
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
@@ -84,6 +85,7 @@ function serveCustomPresentation(title = "Research atlas") {
 }
 
 test("presentation-template-page-001 a template opens its preview and is added only from the preview's Use", async () => {
+  serveDeck(context, "<section data-slide>Revenue</section>");
   const { editor, page } = await openTemplatePage();
   click(await findAction("button", deck.title, page));
   const modal = await screen.findByRole("dialog");
@@ -121,6 +123,7 @@ test("presentation-template-page-003 closing the page returns to the capability 
 });
 
 test("presentation-template-page-004 a cover opens its preview from both keyboard keys and gets focus back on Escape and Close", async () => {
+  serveDeck(context, "<section data-slide>Revenue</section>");
   const { editor, page } = await openTemplatePage();
   const cover = await findAction("button", deck.title, page);
   expect(cover).toHaveAttribute("aria-haspopup", "dialog");
@@ -153,6 +156,7 @@ test("presentation-template-page-004 a cover opens its preview from both keyboar
 });
 
 test("presentation-template-page-005 the Create card keeps type tabs above preview-first templates", async () => {
+  serveDeck(context, "<section data-slide>Revenue</section>");
   await openHome();
   const create = await screen.findByRole("region", { name: "Create" });
   click(within(create).getByTestId("capability-card-cover"));

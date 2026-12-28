@@ -4,6 +4,7 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.api.readBytePrefix
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
@@ -28,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -100,16 +100,15 @@ fun LocalFilePreviewScreen(
     val currentVerifiedFiles by rememberUpdatedState(verifiedFiles)
     val currentSelectedKey by rememberUpdatedState(selectedItem.accessKey)
     val currentCanAccess by rememberUpdatedState(canAccess)
-    fun targetFileFor(key: String): File? {
+    fun targetStateFor(key: String): LocalFileState? {
         val index = currentItems.indexOfFirst { it.accessKey == key }
         return when (val verified = currentVerifiedFiles.getOrNull(index)) {
-            is LocalFileState.Ready -> verified.file
-            LocalFileState.Loading ->
-                (currentItems.getOrNull(index)?.file as? LocalFileState.Ready)?.file
-            LocalFileState.Unavailable,
-            null -> null
+            // A supplied file can be saved while the viewer checks readability.
+            LocalFileState.Loading -> currentItems[index].file
+            else -> verified
         }
     }
+    fun targetFileFor(key: String): File? = (targetStateFor(key) as? LocalFileState.Ready)?.file
     fun canExport(key: String): Boolean = currentCanAccess(key) && targetFileFor(key) != null
 
     val expandedState = rememberSavedBoolean()
@@ -160,17 +159,10 @@ fun LocalFilePreviewScreen(
                 openEnabled = canOpenSelected && atRoot,
                 isCurrentDestination = { overlays.atRoot },
                 acceptSaveDestination = ::isCurrentItem,
-                writeSave = { key, uri ->
-                    val targetFile = targetFileFor(key)
-                    when {
-                        !canCommitSelected(key) -> ArtifactSaveResult.Denied
-                        targetFile == null -> ArtifactSaveResult.Failed
-                        else ->
-                            copyLocalFileToOutput(targetFile) {
-                                context.contentResolver.openDocumentOutputStream(uri)
-                            }
-                    }
-                },
+                writeSave =
+                    rememberLocalFileSaveWriter { key ->
+                        if (canCommitSelected(key)) targetStateFor(key) else null
+                    },
                 shouldPublishSaveResult = { key, outcome ->
                     when (outcome) {
                         ArtifactSaveResult.Saving -> true
@@ -542,35 +534,16 @@ private sealed interface LocalTextRead {
 private fun readBoundedLocalText(file: File): LocalTextRead {
     if (!file.isFile || !file.canRead()) return LocalTextRead.Unavailable
     return try {
-        val fileLength = file.length().takeIf { it >= 0L }
-        val probeLimit = MAX_TEXT_BYTES + 1L
-        val output = ByteArrayOutputStream()
-        var kept = 0L
-        var totalRead = 0L
-        file.inputStream().use { input ->
-            val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (totalRead < probeLimit) {
-                val toRead = minOf(chunk.size.toLong(), probeLimit - totalRead).toInt()
-                val read = input.read(chunk, 0, toRead)
-                if (read < 0) break
-                if (read > 0) {
-                    val keep = minOf(read.toLong(), MAX_TEXT_BYTES - kept).toInt()
-                    if (keep > 0) {
-                        output.write(chunk, 0, keep)
-                        kept += keep
-                    }
-                    totalRead += read
-                }
-            }
-        }
-        val truncated = totalRead > MAX_TEXT_BYTES
-        val bytes = output.toByteArray()
-        val text = decodeBoundedUtf8Text(bytes, truncated) ?: return LocalTextRead.Binary
+        val fileLength = file.length()
+        val prefix =
+            file.inputStream().use { it.readBytePrefix(MAX_TEXT_BYTES.toInt(), fileLength) }
+        val text =
+            decodeBoundedUtf8Text(prefix.bytes, prefix.hasMore) ?: return LocalTextRead.Binary
         LocalTextRead.Ready(
             text = text,
-            truncated = truncated,
-            previewBytes = bytes.size.toLong(),
-            totalBytes = fileLength?.takeIf { it >= totalRead },
+            truncated = prefix.hasMore,
+            previewBytes = prefix.bytes.size.toLong(),
+            totalBytes = fileLength.takeIf { it >= prefix.bytesRead },
         )
     } catch (_: IOException) {
         LocalTextRead.Unavailable
@@ -740,28 +713,16 @@ private fun LocalInspectedFilePage(
 ) {
     val showLoading =
         rememberPreparationSkeleton(inspection == null && file != LocalFileState.Unavailable)
-    if (
-        active &&
-            inspection !is ArtifactContent.Zip &&
-            (inspection != null || file is LocalFileState.Unavailable)
-    ) {
-        DisablePreviewFind(find)
-    }
-    ArtifactReadingPreviewFrame(
+    ArtifactReadingViewport(
         wide = wideDetail,
-        saveResult = chrome.saveResult,
-        sharing = chrome.sharing,
-        opening = chrome.opening,
-        shareSnackbar = chrome.shareSnackbar,
+        chrome = chrome,
+        active = active,
         modifier = modifier,
     ) {
-        val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
         when {
             inspection != null ->
                 FilePreviewBody(
                     content = inspection,
-                    active = active,
-                    modifier = surface,
                     onOpenEntry = onOpenEntry,
                     onOpenObject = onOpenObject,
                     returnFocusKey = returnFocusKey,
@@ -770,10 +731,12 @@ private fun LocalInspectedFilePage(
                     onOpenWith = onOpenWith,
                     openWithEnabled = openWithEnabled,
                 )
-            file is LocalFileState.Unavailable ->
-                Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
+            file is LocalFileState.Unavailable -> {
+                if (active) DisablePreviewFind(find)
+                ReadingStatus { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
+            }
             showLoading ->
-                Box(surface) {
+                ReadingStatus {
                     PreviewLoading(
                         Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio),
                         announce = active && LocalDestinationInteractive.current,

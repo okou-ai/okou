@@ -29,6 +29,7 @@ export const googleFormsProvider: AuthCodeConnectorAuthProvider<"google-forms"> 
           clientSecret,
           args.code,
           args.redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

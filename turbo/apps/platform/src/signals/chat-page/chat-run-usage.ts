@@ -138,9 +138,9 @@ export function createChatRunUsageSignals({
           if (!run) {
             return;
           }
-          const [estimate] = await Promise.allSettled([get(run.estimate$)]);
+          const estimate = await get(run.estimate$);
           signal.throwIfAborted();
-          if (estimate.status === "rejected" || !estimate.value) {
+          if (!estimate) {
             set(reloadEstimates$);
           }
         }),

@@ -10,6 +10,7 @@ import { threadNodeContract } from "@okouai/api-contracts/client/node-tunnel";
 
 import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
 import { command, computed, state, type Computed, type State } from "ccstate";
+import pLimit from "p-limit";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { pureBrowserIrohDialer$ } from "./node-tunnel-transport.ts";
@@ -167,7 +168,9 @@ export function createAgentStream(
   const reset$ = resetSignal();
   const onSync$ = state<(() => void) | undefined>(undefined);
   const current$ = state<AgentTarget | null>(null);
-  const connection$ = state<Promise<unknown> | null>(null);
+  const streamSlot$ = computed(() => {
+    return pLimit(1);
+  });
   const open$ = command(
     async ({ get, set }, target: AgentTarget, signal: AbortSignal) => {
       if (target.activity && get(openRun$) !== target.runId) {
@@ -180,19 +183,10 @@ export function createAgentStream(
       }
       set(current$, target);
       // Let a cancelled stream release its throttle slot before reopening it.
-      const previous = get(connection$);
-      if (previous) {
-        await previous;
+      await get(streamSlot$)(() => {
         signal.throwIfAborted();
-      }
-      // Both a disconnect and a failed dial end this attempt. Only a new
-      // external event can request another, even for the same run.
-      const connection = Promise.allSettled([set(scheduled$, target, signal)]);
-      set(connection$, connection);
-      await connection.finally(() => {
-        if (get(connection$) === connection) {
-          set(connection$, null);
-        }
+        return set(scheduled$, target, signal);
+      }).finally(() => {
         if (!signal.aborted) {
           set(current$, null);
         }

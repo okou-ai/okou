@@ -33,10 +33,14 @@ confirmed access loss).
   [12-color categorical palette](../shared/foundations.md#color-exceptions), and
   breakdown rows with `10dp` circular swatches and end-aligned tabular credits
   using [read-only detail cards](../shared/components.md#read-only-detail-cards)
-  (showing zero only when confirmed).
+  (showing zero only when confirmed). When values stack below their labels,
+  align the start of each value and its loading placeholder with the label
+  after the swatch and its `8dp` gap.
   - _Personal usage pack:_ Show `Purchased credits` and `Bonus credits` with the
     earliest expiration date beneath each category when active grants exist.
-  - _Workspace balance (administrators):_ Distinguish `Team plan`, `Pro plan`,
+  - _Workspace balance (administrators):_ Reserve a line for the category
+    description in each loading row. When values stack, place the amount
+    below the description. Distinguish `Team plan`, `Pro plan`,
     `Free plan`, `Promotional`, and `Pay as you go` separately with their
     category descriptions (distinguishing current-plan vs. previous-plan
     leftover credits). When auto-recharge is enabled or paused after consecutive
@@ -130,6 +134,12 @@ Back previews and returns to Settings Overview.
   [conversation credit usage](conversation.md#credit-usage).
   Navigable threads include an `Open chat` action that closes Settings into that
   chat (failing closed with feedback if the chat is no longer accessible).
+  While open, the panel reflects updates to the selected thread or member from
+  the current confirmed snapshot (including current member labels and the
+  personal unavailable-thread aggregate), preserves the last confirmed data
+  during loading or transient failures, and closes—clearing any `Open chat`
+  action without reopening later—if a refresh removes that selection or changes
+  scope or access.
 - **Empty states:** Show `No usage in this billing period.` or `No usage in this
   time range.` with `Credits you spend in threads show up here.` (`Credits your
   team spends in threads show up here.` on `Team usage`), or `No active billing
@@ -149,5 +159,5 @@ Back previews and returns to Settings Overview.
 - Verify `Credit usage` admin tabs vs. member view, independent range defaults,
   time-zone refresh, pause/return Snackbar clearing, reading position across
   background updates and shorter results, automatic tail paging, breakdown panel
-  with `Open chat` (and unavailable fail-closed), and `320dp` / `200%` stacking
-  in light and dark themes.
+  live refresh and removal dismissal with `Open chat` (and unavailable
+  fail-closed), and `320dp` / `200%` stacking in light and dark themes.

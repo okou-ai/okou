@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.artifacts.ArtifactTextTruncation as TextTruncation
 import ai.okou.android.chat.*
 import ai.okou.android.feature.artifacts.R
 import androidx.compose.foundation.layout.height
@@ -45,11 +46,10 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
             LoadNextArtifactPage(position, page) { requests++ }
             LazyColumn(Modifier.height(60.dp).testTag("list"), state = position) {
                 page.items.forEachIndexed { index, artifact ->
-                    if (grouped) {
+                    if (grouped)
                         item(key = "heading-$index") {
                             Text("Heading $index", Modifier.height(30.dp))
                         }
-                    }
                     item(key = artifact.id) { PagingTestRow(artifact.title) }
                 }
                 items(4, key = { "related-$it" }) { PagingTestRow("Related $it") }
@@ -103,7 +103,7 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
         val keyState = mutableStateOf("art-1")
         val markdownState = mutableStateOf<ArtifactMarkdownContent?>(null)
         val structuredState = mutableStateOf<ArtifactStructuredText?>(null)
-        val truncationState = mutableStateOf<ArtifactTextTruncation?>(null)
+        val truncationState = mutableStateOf<TextTruncation?>(null)
         val fakeMarkdown =
             TestArtifactMarkdownContent("rev-1") { style -> Text("Markdown body", style = style) }
 
@@ -117,11 +117,10 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
                     structured = structuredState.value,
                     truncation = truncationState.value,
                     selectionKey = keyState.value,
-                    selectionModifier = { state ->
-                        if (observedStates.lastOrNull() !== state) observedStates += state
-                        Modifier.testTag("artifact_selection_hook")
-                    },
-                )
+                ) { state ->
+                    if (observedStates.lastOrNull() !== state) observedStates += state
+                    Modifier.testTag("artifact_selection_hook")
+                }
             }
         }
 
@@ -131,9 +130,7 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
         val firstState = observedStates.single()
 
         // Truncated plain text keeps notice outside SelectionContainer while keeping same state key
-        compose.runOnIdle {
-            truncationState.value = ArtifactTextTruncation(MAX_TEXT_BYTES, 900_000L)
-        }
+        compose.runOnIdle { truncationState.value = TextTruncation(MAX_TEXT_BYTES, 900_000L) }
         tag("artifact_text_truncation_notice").assertIsDisplayed()
         tag("artifact_selection_hook").assertIsDisplayed()
         assertSame(firstState, observedStates.last())
@@ -149,12 +146,7 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
 
         compose.runOnIdle {
             structuredState.value =
-                ArtifactStructuredText.Code(
-                    language = "kt",
-                    label = "Kotlin",
-                    displayText = "val answer = 42",
-                    copyText = "val answer = 42",
-                )
+                ArtifactStructuredText.Code("kt", "Kotlin", "val answer = 42", "val answer = 42")
         }
         text("val answer = 42").assertIsDisplayed()
 
@@ -170,8 +162,7 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
         text("Markdown body").assertIsDisplayed()
 
         // Changing selectionKey allocates a fresh SelectionState
-        compose.runOnIdle { keyState.value = "art-2" }
-        compose.waitForIdle()
+        updateAndSettle { keyState.value = "art-2" }
         assertTrue(observedStates.size >= 2)
         assertNotSame(firstState, observedStates.last())
     }
@@ -226,15 +217,13 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
             val messageLinkAnchor = MessageLinkAnchor("event", isRun = false)
             val forwarded = ConversationLink.Chat(TEST_CHAT_IN_PROJECT, messageLinkAnchor)
             compose.runOnIdle {
-                history =
-                    ChatResourceHistory(
-                        ChatResourceHistory.Status.Available,
-                        ChatResourceHistory.References(
-                            external = null,
-                            forwarded = forwarded,
-                            workflows = null,
-                        ),
+                val references =
+                    ChatResourceHistory.References(
+                        external = null,
+                        forwarded = forwarded,
+                        workflows = null,
                     )
+                history = ChatResourceHistory(ChatResourceHistory.Status.Available, references)
             }
             text("Original chat").performClick()
             compose.runOnIdle {

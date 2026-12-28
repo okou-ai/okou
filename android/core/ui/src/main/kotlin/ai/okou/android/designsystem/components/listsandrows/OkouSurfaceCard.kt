@@ -1,9 +1,10 @@
 package ai.okou.android.designsystem.components.listsandrows
 
 import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.OkouSkeletonLine
+import ai.okou.android.ProvideDetailsCardWidth
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.designsystem.components.identity.OkouLogoTile
 import ai.okou.android.designsystem.components.identity.OkouLogoTileCornerRatio
 import ai.okou.android.designsystem.components.selectionandinput.OkouAddIndicator
@@ -41,7 +42,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -84,8 +84,9 @@ fun OkouSurfaceCard(
         modifier.fillMaxWidth(),
         shape = shape,
         colors = okouSurfaceCardColors(),
-        content = content,
-    )
+    ) {
+        ProvideDetailsCardWidth { Column(Modifier.fillMaxWidth(), content = content) }
+    }
 }
 
 /**
@@ -180,12 +181,13 @@ fun OkouDirectoryCard(
     }
 }
 
-/** An [OkouDirectoryCard]'s outline while its catalog loads: the tile, the name and one line. */
+/** Keep the workflow purpose above its status. Connector cards have one supporting line. */
 @Composable
 fun OkouDirectoryCardSkeleton(
     modifier: Modifier = Modifier,
     position: SegmentedRowPosition? = null,
     topOffset: Dp = 0.dp,
+    showDescription: Boolean = false,
 ) {
     val typography = MaterialTheme.typography
     OkouSurfaceCard(Modifier.okouDirectoryCardPlacement(position, topOffset).then(modifier)) {
@@ -198,18 +200,20 @@ fun OkouDirectoryCardSkeleton(
                 Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(OkouSpace.two),
             ) {
-                for ((line, width) in
-                    listOf(
-                        typography.bodyLarge.lineHeight to .4f,
-                        typography.bodySmall.lineHeight to .7f,
-                    )) {
-                    OkouSkeletonLine(
-                        lineHeight = line,
-                        modifier = Modifier.fillMaxWidth(width),
-                        barModifier =
-                            Modifier.fillMaxWidth().testTag("workspace_tool_skeleton_text"),
+                WorkspaceToolDirectorySkeletonLine(
+                    typography.bodyLarge.lineHeight,
+                    Modifier.fillMaxWidth(.4f),
+                )
+                if (showDescription) {
+                    WorkspaceToolDirectorySkeletonLine(
+                        typography.bodySmall.lineHeight,
+                        Modifier.fillMaxWidth(.9f),
                     )
                 }
+                WorkspaceToolDirectorySkeletonLine(
+                    typography.bodySmall.lineHeight,
+                    Modifier.fillMaxWidth(.7f),
+                )
             }
             Spacer(Modifier.size(OkouControl.minimumTarget))
         }

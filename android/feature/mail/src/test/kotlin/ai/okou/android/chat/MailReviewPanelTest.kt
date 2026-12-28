@@ -122,8 +122,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             }
         withMailFixture(moreDrafts = moreDrafts, keyboard = true) {
             openBatch()
-            val row = batchRow and hasText("Additional email 6")
-            val selected = awaitNode(row)
+            val selected = awaitNode(batchRow and hasText("Additional email 6"))
             selected.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(72.dp)
             selected.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val before = selected.getUnclippedBoundsInRoot().top
@@ -154,8 +153,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 val batchCard = mailCard and hasText("Release campaign") and hasClickAction()
                 awaitNode(batchCard).performClick()
                 assertPanelVisible()
-                val draftRow = batchRow and hasText("Quarterly follow-up")
-                val row = awaitNode(draftRow)
+                val row = awaitNode(batchRow and hasText("Quarterly follow-up"))
                 row.performScrollTo().assertIsDisplayed()
                 row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 val rowBounds = row.getUnclippedBoundsInRoot()
@@ -465,9 +463,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             }
         }
         waitText("Refreshed body")
-        onIdle {
-            assertTrue(fixture.batchReads.size > 1)
-        }
+        onIdle { assertTrue(fixture.batchReads.size > 1) }
     }
 
     @Test
@@ -579,8 +575,8 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             waitNode(inPanel and hasText("Bounced"))
             scrollDisplayedText(BOUNCE_REASON)
             panelText("Sent").assertDoesNotExist()
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            panelText("Bounced").assertIsDisplayed().assertTextColor(colors.error)
+            val colors = okouColors(dark = false)
+            panelText("Bounced").assertIsDisplayed().assertTextColor(colors.approvalDestructive)
             scrollDisplayedText("Open in Gmail")
             assertTextNotShown("Send", "Discard")
             clickBack()
@@ -589,7 +585,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             // The card keeps every detail line in the supporting style, as iOS `ChatCardHeader`.
             compose
                 .onNode(hasText("Bounced") and hasAnyAncestor(mailCard), useUnmergedTree = true)
-                .assertTextColor(colors.onSurfaceVariant)
+                .assertTextColor(colors.scheme.onSurfaceVariant)
         }
     }
 

@@ -9,10 +9,6 @@
     <string name="conversation_reset_done">Utilisation de Codex réinitialisée</string>
     <string name="conversation_reset_nothing">Aucune utilisation à réinitialiser.</string>
     <string name="conversation_reset_already_redeemed">Cette demande de réinitialisation a déjà été utilisée.</string>
-    <string name="options_action_select_option">Option</string>
-    <string name="options_action_confirmed">Sélection envoyée</string>
-    <string name="options_action_read_failed">Impossible de vérifier cette demande. Vous pouvez tout de même l’envoyer.</string>
-    <string name="options_action_write_failed">Impossible d’envoyer votre sélection. Veuillez réessayer.</string>
     <string name="gmail_attachment_title">Ajouter une pièce jointe Gmail</string>
     <string name="gmail_attachment_hint">Sélectionnez un fichier et vérifiez-le dans le chat avant l’envoi.</string>
     <string name="gmail_run_attachment_approve">Autoriser une fois et continuer</string>
@@ -22,7 +18,6 @@
     <string name="gmail_run_attachment_review">Okou téléchargera ces fichiers depuis Gmail et poursuivra dans cette discussion. Les copies privées seront réservées à la prochaine exécution pendant 24 heures maximum.</string>
     <string name="gmail_run_attachment_submitted">Fichiers envoyés pour une seule exécution.</string>
     <string name="gmail_run_attachment_title">Lire les pièces jointes Gmail ?</string>
-    <string name="gmail_run_attachment_scope">Pour cette exécution uniquement</string>
     <string name="gmail_run_attachment_unavailable">Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total).</string>
     <string name="gmail_run_attachment_from">De : %1$s</string>
     <string name="gmail_trigger_title">Déclencheur Gmail</string>

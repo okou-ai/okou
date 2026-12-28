@@ -2,7 +2,6 @@ import type { Clerk, ClerkStatus } from "@clerk/shared/types";
 import { command, computed, state } from "ccstate";
 import { registerClerkRouter } from "../lib/clerk-runtime.ts";
 import { onRef } from "./utils.ts";
-import { pageSignal$ } from "./page-signal.ts";
 import { detachedNavigateTo$ } from "./route.ts";
 import { ROUTES, type RoutePath } from "./route-paths.ts";
 
@@ -24,7 +23,10 @@ function isAuthV1Pathname(pathname: string): boolean {
  * sign-up routes therefore needs a new document, while their internal factor
  * and task steps remain same-document navigations without a loading flash.
  */
-export function createAuthV1ClerkSignals(clerk: Pick<Clerk, "on" | "off">) {
+export function createAuthV1ClerkSignals(
+  clerk: Pick<Clerk, "on" | "off">,
+  pageSignal: AbortSignal,
+) {
   const navigateClerkUrl$ = command(
     ({ set }, url: string, replace: boolean): void => {
       const destination = new URL(url, window.location.href);
@@ -78,8 +80,8 @@ export function createAuthV1ClerkSignals(clerk: Pick<Clerk, "on" | "off">) {
   // The provider handle arrives at its committed marker. Own the subscription
   // through onRef so replacement and unmount release the exact SDK listener.
   const attach$ = onRef(
-    command(({ get, set }, _element: HTMLSpanElement, signal: AbortSignal) => {
-      const routeSignal = AbortSignal.any([signal, get(pageSignal$)]);
+    command(({ set }, _element: HTMLSpanElement, signal: AbortSignal) => {
+      const routeSignal = AbortSignal.any([signal, pageSignal]);
       if (routeSignal.aborted) {
         return;
       }

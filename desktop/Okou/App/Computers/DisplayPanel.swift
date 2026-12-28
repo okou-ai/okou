@@ -6,6 +6,11 @@ struct DisplayPanel: View {
   @State private var pending: DesktopQuality?
   @Environment(\.dismiss) private var dismiss
 
+  private var changingDisplay: Bool {
+    guard let input = session.input, input.privacyScreen != nil else { return false }
+    return input.selecting || input.displays == nil
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
@@ -15,6 +20,11 @@ struct DisplayPanel: View {
           .buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(.secondary)
       }
       if let input = session.input {
+        if let privacy = input.privacyScreen {
+          Divider()
+          PrivacyScreenControls(input: input, current: privacy)
+          Divider()
+        }
         if let catalog = input.displays, !catalog.displays.isEmpty {
           displays(catalog, input: input)
         }
@@ -34,7 +44,7 @@ struct DisplayPanel: View {
         ForEach(DesktopQuality.allCases, id: \.self) { quality in
           Text(String(quality.height) + "p").tag(quality)
         }
-      }.pickerStyle(.segmented).labelsHidden()
+      }.pickerStyle(.segmented).labelsHidden().disabled(changingDisplay)
       if let pending {
         Text("Reconnect at \(String(pending.height))p in view-only mode?")
         HStack {
@@ -43,7 +53,7 @@ struct DisplayPanel: View {
           Button("Reconnect") {
             dismiss()
             session.quality = pending
-          }.buttonStyle(.borderedProminent)
+          }.buttonStyle(.borderedProminent).disabled(changingDisplay)
         }
       } else {
         Text("Changing quality reconnects in view-only mode.")

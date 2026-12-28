@@ -38,7 +38,7 @@ function isGrant(event: AuditEvent) {
 }
 
 // Catalog descriptions are written as sentences; a row title is a name.
-export function permissionName(description: string | undefined) {
+function permissionName(description: string | undefined) {
   const trimmed = description
     ?.trim()
     .replace(/^Cloudflare API token group: /u, "")

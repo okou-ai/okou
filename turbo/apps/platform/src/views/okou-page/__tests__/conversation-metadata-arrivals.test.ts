@@ -2,12 +2,16 @@ import {
   chatThreadMetadataContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 
 import { expect, test } from "vitest";
 import { holdResponseField } from "./browser-response-fixture.ts";
 import { click, startPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { changeChatThreadList } from "../../../mocks/mock-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   continuityThread,
   installContinuityWorkspace,
@@ -127,6 +131,130 @@ test("chat-metadata-002 A newly announced conversation can be opened by its sync
   expect(target).toHaveAttribute("aria-current", "page");
   expect(original).toHaveTextContent(live.first.title!);
   await expect(findComposerEditor()).resolves.toBeVisible();
+});
+
+test("A late startup list cannot replace a newer conversation title from realtime", async () => {
+  const thread = chatListThread(24, "Initial notes");
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 601,
+    threads: [thread],
+  });
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(chatThreadsContract.events, async ({ respond }) => {
+    if (!started.settled()) {
+      started.resolve();
+      await release.promise;
+      return respond(200, { events: [], hasMore: false });
+    }
+    return respond(200, {
+      events: [
+        chatListEvent(601, 2, "renamed", thread.id, {
+          title: "Reviewed notes",
+        }),
+      ],
+      hasMore: false,
+    });
+  });
+  const app = await startPage({ context, ...pageOptions, path: "/" });
+  await app.content;
+  await started.promise;
+  await findFastControl("link", "Initial notes");
+  changeChatThreadList();
+  await findFastControl("link", "Reviewed notes");
+  release.resolve();
+  await app.ready;
+  expect(queryFastControl("link", "Reviewed notes")).toBeInTheDocument();
+  expect(queryFastControl("link", "Initial notes")).toBeNull();
+});
+
+test("Replacing an app while a chat is loading gives the next workspace its own conversation list", async () => {
+  const original = createTestRuntime(context);
+  const next = createTestRuntime(context);
+  const old = chatListThread(21, "Former workspace");
+  const current = chatListThread(21, "Current workspace");
+  const firstGate = context.mocks.deferred<void>();
+  const replied = context.mocks.deferred<void>();
+  const { pageOptions: firstOptions } = installContinuityWorkspace(original, {
+    caseId: 602,
+    threads: [old],
+    chatListRemoteGate: firstGate.promise,
+  });
+  const pending = context.mocks.deferred<AbortSignal>();
+  context.mocks.api(
+    chatThreadMetadataContract.get,
+    async ({ request, respond }) => {
+      pending.resolve(request.signal);
+      await firstGate.promise;
+      replied.resolve();
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Former chat" },
+      });
+    },
+  );
+  const first = await startPage({
+    context: original,
+    auth: firstOptions.auth,
+    cachedChatThreadEvents: { snapshot: null, events: [] },
+    path: "/chats/" + old.id,
+  });
+  const request = await pending.promise;
+  original.dispose();
+  await expect(first.ready).rejects.toMatchObject({ name: "AbortError" });
+  expect(request.aborted).toBeTruthy();
+  cleanup();
+  const { pageOptions: nextOptions } = installContinuityWorkspace(next, {
+    caseId: 603,
+    threads: [current],
+  });
+  const second = await startPage({
+    context: next,
+    ...nextOptions,
+    path: "/chats/" + current.id,
+  });
+  await second.ready;
+  firstGate.resolve();
+  await replied.promise;
+  expect(document.title).toContain("Current workspace");
+  await findFastControl("link", /Current workspace/);
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+  expect(queryFastControl("link", "Former workspace")).toBeNull();
+});
+
+test("A chat opened from a link keeps refreshing the sidebar after leaving its page", async () => {
+  const live = await details("Release notes", undefined, "/workflows");
+  await live.app.ready;
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    chatThreadsContract.events,
+    async ({ request, respond }) => {
+      started.resolve(request.signal);
+      await release.promise;
+      return respond(200, {
+        events: [
+          chatListEvent(596, 2, "created", live.newChat.id, {
+            title: live.newChat.title,
+          }),
+        ],
+        hasMore: false,
+      });
+    },
+  );
+  live.openFirst();
+  const refresh = await started.promise;
+  await waitFor(() => {
+    expect(document.title).toContain("Release notes");
+  });
+  click(await findFastControl("link", /^New chat/));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  await findComposerEditor();
+  expect(refresh.aborted).toBeFalsy();
+  release.resolve();
+  await findFastControl("link", live.newChat.title!);
+  expect(location.pathname).toBe("/");
 });
 
 function holdTitle(late: string) {

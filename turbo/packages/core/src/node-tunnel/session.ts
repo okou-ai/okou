@@ -7,11 +7,26 @@ export interface NodeTunnelClientInfo {
   readonly version: string;
 }
 
+const fsFeatures = new Set([
+  "stat",
+  "entries",
+  "mkdir",
+  "remove",
+  "rename",
+  "writeNoOverwrite",
+  "writeConditional",
+  "fileVersion",
+  "mkdirParents",
+  "removeRecursive",
+  "renameOverwrite",
+]);
+
 export interface NodeTunnelWelcome {
   readonly version: number;
   readonly nodeId: string;
   readonly kind: NodeKind;
   readonly nodeVersion: string;
+  readonly fsFeatures?: readonly string[];
   readonly screenFeatures?: readonly string[];
   readonly chromeTabGroupTitle?: boolean;
   readonly streamGrants?: boolean;
@@ -183,6 +198,11 @@ function parseWelcome(
     nodeVersion: value.nodeVersion,
     chromeTabGroupTitle: value.chromeTabGroupTitle === true,
     streamGrants: value.streamGrants === true,
+    fsFeatures: Array.isArray(value.fsFeatures)
+      ? value.fsFeatures.filter((feature): feature is string => {
+          return typeof feature === "string" && fsFeatures.has(feature);
+        })
+      : [],
     screenFeatures: Array.isArray(value.screenFeatures)
       ? value.screenFeatures.filter((feature): feature is string => {
           return typeof feature === "string";

@@ -1,6 +1,7 @@
 import { toCanvas } from "html-to-image";
 import type { PdfRasterImage } from "../message-pdf/types.ts";
 import {
+  type CssTreeRuntime,
   type HtmlPreviewBlock,
   createHtmlPreviewTemplate,
   htmlPreviewImageData,
@@ -79,8 +80,9 @@ export async function renderHtmlPreviewImages(
   imageUrls: ReadonlyMap<string, string>,
   baseUrl: string,
   signal: AbortSignal,
+  cssTree: CssTreeRuntime,
 ): Promise<PdfRasterImage[]> {
-  const template = createHtmlPreviewTemplate(block, baseUrl);
+  const template = createHtmlPreviewTemplate(block, baseUrl, cssTree);
   const replacements = new Map<string, string>();
   for (const reference of template.images) {
     replacements.set(
@@ -105,7 +107,12 @@ export async function renderHtmlPreviewImages(
   signal.addEventListener("abort", remove, { once: true });
   document.body.append(frame);
   const render = async (): Promise<PdfRasterImage[]> => {
-    const prepared = createHtmlPreviewTemplate(block, baseUrl, replacements);
+    const prepared = createHtmlPreviewTemplate(
+      block,
+      baseUrl,
+      cssTree,
+      replacements,
+    );
     const root = await loadHtmlPreviewFrame(frame, prepared.html, signal);
     signal.throwIfAborted();
     for (const details of root.querySelectorAll("details")) {
@@ -186,11 +193,8 @@ export async function renderHtmlPreviewImages(
     canvas.height = 0;
     return images;
   };
-  const [rendering] = await Promise.allSettled([render()]);
-  signal.removeEventListener("abort", remove);
-  frame.remove();
-  if (rendering.status === "rejected") {
-    throw rendering.reason;
-  }
-  return rendering.value;
+  return await render().finally(() => {
+    signal.removeEventListener("abort", remove);
+    frame.remove();
+  });
 }

@@ -4,7 +4,6 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactImageViewerState
@@ -79,7 +78,7 @@ fun resolveArtifactPreviewMode(
         kind == ArtifactKind.Image -> ArtifactPreviewMode.Image
         kind?.isVideoKind == true -> ArtifactPreviewMode.Video
         kind == ArtifactKind.Pdf -> ArtifactPreviewMode.Pdf
-        preview?.isHosted == true -> ArtifactPreviewMode.Presentation
+        kind?.isHostedWebKind == true || preview?.isHosted == true -> ArtifactPreviewMode.HostedWeb
         preview?.item == null -> fallbackMode
         else -> ArtifactPreviewMode.Standard
     }
@@ -98,12 +97,14 @@ internal fun artifactPreviewDescription(
     val kind = preview?.item?.kind ?: fallbackKind
     return stringResource(
         when (mode) {
-            ArtifactPreviewMode.Image -> R.string.artifact_image
+            ArtifactPreviewMode.Image -> MediaR.string.artifact_image
             ArtifactPreviewMode.Video ->
                 if (kind == ArtifactKind.Avatar) MediaR.string.artifact_avatar
                 else MediaR.string.artifact_video
             ArtifactPreviewMode.Pdf -> MediaR.string.artifact_pdf
-            ArtifactPreviewMode.Presentation -> MediaR.string.artifact_presentation
+            ArtifactPreviewMode.HostedWeb ->
+                if (kind == ArtifactKind.Website) MediaR.string.artifact_site
+                else MediaR.string.artifact_presentation
             ArtifactPreviewMode.Standard -> MediaR.string.artifact_file
         },
     )
@@ -181,9 +182,9 @@ internal fun ArtifactPreviewViewportBody(
                 selectionQuote = pdfSelectionQuote,
             )
         }
-        ArtifactPreviewMode.Presentation -> {
+        ArtifactPreviewMode.HostedWeb -> {
             val scrollPosition = webScrollPosition ?: rememberSavedInt()
-            PresentationViewerPage(
+            HostedWebViewerPage(
                 preview = source.preview,
                 description = description,
                 modifier = modifier,

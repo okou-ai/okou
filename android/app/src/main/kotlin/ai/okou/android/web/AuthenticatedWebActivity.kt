@@ -1,35 +1,33 @@
 package ai.okou.android.web
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.OkouActivityTheme
 import ai.okou.android.OkouApplication
 import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
 import ai.okou.android.OkouThemeMode
-import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.enableOkouEdgeToEdge
+import ai.okou.android.findActivity
 import ai.okou.android.observeUpdateChecks
 import ai.okou.android.state.SavedStatePolicy
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Bundle
+import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.graphics.drawable.toDrawable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -43,25 +41,16 @@ internal data class AuthenticatedWebLaunchRequest(
     val colorPalette: OkouColorPalette,
 )
 
-internal fun AuthenticationState.matchesScope(scope: AuthenticatedWebSessionScope): Boolean {
-    if (!initialized || failed || !complete) return false
-    val current = session ?: return false
-    return current.active &&
-        current.userId == scope.userId &&
-        current.sessionId == scope.sessionId &&
-        current.workspaceId == scope.workspaceId
-}
-
 @Composable
 internal fun rememberAuthenticatedWebOpener(
-    sessionScope: AuthenticatedWebSessionScope,
+    sessionScope: AuthenticatedWebSessionScope?,
     themeMode: () -> OkouThemeMode = { OkouThemeMode.SYSTEM },
     colorPalette: () -> OkouColorPalette = { OkouColorPalette.DEFAULT },
     supportedOverride: Boolean? = null,
 ): AuthenticatedWebOpener? {
     val context = LocalContext.current
     val app = context.applicationContext as? OkouApplication ?: return null
-    if (supportedOverride == false) return null
+    if (sessionScope == null || supportedOverride == false) return null
     val policy = app.authenticatedWebPolicy
     val latestThemeMode by rememberUpdatedState(themeMode)
     val latestColorPalette by rememberUpdatedState(colorPalette)
@@ -79,7 +68,6 @@ internal fun rememberAuthenticatedWebOpener(
                         url = cleanUrl,
                         title = title,
                         sessionScope = sessionScope,
-                        launchToken = app.authenticatedWebLaunchToken,
                         themeMode = latestThemeMode(),
                         colorPalette = latestColorPalette(),
                     )
@@ -98,52 +86,46 @@ class AuthenticatedWebActivity : AppCompatActivity() {
             extractLaunchRequest(
                 intent = intent,
                 policy = it.authenticatedWebPolicy,
-                expectedLaunchToken = it.authenticatedWebLaunchToken,
+                expectedLaunchToken = it.authenticatedWebProfileStore.launchToken.value,
                 expectedApiOrigin = BuildConfig.API_ORIGIN,
             )
         }
-        if (
-            app == null ||
-                request == null ||
-                app.updates.required.value != false ||
-                !app.authentication.state.value.matchesScope(request.sessionScope)
-        ) {
+        if (app == null || request == null || app.updates.required.value != false) {
+            finish()
+            return
+        }
+        val store = app.authenticatedWebProfileStore
+        if (!store.isCurrent(request.sessionScope)) {
             finish()
             return
         }
         app.observeUpdateChecks(lifecycle)
         setContent {
-            val authState by app.authentication.state.collectAsStateWithLifecycle()
-            val updateRequired by app.updates.required.collectAsStateWithLifecycle()
-            val sessionValid =
-                updateRequired == false && authState.matchesScope(request.sessionScope)
-            LaunchedEffect(sessionValid) {
-                if (!sessionValid) finish()
-            }
-            val systemDark = isSystemInDarkTheme()
-            val dark = request.themeMode.resolveDark(systemDark)
-            LaunchedEffect(dark) { enableOkouEdgeToEdge(dark) }
-            OkouTheme(dark, request.colorPalette) {
-                val colors = MaterialTheme.colorScheme
-                val windowBackground = colors.background.toArgb()
-                LaunchedEffect(windowBackground) {
-                    window.setBackgroundDrawable(windowBackground.toDrawable())
-                }
-                Surface(Modifier.fillMaxSize(), color = colors.background) {
-                    if (sessionValid) {
-                        AuthenticatedWebScreen(
-                            destinationUrl = request.url,
-                            initialTitle = request.title,
-                            sessionScope = request.sessionScope,
-                            policy = app.authenticatedWebPolicy,
-                            profileStore = app.authenticatedWebProfileStore,
-                            sessionTransfer = app.authenticatedWebSessionTransfer,
-                            onClose = ::finish,
-                            webViewFactory = app::createAuthenticatedWebView,
-                        )
-                    }
+            OkouActivityTheme(request.themeMode, request.colorPalette) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    AuthenticatedWebScreen(
+                        destinationUrl = request.url,
+                        initialTitle = request.title,
+                        sessionScope = request.sessionScope,
+                        policy = app.authenticatedWebPolicy,
+                        profileStore = store,
+                        sessionTransfer = app.authenticatedWebSessionTransfer,
+                        onClose = ::finish,
+                        webViewFactory = app::createAuthenticatedWebView,
+                    )
                 }
             }
+        }
+        // Revoke even while a file picker or another window covers the WebView.
+        lifecycleScope.launch {
+            combine(store.validity(request.sessionScope), app.updates.required) { valid, required ->
+                    valid && required == false
+                }
+                .first { valid -> !valid }
+            // finish() can defer destruction. Detach the composition now so onRelease
+            // cancels any pending SSO transfer and stops the WebView before we return.
+            requireViewById<ViewGroup>(android.R.id.content).removeAllViews()
+            finish()
         }
     }
 
@@ -178,7 +160,6 @@ class AuthenticatedWebActivity : AppCompatActivity() {
             url: HttpUrl,
             title: String,
             sessionScope: AuthenticatedWebSessionScope,
-            launchToken: String,
             themeMode: OkouThemeMode = OkouThemeMode.SYSTEM,
             colorPalette: OkouColorPalette = OkouColorPalette.DEFAULT,
         ): Intent =
@@ -190,7 +171,7 @@ class AuthenticatedWebActivity : AppCompatActivity() {
                 putExtra(EXTRA_USER_ID, sessionScope.userId)
                 putExtra(EXTRA_SESSION_ID, sessionScope.sessionId)
                 putExtra(EXTRA_WORKSPACE_ID, sessionScope.workspaceId)
-                putExtra(EXTRA_LAUNCH_TOKEN, launchToken)
+                putExtra(EXTRA_LAUNCH_TOKEN, sessionScope.launchToken)
                 putExtra(EXTRA_THEME_MODE, themeMode.name)
                 putExtra(EXTRA_COLOR_PALETTE, colorPalette.name)
             }
@@ -239,19 +220,11 @@ class AuthenticatedWebActivity : AppCompatActivity() {
                         userId = userId,
                         sessionId = sessionId,
                         workspaceId = workspaceId,
+                        launchToken = expectedLaunchToken,
                     ),
                 themeMode = themeMode,
                 colorPalette = colorPalette,
             )
-        }
-
-        private fun Context.findActivity(): Activity? {
-            var current: Context? = this
-            while (current is ContextWrapper) {
-                if (current is Activity) return current
-                current = current.baseContext
-            }
-            return current as? Activity
         }
     }
 }

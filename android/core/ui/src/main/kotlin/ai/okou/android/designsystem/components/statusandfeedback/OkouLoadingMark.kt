@@ -1,13 +1,10 @@
 package ai.okou.android.designsystem.components.statusandfeedback
 
+import ai.okou.android.animationCycleFraction
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.rememberAnimationActive
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import ai.okou.android.rememberAnimationFrameMillis
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
@@ -28,7 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private const val MarkRatio = 800f / 803f
-private const val SweepMillis = 2_400
+private const val SweepMillis = 2_400L
 
 /** The wedge starts over 12 o'clock; a sweep gradient starts at 3 o'clock. */
 private const val SweepStart = -166.5f
@@ -68,16 +65,8 @@ fun OkouLoadingMark(modifier: Modifier = Modifier, width: Dp = 56.dp) {
     val ink = if (okou.dark) okou.tokens.gray500 else okou.tokens.gray400
     val mark = painterResource(R.drawable.okou_logomark)
     val texture = painterResource(R.drawable.okou_loading_texture)
-    val turn =
-        if (!rememberAnimationActive()) null
-        else
-            rememberInfiniteTransition(label = "loading mark")
-                .animateFloat(
-                    0f,
-                    360f,
-                    infiniteRepeatable(tween(SweepMillis, easing = LinearEasing)),
-                    label = "sweep",
-                )
+    val active = rememberAnimationActive()
+    val frameMillis = rememberAnimationFrameMillis(active)
     Box(
         modifier.width(width).aspectRatio(MarkRatio).drawWithCache {
             onDrawBehind {
@@ -96,8 +85,9 @@ fun OkouLoadingMark(modifier: Modifier = Modifier, width: Dp = 56.dp) {
                     val cover = Size(size.width * 1.5f, size.height * 1.5f)
                     onDrawBehind {
                         with(texture) { draw(size, colorFilter = tint) }
-                        if (turn != null) {
-                            rotate(SweepStart + turn.value) {
+                        if (active) {
+                            val phase = animationCycleFraction(frameMillis.longValue, SweepMillis)
+                            rotate(SweepStart + phase * 360f) {
                                 drawRect(wedge, reach, cover, blendMode = BlendMode.DstIn)
                             }
                         }

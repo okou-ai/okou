@@ -33,6 +33,7 @@ export const googleSearchConsoleProvider: AuthCodeConnectorAuthProvider<"google-
           clientSecret,
           code,
           redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

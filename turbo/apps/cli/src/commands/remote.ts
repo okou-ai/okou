@@ -134,11 +134,6 @@ async function resolveConnection(
 
 async function updateComputer(id: string) {
   const device = await resolveConnection(id, true);
-  if (device.kind === "android") {
-    throw new Error(
-      "Remote update is unavailable on Android. Update the app on the phone.",
-    );
-  }
   if (device.sharedWithMe) {
     throw new Error("Only the owner can update a Desktop or Node connection.");
   }
@@ -472,10 +467,16 @@ function displayAccess(device: ResolvedConnection) {
 }
 
 function daemonService(connection: ResolvedConnection) {
+  const supportsResources =
+    !connection.sharedWithMe &&
+    (connection.services === undefined ||
+      connection.services.some((item) => {
+        return item.service === "resources";
+      }));
   return {
-    service: connection.sharedWithMe
-      ? ("shared-control" as const)
-      : ("control" as const),
+    service: supportsResources
+      ? ("control" as const)
+      : ("shared-control" as const),
   };
 }
 

@@ -26,6 +26,26 @@ data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: S
 private fun String.hasParentTraversal(): Boolean =
     split('/').any { it.replace("%2e", ".", ignoreCase = true) == ".." }
 
+/** A single parse shared by action classification and ordinary link handling. */
+class PlatformUrlCandidate(
+    val value: String,
+    val webOrigin: String = TrustedPlatformUrls.defaultWebOrigin,
+    apiOrigin: String = TrustedPlatformUrls.defaultApiOrigin,
+) {
+    val parsed =
+        TrustedPlatformUrls.parseHttpUrl(
+            value,
+            relativeBase = if (value.startsWith('/')) webOrigin.toHttpUrlOrNull() else null,
+        )
+
+    val trustedOrigin =
+        parsed != null &&
+            (parsed.relative ||
+                TrustedPlatformUrls.isTrustedPlatformOrigin(parsed.url, webOrigin, apiOrigin))
+
+    val trustedUrl = parsed?.takeIf { trustedOrigin && !it.hasParentTraversal }?.url
+}
+
 object TrustedPlatformUrls {
     private data class OriginDefaults(
         val webOrigin: String,
@@ -191,13 +211,7 @@ object TrustedPlatformUrls {
         value: String,
         webOrigin: String = defaultWebOrigin,
         apiOrigin: String = defaultApiOrigin,
-    ): HttpUrl? {
-        val parsed = parseHttpUrl(value, webOrigin.toHttpUrlOrNull()) ?: return null
-        return parsed.url.takeIf {
-            !parsed.hasParentTraversal &&
-                (parsed.relative || isTrustedPlatformOrigin(it, webOrigin, apiOrigin))
-        }
-    }
+    ): HttpUrl? = PlatformUrlCandidate(value, webOrigin, apiOrigin).trustedUrl
 
     private fun rawHttpPath(value: String): String? {
         if (

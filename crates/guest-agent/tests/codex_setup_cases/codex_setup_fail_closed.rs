@@ -6,7 +6,7 @@
 use crate::common;
 use cli_test_support::json_fixture::read_json_lines;
 
-use guest_contracts::diagnostics::{FailureClass, FailureDiagnostic};
+use guest_contracts::diagnostics::FailureClass;
 use serde_json::Value;
 use shell_quote::quote_shell_arg;
 use std::path::Path;
@@ -56,15 +56,23 @@ async fn codex_setup_failure_exits_before_cli_spawn() -> TestResult {
         "guest-agent must not launch Codex after setup fails"
     );
 
-    let error_path = guest_contracts::runtime_paths::finalization_error_file(&runtime_dir);
-    let error = std::fs::read_to_string(error_path)?;
+    let report_path = runtime_dir.join(guest_contracts::failure_report::FAILURE_REPORT_FILE);
+    let report = guest_contracts::failure_report::GuestFailureReport::decode(
+        &std::fs::read(&report_path)?,
+        "codex-auth-setup-fail-closed",
+    )
+    .ok_or("missing guest failure report")?;
+    let error = report
+        .error_message
+        .ok_or("missing guest failure error message")?;
     assert!(
         error.contains("Codex setup failed"),
         "guest error should describe Codex setup failure: {error}"
     );
 
-    let diagnostic_path = guest_contracts::runtime_paths::failure_diagnostic_file(&runtime_dir);
-    let diagnostic: FailureDiagnostic = serde_json::from_slice(&std::fs::read(diagnostic_path)?)?;
+    let diagnostic = report
+        .diagnostic
+        .ok_or("missing guest failure diagnostic")?;
     assert_eq!(diagnostic.failure_class, FailureClass::CliExecutionError);
 
     let sandbox_ops_path = guest_contracts::runtime_paths::sandbox_ops_log_file(&runtime_dir);
@@ -141,8 +149,15 @@ async fn codex_setup_rejects_symlinked_home_before_model_catalog_write() -> Test
         "Codex setup must not write model catalog through symlinked CODEX_HOME"
     );
 
-    let error_path = guest_contracts::runtime_paths::finalization_error_file(&runtime_dir);
-    let error = std::fs::read_to_string(error_path)?;
+    let report_path = runtime_dir.join(guest_contracts::failure_report::FAILURE_REPORT_FILE);
+    let report = guest_contracts::failure_report::GuestFailureReport::decode(
+        &std::fs::read(&report_path)?,
+        "codex-auth-setup-symlink-fail-closed",
+    )
+    .ok_or("missing guest failure report")?;
+    let error = report
+        .error_message
+        .ok_or("missing guest failure error message")?;
     assert!(
         error.contains("Codex setup failed"),
         "guest error should describe Codex setup failure: {error}"

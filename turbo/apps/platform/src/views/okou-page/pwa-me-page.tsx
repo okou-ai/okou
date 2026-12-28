@@ -1,11 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useLoadable,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -34,7 +28,6 @@ import {
 import { assistantName$ } from "../../signals/branding.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { handleAccountAction$ } from "../../signals/okou-page/nav.ts";
-import { pwaMeSubscriptionUsageRows$ } from "../../signals/okou-page/pwa-me-page.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { UserAvatar } from "../components/avatar.tsx";
 import { Link } from "../router/link.tsx";
@@ -51,7 +44,10 @@ import {
   SubscriptionLinkingProviderItems,
   useSubscriptionLinkingEntry,
 } from "./subscription-linking.tsx";
-import { AccountMenuSubscriptionsPanel } from "./sidebar-subscriptions.tsx";
+import {
+  AccountMenuSubscriptionsPanel,
+  useSubscriptionUsageRows,
+} from "./sidebar-subscriptions.tsx";
 import { SidebarUpgradeCard } from "./sidebar-upgrade.tsx";
 
 type AccountProfile = ReturnType<typeof useAccountProfile>;
@@ -149,12 +145,7 @@ function MeMenu({
 }
 
 function MeSubscriptions({ reset }: { readonly reset: AccountReset }) {
-  const subscriptions = useLoadable(pwaMeSubscriptionUsageRows$);
-  const resolvedRows = useLastResolved(pwaMeSubscriptionUsageRows$);
-  const rows = resolvedRows ?? [];
-  const loading =
-    subscriptions.state === "loading" && resolvedRows === undefined;
-
+  const { loading, rows } = useSubscriptionUsageRows();
   if (!loading && rows.length === 0) {
     return null;
   }
@@ -164,7 +155,7 @@ function MeSubscriptions({ reset }: { readonly reset: AccountReset }) {
       <AccountMenuSubscriptionsPanel
         loading={loading}
         rows={rows}
-        resetPending={reset.actionPending || subscriptions.state !== "hasData"}
+        resetPending={reset.actionPending}
         onResetCodexUsage={reset.handleOpenCodexReset}
         resetControl="button"
       />
@@ -322,7 +313,7 @@ export function PwaMePage() {
   const profile = useAccountProfile();
   const onAccountAction = useSet(handleAccountAction$);
   const actions = useAccountActions(profile, onAccountAction);
-  const reset = useAccountCodexReset(profile.subscriptionRowsCacheKey);
+  const reset = useAccountCodexReset();
   const { accountDisplay } = profile;
 
   return (
@@ -357,7 +348,7 @@ export function PwaMePage() {
               <OrgSwitcher />
             </div>
           </section>
-          <MeUsage actions={actions} reset={reset} />
+          <MeUsage key={profile.sessionKey} actions={actions} reset={reset} />
           <SidebarUpgradeCard placement="page" />
           <MeNavigation profile={profile} actions={actions} />
           <MeAccounts profile={profile} actions={actions} />

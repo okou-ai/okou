@@ -30,16 +30,23 @@ owns the viewport. Share selection mode switches to opaque chrome.
   calm, a send in progress shows a leading circular spinner before the user
   bubble (on Android, `14dp` in a `16dp` slot `8dp` before the bubble centered
   on its first line). A send whose delivery failed or could not be confirmed
-  displays a failed-delivery caption beneath the bubble (`Not sent` on Android,
-  `Delivery not confirmed` on iOS) with `Check and retry`.
+  displays a failed-delivery caption beneath the bubble (`Not sent` on Android;
+  `Message not sent. <reason>` on client rejection or `Delivery not confirmed`
+  on unconfirmed outcomes on iOS) with `Check and retry`.
 - **Day labels:** Name a new calendar day on a centered `serif` italic label
   between two horizontal rules above its first message. Name `Today` only after
   a visible `Yesterday`; a chat that begins today shows no date.
 - **New Chat welcome:** Center the `56`-unit Okou avatar over one of the
   rotating shared mobile new-chat greeting taglines (7 without a first name, 16
   with a first name when the account has one), drawn anew for each new chat with
-  no supporting text, animating tagline words in over `720ms` (`70ms` per-word
-  stagger, settling immediately under reduced motion). Show the
+  no supporting text. Lay the entire tagline out as a single native centered
+  heading paragraph (preserving native word spacing, balanced/heading line
+  breaks, UAX #14 punctuation rules including `\u00A0` before French `?`,
+  mixed-script baseline alignment, Dynamic Type / `200%` font scaling, and
+  RTL/BiDi), and animate locale-segmented word units in over `720ms` (`70ms`
+  stagger, capping total stagger span at `560ms` for taglines over 8 segments,
+  settling to direct native rendering with zero active layers or filters at rest
+  and immediately under reduced motion). Show the
   [composer](composer.md#input-layout) independently of transcript load state.
 
 ### Platform differences (Transcript and app bar)
@@ -74,9 +81,10 @@ owns the viewport. Share selection mode switches to opaque chrome.
     and keyboard leave too little room to show it whole.
 - **iOS:**
   - **Titleless glass header:** Floats over a `.soft` top scroll-edge blur with
-    no inline title bar: a leading `44pt` Liquid Glass `menu` button (carrying
-    the unread dot when unread chats exist, or `chevron-left` when opened from
-    For You) and a trailing `44pt` Liquid Glass `…` overflow menu titled with
+    no inline title bar. Show the leading `44pt` Liquid Glass `menu` button
+    (`Open sidebar`, with the unread dot when needed) only when the list is
+    hidden. Chats opened from For You keep their `chevron-left` back action.
+    Keep the trailing `44pt` Liquid Glass `…` overflow menu titled with
     the chat name (`Pin chat`/`Unpin chat`, `Share chat`, `Rename`, `Move to
     project`, `Status` submenu, `Mute chat`/`Unmute chat`, `Mark as unread` when
     unmuted, `Archive chat`/`Unarchive chat`; pin reordering via `Move up`/
@@ -279,8 +287,9 @@ type so redactions survive viewing, copying, and sharing.
 
 - **Cache-first & access revocation:** Show local history immediately (including
   background-saved replies while foreground refresh is pending), using loading
-  skeletons on cold uncached opens and
-  [ongoing retry](../shared/state-and-feedback.md#automatic-retries). Sync
+  skeletons on cold uncached opens and each platform's
+  [automatic retry policy](../shared/state-and-feedback.md#automatic-retries)
+  (ongoing backoff on Android; bounded `1s`/`3s` read recovery on iOS). Sync
   validated snapshots and forward incremental updates while holding the visible
   anchor. Confirmed deletion or access denial immediately clears history and any
   saved position (never overridden by stale saves or list omissions of hidden
@@ -310,7 +319,9 @@ type so redactions survive viewing, copying, and sharing.
   - **Session reading position:** Retains scroll position in memory per resident
     chat during the session (not persisted across cold restarts across a 200-chat
     table) and opens cold chats at the latest turn unless navigated to a direct
-    message target.
+    message target. Show the first transcript frame at that destination. At the
+    same width, reopening a rendered HTML preview keeps the text below it in
+    place while its contents reload.
 
 ### Live transcript motion
 
@@ -388,7 +399,12 @@ is active or if it fails or stops.
 
 ### Reply identity
 
-The `28 × 28` Okou avatar (corners at `0.3×` its size, shared brand texture,
+When the user hides reply avatars in Lab, omit the Okou avatar,
+its animation, accessibility element, loading placeholder and any avatar-only
+spacing throughout the transcript. Keep activity, work summaries, status cards,
+actions and share selection controls. The New Chat welcome is unchanged.
+
+By default, the `28 × 28` Okou avatar (corners at `0.3×` its size, shared brand texture,
 character cropped so head and green collar fill the tile) stands alone on the
 line above the reply, `8` over its text, with no visible name label beside it
 and accessible name `Okou`. The avatar shares its line with the turn's work
@@ -424,7 +440,9 @@ summary above it. Stop stands only in the composer's send position; see
 
 When a stop cannot be confirmed, show a status banner over the composer reading
 `Stopping has not been confirmed.` with `Check status` and `Stop again`,
-clearing automatically once the run settles.
+clearing automatically once the run settles. On Android, keep the actions on
+one line when they fit. Otherwise, move `Stop again` below `Check status` so
+both labels remain readable and each action has its own touch target.
 
 - **Activity fallback copy & icon:**
   - **Android:** Falls back to `Waiting in queue…` (Unicode ellipsis) when
@@ -432,8 +450,9 @@ clearing automatically once the run settles.
     (or the avatar's `28dp` line when shared), `16dp` status slot (animated
     thinking logomark in both queued and active states, cycling a brand
     palette—amber/coral, coral/pink, blue/light blue, teal/lime, `1.44s` hold
-    and `0.56s` blend—with a `1.4s` breathing brush-stroke ink and a sheen sweep
-    every `5.6s`; held still in amber at reduced motion and paused
+    and `0.56s` blend—with a `2.8s` breathing brush-stroke ink (`1.4s` each way)
+    and a sheen sweep every `5.6s`; held still in amber at reduced motion and
+    paused
     offscreen/background), `8dp` gaps, single-line `bodyMedium`
     `OnSurfaceVariant` status, and `24dp` optical clearance from final activity,
     stopped status, failure card border, reply actions, or completion footer to
@@ -707,7 +726,7 @@ built-in default/preset model aliases under `Okou`.
 
 - **Android:** Uses `16dp` `coins` icon + tabular `labelMedium` count. On a cold
   read, reserves a blank non-interactive `72dp`-wide slot (no skeleton) and
-  fades the total in over `150ms` decelerating when loaded, releasing width
+  fades the total in over `150ms` (`press` ease-out) when loaded, releasing width
   silently on empty or failed reads without shifting row height or sibling icons
   (dropping the row if no other actions remain). Reuses cached totals
   immediately from [process memory](../shared/state-and-feedback.md#data-patterns)
@@ -733,7 +752,8 @@ cap) above `16dp`-inset
   suggestion summaries, notes, inline reference titles, earlier replies, alt
   text, filenames) case-insensitively after IME commit; an empty field browses
   sent requests (labeling attachment/reference-only prompts by type).
-- Groups results by local calendar day newest-first (`Today`, `Yesterday`,
+- On Android, reserve the first date heading above the loading rows.
+- Group results by local calendar day newest-first (`Today`, `Yesterday`,
   localized month/day, year when different, trailing `Date unavailable`),
   showing local clock time in `bodySmall` and bolding matches. Empty states:
   `No messages to search` / `No matching messages`.
@@ -748,22 +768,39 @@ Currently implemented on Android. Opens from the `⋮` overflow via
 [360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
 (`768dp` cap) using
 [segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
-(`44dp` leading tile with `27%` corners, `16dp` trailing chevron) in section
-order: `Artifacts`
+(`44dp` leading tile with `27%` corners, `16dp` trailing chevron). Show `Artifacts`
 (newest-first with tail pagination and the same
 [live updates](artifacts.md#artifact-catalog) and
 [artifact actions](artifacts.md#favorites-and-deletion) as the directory),
-`Origin`, `Previously triggered workflows`, and `Related chats`. Display
-persisted per-chat cache immediately and sync on open. Show full empty only when
-every section is confirmed empty (`No artifacts yet` if only Artifacts is
-empty); report section refresh failures on confirmed content via the Resources
-Snackbar without discarding existing rows. Returning from a preview restores the
-opening artifact's position. Keyboard navigation also restores focus to that
-artifact (or the nearest surviving row / Back button if removed).
+then `Origin` for external sources, `Previously triggered workflows`, and
+`Related chats`.
+
+Display this chat's saved resources immediately and sync on open. Show the full
+empty state only when every section is confirmed empty (`No artifacts yet` if
+only Artifacts is empty). If a section refresh fails temporarily, keep its
+confirmed rows visible while the user still has access and report the failure
+in the Resources Snackbar. Returning from a preview restores the opening
+artifact's position. Keyboard navigation also restores focus to that artifact
+(or the nearest surviving row / Back button if removed).
 
 The workflow section reflects earlier triggers in the conversation. A workflow
 can remain here after its automation is removed. When a workflow is created in
 this chat, refresh the visible section using only those earlier references.
+
+In `Related chats`, combine chats created from this conversation with chats
+that exchanged messages with it. Show only chats visible in the workspace.
+Omit a chat if either source marks it unavailable. If this conversation began
+with a forwarded message or a fork, list the source chat first with the
+subtitle `Origin` when available. Show each chat only once. For the remaining
+rows, use the title from each chat's latest activity (creation or last message
+exchanged) and sort by that activity, newest first.
+
+If one source temporarily fails, combine fresh results from the other with any
+still-accessible chats last confirmed by the failed source. If retries fail,
+show `Couldn’t load related chats` once in the Resources Snackbar. If either
+source confirms [loss of access](../shared/state-and-feedback.md#data-patterns),
+clear all rows and saved results for this conversation's `Related chats` and
+show `Related chats are no longer available` in their place.
 
 ## Chat automations
 
@@ -804,6 +841,12 @@ rules deliver here.
 
 ## Verification
 
+- On Android, check the first row of Find messages stays below the date
+  heading as history arrives, including with large text.
+- Check both avatar settings during first send, history loading,
+  queued and streaming replies, completion, failure, stop and share selection.
+  Check that dates and work summaries remain visible and the selection mark
+  never overlaps a reply.
 - Verify transcript layout, spacing, and visual details in light and dark on
   both Android and iOS: `20`-unit margins, `6`-unit assistant prose inset, user
   bubble fill/inset, attachments above bubbles, avatar-only reply header,
@@ -823,6 +866,13 @@ rules deliver here.
   voice playback (`245 × 48` full vs. `136 × 44` compact), and native selection
   `Quote` and `Fork`.
 - On Android:
+  - Check that both stop banner actions remain reachable with long translations
+    and large text in a narrow window. Both are disabled during a status check.
+  - In `Related chats`, verify that a chat created here and later contacted
+    appears once, ordered by the latest exchange. When one source fails to
+    refresh, check for updated and retained rows together with one Snackbar.
+    Revoke access and check that the notice replaces every row. Reopen
+    `Chat resources` and verify the saved rows stay hidden.
   - Compare a folder-only message and a mixed message with a long file path
     before and after retry; check the same names and types after a draft edit on
     another device, including when the computer is disconnected.
@@ -857,6 +907,9 @@ rules deliver here.
     focus return, and Chat automations (`View automation`, `Run now`, cross-view
     sync) across narrow/wide screens, light/dark, RTL, and `200%` font scale.
 - On iOS:
+  - Switch away from and back to a long reply with an HTML preview. Check both
+    the latest turn and a saved reading position. Earlier turns must not flash
+    and the text below the preview must stay still at the same width.
   - Verify titleless glass header over `.soft` scroll-edge blur (`menu` with
     unread dot, `chevron-left` from For You, `…` menu titled with chat name),
     `2s` delayed pending spinner and `Delivery not confirmed` retry, `44pt`

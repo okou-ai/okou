@@ -11,7 +11,7 @@ import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.LocalReplyMarkdownCache
-import ai.okou.android.chat.LocalWorkflowRecapCatalog
+import ai.okou.android.chat.LocalWorkflowRecapConnectorNames
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.ProjectCreationHost
 import ai.okou.android.chat.ProjectRename
@@ -20,9 +20,11 @@ import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.rememberReplyMarkdownCache
 import ai.okou.android.chat.startChatWebView
+import ai.okou.android.chat.workflowRecapConnectorNames
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.remotedevices.ComputerSessionHost
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
 import ai.okou.android.settings.OpenSourceLicensesReadStatus
@@ -33,6 +35,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -52,7 +55,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -111,6 +113,17 @@ internal fun WorkspaceSettingsTopBar(
     )
 }
 
+internal typealias SettingsPageContent =
+    @Composable
+    ColumnScope.(
+        SettingsDestination,
+        viewportHeight: Dp,
+        scroll: ScrollState,
+        open: (SettingsDestination) -> Unit,
+        close: () -> Unit,
+        openChat: suspend (String) -> String?,
+    ) -> Unit
+
 @Composable
 internal fun WorkspaceSettingsScreenHost(
     destination: SettingsDestination,
@@ -118,16 +131,7 @@ internal fun WorkspaceSettingsScreenHost(
     backStep: WorkspaceBackStep,
     settingsProgress: @Composable (SettingsDestination) -> Unit,
     settingsActions: @Composable (SettingsDestination) -> Unit,
-    settingsContent:
-        @Composable
-        (
-            SettingsDestination,
-            viewportHeight: Dp,
-            scroll: ScrollState,
-            open: (SettingsDestination) -> Unit,
-            close: () -> Unit,
-            openChat: (String) -> Boolean,
-        ) -> Unit,
+    settingsContent: SettingsPageContent,
 ) {
     val onBack = { state.actions.back(backStep) }
     if (destination == SettingsDestination.Account) {
@@ -266,7 +270,6 @@ internal fun WorkspaceTwoPaneHost(
                     (!hub.workspaceSearchOpen && frame.target != WorkspaceTarget.List) ||
                     (models.chats != null && listWidth != null),
             hubDetail = hub.phoneHubDetailVisible,
-            hubPreview = hub.activeHubDetailKind == HubDetailKind.Artifact,
             composerKey = session.activeComposerKey,
             showingFullCode = codeVisit != null,
             animateNavigation = frame.animateNavigation,
@@ -366,11 +369,15 @@ internal fun WorkspaceScaffoldHost(
             }
         } else null
     val replyMarkdownCache = rememberReplyMarkdownCache(models.history)
+    val workflowRecapConnectorNames =
+        remember(models.connectors?.uiState) {
+            workflowRecapConnectorNames(models.connectors?.uiState)
+        }
     CompositionLocalProvider(
         LocalConversationMermaidRenderer provides models.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
         LocalReplyMarkdownCache provides replyMarkdownCache,
-        LocalWorkflowRecapCatalog provides models.connectors?.uiState,
+        LocalWorkflowRecapConnectorNames provides workflowRecapConnectorNames,
     ) {
         Box(Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay)) {
             WorkspaceOuterHost(
@@ -420,11 +427,11 @@ internal fun WorkspaceOverlayHost(
     val composer = models.composer
     val visibleConversationId = session.visibleConversationId
     LocalConversationActionCards.current?.let { cards ->
-        val overlayChatId =
-            (state.activeChatId ?: session.provisionalId)?.takeIf {
-                session.detailPaneVisible && !session.conversationMissing
-            }
-        LaunchedEffect(cards, overlayChatId) { cards.onConversationChanged(overlayChatId) }
+        val chatId =
+            (state.activeChatId ?: session.provisionalId).takeUnless { session.conversationMissing }
+        LaunchedEffect(cards, chatId, session.detailPaneVisible) {
+            cards.onConversationChanged(chatId, session.detailPaneVisible)
+        }
         ConversationCardOverlayHost(cards, actions::reportBrowserUnavailable)
     }
     if (composer != null) {
@@ -456,6 +463,7 @@ internal fun WorkspaceOverlayHost(
         models.projectExpansion,
         models.listState,
         state.workspaceReady,
+        computers = { state.projectComputers(models.computers) },
     )
     WorkspaceProjectDraftRecovery(
         composer,
@@ -465,6 +473,7 @@ internal fun WorkspaceOverlayHost(
         isActive = actions::isProjectDraftTargetActive,
         onRecovered = actions::handOffRecoveredProjectDraft,
     )
+    models.computers?.let { ComputerSessionHost(it) }
     // Workflow pages also show feedback from chat operations.
     if (chats != null) {
         val names = models.namePresentation
@@ -517,7 +526,7 @@ internal fun WorkspaceOverlayHost(
             dismissListNavigationError = { receipt ->
                 chrome.listNavigationErrors.removeAll { it.receipt == receipt }
             },
-            onFocusedListUndo = { chrome.listUndoFocus.returningFrom(it, InputMode.Keyboard) },
+            onFocusedListUndo = { chrome.listUndoFocus.returningFrom(it) },
             onFocusedConversationUndo = { chrome.resourcesFocus.requestFocus() },
             visibleConversationId = visibleConversationId,
             firstSendFailure = session.firstSendFailure,

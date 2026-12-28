@@ -1,44 +1,31 @@
-import { computed, type Computed } from "ccstate";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import { accept } from "../lib/accept.ts";
-import { apiClient$ } from "./api-client.ts";
+import type { ApiClientFactory } from "./api-client.ts";
 import type { PlatformConnectorPermissionMetadata } from "./connector-domain.ts";
-import { builtinConnectorsReloadVersion$ } from "./external/connectors.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 
-interface FirewallPermissionMetadataParams {
-  readonly connectorSlug: string;
-}
-
-export function firewallPermissionMetadataByConnector(
-  params: FirewallPermissionMetadataParams,
-): Computed<Promise<PlatformConnectorPermissionMetadata | null>> {
-  const key = params.connectorSlug;
-  return computed(async (get) => {
-    if (!connectorSlugSchema.safeParse(key).success) {
-      return null;
-    }
-    get(builtinConnectorsReloadVersion$);
-    await get(featureSwitches$);
-
-    const createClient = get(apiClient$);
-    const client = createClient(connectorCatalogContract);
-    const result = await accept(
-      client.permissions({
-        params: { connectorSlug: key },
-      }),
-      [200, 404],
+export async function readFirewallPermissionMetadata(
+  createClient: ApiClientFactory,
+  key: string,
+): Promise<PlatformConnectorPermissionMetadata | null> {
+  if (!connectorSlugSchema.safeParse(key).success) {
+    return null;
+  }
+  const client = createClient(connectorCatalogContract);
+  const result = await accept(
+    client.permissions({
+      params: { connectorSlug: key },
+    }),
+    [200, 404],
+  );
+  if (result.status === 404) {
+    return null;
+  }
+  const permissions = result.body.permissions;
+  if (permissions.connectorSlug !== key) {
+    throw new Error(
+      `Permission metadata connector slug mismatch: expected ${key}, got ${permissions.connectorSlug}`,
     );
-    if (result.status === 404) {
-      return null;
-    }
-    const permissions = result.body.permissions;
-    if (permissions.connectorSlug !== key) {
-      throw new Error(
-        `Permission metadata connector slug mismatch: expected ${key}, got ${permissions.connectorSlug}`,
-      );
-    }
-    return permissions;
-  });
+  }
+  return permissions;
 }

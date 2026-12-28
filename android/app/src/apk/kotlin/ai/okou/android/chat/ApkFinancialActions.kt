@@ -52,7 +52,7 @@ private object ApkFinancialActions : FinancialActions {
             conversationHandoffs =
                 ConversationHandoffModel(
                     service::handoff,
-                    owner,
+                    owner.composer,
                     refreshAfterSend,
                     onSessionFailure,
                     onPlanChanged = onPlanChanged,
@@ -62,7 +62,7 @@ private object ApkFinancialActions : FinancialActions {
             bankingActions =
                 BankingActionModel(
                     service.bankingService(),
-                    ChatActionContinuation(owner, history),
+                    ChatActionContinuation(owner.composer, history),
                     refreshAfterSend,
                     onSessionFailure,
                     scope = scope,

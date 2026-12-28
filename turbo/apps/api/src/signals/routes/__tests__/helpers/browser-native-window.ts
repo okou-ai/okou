@@ -56,6 +56,7 @@ export function createNativeWindowProvider(context: TestContext) {
     closeReply: "reply" | "withhold" | "disconnect";
     seedCloseError?: string;
     windowReply: "reply" | "withhold";
+    createTabReply: "reply" | "withhold";
     createReply: "reply" | "disconnect" | "withhold";
     command?: (command: {
       readonly id: number;
@@ -79,6 +80,7 @@ export function createNativeWindowProvider(context: TestContext) {
     closeSucceeds: true,
     closeReply: "reply",
     windowReply: "reply",
+    createTabReply: "reply",
     createReply: "reply",
   };
   let nextWindowId = 1;
@@ -88,6 +90,15 @@ export function createNativeWindowProvider(context: TestContext) {
   function withholdReply() {
     state.onWithheldReply?.();
     return true;
+  }
+  function shouldWithholdBridgeReply(method: string) {
+    if (method === "getWindow" || method === "listWindows") {
+      return state.windowReply === "withhold";
+    }
+    if (method === "createTab") {
+      return state.createTabReply === "withhold";
+    }
+    return method === "closeWindow" && state.closeReply === "withhold";
   }
   function windowInfo(windowId: number, populate: boolean) {
     const targets = [...state.targets.values()].filter((target) => {
@@ -248,13 +259,7 @@ export function createNativeWindowProvider(context: TestContext) {
         );
         return true;
       }
-      if (
-        request &&
-        (((request.method === "getWindow" ||
-          request.method === "listWindows") &&
-          state.windowReply === "withhold") ||
-          (request.method === "closeWindow" && state.closeReply === "withhold"))
-      ) {
+      if (request && shouldWithholdBridgeReply(request.method)) {
         return withholdReply();
       }
       const startedSequence = nativeSequence;

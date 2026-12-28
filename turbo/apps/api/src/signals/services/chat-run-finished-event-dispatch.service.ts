@@ -41,6 +41,7 @@ type ProjectRecallArgs = [
     readonly userId: string;
     readonly orgId: string;
     readonly threadId: string;
+    readonly threadProjectId: string | null;
   },
   Date,
   AbortSignal,

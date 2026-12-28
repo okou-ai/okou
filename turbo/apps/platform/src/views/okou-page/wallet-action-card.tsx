@@ -1,7 +1,7 @@
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, buttonVariants, cn } from "@okouai/ui";
 import { useLastLoadable, useLoadable } from "ccstate-react";
-import { ArrowUpRight, Check, Loader2, Wallet } from "lucide-react";
+import { ArrowUpRight, Loader2, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -13,7 +13,11 @@ import type {
 } from "../../signals/chat-page/wallet-action-block.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ChatCard } from "./components/chat-card.tsx";
+import {
+  ChatActionCard,
+  ChatActionCardBody,
+} from "./components/chat-action-card.tsx";
+import { PermissionResult } from "./components/permission-card.tsx";
 
 function WalletCard({
   title,
@@ -25,37 +29,25 @@ function WalletCard({
   readonly children: ReactNode;
 }) {
   return (
-    <ChatCard
-      data-markdown-ui
-      className="flex h-[136px] w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:h-[88px] @[640px]:flex-row @[640px]:items-center"
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-gray-50 text-muted-foreground">
-          <Wallet size={22} aria-hidden="true" />
-        </div>
-        <div className="min-w-0">
-          <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
-            {title}
-          </div>
-          <div className="mt-0.5 truncate text-sm leading-5 text-muted-foreground">
-            {description}
-          </div>
-        </div>
-      </div>
-      {children}
-    </ChatCard>
+    <ChatActionCard data-markdown-ui>
+      <ChatActionCardBody
+        icon={<Wallet size={22} aria-hidden="true" />}
+        title={title}
+        description={description}
+      >
+        {children}
+      </ChatActionCardBody>
+    </ChatActionCard>
   );
 }
 
 function WalletActionLink({
   descriptor,
-  title,
   label,
   waiting = false,
   onClick,
 }: {
   readonly descriptor: WalletActionDescriptor;
-  readonly title: string;
   readonly label: string;
   readonly waiting?: boolean;
   readonly onClick?: () => void;
@@ -65,11 +57,10 @@ function WalletActionLink({
       href={descriptor.originalUrl}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={title}
       onClick={onClick}
       className={cn(
-        buttonVariants({ size: "sm" }),
-        "h-9 w-full shrink-0 gap-1.5 @[640px]:w-auto",
+        buttonVariants({ variant: "neutral" }),
+        "shrink-0 gap-1.5 px-3",
       )}
     >
       {waiting ? (
@@ -100,6 +91,7 @@ function WalletConnectCard({
   const viewSignal = useViewSignal();
   const [continuation, start] = useLoadableSet(connect.start$);
   const busy = continuation.state === "loading";
+  const continued = continuation.state === "hasData" && continuation.data;
   const title = t(($) => {
     return $.chat.walletAction.connectTitle;
   });
@@ -129,15 +121,11 @@ function WalletConnectCard({
         ? t(($) => {
             return $.chat.walletAction.checkFailed;
           })
-        : status && (status.status !== "pending" || busy)
+        : status && !continued && (status.status !== "pending" || busy)
           ? statusLabels[status.status]
           : descriptor.hostname;
   const activate = () => {
-    if (
-      busy ||
-      continuation.state === "hasError" ||
-      (continuation.state === "hasData" && continuation.data === true)
-    ) {
+    if (busy || continuation.state === "hasError" || continued) {
       return;
     }
     detach(
@@ -149,32 +137,23 @@ function WalletConnectCard({
   return (
     <WalletCard title={title} description={description}>
       {status?.status === "authorized" ? (
-        <Button
-          size="sm"
-          className="h-9 w-full shrink-0 gap-1.5 @[640px]:w-auto"
-          disabled={continuation.state !== "idle"}
-          onClick={activate}
-        >
-          <Check size={14} />
-          {continuation.state === "hasData" && continuation.data === true
-            ? statusLabels.authorized
-            : t(($) => {
-                return $.chat.walletAction.continueButton;
-              })}
-        </Button>
-      ) : status && status.status !== "pending" ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 w-full shrink-0 @[640px]:w-auto"
-          disabled
-        >
-          {statusLabels[status.status]}
-        </Button>
-      ) : (
+        continued ? (
+          <PermissionResult allowed>{statusLabels.authorized}</PermissionResult>
+        ) : (
+          <Button
+            className="shrink-0 px-3"
+            disabled={continuation.state !== "idle"}
+            pending={busy}
+            onClick={activate}
+          >
+            {t(($) => {
+              return $.chat.walletAction.continueButton;
+            })}
+          </Button>
+        )
+      ) : status && status.status !== "pending" ? null : (
         <WalletActionLink
           descriptor={descriptor}
-          title={title}
           label={t(($) => {
             return $.chat.walletAction.connectButton;
           })}
@@ -221,27 +200,16 @@ function WalletApprovalCard({
         {status === "pending" || status === "unavailable" ? (
           <WalletActionLink
             descriptor={descriptor}
-            title={title}
             label={t(($) => {
               return $.chat.walletAction.approveButton;
             })}
           />
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-9 w-full shrink-0 gap-1.5 @[640px]:w-auto"
-            disabled
-          >
-            {status === "approved" ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <Check size={14} />
-            )}
+        ) : status === "stopped" ? null : (
+          <PermissionResult allowed>
             {t(($) => {
-              return $.chat.walletAction.approvalRecorded;
+              return $.chat.permissions.allowed;
             })}
-          </Button>
+          </PermissionResult>
         )}
       </WalletCard>
     </div>
@@ -292,11 +260,7 @@ export function WalletActionCard({
 
   return (
     <WalletCard title={labels.title} description={signals.hostname}>
-      <WalletActionLink
-        descriptor={signals}
-        title={labels.title}
-        label={labels.button}
-      />
+      <WalletActionLink descriptor={signals} label={labels.button} />
     </WalletCard>
   );
 }

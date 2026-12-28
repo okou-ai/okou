@@ -22,6 +22,13 @@ const listArtifactCatalogInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const query = get(queryOf(artifactCatalogContract.list));
+    // A retired Project filter must never widen to the whole workspace.
+    if (query.projectId) {
+      return {
+        status: 200 as const,
+        body: { projectId: query.projectId, artifacts: [], nextCursor: null },
+      };
+    }
     const result = await set(
       listArtifactCatalog$,
       { ...query, orgId: auth.orgId, userId: auth.userId },
@@ -51,7 +58,6 @@ const listArtifactCatalogInner$ = command(
           return chatReference ? { ...artifact, chatReference } : artifact;
         }),
         nextCursor: result.nextCursor,
-        ...(query.projectId ? { projectId: query.projectId } : {}),
       },
     };
   },

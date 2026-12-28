@@ -822,6 +822,15 @@ pub enum FailureReason {
 }
 
 impl FailureReason {
+    /// Whether this failure reason represents Guest rootfs or Home exhaustion.
+    #[must_use]
+    pub const fn is_filesystem_full(self) -> bool {
+        matches!(
+            self,
+            Self::GuestRootFilesystemFull | Self::GuestHomeFilesystemFull
+        )
+    }
+
     /// Return the stable snake_case string representation.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -903,6 +912,65 @@ impl From<FailureReason>
             FailureReason::UnsupportedModel => Self::UnsupportedModel,
             FailureReason::ProviderModelRestricted => Self::ProviderModelRestricted,
             FailureReason::UsageLimit => Self::UsageLimit,
+        }
+    }
+}
+
+impl TryFrom<api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason>
+    for FailureReason
+{
+    type Error = ();
+
+    fn try_from(
+        reason: api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason,
+    ) -> Result<Self, Self::Error> {
+        use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
+
+        match reason {
+            RequestFailureReason::SessionHistoryLimit => Ok(Self::SessionHistoryLimit),
+            RequestFailureReason::GuestRootFilesystemFull => Ok(Self::GuestRootFilesystemFull),
+            RequestFailureReason::GuestHomeFilesystemFull => Ok(Self::GuestHomeFilesystemFull),
+            RequestFailureReason::GuestMemoryOomKilled => Ok(Self::GuestMemoryOomKilled),
+            RequestFailureReason::HeartbeatFailed => Ok(Self::HeartbeatFailed),
+            RequestFailureReason::ExecutionTimeout => Ok(Self::ExecutionTimeout),
+            RequestFailureReason::InsufficientCredits => Ok(Self::InsufficientCredits),
+            RequestFailureReason::ProviderInsufficientCredits => {
+                Ok(Self::ProviderInsufficientCredits)
+            }
+            RequestFailureReason::InvalidApiKey => Ok(Self::InvalidApiKey),
+            RequestFailureReason::InvalidCredentials => Ok(Self::InvalidCredentials),
+            RequestFailureReason::TermsAcceptanceRequired => Ok(Self::TermsAcceptanceRequired),
+            RequestFailureReason::AccountVerificationRequired => {
+                Ok(Self::AccountVerificationRequired)
+            }
+            RequestFailureReason::GoogleAccountVerificationRequired => {
+                Ok(Self::GoogleAccountVerificationRequired)
+            }
+            RequestFailureReason::ContextWindowExceeded => Ok(Self::ContextWindowExceeded),
+            RequestFailureReason::InputTooLarge => Ok(Self::InputTooLarge),
+            RequestFailureReason::ProviderImageTooLarge => Ok(Self::ProviderImageTooLarge),
+            RequestFailureReason::OutputTokenLimit => Ok(Self::OutputTokenLimit),
+            RequestFailureReason::ProviderRateLimited => Ok(Self::ProviderRateLimited),
+            RequestFailureReason::ProviderOverloaded => Ok(Self::ProviderOverloaded),
+            RequestFailureReason::ProviderStreamError => Ok(Self::ProviderStreamError),
+            RequestFailureReason::ProviderStreamTimeout => Ok(Self::ProviderStreamTimeout),
+            RequestFailureReason::ProviderRequestTimeout => Ok(Self::ProviderRequestTimeout),
+            RequestFailureReason::ProviderQueueTimeout => Ok(Self::ProviderQueueTimeout),
+            RequestFailureReason::ProviderServerError => Ok(Self::ProviderServerError),
+            RequestFailureReason::FirewallAuthFailed => Ok(Self::FirewallAuthFailed),
+            RequestFailureReason::ProviderBadRequest => Ok(Self::ProviderBadRequest),
+            RequestFailureReason::ResponseConnectionLost => Ok(Self::ResponseConnectionLost),
+            RequestFailureReason::SafetyPolicyRefusal => Ok(Self::SafetyPolicyRefusal),
+            RequestFailureReason::ReconnectRequired => Ok(Self::ReconnectRequired),
+            RequestFailureReason::CodexAccessProgramUnavailable => {
+                Ok(Self::CodexAccessProgramUnavailable)
+            }
+            RequestFailureReason::UnsupportedModel => Ok(Self::UnsupportedModel),
+            RequestFailureReason::ProviderModelRestricted => Ok(Self::ProviderModelRestricted),
+            RequestFailureReason::UsageLimit => Ok(Self::UsageLimit),
+            RequestFailureReason::Unknown
+            | RequestFailureReason::FinalizationFailed
+            | RequestFailureReason::SandboxDnsReadinessFailed => Err(()),
         }
     }
 }

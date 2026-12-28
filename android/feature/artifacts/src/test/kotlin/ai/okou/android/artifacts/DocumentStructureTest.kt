@@ -2,10 +2,8 @@ package ai.okou.android.artifacts
 
 import org.junit.Assert.*
 import org.junit.Test
-import org.snakeyaml.engine.v2.api.Load
-import org.snakeyaml.engine.v2.api.LoadSettings
-import org.tomlj.Toml
-import org.tomlj.TomlVersion
+import org.snakeyaml.engine.v2.api.*
+import org.tomlj.*
 
 class DocumentStructureTest {
     @Test
@@ -42,6 +40,47 @@ class DocumentStructureTest {
         assertEquals(2, tree.visible(emptySet()).size)
         assertEquals(6, tree.visible(setOf(checkNotNull(job.parent), job)).size)
         assertEquals(ship, tree.at(tree.searchText.indexOf("ship")))
+    }
+
+    @Test
+    fun yamlFlowNodesPointToDisplayedTokensAcrossTabsAndLines() {
+        val raw = "items: [\t🚀,\t\tred, blue,\t{next: [\tgreen, gold]}]\r\nlast: [\tone,\ttwo]\r\n"
+        val code = checkNotNull(prepareCodeForPreview(raw, "yaml"))
+        val tree = checkNotNull(code.structure)
+        val tokens =
+            listOf(
+                "items:",
+                "🚀",
+                "red",
+                "blue",
+                "{next",
+                "next:",
+                "green",
+                "gold",
+                "last:",
+                "one",
+                "two",
+            )
+        assertEquals(
+            tokens.map { code.displayText.indexOf(it) },
+            tree.nodes.map { it.sourceOffset },
+        )
+        val match = tree.at(tree.searchText.indexOf("gold"))
+        assertEquals("$.items[3].next[1]", match.path)
+        assertEquals("gold", match.copy())
+        assertEquals(raw, code.copyText)
+    }
+
+    @Test
+    fun tomlDottedKeysCanRevisitAnEarlierTabbedLine() {
+        val raw = "a.first = [\t42,\t43]\r\n\tb = 'outside'\r\n\ta.last = 'inside'"
+        val code = checkNotNull(prepareCodeForPreview(raw, "toml"))
+        val tree = checkNotNull(code.structure)
+        val tokens = listOf("a.first", "a.first", "42", "43", "a.last", "b =")
+        assertEquals(
+            tokens.map { code.displayText.indexOf(it) },
+            tree.nodes.map { it.sourceOffset },
+        )
     }
 
     @Test
@@ -108,13 +147,12 @@ class DocumentStructureTest {
 
     @Test
     fun configurationValuesKeepEmptyCollectionsAndValidTomlLiterals() {
-        val toml =
-            checkNotNull(
-                documentStructure(
-                    "toml",
-                    "empty = {}\nzero = 00:00:00\nnumbers = [+inf, -nan, 1_000]\nwhen = 1979-05-27T07:32:00Z # comment",
-                ),
+        val tomlOrNull =
+            documentStructure(
+                "toml",
+                "empty = {}\nzero = 00:00:00\nnumbers = [+inf, -nan, 1_000]\nwhen = 1979-05-27T07:32:00Z # comment",
             )
+        val toml = checkNotNull(tomlOrNull)
         val expected = listOf("{}", "00:00:00", "+inf", "-nan", "1_000", "1979-05-27T07:32:00Z")
         val leaves = toml.nodes.filterNot { it.isBranch }
         assertEquals(expected, leaves.map { it.copy() })

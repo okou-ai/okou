@@ -89,29 +89,33 @@ tester.run("no-single-all-settled", rule, {
   ],
 });
 
-// Remove these cases with the temporary display/sync.ts inventory.
+// Two independent, single-use allowances share one transport file.
 const filename = path.resolve(
   import.meta.dirname,
-  "../../../../../apps/platform/src/signals/browser/display/sync.ts",
+  "../../../../../apps/platform/src/lib/desktop/clipboard.ts",
 );
-const legacy = "Promise.allSettled([request.done.promise]);";
+const connect = "Promise.allSettled([session]);";
+const copy = "Promise.allSettled([writeLocal(kind, data)]);";
 tester.run("no-single-all-settled inventory", rule, {
   valid: [
-    { filename, code: legacy },
-    { filename, code: `${legacy}\n${legacy}` },
+    { filename, code: connect },
+    { filename, code: `${connect}\n${copy}` },
   ],
   invalid: [
-    { filename: filename.replace("sync.ts", "other.ts"), ...invalid(legacy) },
-    { filename, ...invalid("Promise.allSettled([another.done.promise]);") },
-    { filename, ...invalid("Promise.allSettled([ request.done.promise ]);") },
+    {
+      filename: filename.replace("clipboard.ts", "other.ts"),
+      ...invalid(connect),
+    },
+    { filename, ...invalid("Promise.allSettled([anotherSession]);") },
+    { filename, ...invalid("Promise.allSettled([ session ]);") },
     {
       filename,
-      code: `${legacy}\n${legacy}\n${legacy}`,
+      code: `${connect}\n${copy}\n${connect}`,
       errors: [{ messageId: "singleOperation", line: 3 }],
     },
     {
       filename,
-      code: "Promise.allSettled([operation]);\nPromise.allSettled([operation]);",
+      code: `${copy}\n${copy}`,
       errors: [{ messageId: "singleOperation", line: 2 }],
     },
   ],

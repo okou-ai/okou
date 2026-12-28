@@ -6,21 +6,15 @@ import {
   CHAT_LIST_RESTORE_DISTANCE,
   CHAT_LIST_MIN_WIDTH,
   chatListWidth$,
-  commitChatListWidth$,
+  commitChatListLayout$,
+  discardChatListLayout$,
   createResizeMask,
+  createWorkspaceResizeHandle,
   bindWorkspaceResize,
-  setLiveChatListWidth$,
-  setStoredChatListHidden$,
+  previewChatListLayout$,
+  resetWorkspaceResize$,
 } from "../okou-page/unified-chat-workspace.ts";
-import { pageSignal$ } from "../page-signal.ts";
-import {
-  detach,
-  onDomEventFn,
-  onRef,
-  Reason,
-  resetSignal,
-  waitForBrowserPaint,
-} from "../utils.ts";
+import { detach, Reason, waitForBrowserPaint } from "../utils.ts";
 
 // Smallest the sidebar may shrink to before its content stops being usable.
 export const CHAT_THREAD_PANEL_MIN_WIDTH = 400;
@@ -130,8 +124,6 @@ export const workspacePanelResizing$ = computed((get) => {
   return get(internalWorkspacePanelResizing$);
 });
 
-const resetWorkspacePanelResize$ = resetSignal();
-
 const finishWorkspacePanelResize$ = command(
   async ({ get, set }, signal: AbortSignal, ownerSignal: AbortSignal) => {
     // Persist the terminal sample before page cancellation can interrupt paint.
@@ -139,12 +131,12 @@ const finishWorkspacePanelResize$ = command(
     if (live !== null) {
       set(writeSidebarWidth$, live);
     }
-    set(commitChatListWidth$);
+    set(commitChatListLayout$);
     // Paint the final coordinate while this gesture still owns transitions.
     await waitForBrowserPaint(signal);
     signal.throwIfAborted();
     // Capture and the mask are already released; now relinquish transitions.
-    set(resetWorkspacePanelResize$);
+    set(resetWorkspaceResize$);
     await set(refreshWorkspaceLayout$, ownerSignal);
   },
 );
@@ -173,6 +165,7 @@ const startWorkspacePanelResize$ = command(
   ): void => {
     ownerSignal.throwIfAborted();
 
+    const dragSignal = set(resetWorkspaceResize$, ownerSignal);
     const rect = container.getBoundingClientRect();
     const geometry: SidebarDragGeometry = {
       containerRight: rect.right,
@@ -191,7 +184,6 @@ const startWorkspacePanelResize$ = command(
       handleRect.width > 0
         ? startX - (handleRect.left + handleRect.width / 2)
         : 0;
-    const dragSignal = set(resetWorkspacePanelResize$, ownerSignal);
     // Capture before mounting the mask so a failed capture cannot leave it
     // blocking the page. Events stay on this owner across embedded frames.
     handle.setPointerCapture(pointerId);
@@ -216,10 +208,10 @@ const startWorkspacePanelResize$ = command(
               ? "w-resize"
               : "col-resize";
           if (geometry.listWidth > 0) {
-            set(setStoredChatListHidden$, next.listHidden, dragSignal);
             set(
-              setLiveChatListWidth$,
+              previewChatListLayout$,
               next.listWidth === geometry.listWidth ? null : next.listWidth,
+              next.listHidden,
               dragSignal,
             );
           }
@@ -237,6 +229,10 @@ const startWorkspacePanelResize$ = command(
           return set(finishWorkspacePanelResize$, dragSignal, ownerSignal);
         },
         onAbort: () => {
+          set(internalLiveSidebarWidth$, null);
+          if (geometry.listWidth > 0) {
+            set(discardChatListLayout$);
+          }
           dragMaskEl.style.cursor = "col-resize";
           set(internalWorkspacePanelResizing$, false);
         },
@@ -251,95 +247,46 @@ const startWorkspacePanelResize$ = command(
   },
 );
 
-export const workspacePanelResizeHandleRef$ = onRef(
-  command(({ get, set }, handle: HTMLDivElement, mountSignal: AbortSignal) => {
-    handle.addEventListener(
-      "pointerdown",
-      (event) => {
-        if (!event.isPrimary || event.button !== 0) {
-          return;
-        }
-        const container = handle.parentElement;
-        if (!container) {
-          return;
-        }
-        const ownerSignal = AbortSignal.any([mountSignal, get(pageSignal$)]);
-        if (ownerSignal.aborted) {
-          return;
-        }
-        // Resizing owns this gesture; do not start native text selection.
-        event.preventDefault();
-        set(
-          startWorkspacePanelResize$,
-          container,
-          handle,
-          { pointerId: event.pointerId, startX: event.clientX },
-          ownerSignal,
-        );
-      },
-      { signal: mountSignal },
+export const workspacePanelResizeHandle = createWorkspaceResizeHandle(
+  command(({ get, set }, handle, input, signal) => {
+    const container = handle.parentElement;
+    if (!container) {
+      return;
+    }
+    if (input === "reset") {
+      return set(changeSidebarWidth$, null, signal);
+    }
+    if ("pointerId" in input) {
+      set(startWorkspacePanelResize$, container, handle, input, signal);
+      return;
+    }
+    const containerWidth = container.getBoundingClientRect().width;
+    const maxWidth = Math.max(
+      CHAT_THREAD_PANEL_MIN_WIDTH,
+      containerWidth - CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
     );
-    handle.addEventListener(
-      "dblclick",
-      onDomEventFn(() => {
-        return set(
-          changeSidebarWidth$,
-          null,
-          AbortSignal.any([mountSignal, get(pageSignal$)]),
-        );
-      }),
-      { signal: mountSignal },
-    );
-    handle.addEventListener(
-      "keydown",
-      onDomEventFn<KeyboardEvent>((event) => {
-        const container = handle.parentElement;
-        if (!container) {
-          return;
-        }
-        const signal = AbortSignal.any([mountSignal, get(pageSignal$)]);
-        const containerWidth = container.getBoundingClientRect().width;
-        const maxWidth = Math.max(
+    const width = Math.min(
+      get(workspacePanelWidth$) ??
+        Math.max(
           CHAT_THREAD_PANEL_MIN_WIDTH,
-          containerWidth - CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
-        );
-        const width = Math.min(
-          get(workspacePanelWidth$) ??
-            Math.max(
-              CHAT_THREAD_PANEL_MIN_WIDTH,
-              containerWidth * CHAT_THREAD_PANEL_DEFAULT_SHARE,
-            ),
-          maxWidth,
-        );
-        const step = event.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP;
-        // The panel sits right of the divider: moving it left widens it.
-        const next =
-          event.key === "ArrowLeft"
-            ? width + step
-            : event.key === "ArrowRight"
-              ? width - step
-              : event.key === "Home"
-                ? CHAT_THREAD_PANEL_MIN_WIDTH
-                : event.key === "End"
-                  ? maxWidth
-                  : null;
-        if (event.key === "Enter") {
-          // The focused separator owns Enter as "restore the default width".
-          event.preventDefault();
-          return set(changeSidebarWidth$, null, signal);
-        }
-        if (next === null) {
-          return;
-        }
-        // Arrow, Home and End keys resize instead of scrolling the page.
-        event.preventDefault();
-        return set(
-          changeSidebarWidth$,
-          Math.min(Math.max(next, CHAT_THREAD_PANEL_MIN_WIDTH), maxWidth),
-          signal,
-        );
-      }),
-      { signal: mountSignal },
+          containerWidth * CHAT_THREAD_PANEL_DEFAULT_SHARE,
+        ),
+      maxWidth,
+    );
+    const step = input.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP;
+    // The panel sits right of the divider: moving it left widens it.
+    const next =
+      input.key === "ArrowLeft"
+        ? width + step
+        : input.key === "ArrowRight"
+          ? width - step
+          : input.key === "Home"
+            ? CHAT_THREAD_PANEL_MIN_WIDTH
+            : maxWidth;
+    return set(
+      changeSidebarWidth$,
+      Math.min(Math.max(next, CHAT_THREAD_PANEL_MIN_WIDTH), maxWidth),
+      signal,
     );
   }),
 );

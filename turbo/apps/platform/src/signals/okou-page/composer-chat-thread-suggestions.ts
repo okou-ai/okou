@@ -1,7 +1,11 @@
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
+import { artifactMentionCandidatesContract } from "@okouai/api-contracts/client/artifact-mention-candidates";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$ } from "../api-client.ts";
 import { projects$ } from "../projects/projects.ts";
-import { computed, type Computed } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
+import { debounceCommand } from "../utils.ts";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
   SUGGESTIONS_PER_SOURCE,
@@ -13,12 +17,8 @@ import {
 
 export interface ComposerChatThreadSuggestionResult {
   readonly query: string | null;
-  readonly scopeKey?: string;
   readonly files?: readonly ComposerChatThreadSuggestion[];
-  readonly artifacts?: readonly ComposerChatThreadSuggestion[];
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
-  /** The query's Project artifacts are still to be searched for. */
-  readonly artifactsPending?: boolean;
 }
 
 function* titledChatThreads(threads: Iterable<EventDrivenChatThread>) {
@@ -29,7 +29,63 @@ function* titledChatThreads(threads: Iterable<EventDrivenChatThread>) {
   }
 }
 
-// Directory failures must not take project or chat mentions down with them.
+export function createArtifactSuggestions() {
+  const keyword$ = state<string | null>(null);
+  const settledKeyword$ = state<string | null>(null);
+  const settle$ = debounceCommand(
+    command(({ get, set }, keyword: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      if (get(keyword$) === keyword) {
+        set(settledKeyword$, keyword);
+      }
+    }),
+    180,
+  );
+  const onRangeChange$ = command(
+    async (
+      { get, set },
+      range: ChatThreadSuggestionRange | null,
+      signal: AbortSignal,
+    ) => {
+      const keyword = range?.query.trim() ?? null;
+      if (get(keyword$) === keyword) {
+        return;
+      }
+      set(keyword$, keyword);
+      set(settledKeyword$, null);
+      if (keyword !== null) {
+        await set(settle$, keyword, signal);
+      }
+    },
+  );
+
+  const rows$ = computed(
+    async (get): Promise<ComposerChatThreadSuggestion[] | null> => {
+      const keyword = get(keyword$);
+      if (keyword === null || keyword.length > 500) {
+        return [];
+      }
+      // Hide older rows immediately while the new keyword settles.
+      if (get(settledKeyword$) !== keyword) {
+        return null;
+      }
+      const client = get(apiClient$)(artifactMentionCandidatesContract);
+      const { body } = await accept(
+        client.search({
+          query: { keyword },
+          fetchOptions: { cache: "no-store" },
+        }),
+        [200],
+      );
+      return body.artifacts.map((artifact) => {
+        return { kind: "artifact", ...artifact };
+      });
+    },
+  );
+  return { onRangeChange$, rows$ };
+}
+
+// Device discovery runs independently of chat and artifact suggestions.
 export function createComputerSuggestions(
   range$: Computed<ChatThreadSuggestionRange | null>,
 ) {
@@ -47,6 +103,7 @@ export function createComputerSuggestions(
           kind: "remote_device",
           id: device.id,
           title: device.displayName,
+          deviceKind: device.connections[0]?.kind,
         };
       });
     return rankMentionMatches(computers, range.query, SUGGESTIONS_PER_SOURCE);
@@ -56,9 +113,10 @@ export function createComputerSuggestions(
 export function mergeMentionSuggestions(
   result: ComposerChatThreadSuggestionResult,
   computers: readonly ComposerChatThreadSuggestion[],
+  artifacts: readonly ComposerChatThreadSuggestion[],
 ) {
   const matches = rankMentionMatches(
-    [...result.chatThreads, ...computers, ...(result.artifacts ?? [])],
+    [...result.chatThreads, ...computers, ...artifacts],
     result.query ?? "",
     MAX_MENTION_SUGGESTIONS,
   );
@@ -68,41 +126,31 @@ export function mergeMentionSuggestions(
   );
 }
 
-/** The best project and chat matches, each source ranked on its own. */
+/** Project names only disambiguate chats that have the same title. */
 export function createComposerChatThreadSuggestions(
   activeRange$: Computed<ChatThreadSuggestionRange | null>,
-): Computed<Promise<ComposerChatThreadSuggestionResult>> {
-  return computed((get): Promise<ComposerChatThreadSuggestionResult> => {
+): Computed<ComposerChatThreadSuggestionResult> {
+  return computed((get): ComposerChatThreadSuggestionResult => {
     const range = get(activeRange$);
     if (!range) {
-      return Promise.resolve({ query: null, chatThreads: [] });
+      return { query: null, chatThreads: [] };
     }
 
     const projects = get(projects$);
-    const projectChoices = projects.map((p): ComposerChatThreadSuggestion => {
-      return { id: p.id, title: p.name, project: true };
-    });
     const chats = rankMentionMatches(
       titledChatThreads(get(eventDrivenChatThreads$)),
       range.query,
       SUGGESTIONS_PER_SOURCE,
     );
-    const chatThreads = [
-      ...rankMentionMatches(
-        projectChoices,
-        range.query,
-        SUGGESTIONS_PER_SOURCE,
-      ),
-      ...chats.map(({ id, title, projectId }) => {
-        const sourceProject = projectId
-          ? projects.find((p) => {
-              return p.id === projectId;
-            })
-          : undefined;
-        return { id, title, sourceProject };
-      }),
-    ];
+    const chatThreads = chats.map(({ id, title, projectId }) => {
+      const sourceProject = projectId
+        ? projects.find((p) => {
+            return p.id === projectId;
+          })
+        : undefined;
+      return { id, title, sourceProject };
+    });
 
-    return Promise.resolve({ query: range.query, chatThreads });
+    return { query: range.query, chatThreads };
   });
 }

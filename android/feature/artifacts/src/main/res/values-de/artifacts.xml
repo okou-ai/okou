@@ -32,8 +32,6 @@
     <string name="artifact_filter_sites">Websites</string>
     <string name="artifact_filter_images">Bilder</string>
     <string name="artifact_filter_presentations">Präsentationen</string>
-    <string name="artifact_site">Website</string>
-    <string name="artifact_image">Bild</string>
     <string name="artifact_shared_chat">Geteilte Unterhaltung</string>
     <string name="artifact_empty">Noch keine Artefakte</string>
     <string name="artifact_empty_type">Keine Artefakte dieses Typs</string>
@@ -88,7 +86,6 @@
     <string name="artifact_workspace_viewer_hint">Mitglieder haben Lesezugriff. Eingeladene Bearbeiter können Änderungen vornehmen.</string>
     <string name="artifact_role_editor_hint">Kann das Original bearbeiten.</string>
     <string name="artifact_access_changed">Zugriff geändert. Prüfe die aktuellen Einstellungen.</string>
-    <string name="artifact_website_cover_description">Website-Vorschaubild</string>
     <string name="artifact_pdf_load_failed">PDF konnte nicht geladen werden</string>
     <string name="artifact_pdf_open_failed">PDF konnte nicht geöffnet werden</string>
     <string name="artifact_pdf_unavailable">PDF nicht verfügbar</string>
@@ -195,5 +192,4 @@
     <string name="artifact_details_kind">Art</string>
     <string name="artifact_details_created">Erstellt</string>
     <string name="artifact_details_source">Ursprungsunterhaltung</string>
-    <string name="artifact_website_no_cover">Für diese Website ist keine Vorschau verfügbar</string>
 </resources>

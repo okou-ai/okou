@@ -200,12 +200,13 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
             onNotificationsMayBeRead = onNotificationsMayBeRead,
             onFailure = onFailure,
             draftReadOrder = draftReadOrder,
-        ) { model ->
-            exercise(service, model)
+        ) {
+            exercise(service, it)
         }
     }
 
     protected fun refreshedModelTest(
+        setup: Service.() -> Unit = {},
         settle: Boolean = false,
         authorized: () -> Boolean = { true },
         cache: InMemoryChatListCache? = null,
@@ -213,7 +214,6 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
         onFailure: (Exception) -> Unit = {},
         draftReadOrder: () -> Long = ChatDraftOrder::current,
-        setup: Service.() -> Unit = {},
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) =
         refreshedModelTest(
@@ -228,15 +228,18 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
             exercise = exercise,
         )
 
+    protected fun settledModelTest(
+        setup: Service.() -> Unit,
+        exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
+    ) = refreshedModelTest(setup, settle = true, exercise = exercise)
+
     protected fun catchUpModelTest(
-        wallMillis: () -> Long = System::currentTimeMillis,
         setup: Service.() -> Unit = {},
+        wallMillis: () -> Long = System::currentTimeMillis,
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) = runTest {
         val service = Service().apply(setup)
-        withCatchUpModel(service, wallMillis = wallMillis) { model ->
-            exercise(service, model)
-        }
+        withCatchUpModel(service, wallMillis = wallMillis) { exercise(service, it) }
     }
 
     protected fun pinnedEvents(

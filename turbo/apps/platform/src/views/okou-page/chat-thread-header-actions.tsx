@@ -1,3 +1,5 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useClosePanel } from "./use-panel-actions.ts";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { threadProjects$ } from "../../signals/projects/project-git-workspace.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -57,7 +59,7 @@ export function ChatThreadMutedButton({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const muted = useGet(thread.threadMeta$)?.muted === true;
   const setMuted = useSet(setChatThreadMutedWithFeedback$);
   if (!muted) {
@@ -77,7 +79,7 @@ export function ChatThreadMutedButton({
       })}
       onClick={() => {
         detach(
-          setMuted({ threadId: thread.threadId, muted: false }, viewSignal),
+          setMuted({ threadId: thread.threadId, muted: false }, rootSignal),
           Reason.DomCallback,
         );
       }}
@@ -89,7 +91,7 @@ export function ChatThreadMutedButton({
 
 function MobileMuteMenuItem({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const muted = useGet(thread.threadMeta$)?.muted === true;
   const setMuted = useSet(setChatThreadMutedWithFeedback$);
   return (
@@ -97,7 +99,7 @@ function MobileMuteMenuItem({ thread }: { readonly thread: ChatPanelSignals }) {
       className="min-h-11"
       onClick={() => {
         detach(
-          setMuted({ threadId: thread.threadId, muted: !muted }, viewSignal),
+          setMuted({ threadId: thread.threadId, muted: !muted }, rootSignal),
           Reason.DomCallback,
         );
       }}
@@ -150,7 +152,7 @@ export function ProjectGitAction({
   const project = useGet(threadProjects$).get(thread.threadId);
   const git = useGet(gitProjectId$);
   const open = useSet(openProjectGit$);
-  const close = useSet(closeWorkspacePanel$);
+  const close = useClosePanel(closeWorkspacePanel$);
   if (!features?.[FeatureSwitchKey.ProjectGitStatus] || !project) {
     return null;
   }
@@ -192,7 +194,7 @@ export function ChatComputersAction({
 }) {
   const { t } = useTranslation();
   const open = useSet(openThreadComputers$);
-  const close = useSet(closeWorkspacePanel$);
+  const close = useClosePanel(closeWorkspacePanel$);
   const tool = useGet(threadToolLocation$);
   const target = tool.threadId === thread.threadId ? tool : null;
   const transitioning = useChatHeaderTransitioning(thread);
@@ -343,6 +345,7 @@ export function DesktopChatThreadMoreMenu({
   const openAutomations = useSet(openThreadAutomations$);
   const openBrowser = useSet(openThreadBrowserSession$);
   const openMail = useSet(openThreadMailList$);
+  const page = useGet(pageSignal$);
 
   const tool = useGet(threadToolLocation$);
   const target = tool.threadId === thread.threadId ? tool : null;
@@ -383,7 +386,7 @@ export function DesktopChatThreadMoreMenu({
             <DropdownMenuItem
               disabled={transitioning}
               onClick={() => {
-                return openMail(thread.threadId);
+                openMail(thread.threadId, page);
               }}
             >
               <Mail size={16} />

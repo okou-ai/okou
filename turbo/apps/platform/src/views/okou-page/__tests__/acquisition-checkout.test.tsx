@@ -5,6 +5,7 @@ import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { click } from "../../../__tests__/page-helper.ts";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
@@ -198,13 +199,19 @@ test("acquisition-checkout-004 Safari releases page work on unload while the che
     }
     return HttpResponse.json({ ok: true });
   });
+  const authenticating = context.mocks.deferred<void>();
+  const token = context.mocks.deferred<string>();
   context.mocks.api(billingUsagePackCheckoutContract.create, ({ respond }) => {
+    mockedClerk.sessionGetToken.mockImplementationOnce(() => {
+      authenticating.resolve();
+      return token.promise;
+    });
     return respond(200, { url: stripe });
   });
   const tabs = vi.spyOn(DetachedBrowserContext.prototype, "newPage"),
     upgrade = await paywall();
   fireEvent.click(upgrade, { ctrlKey: true });
-  const request = await event.promise;
+  await authenticating.promise;
   await waitFor(() => {
     expect(
       tabs.mock.results.some((r) => {
@@ -212,6 +219,13 @@ test("acquisition-checkout-004 Safari releases page work on unload while the che
       }),
     ).toBeTruthy();
   });
+  // Leaving the checkout page must not cancel the receipt's token read.
+  window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await screen.findByRole("textbox", { name: "Message" });
+  token.resolve("receipt-token");
+  const request = await event.promise;
+  expect(request.headers.get("authorization")).toBe("Bearer receipt-token");
   window.dispatchEvent(new Event("unload"));
   expect(window._okou?.rootSignal.aborted).toBeTruthy();
   expect(request.signal.aborted).toBeFalsy();

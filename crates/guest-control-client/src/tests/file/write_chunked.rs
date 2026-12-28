@@ -677,13 +677,14 @@ async fn write_private_file_chunked_excludes_single_private_ordinary_and_batch_w
     assert!(!first_private.append);
     assert!(first_private.private);
 
-    let mut ordinary_write = Box::pin(host.write_file(target, b"ordinary", false));
-    let mut single_private_write = Box::pin(host.write_private_file(target, b"single-private"));
+    let mut ordinary_write = std::pin::pin!(host.write_file(target, b"ordinary", false));
+    let mut single_private_write =
+        std::pin::pin!(host.write_private_file(target, b"single-private"));
     let batch_entries = [WriteFileEntry {
         path: target,
         content: b"batch",
     }];
-    let mut batch_write = Box::pin(host.write_files(&batch_entries));
+    let mut batch_write = std::pin::pin!(host.write_files(&batch_entries));
     poll_once_pending(ordinary_write.as_mut()).await;
     poll_once_pending(single_private_write.as_mut()).await;
     poll_once_pending(batch_write.as_mut()).await;

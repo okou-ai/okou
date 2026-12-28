@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.updates.AndroidUpdateClient
@@ -128,7 +129,7 @@ internal class AppUpdateHost(private val activity: MainActivity) {
         ) {
             OkouConfirmationDialog(
                 title = stringResource(UpdatesR.string.updates_allow_install),
-                confirm = stringResource(R.string.updates_open_settings),
+                confirm = stringResource(UiR.string.updates_open_settings),
                 onDismiss = { updateInstall.dismissExplanation(attempt) },
                 onConfirm = { authorizeUpdate(attempt) },
                 dismissLabel = stringResource(UpdatesR.string.updates_later),

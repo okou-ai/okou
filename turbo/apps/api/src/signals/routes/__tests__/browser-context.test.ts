@@ -9,18 +9,21 @@ import {
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { createStore } from "ccstate";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 
+import { requestDeadline } from "../../../__tests__/deadline";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import { browserRoutes } from "../browser";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
@@ -203,6 +206,7 @@ describe("chat-owned Browser context", () => {
 
   function mockS3ForBrowserCloseAndCleanup() {
     const uploads = new Map<string, Uint8Array>();
+    const deletedKeys: string[] = [];
     context.mocks.s3.send.mockImplementation((command: unknown) => {
       if (command instanceof PutObjectCommand) {
         const key = command.input.Key;
@@ -212,6 +216,15 @@ describe("chat-owned Browser context", () => {
             uploads.set(key, body);
           } else if (typeof body === "string") {
             uploads.set(key, Buffer.from(body));
+          }
+        }
+        return Promise.resolve({});
+      }
+      if (command instanceof DeleteObjectsCommand) {
+        for (const item of command.input.Delete?.Objects ?? []) {
+          if (item.Key) {
+            uploads.delete(item.Key);
+            deletedKeys.push(item.Key);
           }
         }
         return Promise.resolve({});
@@ -252,7 +265,7 @@ describe("chat-owned Browser context", () => {
       }
       return Promise.resolve({});
     });
-    return { uploads };
+    return { uploads, deletedKeys };
   }
 
   async function givenTwoOpenedChats(startMs: number) {
@@ -706,5 +719,387 @@ describe("chat-owned Browser context", () => {
       [200],
     );
     expect(fileUrlResponse.body.downloadUrl).toBeTruthy();
+  });
+
+  it("browser-open-001 skips cold-start session GET and restores saved tabs over one discovery and one CDP socket", async () => {
+    const startMs = Date.parse("2026-10-01T12:00:00Z");
+    mockNow(startMs);
+    mockEnv("OKOU_BROWSER_USE_API_KEY", "browser-open-test-key");
+    mockS3ForBrowserCloseAndCleanup();
+    const provider = createBrowserFixtures(context).profileProvider();
+    installBrowserWindowContentCommands(provider.native);
+    const fallback = provider.native.command;
+    provider.native.command = (command) => {
+      if (command.method === "Page.getLayoutMetrics") {
+        return {
+          visualViewport: { clientWidth: 1000 },
+          cssVisualViewport: { clientWidth: 1000, zoom: 1 },
+        };
+      }
+      if (!fallback) {
+        throw new Error("Expected native Browser viewport commands");
+      }
+      return fallback(command);
+    };
+
+    const versionUrl = new URL(provider.native.url);
+    versionUrl.protocol = "https:";
+    versionUrl.pathname += "/json/version";
+
+    let providerReads = 0;
+    let discoveryReads = 0;
+    server.use(
+      http.get(`${PROVIDER_URL}/browsers/:id`, () => {
+        providerReads += 1;
+        return undefined;
+      }),
+      http.get(versionUrl.href, () => {
+        discoveryReads += 1;
+        return HttpResponse.json({
+          webSocketDebuggerUrl: provider.native.url,
+        });
+      }),
+      ...provider.handlers,
+    );
+
+    signIn(await member());
+    const [threadA, threadB, threadC] = await Promise.all([
+      noRunThread(),
+      noRunThread(),
+      noRunThread(),
+    ]);
+
+    const initialDisplay = { width: 1280, height: 800, dpr: 1 };
+    const openedA = await accept(
+      browser().open({
+        headers,
+        params: { threadId: threadA },
+        body: { initialDisplay },
+      }),
+      [200],
+    );
+    expect(requireActiveWindow(openedA.body.browser).primaryWindowId).toBe(0);
+    expect(providerReads).toBe(0);
+    expect(discoveryReads).toBe(1);
+    expect(provider.native.connections).toBe(1);
+
+    const openedB = await accept(
+      browser().open({ headers, params: { threadId: threadB }, body: {} }),
+      [200],
+    );
+    const windowB = requireActiveWindow(openedB.body.browser);
+    const targetB = [...provider.native.targets.values()].find((target) => {
+      return target.windowId === windowB.primaryWindowId;
+    });
+    if (!targetB) {
+      throw new Error("Expected a provider target for chat B");
+    }
+    targetB.url = LAST_PAGE_URL;
+    await accept(
+      browser().close({ headers, params: { threadId: threadB }, body: {} }),
+      [200],
+    );
+    mockNow(startMs + 9 * MINUTE);
+    await accept(
+      browser().leaseByThread({
+        headers,
+        params: { threadId: threadA },
+        body: {},
+      }),
+      [200],
+    );
+    mockNow(startMs + 11 * MINUTE);
+    // Reclaim chat B's expired window first so reopening B measures pure window
+    // creation, display calibration, tab restoration, and seed cleanup.
+    await accept(
+      browser().open({ headers, params: { threadId: threadC }, body: {} }),
+      [200],
+    );
+    const suspendedB = await accept(
+      browser().get({ headers, params: { threadId: threadB } }),
+      [200],
+    );
+    expect(suspendedB.body.browser.status).toBe("suspended");
+
+    discoveryReads = 0;
+    const connectionsBeforeReopen = provider.native.connections;
+    const reopenedB = await accept(
+      browser().open({
+        headers,
+        params: { threadId: threadB },
+        body: { initialDisplay },
+      }),
+      [200],
+    );
+    const reopenedWindowB = requireActiveWindow(reopenedB.body.browser);
+    const restoredUrls = [...provider.native.targets.values()]
+      .filter((target) => {
+        return target.windowId === reopenedWindowB.primaryWindowId;
+      })
+      .map((target) => {
+        return target.url;
+      });
+
+    expect(discoveryReads).toBe(1);
+    expect(provider.native.connections - connectionsBeforeReopen).toBe(1);
+    expect(restoredUrls).toStrictEqual([LAST_PAGE_URL]);
+    expect(
+      provider.native.contentsSizes.get(reopenedWindowB.primaryWindowId),
+    ).toStrictEqual({ width: 1280, height: 800 });
+  });
+
+  it("browser-open-002 skips synchronous window cleanup when tab restoration times out", async () => {
+    const startMs = Date.parse("2026-10-01T12:00:00Z");
+    const { provider, threadA, threadB, windowA, windowB } =
+      await givenTwoOpenedChats(startMs);
+    const targetB = [...provider.native.targets.values()].find((target) => {
+      return target.windowId === windowB.primaryWindowId;
+    });
+    if (!targetB) {
+      throw new Error("Expected a provider target for chat B");
+    }
+    targetB.url = LAST_PAGE_URL;
+    await accept(
+      browser().close({ headers, params: { threadId: threadB }, body: {} }),
+      [200],
+    );
+    mockNow(startMs + 9 * MINUTE);
+    await accept(
+      browser().leaseByThread({
+        headers,
+        params: { threadId: threadA },
+        body: {},
+      }),
+      [200],
+    );
+    mockNow(startMs + 11 * MINUTE);
+    const threadC = await noRunThread();
+    await accept(
+      browser().open({ headers, params: { threadId: threadC }, body: {} }),
+      [200],
+    );
+    const suspendedB = await accept(
+      browser().get({ headers, params: { threadId: threadB } }),
+      [200],
+    );
+    expect(suspendedB.body.browser.status).toBe("suspended");
+
+    let closeWindowCalls = 0;
+    provider.native.beforeCloseWindowReply = () => {
+      closeWindowCalls += 1;
+    };
+    const deadline = requestDeadline(15_000);
+    provider.native.createTabReply = "withhold";
+    provider.native.onWithheldReply = deadline.expire;
+    const connectionsBefore = provider.native.connections;
+
+    const timedOut = await deadline.run(() => {
+      return accept(
+        browser().open({ headers, params: { threadId: threadB }, body: {} }),
+        [503],
+      );
+    });
+
+    expect(timedOut.body.error.code).toBe("BROWSER_USE_TIMEOUT");
+    expect(closeWindowCalls).toBe(0);
+    expect(provider.native.connections - connectionsBefore).toBe(1);
+    expect(provider.stoppedSessionIds.size).toBe(0);
+
+    provider.native.createTabReply = "reply";
+    provider.native.onWithheldReply = undefined;
+    const recoveredB = await accept(
+      browser().open({ headers, params: { threadId: threadB }, body: {} }),
+      [200],
+    );
+    const recoveredWindowB = requireActiveWindow(recoveredB.body.browser);
+    const readA = await accept(
+      browser().get({ headers, params: { threadId: threadA } }),
+      [200],
+    );
+    expect(requireActiveWindow(readA.body.browser)).toStrictEqual(windowA);
+    expect(
+      [...provider.native.targets.values()]
+        .filter((target) => {
+          return target.windowId === recoveredWindowB.primaryWindowId;
+        })
+        .map((target) => {
+          return target.url;
+        }),
+    ).toStrictEqual([LAST_PAGE_URL]);
+  });
+
+  it("browser-open-003 closes the losing candidate window when concurrent opens race on the same healthy chat", async () => {
+    const provider = installProvider();
+    signIn(await member());
+    const [threadA, threadB] = await Promise.all([
+      noRunThread(),
+      noRunThread(),
+    ]);
+    const openedA = await accept(
+      browser().open({ headers, params: { threadId: threadA }, body: {} }),
+      [200],
+    );
+    const windowA = requireActiveWindow(openedA.body.browser);
+
+    const bothCreating = createDeferredPromise<void>(context.signal);
+    const releaseCreate = createDeferredPromise<void>(context.signal);
+    let creatingCount = 0;
+    const candidateWindowIds: number[] = [];
+    provider.native.beforeCreateReply = async (target) => {
+      candidateWindowIds.push(target.windowId);
+      creatingCount += 1;
+      if (creatingCount === 2) {
+        bothCreating.resolve();
+      }
+      await releaseCreate.promise;
+    };
+
+    const closedWindowIds: number[] = [];
+    provider.native.beforeCloseWindowReply = (windowId) => {
+      closedWindowIds.push(windowId);
+    };
+
+    const firstOpen = accept(
+      browser().open({ headers, params: { threadId: threadB }, body: {} }),
+      [200, 409],
+    );
+    const secondOpen = accept(
+      browser().open({ headers, params: { threadId: threadB }, body: {} }),
+      [200, 409],
+    );
+
+    await bothCreating.promise;
+    releaseCreate.resolve();
+    const responses = await Promise.all([firstOpen, secondOpen]);
+    provider.native.beforeCreateReply = undefined;
+
+    const winner = responses.find((response) => {
+      return response.status === 200;
+    });
+    const loser = responses.find((response) => {
+      return response.status === 409;
+    });
+    if (!winner || winner.status !== 200 || !loser) {
+      throw new Error("Expected one concurrent open to win and one to lose");
+    }
+
+    const winningWindow = requireActiveWindow(winner.body.browser);
+    const losingWindowId = candidateWindowIds.find((windowId) => {
+      return windowId !== winningWindow.primaryWindowId;
+    });
+    expect(losingWindowId).toBeDefined();
+    expect(closedWindowIds).toStrictEqual([losingWindowId]);
+    expect(
+      [...provider.native.targets.values()].map((target) => {
+        return target.windowId;
+      }),
+    ).toStrictEqual([windowA.primaryWindowId, winningWindow.primaryWindowId]);
+  });
+
+  it("browser-reconcile-001 deletes an orphaned browser chat screenshot on thread delete even with twenty older inactive retained chats", async () => {
+    const startMs = Date.parse("2026-10-01T12:00:00Z");
+    mockNow(startMs);
+    mockEnv("OKOU_BROWSER_USE_API_KEY", "browser-reconcile-test-key");
+    const { uploads, deletedKeys } = mockS3ForBrowserCloseAndCleanup();
+    const provider = createBrowserFixtures(context).profileProvider(
+      undefined,
+      "wss:",
+    );
+    installBrowserWindowContentCommands(provider.native);
+    server.use(...provider.handlers);
+    signIn(await member());
+
+    const [anchorThread, deletedThread, ...retainedThreads] = await Promise.all(
+      Array.from({ length: 22 }, () => {
+        return noRunThread();
+      }),
+    );
+    if (!anchorThread || !deletedThread) {
+      throw new Error("Expected anchor and deleted threads");
+    }
+    await accept(
+      browser().open({
+        headers,
+        params: { threadId: anchorThread },
+        body: {},
+      }),
+      [200],
+    );
+
+    await Promise.all(
+      retainedThreads.map((threadId) => {
+        return accept(
+          browser().open({ headers, params: { threadId }, body: {} }),
+          [200],
+        );
+      }),
+    );
+
+    mockNow(startMs + 9 * MINUTE);
+    await accept(
+      browser().leaseByThread({
+        headers,
+        params: { threadId: anchorThread },
+        body: {},
+      }),
+      [200],
+    );
+    mockNow(startMs + 11 * MINUTE);
+
+    // Opening deletedThread reclaims all 20 expired retained windows at t+11m,
+    // leaving 20 inactive retained rows older than deletedThread's row.
+    await accept(
+      browser().open({
+        headers,
+        params: { threadId: deletedThread },
+        body: {},
+      }),
+      [200],
+    );
+    await accept(
+      browser().close({
+        headers,
+        params: { threadId: deletedThread },
+        body: {},
+      }),
+      [200],
+    );
+    const targetScreenshotKey = [...uploads.keys()].find((key) => {
+      return key.startsWith("private-artifacts/");
+    });
+    if (!targetScreenshotKey) {
+      throw new Error("Expected screenshot upload for target thread");
+    }
+    const targetFileId = targetScreenshotKey.split("/")[1];
+    if (!targetFileId) {
+      throw new Error("Expected file ID in uploaded screenshot key");
+    }
+
+    mockNow(startMs + 22 * MINUTE);
+    await deleteThread(deletedThread);
+
+    expect(deletedKeys).toStrictEqual([targetScreenshotKey]);
+    expect(
+      [...uploads.keys()].filter((key) => {
+        return key.startsWith("private-artifacts/");
+      }),
+    ).toStrictEqual([]);
+    const retainedView = await accept(
+      browser().get({
+        headers,
+        params: { threadId: retainedThreads[0] ?? "" },
+      }),
+      [200],
+    );
+    expect(retainedView.body.browser.status).toBe("suspended");
+    await accept(
+      setupApp({ context, routes: webFileUrlRoutes })(webFilesContract).fileUrl(
+        {
+          headers,
+          query: { file_id: targetFileId },
+        },
+      ),
+      [404],
+    );
   });
 });

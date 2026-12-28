@@ -3,7 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.*
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
 import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinner
-import ai.okou.android.state.DirectoryOpeningRow
+import ai.okou.android.state.DirectoryOpeningRow as OpeningRow
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -35,7 +35,8 @@ import org.robolectric.annotation.*
 internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
     @Test
-    fun waitsForTheRowAndRestoresItOnlyOnceAcrossLayoutChanges() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun waitsForTheRowAndRestoresItOnlyOnceAcrossLayoutChanges() {
         var loaded by mutableStateOf(false)
         var width by mutableStateOf(320.dp)
         val returnFocus = pendingReturn()
@@ -58,7 +59,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun usesTheFallbackWhenTheRowDisappearsBeforeLayout() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun usesTheFallbackWhenTheRowDisappearsBeforeLayout() {
         var ready by mutableStateOf(false)
         val returnFocus = pendingReturn()
         compose.setContent { Directory(ready, returnFocus, hasRow = !ready) }
@@ -71,7 +73,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun usesTheFallbackWhenTheRowIsDisabled() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun usesTheFallbackWhenTheRowIsDisabled() {
         var ready by mutableStateOf(false)
         val returnFocus = pendingReturn()
         compose.setContent { Directory(ready, returnFocus, rowEnabled = false) }
@@ -83,37 +86,82 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun touchCancelsReturnFocusWhileTheDirectoryIsLoading() = compose.withKeyboardInput {
-        var loaded by mutableStateOf(false)
-        val returnFocus = pendingReturn()
-        var mode by mutableStateOf(InputMode.Keyboard)
-        val inputMode = testInputModeManager({ mode })
+    @KeyboardInput
+    fun delayedReturnRevealsTheRowAndUsesTheModeAtPlacementOnlyOnce() {
+        var ready by mutableStateOf(false)
+        var mode by mutableStateOf(InputMode.Touch)
+        val returns = DirectoryReturnFocus()
         compose.setContent {
-            CompositionLocalProvider(LocalInputModeManager provides inputMode) {
-                Directory(loaded, returnFocus, hasRow = loaded)
+            FocusReturnTestContent(mode) {
+                val position = rememberLazyListState()
+                val row = remember { FocusRequester() }
+                val fallback = remember { FocusRequester() }
+                Column(
+                    Modifier.restoreDirectoryFocus(
+                        returns,
+                        ready,
+                        position,
+                        row,
+                        fallback,
+                        rowEnabled = ready,
+                        revealRow = DirectoryReturnFocus.RowPosition("row-12", 12),
+                    ),
+                ) {
+                    Button(
+                        onClick = {},
+                        modifier = Modifier.focusRequester(fallback).testTag("fallback"),
+                    ) {
+                        Text("Fallback")
+                    }
+                    LazyColumn(state = position, modifier = Modifier.height(150.dp)) {
+                        if (ready)
+                            items(20, key = { "row-$it" }) { index ->
+                                val modifier =
+                                    if (index == 12) Modifier.focusRequester(row) else Modifier
+                                Button(
+                                    onClick = {},
+                                    modifier = modifier.focusProperties { canFocus = true },
+                                ) {
+                                    Text("Row $index")
+                                }
+                            }
+                    }
+                }
             }
         }
 
-        updateAndSettle { mode = InputMode.Touch }
-        compose.runOnIdle {
-            mode = InputMode.Keyboard
-            loaded = true
+        val anchor = text("Anchor")
+        for ((openMode, readyMode) in focusReturnModes) {
+            anchor.focus(assertSuccess = false).assertIsFocused()
+            updateAndSettle {
+                ready = false
+                mode = openMode
+            }
+            updateAndSettle { returns.returningFrom("row-12") }
+            updateAndSettle { mode = readyMode }
+            compose.runOnIdle {
+                assertNotNull(returns.pending)
+                ready = true
+            }
+            val row = text("Row 12").assertIsDisplayed()
+            tag("fallback").assertIsNotFocused()
+            compose.runOnIdle { assertNull(returns.pending) }
+            if (readyMode == InputMode.Keyboard) row.assertIsFocused()
+            else {
+                row.assertIsNotFocused()
+                updateAndSettle { mode = InputMode.Keyboard }
+                row.assertIsNotFocused()
+                anchor.assertIsFocused()
+            }
         }
-
-        val row = tag("row").assertIsNotFocused()
-        tag("fallback").assertIsNotFocused()
-
-        compose.runOnIdle { returnFocus.returningFrom("row", InputMode.Keyboard) }
-        row.assertIsFocused()
     }
 
     @Test
-    fun keepsKeyboardFocusMovedWhileTheDirectoryIsLoading() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun keepsKeyboardFocusMovedWhileTheDirectoryIsLoading() {
         var loaded by mutableStateOf(false)
         val returnFocus = pendingReturn()
-        compose.setContent {
-            Directory(loaded, returnFocus, hasRow = loaded)
-        }
+        compose.setContent { Directory(loaded, returnFocus, hasRow = loaded) }
 
         compose.onRoot().press(Key.Tab)
         tag("fallback").assertIsFocused().press(Key.Tab)
@@ -128,35 +176,11 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     @Test
     fun draggingDuringRefreshKeepsTheNewReadingPositionWhenTheOpeningRowMoves() {
         val returns = DirectoryReturnFocus()
-        returns.returningFrom("row-8", InputMode.Touch, keyboardOnly = false, rowOffset = 0)
+        returns.returningFrom("row-8", rowOffset = 0)
         val position = LazyListState()
         var rows by mutableStateOf(List(60) { "row-$it" })
         var refreshing by mutableStateOf(true)
-        compose.setContent {
-            val row = remember { FocusRequester() }
-            val fallback = remember { FocusRequester() }
-            val target = returns.pending?.rowKey
-            Column(
-                Modifier.restoreDirectoryFocus(
-                    returns,
-                    ready = true,
-                    position = position,
-                    row = row,
-                    fallback = fallback,
-                    rowEnabled = true,
-                    revealRow =
-                        target?.let { DirectoryReturnFocus.RowPosition(it, rows.indexOf(it)) },
-                    refreshInProgress = refreshing,
-                ),
-            ) {
-                LazyColumn(Modifier.height(200.dp).testTag("directory"), state = position) {
-                    items(rows, key = { it }) { key ->
-                        val focus = if (key == target) Modifier.focusRequester(row) else Modifier
-                        Button(onClick = {}, modifier = focus) { Text(key) }
-                    }
-                }
-            }
-        }
+        compose.setContent { RefreshingDirectory(returns, position, rows, refreshing) }
 
         text("row-8").assertIsDisplayed().assertIsNotFocused()
         compose.runOnIdle { assertEquals("row-8", returns.pending?.refreshRow?.key) }
@@ -175,6 +199,33 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             assertEquals(afterDrag, firstVisible())
             assertNull(returns.pending)
         }
+    }
+
+    @Test
+    @KeyboardInput
+    fun keyboardNavigationAfterATouchReturnCancelsThePendingScrollOnRefresh() {
+        val returns = DirectoryReturnFocus()
+        val position = LazyListState()
+        var rows by mutableStateOf(List(30) { "row-$it" })
+        var refreshing by mutableStateOf(true)
+        var mode by mutableStateOf(InputMode.Touch)
+        compose.setContent {
+            FocusReturnTestContent(mode) {
+                RefreshingDirectory(returns, position, rows, refreshing)
+            }
+        }
+        text("Anchor").focus(assertSuccess = false).assertIsFocused()
+        updateAndSettle { returns.returningFrom("row-1") }
+        text("row-1").assertIsDisplayed().assertIsNotFocused()
+        updateAndSettle { mode = InputMode.Keyboard }
+        compose.runOnIdle { assertEquals("row-1", returns.pending?.refreshRow?.key) }
+        text("row-2").focus().assertIsFocused()
+        compose.runOnIdle {
+            assertNull(returns.pending)
+            rows = rows - "row-1" + "row-1"
+            refreshing = false
+        }
+        text("row-2").assertDisplayedAndFocused()
     }
 
     @Test
@@ -241,8 +292,6 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         compose.runOnIdle {
             returnFocus.returningFrom(
                 "missing",
-                InputMode.Touch,
-                keyboardOnly = false,
                 previousIndex = 2,
             )
         }
@@ -254,8 +303,6 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             rows = emptyList()
             returnFocus.returningFrom(
                 "missing",
-                InputMode.Touch,
-                keyboardOnly = false,
                 previousIndex = 0,
             )
         }
@@ -264,7 +311,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun focusingTheFindQueryWhileHistoryLoadsCancelsThePendingResult() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun focusingTheFindQueryWhileHistoryLoadsCancelsThePendingResult() {
         val visit = awaitingFindVisit("Launch marker", HISTORY_LAST_EVENT)
         compose.setOkouContent { ConversationFind(visit, onClose = {}) }
         compose.runOnIdle { assertNotNull(visit.returnFocus.pending) }
@@ -273,45 +321,44 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun conversationFindMissingHitRowFocusesNearestSurvivingRowOrQueryFallback() =
-        compose.withKeyboardInput {
-            val (rows, transcript) =
-                singleEventTranscript(
-                    testHistoryEvent(
-                        id = "11111111-1111-4111-8111-111111111111",
-                        seq = 1L,
-                        payload = """{"content":"Launch marker 02"}""",
-                    ),
-                )
-            val missingHitId = "00000000-0000-4000-8000-000000000099"
-            var visit by
-                mutableStateOf(
-                    awaitingFindVisit("Launch marker", missingHitId, DirectoryOpeningRow(1, 0)),
-                )
-            var showingFind by mutableStateOf(true)
-            var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
-            compose.setOkouContent {
-                val focusManager = LocalFocusManager.current
-                SideEffect { focusManagerRef = focusManager }
-                if (showingFind) ConversationFind(visit = visit, onClose = {})
-            }
-
-            compose.runOnIdle { visit.hydrateSnapshot(transcript, rows, false, null) }
-            awaitAnyMatch(hasText("Launch marker 02", substring = true), 5_000).assertIsFocused()
-
-            updateAndSettle {
-                focusManagerRef?.clearFocus()
-                showingFind = false
-            }
-            compose.runOnIdle {
-                visit =
-                    awaitingFindVisit("Unmatched keyword", missingHitId, DirectoryOpeningRow(1, 0))
-                        .apply { hydrateSnapshot(transcript, rows, false, null) }
-                showingFind = true
-            }
-            waitIdle(5_000) { visit.results?.isEmpty() == true }
-            tag("conversation_find_query").assertIsFocused()
+    @KeyboardInput
+    fun conversationFindMissingHitRowFocusesNearestSurvivingRowOrQueryFallback() {
+        val (rows, transcript) =
+            singleEventTranscript(
+                testHistoryEvent(
+                    id = "11111111-1111-4111-8111-111111111111",
+                    seq = 1L,
+                    payload = """{"content":"Launch marker 02"}""",
+                ),
+            )
+        val missingHitId = "00000000-0000-4000-8000-000000000099"
+        var visit by
+            mutableStateOf(awaitingFindVisit("Launch marker", missingHitId, OpeningRow(1, 0)))
+        var showingFind by mutableStateOf(true)
+        var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
+        compose.setOkouContent {
+            val focusManager = LocalFocusManager.current
+            SideEffect { focusManagerRef = focusManager }
+            if (showingFind) ConversationFind(visit = visit, onClose = {})
         }
+
+        compose.runOnIdle { visit.hydrateSnapshot(transcript, rows, false, null) }
+        awaitAnyMatch(hasText("Launch marker 02", substring = true), 5_000).assertIsFocused()
+
+        updateAndSettle {
+            focusManagerRef?.clearFocus()
+            showingFind = false
+        }
+        compose.runOnIdle {
+            visit =
+                awaitingFindVisit("Unmatched keyword", missingHitId, OpeningRow(1, 0)).apply {
+                    hydrateSnapshot(transcript, rows, false, null)
+                }
+            showingFind = true
+        }
+        waitIdle(5_000) { visit.results?.isEmpty() == true }
+        tag("conversation_find_query").assertIsFocused()
+    }
 
     @Test
     fun hubKeywordChangeCancelsDirectoryReturnFocusClearsOpeningRowsAndResetsScroll() {
@@ -319,9 +366,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         val workflowFocus = pendingReturn()
         val connectorFocus = pendingReturn()
         val computersFocus = pendingReturn()
-        var workflowOpening: DirectoryOpeningRow? = DirectoryOpeningRow(3, 12)
-        var connectorOpening: DirectoryOpeningRow? = DirectoryOpeningRow(4, 24)
-        var computersOpening: DirectoryOpeningRow? = DirectoryOpeningRow(5, 36)
+        var workflowOpening: OpeningRow? = OpeningRow(3, 12)
+        var connectorOpening: OpeningRow? = OpeningRow(4, 24)
+        var computersOpening: OpeningRow? = OpeningRow(5, 36)
         lateinit var workflowPos: LazyListState
         lateinit var connectorPos: LazyListState
         lateinit var computersPos: LazyListState
@@ -349,21 +396,17 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             assertEquals("row", workflowFocus.pending?.rowKey)
             assertEquals("row", connectorFocus.pending?.rowKey)
             assertEquals("row", computersFocus.pending?.rowKey)
-            assertEquals(DirectoryOpeningRow(3, 12), workflowOpening)
-            assertEquals(DirectoryOpeningRow(4, 24), connectorOpening)
-            assertEquals(DirectoryOpeningRow(5, 36), computersOpening)
+            assertEquals(OpeningRow(3, 12), workflowOpening)
+            assertEquals(OpeningRow(4, 24), connectorOpening)
+            assertEquals(OpeningRow(5, 36), computersOpening)
         }
 
         // Changing the search keyword cancels all three return focuses, clears opening rows,
         // and resets scroll positions to index 0.
         updateAndSettle { keyword = "beta" }
         compose.runOnIdle {
-            assertEquals(null, workflowFocus.pending)
-            assertEquals(null, connectorFocus.pending)
-            assertEquals(null, computersFocus.pending)
-            assertEquals(null, workflowOpening)
-            assertEquals(null, connectorOpening)
-            assertEquals(null, computersOpening)
+            assertAllNull(workflowFocus.pending, connectorFocus.pending, computersFocus.pending)
+            assertAllNull(workflowOpening, connectorOpening, computersOpening)
             assertEquals(0, workflowPos.firstVisibleItemIndex)
             assertEquals(0, connectorPos.firstVisibleItemIndex)
             assertEquals(0, computersPos.firstVisibleItemIndex)
@@ -396,13 +439,12 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                         Text("List content")
                     }
                 },
-                detail = { modifier ->
-                    expandHost = LocalWideDetailExpandHost.current
-                    Box(modifier.testTag("detail_pane").clickable { detailClicks++ }) {
-                        Text("Detail content")
-                    }
-                },
-            )
+            ) { modifier ->
+                expandHost = LocalWideDetailExpandHost.current
+                Box(modifier.testTag("detail_pane").clickable { detailClicks++ }) {
+                    Text("Detail content")
+                }
+            }
         }
 
         val host = checkNotNull(expandHost)
@@ -416,8 +458,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         compose.runOnIdle { assertTrue(listHasFocus) }
 
         val token = compose.runOnIdle { host.acquire() }
-        compose.waitForIdle()
-        assertTrue(host.expanded)
+        compose.expectAfterIdle { assertTrue(host.expanded) }
         assertFalse(listHasFocus)
         assertEquals(0.dp, tag("detail_pane").bounds().left)
         assertMissing("List content")
@@ -552,10 +593,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             assertEquals(true, listAnimationActive)
             assertEquals(1, observedCounter)
             assertEquals("while-covered", collectedFlow)
-            assertTrue(
-                "Expected list draw to resume after collapse",
-                listDraws > drawsBeforeRestore,
-            )
+            val reason = "Expected list draw to resume after collapse"
+            assertTrue(reason, listDraws > drawsBeforeRestore)
 
             compose.runOnIdle { Snapshot.withMutableSnapshot { platformScale.floatValue = 0f } }
             nextFrameAndSettle()
@@ -581,18 +620,16 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                         Text("List $count")
                     }
                 },
-                detail = { modifier ->
-                    var count by remember { mutableIntStateOf(0) }
-                    Box(modifier.testTag("detail_counter").clickable { count++ }) {
-                        Text("Detail $count")
-                    }
-                },
-            )
+            ) { modifier ->
+                var count by remember { mutableIntStateOf(0) }
+                Box(modifier.testTag("detail_counter").clickable { count++ }) {
+                    Text("Detail $count")
+                }
+            }
         }
 
         assertDisplayed("List 0")
-        tag("list_counter").performClick()
-        assertDisplayed("List 1")
+        tag("list_counter").clickAndExpect { assertDisplayed("List 1") }
 
         compose.runOnIdle {
             listWidth = 320
@@ -600,8 +637,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             showDetail = true
         }
         assertDisplayed("List 1", "Detail 0")
-        tag("detail_counter").performClick()
-        assertDisplayed("Detail 1")
+        tag("detail_counter").clickAndExpect { assertDisplayed("Detail 1") }
 
         compose.runOnIdle {
             listWidth = null
@@ -636,13 +672,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                     if (expanded) {
                         WorkspacePaneBack(WorkspacePane.Start) { expanded = false }
                     } else null,
-                expandedCodeContent = { modifier ->
-                    Box(modifier.background(Color.Blue).testTag("expanded_code"))
-                },
+                expandedCodeContent = { Box(it.background(Color.Blue).testTag("expanded_code")) },
                 list = { modifier -> Box(modifier.background(Color.Red).testTag("list_pane")) },
-                detail = { modifier ->
-                    Box(modifier.background(Color.Green).testTag("detail_pane"))
-                },
+                detail = { Box(it.background(Color.Green).testTag("detail_pane")) },
             )
         }
 
@@ -655,10 +687,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
         val frame = compose.onRoot().pixels()
         val revealed = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
-        assertTrue(
-            "Expected live two-pane list underlay (red) to appear during drag, saw $revealed",
-            revealed.red > 0.75f && revealed.blue < 0.1f,
-        )
+        val message =
+            "Expected live two-pane list underlay (red) to appear during drag, saw $revealed"
+        assertTrue(message, revealed.red > 0.75f && revealed.blue < 0.1f)
 
         updateAndSettle { back.backCompleted() }
         tag("expanded_code").assertDoesNotExist()
@@ -673,7 +704,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     private fun awaitingFindVisit(
         query: String,
         focusedResult: String,
-        openingRow: DirectoryOpeningRow? = null,
+        openingRow: OpeningRow? = null,
     ) =
         ConversationFindVisit(
                 transcript = null,
@@ -687,11 +718,41 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                 initialFocusOnEntry = false,
                 awaitingSnapshot = true,
             )
-            .apply { returnToResults(InputMode.Keyboard) }
+            .apply { returnToResults() }
 }
 
-private fun pendingReturn() =
-    DirectoryReturnFocus().apply { returningFrom("row", InputMode.Keyboard) }
+private fun pendingReturn() = DirectoryReturnFocus().apply { returningFrom("row") }
+
+@Composable
+private fun RefreshingDirectory(
+    returns: DirectoryReturnFocus,
+    position: LazyListState,
+    rows: List<String>,
+    refreshing: Boolean,
+) {
+    val row = remember { FocusRequester() }
+    val fallback = remember { FocusRequester() }
+    val target = returns.pending?.rowKey
+    Column(
+        Modifier.restoreDirectoryFocus(
+            returns,
+            ready = true,
+            position = position,
+            row = row,
+            fallback = fallback,
+            rowEnabled = true,
+            revealRow = target?.let { DirectoryReturnFocus.RowPosition(it, rows.indexOf(it)) },
+            refreshInProgress = refreshing,
+        ),
+    ) {
+        LazyColumn(Modifier.height(200.dp).testTag("directory"), state = position) {
+            items(rows, key = { it }) { key ->
+                val focus = if (key == target) Modifier.focusRequester(row) else Modifier
+                Button(onClick = {}, modifier = focus) { Text(key) }
+            }
+        }
+    }
+}
 
 @Composable
 private fun Directory(
@@ -713,7 +774,7 @@ private fun Directory(
             }
             Button(onClick = {}, modifier = Modifier.testTag("other")) { Text("Other action") }
             LazyColumn(state = position) {
-                if (hasRow) {
+                if (hasRow)
                     item(key = "row") {
                         Button(
                             onClick = {},
@@ -723,7 +784,6 @@ private fun Directory(
                             Text("Row")
                         }
                     }
-                }
             }
         }
     }

@@ -78,6 +78,7 @@ class ConnectorsApiModelsTest {
               "connectionId": "30000000-0000-4000-8000-000000000001",
               "connector": {
                 "id": "40000000-0000-4000-8000-000000000001",
+                "updatedAt": "2026-12-14T00:00:00.000Z",
                 "slug": "_crm",
                 "displayName": "Internal CRM",
                 "kind": "mcp",

@@ -40,6 +40,7 @@ final class ElicitationStore {
 
   let form: ChatElicitation
   let graph: CCState.Store
+  let gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>
   let presentation: Computed<Presentation>
   private(set) lazy var receipt = makeReceipt()
   private let model: CCState.State<Presentation>
@@ -59,7 +60,8 @@ final class ElicitationStore {
 
   init(
     form: ChatElicitation, commands: ChatCommands, graph: CCState.Store,
-    gmailReviewEnabled: Computed<Bool>, persistedEventIDs: Computed<Set<String>>?,
+    gmailReviewEnabled: Computed<Bool>, gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>,
+    persistedEventIDs: Computed<Set<String>>?,
     didFail: @escaping @MainActor (Error) -> Void,
     didContinue: @escaping @MainActor () async -> Void,
     retain: @escaping @MainActor (ElicitationStore) -> Void,
@@ -68,6 +70,7 @@ final class ElicitationStore {
     self.form = form
     self.commands = commands
     self.graph = graph
+    self.gmailIcon = gmailIcon
     self.didFail = didFail
     self.didContinue = didContinue
     self.retain = retain

@@ -10,7 +10,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 
 const val ComputerReferenceType = "remote_device"
 const val MaxComputerChromeProfiles = 32
-const val MaxComputerChromeProfileNameLength = 80
+const val MaxComputerChromeProfileNameCodePoints = 80
 const val MaxComputerReferenceNameCodePoints = 120
 
 // A computer name or profile snapshot must be valid Unicode and storable in JSONB.
@@ -24,7 +24,8 @@ data class ComputerChromeProfile(val profileId: String, val name: String) {
     val isValid: Boolean
         get() =
             isStrictUuid(profileId) &&
-                name.length in 1..MaxComputerChromeProfileNameLength &&
+                name.isNotEmpty() &&
+                name.hasAtMostCodePoints(MaxComputerChromeProfileNameCodePoints) &&
                 name.isValidComputerLabel()
 }
 

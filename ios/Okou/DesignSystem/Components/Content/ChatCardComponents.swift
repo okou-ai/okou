@@ -158,6 +158,7 @@ struct ChatCardButtonStyle: ButtonStyle {
       }
       .opacity(opacity(pressed: configuration.isPressed))
       .contentShape(shape)
+      .okouHoverEffect(shape)
       .animation(reduceMotion ? nil : OkouMotion.press, value: configuration.isPressed)
   }
 

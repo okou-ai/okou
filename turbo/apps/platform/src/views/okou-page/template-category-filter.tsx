@@ -49,7 +49,7 @@ export function resetTemplateScroll(event: Event) {
   if (event.target instanceof Element) {
     const viewport = event.target
       .closest('[data-slot="tabs"]')
-      ?.querySelector<HTMLElement>("[data-template-scroller]");
+      ?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
     if (viewport) {
       viewport.scrollTop = 0;
     }
@@ -251,13 +251,12 @@ export function TemplateCategoryFilter<Value extends string>({
       value={value}
       defaultValue={defaultValue}
       onValueChange={(next: Value, details) => {
-        if (page) {
-          resetTemplateScroll(details.event);
-          if (details.event.target instanceof Element) {
-            revealTemplateTab(
-              details.event.target.closest<HTMLElement>('[role="tab"]'),
-            );
-          }
+        // The tray and the page both reuse the active category's viewport.
+        resetTemplateScroll(details.event);
+        if (page && details.event.target instanceof Element) {
+          revealTemplateTab(
+            details.event.target.closest<HTMLElement>('[role="tab"]'),
+          );
         }
         onValueChange?.(next);
       }}

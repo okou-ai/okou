@@ -1,4 +1,11 @@
-import { currentLeftThread$ } from "./chat-thread-pane-state.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
+import type { MediaQuote } from "../../lib/media-quote.ts";
+import { isSafeMediaUrl } from "../../lib/media-url.ts";
+import {
+  currentLeftThread$,
+  currentRightThread$,
+} from "./chat-thread-pane-state.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { isEditableTarget, matchShortcut } from "@okouai/ui";
@@ -1038,3 +1045,31 @@ export function createArtifactFeedback(threadId: string) {
     startForward$: noForward$,
   };
 }
+
+export const quoteMedia$ = command(
+  async (
+    { get, set },
+    threadId: string,
+    media: MediaQuote,
+    thumbnail: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    const enabled = (await get(featureSwitches$))[
+      FeatureSwitchKey.ChatMediaQuote
+    ];
+    signal.throwIfAborted();
+    if (!enabled) {
+      return;
+    }
+    const left = get(currentLeftThread$);
+    const thread =
+      left?.threadId === threadId ? left : get(currentRightThread$);
+    if (thread?.threadId === threadId) {
+      set(thread.composer.draft.addQuotedMedia$, {
+        ...media,
+        ...(thumbnail && isSafeMediaUrl(thumbnail) ? { thumbnail } : {}),
+      });
+      thread.composer.editor.editor.commands.focus();
+    }
+  },
+);

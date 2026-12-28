@@ -5,6 +5,14 @@ import XCTest
 
 @MainActor
 final class AccountEntitlementTests: XCTestCase {
+  func testModelGroupLabelsUseTheSandboxCLIForEachProvider() async throws {
+    let api = ChatHTTPFixture.api { try ModelHTTPFixtures.response($0) }
+    let config = try await ChatModelService(client: api.client).load()
+    XCTAssertEqual(config.providerLabels["codex"], "Codex 1.4.0")
+    XCTAssertEqual(config.providerLabels["claude"], "Claude Code 2.1.6")
+    XCTAssertEqual(config.providerLabels["antigravity"], "Antigravity 1.6.2")
+  }
+
   func testARetiredEffortFallsBackToTheProvidersDefaultWithoutResubmittingIt() async throws {
     let api = ChatHTTPFixture.api { try ModelHTTPFixtures.response($0) }
     let config = try await ChatModelService(client: api.client).load()
@@ -25,6 +33,39 @@ final class AccountEntitlementTests: XCTestCase {
     XCTAssertNil(changed.serviceTier)
     XCTAssertEqual(config.requestedEffort(for: changed), "extra")
     XCTAssertFalse(config.canUseFast(changed))
+  }
+
+  func testThreadSelectionAndConnectorAccessWithOnlyChatMetadata() async throws {
+    let api = ChatHTTPFixture.api { request in
+      try request.require("GET", "/api/chat-threads/\(fixtureThread)/metadata")
+      return .init(
+        body: """
+          {"id":"\(fixtureThread)","title":"Trip","selectedModel":"codex-model",
+          "modelSettings":{"codex-model":{"effort":"high"}},"serviceTier":"priority",
+          "pinnedAt":null,"archived":false,"hidden":false,"muted":false,"workspace":null}
+          """)
+    }
+    let models = ChatModelService(client: api.client)
+    let selection = try await models.selection(threadID: fixtureThread)
+    XCTAssertEqual(selection.model, "codex-model")
+    XCTAssertEqual(selection.serviceTier, "priority")
+    XCTAssertEqual(selection.modelSettings["codex-model"]?.effort, "high")
+    try await ChatComposerAccess(client: api.client).validate(threadID: fixtureThread)
+  }
+
+  func testUnavailableThreadCannotAuthorizeConnectorChanges() async throws {
+    for status in [403, 404] {
+      let api = ChatHTTPFixture.api { request in
+        try request.require("GET", "/api/chat-threads/\(fixtureThread)/metadata")
+        return try .accessFailure(status, message: "Chat unavailable")
+      }
+      do {
+        try await ChatComposerAccess(client: api.client).validate(threadID: fixtureThread)
+        XCTFail("An unavailable chat passed validation")
+      } catch let error as APIClientError {
+        XCTAssertEqual(error.statusCode, status)
+      }
+    }
   }
 
   func testUpdatingOneChatDoesNotChangeTheNextChatsDefaults() async throws {

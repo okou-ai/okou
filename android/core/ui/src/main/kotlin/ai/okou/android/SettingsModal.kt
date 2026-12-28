@@ -6,7 +6,6 @@ import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDrag
 import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBar
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.foundation.focusable
@@ -92,6 +91,8 @@ fun SettingsModal(
     forceDark: Boolean = false,
     pageOwnsGround: Boolean = false,
     containerColor: Color = OkouSheetDefaults.containerColor,
+    // A subpage that retains the parent's draft may navigate without discarding it.
+    confirmBack: (() -> Boolean)? = confirmDismiss,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
@@ -101,6 +102,7 @@ fun SettingsModal(
             dismissible,
             fullScreen,
             confirmDismiss,
+            if (onBack == null) confirmDismiss else confirmBack,
             snackbar,
             onBack,
             secure,
@@ -109,8 +111,7 @@ fun SettingsModal(
             content,
         )
     }
-    if (forceDark && !LocalOkouDarkMode.current) OkouTheme(dark = true, content = modal)
-    else modal()
+    if (forceDark) OkouTheme(dark = true, content = modal) else modal()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,6 +121,7 @@ private fun SettingsModalPresentation(
     dismissible: Boolean,
     fullScreen: Boolean,
     confirmDismiss: (() -> Boolean)?,
+    confirmBack: (() -> Boolean)?,
     snackbar: (@Composable (width: Dp, above: Boolean) -> Unit)?,
     onBack: (() -> Unit)?,
     secure: Boolean,
@@ -128,7 +130,6 @@ private fun SettingsModalPresentation(
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     val resumed = rememberDestinationResumed()
-    val dark = LocalOkouDarkMode.current
     val window = currentWindowSizeDp()
     val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (fullScreen || isWidePanelWindow(window.width)) {
@@ -143,7 +144,7 @@ private fun SettingsModalPresentation(
                     securePolicy = securePolicy,
                 ),
         ) {
-            SettingsModalBackHandler(onBack, dismissible, confirmDismiss)
+            SettingsModalBackHandler(onBack, dismissible, confirmBack)
             val window = (LocalView.current.parent as DialogWindowProvider).window
             SideEffect {
                 // Match ModalBottomSheet by clearing platform dialog window animations, avoiding
@@ -166,7 +167,7 @@ private fun SettingsModalPresentation(
                     }
                 }
             }
-            SyncOkouDialogSystemBars(dark = dark, edgeToEdge = fullScreen)
+            SyncOkouDialogAppearance(edgeToEdge = fullScreen)
             Surface(
                 if (fullScreen) Modifier.fillMaxSize()
                 else Modifier.padding(horizontal = 24.dp).widthIn(max = 460.dp).fillMaxWidth(),
@@ -192,6 +193,7 @@ private fun SettingsModalPresentation(
             }
         }
     } else {
+        val dark = LocalOkouDarkMode.current
         val allowDismiss by rememberUpdatedState(dismissible)
         val confirm by rememberUpdatedState(confirmDismiss)
         var escapePressed by remember { mutableStateOf(false) }
@@ -251,11 +253,11 @@ private fun SettingsModalPresentation(
                     securePolicy = securePolicy,
                 ),
         ) {
-            SyncOkouDialogSystemBars(dark = dark, edgeToEdge = true)
+            SyncOkouDialogAppearance(edgeToEdge = true)
             SettingsModalBackHandler(
                 onBack ?: onDismiss.takeIf { confirmDismiss != null },
                 dismissible,
-                confirmDismiss,
+                confirmBack,
             )
             CompositionLocalProvider(
                 LocalSettingsSheetExpanded provides
@@ -290,10 +292,10 @@ private fun SettingsModalBackHandler(
 private fun SettingsDialogBackHandler(onBack: () -> Unit) {
     if (!rememberDestinationResumed()) return
     val owner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
-    if (owner == null) BackHandler(onBack = onBack)
+    if (owner == null) LiveDestinationBackHandler(onBack = onBack)
     else
         CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides owner) {
-            BackHandler(onBack = onBack)
+            LiveDestinationBackHandler(onBack = onBack)
         }
 }
 

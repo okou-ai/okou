@@ -1,68 +1,85 @@
-import { command } from "ccstate";
+import { command, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { navigateToNewChat$ } from "../okou-page/nav.ts";
 import { ensureDraft$ } from "../okou-page/workspace-draft.ts";
-import { pageSignal$ } from "../page-signal.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { ROUTES } from "../route-paths.ts";
 import { waitLoopUntil } from "../utils.ts";
+import { workspaceChatComposerSignals$ } from "../okou-page/workspace-composer-signals.ts";
+import type { DraftSignals } from "../okou-page/chat-draft.ts";
 import { detachedNavigateTo$ } from "../route.ts";
 import { eventDrivenChatThreads$ } from "./chat-thread-event-sourcing.ts";
 
-// The destination page sets up, mounts its composer and merges the saved
-// draft after navigation. About two seconds of frame-length polls covers all
-// three; past that the highlight is skipped.
+interface ForkLanding {
+  readonly threadId: string;
+  readonly projectId: string | null;
+}
+
+const pendingLanding$ = state<ForkLanding | null>(null);
+
+// Claim the highlight before waiting for the saved draft. Leaving this page
+// cancels the highlight, even if a later page displays the same reference.
+export const takeForkLanding$ = command(
+  ({ get, set }, projectId: string | null, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const landing = get(pendingLanding$);
+    if (!landing) {
+      return null;
+    }
+    set(pendingLanding$, null);
+    return landing.projectId === projectId ? landing.threadId : null;
+  },
+);
+
+// Wait for the destination editor and draft merge, independently of the
+// subsequent server save. A side pane can display the same reference.
 const LANDING_POLL_MS = 16;
 const LANDING_POLL_LIMIT = 120;
 
-interface LandingWatch {
-  readonly threadId: string;
-  /** The page Fork was chosen on; navigation replaces it. */
-  readonly sourcePage: AbortSignal;
-  readonly currentPage: () => AbortSignal;
-  readonly isMergingDraft: () => boolean;
-}
-
-/**
- * Point at the reference the member asked for once the destination composer
- * renders it, whether Fork placed it now or the draft already held it. Wait
- * for the destination page and its saved-draft merge first: both re-render
- * the editor and would drop a mark placed earlier. The chip's node view
- * clears the mark when its highlight ends.
- */
-async function markLandedReference(
-  watch: LandingWatch,
-  signal: AbortSignal,
-): Promise<void> {
-  let polls = 0;
-  await waitLoopUntil(
-    () => {
-      polls += 1;
-      const page = watch.currentPage();
-      if (page !== watch.sourcePage) {
-        if (page.aborted) {
-          return true;
-        }
-        if (!watch.isMergingDraft()) {
-          const reference = document.querySelector<HTMLElement>(
-            `[role="textbox"] [data-chat-thread-mention="${watch.threadId}"]`,
+export const markForkLanding$ = command(
+  async (
+    { get },
+    threadId: string,
+    draft: DraftSignals,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    const { editor } = get(workspaceChatComposerSignals$).editor;
+    let polls = 0;
+    await waitLoopUntil(
+      () => {
+        polls += 1;
+        if (
+          !editor.isDestroyed &&
+          editor.view.dom.isConnected &&
+          !get(draft.composerDraftHandoff$)
+        ) {
+          const reference = editor.view.dom.querySelector<HTMLElement>(
+            `[data-chat-thread-mention="${threadId}"]`,
           );
           if (reference) {
             reference.dataset.landed = "";
-            return true;
           }
+          // The member can remove the reference while the draft is loading.
+          return true;
         }
-      }
-      return polls >= LANDING_POLL_LIMIT;
-    },
-    LANDING_POLL_MS,
-    signal,
-  );
-}
+        return polls >= LANDING_POLL_LIMIT;
+      },
+      LANDING_POLL_MS,
+      signal,
+    );
+  },
+);
 
 export const forkChatThread$ = command(
-  async ({ get, set }, threadId: string, signal: AbortSignal) => {
-    const { draft } = await set(ensureDraft$, signal);
+  async (
+    { get, set },
+    threadId: string,
+    pageSignal: AbortSignal,
+    rootSignal: AbortSignal,
+  ) => {
+    const { draft } = await set(ensureDraft$, pageSignal);
+    pageSignal.throwIfAborted();
+    rootSignal.throwIfAborted();
     const thread = get(eventDrivenChatThreads$).find((item) => {
       return item.id === threadId;
     });
@@ -88,33 +105,16 @@ export const forkChatThread$ = command(
         },
         draftAttachments: null,
       },
-      signal,
+      rootSignal,
     );
+    set(pendingLanding$, { threadId, projectId: thread.projectId });
     if (thread.projectId) {
       set(detachedNavigateTo$, ROUTES.project, {
         pathParams: { projectId: thread.projectId },
       });
     } else {
-      set(navigateToNewChat$, signal);
+      set(navigateToNewChat$, rootSignal);
     }
-    // Navigation aborts the page Fork ran on before the destination page
-    // exists, so the bounded watch runs on the app's lifetime and stops when
-    // the destination page is left.
-    await Promise.all([
-      prepared,
-      markLandedReference(
-        {
-          threadId,
-          sourcePage: signal,
-          currentPage: () => {
-            return get(pageSignal$);
-          },
-          isMergingDraft: () => {
-            return get(draft.composerDraftHandoff$) !== null;
-          },
-        },
-        get(rootSignal$),
-      ),
-    ]);
+    await prepared;
   },
 );

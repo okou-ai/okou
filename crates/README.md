@@ -461,6 +461,10 @@ limited to 64 MiB of source data and 64 batches, with no automatic retries.
 They run after completion reporting and sandbox ownership settlement, but
 graceful Runner shutdown waits for outstanding uploads. Deadline cancellation
 can leave a request's result unknown; it does not prove that ingestion failed.
+Truncation caused solely by the 64 MiB source or 64-batch capacity limits is
+logged at INFO and remains in local Runner logs; deadline cancellation, skipped
+oversized entries (including runs that also reach a capacity limit), malformed
+lines, and non-transport upload failures stay at WARN.
 
 Request transport failures are INFO and remain in local Runner logs. Each
 Runner process maintains an exact five-minute rolling window of eligible upload

@@ -167,8 +167,14 @@ async fn run_until_control_failure(
     complete.assert_calls_async(1).await;
 
     let paths = guest_agent::paths::GuestPaths::from_runtime_dir(runtime_dir);
-    let diagnostic: FailureDiagnostic =
-        serde_json::from_slice(&std::fs::read(paths.failure_diagnostic_file())?)?;
+    let report = guest_contracts::failure_report::GuestFailureReport::decode(
+        &std::fs::read(paths.failure_report_file())?,
+        RUN_ID,
+    )
+    .ok_or_else(|| std::io::Error::other("missing control failure report"))?;
+    let diagnostic = report
+        .diagnostic
+        .ok_or_else(|| std::io::Error::other("control failure report omitted diagnostic"))?;
     assert_eq!(diagnostic.failure_reason, Some(reason));
     Ok(diagnostic)
 }

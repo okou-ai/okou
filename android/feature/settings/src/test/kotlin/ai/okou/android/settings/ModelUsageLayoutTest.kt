@@ -102,7 +102,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                 requests = requests,
                 byModel =
                     if (total > 0.0) {
-                        listOf(
+                        val modelUsageBucketModel =
                             ModelUsageBucketModel(
                                 modelKey = "claude-sonnet-4",
                                 totalTokens = total,
@@ -111,8 +111,8 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                                 cacheReadTokens = cacheRead,
                                 cacheWriteTokens = cacheWrite,
                                 requests = requests,
-                            ),
-                        )
+                            )
+                        listOf(modelUsageBucketModel)
                     } else emptyList(),
             )
         return ModelUsageSnapshot(
@@ -221,10 +221,8 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
             )
         for ((outcome, label) in receiptLabels) {
             compose.runOnIdle {
-                events.value =
-                    PushDiagnosticSnapshot(
-                        receipt = PushDiagnosticEvent(1_765_000_000_000L, outcome),
-                    )
+                val pushDiagnosticEvent = PushDiagnosticEvent(1_765_000_000_000L, outcome)
+                events.value = PushDiagnosticSnapshot(receipt = pushDiagnosticEvent)
             }
             text(label).assertExists()
         }
@@ -298,7 +296,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun featureSwitchTechnicalKeyAndDescriptionWrapAtNarrowWidthAndLargeText() {
+    fun featureSwitchControlsStayInPlaceAndLongTextWrapsOnNarrowScreens() {
         val key = "aFutureFeatureSwitchWithALongTechnicalName"
         val description =
             "A server-added feature with a complete description that remains readable at large font sizes."
@@ -314,10 +312,21 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                     ),
                 ),
             )
+        val state = mutableStateOf(FeatureSwitchState())
         compose.setScaledContent(widthDp = 320, fontScale = 2f) {
-            FeatureSwitchContent(FeatureSwitchState(SettingsRead(catalog)), true, 700.dp) { _, _ ->
-            }
+            FeatureSwitchContent(state.value, true, 700.dp) { _, _ -> }
         }
+        val search = compose.onNodeWithContentDescription("Search feature switches")
+        val filter = compose.onNodeWithText("Maintainer: All maintainers")
+        val searchBounds = search.assertIsNotEnabled().getUnclippedBoundsInRoot()
+        val filterBounds = filter.assertIsNotEnabled().getUnclippedBoundsInRoot()
+        compose.runOnIdle { state.value = FeatureSwitchState(SettingsRead(unavailable = true)) }
+        text("Couldn’t load").assertExists()
+        assertEquals(searchBounds, search.assertIsNotEnabled().getUnclippedBoundsInRoot())
+        assertEquals(filterBounds, filter.assertIsNotEnabled().getUnclippedBoundsInRoot())
+        compose.runOnIdle { state.value = FeatureSwitchState(SettingsRead(catalog)) }
+        assertEquals(searchBounds, search.assertIsEnabled().getUnclippedBoundsInRoot())
+        assertEquals(filterBounds, filter.assertIsEnabled().getUnclippedBoundsInRoot())
         compose.assertNoVisualOverflow(key, description, checkExactText = true)
     }
 }

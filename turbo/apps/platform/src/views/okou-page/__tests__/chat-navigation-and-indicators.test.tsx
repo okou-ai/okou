@@ -563,6 +563,7 @@ test("sidebar-controls-012 A burst received during an unsuccessful leading refre
   const begun = context.mocks.deferred<void>(),
     held = context.mocks.deferred<void>();
   const latest = context.mocks.deferred<void>();
+  const releaseLatest = context.mocks.deferred<void>();
   let mode: "quiet" | "leading" | "latest" = "quiet";
   context.mocks.api(chatThreadsContract.indicators, async ({ respond }) => {
     if (mode === "leading") {
@@ -574,6 +575,7 @@ test("sidebar-controls-012 A burst received during an unsuccessful leading refre
     }
     if (mode === "latest" && !latest.settled()) {
       latest.resolve();
+      await releaseLatest.promise;
     }
     return respond(
       200,
@@ -605,10 +607,21 @@ test("sidebar-controls-012 A burst received during an unsuccessful leading refre
     expect(link).toHaveAccessibleName("Release review");
     held.resolve();
     await latest.promise;
+    await screen.findByText("Leading response unavailable");
+    expect(threadLinkByTitle(witness.title!)).toHaveAccessibleName(
+      "Build in progress Running",
+    );
+    releaseLatest.resolve();
     await waitFor(() => {
       return expect(link).toHaveAccessibleName("Release review Unread");
     });
+    expect(threadLinkByTitle(witness.title!)).toHaveAccessibleName(
+      "Build in progress",
+    );
   } finally {
+    if (!releaseLatest.settled()) {
+      releaseLatest.resolve();
+    }
     if (!held.settled()) {
       held.resolve();
     }

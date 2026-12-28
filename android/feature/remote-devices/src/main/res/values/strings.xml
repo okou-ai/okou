@@ -144,6 +144,8 @@
     <string name="computer_viewer_exit_fullscreen">Exit fullscreen</string>
     <string name="computer_viewer_fit">Fit</string>
     <string name="computer_viewer_keyboard">Keyboard</string>
+    <string name="computer_viewer_paste_too_long">Couldn’t send text. Paste a shorter piece.</string>
+    <string name="computer_viewer_paste_busy">Couldn’t send text while earlier input is catching up. Try again.</string>
     <string name="computer_viewer_touchpad">Trackpad</string>
     <string name="computer_viewer_touchpad_help">Slide to move, tap to click, hold for right-click.</string>
     <string name="computer_viewer_mac_touchpad_help">Hold to drag. Tap with two fingers to right-click. Swipe with three to switch desktops.</string>

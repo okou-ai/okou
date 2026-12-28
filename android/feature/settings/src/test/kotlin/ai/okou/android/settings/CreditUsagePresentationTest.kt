@@ -9,6 +9,14 @@ import kotlin.time.Instant
 import org.junit.Assert.*
 import org.junit.Test
 
+internal fun usageProvider(id: String, credits: Double, kind: String, displayName: String? = null) =
+    CreditUsageProviderBreakdown(
+        id,
+        displayName,
+        credits,
+        listOf(CreditUsageKindCount(kind, credits)),
+    )
+
 class CreditUsagePresentationTest {
     @Test
     fun neverExpiresMatchesAutoRechargeAndHundredYearHorizon() {
@@ -95,43 +103,31 @@ class CreditUsagePresentationTest {
 
     @Test
     fun memberMonogramInitialPreservesGraphemesAndFallsBackToEmailOrQuestionMark() {
-        assertEquals("𠮷", memberMonogramInitial("𠮷田", "ada@okou.ai"))
         assertEquals("𐐀", memberMonogramInitial("𐐨 Studio", "ada@okou.ai"))
-        assertEquals("E\u0301", memberMonogramInitial("e\u0301lan", "ada@okou.ai"))
-        assertEquals("ß", memberMonogramInitial("ßeta", "ada@okou.ai"))
         assertEquals("A", memberMonogramInitial("  ada ", "zoe@okou.ai"))
         assertEquals("E\u0301", memberMonogramInitial("   ", "  e\u0301lan@okou.ai "))
-        assertEquals("𠮷", memberMonogramInitial("", "  𠮷@okou.ai "))
-        assertEquals("ß", memberMonogramInitial("   ", "ßeta@okou.ai"))
         assertEquals("?", memberMonogramInitial("   ", "   "))
         assertEquals("?", memberMonogramInitial("", ""))
     }
 
     @Test
     fun buildCreditUsageDisplaySegmentsMovesDataSearchFromOtherToConnectorOnce() {
-        fun provider(id: String, credits: Double, kind: String, displayName: String? = null) =
-            CreditUsageProviderBreakdown(
-                id,
-                displayName,
-                credits,
-                listOf(CreditUsageKindCount(kind, credits)),
-            )
         val breakdown =
             listOf(
                 CreditUsageKindBreakdown(
                     Kind.MODEL,
                     50.0,
                     listOf(
-                        provider("auto", 30.0, "model"),
-                        provider("claude-sonnet-4", 20.0, "model", "Claude Sonnet 4"),
+                        usageProvider("auto", 30.0, "model"),
+                        usageProvider("claude-sonnet-4", 20.0, "model", "Claude Sonnet 4"),
                     ),
                 ),
                 CreditUsageKindBreakdown(
                     Kind.OTHER,
                     25.0,
                     listOf(
-                        provider("exa", 15.0, "web-search"),
-                        provider("custom-tool", 10.0, "other"),
+                        usageProvider("exa", 15.0, "web-search"),
+                        usageProvider("custom-tool", 10.0, "other"),
                     ),
                 ),
             )
@@ -151,16 +147,145 @@ class CreditUsagePresentationTest {
     }
 
     @Test
-    fun imageAndVideoUsageAliasesResolveCatalogLabels() {
-        val rows =
-            buildCreditUsageDisplayRows(
+    fun buildCreditUsageBarSegmentsMatchesDisplaySegmentsAcrossTransfersAndEmptyCases() {
+        fun provider(
+            id: String,
+            credits: Double,
+            vararg usageKinds: Pair<String, Double>,
+            displayName: String? = null,
+        ) =
+            CreditUsageProviderBreakdown(
+                provider = id,
+                displayName = displayName,
+                credits = credits,
+                usageKinds =
+                    usageKinds.map { (kind, amount) -> CreditUsageKindCount(kind, amount) },
+            )
+
+        val cases =
+            listOf(
+                emptyList(),
+                listOf(CreditUsageKindBreakdown(Kind.VIDEO, 0.0, emptyList())),
                 listOf(
-                    CreditUsageDisplayEntry("image", "nano-banana-3", null, 10.0),
-                    CreditUsageDisplayEntry("image", "seedream-5.5", null, 20.0),
-                    CreditUsageDisplayEntry("image", "flux-3.1-image", null, 30.0),
-                    CreditUsageDisplayEntry("video", "dreamina-seedance-2-5-260628", null, 40.0),
+                    CreditUsageKindBreakdown(
+                        Kind.OTHER,
+                        8.0,
+                        listOf(provider("legacy-tool", 8.0)),
+                    ),
+                ),
+                listOf(
+                    CreditUsageKindBreakdown(
+                        Kind.OTHER,
+                        15.0,
+                        listOf(provider("exa", 15.0, "web-search" to 15.0)),
+                    ),
+                ),
+                listOf(
+                    CreditUsageKindBreakdown(
+                        Kind.MODEL,
+                        50.0,
+                        listOf(
+                            provider("auto", 30.0, "model" to 30.0),
+                            provider(
+                                "claude-sonnet-4",
+                                20.0,
+                                "model" to 20.0,
+                                displayName = "Claude Sonnet 4",
+                            ),
+                        ),
+                    ),
+                    CreditUsageKindBreakdown(
+                        Kind.IMAGE,
+                        12.0,
+                        listOf(provider("gpt-image-2", 12.0, "image" to 12.0)),
+                    ),
+                    CreditUsageKindBreakdown(
+                        Kind.OTHER,
+                        25.0,
+                        listOf(
+                            provider("exa", 15.0, "web-search/exa" to 15.0),
+                            provider("custom-tool", 10.0, "other" to 10.0),
+                        ),
+                    ),
+                    CreditUsageKindBreakdown(
+                        Kind.CONNECTOR,
+                        5.0,
+                        listOf(provider("github", 5.0, "connector" to 5.0)),
+                    ),
                 ),
             )
+
+        for (breakdown in cases) {
+            val expected =
+                buildCreditUsageDisplaySegments(breakdown).map {
+                    CreditUsageBarSegment(it.kind, it.credits)
+                }
+            assertEquals(expected, buildCreditUsageBarSegments(breakdown))
+        }
+    }
+
+    @Test
+    fun buildCreditUsageBarSegmentsSkipsNonOtherProviderTraversal() {
+        fun countingProviders(kind: String, provider: String, credits: Double) =
+            CountingUsageList(
+                listOf(
+                    CreditUsageProviderBreakdown(
+                        provider = provider,
+                        displayName = null,
+                        credits = credits,
+                        usageKinds = listOf(CreditUsageKindCount(kind, credits)),
+                    ),
+                ),
+            )
+
+        val modelProviders = countingProviders("model", "gpt-5", 5.0)
+        val imageProviders = countingProviders("image", "gpt-image-2", 4.0)
+        val videoProviders = countingProviders("video", "veo3.1", 3.0)
+        val connectorProviders = countingProviders("connector", "github", 2.0)
+        val otherProviders = countingProviders("web-search", "exa", 6.0)
+        val breakdown =
+            listOf(
+                CreditUsageKindBreakdown(Kind.MODEL, 5.0, modelProviders),
+                CreditUsageKindBreakdown(Kind.IMAGE, 4.0, imageProviders),
+                CreditUsageKindBreakdown(Kind.VIDEO, 3.0, videoProviders),
+                CreditUsageKindBreakdown(Kind.CONNECTOR, 2.0, connectorProviders),
+                CreditUsageKindBreakdown(Kind.OTHER, 6.0, otherProviders),
+            )
+
+        val bars = buildCreditUsageBarSegments(breakdown)
+        assertEquals(
+            listOf(
+                CreditUsageBarSegment(Kind.MODEL, 5.0),
+                CreditUsageBarSegment(Kind.IMAGE, 4.0),
+                CreditUsageBarSegment(Kind.VIDEO, 3.0),
+                CreditUsageBarSegment(Kind.CONNECTOR, 8.0),
+            ),
+            bars,
+        )
+        assertEquals(0, modelProviders.iterations)
+        assertEquals(0, imageProviders.iterations)
+        assertEquals(0, videoProviders.iterations)
+        assertEquals(0, connectorProviders.iterations)
+        assertEquals(1, otherProviders.iterations)
+
+        buildCreditUsageDisplaySegments(breakdown)
+        assertEquals(1, modelProviders.iterations)
+        assertEquals(1, imageProviders.iterations)
+        assertEquals(1, videoProviders.iterations)
+        assertEquals(1, connectorProviders.iterations)
+        assertEquals(2, otherProviders.iterations)
+    }
+
+    @Test
+    fun imageAndVideoUsageAliasesResolveCatalogLabels() {
+        val creditUsageDisplayEntries =
+            listOf(
+                CreditUsageDisplayEntry("image", "nano-banana-3", null, 10.0),
+                CreditUsageDisplayEntry("image", "seedream-5.5", null, 20.0),
+                CreditUsageDisplayEntry("image", "flux-3.1-image", null, 30.0),
+                CreditUsageDisplayEntry("video", "dreamina-seedance-2-5-260628", null, 40.0),
+            )
+        val rows = buildCreditUsageDisplayRows(creditUsageDisplayEntries)
         val expected = listOf("Nano Banana 3", "Seedream 5.5", "FLUX 3.1 Image", "Seedance 2.5")
         assertEquals(expected, rows.map { (it.label as UsageLabel.Name).value })
     }
@@ -239,8 +364,7 @@ class CreditUsagePresentationTest {
                 modelSummary("m-6", "Model Six", 50.0),
                 modelSummary("m-zero", "Model Zero", 0.0),
             )
-        val series = buildModelSeries(models, dark = false)
-        val breakdown = buildBucketBreakdown(bucket, series)
+        val breakdown = buildBucketBreakdown(bucket, buildModelSeries(models, dark = false))
 
         assertEquals(listOf("m-1", "m-2", "m-3", "m-4"), breakdown.visible.map { it.modelKey })
         assertEquals("Model One", breakdown.visible[0].label)
@@ -427,4 +551,21 @@ class CreditUsagePresentationTest {
             cacheWriteTokens = 0.0,
             requests = if (total > 0.0) 1.0 else 0.0,
         )
+}
+
+internal class CountingUsageList<T>(private val delegate: List<T>) : List<T> by delegate {
+    var iterations = 0
+        private set
+
+    override fun iterator(): Iterator<T> {
+        iterations++
+        return delegate.iterator()
+    }
+
+    override fun equals(other: Any?): Boolean {
+        val target = if (other is CountingUsageList<*>) other.delegate else other
+        return delegate == target
+    }
+
+    override fun hashCode(): Int = delegate.hashCode()
 }

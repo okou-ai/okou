@@ -126,6 +126,8 @@ pub struct NodeContext {
     pub directories: Arc<DirectoryBrowser>,
     #[cfg(not(target_os = "android"))]
     pub fs_index: Arc<super::fs_search::WorkspaceFileIndex>,
+    #[cfg(not(target_os = "android"))]
+    pub(super) directory_pages: Arc<super::files::DirectoryPages>,
     pub(super) terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
     #[cfg(target_os = "macos")]
@@ -136,7 +138,6 @@ pub struct NodeContext {
     v3: RwLock<Option<Arc<super::v3_presence::Client>>>,
     pub(super) agent_revocations: watch::Sender<()>,
     pub(super) resources: Arc<super::resources::Resources>,
-    pub local_agent: Arc<crate::local_agent::Hub>,
     goaway: watch::Sender<Option<String>>,
     pub(super) shutdown: CancellationToken,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
@@ -181,6 +182,8 @@ impl NodeContext {
             directories: options.directories.clone(),
             #[cfg(not(target_os = "android"))]
             fs_index: Default::default(),
+            #[cfg(not(target_os = "android"))]
+            directory_pages: Default::default(),
             terminals: super::terminal::Hub::new(updates.clone(), options.directories),
             updates,
             native_screen: watch::channel(false).0,
@@ -193,7 +196,6 @@ impl NodeContext {
             }),
             agent_revocations: watch::channel(()).0,
             resources: Default::default(),
-            local_agent: Arc::new(crate::local_agent::Hub::new()),
             revoke: Mutex::new(shutdown.child_token()),
             v3: RwLock::default(),
             goaway,

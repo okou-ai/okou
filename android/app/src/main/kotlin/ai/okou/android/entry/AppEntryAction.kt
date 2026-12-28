@@ -1,6 +1,5 @@
 package ai.okou.android.entry
 
-import ai.okou.android.MainActivity
 import ai.okou.android.chat.PendingComposerEntryKind
 import ai.okou.android.chat.isStrictUuid
 import ai.okou.android.push.MAX_EXTERNAL_IDENTIFIER_LENGTH
@@ -23,17 +22,6 @@ const val ACTION_ENTRY_OPEN_CHAT = "ai.okou.android.action.ENTRY_OPEN_CHAT"
 const val EXTRA_ENTRY_USER_ID = "ai.okou.android.extra.ENTRY_USER_ID"
 const val EXTRA_ENTRY_WORKSPACE_ID = "ai.okou.android.extra.ENTRY_WORKSPACE_ID"
 const val EXTRA_ENTRY_THREAD_ID = "ai.okou.android.extra.ENTRY_THREAD_ID"
-
-private val AllEntryActions =
-    setOf(
-        ACTION_ENTRY_NEW_CHAT,
-        ACTION_ENTRY_VOICE_INPUT,
-        ACTION_ENTRY_TAKE_PHOTO,
-        ACTION_ENTRY_PICK_PHOTOS,
-        ACTION_ENTRY_PICK_FILES,
-        ACTION_ENTRY_SEARCH,
-        ACTION_ENTRY_OPEN_CHAT,
-    )
 
 sealed interface AppEntryAction {
     data object NewChat : AppEntryAction
@@ -141,12 +129,8 @@ class WorkspaceAppEntry(
 }
 
 fun buildAppEntryIntent(context: Context, action: AppEntryAction): Intent =
-    Intent(context, MainActivity::class.java).apply {
-        addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP,
-        )
+    Intent(context, AppEntryActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         when (action) {
             AppEntryAction.NewChat -> setAction(ACTION_ENTRY_NEW_CHAT)
             AppEntryAction.VoiceInput -> setAction(ACTION_ENTRY_VOICE_INPUT)
@@ -178,20 +162,6 @@ fun extractAppEntryRequest(intent: Intent?): AppEntryRequest? {
             else -> return null
         }
     return AppEntryRequest(action = action)
-}
-
-fun clearAppEntryExtras(intent: Intent?) {
-    if (intent == null) return
-    try {
-        if (intent.action in AllEntryActions) {
-            intent.action = null
-        }
-        intent.removeExtra(EXTRA_ENTRY_USER_ID)
-        intent.removeExtra(EXTRA_ENTRY_WORKSPACE_ID)
-        intent.removeExtra(EXTRA_ENTRY_THREAD_ID)
-    } catch (_: RuntimeException) {
-        // Ignore malformed external intent extras.
-    }
 }
 
 private fun extractOpenChatAction(intent: Intent): AppEntryAction.OpenChat? {

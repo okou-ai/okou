@@ -31,7 +31,9 @@ and pane widths.
 - **Outer insets & rows above the composer:** Use `24`-unit horizontal page
   insets on standard screens. Status banners, quota notices, voice drafts, and
   attachment chips sit above the composer frame with an `8`-unit gap, never
-  inside the text box. Reserve amber (`PrimaryAction`) for `Send`.
+  inside the text box. Reserve amber (`PrimaryAction`) for `Send` (plus
+  Android's built-in Okou model mark in the toolbar per
+  [Foundations](../shared/foundations.md#theme-and-color)).
 - **Touch feedback:** Send, stop, suggestion accept, record start, model
   changes, and errors play short platform haptic feedback respecting system
   settings.
@@ -84,11 +86,13 @@ and pane widths.
     trailing `Use` chip (`Use this suggestion`). Tapping `Use`, or pressing
     `Space` or `Tab`, inserts the suggestion as editable draft text; tapping
     the suggestion text itself focuses the editor without inserting it.
-  - **Keyboard submit & AI sharing consent:** The Return key inserts a newline
-    (the toolbar `Send` button submits). Before sending user content, voice, or
-    share requests to third-party AI services, enforces the account's one-time
-    `Share with AI services` consent gate (configurable in
-    [Settings](settings.md#settings-layout)).
+  - **Keyboard submit & AI sharing consent:** In chat, hardware Return sends
+    through the same checks as the toolbar `Send` button. It never activates
+    `Stop`. The input method and open `@` or `/` menus keep priority for
+    confirmation. Shift-Return and the onscreen Return key insert a newline.
+    Before sending user content, voice, or share requests to third-party AI
+    services, the app checks the account's one-time `Share with AI services`
+    consent (configurable in [Settings](settings.md#settings-layout)).
 
 ## Short windows and keyboard
 
@@ -114,7 +118,16 @@ and pane widths.
 
 ## Voice input
 
-The mic stays beside `Send` across Home New Chat, Project New Chat,
+With voice-only recording enabled, the recording tray keeps
+`Discard recording`, the live waveform and `Send recording`. Hide transcription
+for both new and restored recordings. Keep the mic out of For You directions,
+which only accept text. On Android, remove the `To text` slide target and chip
+action. Releasing outside `Send` still saves the draft. When a tap recording
+cannot be sent, replace the send arrow with an `audio-lines` icon button
+labelled `Save draft` for accessibility. Both actions use the same filled
+circle and show only the icon.
+
+With the switch off (default), the mic stays beside `Send` across Home New Chat, Project New Chat,
 conversation replies, reply forks, and For You so a draft with text can still
 take a recording. Request microphone permission only after an explicit tap or
 hold, linking to system app settings if denied.
@@ -357,7 +370,9 @@ deletion behavior.
   running (reopening that reply shows pending progress). Uncertain outcomes
   reconcile with the same submission; failures stay inline preserving draft and
   model. Acceptance returns to the source reading position with
-  `New chat created` and optional `Open`.
+  `New chat created` and optional `Open`. If another fork succeeds in the
+  same conversation while the notice is visible, the new notice gets its
+  own display time and `Open` leads to the latest chat.
 - **iOS:** Launched from text selection only, presenting a fitted native sheet
   titled `New chat` with no header banner above the prefilled quote and
   composer. Interactive swipe dismissal and close controls are blocked while
@@ -372,18 +387,30 @@ deletion behavior.
   the composer frame aligned to frame start, following IME without shifting
   layout) displaying `No project` (no icon), `Send to <Project>` (`folder`), or
   `Send to <Pending name>` (`folder-plus`) with trailing chevron.
-  - Tapping opens the shared single-choice panel titled `Send to` (`Outside
-    projects`, `New project`, then active Projects in order). `New project`
-    opens the shared name editor (`Project name` / `Use this name`, trimmed
-    `<= 120` characters, bounded at `256` UTF-16 code units while editing)
-    stored in the draft until first send.
-  - On Send, freeze the target and dismiss the chip (`200ms` accelerating fade
-    + `8dp` downward tuck + `1.0 → 0.94` scale around bottom-start,
+  - Tapping opens the shared single-choice panel titled `Send to`
+    (`Outside projects`, `New project`, then active Projects in order). `New project`
+    opens the [Inbox project form](inbox.md#project-management) with the same optional
+    computer folder picker. Keep the name bounded at `256` UTF-16 code units
+    during editing. Apply the Inbox name limit after trimming. Show
+    `The project will be created when you send your first message.`
+    Confirm with `Use this name` or, with a folder, `Use this project`.
+    Save the selection with the local draft. Reopening restores both fields,
+    and cancelling edits preserves the previous target. Reselecting the
+    same connection and exact path after a computer rename or a change to its
+    home directory does not count as an edit. No project is created before Send.
+  - On Send, freeze the target and dismiss the chip (`200ms` accelerating fade,
+    `8dp` downward tuck and `1.0 → 0.94` scale around bottom-start,
     RTL-mirrored, dropping interaction immediately; reversing over `200ms`
     decelerating on definitive rejection; immediate at reduced motion). Pending
-    Projects create Project, chat, and first message as one submission. If the
-    selected Project becomes unavailable, disable `Send` until the user selects
-    another target.
+    Projects create the Project with its optional folder, chat, and first
+    message as one submission. Reuse the original binding for retries. If the
+    picker or first send confirms loss of access to the saved computer, keep
+    the name and message, hide the path and disable `Send`. Cancelling edits
+    or reopening the draft keeps this restriction. To send, clear the folder
+    or select one again and confirm the change, or choose another destination.
+    A temporary loading error or loss of access to a different computer leaves
+    the saved choice intact. If the selected Project becomes unavailable,
+    disable `Send` until the user selects another target.
 - **iOS:** Shows a dismissible Project banner (`folder` icon + project name +
   dismiss `×`) above the composer when composing inside a Project rather than a
   floating `Send to` picker chip.
@@ -505,7 +532,10 @@ future new chats; running tasks retain their launch settings.
   and Okou's models first, then provider sections under their marks, with a
   check on the chosen model); picking returns to Page 1. Each choice applies
   optimistically and saves immediately without blocking `Send` (preserving
-  compatible speed tiers including `Ultrafast` selected elsewhere). While
+  compatible speed tiers including `Ultrafast` selected elsewhere; when an
+  existing chat uses `Ultrafast` and `Speed` is shown, the row displays
+  `Ultrafast` with neither `Standard` nor `Fast` checked so choosing either
+  option sends an explicit speed update). While
   drafts or defaults are unknown, hide the model mark without guessing; while
   first send or list sync is pending, show known selections disabled without
   reverting overrides. If catalog reads fail with no catalog, keep `Model`
@@ -578,11 +608,13 @@ send, run, or grant access; a typed or pasted command remains plain text.
 ## At-sign mention suggestions
 
 Trigger on a single caret inside an ASCII `@` token at the start or after
-whitespace (ignoring emails and full-width `＠`). Offer Projects, titled Chats,
+whitespace (ignoring emails and full-width `＠`). Offer titled Chats, Artifacts,
 linked Computers (including shared and offline computers, excluding phone
-entries and devices without a connection), whole Project Artifacts from the
-current/selected Project, and connected-folder Files and Directories. Selecting
-a result inserts an atomic
+entries and devices without a connection), and connected-folder Files and
+Directories. Artifact search covers the user’s own visible chats across the
+workspace, including chats outside projects. A source chat title distinguishes
+artifacts with the same name. Project names can label chats, but the menu does
+not offer projects as references. Selecting a result inserts an atomic
 [inline reference](../shared/foundations.md#inline-references) (preserving
 bound identity, wrapping cleanly, crossing in one arrow press, deleting as one
 unit on Backspace, preserving saved Chrome profiles joined by `" · "` across
@@ -601,27 +633,31 @@ same text stays unbound; reference-only messages are sendable.
     [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
     with checkboxes (identifying same-name profiles by ID, keeping saved
     choices checked and marking unavailable ones removable; Apply updates only
-    that occurrence; Back discards; never applies to a changed draft). Saved
-    profile names appear after the computer name separated by middle dots as
-    one selection/deletion unit.
-  - **Popup & ranking:** Shares the flat `FloatingControl` popup (titled
-    `Mention an item` for a Project, falling back to full-screen picker when
-    tight; `20dp` symbol, localized type, up to two lines of `bodyLarge` title,
-    source chat title on artifacts). Ranks prefixes before substrings in order
-    Projects, chats, computers, artifacts (Projects and chats share 6 slots,
-    reserving 3 each and filling unused slots; up to 3 computers and 3
-    artifacts), plus up to 8 connected-folder file/folder matches in the
-    computer's search order (`Searching…` while checking connection or awaiting
+    that occurrence; Back discards; never applies to a changed draft). When no
+    profiles are available or the read fails, shows `Check Computer Control and
+    connect a Chrome profile in Okou Desktop.` with manual `Try again` retry;
+    when the draft changed underneath, shows non-retryable `The draft changed.
+    Reopen Add to chat.`. Saved profile names appear after the computer name
+    separated by middle dots as one selection/deletion unit.
+  - **Popup & ranking:** Shares the flat `FloatingControl` popup. The title is
+    `Mention an item` when paths are included and `Insert a reference` otherwise.
+    Tight spaces use a full-screen picker. Rows have a `20dp` symbol, a
+    localized type and up to two lines of `bodyLarge` title.
+    Ranks prefixes before substrings. Chats and artifacts share 6 slots, with
+    up to 3 artifacts. Also shows up to 3 computers
+    and 8 connected-folder file/folder matches in the computer's search order
+    (`Searching…` while checking connection or awaiting
     IME commit; keeps local suggestions usable while loading or if a directory
     is unavailable; clears obsolete results on access, workspace, or
-    destination changes). Keeps bound `@Title` (or title alone for artifacts),
-    snapping taps to boundaries and safely converting partial IME edits to
-    plain text; copy/cut preserves editable text without the display prefix.
+    destination changes). Keeps bound `@Title` (or title alone for artifact
+    references), snapping taps to boundaries and safely
+    converting partial IME edits to plain text. Copy/cut preserves editable
+    text without the display prefix.
 - **iOS:**
   - Displays a headerless floating card suggestion panel with shadow above the
     composer (no `Mention an item` header or full-screen fallback), offering
-    Projects, Chats, Computers (excluding Android phones and unconnected
-    devices), Project Artifacts, and connected-folder Files and Directories as
+    Chats, Artifacts, Computers (excluding Android phones and unconnected
+    devices), and connected-folder Files and Directories as
     atomic inline references. Preserves saved Chrome profiles joined by `" · "`
     when viewing or editing synced drafts without exposing an interactive
     Chrome profile picker.
@@ -651,11 +687,14 @@ cold starts.
     (`Camera` without requesting camera permission; `Couldn’t open a camera
     app.` if unavailable), document picker, and rich content paste / IME media
     / drag-and-drop (accepting external content payloads only, splitting mixed
-    text+file clips). Staged local images, videos (`40dp` extracted frame
-    thumbnail), PDFs, audio, and supported text/Markdown/JSON/CSV/TSV/code
-    files up to `256 KiB` open in shared full-screen / detail-pane viewers (or
-    full-window over the modal in reply forks); unpreviewable or oversized
-    files open in the shared adaptive panel showing the shared result card
+    text+file clips). From photo and document pickers, keep only items from
+    external providers, in selection order. If none qualify, leave the draft
+    and any attachment being replaced intact. Staged local images, videos
+    (`40dp` extracted frame thumbnail), PDFs, audio, and supported
+    text/Markdown/JSON/CSV/TSV/code files up to `256 KiB` open in shared
+    full-screen / detail-pane viewers (or full-window over the modal in
+    reply forks). Unpreviewable or oversized files open in the shared
+    adaptive panel showing the shared result card
     (name, kind, size, why unpreviewable) with tonal `Save` beside filled
     `Open with` (windows `< 480dp` tall move the filename into the panel header
     so save confirmation cannot cover it). Discard pending taps if another
@@ -695,14 +734,19 @@ cold starts.
 Only the active editor can start a send, including retrying a rejected message
 or triggering `Try again` / `Continue` on a failed reply. On `Send`,
 freeze target, body, and attachments into a pending end-aligned user bubble
-while freeing the composer immediately for the next draft. Reconcile unknown
-outcomes with
+while freeing the composer immediately for the next draft. On Android,
+reconcile unknown outcomes with
 [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries) in
 process memory using original deduplication IDs until accepted, definitively
-rejected, access-lost, or process exit. Acceptance removes the pending
-indicator immediately and merges seamlessly when history syncs.
+rejected, access-lost, or process exit; on iOS, persist pending sends locally
+with original deduplication IDs and offer manual retry on failure. Acceptance
+removes the pending indicator immediately and merges seamlessly when history
+syncs.
 
 - **Android:**
+  - While the sent text travels to its bubble, hide only the departing copy
+    in the composer. Show new input immediately, even when it matches the
+    message still in motion.
   - **Modal send lock:** Chat management, project dialogs, conversation card
     reviews, authorization panels, Credit usage, Bad response, Add to chat,
     project picker, Model, Visualization (including from failed replies or
@@ -731,7 +775,20 @@ indicator immediately and merges seamlessly when history syncs.
     clear the same saved version after reopening it. Keep local edits and any
     newer draft from another device even when its text matches (comparing full
     message including reference identities and attachments when version info is
-    absent). If saving the next draft replaces a sent message's draft, keep
+    absent). In an existing chat with realtime drafts, if a replacement
+    arrives while typing in the empty editor after Send, show the replacement
+    first and the new input after a blank line. Save both together. This also
+    applies when another device saves between the read after rejection and
+    the autosave. Preserve quotes, their notes and any For You context.
+    If the original is still unchanged when the save commits, save the new
+    input alone. If the save result is unknown, keep the local input across
+    restarts, even if it duplicates text in the saved draft.
+    If Android exits before confirming the send, reopen the saved draft with
+    the new input in the same order, even when the saved draft is still the
+    original message.
+    Never replay the interrupted send. Sending before the saved draft loads
+    sends only the local input. A later send includes the full visible draft.
+    If saving the next draft replaces a sent message's draft, keep
     that replacement until its own send succeeds or changes; check server draft
     before retrying/clearing after lost save responses, and preserve another
     device's next draft if it already sent the draft. When sending a For You
@@ -742,22 +799,33 @@ indicator immediately and merges seamlessly when history syncs.
     previous sent draft can still be cleared.
 - **iOS:**
   - Delays the pending-send spinner by `2s` before showing it beside the user
-    bubble (matching Android). On rejection or unconfirmed outcome, shows
-    `Delivery not confirmed` below the bubble with `Check and retry` while
-    keeping the composer ready for follow-up edits.
+    bubble (matching Android). Runs a single send attempt per tap without
+    ongoing `3..48s` backoff, persisting pending sends across restarts. Shows
+    `Message not sent. <reason>` on client rejections (`4xx` other than
+    timeout/conflict) and `Delivery not confirmed` on unconfirmed or restored
+    failures, both with manual `Check and retry` below the bubble while keeping
+    the composer ready for follow-up edits.
 
 ### First-send confirmation
 
-Applies the same in-memory retry lifecycle across `Outside projects`, existing
-Projects, and (on Android) pending new Projects, locking the destination until
-settled. On definitive rejection, restore the New Chat editor with the
-submitted draft, attachments, destination, and any follow-up edits.
-
-- **Android:** Shows one Snackbar `8dp` above `Send to`: `Couldn’t send. Your
-  draft is kept.` or `This Project is unavailable. Choose another destination.`
-  and reverses the `Send to` chip dismissal.
-- **iOS:** Shows `Delivery not confirmed` with recovery options while keeping
-  the draft intact in New Chat.
+- **Android:** Locks the destination across `Outside projects`, existing
+  Projects, and pending new Projects until settled, applying the same in-memory
+  [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries)
+  retry lifecycle. On definitive rejection, restores the New Chat editor with
+  the submitted draft, attachments, destination, and any follow-up edits, shows
+  one Snackbar `8dp` above `Send to` (`Couldn’t send. Your draft is kept.` or
+  `This Project is unavailable. Choose another destination.`), and reverses the
+  `Send to` chip dismissal.
+- **iOS:** For `Outside projects`, locks the destination, persists the
+  first-send attempt before submission, and checks status passively on startup
+  without ongoing backoff; while unconfirmed, disables the New Chat composer
+  and displays `Delivery not confirmed` with `Keep editing` (guarded by a
+  duplicate-chat confirmation alert: `"Sending again may create a duplicate
+  chat."`) and `Check and retry` (or `Check status` when the attempt can no
+  longer be replayed, such as after a conflict or replay-window expiry). For
+  existing Projects, iOS creates the chat first and then submits through the
+  existing-chat pending-send path above (reporting creation failure in place
+  while keeping the draft intact).
 
 ### Queue and Stop
 
@@ -766,6 +834,10 @@ submitted draft, attachments, destination, and any follow-up edits.
   failed or unconfirmed stops surface the shared `"Stopping has not been
   confirmed."` banner (`Check status` / `Stop again`) above the composer on both
   platforms.
+  - **Android:** `Check status` checks the displayed run without sending another
+    stop. Keep the banner in place with both actions disabled during the check.
+    If the run is still active or the check fails, enable both actions again.
+    Dismiss the banner when the stop is confirmed or the run ends.
 - **Automation Queue (currently implemented on Android):** Show `Queue` (`20dp`
   `clock` icon in a `48dp` floating circle + upper-end `OnSurface`/`Surface`
   numeric `Badge`, `99+` cap with exact TalkBack count) beside the `⋮` overflow
@@ -774,8 +846,9 @@ submitted draft, attachments, destination, and any follow-up edits.
   `Skip this automation` in one grouped card with inset dividers, `No queued
   items` when empty). While Queue is open, route the conversation Snackbar into
   the panel, ignore late Send and Retry taps, and preserve the draft and
-  remaining time across open/close. Skipping removes the item optimistically
-  (`Couldn’t skip the automation.` on failure).
+  remaining time across open/close. On dismissal, return keyboard focus to
+  `Queue` or to the conversation timeline if the queue emptied. Skipping removes
+  the item optimistically (`Couldn’t skip the automation.` on failure).
 
 ## Verification
 
@@ -784,16 +857,26 @@ submitted draft, attachments, destination, and any follow-up edits.
   rows stacked `8` units above the frame, quoted passages (`Ask or comment on
   this quote`, `x` removal, multi-quote scroll cap), tap-to-record voice tray
   (`Discard recording`, `28`-tall waveform, `Send recording`, `Transcribe
-  recording`), `/` workflows + skills, `@` mentions (Projects, Chats, Computers
-  excluding phones/unconnected devices, Project Artifacts, connected-folder
+  recording`), `/` workflows + skills, `@` mentions (Chats, Artifacts, Computers
+  excluding phones/unconnected devices, connected-folder
   Files/Directories, preserved Chrome profiles), `240`-wide attachment chips,
   and per-chat model selection on both Android and iOS.
+- With voice-only recording enabled, verify the recording tray shows just
+  discard, waveform and a send arrow. Check the accessible name and verify no
+  transcription action appears, including when restoring a recording.
 - On Android:
+  - Compare both voice-only examples in the Chat catalog in light and dark
+    themes. Check the TalkBack labels `Send recording` and `Save draft`.
+    In a chat, verify the arrow sends a recording and the waveform icon
+    saves a draft when sending is unavailable.
+  - Send a short message, type it again and edit it before the bubble lands.
+    Verify the new draft stays visible and focused, including when an edit
+    restores the original wording.
   - Search connected and disconnected Projects; check keyboard suggestions on
     committed words and edits before IME commit, changing destination and note
     while waiting, equal filenames in different folders, long paths, keyboard
     selection, a folder alone, and cross-device edits before retry.
-  - Pick same-name computers and artifacts in New Chat, a reply, a quote note,
+  - Pick same-name computers in New Chat, a reply, a quote note,
     and between quotes; check keyboard selection and compact search, empty
     results, delayed results after changing Projects, revoked access, and
     same-title replacements across reopen, remote refresh, rejection, and
@@ -816,6 +899,8 @@ submitted draft, attachments, destination, and any follow-up edits.
   - Check Visualization chart-only, multiple charts, edit, clear, switching,
     reopen, no shared draft writes for choices alone, accepted/rejected sends,
     exit before confirmation, and reachable Send at `200%`.
+  - Check a mixed file selection, a rejected replacement, and a new camera
+    capture. Only eligible items and the capture should appear in the draft.
   - Check that local uploads stay visible through delivery, annotated messages
     only show the marked copy after retry, skip-failed-attachments dialog
     protects valid content, and `GIF` badges render on animated draft chips.
@@ -824,8 +909,17 @@ submitted draft, attachments, destination, and any follow-up edits.
     `200ms` exit/re-entry motion, `Accept suggestion` `300ms` guard, immediate
     per-chat model saves, mixed cross-device drafts (including retired video
     templates around quotes), system share into empty vs. non-empty drafts,
-    `Fork chat` adaptive panel, and Automation `Queue` badge/panel skip and
-    `Stop` error recovery.
+    and Automation `Queue` badge/panel skip.
+  - Verify that `Send to` preserves a new Project name ending in an emoji at
+    the limit when reopening the draft.
+  - Verify the `Fork chat` adaptive panel and that `Open` leads to the latest
+    chat after two quick forks. Leaving the source dismisses the notice.
+  - After an unconfirmed stop, check status while the run is active, after a
+    failed check, and after the run ends. Verify that only `Stop again` can
+    resubmit the stop from the banner.
+  - Open and dismiss `Queue` with each combination of touch and keyboard.
+    Check the button and the empty-queue timeline fallback. A touch return
+    leaves both unfocused, including after switching back to the keyboard.
 - On iOS:
   - Verify Liquid Glass `44pt` capsule / `28pt` open composer, trailing model
     mark (brand icon + `circle-alert` badge + draft-until-`Done` sheet),
@@ -845,5 +939,6 @@ submitted draft, attachments, destination, and any follow-up edits.
     `"Send not confirmed. Retry to check before sending again."`); verify
     `Project
     skill` label, headerless `@` card, `File too large (max 512 MB).`, Send
-    disabled until attachments finish, Return inserting newline, and fitted
+    disabled until attachments finish, hardware Return sending, Shift-Return
+    and onscreen Return inserting a newline, and the fitted
     `New chat` fork sheet with `Discard draft?` guard.

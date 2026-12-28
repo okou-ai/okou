@@ -139,6 +139,8 @@
     <string name="computer_viewer_exit_fullscreen">फ़ुल स्क्रीन से बाहर निकलें</string>
     <string name="computer_viewer_fit">फ़िट करें</string>
     <string name="computer_viewer_keyboard">कीबोर्ड</string>
+    <string name="computer_viewer_paste_too_long">टेक्स्ट भेजा नहीं जा सका। छोटा हिस्सा पेस्ट करें।</string>
+    <string name="computer_viewer_paste_busy">पिछला इनपुट अभी भेजा जा रहा है, इसलिए टेक्स्ट नहीं भेजा जा सका। फिर से कोशिश करें।</string>
     <string name="computer_viewer_touchpad">ट्रैकपैड</string>
     <string name="computer_viewer_touchpad_help">पॉइंटर हिलाने के लिए स्लाइड करें, क्लिक के लिए टैप करें, राइट क्लिक के लिए दबाकर रखें।</string>
     <string name="computer_viewer_mac_touchpad_help">खींचने के लिए दबाकर रखें। राइट क्लिक के लिए दो उंगलियों से टैप करें। डेस्कटॉप बदलने के लिए तीन उंगलियों से स्वाइप करें।</string>
