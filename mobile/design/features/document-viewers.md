@@ -329,9 +329,8 @@ queries.
   the grid. Only display and announce the notice once the page confirms it.
   Follow the shared
   [tabular data preview rules](#tabular-data-previews). Use `OnSurfaceVariant`
-  for italic `NULL` and `[BLOB, <size>]` labels. On Android, use `OnSurface`
-  for these labels while text is selected in the table. Restore the muted color
-  when selection clears. Scroll back to the top on sort or filter change.
+  for italic `NULL` and `[BLOB, <size>]` labels, including during text selection.
+  Scroll back to the top on sort or filter change.
   Back follows the order
   `Schema sheet → close Find → exit wide fullscreen → pop table overlay`.
   Tapping `Table schema` opens the shared

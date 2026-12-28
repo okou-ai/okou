@@ -14,7 +14,6 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.CodeIconButton
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.content.selectableTextColor
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouListItem
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
@@ -49,7 +48,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
@@ -694,9 +692,7 @@ private fun SqliteFullScreenTableBody(
             val gridModifier =
                 if (display.emptyFilter) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
             Column(Modifier.fillMaxSize()) {
-                val selection = rememberSelectionState()
-                SelectionContainer(state = selection, modifier = gridModifier) {
-                    val mutedCellColor = selection.selectableTextColor(colors.onSurfaceVariant)
+                SelectionContainer(gridModifier) {
                     Column(
                         gridModifier
                             .horizontalScroll(horizontalScroll)
@@ -745,7 +741,8 @@ private fun SqliteFullScreenTableBody(
                                             val cellColor =
                                                 when (cell) {
                                                     SqliteCellValue.Null,
-                                                    is SqliteCellValue.Blob -> mutedCellColor
+                                                    is SqliteCellValue.Blob ->
+                                                        colors.onSurfaceVariant
                                                     is SqliteCellValue.Number,
                                                     is SqliteCellValue.Text -> colors.onSurface
                                                 }

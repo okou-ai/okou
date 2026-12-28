@@ -148,13 +148,15 @@ roles and constructs the Material `ColorScheme`:
   `surfaceContainer` would put the accent below 4.5:1, use Web `brand-text-hover`
   throughout the interaction. Keep tonal labels and standalone keyboard outlines neutral.
 - `OkouTheme` provides the same `LocalTextSelectionColors` to text, fields and inline
-  references. The handles use `primary`. The highlight keeps Material's 40% opacity
-  in light mode. For each dark palette, composite 22% `primary` over `fieldFill`
-  on `surfaceContainer`. If `onSurface` text falls below 4.5:1 on that background,
-  use 16% opacity throughout the palette. Use `OkouSelectableText` for a single
-  selectable value or message. For selection across multiple text nodes, keep the
-  existing container and use its `SelectionState.selectableTextColor` for secondary
-  text. Both use `onSurface` during selection and keep the shared highlight.
+  references. Use `primary` handles and one opaque highlight per workspace palette
+  and appearance. Set the primary color's Oklab lightness to 0.92 in light mode
+  or 0.33 in dark mode and convert back to sRGB. This keeps the same reading
+  contrast over a page, a bubble, a table or a field. Keep at least 4.5:1 for
+  text on the highlight and an Oklab distance of at least 0.04 from the ground.
+  Use native `SelectionContainer` boundaries and keep foregrounds and spans
+  independent of selection. Light approval values and status messages use
+  fixed deeper shades for legibility on both the row and the highlight.
+  Their icons keep the original tones.
 - Use `onPrimaryAction` for glyphs on a filled action (3:1) and `primaryActionLabel` for
   text (4.5:1). Golden Hour in both modes and dark Berry Blush and Blue Horizon need black
   text on the Web fill. Light Golden Hour keeps its resting fill under the native press

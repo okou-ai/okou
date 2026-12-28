@@ -72,11 +72,8 @@ class UserMessageLinks(
 
     fun note(index: Int) = UserMessageLinks(actions, targets, selection, "$prefix/$index")
 
-    val selecting: Boolean
-        get() = selection.selectedTexts.isNotEmpty()
-
     fun open(target: UserMessageLink) {
-        if (!selecting) actions.open(target)
+        if (selection.selectedTexts.isEmpty()) actions.open(target)
     }
 }
 

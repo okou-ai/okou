@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.state.*
 import android.os.Looper
 import androidx.compose.foundation.text.contextmenu.data.*
@@ -184,6 +185,35 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
                 runBlocking { journal.close() }
             }
         }
+
+    @Test
+    fun markdownPreviewKeepsLinkAndQuoteColorsAcrossTheSelection() {
+        val quoted = mutableListOf<ComposerFeedbackSelection>()
+        val target = recordingQuoteTarget("file-md-1", "report.md", "art-md-1", quoted)
+        val preview =
+            markdownPreview(
+                "art-md-1",
+                "report.md",
+                "file-md-1",
+                "Intro paragraph\n\nRead [guide](https://example.org/guide)\n\n> Details",
+            )
+        val provider =
+            renderArtifactPreview(
+                { preview },
+                target = { target },
+                documentActions = markdownDocumentActions(),
+            )
+        val menu = selectAll(provider, longClickMenu(provider, "Intro")).second
+        val paragraph = unmergedText("Read guide").pixels()
+        val quote = unmergedText("Details")
+        val highlight = OkouLightColors.textSelection.backgroundColor
+        assertTrue(paragraph.containsColor(highlight))
+        assertTrue(paragraph.containsColor(OkouLightColors.scheme.tertiary, .06f))
+        assertTrue(quote.pixels().containsColor(highlight))
+        quote.assertTextColor(OkouLightColors.scheme.onSurfaceVariant)
+        invokeMenuItem(provider, menu.single { it.key == MenuKeys.Quote })
+        assertEquals("Intro paragraph\nRead guide\nDetails", quoted.single().quote)
+    }
 
     @Test
     fun markdownPreviewPrioritizesQuoteAfterCopyAndPreservesSelectAllAndProcessText() {

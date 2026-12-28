@@ -166,7 +166,7 @@ is recorded here or in
 - **Android:**
   - Uses Material 3 `SearchBar` styling on the
     [floating control](#floating-controls) surface (`OnSurface`,
-    `OnSurfaceVariant`, `Primary` cursor, `40%` `Primary` selection, full-pill
+    `OnSurfaceVariant`, `Primary` cursor, shared text selection highlight, full-pill
     radius):
     - _Workspace Search and reference panels:_ minimum height is the larger of
       `48dp` and scaled `bodyLarge` line height + `16dp`, `12dp` inner
@@ -499,8 +499,10 @@ scales up so values never clip.
 
 - **Android:** Uses `16dp` inner padding, `8dp` row gaps, `bodyLarge` labels in
   `OnSurface`, and end-aligned tabular `bodyLarge` (or monospaced `bodySmall`
-  for technical approval metadata) values in `TrailingValue`. Whenever the card
-  is narrower than `312dp` or font scale exceeds `1.3×`, stack each value
+  for technical approval metadata) values in `TrailingValue`. Selectable
+  approval values use `ApprovalValue`, a deeper shade in light mode that
+  stays readable on the selection highlight. Whenever the card is narrower
+  than `312dp` or font scale exceeds `1.3×`, stack each value
   start-aligned directly beneath its label. In a panel, use the available width
   inside the panel's side insets.
 - **iOS:** Uses inset-grouped detail rows pairing a single-line `Body` label in

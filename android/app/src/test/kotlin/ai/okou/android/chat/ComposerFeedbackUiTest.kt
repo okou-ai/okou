@@ -9,6 +9,7 @@ import ai.okou.android.chat.ConversationSelectionQuote as Quote
 import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.conversation.R as ConversationR
 import android.content.*
 import android.content.pm.*
@@ -207,7 +208,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     }
 
     @Test
-    fun userSelectionSpansQuotedTextAndQuestionsWithoutLosingTheOriginalColorsOnClear() {
+    fun userSelectionSpansQuotesAndQuestionsWithoutRecoloringThem() {
         val quote = "Release checklist"
         val question = "Target environment"
         val answers =
@@ -233,20 +234,105 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             ConversationMessageRow(ConversationMessage(message))
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        fun checkColors(secondary: Color) {
-            unmergedText(quote).assertTextColor(secondary)
-            unmergedText(question).assertTextColor(secondary)
+        fun checkColors() {
+            unmergedText(quote).assertTextColor(colors.onSurfaceVariant)
+            unmergedText(question).assertTextColor(colors.onSurfaceVariant)
             unmergedText("Staging").assertTextColor(colors.onSurface)
         }
-        checkColors(colors.onSurfaceVariant)
+        checkColors()
         val menu = longClickMenu(provider, quote)
+        checkColors()
         val (_, all) = selectAll(provider, menu, TextContextMenuKeys.SelectAllKey)
-        checkColors(colors.onSurface)
+        checkColors()
         resetClipboard()
         invokeMenuItem(provider, all.item(TextContextMenuKeys.CopyKey))
         val copied = awaitClipboardUpdate()
         for (part in listOf(quote, question, "Staging")) assertTrue(copied, copied.contains(part))
-        checkColors(colors.onSurfaceVariant)
+        checkColors()
+    }
+
+    @Test
+    fun draggingAcrossAMarkdownLinkIntoAQuoteKeepsTheRangeAndTheOriginalColors() {
+        val palette = OkouColorPalette.DAYDREAM
+        val colors = okouColors(false, palette)
+        val opened = mutableListOf<ConversationLink>()
+        val quoted = mutableListOf<Quote>()
+        val reply =
+            assistantReply(
+                "Read [guide](https://example.org/guide) now\n\n> Details\n\nAppendix",
+                seqId = 19,
+            )
+        val links = testLinkActions { link, _ -> opened += link }
+        val provider = renderWithSelectionToolbar {
+            OkouTheme(dark = false, palette = palette) {
+                ConversationMessageRow(
+                    ConversationMessage(reply),
+                    links = links,
+                    onQuoteSelection = {
+                        quoted += it
+                        true
+                    },
+                )
+            }
+        }
+        awaitText("Read guide now")
+        val paragraph = unmergedText("Read guide now")
+        val quote = unmergedText("Details")
+        val layout = paragraph.textLayoutResult()
+        val start = layout.getBoundingBox(1).center
+        val link = layout.getBoundingBox(7).center
+        val end =
+            quote.fetchSemanticsNode().boundsInRoot.topLeft -
+                paragraph.fetchSemanticsNode().boundsInRoot.topLeft +
+                quote.textLayoutResult().getBoundingBox(6).centerRight
+        val highlight = colors.textSelection.backgroundColor
+        fun checkStyle(selected: Boolean) {
+            val pixels = paragraph.pixels()
+            assertTrue(pixels.containsColor(colors.scheme.tertiary, .06f))
+            quote.assertTextColor(colors.scheme.onSurfaceVariant)
+            assertEquals(selected, pixels.containsColor(highlight))
+            assertEquals(selected, quote.pixels().containsColor(highlight))
+            assertFalse(unmergedText("Appendix").pixels().containsColor(highlight))
+        }
+        fun dragAndInvoke(key: Any) {
+            paragraph.performTouchInput {
+                down(start)
+                advanceEventTime(viewConfiguration.longPressTimeoutMillis + 1)
+                moveTo(start)
+                moveTo(link)
+                moveTo(end)
+                up()
+            }
+            waitMainIdle(5_000) { provider.dataProvider != null }
+            checkStyle(selected = true)
+            invokeMenuItem(provider, readMenuItems(provider).item(key))
+            checkStyle(selected = false)
+            assertTrue(opened.isEmpty())
+        }
+        checkStyle(selected = false)
+        resetClipboard()
+        dragAndInvoke(TextContextMenuKeys.CopyKey)
+        val expected = "Read guide now\nDetails"
+        assertEquals(expected, awaitClipboardUpdate())
+        dragAndInvoke(MenuKeys.Quote)
+        assertEquals(expected, quoted.single().quote)
+    }
+
+    @Test
+    fun markdownLinkOpensOnATapAndIgnoresAHeldRelease() {
+        val reply = assistantReply("Read [guide](https://example.org/guide)", seqId = 19)
+        val opened = mutableListOf<ConversationLink>()
+        val links = testLinkActions { link, _ -> opened += link }
+        renderWithSelectionToolbar {
+            ConversationMessageRow(ConversationMessage(reply), links = links)
+        }
+        awaitText("Read guide")
+        val paragraph = unmergedText("Read guide")
+        val point = paragraph.textLayoutResult().getBoundingBox(7).center
+        paragraph.performTouchInput { longClick(point) }
+        onIdle { assertTrue(opened.isEmpty()) }
+        paragraph.performTouchInput { click(point) }
+        onIdle { assertEquals(1, opened.size) }
     }
 
     @Test
@@ -290,8 +376,9 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         assertTrue(opened.isEmpty())
         val items = readMenuItems(provider)
         assertNativeOnlyMenu(items)
+        assertTrue(paragraph.pixels().containsColor(linkColor, .06f))
         val (_, expanded) = selectAll(provider, items, TextContextMenuKeys.SelectAllKey)
-        assertFalse(paragraph.pixels().containsColor(linkColor, .06f))
+        assertTrue(paragraph.pixels().containsColor(linkColor, .06f))
         resetClipboard()
         invokeMenuItem(provider, expanded.item(TextContextMenuKeys.CopyKey))
         assertEquals("Check Weekly 周报 before launch at https://okou.ai.", awaitClipboardUpdate())

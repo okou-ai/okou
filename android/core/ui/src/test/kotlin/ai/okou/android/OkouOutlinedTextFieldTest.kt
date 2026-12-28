@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.okouColors
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.ScrollState
@@ -58,18 +59,20 @@ class OkouOutlinedTextFieldTest {
             }
         }
 
-        fun assertSelection(alpha: Float) = compose.runOnIdle {
-            val accent = resolvePalette(palette.value, dark.value).primary
-            assertEquals(accent, body.handleColor)
-            assertEquals(accent.copy(alpha = alpha), body.backgroundColor)
+        fun assertSelection() = compose.runOnIdle {
+            val colors = okouColors(dark.value, palette.value)
+            assertEquals(colors.scheme.primary, body.handleColor)
+            assertEquals(colors.textSelection, body)
             assertEquals(body, field)
+            body.backgroundColor
         }
 
-        assertSelection(0.40f)
+        val lightHighlight = assertSelection()
         compose.runOnIdle { dark.value = true }
-        assertSelection(0.16f)
+        val darkHighlight = assertSelection()
+        assertNotEquals(lightHighlight, darkHighlight)
         compose.runOnIdle { palette.value = OkouColorPalette.DEFAULT }
-        assertSelection(0.22f)
+        assertNotEquals(darkHighlight, assertSelection())
     }
 
     @Test

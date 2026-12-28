@@ -7,6 +7,7 @@ import ai.okou.android.chat.RemoteDeviceAccessTarget as AccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import androidx.compose.runtime.*
@@ -198,8 +199,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
         val allow = compose.onApprovalText("Allow for 1 hour")
         allow.performClick()
         compose.onApprovalText("Couldn’t allow access.").assertIsDisplayed()
-        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
-        compose.assertStatusColor("Couldn’t allow access.", palette)
+        compose.assertStatusColor("Couldn’t allow access.", OkouLightColors.approvalDestructive)
         compose.emitUnitChange(changes) { devices = emptyList() }
         assertDisplayedWithout(text("Action unavailable"), allow)
     }
@@ -527,7 +527,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
         compose.onApprovalText(approvalFailed).assertIsDisplayed()
         compose.emitUnitChange(changes) { failDirectory = true }
         assertDisplayed(compose.onApprovalText(approvalFailed), compose.onApprovalText(checkFailed))
-        compose.assertStatusColor(approvalFailed, colors.error)
+        compose.assertStatusColor(approvalFailed, OkouLightColors.approvalDestructive)
         compose.assertStatusColor(checkFailed, colors.onSurfaceVariant)
         compose.emitUnitChange(changes) {
             failDirectory = false

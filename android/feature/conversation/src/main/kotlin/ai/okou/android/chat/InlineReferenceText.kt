@@ -72,7 +72,6 @@ internal fun InlineUserText(
         }
     val interactive = LocalDestinationInteractive.current
     val targets = run.indices.map { navigation?.get(runStart + it).orEmpty() }
-    val hasUrls = targets.any { group -> group.any { it is UserMessageLink.Url } }
     val active by rememberUpdatedState(navigation.takeIf { interactive })
     val currentTargets by rememberUpdatedState(targets)
     val (visual, readable) =
@@ -80,7 +79,7 @@ internal fun InlineUserText(
             val readable = AnnotatedString.Builder()
             val focus = SpanStyle(background = colors.onSurface.copy(alpha = .16f))
             val urlFocus = focus.copy(color = foreground)
-            val prose = SpanStyle(color = foreground)
+            val urlStyle = SpanStyle(color = colors.tertiary)
             val visual = buildAnnotatedString {
                 val lastContent = run.indexOfLast {
                     it.inlineReference != null || it.text.isNotBlank()
@@ -124,9 +123,6 @@ internal fun InlineUserText(
                                 )
                         }
                     }
-                    // Keep the annotated string stable during selection. Compose clears the
-                    // selection if it changes. Only URLs inherit the paragraph's dynamic ink.
-                    var plainStart = start
                     for (target in links) {
                         val annotation =
                             LinkAnnotation.Clickable(
@@ -149,9 +145,8 @@ internal fun InlineUserText(
                                 readable.addLink(annotation, spokenStart, readable.length)
                             }
                             is UserMessageLink.Url -> {
-                                if (plainStart < start + target.start)
-                                    addStyle(prose, plainStart, start + target.start)
-                                plainStart = start + target.end
+                                // Touch mode removes link annotations but keeps the URL's style.
+                                addStyle(urlStyle, start + target.start, start + target.end)
                                 addLink(annotation, start + target.start, start + target.end)
                                 readable.addLink(
                                     annotation,
@@ -161,8 +156,6 @@ internal fun InlineUserText(
                             }
                         }
                     }
-                    if (hasUrls && kind == null && plainStart < length)
-                        addStyle(prose, plainStart, length)
                 }
             }
             visual to readable.toAnnotatedString()
@@ -225,7 +218,7 @@ internal fun InlineUserText(
             selectable,
             interaction,
             style = style,
-            color = if (hasUrls && !navigation.selecting) colors.tertiary else foreground,
+            color = foreground,
             onTextLayout = { layout = it },
         )
     }
