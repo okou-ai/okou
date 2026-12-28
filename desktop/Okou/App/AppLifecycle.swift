@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         environment: identifier == "ai.okou.desktop" ? "production" : "development",
         cacheDirectory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
           .appendingPathComponent(identifier).appendingPathComponent("sentry-desktop-main"),
-        tags: ["readOnlyVolume": String(readOnlyVolume)])
+        tags: ["readOnlyVolume": String(readOnlyVolume)], appActive: NSApp.isActive)
     }
     var phase = DesktopStartupPhase.configuration
     do {
@@ -522,7 +522,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     window?.makeKeyAndOrderFront(nil)
     NSApplication.shared.activate(ignoringOtherApps: true)
   }
+  func applicationDidResignActive(_ notification: Notification) {
+    DesktopTelemetry.hangs?.setActive(false)
+  }
   func applicationDidBecomeActive(_ notification: Notification) {
+    DesktopTelemetry.hangs?.setActive(true)
     guard model != nil, !terminating else { return }
     Task {
       await model.refreshPermissions()
@@ -531,6 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     }
   }
   @objc private func workspaceDidWake(_ notification: Notification) {
+    DesktopTelemetry.hangs?.didWake()
     guard model != nil, !terminating else { return }
     Task { await model.synchronizeSession() }
   }

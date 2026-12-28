@@ -295,6 +295,21 @@ def stage_chat(app, identifier):
         info_path.write_bytes(plistlib.dumps(info))
 
 
+def stage_sparkle_symbols(artifacts, symbols):
+    # The pinned SwiftPM package ships a universal dSYM alongside its XCFramework.
+    # Upload only the arm64 slice so the file digest matches Sentry's readback.
+    bundles = list(
+        artifacts.glob("*/Sparkle/Sparkle.xcframework/macos-*/dSYMs/Sparkle.framework.dSYM")
+    )
+    if len(bundles) != 1:
+        raise ValueError(f"Expected one Sparkle macOS dSYM in {artifacts}")
+    source = bundles[0]
+    target = symbols / source.name
+    dwarf = Path("Contents/Resources/DWARF/Sparkle")
+    run("ditto", source, target)
+    run("lipo", source / dwarf, "-thin", "arm64", "-output", target / dwarf)
+
+
 def build(version, development, output):
     key = os.environ.get("CLERK_PUBLISHABLE_KEY", "")
     platform = os.environ.get("OKOU_DESKTOP_PLATFORM_URL", "https://app.okou.ai")
@@ -363,6 +378,7 @@ def build(version, development, output):
     symbols.mkdir()
     app_dsym = ROOT / f".build-app/Build/Products/Release/{name}.app.dSYM"
     run("ditto", app_dsym, symbols / app_dsym.name)
+    stage_sparkle_symbols(ROOT / ".build-app/SourcePackages/artifacts", symbols)
     return app
 
 

@@ -23,8 +23,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
 
-def uuids(path):
-    output = subprocess.check_output(["dwarfdump", "--uuid", str(path)], text=True)
+def uuids(path, *, universal=False):
+    arch = ["--arch=arm64"] if universal else []
+    output = subprocess.check_output(["dwarfdump", "--uuid", *arch, str(path)], text=True)
     identifiers = {}
     for line in output.splitlines():
         match = re.fullmatch(r"UUID: ([0-9A-Fa-f-]{36}) \((\w+)\) .+", line)
@@ -47,11 +48,16 @@ def verify_symbols(app, symbols):
         raise ValueError("Invalid app executable name")
     pairs = [
         (app / "Contents/MacOS" / executable, f"{app.name}.dSYM", executable),
+        (
+            app / "Contents/Frameworks/Sparkle.framework/Sparkle",
+            "Sparkle.framework.dSYM",
+            "Sparkle",
+        ),
     ]
     if symbols.is_symlink() or {p.name for p in symbols.iterdir()} != {
         p[1] for p in pairs
     }:
-        raise ValueError(f"Expected app dSYM bundle: {symbols}")
+        raise ValueError(f"Expected app and Sparkle dSYM bundles: {symbols}")
     for path in symbols.rglob("*"):
         if path.is_symlink() or not (path.is_dir() or path.is_file()):
             raise ValueError(f"Unexpected debug symbols entry: {path}")
@@ -60,7 +66,7 @@ def verify_symbols(app, symbols):
         dwarf = symbols / bundle / "Contents/Resources/DWARF" / name
         if not dwarf.is_file():
             raise ValueError(f"Missing DWARF file: {dwarf}")
-        binary_ids = uuids(binary)
+        binary_ids = uuids(binary, universal=bundle == "Sparkle.framework.dSYM")
         if binary_ids != uuids(dwarf):
             raise ValueError(f"Binary/dSYM UUID mismatch: {binary} and {dwarf}")
         print(f"Verified {binary}: {binary_ids}", flush=True)

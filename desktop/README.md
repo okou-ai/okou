@@ -336,6 +336,16 @@ process below.
 
 ### Error diagnostics
 
+Desktop keeps the five-second Sentry hang threshold. The `desktopHang` context
+records the last known AppKit activation state, the current Sparkle phase and
+seconds since the last observed wake, if any. While a main-queue request is
+still pending, a utility queue takes up to three earlier snapshots. Only the
+last 32 main-thread frames per sample are retained as image names and offsets.
+Use the event's matching binary UUIDs when resolving those offsets. Compare the
+samples with the watchdog stack before attributing the delay to a single call.
+The sample delay measures time since the queue request, not the duration of
+the function at the top of the stack.
+
 Host state synchronization failures upload a correlated episode to the Desktop Sentry project.
 The first retryable failed attempt emits an info event; recovery, stopping the host,
 or rejection of its authority emits an info summary with the same `episodeId`.
@@ -548,8 +558,8 @@ native ZIP behind deployment of its appcast route. Native releases use the
 canonical API's channel/blocked-version selection; the legacy Squirrel feed
 always returns the retained migration hop.
 
-Release builds generate the app dSYM into the sibling `dSYMs/` directory,
-outside the distributed app. Canonical artifacts retain it in
+Release builds collect the app dSYM and the arm64 slice of Sparkle's dSYM in
+the sibling `dSYMs/` directory, outside the distributed app. Canonical artifacts retain both in
 `okou-dsyms.tar.gz`; the manifest binds both archives to the same commit,
 version, size and SHA-256. Promotion checks binary/dSYM UUIDs before and after
 signing and against the published ZIP and mounted DMG, including retained assets
