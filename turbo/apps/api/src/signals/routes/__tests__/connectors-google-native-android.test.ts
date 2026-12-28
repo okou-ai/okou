@@ -419,7 +419,7 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     },
   );
 
-  it("selects the user client for Android Gmail only", async () => {
+  it("selects the Android user client independently for Gmail and Drive", async () => {
     mockGoogleEnv();
     mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "user-client");
     mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", "user-secret");
@@ -432,6 +432,17 @@ describe("Android Google AuthorizationClient native OAuth", () => {
       "user-client",
     );
     expect(JSON.stringify(gmail)).not.toContain("user-secret");
+    const original = await startAndroidGoogleOAuth(member, "google-drive");
+    expect(
+      new URL(original.authorizationUrl).searchParams.get("client_id"),
+    ).toBe(GOOGLE_CLIENT_ID);
+    await updateFeatureSwitchesForUser(context, member, {
+      _googleDriveOAuthRemediation: true,
+    });
+    const drive = await startAndroidGoogleOAuth(member, "google-drive");
+    expect(new URL(drive.authorizationUrl).searchParams.get("client_id")).toBe(
+      "user-client",
+    );
     const sheets = await startAndroidGoogleOAuth(member, "google-sheets");
     expect(requireGoogleNativeAuthorization(sheets).serverClientId).toBe(
       GOOGLE_CLIENT_ID,

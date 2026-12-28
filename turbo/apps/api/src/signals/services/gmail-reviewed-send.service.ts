@@ -12,7 +12,8 @@ import {
   tuple,
   type infer as zInfer,
 } from "zod";
-import { callGmailMcp, decodedResult, gmailPromptSchema } from "./gmail-mcp";
+import { callGmailMcp } from "./gmail-mcp";
+import { decodedResult, workspacePromptSchema } from "./google-workspace-mcp";
 import {
   gmailResponseRequiresReconnect,
   isGmailReadTimeout,
@@ -349,7 +350,7 @@ const saveApproval$ = command(
       args.kind === "gmail-reviewed-trash" && challenge.tool === "get_draft"
         ? unverified
         : stale;
-    const request = gmailPromptSchema.safeParse(challenge.result).data;
+    const request = workspacePromptSchema.safeParse(challenge.result).data;
     if (!request) {
       return invalidPrompt;
     }

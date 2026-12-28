@@ -762,3 +762,156 @@ test("chat-navigation-artifact-drive-017 the repaired Drive account receives bot
     findNamedMenuItem("Open in Google Docs", afterUpload),
   ).resolves.toHaveAttribute("href", docsUrl);
 });
+
+const reviewError = Object.freeze({
+  code: "GOOGLE_DRIVE_REVIEW_REQUIRED",
+  message: "Review this Google Drive action to continue.",
+});
+
+test("Drive waits for the Google choice and resumes only the selected file and account", async () => {
+  const file = installArtifactConversation("receipt.pdf", {
+    status: "not_synced",
+  });
+  const requestId = crypto.randomUUID();
+  const saved: unknown[] = [];
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    ({ respond, body }) => {
+      saved.push(body);
+      if (body.answer) {
+        return respond(200, {
+          id: "receipt",
+          name: file.filename,
+          webViewLink: null,
+        });
+      }
+      return respond(403, {
+        error: reviewError,
+        approval: {
+          requestId,
+          email: "work@example.test",
+          toolName: "create_file",
+          payload: {
+            v: 1,
+            source: "google-workspace-drive-mcp",
+            message: "Save this file to Google Drive?",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                approval_choice: {
+                  type: "string",
+                  enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                },
+              },
+              required: ["approval_choice"],
+            },
+          },
+        },
+      });
+    },
+  );
+  await choose(await preview(), "Upload to Google Drive");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Upload to Google Drive",
+  });
+  expect(within(dialog).getByText("work@example.test")).toBeVisible();
+  expect(saved).toHaveLength(1);
+  click(await findFastControl("button", "Allow once", dialog));
+  await screen.findByText("Synced to Google Drive");
+  const first = {
+    chatThreadId: ATTACHMENT_THREAD_ID,
+    mode: "original",
+    connectionId: account,
+  };
+  expect(saved).toStrictEqual([
+    first,
+    { ...first, answer: { requestId, choice: "ALLOW_ONCE" } },
+  ]);
+});
+
+test("large files wait for confirmation of a separate matching Drive connection", async () => {
+  const file = installArtifactConversation("report.pdf", {
+    status: "not_synced",
+  });
+  const regular = crypto.randomUUID();
+  const saved: unknown[] = [];
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    ({ respond, body }) => {
+      saved.push(body);
+      if (body.authorizedConnectionId === regular) {
+        return respond(200, {
+          id: "report",
+          name: file.filename,
+          webViewLink: null,
+        });
+      }
+      return respond(403, {
+        error: reviewError,
+        oauth: {
+          action: "confirm",
+          email: "work@example.test",
+          connectionId: regular,
+        },
+      });
+    },
+  );
+  await choose(await preview(), "Upload to Google Drive");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Upload to Google Drive",
+  });
+  expect(within(dialog).getByText("work@example.test")).toBeVisible();
+  expect(saved).toHaveLength(1);
+  click(await findFastControl("button", "Upload to Google Drive", dialog));
+  await screen.findByText("Synced to Google Drive");
+  expect(saved).toHaveLength(2);
+  expect(saved[1]).toMatchObject({
+    connectionId: account,
+    authorizedConnectionId: regular,
+  });
+});
+
+test("a large upload asks before linking the ordinary account and retains the selected MCP destination", async () => {
+  const workspace = crypto.randomUUID();
+  const file = installArtifactConversation(
+    "report.pdf",
+    { status: "not_synced" },
+    workspace,
+  );
+  const auth = authorization("add");
+  const attempts: unknown[] = [];
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    ({ respond, body }) => {
+      attempts.push(body);
+      if (body.authorizedConnectionId) {
+        return respond(200, {
+          id: "report",
+          name: file.filename,
+          webViewLink: null,
+        });
+      }
+      return respond(403, {
+        error: reviewError,
+        oauth: { action: "connect", email: "work@example.test" },
+      });
+    },
+  );
+  await choose(await preview(), "Upload to Google Drive");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Connect Google Drive",
+  });
+  expect(auth.browser.calls).toHaveLength(0);
+  click(await findFastControl("button", "Connect Google Drive", dialog));
+  await waitFor(() => {
+    expect(auth.popup.location.href).toBe(providerUrl);
+  });
+  expect(attempts).toHaveLength(1);
+  auth.complete();
+  await screen.findByText("Synced to Google Drive");
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toMatchObject({
+    connectionId: workspace,
+    authorizedConnectionId: account,
+  });
+});

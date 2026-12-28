@@ -299,9 +299,11 @@
     "googleDrive": {
       "connect": "Google Drive を接続します",
       "conversionUnconfirmed": "Google での変換結果を確認できませんでした。再試行する前にドライブを確認してください。",
+      "largeFileAccess": "このファイルのアップロードには、別途 Google ドライブへの接続が必要です。上記と同じ Google アカウントを使用してください。",
       "openDocs": "Google ドキュメントで開く",
       "openSheets": "Google スプレッドシートで開く",
       "openSlides": "Google スライドで開く",
+      "pickerAccess": "このアカウントのファイルを選ぶには Google ドライブに接続してください。",
       "reconnect": "Google Drive に再接続",
       "synced": "Google Drive に同期されました",
       "syncedFiles_one": "Google Drive に同期されました",

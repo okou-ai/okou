@@ -299,9 +299,11 @@
     "googleDrive": {
       "connect": "Hubungkan Google Drive",
       "conversionUnconfirmed": "Konversi Google tidak dapat dikonfirmasi. Periksa Drive sebelum mencoba lagi.",
+      "largeFileAccess": "File ini memerlukan koneksi terpisah ke Google Drive. Gunakan akun Google yang sama untuk mengunggahnya.",
       "openDocs": "Buka di Google Docs",
       "openSheets": "Buka di Google Sheets",
       "openSlides": "Buka di Google Slides",
+      "pickerAccess": "Hubungkan Google Drive untuk memilih file dari akun ini.",
       "reconnect": "Hubungkan ulang Google Drive",
       "synced": "Tersinkron ke Google Drive",
       "syncedFiles_one": "Tersinkron ke Google Drive",

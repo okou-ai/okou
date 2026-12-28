@@ -183,6 +183,7 @@ readonly SESSION_CONVERSATION_RUNTIME_PATH=.github/rollback-floors/session-conve
 readonly WECHAT_WORKFLOWS_ONLY_PATH=.github/rollback-floors/wechat-workflows-only
 readonly CONNECTOR_RESOURCE_SPLIT_PATH=.github/rollback-floors/connector-resource-split
 readonly VERCEL_OAUTH_V2_API_PATH=.github/rollback-floors/vercel-oauth-v2-api
+readonly DRIVE_OAUTH_CLIENT_API_PATH=.github/rollback-floors/drive-oauth-client-api
 readonly GMAIL_OAUTH_CLIENT_API_PATH=.github/rollback-floors/gmail-oauth-client-api
 readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-issuance
 readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
@@ -1341,6 +1342,16 @@ if [[ ! "$gmail_oauth_client_api_commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if ! git merge-base --is-ancestor "$gmail_oauth_client_api_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates Gmail OAuth client binding: ${gmail_oauth_client_api_commit}."
+fi
+
+# A member can still refresh a user-client Drive connection after the switch is off.
+drive_oauth_client_api_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$DRIVE_OAUTH_CLIENT_API_PATH" | sed -n '1p')
+if [[ ! "$drive_oauth_client_api_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the Drive OAuth client API rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$drive_oauth_client_api_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates Drive OAuth client binding: ${drive_oauth_client_api_commit}."
 fi
 
 # Current CLI diagnostics require canonical targets for environment and URL

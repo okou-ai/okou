@@ -1,10 +1,10 @@
 import type { GoogleDrivePickerSession } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { getConnectorAuthProviderRegistrationCapabilities } from "@okouai/connectors/auth-providers";
-import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
+import { resolveConnectorOAuthClient } from "./connector-oauth-request.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 
 import { optionalEnv } from "../../lib/env";
 import {
@@ -17,8 +17,6 @@ import { now } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
   chatGoogleDriveAccount$,
-  driveTokenEnvironmentName,
-  isDriveSlug,
   ownedGoogleDriveThreadContext$,
 } from "./artifact-google-drive-authorization.service";
 import {
@@ -30,10 +28,9 @@ import {
   type BuiltinConnectorCredentialRefreshResult,
 } from "./builtin-connector-credential-runtime.service";
 import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { DRIVE_MCP, workspaceMcpOnly } from "./google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 
+const DRIVE_TOKEN_ENVIRONMENT_NAME = "GOOGLE_DRIVE_TOKEN";
 const PICKER_TOKEN_VALIDITY_SKEW_MS = 60_000;
 const PICKER_DRIVE_SCOPES = Object.freeze([
   "https://www.googleapis.com/auth/drive",
@@ -50,7 +47,6 @@ interface PickerOwner {
 
 interface ResolvedPickerAccount {
   readonly kind: "account";
-  readonly connectorSlug: "google-drive" | typeof DRIVE_MCP;
   readonly connectionId: string;
   readonly authMethod: string;
 }
@@ -72,16 +68,10 @@ type PickerSessionResponse =
   | ReturnType<typeof providerUnavailable>
   | ReturnType<typeof resourceUnavailable>;
 
-function pickerSlugs(allowDriveMcp: boolean) {
-  return allowDriveMcp ? ["google-drive", DRIVE_MCP] : ["google-drive"];
-}
-
-const effectivePickerAccount$ = command(
+export const effectivePickerAccount$ = command(
   async (
     { get, set },
-    owner: PickerOwner & {
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
+    owner: PickerOwner,
     signal: AbortSignal,
   ): Promise<PickerAccount> => {
     let currentConnectionId: string | undefined;
@@ -90,7 +80,6 @@ const effectivePickerAccount$ = command(
         orgId: owner.orgId,
         userId: owner.userId,
         threadId: owner.chatThreadId,
-        featureSwitchContext: owner.featureSwitchContext,
       };
       if (!(await set(ownedGoogleDriveThreadContext$, thread, signal))) {
         return { kind: "thread-not-found" };
@@ -103,14 +92,9 @@ const effectivePickerAccount$ = command(
       }
     }
     const connectionId = owner.requestedConnectionId ?? currentConnectionId;
-    const allowDriveMcp = workspaceMcpOnly(
-      owner.featureSwitchContext,
-      DRIVE_MCP,
-    );
-    const [account, other] = await get(db$)
+    const [account] = await get(db$)
       .select({
         connectionId: connectors.id,
-        connectorSlug: connectors.connectorSlug,
         authMethod: connectors.authMethod,
         isDefault: connectors.isDefault,
         allowed: memberConnectorAccountAllowedSql(),
@@ -120,13 +104,12 @@ const effectivePickerAccount$ = command(
         and(
           eq(connectors.orgId, owner.orgId),
           eq(connectors.userId, owner.userId),
-          inArray(connectors.connectorSlug, pickerSlugs(allowDriveMcp)),
+          eq(connectors.connectorSlug, "google-drive"),
           connectionId ? eq(connectors.id, connectionId) : undefined,
         ),
       )
       .orderBy(desc(connectors.isDefault))
-      // Each connector has its own default. Two defaults require a choice.
-      .limit(2);
+      .limit(1);
     signal.throwIfAborted();
     if (owner.requestedConnectionId && !account?.allowed) {
       return { kind: "selection-unavailable" };
@@ -134,13 +117,9 @@ const effectivePickerAccount$ = command(
     if (!account) {
       return { kind: currentConnectionId ? "account-required" : "connect" };
     }
-    if (!isDriveSlug(account.connectorSlug)) {
-      return { kind: "selection-unavailable" };
-    }
     if (
       !owner.requestedConnectionId &&
       (!account.allowed ||
-        other?.isDefault ||
         (owner.chatThreadId ? !currentConnectionId : !account.isDefault))
     ) {
       return { kind: "account-required" };
@@ -148,7 +127,6 @@ const effectivePickerAccount$ = command(
     return {
       kind: "account",
       connectionId: account.connectionId,
-      connectorSlug: account.connectorSlug,
       authMethod: account.authMethod,
     };
   },
@@ -171,11 +149,19 @@ function pickerConnectionCompatibility(
   ) {
     return "authorize";
   }
-  const client = resolveConnectorAuthClient(method.client, optionalEnv);
+  const client = resolveConnectorOAuthClient(
+    connection.runtimeMethod,
+    connection,
+  );
   if (!client) {
     return "configuration-unavailable";
   }
-  return client.clientId === clientId ? "compatible" : "authorize";
+  // Saved grants use the client that issued them, including after a switch change.
+  return client.clientRegistration === "static" &&
+    (client.clientId === clientId ||
+      client.clientId === optionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID"))
+    ? "compatible"
+    : "authorize";
 }
 
 function usablePickerExpiry(expiresAt: Date | null): expiresAt is Date {
@@ -188,21 +174,18 @@ function usablePickerExpiry(expiresAt: Date | null): expiresAt is Date {
 const loadPickerConnection$ = command(
   async (
     { set },
-    args: PickerOwner & {
-      readonly connectionId: string;
-      readonly connectorSlug: string;
-    },
+    args: PickerOwner & { readonly connectionId: string },
     signal: AbortSignal,
   ) => {
     const snapshot = await set(
       readConnectorRuntimeAuthSelection$,
-      { connectorSlugs: [args.connectorSlug] },
+      { connectorSlugs: ["google-drive"] },
       signal,
     );
     const loaded = await set(loadBuiltinConnectorCredentialConnection$, {
       orgId: args.orgId,
       userId: args.userId,
-      connectorSlug: args.connectorSlug,
+      connectorSlug: "google-drive",
       connectorId: args.connectionId,
       snapshot,
     });
@@ -222,7 +205,7 @@ const readPickerAccessToken$ = command(
   ) => {
     const valueRef = builtinConnectorCredentialRuntimeValueRef(
       args.connection,
-      driveTokenEnvironmentName(args.connection.connectorSlug),
+      DRIVE_TOKEN_ENVIRONMENT_NAME,
     );
     if (!valueRef) {
       return undefined;
@@ -267,9 +250,7 @@ const readOrRefreshPickerCredential$ = command(
       refreshBuiltinConnectorCredentialAccess$,
       {
         ...args,
-        runtimeEnvironmentName: driveTokenEnvironmentName(
-          args.connection.connectorSlug,
-        ),
+        runtimeEnvironmentName: DRIVE_TOKEN_ENVIRONMENT_NAME,
         persist: {},
       },
       signal,
@@ -282,11 +263,7 @@ const readOrRefreshPickerCredential$ = command(
     }
     const persisted = await set(
       loadPickerConnection$,
-      {
-        ...args,
-        connectionId: args.connection.connectorId,
-        connectorSlug: args.connection.connectorSlug,
-      },
+      { ...args, connectionId: args.connection.connectorId },
       signal,
     );
     if (
@@ -326,11 +303,7 @@ const publishedPickerCredential$ = command(
   > | null> => {
     const published = await set(
       loadPickerConnection$,
-      {
-        ...args,
-        connectionId: args.connection.connectorId,
-        connectorSlug: args.connection.connectorSlug,
-      },
+      { ...args, connectionId: args.connection.connectorId },
       signal,
     );
     if (
@@ -363,7 +336,6 @@ const admitPickerSession$ = command(
     { set },
     args: PickerOwner & {
       readonly clientId: string;
-      readonly featureSwitchContext: FeatureSwitchContext;
       readonly account: ResolvedPickerAccount;
       readonly credential: Extract<
         PickerCredentialResult,
@@ -377,26 +349,16 @@ const admitPickerSession$ = command(
       userId: args.userId,
       chatThreadId: args.chatThreadId,
       requestedConnectionId: args.requestedConnectionId,
-      featureSwitchContext:
-        args.account.connectorSlug === DRIVE_MCP
-          ? await set(
-              loadUserFeatureSwitchContext$,
-              args.orgId,
-              args.userId,
-              signal,
-            )
-          : args.featureSwitchContext,
     };
     const currentConnection = await set(
       loadPickerConnection$,
-      { ...owner, ...args.account },
+      { ...owner, connectionId: args.account.connectionId },
       signal,
     );
     const currentAccount = await set(effectivePickerAccount$, owner, signal);
     if (
       currentAccount.kind !== "account" ||
       currentAccount.connectionId !== args.account.connectionId ||
-      currentAccount.connectorSlug !== args.account.connectorSlug ||
       currentAccount.authMethod !== args.account.authMethod ||
       currentConnection.kind !== "ok" ||
       currentConnection.connection.stateRevision !==
@@ -463,7 +425,7 @@ export const prepareGoogleDrivePickerSession$ = command(
     };
     const loaded = await set(
       loadPickerConnection$,
-      { ...args, ...account },
+      { ...args, connectionId: account.connectionId },
       signal,
     );
     if (loaded.kind !== "ok") {
@@ -471,7 +433,7 @@ export const prepareGoogleDrivePickerSession$ = command(
       const registration =
         getConnectorAuthProviderRegistrationCapabilities().find((candidate) => {
           return (
-            candidate.connectorSlug === account.connectorSlug &&
+            candidate.connectorSlug === "google-drive" &&
             candidate.authMethodId === account.authMethod
           );
         });

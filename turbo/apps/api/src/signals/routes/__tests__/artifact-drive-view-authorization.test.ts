@@ -4,6 +4,8 @@ import { artifactReferencesContract } from "@okouai/api-contracts/contracts/arti
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -125,10 +127,11 @@ async function connectDrive(
   label: string,
   connectorSlug = "google-drive",
   grantedScope?: string,
+  subject = label,
 ) {
-  const email = `${label}@example.test`;
+  const email = `${subject}@example.test`;
   mockGoogleDriveConnectorOAuth({
-    userInfo: { id: label, email, name: label },
+    userInfo: { id: subject, email, name: label },
     grantedScope,
   });
   const started = await connections.startOauth(actor, connectorSlug, "oauth");
@@ -491,6 +494,18 @@ test(
     expect(uploadMock.folderAuthorizationHeaders).toStrictEqual([]);
     expect(uploadMock.authorizationHeaders).toStrictEqual([]);
 
+    await accept(
+      driveUploads.uploadFromChat({
+        headers: session(scene.actor),
+        params: { artifactId: scene.artifactId },
+        body: { chatThreadId: viewChat.id, mode: "original" },
+      }),
+      [400],
+    );
+    expect(uploadMock.authorizationHeaders).toStrictEqual([]);
+    await connections.updateFeatureSwitches(scene.actor, {
+      _googleDriveOAuthRemediation: false,
+    });
     const ownerUploaded = await accept(
       driveUploads.uploadFromChat({
         headers: session(scene.actor),
@@ -506,7 +521,7 @@ test(
   },
 );
 
-async function workspaceDriveSave() {
+async function workspaceDriveSave(bytes = "Date,Cost\nApril,5\n") {
   const actor = bdd.user();
   installSharedThreadStorage(context);
   await connections.updateFeatureSwitches(actor, {
@@ -515,7 +530,7 @@ async function workspaceDriveSave() {
   const file = await upload(session(actor), {
     filename: "report.csv",
     contentType: "text/csv",
-    bytes: "Date,Cost\nApril,5\n",
+    bytes,
   });
   const entry = await accept(
     refs.ownerArtifact({ headers: session(actor), params: file.params }),
@@ -531,11 +546,18 @@ async function workspaceDriveSave() {
     );
     return detail.body;
   };
-  const save = (connectionId: string) => {
+  const save = (
+    connectionId: string,
+    extra: {
+      authorizedConnectionId?: string;
+      answer?: { requestId: string; choice: string };
+      mode?: "google";
+    } = {},
+  ) => {
     return driveUploads.uploadFromChat({
       headers: session(actor),
       params,
-      body: { ...query, connectionId, mode: "original" },
+      body: { ...query, connectionId, mode: "original", ...extra },
     });
   };
   return {
@@ -575,9 +597,90 @@ test("a read-only Drive grant cannot start an artifact upload or silently change
   expect(provider.authorizationHeaders).toStrictEqual([]);
 });
 
-test("manual saves use a Workspace Drive connection without a second login and reject stale targets", async () => {
-  const { actor, view, status, save, connectorSlug } =
-    await workspaceDriveSave();
+function driveProvider(
+  options: { deny?: boolean; malformed?: boolean; reviewFolder?: boolean } = {},
+) {
+  const calls: {
+    token: string | null;
+    name: string;
+    arguments: Record<string, unknown>;
+    requestState?: string;
+    inputResponses?: unknown;
+  }[] = [];
+  server.use(
+    http.post("https://drivemcp.googleapis.com/mcp/v1", async ({ request }) => {
+      const { id, params } = (await request.json()) as {
+        id: string;
+        params: Omit<(typeof calls)[number], "token">;
+      };
+      calls.push({ ...params, token: request.headers.get("authorization") });
+      const result = (value: Record<string, unknown>) => {
+        return HttpResponse.json({ id, jsonrpc: "2.0", result: value });
+      };
+      const complete = (structuredContent: Record<string, unknown>) => {
+        return result({ structuredContent });
+      };
+      if (options.deny) {
+        return result({ isError: true });
+      }
+      if (options.malformed) {
+        return complete({ unexpected: true });
+      }
+      if (params.name === "search_files") {
+        return complete({ files: [] });
+      }
+      const input = params.arguments;
+      if (
+        input.contentMimeType === "application/vnd.google-apps.folder" &&
+        (!options.reviewFolder || params.requestState)
+      ) {
+        return complete({
+          id: "okou-folder",
+          title: input.title,
+          mimeType: input.contentMimeType,
+        });
+      }
+      if (!params.requestState) {
+        return result({
+          resultType: "input_required",
+          requestState: "drive-pending",
+          inputRequests: {
+            approval_choice: {
+              method: "elicitation/create",
+              params: {
+                mode: "form",
+                message: "Save report to Google Drive?",
+                requestedSchema: {
+                  type: "object",
+                  properties: {
+                    approval_choice: {
+                      type: "string",
+                      enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                    },
+                  },
+                  required: ["approval_choice"],
+                },
+              },
+            },
+          },
+        });
+      }
+      return complete({
+        id: "workspace-save",
+        title: input.title,
+        mimeType: input.disableConversionToGoogleType
+          ? input.contentMimeType
+          : "application/vnd.google-apps.spreadsheet",
+        viewUrl: "https://drive.google.com/file/d/workspace-save/view",
+      });
+    }),
+  );
+  return calls;
+}
+
+test("member saves and table exports use Drive MCP, resume exactly once and keep the legacy path when disabled", async () => {
+  const { actor, status, save, connectorSlug } = await workspaceDriveSave();
+  const legacy = await connectDrive(actor, "legacy");
   await expect(status()).resolves.toMatchObject({
     googleDriveSync: {
       status: "disconnected",
@@ -585,55 +688,182 @@ test("manual saves use a Workspace Drive connection without a second login and r
     },
   });
   const workspace = await connectDrive(actor, "workspace", connectorSlug);
-  const list = mockGoogleDriveFilesList(() => {
-    return { status: 200, files: [] };
+  const rest = mockGoogleDriveArtifactUpload({
+    id: "legacy-save",
+    name: "report.csv",
   });
+  const calls = driveProvider();
   await expect(status()).resolves.toMatchObject({
     googleDriveConnectionId: workspace,
     googleDriveSync: { status: "not_synced" },
   });
-  expect(list.authorizationHeaders).toStrictEqual([
-    "Bearer drive-access-workspace",
-  ]);
-  const refused = mockGoogleDriveArtifactUpload(
-    { id: "refused", name: "report.csv" },
-    {
-      sessionResponse: () => {
-        return Response.json(
-          { error: { errors: [{ reason: "insufficientPermissions" }] } },
-          { status: 403 },
-        );
+  await accept(save(legacy), [400]);
+  const prompt = await accept(save(workspace), [403]);
+  expect(prompt.body.approval).toMatchObject({
+    email: "workspace@example.test",
+    toolName: "create_file",
+  });
+  const requestId = prompt.body.approval?.requestId;
+  if (!requestId) {
+    throw new Error("Expected Drive confirmation");
+  }
+  expect(calls.at(-1)?.arguments).toMatchObject({
+    title: "report.csv",
+    parentId: "okou-folder",
+    disableConversionToGoogleType: true,
+    base64Content: Buffer.from("Date,Cost\nApril,5\n").toString("base64"),
+    addAppProperties: expect.any(Array),
+  });
+  const answer = { requestId, choice: "ALLOW_ONCE" };
+  await accept(save(workspace, { answer, mode: "google" }), [400]);
+  await accept(
+    save(workspace, { answer: { requestId, choice: "ALLOW_TOOL_ALWAYS" } }),
+    [400],
+  );
+  const before = calls.length;
+  const saved = await accept(save(workspace, { answer }), [200]);
+  expect(saved.body.id).toBe("workspace-save");
+  await accept(save(workspace, { answer }), [400]);
+  expect(calls).toHaveLength(before + 1);
+  expect(calls.at(-1)).toMatchObject({
+    name: "create_file",
+    requestState: "drive-pending",
+    inputResponses: {
+      approval_choice: {
+        action: "accept",
+        content: { approval_choice: "ALLOW_ONCE" },
       },
     },
+  });
+  const conversion = await accept(save(workspace, { mode: "google" }), [403]);
+  const secondId = conversion.body.approval?.requestId;
+  if (!secondId) {
+    throw new Error("Expected table confirmation");
+  }
+  expect(calls.at(-1)?.arguments.disableConversionToGoogleType).toBeFalsy();
+  await accept(
+    save(workspace, {
+      mode: "google",
+      answer: { requestId: secondId, choice: "ALLOW_ONCE" },
+    }),
+    [200],
   );
-  const denied = await accept(save(workspace), [403]);
-  expect(denied.body.recovery).toStrictEqual({
-    action: "reconnect",
-    connectorSlug,
-    connectionId: workspace,
-  });
-  expect(refused.bodies).toStrictEqual([]);
-  const provider = mockGoogleDriveArtifactUpload({
-    id: "workspace-save",
-    name: "report.csv",
-  });
-  await accept(save(workspace), [200]);
-  const legacy = await connectDrive(actor, "legacy");
-  await accept(save(workspace), [400]);
-  await runSelections.select(actor, view.id, {
-    target: { kind: "builtin", connectorSlug },
-    connectionId: workspace,
-  });
-  await accept(save(legacy), [400]);
-  await accept(save(workspace), [200]);
+  expect(
+    new Set(
+      calls.map((call) => {
+        return call.token;
+      }),
+    ),
+  ).toStrictEqual(new Set(["Bearer drive-access-workspace"]));
+  expect(rest.folderAuthorizationHeaders).toStrictEqual([]);
+  expect(rest.authorizationHeaders).toStrictEqual([]);
   await connections.updateFeatureSwitches(actor, {
     _googleDriveOAuthRemediation: false,
   });
   await accept(save(workspace), [400]);
   await accept(save(legacy), [200]);
-  expect(provider.authorizationHeaders).toStrictEqual([
-    "Bearer drive-access-workspace",
-    "Bearer drive-access-workspace",
+  expect(rest.authorizationHeaders).toStrictEqual([
     "Bearer drive-access-legacy",
+  ]);
+});
+
+test("a refused or malformed MCP search never writes or switches to REST", async () => {
+  const { actor, save, connectorSlug } = await workspaceDriveSave();
+  const workspace = await connectDrive(actor, "workspace", connectorSlug);
+  const regular = await connectDrive(
+    actor,
+    "member",
+    "google-drive",
+    undefined,
+    "workspace",
+  );
+  const rest = mockGoogleDriveArtifactUpload({
+    id: "unexpected",
+    name: "report.csv",
+  });
+  const denied = driveProvider({ deny: true });
+  await accept(save(workspace), [400]);
+  expect(denied).toHaveLength(1);
+  const malformed = driveProvider({ malformed: true });
+  await accept(save(workspace), [503]);
+  await accept(save(workspace, { authorizedConnectionId: regular }), [400]);
+  expect(malformed).toHaveLength(1);
+  expect(rest.folderAuthorizationHeaders).toStrictEqual([]);
+  expect(rest.authorizationHeaders).toStrictEqual([]);
+});
+
+test("large uploads require explicit ordinary OAuth consent bound to the same Google subject", async () => {
+  const { actor, save, connectorSlug } = await workspaceDriveSave(
+    "a".repeat(4 * 1024 * 1024 + 1),
+  );
+  const workspace = await connectDrive(actor, "workspace", connectorSlug);
+  const other = await connectDrive(actor, "different");
+  const rest = mockGoogleDriveArtifactUpload({
+    id: "large",
+    name: "report.csv",
+  });
+  const calls = driveProvider({ reviewFolder: true });
+  const first = await accept(save(workspace), [403]);
+  expect(first.body.oauth).toStrictEqual({
+    action: "connect",
+    email: "workspace@example.test",
+  });
+  await accept(save(workspace, { authorizedConnectionId: other }), [400]);
+  const grant = await connectDrive(
+    actor,
+    "member",
+    "google-drive",
+    undefined,
+    "workspace",
+  );
+  const confirm = await accept(save(workspace), [403]);
+  expect(confirm.body.oauth).toStrictEqual({
+    action: "confirm",
+    connectionId: grant,
+    email: "workspace@example.test",
+  });
+  await accept(save(workspace, { authorizedConnectionId: other }), [400]);
+  expect(rest.authorizationHeaders).toStrictEqual([]);
+  expect(rest.folderAuthorizationHeaders).toStrictEqual([]);
+  expect(calls).toHaveLength(0);
+  const folder = await accept(
+    save(workspace, { authorizedConnectionId: grant }),
+    [403],
+  );
+  const requestId = folder.body.approval?.requestId;
+  if (!requestId) {
+    throw new Error("Expected folder approval");
+  }
+  expect(rest.authorizationHeaders).toStrictEqual([]);
+  const answer = { requestId, choice: "ALLOW_ONCE" };
+  await accept(
+    save(workspace, { authorizedConnectionId: other, answer }),
+    [400],
+  );
+  await accept(
+    save(workspace, { authorizedConnectionId: grant, answer }),
+    [200],
+  );
+  await accept(
+    save(workspace, { authorizedConnectionId: grant, answer }),
+    [400],
+  );
+  expect(calls.at(-1)).toMatchObject({
+    token: "Bearer drive-access-workspace",
+    requestState: "drive-pending",
+  });
+  expect(
+    calls.map((call) => {
+      return call.name;
+    }),
+  ).toStrictEqual([
+    "search_files",
+    "search_files",
+    "create_file",
+    "create_file",
+  ]);
+  expect(rest.folderAuthorizationHeaders).toStrictEqual([]);
+  expect(rest.authorizationHeaders).toStrictEqual([
+    "Bearer drive-access-member",
   ]);
 });

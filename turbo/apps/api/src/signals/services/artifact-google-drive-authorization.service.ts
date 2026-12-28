@@ -4,7 +4,12 @@ import { httpError } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { DRIVE_MCP, workspaceMcpOnly } from "./google-workspace-access";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { connectors } from "@okouai/db/runtime/connector";
+import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
+import { alias } from "drizzle-orm/pg-core";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
+import { nowDate } from "../../lib/time";
+import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { artifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
@@ -32,7 +37,7 @@ const driveFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
 // calls run in the host, so the Run firewall alone cannot enforce this split.
 export const driveArtifactRestriction$ = computed(async (get) => {
   if (
-    get(organizationAuthContext$).tokenType !== "agent" ||
+    get(organizationAuthContext$).tokenType === "session" ||
     !workspaceMcpOnly(await get(driveFeatures$), DRIVE_MCP)
   ) {
     return null;
@@ -45,29 +50,6 @@ export const driveArtifactRestriction$ = computed(async (get) => {
 });
 
 type DriveSlug = "google-drive" | typeof DRIVE_MCP;
-
-export function isDriveSlug(slug: string | null): slug is DriveSlug {
-  return slug === "google-drive" || slug === DRIVE_MCP;
-}
-
-function chatDriveSlug(
-  rows: Parameters<typeof chatConnectorExecutionFromRows>[0],
-): DriveSlug {
-  // Preserve the existing destination when both connectors have a default
-  // or both are pinned. A pinned account takes priority over any default.
-  const original = rows.find((row) => {
-    return row.connectorSlug === "google-drive";
-  });
-  if (!original) {
-    return DRIVE_MCP;
-  }
-  const workspacePinned = rows.some((row) => {
-    return row.connectorSlug === DRIVE_MCP && row.selectedConnectionId;
-  });
-  return !original.selectedConnectionId && workspacePinned
-    ? DRIVE_MCP
-    : "google-drive";
-}
 
 // Only called for credentials loaded with the exact Drive slug and account ID.
 export function driveTokenEnvironmentName(slug: string) {
@@ -90,7 +72,7 @@ export const chatGoogleDriveAccount$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly threadId: string;
-      readonly featureSwitchContext: FeatureSwitchContext;
+      readonly featureSwitchContext?: FeatureSwitchContext;
       readonly connectionId?: string;
       readonly runId?: string;
     },
@@ -103,6 +85,7 @@ export const chatGoogleDriveAccount$ = command(
       auth.tokenType === "session" &&
       auth.userId === userId &&
       auth.orgId === orgId &&
+      args.featureSwitchContext !== undefined &&
       workspaceMcpOnly(args.featureSwitchContext, DRIVE_MCP);
     const rows = await set(writeDb$)
       .select()
@@ -111,12 +94,7 @@ export const chatGoogleDriveAccount$ = command(
           runId
             ? { kind: "run", runId, orgId, userId }
             : { kind: "chat", chatThreadId: threadId, orgId, userId },
-          allowDriveMcp
-            ? [
-                { kind: "builtin", connectorSlug: "google-drive" },
-                { kind: "builtin", connectorSlug: DRIVE_MCP },
-              ]
-            : "google-drive",
+          allowDriveMcp ? DRIVE_MCP : "google-drive",
         ).as("drive_chat_accounts"),
       );
     signal.throwIfAborted();
@@ -137,12 +115,9 @@ function resolveChatDriveAccount(
   args: { readonly threadId: string; readonly connectionId?: string },
   allowDriveMcp: boolean,
 ): DriveConnectorAccountResolution {
-  const connectorSlug = allowDriveMcp ? chatDriveSlug(rows) : "google-drive";
-  const chosen = rows.filter((row) => {
-    return row.connectorSlug === connectorSlug;
-  });
-  const [current] = chatConnectorExecutionFromRows(chosen).selections;
-  const pinned = allowDriveMcp && chosen[0]?.selectedConnectionId;
+  const connectorSlug = allowDriveMcp ? DRIVE_MCP : "google-drive";
+  const [current] = chatConnectorExecutionFromRows(rows).selections;
+  const pinned = rows[0]?.selectedConnectionId;
   if (
     rows[0]?.chatThreadId !== args.threadId ||
     !current ||
@@ -157,6 +132,86 @@ function resolveChatDriveAccount(
     connectorSlug,
   };
 }
+
+// A signed-in member's explicit Save is scoped to this file. An explicit
+// deny in either connector still wins, including for resumable uploads.
+interface DriveMember {
+  readonly orgId: string;
+  readonly userId: string;
+}
+export const driveActionDenied$ = command(
+  async (
+    { set },
+    owner: DriveMember,
+    operation: "save" | "download" | "status",
+    signal: AbortSignal,
+  ) => {
+    const [denial] = await set(writeDb$)
+      .select({ id: grants.id })
+      .from(grants)
+      .where(
+        and(
+          eq(grants.orgId, owner.orgId),
+          eq(grants.userId, owner.userId),
+          inArray(grants.connectorSlug, [DRIVE_MCP, "google-drive"]),
+          eq(grants.action, "deny"),
+          or(isNull(grants.expiresAt), gt(grants.expiresAt, nowDate())),
+          inArray(grants.permission, [
+            "files.read",
+            ...(operation === "download"
+              ? ["download_file_content", "files.get", "files.export"]
+              : ["search_files"]),
+            ...(operation === "save" ? ["create_file", "files.write"] : []),
+          ]),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return Boolean(denial);
+  },
+);
+
+// Only the Google subject and issuer identify the same account across grants.
+// In particular a different default or a matching email is not sufficient.
+export const matchingDriveOAuth$ = command(
+  async (
+    { set },
+    owner: DriveMember,
+    connectionId: string,
+    signal: AbortSignal,
+  ) => {
+    const source = alias(connectors, "source_drive");
+    const [row] = await set(writeDb$)
+      .select({
+        connectionId: connectors.id,
+        allowed: memberConnectorAccountAllowedSql(),
+        needsReconnect: connectors.needsReconnect,
+      })
+      .from(source)
+      .leftJoin(
+        connectors,
+        and(
+          eq(connectors.orgId, source.orgId),
+          eq(connectors.userId, source.userId),
+          eq(connectors.connectorSlug, "google-drive"),
+          eq(connectors.authMethod, "oauth"),
+          eq(connectors.externalId, source.externalId),
+          eq(connectors.externalIssuer, source.externalIssuer),
+        ),
+      )
+      .where(
+        and(
+          eq(source.orgId, owner.orgId),
+          eq(source.userId, owner.userId),
+          eq(source.id, connectionId),
+          eq(source.connectorSlug, DRIVE_MCP),
+          isNotNull(source.externalId),
+        ),
+      );
+    signal.throwIfAborted();
+    return row;
+  },
+);
 
 /** Validate the current view before using its account or agent context. */
 export const ownedGoogleDriveThreadContext$ = command(

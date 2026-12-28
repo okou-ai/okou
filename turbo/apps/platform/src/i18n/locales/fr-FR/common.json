@@ -300,9 +300,11 @@
     "googleDrive": {
       "connect": "Connecter Google Drive",
       "conversionUnconfirmed": "La conversion Google n’a pas pu être confirmée. Vérifiez Drive avant de réessayer.",
+      "largeFileAccess": "Ce fichier nécessite une connexion distincte à Google Drive. Utilisez le même compte Google pour l’importer.",
       "openDocs": "Ouvrir dans Google Docs",
       "openSheets": "Ouvrir dans Google Sheets",
       "openSlides": "Ouvrir dans Google Slides",
+      "pickerAccess": "Connectez Google Drive pour sélectionner des fichiers de ce compte.",
       "reconnect": "Reconnecter Google Drive",
       "synced": "Synchronisé sur Google Drive",
       "syncedFiles_one": "Synchronisé sur Google Drive",

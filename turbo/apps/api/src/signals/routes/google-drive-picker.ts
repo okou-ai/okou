@@ -9,6 +9,7 @@ import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { downloadPickedFile$ } from "../services/google-drive-picker-content.service";
 import { prepareGoogleDrivePickerSession$ } from "../services/google-drive-picker.service";
 
 const featureContext$ = createUserFeatureSwitchContext(
@@ -82,7 +83,37 @@ const getSession$ = command(async ({ set }, signal: AbortSignal) => {
   return response;
 });
 
+const download$ = authRoute(
+  {
+    accept: ["session"],
+    requireOrganization: true,
+    missingOrganizationStatus: 401,
+  },
+  command(async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "no-store");
+    const body = await get(bodyResultOf(googleDrivePickerContract.download));
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const auth = get(organizationAuthContext$);
+    const featureSwitchContext = await get(featureContext$);
+    signal.throwIfAborted();
+    return set(
+      downloadPickedFile$,
+      {
+        ...body.data,
+        userId: auth.userId,
+        orgId: auth.orgId,
+        featureSwitchContext,
+      },
+      signal,
+    );
+  }),
+);
+
 export const googleDrivePickerRoutes: readonly RouteEntry[] = [
+  { route: googleDrivePickerContract.download, handler: download$ },
   { route: googleDrivePickerContract.getConfig, handler: getConfig$ },
   { route: googleDrivePickerContract.getSession, handler: getSession$ },
 ];

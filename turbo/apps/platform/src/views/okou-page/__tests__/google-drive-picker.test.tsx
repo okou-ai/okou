@@ -2,9 +2,11 @@ import {
   chatConnectorAccessContract,
   type MemberConnectorOverviewEntry,
 } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { googleDriveCatalogItem } from "./chat-navigation-artifact-test-helpers.ts";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
@@ -315,58 +317,6 @@ async function cancelGooglePicker() {
   click(await findFastControl("button", "Cancel", await findGooglePicker()));
 }
 
-test("Drive Picker uses the selected Workspace account alongside the original connection", async () => {
-  const sdk = installGoogleSdk(context);
-  configurePicker();
-  context.mocks.api(
-    chatConnectorAccessContract.memberOverviewTarget,
-    ({ query, respond }) => {
-      if (query.kind !== "builtin") {
-        throw new Error("Expected a saved Drive connector");
-      }
-      const { connectorSlug } = query;
-      expect(["google-drive", "google-workspace-drive-mcp"]).toContain(
-        connectorSlug,
-      );
-      return respond(200, [
-        {
-          target: { kind: "builtin", connectorSlug },
-          label: "Google Drive",
-          icon: null,
-          hasPermissions: false,
-          accounts:
-            connectorSlug === "google-drive" ? [personalDrive] : [workDrive],
-        },
-      ]);
-    },
-  );
-  context.mocks.api(
-    googleDrivePickerContract.getSession,
-    ({ body, respond }) => {
-      expect(body.connectionId).toBe(workDrive.connectionId);
-      return respond(200, {
-        kind: "ready",
-        connectionId: workDrive.connectionId,
-        accessToken: "workspace-token",
-        expiresAt: "2027-01-01T00:00:00.000Z",
-      });
-    },
-  );
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
-  });
-  await clickUploadFromDrive();
-  await expect(
-    findDriveAccount(personalDrive.externalEmail),
-  ).resolves.toBeVisible();
-  click(await findDriveAccount(workDrive.externalEmail));
-  await cancelGooglePicker();
-  expect(sdk.accessTokens).toStrictEqual(["workspace-token"]);
-  expect(sdk.initTokenClient).not.toHaveBeenCalled();
-});
-
 test("saved Drive accounts open with server authorization and preserve keyboard switching", async () => {
   const sdk = installGoogleSdk(context);
   configurePicker();
@@ -672,52 +622,6 @@ test("a Drive account list opened while accounts load stays open as the row spli
   await expect(
     findDriveAccount(personalDrive.externalEmail),
   ).resolves.toHaveAttribute("aria-checked", "true");
-});
-
-test("a matching email never silently replaces a temporary Picker grant with Workspace Drive", async () => {
-  const sdk = installGoogleSdk(context);
-  configurePicker();
-  mockGoogleDriveIdentity({ [accountB]: personalDrive.externalEmail });
-  let linked = false;
-  context.mocks.api(
-    chatConnectorAccessContract.memberOverviewTarget,
-    ({ query, respond }) => {
-      const connectorSlug = "google-workspace-drive-mcp";
-      return respond(
-        200,
-        linked &&
-          query.kind === "builtin" &&
-          query.connectorSlug === connectorSlug
-          ? [
-              {
-                target: { kind: "builtin", connectorSlug },
-                label: "Google Drive",
-                icon: null,
-                hasPermissions: false,
-                accounts: [personalDrive],
-              },
-            ]
-          : [],
-      );
-    },
-  );
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
-  });
-  await launchPicker();
-  await cancelGooglePicker();
-  linked = true;
-  const menu = await openAddMenu();
-  click(await findFastControl("menuitem", "Switch account", menu));
-  const driveMenu = await findDriveMenu();
-  await waitFor(() => {
-    expect(queryAllByRoleFast("menuitemradio", driveMenu)).toHaveLength(2);
-  });
-  click(await findFastControl("menuitem", "Upload from Google Drive", menu));
-  await cancelGooglePicker();
-  expect(sdk.accessTokens).toStrictEqual([accountB, accountB]);
 });
 
 test("linking a temporarily authorized Drive account shows one selected row and reuses the connection", async () => {
@@ -1067,3 +971,78 @@ test.each(["Drive download", "upload preparation"] as const)(
     }
   },
 );
+
+test("Drive remediation asks to connect the regular Drive account without a temporary browser token", async () => {
+  const sdk = installGoogleSdk(context);
+  configurePicker();
+  context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
+    expect(params.connectorSlug).toBe("google-drive");
+    return respond(200, { connector: googleDriveCatalogItem("not-connected") });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+  });
+  await clickUploadFromDrive();
+  await chooseGoogleAccount();
+  const dialog = await screen.findByRole("dialog", {
+    name: "Connect Google Drive",
+  });
+  await expect(
+    findFastControl("button", "Connect Google Drive", dialog),
+  ).resolves.toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  expect(sdk.initTokenClient).not.toHaveBeenCalled();
+  expect(sdk.accessTokens).toStrictEqual([]);
+});
+
+test("in a remediated Chat, Picker opens with ordinary OAuth and imports supported bytes through the member API", async () => {
+  const sdk = installGoogleSdk(context, { resourceKey: false });
+  configurePicker();
+  mockDriveAccounts(() => {
+    return [personalDrive, workDrive];
+  });
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+  context.mocks.api(googleDrivePickerContract.getSession, ({ respond }) => {
+    return respond(200, {
+      kind: "ready",
+      connectionId: personalDrive.connectionId,
+      accessToken: "picker-user",
+      expiresAt: "2027-01-01T00:00:00.000Z",
+    });
+  });
+  const downloads: unknown[] = [];
+  context.mocks.api(googleDrivePickerContract.download, ({ respond, body }) => {
+    downloads.push(body);
+    return respond(200, { kind: "file", content: btoa(selectedBytes) });
+  });
+  context.mocks.upload.success(selectedFile);
+  const uploaded = context.mocks.deferred<string>();
+  context.mocks.http.put(
+    `https://mock-upload.r2.test/${selectedFile.id}`,
+    async ({ request }) => {
+      uploaded.resolve(await request.text());
+      return new HttpResponse(null, { status: 200 });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+  });
+  await clickUploadFromDrive();
+  click(await findDriveAccount(personalDrive.externalEmail));
+  const picker = await findGooglePicker();
+  click(await findFastControl("button", "Select Planning brief", picker));
+  await expect(uploaded.promise).resolves.toBe(selectedBytes);
+  expect(downloads).toStrictEqual([
+    {
+      connectionId: personalDrive.connectionId,
+      chatThreadId: RUN_THREAD_ID,
+      fileId: "selected-file",
+    },
+  ]);
+  expect(sdk.accessTokens).toStrictEqual(["picker-user"]);
+  expect(sdk.initTokenClient).not.toHaveBeenCalled();
+});

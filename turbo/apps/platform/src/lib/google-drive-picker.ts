@@ -32,28 +32,28 @@ export interface PickedGoogleDriveFile {
   readonly sizeBytes: number | undefined;
 }
 
-function googleWorkspaceExport(mimeType: string | undefined) {
+export function googleWorkspaceExport(mimeType: string | undefined) {
   switch (mimeType) {
     case "application/vnd.google-apps.document": {
       return {
         extension: "docx",
         mimeType:
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      };
+      } as const;
     }
     case "application/vnd.google-apps.spreadsheet": {
       return {
         extension: "xlsx",
         mimeType:
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      };
+      } as const;
     }
     case "application/vnd.google-apps.presentation": {
       return {
         extension: "pptx",
         mimeType:
           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      };
+      } as const;
     }
     default: {
       return undefined;

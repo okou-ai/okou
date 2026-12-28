@@ -13,9 +13,11 @@ export function installGoogleSdk(
   context: TestContext,
   {
     loaded = true,
+    resourceKey = true,
     token = "picker-account-b",
   }: {
     readonly loaded?: boolean;
+    readonly resourceKey?: boolean;
     readonly token?: string;
   } = {},
 ) {
@@ -25,7 +27,9 @@ export function installGoogleSdk(
       {
         id: "selected-file",
         name: "Planning brief",
-        resourceKey: "planning-resource-key",
+        ...(resourceKey
+          ? { resourceKey: "planning-resource-key" }
+          : { sizeBytes: 128 }),
         mimeType: "application/pdf",
       },
     ],
