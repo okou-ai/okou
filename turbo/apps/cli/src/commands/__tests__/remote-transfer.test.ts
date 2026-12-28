@@ -1,21 +1,22 @@
+import { once } from "node:events";
+import { readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { join } from "node:path";
 import { http, HttpResponse } from "msw";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { server } from "../../mocks/server";
-import { runFileTransfer } from "../../lib/remote/fs-client";
-import { runDesktopRemoteRsync } from "../../lib/remote/rsync-client";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { createRemoteCommand } from "../remote";
+import { testContext } from "../../test/cli-context";
+import { capturedRunToken } from "../../test/fixtures/captured-run-token";
+import { daemonKey } from "../../lib/remote/daemon";
+import {
+  connectionDir,
+  daemonSocketPath,
+  ensurePrivateDir,
+} from "../../lib/remote/paths";
 
-vi.mock("../../lib/remote/fs-client", () => {
-  return { runFileTransfer: vi.fn() };
-});
-vi.mock("../../lib/remote/rsync-client", () => {
-  return {
-    runDesktopRemoteRsync: vi.fn(),
-  };
-});
-
+const cli = testContext();
 const id = "c0000000-0000-4000-8000-000000000002";
-const url = "http://localhost:3000";
+const url = "https://api.okou.ai";
 const options = [
   "--connection-id",
   id.toUpperCase(),
@@ -24,7 +25,7 @@ const options = [
 ];
 
 function directory(access: Record<string, unknown>) {
-  server.use(
+  cli.use(
     http.get(`${url}/api/run/remote-devices/directory`, () => {
       return HttpResponse.json({
         chatThreadId: "a0000000-0000-4000-8000-000000000001",
@@ -53,55 +54,90 @@ function directory(access: Record<string, unknown>) {
 }
 
 function run(...args: string[]) {
-  return createRemoteCommand().parseAsync([...args, ...options], {
-    from: "user",
-  });
+  return cli.runCli(["remote", ...args, ...options]);
 }
 
-beforeEach(() => {
-  vi.stubEnv("OKOU_TOKEN", "test-token");
-  vi.stubEnv("OKOU_API_BACKEND_URL", url);
-  vi.spyOn(process, "exit").mockImplementation(() => {
-    throw new Error("exit");
-  });
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(console, "log").mockImplementation(() => {});
-});
+// Exercise the actual daemon lookup and process launch. Only the external
+// executables and the daemon's ping response are fixtures.
+async function helpers(exit = 0) {
+  const tmp = await cli.directory();
+  vi.stubEnv("TMPDIR", tmp);
+  vi.stubEnv("PATH", `${tmp}:${process.env.PATH}`);
+  vi.stubEnv("OKOU_NODE_BIN", join(tmp, "okou-node"));
+  const sockets = [];
+  for (const service of ["fs", "shared-control"] as const) {
+    const key = await daemonKey(id, service);
+    ensurePrivateDir(connectionDir(key));
+    const path = daemonSocketPath(key);
+    const server = createServer((socket) => {
+      socket.once("data", () => {
+        socket.end('{"ok":true}\n');
+      });
+    });
+    server.listen(path);
+    await once(server, "listening");
+    onTestFinished(async () => {
+      await server[Symbol.asyncDispose]();
+    });
+    sockets.push(path);
+  }
+  for (const name of ["okou-node", "rsync"]) {
+    await writeFile(
+      join(tmp, name),
+      `#!/bin/sh
+printf '%s\\n' "${name}" "$OKOU_REMOTE_RSYNC_SOCK" "$OKOU_REMOTE_RSYNC_REASON" "$@" >> "$TMPDIR/calls"
+exit ${exit}
+`,
+      { mode: 0o700 },
+    );
+  }
+  return {
+    fs: sockets[0],
+    rsync: sockets[1],
+    async calls() {
+      return (await readFile(join(tmp, "calls"), "utf8")).trimEnd().split("\n");
+    },
+  };
+}
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-  vi.clearAllMocks();
-});
-
-it("keeps the comparison command hidden and the public rsync commands listed", () => {
-  const help = createRemoteCommand().helpInformation();
-  expect(help).toContain("upload");
-  expect(help).toContain("download");
-  expect(help).not.toContain("__fs");
+it("keeps the comparison command out of both help levels", async () => {
+  const top = await cli.runCli(["--help"]);
+  const remote = createRemoteCommand().helpInformation();
+  expect(top.stdout).toContain("remote");
+  expect(top.stdout).not.toContain("__fs");
+  expect(remote).toContain("upload");
+  expect(remote).toContain("download");
+  expect(remote).not.toContain("__fs");
 });
 
 it.each(["upload", "download"] as const)(
   "pins the transport and maps %s paths on a shared computer",
   async (direction) => {
+    const probe = await helpers();
     const services = [{ service: "fs", action: "allow", expiresAt: null }];
     directory({ sharedWithMe: true, services });
     const paths =
       direction === "upload"
-        ? ["./local", "~/remote"]
-        : ["~/remote", "./local"];
-    await run("__fs", direction, ...paths, "--stats");
-    expect(runFileTransfer).toHaveBeenCalledWith({
-      connectionId: id,
+        ? ["./local dir", "~/remote"]
+        : ["~/remote", "./local dir"];
+    const native = await run("__fs", direction, ...paths, "--stats");
+    expect(native).toMatchObject({ code: 0, stdout: "" });
+    const args = [
+      "okou-node",
+      "",
+      "",
+      "__fs",
+      "--stats",
+      "--",
+      probe.fs,
       direction,
-      reason: "File copy",
-      local: "./local",
-      remote: "~/remote",
-      stats: true,
-    });
-    expect(console.log).not.toHaveBeenCalled();
-    await expect(run(direction, ...paths)).rejects.toThrow("exit");
-    expect(runDesktopRemoteRsync).not.toHaveBeenCalled();
+      "./local dir",
+      "~/remote",
+      "File copy",
+    ];
+    expect(await probe.calls()).toEqual(args);
+    expect((await run(direction, ...paths)).code).toBe(1);
+    expect(await probe.calls()).toEqual(args);
     directory({
       sharedWithMe: true,
       services: [
@@ -109,16 +145,22 @@ it.each(["upload", "download"] as const)(
         { service: "exec", action: "allow", expiresAt: null },
       ],
     });
-    await run(direction, ...paths);
-    expect(runDesktopRemoteRsync).toHaveBeenCalledWith({
-      connectionId: id,
-      direction,
-      reason: "File copy",
-      service: "shared-control",
-      sourcePath: paths[0],
-      destinationPath: paths[1],
-    });
-    expect(runFileTransfer).toHaveBeenCalledTimes(1);
+    const baseline = await run(direction, ...paths);
+    expect(baseline.code).toBe(0);
+    expect(baseline.stdout).toContain(paths.join(" -> "));
+    expect(await probe.calls()).toEqual([
+      ...args,
+      "rsync",
+      probe.rsync,
+      "File copy",
+      "-rlt",
+      "--no-secluded-args",
+      "-e",
+      expect.stringContaining("rsh.sh"),
+      ...(direction === "upload"
+        ? ["./local dir", "okou-remote:~/remote"]
+        : ["okou-remote:~/remote", "./local dir"]),
+    ]);
   },
 );
 
@@ -128,23 +170,19 @@ it.each([
   { services: [{ service: "fs", action: "deny", expiresAt: null }] },
   { services: [{ service: "exec", action: "allow", expiresAt: null }] },
 ])(
-  "rejects unavailable or expired file access before starting a helper",
+  "rejects unavailable or expired access before starting a helper",
   async (access) => {
     directory(access);
-    await expect(
-      run("__fs", "download", "~/remote", "./local"),
-    ).rejects.toThrow("exit");
-    expect(process.exit).toHaveBeenCalledWith(1);
-    expect(runFileTransfer).not.toHaveBeenCalled();
-    expect(runDesktopRemoteRsync).not.toHaveBeenCalled();
+    const result = await run("__fs", "download", "~/remote", "./local");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(
+      /Update this computer|access is denied|fs is unavailable/,
+    );
   },
 );
 
 it("keeps the agent shell capability check on both transports", async () => {
-  const payload = Buffer.from(
-    JSON.stringify({ scope: "okou", capabilities: [] }),
-  ).toString("base64url");
-  vi.stubEnv("OKOU_TOKEN", `vm0_sandbox_header.${payload}.test`);
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
   directory({
     sharedWithMe: true,
     services: ["fs", "exec"].map((service) => {
@@ -152,38 +190,34 @@ it("keeps the agent shell capability check on both transports", async () => {
     }),
   });
   for (const prefix of [[], ["__fs"]]) {
-    await expect(
-      run(...prefix, "upload", "./local", "~/remote"),
-    ).rejects.toThrow("exit");
-    expect(console.error).toHaveBeenLastCalledWith(
-      expect.stringContaining("computer-use:shell:write"),
-    );
+    const result = await run(...prefix, "upload", "./local", "~/remote");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("computer-use:shell:write");
   }
-  expect(runFileTransfer).not.toHaveBeenCalled();
-  expect(runDesktopRemoteRsync).not.toHaveBeenCalled();
 });
 
-it("propagates a managed helper failure without retrying over exec", async () => {
+it("propagates an incompatible helper's exit on a managed device without retrying over exec", async () => {
+  const probe = await helpers(2);
   directory({
     managed: true,
     resourcePolicy: { action: "allow", expiresAt: null },
     services: ["exec", "fs"].map((service) => {
-      return {
-        service,
-        action: "allow",
-        expiresAt: null,
-      };
+      return { service, action: "allow", expiresAt: null };
     }),
   });
-  vi.mocked(runFileTransfer).mockRejectedValueOnce(
-    new Error("Incompatible file daemon"),
-  );
-  await expect(run("__fs", "upload", "./local", "~/remote")).rejects.toThrow(
-    "exit",
-  );
-  expect(console.error).toHaveBeenCalledWith(
-    expect.stringContaining("Incompatible file daemon"),
-  );
-  expect(process.exit).toHaveBeenCalledWith(1);
-  expect(runDesktopRemoteRsync).not.toHaveBeenCalled();
+  const result = await run("__fs", "upload", "./local", "~/remote");
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain("file transfer failed (2)");
+  expect(await probe.calls()).toEqual([
+    "okou-node",
+    "",
+    "",
+    "__fs",
+    "--",
+    probe.fs,
+    "upload",
+    "./local",
+    "~/remote",
+    "File copy",
+  ]);
 });
