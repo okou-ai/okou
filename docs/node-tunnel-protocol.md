@@ -200,7 +200,10 @@ supported actions on that tab. Closing the stream releases the debugger
 without closing the tab. A reconnect requires a new binding.
 
 The Native Messaging protocol version is 2. The API includes `chrome_run` in
-the signed agent ticket for `svc:chrome`. Renewals must preserve this identity.
+the signed agent ticket for `svc:chrome`. The wire name is retained for installed
+Nodes. Its value is an opaque, server-issued browser session UUID, stable
+across renewals and independent of the agent principal. Credentials issued
+before browser sessions carried the Run UUID in this slot until expiry.
 The Node supplies it to the extension for both bindings and actions. A stream
 label or caller-provided thread ID cannot authorize access to task state.
 

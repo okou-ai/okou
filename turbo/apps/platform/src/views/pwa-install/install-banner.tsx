@@ -41,7 +41,7 @@ export function InstallBanner() {
       </span>
       <Button
         type="button"
-        size="xs"
+        size="sm"
         aria-label={t(($) => {
           return $.lifecycle.pwaInstall.installApp;
         })}
@@ -61,7 +61,7 @@ export function InstallBanner() {
           detach(dismiss(pageSignal), Reason.DomCallback);
         }}
         variant="quiet"
-        size="icon-xs"
+        size="icon-sm"
         className="shrink-0"
         aria-label={t(($) => {
           return $.lifecycle.pwaInstall.dismiss;

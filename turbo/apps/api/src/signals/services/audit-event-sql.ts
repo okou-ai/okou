@@ -45,6 +45,21 @@ export function auditDetailsSql(
   )}))`;
 }
 
+function auditActor(
+  runId: string | SQLWrapper | null,
+  tokenType: string | undefined,
+) {
+  if (runId) {
+    return typeof runId === "string"
+      ? "agent"
+      : sql`CASE WHEN ${valueSql(runId)} IS NULL THEN 'system' ELSE 'agent' END`;
+  }
+  if (tokenType === "remote-agent") {
+    return "agent";
+  }
+  return tokenType ? "user" : "system";
+}
+
 /** Explicitly embedded in the owning mutation's RETURNING/CTE; rolls back with it. */
 export function auditEventPayloadSql(args: {
   readonly orgId: string | SQLWrapper;
@@ -75,13 +90,7 @@ export function auditEventPayloadSql(args: {
     type: args.type,
     action: args.action,
     outcome: args.outcome ?? "success",
-    actor_type: runId
-      ? typeof runId === "string"
-        ? "agent"
-        : sql`CASE WHEN ${runId} IS NULL THEN 'system' ELSE 'agent' END`
-      : auth
-        ? "user"
-        : "system",
+    actor_type: auditActor(runId, auth?.tokenType),
     actor_user_id: auth?.userId ?? (runId ? args.userId : null),
     connector_slug: args.connectorSlug,
     custom_connector_id: args.customConnectorId,

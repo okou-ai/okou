@@ -364,8 +364,15 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             text("Send 1 email?").assertIsDisplayed()
             fixture.switchFailure = ApiFailure.Network(IOException("offline"))
             dialogAction("Send 1").performClick()
-            waitText("Couldn’t verify batch sending availability. Try again.")
+            waitText("Couldn’t check whether Gmail review is required. Try again.")
             onIdle { assertTrue(fixture.batchSends.isEmpty()) }
+            checkbox(firstMailId).assertIsOn()
+            fixture.switchFailure = null
+            panelText("Send 1").performClick()
+            text("Send 1 email?").assertIsDisplayed()
+            dialogAction("Send 1").performClick()
+            waitText("1 sent")
+            onIdle { assertEquals(listOf(listOf(firstMailId)), fixture.batchSends) }
         }
 
     @Test

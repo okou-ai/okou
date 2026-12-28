@@ -180,11 +180,14 @@ Instructions, and workflow editors.
 - **Gallery layout:** Start on the first item and use the shortest preview's
   height throughout each group. Limit portraits and squares to `400` wide and
   landscapes to `480` wide; panoramas at least twice as wide as tall can use
-  the available width with a minimum frame height of one eighth of width. Align
-  the picture to the start of the frame and round its corners without a
-  surrounding border. Fit phone screenshots up to `9:20` in full; for taller
-  pages, show the top of a `9:20` preview and open the full page on tap
-  (applying these height limits before comparing previews). Use a small preview
+  the available width with a minimum frame height of one eighth of width. Round
+  the frame corners without a surrounding border. In a group that mixes images
+  and videos, center each image and poster on the same neutral background and
+  fit the entire picture without stretching or cropping. Keep that frame while
+  swiping and when a poster is missing. In image-only groups, align the picture
+  to the start of the frame. In those groups, fit screenshots up to `9:20` in
+  full. For taller pages, show the top of a `9:20` preview and open the full
+  page on tap (apply the height limit before comparing previews). Use a small preview
   while the selected image loads. A single item has no thumbnail row or extra
   space; when a second distinct item joins the group, add one horizontal
   thumbnail row below the frame. Loading, failure, and page changes keep the
@@ -351,7 +354,8 @@ highlighting, and original indentation/line endings/LTR whitespace preserved).
   and width-fit algorithm (`80` floor / `160` word cap, proportional slack
   before horizontal scroll), inline media galleries (`10%` height grouping,
   `image_grid`/`image_list`, `16:9` unsized/video frames, `400`/`480`/panorama/
-  `9:20` caps, thumbnail strip, video Play launch), fenced code blocks,
+  `9:20` caps, thumbnail strip, video Play launch, stable framing when switching
+  between images and video posters of equal or different sizes), fenced code blocks,
   sandboxed `html-preview` (`96` streaming placeholder and code fallback), and
   Mermaid diagrams (`Diagram` header, `4:3` frame, zoomable viewer, `Diagram
   source` disclosure).

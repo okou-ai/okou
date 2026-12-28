@@ -32,15 +32,12 @@ import { randomUUID } from "node:crypto";
 import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { command } from "ccstate";
-import { uuid } from "zod";
-import { and, or, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, or, desc, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type {
   ComputerUseHost,
   ComputerUseHostKind,
 } from "@okouai/api-contracts/contracts/computer-use";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import {
@@ -79,7 +76,6 @@ import {
   type ComputerUseHostAuthority,
   type ComputerUseSessionIdentity,
 } from "./computer-use-host-auth.service";
-import { remoteDeviceRunActive } from "./remote-device-access";
 import { verifyIrohTransportRegistration } from "./iroh-transport";
 
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
@@ -427,51 +423,6 @@ function serializeHost(
     createdAt: row.createdAt.toISOString(),
   };
 }
-
-export interface RunThreadContext {
-  readonly threadId: string;
-  readonly threadTitle: string | null;
-}
-
-export const resolveRunThreadContext$ = command(
-  async (
-    { get },
-    params: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly runId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<RunThreadContext | null> => {
-    if (!uuid().safeParse(params.runId).success) {
-      return null;
-    }
-    const [row] = await get(db$)
-      .select({
-        threadId: chatThreads.id,
-        threadTitle: chatThreads.title,
-      })
-      .from(activeAgentRuns)
-      .innerJoin(chatThreads, eq(chatThreads.id, activeAgentRuns.chatThreadId))
-      .where(
-        and(
-          eq(activeAgentRuns.runId, params.runId),
-          eq(activeAgentRuns.orgId, params.orgId),
-          eq(activeAgentRuns.userId, params.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!row) {
-      return null;
-    }
-    const trimmedTitle = row.threadTitle?.trim() || null;
-    return {
-      threadId: row.threadId,
-      threadTitle: trimmedTitle,
-    };
-  },
-);
 
 interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly installationId: string;
@@ -1047,7 +998,7 @@ const resolveOnlineTargetHost$ = command(
   async (
     { get, set },
     params: NodeAccessParams & {
-      readonly runId?: string | null;
+      readonly credentialActive?: SQL;
       readonly ownerSession?: boolean;
       readonly chrome?: boolean;
       readonly requireScreenForDesktop?: boolean;
@@ -1069,14 +1020,12 @@ const resolveOnlineTargetHost$ = command(
           ),
           isNull(computerUseHosts.revokedAt),
           eq(computerUseHosts.id, params.targetHostId),
-          params.runId
-            ? remoteDeviceRunActive(params, params.runId)
-            : undefined,
+          params.credentialActive,
         ),
       )
       .limit(1);
     signal.throwIfAborted();
-    // Android hosts accept owner Run grants only; interactive browser sessions
+    // Android hosts accept owner Agent grants only; interactive browser sessions
     // have no ownerAccess and are rejected by the embedded host.
     if (!host || (params.ownerSession && host.hostKind === "android")) {
       return { status: "not_found" as const };
@@ -1116,7 +1065,7 @@ export const resolveGrantedNodeAccess$ = command(
     { set },
     params: NodeAccessParams & {
       readonly chrome?: boolean;
-      readonly runId: string | null;
+      readonly credentialActive: SQL | undefined;
       readonly service: ComputerService;
     },
     signal: AbortSignal,
@@ -1342,7 +1291,7 @@ export const stopComputerUseHost$ = command(
 function ownedHostsCondition(params: {
   readonly orgId: string;
   readonly userId: string;
-  readonly deviceRunId?: string;
+  readonly credentialActive?: SQL;
   readonly excludeAndroid?: boolean;
 }) {
   return and(
@@ -1352,11 +1301,8 @@ function ownedHostsCondition(params: {
     params.excludeAndroid
       ? ne(computerUseHosts.hostKind, "android")
       : undefined,
-    params.deviceRunId
-      ? and(
-          remoteDeviceRunActive(params, params.deviceRunId),
-          computerAccessAllowed(),
-        )
+    params.credentialActive
+      ? and(params.credentialActive, computerAccessAllowed())
       : undefined,
   );
 }
@@ -1383,7 +1329,7 @@ export const listComputerUseHosts$ = command(
     params: {
       readonly orgId: string;
       readonly userId: string;
-      readonly deviceRunId?: string;
+      readonly credentialActive?: SQL;
       readonly excludeAndroid?: boolean;
     },
     signal: AbortSignal,
@@ -1410,7 +1356,7 @@ export const readComputerUseHost$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly hostId: string;
-      readonly deviceRunId?: string;
+      readonly credentialActive?: SQL;
     },
     signal: AbortSignal,
   ): Promise<ComputerUseHost | null> => {

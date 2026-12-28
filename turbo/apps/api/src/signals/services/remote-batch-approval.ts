@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { object, uuid } from "zod";
 import type { RemoteBatchRequest } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -32,7 +32,6 @@ import {
 import { recipientAccess, sharedConnection } from "./remote-audience";
 import {
   remoteDeviceStatementTime,
-  remoteDeviceRunActive,
   type RemoteDeviceOwner,
 } from "./remote-device-access";
 import {
@@ -41,14 +40,16 @@ import {
 } from "./remote-device-directory";
 
 function payload(request: RemoteBatchRequest) {
-  return JSON.stringify([request.items, request.callbackPrompt]);
+  return "callbackPrompt" in request
+    ? JSON.stringify([request.items, request.callbackPrompt])
+    : request.items;
 }
 
 export const requestRemoteBatch$ = command(
   async (
     { set },
     owner: RemoteDeviceOwner,
-    runId: string,
+    credentialActive: SQL,
     request: RemoteBatchRequest,
     signal: AbortSignal,
   ) => {
@@ -56,14 +57,38 @@ export const requestRemoteBatch$ = command(
     if (!items.success) {
       return false;
     }
-    const active = remoteDeviceRunActive(owner, runId, request.threadId);
+    const threadId = "threadId" in request ? request.threadId : null;
+    if (!threadId) {
+      const devices = await set(
+        readRemoteDeviceDirectory$,
+        owner,
+        { active: credentialActive, includeSoftware: false },
+        signal,
+      );
+      signal.throwIfAborted();
+      for (const item of items.data) {
+        const device = devices.find((d) => {
+          return d.id === item.deviceId;
+        });
+        const scope = device && remoteApprovalScope(device, item.service);
+        if (
+          !scope ||
+          !matchesRemoteScope(item, scope.services) ||
+          scope.services.some((p) => {
+            return p.action === "deny";
+          })
+        ) {
+          return false;
+        }
+      }
+    }
     signal.throwIfAborted();
     const result = parseRawRows(
       object({ id: uuid() }),
       await set(writeDb$).execute(sql`
-        INSERT INTO ${requests} (id, thread_id, payload)
-        SELECT ${request.actionId}::uuid, ${request.threadId}::uuid, ${payload(request)}
-        WHERE ${active}
+        INSERT INTO ${requests} (id, org_id, user_id, thread_id, payload)
+        SELECT ${request.actionId}::uuid, ${owner.orgId}, ${owner.userId}, ${threadId}::uuid, ${payload(request)}
+        WHERE ${credentialActive}
         ON CONFLICT DO NOTHING
         RETURNING id`),
     );
@@ -71,6 +96,35 @@ export const requestRemoteBatch$ = command(
     return result.length === 1;
   },
 );
+
+function approvalOwner(owner: RemoteDeviceOwner, request: RemoteBatchRequest) {
+  const owned = and(
+    eq(requests.userId, owner.userId),
+    eq(requests.orgId, owner.orgId),
+  );
+  if (!("threadId" in request)) {
+    return and(owned, isNull(requests.threadId));
+  }
+  // Outgoing APIs only recorded the thread. Remove this branch once those
+  // writers and rollback targets retire and no pending ownerless requests
+  // remain (#60703). A stored principal always takes precedence.
+  const legacy = sql`(${requests.userId} IS NULL AND ${requests.orgId} IS NULL AND EXISTS (
+          SELECT 1 FROM ${chatThreads}
+          WHERE ${eq(chatThreads.id, request.threadId)}
+            AND ${eq(chatThreads.userId, owner.userId)}
+            AND ${eq(chatThreads.orgId, owner.orgId)}
+        ))`;
+  return and(eq(requests.threadId, request.threadId), or(owned, legacy));
+}
+
+export function standaloneRequest(owner: RemoteDeviceOwner, actionId: string) {
+  return and(
+    eq(requests.id, actionId),
+    eq(requests.orgId, owner.orgId),
+    eq(requests.userId, owner.userId),
+    isNull(requests.threadId),
+  );
+}
 
 type Target = {
   id: string;
@@ -100,7 +154,7 @@ function batchWrite(
   });
   const audit = auditEventSql({
     ...owner,
-    threadId: request.threadId,
+    threadId: "threadId" in request ? request.threadId : null,
     type: "remote_device",
     action: "device.access_changed",
     deviceId: sql`d.id`,
@@ -152,14 +206,9 @@ function batchWrite(
       ORDER BY d.id, g.service FOR UPDATE OF g
     ), claimed AS (
       UPDATE ${requests} SET approved_at = ${start}
-      WHERE id = ${request.actionId} AND thread_id = ${request.threadId}
-        AND approved_at IS NULL AND payload = ${payload(request)}
-        AND EXISTS (
-          SELECT 1 FROM ${chatThreads}
-          WHERE ${eq(chatThreads.id, request.threadId)}
-            AND ${eq(chatThreads.userId, owner.userId)}
-            AND ${eq(chatThreads.orgId, owner.orgId)}
-        )
+      WHERE id = ${request.actionId}
+        AND approved_at IS NULL AND denied_at IS NULL AND payload = ${payload(request)}
+        AND ${approvalOwner(owner, request)}
         AND (SELECT count(*) FROM devices) = ${devices.length}
         AND NOT EXISTS (SELECT 1 FROM policies WHERE action = 'deny')
         AND NOT EXISTS (SELECT 1 FROM member_policies WHERE action = 'deny')

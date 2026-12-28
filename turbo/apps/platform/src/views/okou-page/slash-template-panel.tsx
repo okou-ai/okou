@@ -181,7 +181,7 @@ function SlashPanelWorkflowList({
                 span's colour, the summary's. The space keeps the two apart in
                 the row's accessible name.
               */}
-              <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground/50">
+              <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
                 <SlashWorkflowName workflow={workflow} />
                 {summary && (
                   <>
@@ -445,7 +445,7 @@ export function SlashActionRow({
         {action.hint && (
           <>
             {" "}
-            <span className="ml-1 text-[13px] text-muted-foreground/50">
+            <span className="ml-1 text-[13px] text-muted-foreground">
               {action.hint}
             </span>
           </>
@@ -456,7 +456,7 @@ export function SlashActionRow({
           size={16}
           // Points at the second level, which opens on the left at the end
           // edge of the slash-actions overview.
-          className="shrink-0 text-muted-foreground/50 group-data-[side=end]/slash-panel:-scale-x-100"
+          className="shrink-0 text-muted-foreground group-data-[side=end]/slash-panel:-scale-x-100"
           aria-hidden
         />
       )}

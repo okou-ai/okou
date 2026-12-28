@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, Link2 } from "lucide-react";
+import { Check, Globe, Link2 } from "lucide-react";
 import { Button } from "./button";
 import { CopyButton } from "./copy-button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "./hover-card";
@@ -46,15 +46,19 @@ function LinkAction({
     );
   }
   return (
-    <div className="flex items-center gap-2 pl-2">
-      <Link2 aria-hidden size={16} className="shrink-0 text-muted-foreground" />
+    <div className="flex items-center gap-1.5">
+      <span
+        aria-hidden
+        className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground"
+      >
+        <Globe size={16} />
+      </span>
       <span
         dir="ltr"
-        className="min-w-0 select-all truncate text-sm text-muted-foreground"
+        className="min-w-0 select-all truncate px-1 text-xs text-muted-foreground"
       >
         {href}
       </span>
-      <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
       <CopyButton
         text={href}
         onCopyFailed={onCopyFailed}
@@ -64,11 +68,11 @@ function LinkAction({
               ref={ref}
               onClick={onClick}
               variant="quiet"
-              size="sm"
+              size="xs"
               className="shrink-0"
               aria-live="polite"
             >
-              {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+              {copied ? <Check aria-hidden /> : <Link2 aria-hidden />}
               {copied ? copiedLabel : copyLabel}
             </Button>
           );
@@ -128,7 +132,6 @@ export function CopyLinkHoverCard({
       />
       <HoverCardContent
         ref={popup}
-        align="center"
         className="w-max max-w-[min(28rem,var(--available-width))] p-1"
         onPointerDown={() => {
           keyboardFocused.current = false;

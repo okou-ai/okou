@@ -10,6 +10,7 @@ import {
   CircleCheck,
   Clock,
   ExternalLink,
+  Info,
   Loader2,
   Paperclip,
   Pencil,
@@ -34,13 +35,21 @@ import {
   buttonVariants,
   cn,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLoadable,
+  useSet,
+  type Loadable,
+  type LoadableState,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { gmailAttachmentMessageId } from "../../signals/chat-page/gmail-preview-attachments.ts";
 import { everyRecipientBounced } from "../../signals/chat-page/gmail-bounce-access.ts";
 import {
+  canRetryGmailRefresh,
   deleteStandaloneMailDraft$,
   isGmailDraftTimeout,
   isGmailTrashBlock,
@@ -1538,6 +1547,115 @@ export function GmailTrashRecovery({
   );
 }
 
+function GmailSendRefresh({
+  state,
+}: {
+  readonly state: LoadableState | "approval";
+}) {
+  const { t } = useTranslation();
+  const Icon =
+    state === "loading" ? Loader2 : state === "hasError" ? CircleAlert : Info;
+  return (
+    <p
+      role="status"
+      aria-atomic="true"
+      className="flex w-full items-start gap-2 text-sm text-pretty text-muted-foreground"
+    >
+      {state !== "approval" && (
+        <Icon
+          aria-hidden="true"
+          className={cn(
+            "mt-0.5 size-4 shrink-0",
+            state === "loading" && "animate-spin",
+          )}
+        />
+      )}
+      <span className={state === "approval" ? "grid gap-2" : undefined}>
+        <span className="inline-block font-medium text-foreground">
+          {t(($) => {
+            return $.chat.mail.gmailSendStale.reason;
+          })}
+        </span>{" "}
+        <span className="inline-block">
+          {state === "approval"
+            ? t(($) => {
+                return $.chat.mail.gmailSendStale.permission;
+              })
+            : state === "loading"
+              ? t(($) => {
+                  return $.chat.mail.gmailSendStale.refreshing;
+                })
+              : state === "hasError"
+                ? t(($) => {
+                    return $.chat.mail.gmailSendStale.failed;
+                  })
+                : t(($) => {
+                    return $.chat.mail.gmailSendStale.refreshed;
+                  })}
+        </span>
+      </span>
+    </p>
+  );
+}
+
+function MailSendAction({
+  draft,
+  signals,
+  canWrite,
+  refresh,
+}: {
+  readonly draft: MailDraft;
+  readonly signals: MailDraftSignals;
+  readonly canWrite: boolean;
+  readonly refresh: LoadableState | null;
+}) {
+  const { t } = useTranslation();
+  const rootSignal = useGet(rootSignal$);
+  const send = useSet(signals.send$);
+  const writing = useGet(signals.writing$);
+  const retry = useSet(signals.refreshStaleSend$);
+  const google = useGoogleRemediation() && draft.provider === "gmail";
+  if (refresh === "hasError") {
+    return (
+      <Button
+        key="refresh"
+        type="button"
+        size="sm"
+        className="min-w-28 gap-1.5 px-2"
+        onClick={() => {
+          retry(draft);
+        }}
+      >
+        <RotateCcw size={15} />
+        {t(($) => {
+          return $.chat.mail.gmailSendStale.retry;
+        })}
+      </Button>
+    );
+  }
+  return (
+    <Button
+      key="send"
+      type="button"
+      size="sm"
+      className={mailSendClass(google || refresh !== null)}
+      disabled={!canWrite || !isMailDraftReady(draft)}
+      onClick={() => {
+        detach(send(draft, rootSignal), Reason.DomCallback);
+      }}
+    >
+      {writing === "send" ? (
+        <Loader2 size={15} className="animate-spin" />
+      ) : (
+        <Send size={15} />
+      )}
+      {t(($) => {
+        return $.chat.actions.send;
+      })}
+    </Button>
+  );
+}
+
 function MailDraftActions({
   draft,
   htmlBody,
@@ -1553,11 +1671,11 @@ function MailDraftActions({
   const rootSignal = useGet(rootSignal$);
   const deleteDraft = useSet(deleteDraft$ ?? deleteStandaloneMailDraft$);
   const approval = useGet(signals.approval$);
-  const send = useSet(signals.send$);
-  const google = useGoogleRemediation() && draft.provider === "gmail";
   const active = draft.status === "draft";
   const outcome = useGet(signals.outcome$);
   const writable = useLoadable(signals.writableDraft$);
+  const staleSend = useGet(signals.staleSend$);
+  const refresh = active && staleSend ? writable.state : null;
   const unresolved = outcome === "unknown" && draft.status !== "sent";
   const writing = useGet(signals.writing$);
   const canWrite =
@@ -1568,9 +1686,6 @@ function MailDraftActions({
 
   const onDelete = () => {
     detach(deleteDraft(signals, draft, rootSignal), Reason.DomCallback);
-  };
-  const onSend = () => {
-    detach(send(draft, rootSignal), Reason.DomCallback);
   };
   if (approval) {
     return (
@@ -1584,14 +1699,20 @@ function MailDraftActions({
     );
   }
   return (
-    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
+    <footer
+      className={cn(
+        "flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3",
+        refresh && "@container/mail-refresh gap-y-3",
+      )}
+    >
+      {refresh && <GmailSendRefresh state={refresh} />}
       {active ? (
         <Button
           type="button"
           variant="ghost"
           size="sm"
           disabled={!canWrite}
-          className="text-destructive hover:text-destructive"
+          className="text-destructive hover:text-destructive @max-[28rem]/mail-refresh:w-8 @max-[28rem]/mail-refresh:px-0"
           onClick={onDelete}
         >
           {writing === "delete" ? (
@@ -1599,18 +1720,20 @@ function MailDraftActions({
           ) : (
             <Trash size={15} />
           )}
-          {draft.gmailReview
-            ? t(($) => {
-                return $.chat.mail.gmailTrash;
-              })
-            : t(($) => {
-                return $.chat.actions.delete;
-              })}
+          <span className="@max-[28rem]/mail-refresh:sr-only">
+            {draft.gmailReview
+              ? t(($) => {
+                  return $.chat.mail.gmailTrash;
+                })
+              : t(($) => {
+                  return $.chat.actions.delete;
+                })}
+          </span>
         </Button>
       ) : (
         <span />
       )}
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {draft.status === "sending" || unresolved ? (
           <Button
             type="button"
@@ -1628,37 +1751,35 @@ function MailDraftActions({
         {openInProvider ? (
           <a
             href={openInProvider}
+            inert={refresh === "loading"}
             target="_blank"
             rel="noreferrer"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            className={buttonVariants({
+              variant: "outline",
+              size: "sm",
+              className:
+                "inert:opacity-50 @max-[22rem]/mail-refresh:w-8 @max-[22rem]/mail-refresh:px-0",
+            })}
           >
             <ExternalLink size={15} />
-            {t(
-              ($) => {
-                return $.chat.mail.openInProvider;
-              },
-              { provider: providerName },
-            )}
+            <span className="@max-[22rem]/mail-refresh:sr-only">
+              {t(
+                ($) => {
+                  return $.chat.mail.openInProvider;
+                },
+                { provider: providerName },
+              )}
+            </span>
           </a>
         ) : null}
-        {active ? (
-          <Button
-            type="button"
-            size="sm"
-            className={mailSendClass(google)}
-            disabled={!canWrite || !isMailDraftReady(draft)}
-            onClick={onSend}
-          >
-            {writing === "send" ? (
-              <Loader2 size={15} className="animate-spin" />
-            ) : (
-              <Send size={15} />
-            )}
-            {t(($) => {
-              return $.chat.actions.send;
-            })}
-          </Button>
-        ) : null}
+        {active && (
+          <MailSendAction
+            draft={draft}
+            signals={signals}
+            canWrite={canWrite}
+            refresh={refresh}
+          />
+        )}
       </div>
     </footer>
   );
@@ -1761,6 +1882,18 @@ function MailDraftDetail({
   );
 }
 
+function mailDraftPreview(
+  read: Loadable<MailDraft | null>,
+  staleSend: MailDraft | null,
+) {
+  if (read.state === "hasData") {
+    return read.data;
+  }
+  return read.state === "hasError" && canRetryGmailRefresh(read.error)
+    ? staleSend
+    : null;
+}
+
 export function MailDraftPanel({
   signals,
   unavailableMessage,
@@ -1770,6 +1903,8 @@ export function MailDraftPanel({
 }: MailDraftPanelProps) {
   const { t } = useTranslation();
   const draftLoadable = useLastLoadable(signals.draft$);
+  const staleSend = useGet(signals.staleSend$);
+  const draft = mailDraftPreview(draftLoadable, staleSend);
   if (draftLoadable.state === "loading") {
     return (
       <MailDraftSidebarSkeleton
@@ -1778,7 +1913,7 @@ export function MailDraftPanel({
       />
     );
   }
-  if (draftLoadable.state === "hasError" || draftLoadable.data === null) {
+  if (!draft) {
     return (
       <UnavailableMailDraftSidebar
         close={onClose}
@@ -1798,7 +1933,7 @@ export function MailDraftPanel({
       />
     );
   }
-  if (draftLoadable.data.accessStatus === "reconnect") {
+  if (draft.accessStatus === "reconnect") {
     return (
       <UnavailableMailDraftSidebar
         close={onClose}
@@ -1808,31 +1943,31 @@ export function MailDraftPanel({
             return $.chat.mail.reconnectDescription;
           },
           {
-            provider:
-              draftLoadable.data.provider === "gmail" ? "Gmail" : "Outlook",
+            provider: draft.provider === "gmail" ? "Gmail" : "Outlook",
           },
         )}
-        action={<MailReconnectButton draft={draftLoadable.data} />}
+        action={<MailReconnectButton draft={draft} />}
       />
     );
   }
-  if (
-    draftLoadable.data.gmailReview === "approval" ||
-    draftLoadable.data.gmailReview === "trashing"
-  ) {
-    const needsApproval = draftLoadable.data.gmailReview === "approval";
+  if (draft.gmailReview === "approval" || draft.gmailReview === "trashing") {
+    const needsApproval = draft.gmailReview === "approval";
     return (
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
         message={
-          needsApproval
-            ? t(($) => {
-                return $.chat.mail.gmailReadRequired;
-              })
-            : t(($) => {
-                return $.chat.mail.gmailTrashUnknown;
-              })
+          needsApproval && staleSend ? (
+            <GmailSendRefresh state="approval" />
+          ) : needsApproval ? (
+            t(($) => {
+              return $.chat.mail.gmailReadRequired;
+            })
+          ) : (
+            t(($) => {
+              return $.chat.mail.gmailTrashUnknown;
+            })
+          )
         }
         action={
           needsApproval ? (
@@ -1845,13 +1980,13 @@ export function MailDraftPanel({
       />
     );
   }
-  if (draftLoadable.data.status === "deleted") {
+  if (draft.status === "deleted") {
     return (
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
         message={
-          draftLoadable.data.gmailReview === "trashed"
+          draft.gmailReview === "trashed"
             ? t(($) => {
                 return $.chat.mail.gmailTrashed;
               })
@@ -1864,7 +1999,7 @@ export function MailDraftPanel({
   }
   return (
     <MailDraftDetail
-      draft={draftLoadable.data}
+      draft={draft}
       signals={signals}
       close={onClose}
       deleteDraft$={deleteDraft$}

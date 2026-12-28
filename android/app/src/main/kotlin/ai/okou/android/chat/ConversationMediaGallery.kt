@@ -6,6 +6,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
+import ai.okou.android.artifacts.hasFileExtension
 import ai.okou.android.designsystem.components.content.OkouPlayMark
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
@@ -254,6 +255,31 @@ private fun CollectionTile(
 }
 
 @Composable
+private fun isMixedGallery(
+    items: List<MarkdownMediaItem>,
+    artifacts: ChatArtifactActions,
+): Boolean {
+    if (items.size < 2) return false
+    var hasImage = false
+    var hasVideo = false
+    for (item in items) {
+        val video = remember(item.source) { isKnownInlineVideoSource(item.source) }
+        // An extensionless link gets its type from the existing thumbnail request.
+        // Observing its grant must not start reads for offscreen pages.
+        val isVideo =
+            when {
+                video -> true
+                item.source.hasFileExtension() -> false
+                else -> galleryThumbnailState(item, artifacts, fetch = false)?.grant?.isVideo
+            }
+        if (isVideo == true) hasVideo = true
+        if (isVideo == false) hasImage = true
+        if (hasImage && hasVideo) return true
+    }
+    return false
+}
+
+@Composable
 private fun GalleryPager(
     items: List<MarkdownMediaItem>,
     artifacts: ChatArtifactActions,
@@ -267,6 +293,7 @@ private fun GalleryPager(
     }
     val current = pager.settledPage.coerceIn(items.indices)
     val interactive = LocalDestinationInteractive.current
+    val mixed = isMixedGallery(items, artifacts)
     val ratio = items.maxOf { it.frameRatio ?: (16.0 / 9) }.toFloat()
     val width =
         when {
@@ -307,6 +334,7 @@ private fun GalleryPager(
                             selected,
                             entry.imageRatio?.toFloat(),
                             small?.bitmap,
+                            mixed = mixed,
                         ),
                 )
             } else {

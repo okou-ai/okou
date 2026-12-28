@@ -92,7 +92,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         awaitText(firstReadError)
         assertInitialReadFeedback(firstReadError)
         text(fixture.summary.title).assertDoesNotExist()
-        val cache = workspaceCache
+        val cache = ChatArtifactCache(workspaceCache)
         waitMainIdle { runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL) == null } }
     }
 
@@ -466,7 +466,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     fun staleChatResourcesRestoreWhileSyncingAndRefreshFailureKeepsRows() {
         val fixture = installAndOpen()
         val item = ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, 1_000)
-        val cache = workspaceCache
+        val cache = ChatArtifactCache(workspaceCache)
         val refreshing = desc("Syncing chat resources")
         val resource = text(item.title)
         val (resourceBounds, _) =
@@ -600,7 +600,8 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         val confirmed =
             ConfirmedArtifactCatalog(page, System.currentTimeMillis() - ageMinutes * 60_000L)
         runBlocking {
-            workspaceCache.saveArtifactCatalog(CHAT_PERSONAL, confirmed, appendedTo = null)
+            ChatArtifactCache(workspaceCache)
+                .saveArtifactCatalog(CHAT_PERSONAL, confirmed, appendedTo = null)
         }
     }
 
@@ -791,7 +792,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         store.saveHistory(checkpoint, now)
         val items = listOf(WorkflowResource(WORKFLOW_RELEASE, workflowTitle))
         val resources = ConfirmedWorkflowResources(items, now - 11 * 60_000)
-        store.saveWorkflowResources(resources)
+        ChatArtifactCache(store).saveWorkflowResources(resources)
     }
 
     private fun installAutomationHistory() {

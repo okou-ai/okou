@@ -3,6 +3,7 @@ import {
   reverifyWithPrompt$,
 } from "../../reverification.ts";
 import {
+  authorizationWindowFeatures,
   requestAuthorizationWindow$,
   type AuthorizationWindowAccount,
   type AuthorizationWindowRequest,
@@ -1534,11 +1535,6 @@ const startConnectorBrowserAuthorization$ = command(
   },
 );
 
-// iOS standalone needs the external browser, without desktop popup features.
-function builtinAuthorizationWindowFeatures(standalone: boolean) {
-  return standalone ? undefined : "width=600,height=700";
-}
-
 function builtinAuthorizationWindowRequest(
   redirect: {
     readonly label: string;
@@ -1549,44 +1545,16 @@ function builtinAuthorizationWindowRequest(
 ): AuthorizationWindowRequest {
   return {
     connector: { kind: "builtin", label: redirect.label, icon: redirect.icon },
-    features: builtinAuthorizationWindowFeatures(standalone),
+    standalone,
     ...details,
   };
-}
-
-function authorizationWindowUnavailable() {
-  return new ConnectorConnectionError(
-    i18n.t(($) => {
-      return $.connectors.connectDialog.errors.authorizationWindow;
-    }),
-  );
-}
-
-// A refused window stops a desktop attempt; iOS standalone continues in-page.
-function handOffWithoutWindow(
-  authWindow: Window | null,
-  standalone: boolean,
-  authorizationUrl: string,
-) {
-  if (authWindow) {
-    return;
-  }
-  if (!standalone) {
-    throw authorizationWindowUnavailable();
-  }
-  window.location.href = authorizationUrl;
 }
 
 function openBuiltinAuthorizationWindow(
   redirect: Parameters<typeof connectorRedirectingPath>[0],
   standalone: boolean,
 ) {
-  const opened = openIsolatedWindow(
-    builtinAuthorizationWindowFeatures(standalone),
-  );
-  if (opened.kind === "blocked" && !standalone) {
-    throw authorizationWindowUnavailable();
-  }
+  const opened = openIsolatedWindow(authorizationWindowFeatures(standalone));
   if (opened.kind === "opened") {
     opened.window.location.href = new URL(
       connectorRedirectingPath(redirect),
@@ -1617,9 +1585,9 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
     const initial = get(reverificationExpected$)
       ? null
       : openBuiltinAuthorizationWindow(redirect, standalone);
-    // A refused opener write also needs a fresh click. Keep the attempt and
-    // offer the provider in a new window once its URL is ready.
-    let awaitClick = !initial || initial.kind === "isolation-denied";
+    // Only an installed PWA can continue in-page after a blocked popup.
+    // Otherwise offer the same authorization from a fresh click.
+    let useSameTab = standalone && initial?.kind === "blocked";
     let authWindow = initial?.kind === "opened" ? initial.window : null;
     const closeWindow = () => {
       authWindow?.close();
@@ -1628,7 +1596,7 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
     const beforePrompt = () => {
       closeWindow();
       authWindow = null;
-      awaitClick = true;
+      useSameTab = false;
     };
 
     let handedOff = false;
@@ -1645,13 +1613,13 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
       }
       const { options, body } = started;
       if ("result" in body && body.result === "connected") {
-        handedOff = true;
         signal.removeEventListener("abort", closeWindow);
         closeWindow();
       } else if (authWindow) {
         authWindow.location.href = body.authorizationUrl;
-        handedOff = true;
-      } else if (awaitClick) {
+      } else if (useSameTab) {
+        window.location.href = body.authorizationUrl;
+      } else {
         const outcome = await set(
           requestAuthorizationWindow$,
           builtinAuthorizationWindowRequest(redirect, standalone, {
@@ -1661,15 +1629,15 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
           }),
           signal,
         );
-        if (outcome.kind === "dismissed") {
+        if (outcome.kind === "opened") {
+          authWindow = outcome.window;
+        } else if (outcome.kind === "blocked" && standalone) {
+          window.location.href = body.authorizationUrl;
+        } else {
           return null;
         }
-        authWindow = outcome.kind === "opened" ? outcome.window : null;
-        handOffWithoutWindow(authWindow, standalone, body.authorizationUrl);
-        handedOff = true;
-      } else {
-        window.location.href = body.authorizationUrl;
       }
+      handedOff = true;
       return { options, body };
     };
     const launched = await launch().finally(() => {

@@ -25,6 +25,21 @@ import {
 } from "../okou-page/components/chat-action-card.tsx";
 import { GrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 
+function useDecisionLabel(decision: "approved" | "denied" | "pending" | null) {
+  const { t } = useTranslation();
+  if (decision === "denied") {
+    return t(($) => {
+      return $.chat.permissions.denied;
+    });
+  }
+  if (decision === "approved") {
+    return t(($) => {
+      return $.authorization.permissionBatch.allowed;
+    });
+  }
+  return null;
+}
+
 function useBatchReview(signals: RemoteBatchSignals) {
   const { t } = useTranslation();
   const dateTime = useGet(numericDateTimeFormat$);
@@ -41,7 +56,9 @@ function useBatchReview(signals: RemoteBatchSignals) {
   const value = useGet(signals.duration$);
   const choose = useSet(signals.selectDuration$);
   const continued = useGet(signals.continued$);
-  const receipt = useCardReceiptLabel(useGet(signals.receipt.status$));
+  const chatReceipt = useCardReceiptLabel(useGet(signals.receiptStatus$));
+  const decision = useGet(signals.decision$);
+  const receipt = useDecisionLabel(decision) ?? chatReceipt;
   const saved = useGet(signals.saved$);
   const data = status.state === "hasData" ? status.data : null;
   const ids = [
@@ -89,6 +106,7 @@ function useBatchReview(signals: RemoteBatchSignals) {
     ready,
     resume,
     receipt,
+    decision,
     summary,
     saved,
     preview,
@@ -174,7 +192,7 @@ export function RemoteBatchContent({
   const review = useBatchReview(signals);
   const { ready, resume, receipt, summary, saved, eligible, data } = review;
   const signal = useGet(pageSignal$);
-  const [submission, confirm] = useLoadableSet(signals.confirm$);
+  const [submission, submitDecision] = useLoadableSet(signals.confirm$);
   const busy = submission.state === "loading";
   const title = t(($) => {
     return $.remoteDevices.approval;
@@ -215,12 +233,25 @@ export function RemoteBatchContent({
             </DialogClose>
           </>
         )}
+        {review.decision === "pending" && (
+          <Button
+            variant="quiet"
+            disabled={busy}
+            onClick={() => {
+              detach(submitDecision("deny", signal), Reason.DomCallback);
+            }}
+          >
+            {t(($) => {
+              return $.chat.permissions.deny;
+            })}
+          </Button>
+        )}
         {data && (ready || resume) && (
           <Button
             disabled={busy || (!resume && !eligible)}
             pending={busy}
             onClick={() => {
-              detach(confirm(signal), Reason.DomCallback);
+              detach(submitDecision("approve", signal), Reason.DomCallback);
             }}
           >
             {resume

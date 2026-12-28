@@ -5328,6 +5328,13 @@
       "when": 1798446205049,
       "tag": "1839_pin_gmail_oauth_client",
       "breakpoints": true
+    },
+    {
+      "idx": 1840,
+      "version": "7",
+      "when": 1798453292415,
+      "tag": "1840_remote_approval_ownership",
+      "breakpoints": true
     }
   ]
 }

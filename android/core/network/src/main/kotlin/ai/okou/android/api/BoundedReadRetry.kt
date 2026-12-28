@@ -2,16 +2,16 @@ package ai.okou.android.api
 
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 val continuousRetryDelays = listOf(3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L)
@@ -44,6 +44,9 @@ fun Throwable.retryAfterSeconds(): Long? =
 
 fun retryAfterDelayMillis(seconds: Long?): Long? =
     seconds?.takeIf { it >= 0L }?.coerceAtMost(Long.MAX_VALUE / 1_000)?.times(1_000)
+
+fun TimeSource.retryAfterDeadline(seconds: Long?): TimeMark? =
+    retryAfterDelayMillis(seconds)?.let { markNow() + it.milliseconds }
 
 fun continuousRetryDelayMillis(index: Int, retryAfterSeconds: Long? = null): Long =
     retryAfterDelayMillis(retryAfterSeconds)
@@ -146,6 +149,7 @@ suspend fun <T> readWithBoundedRetry(
 suspend fun <T> retryContinuousForegroundRead(
     canRead: () -> Boolean,
     foreground: Flow<Boolean>,
+    clock: TimeSource,
     onFailure: (Exception, retryable: Boolean) -> Boolean,
     read: suspend () -> T,
 ): T? {
@@ -161,44 +165,38 @@ suspend fun <T> retryContinuousForegroundRead(
             if (!canRead()) return null
             val retryable = error.isTransientApiFailure()
             if (!onFailure(error, retryable) || !retryable) return null
-            val afterSeconds = error.retryAfterSeconds()
-            val retryAfter = retryAfterDelayMillis(afterSeconds)
-            val backgrounded =
-                if (retryAfter != null) {
-                    awaitRetryAfterObservingBackground(retryAfter, foreground)
-                } else {
-                    val wait = continuousRetryDelayMillis(backoffIndex)
-                    withTimeoutOrNull(wait) { foreground.first { !it } } != null
-                }
-            foreground.first { it }
-            currentCoroutineContext().ensureActive()
+            val retryAt = clock.retryAfterDeadline(error.retryAfterSeconds())
+            backoffIndex = awaitContinuousForegroundRetry(backoffIndex, retryAt, foreground)
             if (!canRead()) return null
-            backoffIndex =
-                if (backgrounded) 0 else nextContinuousRetryIndex(backoffIndex, afterSeconds)
         }
     }
     return null
 }
 
-private suspend fun awaitRetryAfterObservingBackground(
-    waitMillis: Long,
+/**
+ * Waits for an eligible retry and returns its next backoff index. Backgrounding resets ordinary
+ * backoff on return, but never shortens a server delay. The caller rechecks access before retrying.
+ */
+suspend fun awaitContinuousForegroundRetry(
+    backoffIndex: Int,
+    retryAt: TimeMark?,
     foreground: Flow<Boolean>,
-): Boolean {
-    if (waitMillis == 0L) return !foreground.first()
-    var backgrounded = false
-    coroutineScope {
-        val watcher =
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                foreground.first { !it }
-                backgrounded = true
-            }
-        try {
-            delay(waitMillis)
-        } finally {
-            watcher.cancel()
-        }
-    }
-    return backgrounded
+): Int {
+    var nextIndex =
+        if (retryAt == null) nextContinuousRetryIndex(backoffIndex, null) else backoffIndex
+    do {
+        // Android handler timers stop during deep sleep. Recompute the remaining server delay
+        // from elapsed time on every return to the foreground.
+        val wait =
+            retryAt?.let { -it.elapsedNow() }
+                ?: continuousRetryDelayMillis(backoffIndex).milliseconds
+        val paused = withTimeoutOrNull(wait) { foreground.first { !it } } != null
+        if (!paused && foreground.first()) break
+        nextIndex = 0
+        foreground.first { it }
+    } while (retryAt != null)
+    currentCoroutineContext().ensureActive()
+    return nextIndex
 }
 
 /** Timing after the operation owner has decided that another attempt is eligible. */

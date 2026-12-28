@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1381.0](https://github.com/okou-ai/okou/compare/app-v0.1380.0...app-v0.1381.0) (2026-12-28)
+
+
+### Features
+
+* **app:** lead developer onboarding home with a build card ([#60626](https://github.com/okou-ai/okou/issues/60626)) ([4b985fe](https://github.com/okou-ai/okou/commit/4b985fe8d68916e00f9de566ca906905200958a2))
+
+
+### Bug Fixes
+
+* **app:** group gallery image actions on the fitted preview ([#60660](https://github.com/okou-ai/okou/issues/60660)) ([6444a9e](https://github.com/okou-ai/okou/commit/6444a9e8cdf3fa112b03b3c12c2b7d5972dc0a7e))
+* **app:** isolate ably channel denials and recover on token changes ([#60666](https://github.com/okou-ai/okou/issues/60666)) ([1bd7b84](https://github.com/okou-ai/okou/commit/1bd7b8415e5cb1778a423f5058825afe6493012b))
+* **app:** recover from blocked connector authorization windows in safari ([#60684](https://github.com/okou-ai/okou/issues/60684)) ([ce58dc3](https://github.com/okou-ai/okou/commit/ce58dc37e5bea44d5b1aa158f25db3616af2b86a))
+* **mail:** refresh stale gmail send reviews without resending ([#60687](https://github.com/okou-ai/okou/issues/60687)) ([bd0effe](https://github.com/okou-ai/okou/commit/bd0effe19734378cab90fd6ba14bd53eaa2647f6))
+
+
+### Refactoring
+
+* **app:** require a publication epoch for browser run diagnostics ([#60647](https://github.com/okou-ai/okou/issues/60647)) ([e9fef26](https://github.com/okou-ai/okou/commit/e9fef26e2f09a53c6204ddbb310e696edac7dc37))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/ui bumped to 1.38.19
+
 ## [0.1380.0](https://github.com/okou-ai/okou/compare/app-v0.1379.0...app-v0.1380.0) (2026-12-28)
 
 

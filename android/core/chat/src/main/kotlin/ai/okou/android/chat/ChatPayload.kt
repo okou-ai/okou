@@ -19,14 +19,6 @@ fun isValidConnectorSlug(value: String?): Boolean =
         value.length in 1..MaxConnectorSlugLength &&
         connectorSlugPattern.matches(value)
 
-// Match ECMAScript String.trim. Kotlin whitespace differs for BOM and control characters.
-fun Char.isWebWhitespace() =
-    this in '\u0009'..'\u000d' ||
-        this in '\u2000'..'\u200a' ||
-        this in " \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff"
-
-fun String.trimJsWhitespace(): String = trim(Char::isWebWhitespace)
-
 fun String.isBlankWebDraft(): Boolean = all(Char::isWebWhitespace)
 
 // The public schemas count Unicode code points. Most strings fit without a second pass.

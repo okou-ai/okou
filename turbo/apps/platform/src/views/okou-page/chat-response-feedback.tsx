@@ -331,7 +331,7 @@ export function ChatResponseFeedbackActions({
       pending={removing.state === "loading"}
       aria-label={badResponse}
       aria-pressed={disliked}
-      className="group/feedback text-muted-foreground/60"
+      className="group/feedback"
       onClick={() => {
         if (disliked) {
           detach(remove(runId, viewSignal), Reason.DomCallback);

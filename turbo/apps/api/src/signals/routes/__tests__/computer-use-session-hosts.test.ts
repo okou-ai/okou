@@ -3089,9 +3089,12 @@ describe("Native Computer Use session authentication", () => {
     ).toMatchObject({
       scope: ["svc:control"],
       operations: ["chrome"],
-      chrome_run: execution.runId,
+      chrome_run: expect.any(String),
       access_exp: expect.any(Number),
     });
+    expect(
+      JSON.parse(Buffer.from(browserPayload, "base64url").toString()),
+    ).not.toMatchObject({ chrome_run: execution.runId });
     const ticket = await accept(control(), [200]);
     const claims: unknown = JSON.parse(
       Buffer.from(

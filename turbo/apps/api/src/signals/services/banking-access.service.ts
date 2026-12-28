@@ -16,13 +16,16 @@ import {
   bankingConnections,
   type BankingOperationScope,
 } from "@okouai/db/schema/banking";
-import type { AgentAuthContext } from "../../types/auth";
+import type { RunAgentAuthContext } from "../../types/auth";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import type { BankingErrorResponse } from "./banking.service";
 
 const PROVIDER = "finicity";
-export type BankingAuth = Extract<AgentAuthContext, { readonly orgId: string }>;
+export type BankingAuth = Extract<
+  RunAgentAuthContext,
+  { readonly orgId: string }
+>;
 
 export type BankingAccountRow = InferSelectModel<typeof bankingAccounts>;
 

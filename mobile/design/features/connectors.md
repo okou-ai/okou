@@ -172,8 +172,9 @@ connectors).
     connection status (with urgent repair action above policy when attention is
     required: `Update permissions` or `Reconnect`),
     [Access policy row](#access-policy-row), proactive `Reconnect` for healthy
-    `Connected` accounts when supported, `Rename` (trimmed nonblank `<= 255`
-    chars), and `Disconnect account`.
+    `Connected` accounts when supported, `Rename`, and `Disconnect account`.
+    For `Rename`, trim ECMAScript whitespace and require 1–255 Unicode code
+    points. Enable `Save` only for a valid change from the trimmed account label.
   - **Disconnect confirmation:** Identify the connection that chats and
     automations will lose. Check usage when the dialog opens, on foreground
     return and on a realtime refresh affecting that account. Replace the
@@ -409,16 +410,17 @@ closing and reopening a modal:
   confirmed account identifier (`bodyMedium` `OnSurfaceVariant`, omitted without
   blank space when absent), and `Optional. You can rename it anytime.`
   (`bodyMedium` `OnSurfaceVariant`).
-- **Field and quick presets:** Auto-focused `OutlinedTextField` (`<= 255`
-  characters, keyboard Done submits when valid, reserved supporting-text slot)
+- **Field and quick presets:** Auto-focused `OutlinedTextField` (keyboard
+  Done submits when valid, reserved supporting-text slot)
   followed by a wrapping row (`8dp` horizontal, `4dp` vertical) of six
   single-select `FilterChip` presets without leading check icons (`Primary`,
   `Secondary`, `Personal`, `Work`, `Customer`, `Company`) synchronized with
   trimmed input; tapping the active preset clears the field. Manual
   `Account → Rename` stays without preset chips.
 - **Actions & skip:** Pinned `Skip` (`TextButton`) and width-locked `Save` /
-  `Saving…` (filled `Button`). Disable `Save` when trimmed input is empty or
-  exceeds `255` characters (`The account name exceeds the character limit of
+  `Saving…` (filled `Button`). Trim ECMAScript whitespace. Disable `Save` when
+  the result is empty, matches the trimmed saved display name or exceeds
+  255 Unicode code points (`The account name exceeds the character limit of
   255.` for over-limit input; no required-field error when blank). `Skip`, Back,
   and outside dismissal close immediately without sending a rename.
 - **Exclusions:** Skip for reconnect or permission-update repairs, conversation

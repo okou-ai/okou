@@ -1,9 +1,10 @@
-import { createHmac, hkdfSync } from "node:crypto";
+import { randomUUID, createHmac, hkdfSync } from "node:crypto";
 
 import {
   CAPABILITIES,
   Capability,
 } from "@okouai/api-contracts/contracts/capabilities";
+import { REMOTE_AGENT_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   workflowImportSourceSchema,
@@ -27,7 +28,7 @@ import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { safeJsonParse } from "../utils";
 import {
-  AgentAuth,
+  RunAgentClaims,
   NodeAssignment,
   CliAuth,
   FirewallAuth,
@@ -108,12 +109,24 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
   runId: string().min(1),
   orgId: string().min(1),
   chatThreadId: uuid().optional(),
+  browserSessionId: uuid().optional(),
   nodeAssignment: object({
     runnerId: uuid(),
     heartbeatGeneration: runnerHeartbeatGenerationSchema,
   }).optional(),
   capabilities: agentCapabilitiesSchema,
 });
+
+// A distinct signed scope lets a remote credential reach only explicitly
+// admitted device operations. It cannot satisfy Run or owner authentication.
+const remoteAgentSchema = jwtBaseSchema
+  .extend({
+    scope: literal("remote-agent"),
+    orgId: string().min(1),
+    capabilities: agentCapabilitiesSchema,
+    browserSessionId: uuid(),
+  })
+  .strict();
 
 const cliTokenPayloadSchema = jwtBaseSchema.extend({
   scope: literal("cli"),
@@ -132,6 +145,7 @@ type JwtPayloadInput =
   | input<typeof sandboxTokenPayloadSchema>
   | input<typeof firewallTokenPayloadSchema>
   | input<typeof okouTokenPayloadSchema>
+  | input<typeof remoteAgentSchema>
   | input<typeof cliTokenPayloadSchema>
   | input<typeof skillImportTokenPayloadSchema>;
 
@@ -304,7 +318,7 @@ export function bindNodeAssignment(
   );
 }
 
-export function verifyOkouToken(token: string): AgentAuth | null {
+export function verifyOkouToken(token: string): RunAgentClaims | null {
   const parsed = okouTokenPayloadSchema.safeParse(
     verifyPrefixedToken(token, SANDBOX_TOKEN_PREFIX),
   );
@@ -320,10 +334,50 @@ export function verifyOkouToken(token: string): AgentAuth | null {
     ...(parsed.data.chatThreadId
       ? { chatThreadId: parsed.data.chatThreadId }
       : {}),
+    ...(parsed.data.browserSessionId
+      ? { browserSessionId: parsed.data.browserSessionId }
+      : {}),
     ...(parsed.data.nodeAssignment
       ? { nodeAssignment: parsed.data.nodeAssignment }
       : {}),
     capabilities: parsed.data.capabilities,
+  };
+}
+
+export function verifyRemoteAgentToken(token: string) {
+  const parsed = remoteAgentSchema.safeParse(
+    verifyPrefixedToken(token, REMOTE_AGENT_TOKEN_PREFIX),
+  );
+  return parsed.success && parsed.data.exp > Math.floor(now() / 1000)
+    ? parsed.data
+    : null;
+}
+
+/** A first-party session delegates only device discovery, requests and
+ * optionally dialing. No refresh, device administration or owner authority. */
+export function issueRemoteAgentSession(
+  owner: { userId: string; orgId: string },
+  connect: boolean,
+) {
+  const iat = Math.floor(now() / 1000);
+  const expiresAt = iat + 10 * 60;
+  const capabilities: Capability[] = ["computer-use:write"];
+  if (connect) {
+    capabilities.push("computer-use:shell:write");
+  }
+  return {
+    token:
+      REMOTE_AGENT_TOKEN_PREFIX +
+      signJwt({
+        scope: "remote-agent",
+        userId: owner.userId,
+        orgId: owner.orgId,
+        capabilities,
+        browserSessionId: randomUUID(),
+        iat,
+        exp: expiresAt,
+      }),
+    expiresAt,
   };
 }
 
@@ -395,6 +449,7 @@ export function generateOkouToken(
   const nowSeconds = Math.floor(now() / 1000);
   const payload: zInfer<typeof okouTokenPayloadSchema> = {
     scope: "okou",
+    browserSessionId: randomUUID(),
     userId,
     runId,
     orgId,

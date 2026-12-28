@@ -2247,6 +2247,14 @@
       "gmailAttachments": "Öffne Gmail, um Anhänge zu prüfen oder herunterzuladen.",
       "gmailRead": "Zugriff prüfen",
       "gmailReadRequired": "Google benötigt deine Zustimmung, um diese E-Mail anzuzeigen.",
+      "gmailSendStale": {
+        "failed": "Die E-Mail wurde nicht gesendet. Der Entwurf konnte nicht aktualisiert werden.",
+        "permission": "Die E-Mail wurde nicht gesendet. Google benötigt deine Zustimmung, um den Entwurf zu aktualisieren.",
+        "reason": "Deine Bestätigung ist abgelaufen oder der Entwurf wurde geändert.",
+        "refreshed": "Die E-Mail wurde nicht gesendet. Der Entwurf wurde automatisch aktualisiert.",
+        "refreshing": "Die E-Mail wurde nicht gesendet. Der Entwurf wird aktualisiert…",
+        "retry": "Neu laden"
+      },
       "gmailTimeout": "Gmail hat zu lange zum Antworten gebraucht.",
       "gmailTrash": "In den Papierkorb",
       "gmailTrashDescription": "Google fragt vor dem Verschieben jedes Gmail-Entwurfs in den Papierkorb nach. Andere ausgewählte Entwürfe werden gelöscht.",
@@ -3149,9 +3157,7 @@
     "busy": "Alle Okou-Computer sind belegt",
     "buy": "Limit erhöhen · {{price}}/Monat",
     "capacityDescription": "Okou Computer können in der Cloud im Web surfen und Code ausführen. Nur laufende Aufgaben belegen einen Computer. Sobald eine Aufgabe abgeschlossen ist, wird der Computer automatisch freigegeben.",
-    "cloud": "Okou-Computer",
     "connect": "Gerät verbinden",
-    "description": "Okou kann in der Cloud arbeiten oder Apps und Dateien auf einem verbundenen Gerät nutzen.",
     "deviceDescription": "Verbinde ein Gerät, um seine Apps und Dateien im Chat zu nutzen.",
     "devices": "Geräte",
     "empty": "Keine aktiven Chats. Starte einen Chat und gib Okou eine Aufgabe.",
@@ -3167,14 +3173,12 @@
     "manageComputers": "Computer verwalten",
     "members": "Nutzung anzeigen",
     "mine": "Meine Geräte",
-    "myHint": "Starte einen Chat auf einem verbundenen Gerät, um lokale Apps und Dateien zu nutzen.",
     "noneShared": "Keine Geräte für dich freigegeben",
     "okou": "Okou-Computer",
     "one": "Jede aktive Aufgabe benötigt einen Okou-Computer. Abgeschlossene Aufgaben zählen nicht zum Limit.",
     "other": "Andere",
     "others": "Andere Mitglieder",
     "plan": "Bis zu {{slots}} aktive Okou-Computer",
-    "privacy": "Alle in deiner Organisation nutzen Okou Cloud Computer gemeinsam. Die Daten der einzelnen Nutzer sind vollständig voneinander getrennt. Die gemeinsame Nutzung gibt anderen Mitgliedern keinen Zugriff auf deine Daten oder Chats.",
     "purchase": "Mehr Aufgaben gleichzeitig in diesem Arbeitsbereich ausführen. Monatliche Abrechnung.",
     "quantity_one": "{{count}} Okou-Computer",
     "quantity_other": "{{count}} Okou-Computer",
@@ -3185,15 +3189,9 @@
     "scopeHint": "Hier siehst du nur kürzlich aktive Chats. Auch andere Aufgaben können Computer belegen.",
     "settings": "Computer",
     "sharedPrivacy": "Cloud-Computer werden gemeinsam genutzt. Deine Chats und Dateien bleiben privat.",
-    "team": "Für mich freigegeben",
-    "teamHint": "Nutze freigegebene Geräte im Rahmen der erteilten Berechtigungen.",
-    "title": "Computer",
     "unlimited": "{{active}} in Gebrauch · Kein Limit",
-    "usage": "{{active}} / {{limit}} im Arbeitsbereich aktiv",
-    "view": "Computer und Geräte anzeigen",
     "waitHint": "Alle Cloud-Computer sind belegt. Neue Aufgaben starten automatisch, sobald ein Computer frei ist.",
-    "waiting": "Warten auf einen Okou-Computer",
-    "working": "Für dich im Einsatz"
+    "waiting": "Warten auf einen Okou-Computer"
   },
   "connectorChatAccess": {
     "accountAccess": "Zugriff für {{account}}",
@@ -3265,6 +3263,7 @@
       "uninstalling": "Deinstallation..."
     },
     "authorizationWindow": {
+      "blocked": "Autorisierungsfenster konnte nicht geöffnet werden. Erlaube Pop-ups für diese Website und versuche es erneut.",
       "description": "{{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
       "open": "{{connector}} öffnen",
       "source": {
@@ -5431,14 +5430,6 @@
       "title": "Cloud-Computer hinzufügen"
     },
     "redirecting": "Weiterleitung...",
-    "status": {
-      "availableNow": "Jetzt verfügbar"
-    },
-    "tiers": {
-      "free": "Frei",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "Upgrade auf {{plan}}",
       "features": {

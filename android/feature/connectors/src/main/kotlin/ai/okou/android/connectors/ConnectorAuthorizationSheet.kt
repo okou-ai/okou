@@ -19,12 +19,12 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
+import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.connectors.R
-import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberContentReadSkeleton
@@ -105,7 +105,7 @@ fun ConnectorRenameSheet(
         action?.problem?.takeUnless {
             editor.submitted != null &&
                 confirmedLabel != null &&
-                editor.submitted == normalizedRenameName(confirmedLabel)
+                editor.submitted == confirmedLabel.trimJsWhitespace()
         }
     val saveFailureMessage = stringResource(UiR.string.chat_rename_save_failed)
     val feedback =

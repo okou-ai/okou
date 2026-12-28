@@ -22,6 +22,7 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { browserAuthMethod } from "../../okou-page/__tests__/chat-capability-connector-test-helpers.ts";
 import {
   publicStatusItem,
@@ -481,6 +482,212 @@ function openReviewedPage(runtime = context) {
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
 }
+
+function staleSend() {
+  return {
+    error: {
+      code: "BAD_REQUEST",
+      message:
+        "This review expired or the message changed. Refresh it before continuing.",
+    },
+  };
+}
+
+test.each(["expired", "edited"])(
+  "a stale Gmail send refreshes the %s draft and waits for a new Send",
+  async (scenario) => {
+    const sentry = context.mocks.sentry();
+    initSentry();
+    const refresh = context.mocks.deferred<void>();
+    const prompt = googlePrompt("Allow this email to be sent?");
+    const original = gmailDraft({ gmailReview: "ready" });
+    const updated = gmailDraft({
+      gmailReview: "ready",
+      gmailMessageId: "updated-revision",
+      body: "The budget has changed.",
+    });
+    const writes: unknown[] = [];
+    let stale = false;
+    context.mocks.api(mailContract.getDraft, async ({ respond }) => {
+      if (stale) {
+        await refresh.promise;
+      }
+      return respond(200, {
+        mailDraftId: DRAFT_ID,
+        mailDraftUrl: "http://localhost" + DRAFT_PATH,
+        mailDraft: stale && scenario === "edited" ? updated : original,
+      });
+    });
+    context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+      writes.push(body);
+      if (stale) {
+        return respond(202, googlePrompt("Approve the new send?"));
+      }
+      if (scenario === "expired" && !body.answer) {
+        return respond(202, prompt);
+      }
+      stale = true;
+      return respond(400, staleSend());
+    });
+    await openReviewedPage();
+    click(await findEnabledButton("Send"));
+    if (scenario === "expired") {
+      click(await findEnabledButton("Allow once"));
+    }
+    try {
+      await screen.findByText("We’re refreshing the draft without sending it.");
+      expect(
+        screen.getByText("The revised budget is attached."),
+      ).toBeInTheDocument();
+      expect(button("Send")).toBeDisabled();
+      expect(button("Move to Trash")).toBeDisabled();
+    } finally {
+      refresh.resolve();
+    }
+    await screen.findByText("We refreshed the draft without sending it.");
+    expect(
+      screen.getByText("Your approval expired or the draft changed."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(scenario === "edited" ? updated.body : original.body),
+    ).toBeInTheDocument();
+    const send = await findEnabledButton("Send");
+    expect(button("Try again")).toBeUndefined();
+    expect(sentry.reports).toStrictEqual([]);
+    expect(writes).toStrictEqual(
+      scenario === "expired"
+        ? [
+            { messageId: "message-budget" },
+            {
+              messageId: "message-budget",
+              answer: { requestId: prompt.requestId, choice: "ALLOW_ONCE" },
+            },
+          ]
+        : [{ messageId: "message-budget" }],
+    );
+    click(send);
+    await screen.findByText("Approve the new send?");
+    expect(writes.at(-1)).toStrictEqual({
+      messageId: scenario === "edited" ? "updated-revision" : "message-budget",
+    });
+  },
+);
+
+test("retrying a failed Gmail refresh only reads the draft", async () => {
+  let timeout = false;
+  const writes: string[] = [];
+  context.mocks.api(mailContract.getDraft, ({ respond }) => {
+    if (timeout) {
+      return respond(409, {
+        error: { code: "GMAIL_DRAFT_READ_TIMEOUT", message: "Read timed out" },
+      });
+    }
+    return respond(200, {
+      mailDraftId: DRAFT_ID,
+      mailDraftUrl: "http://localhost" + DRAFT_PATH,
+      mailDraft: gmailDraft({ gmailReview: "ready" }),
+    });
+  });
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    writes.push(body.messageId);
+    timeout = true;
+    return respond(400, staleSend());
+  });
+  await openReviewedPage();
+  click(await findEnabledButton("Send"));
+  await screen.findByText(
+    "The email wasn’t sent and the draft couldn’t be refreshed.",
+  );
+  expect(
+    screen.getByText("The revised budget is attached."),
+  ).toBeInTheDocument();
+  expect(button("Send")).toBeUndefined();
+  expect(button("Move to Trash")).toBeDisabled();
+  timeout = false;
+  const retry = await findEnabledButton("Try again");
+  retry.focus();
+  await userEvent.keyboard("{Enter}");
+  await screen.findByText("We refreshed the draft without sending it.");
+  await findEnabledButton("Send");
+  expect(writes).toStrictEqual(["message-budget"]);
+});
+
+test("a missing draft replaces the rejected preview instead of offering a retry", async () => {
+  const server = mockDraft(gmailDraft({ gmailReview: "ready" }));
+  context.mocks.api(mailContract.sendReviewedDraft, ({ respond }) => {
+    server.draft = null;
+    return respond(400, staleSend());
+  });
+  await openDraftPage();
+  click(await findEnabledButton("Send"));
+  await screen.findByText(UNAVAILABLE);
+  expect(screen.queryByText("Budget review")).not.toBeInTheDocument();
+  expect(button("Send")).toBeUndefined();
+  expect(button("Try again")).toBeUndefined();
+});
+
+test("a stale send cannot reuse read access or turn a fresh read into a send", async () => {
+  const server = mockDraft(gmailDraft({ gmailReview: "ready" }));
+  const writes: string[] = [];
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    writes.push(body.messageId);
+    server.draft = gmailDraft({
+      gmailReview: "approval",
+      detailAvailable: false,
+      body: "",
+    });
+    return respond(400, staleSend());
+  });
+  context.mocks.api(mailContract.readReviewedDraft, ({ body, respond }) => {
+    if (!body.answer) {
+      return respond(202, googlePrompt("Allow access to the revised draft?"));
+    }
+    return respond(200, {
+      mailDraftId: DRAFT_ID,
+      mailDraftUrl: "http://localhost" + DRAFT_PATH,
+      mailDraft: gmailDraft({ gmailReview: "ready", body: "New budget." }),
+    });
+  });
+  await openReviewedPage();
+  click(await findEnabledButton("Send"));
+  await screen.findByText(
+    "Your email wasn’t sent. Google needs your permission to refresh the draft.",
+  );
+  expect(
+    screen.queryByText("The revised budget is attached."),
+  ).not.toBeInTheDocument();
+  expect(button("Send")).toBeUndefined();
+  click(await findEnabledButton("Review access"));
+  click(await findEnabledButton("Allow once"));
+  await screen.findByText("New budget.");
+  await findEnabledButton("Send");
+  expect(writes).toStrictEqual(["message-budget"]);
+});
+
+test.each([
+  "Gmail could not verify the draft. Review it in Gmail.",
+  "Gmail rejected this send. Review the draft in Gmail.",
+])("a real Gmail send failure is still reported: %s", async (message) => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  mockDraft(gmailDraft({ gmailReview: "ready" }));
+  context.mocks.api(mailContract.sendReviewedDraft, ({ respond }) => {
+    return respond(400, { error: { code: "BAD_REQUEST", message } });
+  });
+  await openReviewedPage();
+  click(await findEnabledButton("Send"));
+  await waitFor(() => {
+    expect(sentry.reports).toContainEqual(
+      expect.objectContaining({
+        type: "exception",
+        error: expect.objectContaining({ message }),
+      }),
+    );
+  });
+  expect(
+    screen.queryByText("Your approval expired or the draft changed."),
+  ).not.toBeInTheDocument();
+});
 
 test("a Gmail reply with no files has no attachment section before sending, after sending or on reload", async () => {
   const reply = {

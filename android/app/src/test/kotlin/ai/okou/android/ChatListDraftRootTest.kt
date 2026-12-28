@@ -139,7 +139,7 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
     fun notificationForOpenChatClosesReplyShareWithoutReturningFocus() = withShareConversation {
         val shareReply = desc("Share reply").requestFocusAndAssert()
         openReplyShare()
-        text("Only me").assertIsFocused()
+        text("Anyone with the link").assertIsFocused()
         tapNotification(CHAT_PERSONAL)
         awaitRunAnchor()
         tag("conversation_share_panel").assertDoesNotExist()

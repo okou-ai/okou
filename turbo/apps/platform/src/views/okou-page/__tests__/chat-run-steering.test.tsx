@@ -1,5 +1,4 @@
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { publicArtifactUrl } from "./chat-attachment-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
@@ -26,10 +25,7 @@ import {
   findModelOption,
   closeModelPanel,
 } from "./chat-model-panel-test-helpers.ts";
-import {
-  findFastControl,
-  queryFastControl,
-} from "./chat-message-experience-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
 
@@ -309,7 +305,7 @@ test.each([
   { active: 10, status: "All Okou Computers are busy" },
   { active: 1, status: "Waiting for an Okou Computer" },
 ])(
-  "A queued prompt shows '$status' and links to the combined Computer page when workspace computers is off",
+  "A queued prompt shows '$status' and restores usage when navigating through history",
   async ({ active, status }) => {
     context.mocks.api(runsQueueContract.getQueue, ({ respond }) => {
       return respond(200, {
@@ -331,34 +327,22 @@ test.each([
     await setupPage({
       context,
       path: RUN_PATH,
-      featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
     });
     const label = await screen.findByText(status);
     click(await findFastControl("button", "View usage"));
     expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
-    await expect(
-      findFastControl("link", "View computers and devices"),
-    ).resolves.toHaveAttribute("href", "/computers");
+    const usage = `${active} of 10 in use`;
+    const summary = await screen.findByText(usage);
     window.history.back();
     await waitFor(() => {
-      expect(queryFastControl("link", "View computers and devices")).toBeNull();
+      expect(summary).not.toBeInTheDocument();
     });
     expect(label).toBeInTheDocument();
     window.history.forward();
-    const computers = await findFastControl(
-      "link",
-      "View computers and devices",
-    );
+    await expect(screen.findByText(usage)).resolves.toBeInTheDocument();
     expect(label).toBeInTheDocument();
-    click(computers);
-    await screen.findByRole("heading", { name: "Computer" });
-    expect(location.pathname + location.search).toBe("/computers");
-    expect(computers).not.toBeInTheDocument();
-    window.history.back();
-    await screen.findByText(status);
     expect(location.pathname + location.search).toBe(
       RUN_PATH + "?pnl_type=queue",
     );
-    await findFastControl("link", "View computers and devices");
   },
 );

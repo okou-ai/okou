@@ -2275,6 +2275,14 @@
       "gmailAttachments": "Apri Gmail per vedere o scaricare gli allegati.",
       "gmailRead": "Verifica accesso",
       "gmailReadRequired": "Google richiede la tua approvazione per mostrare questa email.",
+      "gmailSendStale": {
+        "failed": "L’email non è stata inviata. Non è stato possibile aggiornare la bozza.",
+        "permission": "L’email non è stata inviata. Google ha bisogno della tua autorizzazione per aggiornare la bozza.",
+        "reason": "La conferma di invio è scaduta o la bozza è cambiata.",
+        "refreshed": "L’email non è stata inviata. La bozza è stata aggiornata automaticamente.",
+        "refreshing": "L’email non è stata inviata. Aggiornamento della bozza in corso…",
+        "retry": "Riprova"
+      },
       "gmailTimeout": "Gmail ha impiegato troppo tempo a rispondere.",
       "gmailTrash": "Sposta nel cestino",
       "gmailTrashDescription": "Google chiederà conferma prima di spostare ogni bozza di Gmail nel cestino. Le altre bozze selezionate verranno eliminate.",
@@ -3189,9 +3197,7 @@
     "busy": "Tutti i computer Okou sono occupati",
     "buy": "Aumenta limite · {{price}}/mese",
     "capacityDescription": "I computer Okou possono navigare sul web ed eseguire codice nel cloud. Solo le attività in corso occupano un computer. Al termine dell’attività, il computer si libera automaticamente.",
-    "cloud": "Computer di Okou",
     "connect": "Collega dispositivo",
-    "description": "Okou può lavorare nel cloud o usare le app e i file di un dispositivo connesso.",
     "deviceDescription": "Collega un dispositivo per usarne le app e i file in chat.",
     "devices": "Dispositivi",
     "empty": "Nessuna chat attiva. Avvia una chat per affidare un’attività a Okou.",
@@ -3207,14 +3213,12 @@
     "manageComputers": "Gestisci computer",
     "members": "Vedi utilizzo",
     "mine": "I miei dispositivi",
-    "myHint": "Avvia una chat su un dispositivo connesso per usare app e file locali.",
     "noneShared": "Nessun dispositivo condiviso con te",
     "okou": "Computer Okou",
     "one": "Ogni attività in corso richiede un computer Okou. Le attività concluse non contano ai fini del limite.",
     "other": "Altri",
     "others": "Altri membri",
     "plan": "Fino a {{slots}} computer Okou attivi",
-    "privacy": "Tutti i membri della tua organizzazione condividono Okou Cloud Computer, ma i dati di ciascun utente sono completamente isolati. La condivisione dei computer cloud non permette agli altri membri di vedere i tuoi dati o le tue chat.",
     "purchase": "Esegui più attività in parallelo in questo spazio di lavoro. Fatturazione mensile.",
     "quantity_one": "{{count}} Computer Okou",
     "quantity_many": "{{count}} Computer Okou",
@@ -3226,15 +3230,9 @@
     "scopeHint": "Qui appaiono solo le chat attive recenti. Altre attività potrebbero ancora usare un computer.",
     "settings": "Computer",
     "sharedPrivacy": "I computer cloud sono condivisi. Le tue chat e i tuoi file restano privati.",
-    "team": "Condivisi con me",
-    "teamHint": "Usa i dispositivi condivisi con te nei limiti delle autorizzazioni ricevute.",
-    "title": "Computer",
     "unlimited": "{{active}} in uso · Nessun limite",
-    "usage": "{{active}} / {{limit}} attivi nello spazio di lavoro",
-    "view": "Vedi computer e dispositivi",
     "waitHint": "Tutti i computer cloud sono occupati. Le nuove attività iniziano automaticamente quando se ne libera uno.",
-    "waiting": "In attesa di un computer Okou",
-    "working": "Al lavoro per te"
+    "waiting": "In attesa di un computer Okou"
   },
   "connectorChatAccess": {
     "accountAccess": "Accesso di {{account}}",
@@ -3307,6 +3305,7 @@
       "uninstalling": "Disinstallazione..."
     },
     "authorizationWindow": {
+      "blocked": "Impossibile aprire la finestra di autorizzazione. Consenti i popup per questo sito e riprova.",
       "description": "{{connector}} si apre in una nuova finestra. Accedi e autorizza l'accesso per completare.",
       "open": "Apri {{connector}}",
       "source": {
@@ -5483,14 +5482,6 @@
       "title": "Aggiungi computer cloud"
     },
     "redirecting": "Reindirizzamento...",
-    "status": {
-      "availableNow": "Disponibili ora"
-    },
-    "tiers": {
-      "free": "Gratuito",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "Passa a {{plan}}",
       "features": {

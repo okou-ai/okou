@@ -5,7 +5,6 @@ import {
   clearAuditParams,
   refreshAuditHistory$,
 } from "../../audit-page/audit-page-signals.ts";
-import { workspaceComputers$ } from "../../external/feature-switch.ts";
 import { reloadQueueData$ } from "../../queue-page/queue-signals.ts";
 import {
   clearBillingEntry$,
@@ -442,10 +441,7 @@ export const checkUnifiedSettingsParam$ = command(
       set(clearBillingScrollTarget$);
       return;
     }
-    if (
-      !isSettingsSection(value) ||
-      (value === "computers" && !get(workspaceComputers$))
-    ) {
+    if (!isSettingsSection(value)) {
       set(clearBillingScrollTarget$);
       const next = new URLSearchParams(get(searchParams$));
       next.delete("settings");

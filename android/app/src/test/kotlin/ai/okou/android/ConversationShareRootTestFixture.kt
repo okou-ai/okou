@@ -36,8 +36,10 @@ internal abstract class ConversationShareRootTestFixture : ArtifactCatalogRootTe
 
     protected fun openReplyLink(
         sharing: ConversationShareApiFixture = ConversationShareApiFixture(app.fixture),
+        audience: String? = null,
     ): ConversationShareApiFixture = sharing.also {
         openReplyPreview()
+        if (audience != null) scrollClick(audience)
         panelAction("Create link").clickAndExpect { awaitText("Link created") }
     }
 

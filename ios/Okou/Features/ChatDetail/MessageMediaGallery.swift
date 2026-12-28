@@ -5,6 +5,10 @@ import SwiftUI
 
 private let minimumGalleryRatio: CGFloat = 9.0 / 20
 
+extension EnvironmentValues {
+  @Entry fileprivate var mixedGalleryPage = false
+}
+
 extension MessageArtifactBody {
   struct MediaRow: Identifiable {
     let id: ChatArtifact.Source
@@ -147,6 +151,7 @@ private struct GalleryRow: View {
       GalleryPage(item: selected, reads: reads, frame: frame, placeholder: frame, open: open)
     } else {
       let frames = reads.galleryFrames(in: items, selected: selected, target: position)
+      let mixed = items.contains { $0.resource.kind != selected.resource.kind }
       ScrollView(.horizontal) {
         LazyHStack(spacing: 0) {
           ForEach(items) { item in
@@ -166,6 +171,7 @@ private struct GalleryRow: View {
         }
         .scrollTargetLayout()
       }
+      .environment(\.mixedGalleryPage, mixed)
       .scrollIndicators(.hidden)
       .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
       .scrollPosition(id: $position, anchor: .center)
@@ -318,17 +324,20 @@ private struct GalleryPicture: View {
   let thumbnail: Bool
   let loading: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.mixedGalleryPage) private var mixed
 
   var body: some View {
     let tall = image.map { $0.size.width < $0.size.height * minimumGalleryRatio } ?? false
-    let crop = thumbnail || item.caption != nil || (!item.grid && item.ratio != nil && tall)
+    let crop =
+      thumbnail || item.caption != nil || (!mixed && !item.grid && item.ratio != nil && tall)
     let side = thumbnail ? OkouControl.largeHeight : nil
     let alignment: Alignment =
-      item.grid || item.caption != nil
+      mixed || item.grid || item.caption != nil
       ? .center : crop ? .top : image != nil && item.resource.kind == .image ? .leading : .center
     let isVideo = item.resource.kind == .video
     let unsizedVideo = item.ratio == nil && isVideo
-    let background = thumbnail || image == nil || unsizedVideo ? OkouColor.stateHover : Color.clear
+    let background =
+      mixed || thumbnail || image == nil || unsizedVideo ? OkouColor.stateHover : Color.clear
     let outline = RoundedRectangle(cornerRadius: thumbnail ? OkouRadius.small : OkouRadius.chat)
     background.frame(width: side, height: side)
       .overlay(alignment: alignment) {

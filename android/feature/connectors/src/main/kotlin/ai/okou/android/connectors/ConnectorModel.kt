@@ -7,9 +7,10 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.freshestMemorySnapshotMark
 import ai.okou.android.markContentReadStart
-import ai.okou.android.normalizedRenameName
+import ai.okou.android.renameForm
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -995,16 +996,15 @@ class ConnectorModel(
         val target = state.target ?: return false
         if (state.detail.failure == ConnectorReadFailure.Unavailable) return false
         val account = state.accounts.data?.firstOrNull { it.id == id } ?: return false
-        if (!account.displayName.isNullOrBlank()) return false
+        if (account.displayName.orEmpty().trimJsWhitespace().isNotEmpty()) return false
         renameEditor = ConnectorRenameEditor(target, id, initialName = "", postConnect = true)
         return true
     }
 
     fun submitRename(editor: ConnectorRenameEditor, name: String) {
         if (renameEditor !== editor) return
-        val submitted = normalizedRenameName(name)
-        if (rename(editor.accountId, submitted, compareDisplayNameOnly = editor.postConnect)) {
-            editor.submitted = submitted
+        if (rename(editor.accountId, name, compareDisplayNameOnly = editor.postConnect)) {
+            editor.submitted = name.trimJsWhitespace()
         }
     }
 
@@ -1018,15 +1018,21 @@ class ConnectorModel(
 
     fun rename(id: String, name: String, compareDisplayNameOnly: Boolean = false): Boolean {
         if (!canStartAction()) return false
-        val label = normalizedRenameName(name)
-        if (label.isEmpty() || label.length > CONNECTOR_ACCOUNT_NAME_LIMIT) return false
         val state = mutableState.value
         val selected = state.target ?: return false
         val account = state.accounts.data.orEmpty().firstOrNull { it.id == id } ?: return false
         val confirmedName =
             if (compareDisplayNameOnly) account.displayName
             else account.displayName ?: account.identity
-        if (confirmedName != null && label == normalizedRenameName(confirmedName)) return false
+        val form =
+            renameForm(
+                name,
+                confirmedName.orEmpty(),
+                enabled = true,
+                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
+                normalize = String::trimJsWhitespace,
+            )
+        if (!form.canSave) return false
         val target = ConnectorAccountTarget(selected, id)
         return authorization.change(
             target,
@@ -1040,7 +1046,7 @@ class ConnectorModel(
                 }
             },
         ) {
-            val saved = service.rename(target.target, id, label)
+            val saved = service.rename(target.target, id, form.name)
             replaceAccount(target, id) { it.copy(displayName = saved) }
         }
     }

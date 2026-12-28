@@ -13,6 +13,26 @@ open http://localhost:3001
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to
 export Hono request spans and `pg` query spans.
 
+## Clerk MCP migration
+
+`MCP_CLERK_ENABLED` defaults to `false`. The API release reads it from GitHub
+Actions, with the `production` environment taking precedence. It selects the
+verifier before user identity is known. Set it to `true` and deploy the API
+to switch public `/mcp` discovery, authentication and Clerk Analytics together
+with the delegated Debug identity check. To roll back, set it to `false` and
+redeploy. The Debug Worker uses the same identity endpoint in either mode.
+Native API access, Admin and outbound connectors keep their own flows.
+
+Before enabling, confirm clients request the exact resource URL. Legacy grants
+without a matching audience will need reauthorization. The Clerk path never
+retries a rejected token with the old verifier.
+
+After enabling, check the registered endpoint, sign in from an MCP client,
+call a permitted read tool and repeat after refresh. Verify the user and OAuth
+client on the tool calls in Clerk, including Active users, Top users and Agent
+clients. Confirm a removed user and an out-of-scope call are denied. Monitor
+401, 403 and 503 rates before retiring the old path under #60652.
+
 ## Outbound HTTP
 
 Declare the responses a call site handles with the shared `accept` helper:

@@ -2231,6 +2231,14 @@
       "gmailAttachments": "請在 Gmail 中查看或下載附件。",
       "gmailRead": "查看授權要求",
       "gmailReadRequired": "Google 需要你的授權才能顯示這封郵件。",
+      "gmailSendStale": {
+        "failed": "郵件尚未傳送，無法重新整理草稿。",
+        "permission": "郵件尚未傳送，需要 Google 授權才能重新整理草稿。",
+        "reason": "傳送確認已過期或草稿已變更。",
+        "refreshed": "郵件尚未傳送，草稿已自動重新整理。",
+        "refreshing": "郵件尚未傳送，正在重新整理草稿…",
+        "retry": "重試"
+      },
       "gmailTimeout": "Gmail 回應逾時。",
       "gmailTrash": "移至垃圾桶",
       "gmailTrashDescription": "每封 Gmail 草稿移至垃圾桶前，Google 都會要求確認。其他選取的草稿將被刪除。",
@@ -3129,9 +3137,7 @@
     "busy": "所有 Okou 雲電腦都在忙",
     "buy": "提高活躍上限 · {{price}}/月",
     "capacityDescription": "Okou 雲電腦可以瀏覽網頁、執行程式碼。每項任務占用一台，完成後自動釋放。",
-    "cloud": "Okou 雲電腦",
     "connect": "連接裝置",
-    "description": "Okou 可以在雲端工作，也可以使用你連接的裝置上的應用程式和檔案。",
     "deviceDescription": "連接裝置後，就能在對話中使用上面的應用程式和檔案。",
     "devices": "裝置",
     "empty": "目前沒有進行中的對話。開啟新對話，交給 Okou 一項任務。",
@@ -3147,14 +3153,12 @@
     "manageComputers": "管理雲電腦",
     "members": "查看用量",
     "mine": "我的裝置",
-    "myHint": "在已連接的裝置上開啟對話，讓 Okou 使用本機應用程式和檔案。",
     "noneShared": "目前沒有人與你共享裝置",
     "okou": "Okou 雲電腦",
     "one": "每個執行中的任務都需要一台 Okou 雲電腦。已結束的任務不計入上限。",
     "other": "其他人",
     "others": "其他成員",
     "plan": "最多可同時使用 {{slots}} 台 Okou 雲電腦",
-    "privacy": "同一個組織內的所有使用者共用 Okou 雲電腦，但不同使用者的資料完全隔離。共用 Okou 雲電腦不會讓其他成員看到你的資料或對話內容。",
     "purchase": "提高工作區可同時執行的任務數，按月計費。",
     "quantity_other": "{{count}} 台 Okou 雲電腦",
     "queued": "任務已排入佇列，Okou 雲電腦空閒後會自動開始。",
@@ -3164,15 +3168,9 @@
     "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用 Okou 雲電腦。",
     "settings": "雲電腦",
     "sharedPrivacy": "工作區成員共用雲電腦，彼此看不到對方的對話和檔案。",
-    "team": "與我共享的裝置",
-    "teamHint": "在擁有者授權的範圍內使用與你共享的裝置。",
-    "title": "電腦",
     "unlimited": "已用 {{active}} 台，數量不限",
-    "usage": "工作區已用 {{active}} / {{limit}} 台",
-    "view": "查看 Okou 雲電腦",
     "waitHint": "所有 Okou 雲電腦都在忙。空閒後，新任務會自動開始。",
-    "waiting": "正在等待可用的 Okou 雲電腦",
-    "working": "正在為你工作"
+    "waiting": "正在等待可用的 Okou 雲電腦"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的存取權限",
@@ -3243,6 +3241,7 @@
       "uninstalling": "正在解除安裝…"
     },
     "authorizationWindow": {
+      "blocked": "無法開啟授權視窗。請允許此網站開啟彈出式視窗，然後再試一次。",
       "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
       "open": "開啟 {{connector}}",
       "source": {
@@ -5404,14 +5403,6 @@
       "title": "增加 Okou 雲電腦"
     },
     "redirecting": "正在跳轉…",
-    "status": {
-      "availableNow": "當前可用"
-    },
-    "tiers": {
-      "free": "免費",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "升級到{{plan}}",
       "features": {

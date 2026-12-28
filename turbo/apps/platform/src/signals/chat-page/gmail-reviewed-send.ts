@@ -248,6 +248,17 @@ export function createGmailReview(mailDraftId: string) {
           draft,
           signal,
         );
+        // Only Trash exposes a stale-review code. Match the complete rejection
+        // here so other BAD_REQUESTs (including verification failures) propagate.
+        if (
+          action === "send" &&
+          result.status === 400 &&
+          result.body.error.code === "BAD_REQUEST" &&
+          result.body.error.message ===
+            "This review expired or the message changed. Refresh it before continuing."
+        ) {
+          return { status: "stale" as const };
+        }
         return result.status === 204 ? { status: "declined" as const } : result;
       }
       signal.throwIfAborted();

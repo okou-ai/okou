@@ -49,6 +49,22 @@ function canNavigate(url, origin, signInOrigin) {
   );
 }
 
+function commandWAction(input, contents, origin) {
+  if (
+    input.type !== "keyDown" ||
+    !input.meta ||
+    input.shift ||
+    input.control ||
+    input.alt ||
+    input.key.toLowerCase() !== "w"
+  )
+    return null;
+  const url = contents.getURL();
+  if (!internal(url, origin)) return null;
+  if (input.isAutoRepeat) return "ignore";
+  return new URL(url).pathname === "/" ? "close" : "home";
+}
+
 // Mirror ServiceOrigin.authorizePreview. The native owner only supplies a
 // test credential in Okou Dev. Match the exact app/API preview pair as well.
 function previewAPI(origin, url, usePreviewGateway = false) {
@@ -116,6 +132,7 @@ module.exports = {
   acceptsIdentity,
   previewAPI,
   canNavigate,
+  commandWAction,
   canRefresh,
   isNewVersion,
 };

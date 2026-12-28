@@ -70,6 +70,86 @@ final class RemoteConsentTests: XCTestCase {
     return card
   }
 
+  func testChatLinksKeepExternalDestinationsAndShowRetiredRequestsAsText() async throws {
+    let origin = try XCTUnwrap(URL(string: "https://app.okou.ai"))
+    let path = "/computer-use/shell/authorize/\(requestID)"
+    let address = origin.absoluteString + path
+    let external = "https://example.org\(path)"
+    let markdown = "[Review](\(path)) \(address) [More](\(external))"
+    let content = await MessageMarkdownCache(baseURL: origin).content(for: markdown)
+    XCTAssertEqual(String(content.characters), "Review \(address) More")
+    XCTAssertEqual(content.runs.compactMap { $0.link?.absoluteString }, [external])
+
+    let text = "\(address) \(external)"
+    let user = UserMessageInlineText.linkedText(
+      for: .init(type: "text", text: text), webURL: origin)
+    XCTAssertEqual(String(user.characters), text)
+    XCTAssertEqual(user.runs.compactMap { $0.link?.absoluteString }, [external])
+  }
+
+  func testBankingGrantSavesOnlySelectedAccountsAndWaitsForContinue() async throws {
+    let account = UUID().uuidString.lowercased()
+    let other = UUID().uuidString.lowercased()
+    let connection = UUID().uuidString.lowercased()
+    let granted = Mutex(false)
+    let prompts = Mutex<[String]>([])
+    let http = ChatHTTPFixture.api { request in
+      let save = matchesChatRequest(request, method: "POST", path: "/api/banking/workspace/grant")
+      if save
+        || matchesChatRequest(request, method: "GET", path: "/api/banking/access-requests/current")
+      {
+        if save {
+          let body = try JSONDecoder().decode(MessageJSON.self, from: chatRequestBody(request))
+          XCTAssertEqual(body["accountIds"], .array([.string(account)]))
+          XCTAssertEqual(body["purpose"], .string("Budget"))
+          XCTAssertEqual(body["duration"], .string("7d"))
+          granted.withLock { $0 = true }
+        }
+        let grant =
+          granted.withLock { $0 }
+          ? #"{"status":"active","accountIds":["\#(account)"],"purpose":"Budget","expiresAt":null}"#
+          : "null"
+        return .init(
+          body: """
+            {"connection":{"id":"\(connection)","status":"active","accounts":[
+            {"id":"\(account)","name":"Checking","institutionName":null,"type":"checking","last4":null,"repairRequired":false},
+            {"id":"\(other)","name":"Savings","institutionName":null,"type":"savings","last4":null,"repairRequired":false}
+            ],"repairInstitutions":[]},"session":null,"grant":\(grant)}
+            """)
+      }
+      try requireChatEventTarget(request, threadID: storeThreadID)
+      let event = try JSONDecoder().decode(MessageJSON.self, from: chatRequestBody(request))
+      let prompt = try XCTUnwrap(event["prompt"]?.string)
+      prompts.withLock { $0.append(prompt) }
+      return .init(status: 201, body: #"{"threadId":"\#(storeThreadID)"}"#)
+    }
+    defer { http.session.invalidateAndCancel() }
+    let link =
+      "/banking/access?reason=Budget&threadId=\(storeThreadID)&callbackPrompt=Continue+budget"
+    let action = try XCTUnwrap(
+      ChatBankingAction.parse(link, webURL: http.baseURL, threadID: storeThreadID))
+    let graph = makeTestWorkspaceGraph()
+    let client = http.client
+    let sync = ChatSync(client: client)
+    let owner = ApprovalCardRegistry(
+      thread: ChatThread(
+        id: storeThreadID, title: "Budget", createdAt: .now, updatedAt: .now, sortAt: .now),
+      commands: ChatCommands(client: client, sync: sync), sync: sync, graph: graph,
+      didFail: { XCTFail("\($0)") }, didContinue: {})
+    defer { owner.close() }
+    owner.activate()
+    let card = owner.banking(action)
+    let initial = try await graph.get(card.status).value
+    XCTAssertTrue(initial.selectedAccountIDs().isEmpty)
+    let selection = initial.selectedAccountIDs(edits: [account])
+    await card.saveGrant(accountIDs: Array(selection), duration: .sevenDays)
+    let confirmed = try await graph.get(card.status).value
+    XCTAssertEqual(confirmed.selectedAccountIDs(), [account])
+    XCTAssertTrue(prompts.withLock { $0.isEmpty })
+    await card.continueChat()
+    XCTAssertEqual(prompts.withLock { $0 }, ["Continue budget"])
+  }
+
   func testWorkspaceBrowserAvailabilityStillRequiresChatApproval() async throws {
     let approved = Mutex(false)
     let id = requestID
@@ -126,7 +206,7 @@ final class RemoteConsentTests: XCTestCase {
     card.activate()
     let pending = try await card.read()
     XCTAssertEqual(pending.status, .pending)
-    await card.decide(.approve)
+    await card.approve()
     let confirmed = try await card.read()
     XCTAssertEqual(confirmed.status, .approved)
   }

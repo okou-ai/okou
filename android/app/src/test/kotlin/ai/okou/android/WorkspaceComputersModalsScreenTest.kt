@@ -457,7 +457,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         attachDetail(model)
         clickThrough(tag("computer-manage"), text("Rename computer"))
         val input = tag("computer-rename-input")
-        input.performTextReplacement("New Mac")
+        val save = text("Save")
+        val limitName = "a".repeat(119) + "🚀"
+        input.replaceTextAndExpect("\uFEFFMac Studio ") { save.assertIsNotEnabled() }
+        input.replaceTextAndExpect("\uFEFF") { save.assertIsNotEnabled() }
+        input.performImeAction()
+        input.replaceTextAndExpect(limitName + "x") { save.assertIsNotEnabled() }
+        input.performImeAction()
+        input.replaceTextAndExpect("\uFEFF$limitName ") { save.assertIsEnabled() }
         input.performImeAction()
         text("Saving…").assertIsNotEnabled()
         input.performTextReplacement("Newer Mac")
@@ -467,7 +474,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         reply.completeExceptionally(httpError(500, message = "failure"))
         assertDisplayed("Couldn’t save. Your changes are kept.")
         input.assertTextContains("Newer Mac")
-        assertEquals(listOf("New Mac"), writes)
+        assertEquals(listOf(limitName), writes)
     }
 
     @Test

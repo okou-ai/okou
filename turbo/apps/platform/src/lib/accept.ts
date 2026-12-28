@@ -3,7 +3,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 
 import { i18n } from "../i18n/index.ts";
 import { isAbortError, onRejection } from "../signals/utils.ts";
-import { ApiError } from "./api-error.ts";
+import { ApiError, sessionExpiry, type SessionExpiry } from "./api-error.ts";
 import { isNetworkRequestError } from "./network-error.ts";
 
 interface AcceptErrorDetail {
@@ -192,7 +192,7 @@ interface AcceptOptions<T> {
  * errors inline may disable their toast without hiding unrelated failures.
  */
 async function accept<
-  T extends { status: number; body: unknown },
+  T extends { status: number; body: unknown; [sessionExpiry]?: SessionExpiry },
   S extends number,
 >(
   promise: Promise<T>,
@@ -233,6 +233,7 @@ async function accept<
     code,
     result.status,
     expected,
+    result[sessionExpiry],
   );
 }
 

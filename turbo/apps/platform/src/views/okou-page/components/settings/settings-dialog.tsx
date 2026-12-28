@@ -37,10 +37,7 @@ import { i18n } from "../../../../i18n/index.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
 import { ThisMacSection } from "./sections/this-mac-section.tsx";
 import { ComputersSection } from "./sections/computers-section.tsx";
-import {
-  featureSwitches$,
-  workspaceComputers$,
-} from "../../../../signals/external/feature-switch.ts";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
@@ -297,15 +294,11 @@ function sectionMetaFor(
 // Unavailable sections stay out of navigation and their links open Preference.
 function switchedOffSections(
   showDebug: boolean,
-  showComputers: boolean,
   showThisMac: boolean,
 ): ReadonlySet<SettingsSection> {
   const hidden = new Set<SettingsSection>();
   if (!showThisMac) {
     hidden.add("this-mac");
-  }
-  if (!showComputers) {
-    hidden.add("computers");
   }
   if (!showDebug) {
     hidden.add("debug");
@@ -344,9 +337,7 @@ function buildSidebarGroups(
       label: i18n.t(($) => {
         return $.settings.dialog.groups.workspace;
       }),
-      sections: hiddenSections.has("computers")
-        ? ["general", "people"]
-        : ["general", "people", "computers"],
+      sections: ["general", "people", "computers"],
     });
   }
   groups.push(
@@ -537,11 +528,7 @@ function SettingsDialog({
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
   const showImageNativeCopy =
     features?.[FeatureSwitchKey.ImageGenerationNativeCopy] ?? false;
-  const hiddenSections = switchedOffSections(
-    showDebug,
-    useGet(workspaceComputers$),
-    !!useGet(thisMac$),
-  );
+  const hiddenSections = switchedOffSections(showDebug, !!useGet(thisMac$));
 
   // If the user lost admin while the dialog is open, fall back to a safe section
   const availableSection = resolveAvailableSettingsSection(

@@ -100,16 +100,6 @@ final class ServiceAccessTests: XCTestCase {
     }
   }
 
-  func testShellCardWithAForeignCallbackCanBeRecognizedButCannotBeApproved() throws {
-    let origin = try XCTUnwrap(URL(string: "https://app.example.invalid"))
-    let link =
-      "/computer-use/shell/authorize/\(fixtureRun)?callbackPrompt=continue&threadId=\(newThread)"
-    let card = try XCTUnwrap(
-      ChatComputerAuthorizationAction.parse(link, webURL: origin, threadID: fixtureThread))
-    XCTAssertEqual(card.kind, .shell)
-    XCTAssertFalse(card.isValid)
-  }
-
   func testAndroidComputerCapabilitiesFollowAdvertisedFlags() throws {
     let basicData = Data(
       """
