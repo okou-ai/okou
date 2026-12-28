@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.*
 import org.junit.Assert.*
@@ -232,6 +233,43 @@ internal class DesktopSurfaceTest {
         compose.runOnIdle { targets.receivePrivacy(PrivacyStyle.Black, PrivacyEvent.Unavailable) }
         toggle.assertIsOn().assertIsEnabled()
         compose.onNodeWithText("Couldn’t change Privacy screen on the remote Mac.").assertExists()
+    }
+
+    @Test
+    fun localMacLockClosesTheClipboardUntilExplicitlyReopened() = runTest {
+        val session = DesktopSession()
+        val targets = session.targets
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, true)
+        val first = DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true)))
+        targets.configure(first, sender)
+        targets.enablePrivacy()
+        targets.present(sender, spec, first)
+        targets.setPrivacy(PrivacyStyle.Black)
+        targets.receivePrivacy(PrivacyStyle.Black, PrivacyEvent.Applied)
+        val input = checkNotNull(targets.state.value.input)
+        val stream = DesktopClipboardTest.Stream()
+        backgroundScope.launch { session.clipboard.run(stream, input.control) }
+        runStep { stream.frame(11) }
+        compose.setOkouContent { ViewerMenu(null, session) {} }
+        fun openClipboard() {
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText("Clipboard").performClick()
+        }
+        val send = compose.onNodeWithText("Send to computer")
+        openClipboard()
+        send.assertIsEnabled()
+        runStep { targets.receivePrivacy(PrivacyStyle.Black, PrivacyEvent.LockFailed) }
+        send.assertIsEnabled()
+        runStep { targets.receivePrivacy(PrivacyStyle.Off, PrivacyEvent.Locked) }
+        send.assertDoesNotExist()
+        runStep {
+            targets.setControl(true)
+            stream.frame(11)
+        }
+        send.assertDoesNotExist()
+        openClipboard()
+        send.assertIsEnabled()
     }
 
     @Test

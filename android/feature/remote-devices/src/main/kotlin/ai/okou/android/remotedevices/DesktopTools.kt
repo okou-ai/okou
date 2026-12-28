@@ -164,6 +164,8 @@ internal fun ViewerMenu(
                         owner === input.control.value &&
                         session.clipboard.exchange.value === clipboard
                 }
+            } else {
+                SideEffect(dismiss)
             }
     }
 }

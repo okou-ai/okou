@@ -238,7 +238,8 @@ discarding offers on change, lock, view-only, interruption, or reconnect).
     transfer actions in place when an offer changes. Dismissing a pending
     transfer cancels only the clipboard helper; offers `Try again` if the helper
     stops responding, and discards earlier offers on change, lock, view-only,
-    interruption, or reconnect.
+    interruption, or reconnect. Losing control closes the panel. Taking control
+    again leaves it closed until the user opens it.
 - **iOS:**
   - The header/landscape `sliders-horizontal` button opens an inline translucent
     **`Control Center`** drawer (below the picture in portrait, trailing side in
