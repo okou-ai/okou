@@ -324,12 +324,13 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                 selectedModel = "gpt-model",
                 serviceTier = ChatArchiveChatThreadsItemServiceTier.PRIORITY,
             )
-        val request = SetThreadModelRequest("gpt-model", SetThreadModelRequestReasoningEffort.HIGH)
-        val effort = ConversationModelEdit(request, expectedModel = "gpt-model")
-        val codexServiceTier = CanonicalOptional.Present(null)
-        val setThreadModelRequest =
-            SetThreadModelRequest("gpt-model", codexServiceTier = codexServiceTier)
-        val clear = ConversationModelEdit(setThreadModelRequest, expectedModel = "gpt-model")
+        val effort =
+            ConversationModelEdit(
+                "gpt-model",
+                "gpt-model",
+                effort = SetThreadModelRequestReasoningEffort.HIGH,
+            )
+        val clear = ConversationModelEdit("gpt-model", "gpt-model", fast = false)
         val adjusted = chat.withModelEdits(ConversationModelEdits(listOf(effort)))
         assertEquals("HIGH", adjusted.modelSettings?.get("gpt-model")?.effort?.name)
         assertEquals(chat.serviceTier, adjusted.serviceTier)
@@ -418,10 +419,13 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
 
     @Test
     fun hasPendingModelSwitchTracksPendingModelReplacementOnly() {
-        val request = SetThreadModelRequest("gpt-model", SetThreadModelRequestReasoningEffort.HIGH)
-        val effortOnly = ConversationModelEdit(request, expectedModel = "gpt-model")
-        val modelSwitch =
-            ConversationModelEdit(SetThreadModelRequest("next-model"), expectedModel = null)
+        val effortOnly =
+            ConversationModelEdit(
+                "gpt-model",
+                "gpt-model",
+                effort = SetThreadModelRequestReasoningEffort.HIGH,
+            )
+        val modelSwitch = ConversationModelEdit("next-model", expectedModel = null, fast = false)
         val rows =
             mapOf(
                 CHAT_PERSONAL to ConversationModelEdits(listOf(effortOnly)),

@@ -1279,13 +1279,25 @@ class ChatListModel(
         projection.completeOutgoing(sortEventId)
     }
 
-    fun saveConversationModel(
+    fun selectConversationModel(
         threadId: String,
         model: String?,
+        supportedEfforts: List<SetThreadModelRequestReasoningEffort>,
+    ) =
+        modelEdits.save(
+            threadId,
+            model,
+            effort = null,
+            fast = false,
+            switchEfforts = supportedEfforts,
+        )
+
+    fun saveConversationModel(
+        threadId: String,
+        model: String,
         effort: SetThreadModelRequestReasoningEffort?,
         fast: Boolean?,
-        selectingModel: Boolean = false,
-    ) = modelEdits.save(threadId, model, effort, fast, selectingModel)
+    ) = modelEdits.save(threadId, model, effort, fast)
 
     internal fun dismissConversationModelFailure(threadId: String, receipt: FeedbackReceipt<Int>) =
         modelEdits.dismissFailure(threadId, receipt)
@@ -1809,7 +1821,7 @@ class ChatListModel(
             else withContext(dispatcher) { replayChatList(saved.checkpoint, checkpoint, replayed) }
         requireCurrent()
         confirmed = saved
-        val projectionChanged =
+        val changes =
             projection.reconcile(
                 result,
                 saved.checkpoint,
@@ -1840,10 +1852,12 @@ class ChatListModel(
                 listRetryProgressVisible = false,
                 listRefreshFailureOrder = null,
                 rowActionFailures = remainingFailures,
+                conversationModelEdits =
+                    modelEdits.afterReplay(previousState.conversationModelEdits, changes),
                 confirmationRevision = previousState.confirmationRevision + 1,
             )
         resetListReadFailures()
-        if (projectionChanged) publishRows(state) else mutable.value = state
+        if (changes.rowsChanged) publishRows(state) else mutable.value = state
         projectOwner.reconcileConfirmedDeletes()
         // Snapshot absence can also mean a creation raced the read. Verify by thread ID.
         if (result.replacedSnapshot)
