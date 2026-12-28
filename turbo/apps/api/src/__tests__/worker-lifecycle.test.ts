@@ -635,13 +635,13 @@ test("completion returns before summary generation and delivers the original rep
   ]);
 });
 
-test("completion checks current Web membership and browser ownership after an account switch", async () => {
+async function setupWebPushBrowsers() {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const chat = createChatCallbacksApi(context);
   chat.enableVapid();
-  const retained = await chat.registerPushSubscription(member.actor);
-  const transferred = await chat.registerPushSubscription(member.actor);
+  const first = await chat.registerPushSubscription(member.actor);
+  const second = await chat.registerPushSubscription(member.actor);
   const host = workerHost();
   const trace = captureCompletionPushes();
   async function complete(prompt: string) {
@@ -658,6 +658,27 @@ test("completion checks current Web membership and browser ownership after an ac
     run.trackedEntry.done = true;
   }
 
+  return {
+    chat,
+    userId: member.actor.userId,
+    first,
+    second,
+    complete,
+    deliver() {
+      return host.tail([trace]);
+    },
+  };
+}
+
+test("completion checks current Web membership and browser ownership after an account switch", async () => {
+  const {
+    chat,
+    userId,
+    first: retained,
+    second: transferred,
+    complete,
+    deliver,
+  } = await setupWebPushBrowsers();
   await complete("First request");
   expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
   const checking = createDeferredPromise<void>(context.signal);
@@ -666,10 +687,10 @@ test("completion checks current Web membership and browser ownership after an ac
     async () => {
       checking.resolve();
       await resume.promise;
-      return { data: [{ publicUserData: { userId: member.actor.userId } }] };
+      return { data: [{ publicUserData: { userId } }] };
     },
   );
-  const delivery = host.tail([trace]);
+  const delivery = deliver();
   await checking.promise;
   await chat.registerPushSubscription(
     createBddApi(context).user(),
@@ -687,8 +708,36 @@ test("completion checks current Web membership and browser ownership after an ac
   context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
     { data: [] },
   );
-  await host.tail([trace]);
+  await deliver();
   expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+});
+
+test("the tail waits for the other browser when one Web push is aborted", async () => {
+  const { complete, deliver } = await setupWebPushBrowsers();
+  await complete("Notify both browsers");
+
+  const aborted = new DOMException("Web push aborted", "AbortError");
+  const started = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  const order: string[] = [];
+  const send = context.mocks.webpush.sendNotification;
+  send.mockRejectedValueOnce(aborted).mockImplementationOnce(async () => {
+    started.resolve();
+    await resume.promise;
+    order.push("sent");
+  });
+  async function firstDelivery() {
+    await expect(deliver()).rejects.toBe(aborted);
+    order.push("aborted");
+  }
+  const delivery = firstDelivery();
+  await started.promise;
+  // A replay cannot take over a send that is already in flight.
+  await deliver();
+  resume.resolve();
+  await delivery;
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(order).toStrictEqual(["sent", "aborted"]);
 });
 
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {

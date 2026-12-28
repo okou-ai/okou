@@ -33,7 +33,7 @@ import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { isUserInForeground$ } from "../external/realtime";
-import { settle } from "../utils";
+import { joinAll, settle } from "../utils";
 import { threadProjectJoin } from "./chat-thread-unread";
 import {
   iosBadgeCount,
@@ -206,30 +206,29 @@ const loadUserPushTargets$ = command(
       return undefined;
     }
 
-    const [ios, android] = await Promise.all([
-      args.apnsConfigured
-        ? db
-            .select()
-            .from(iosPushRegistrations)
-            .where(
-              and(
-                eq(iosPushRegistrations.userId, args.userId),
-                eq(iosPushRegistrations.enabled, true),
-              ),
-            )
-        : Promise.resolve([]),
-      args.fcmConfigured
-        ? db
-            .select()
-            .from(androidPushRegistrations)
-            .where(
-              and(
-                eq(androidPushRegistrations.userId, args.userId),
-                eq(androidPushRegistrations.enabled, true),
-              ),
-            )
-        : Promise.resolve([]),
-    ]);
+    const ios = args.apnsConfigured
+      ? await db
+          .select()
+          .from(iosPushRegistrations)
+          .where(
+            and(
+              eq(iosPushRegistrations.userId, args.userId),
+              eq(iosPushRegistrations.enabled, true),
+            ),
+          )
+      : [];
+    signal.throwIfAborted();
+    const android = args.fcmConfigured
+      ? await db
+          .select()
+          .from(androidPushRegistrations)
+          .where(
+            and(
+              eq(androidPushRegistrations.userId, args.userId),
+              eq(androidPushRegistrations.enabled, true),
+            ),
+          )
+      : [];
     signal.throwIfAborted();
     return { webSubscribed: thread.webSubscribed, ios, android };
   },
@@ -273,7 +272,7 @@ const sendWebPushTargets$ = command(
         and(eq(pushSubscriptions.userId, args.userId), threadAllowsPush(args)),
       );
     signal.throwIfAborted();
-    await Promise.all(
+    await joinAll(
       subscriptions.map((subscription) => {
         return set(
           sendWebSubscription$,
@@ -471,7 +470,7 @@ export const synchronizeUserPushBadge$ = command(
       signal,
     );
     const tokens: DeliveryTokens = new Map();
-    await Promise.all(
+    await joinAll(
       subscriptions.map((subscription) => {
         const unreadCount =
           countsByCutoff.get(iosBadgeCutoff(subscription)?.getTime() ?? -1) ??
