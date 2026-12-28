@@ -11,7 +11,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.chat.ChatAttachmentReference as AttachmentRef
 import ai.okou.android.testImageContext
 import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -109,12 +109,12 @@ class ArtifactPdfDetectionTest {
     @Test
     fun catalogModelRetiresVisiblePdfPreviewOnChatLossOrRevocationWithoutDeletingDiskCache() {
         val pdfId = "10000000-1000-4000-8000-000000000093"
-        var denied = false
+        val denied = AtomicBoolean()
         val unavailableThreads = MutableStateFlow<Set<String>>(emptySet())
         withArtifactFileCatalog(
             unavailableThreads = unavailableThreads,
             query = ArtifactQuery(chatThreadId = CHAT_PERSONAL),
-            setup = { pdf(pdfId, "private.pdf", "%PDF-private", deny = { denied }) },
+            setup = { pdf(pdfId, "private.pdf", "%PDF-private", deny = denied::get) },
         ) { model ->
             val pdfItem = Item(pdfId, "Private PDF", Kind.Pdf, null)
             model.select(pdfId, pdfItem)
@@ -135,7 +135,7 @@ class ArtifactPdfDetectionTest {
             val reopenedFile = model.awaitPdfSource(pdfId).file
             assertTrue(reopenedFile.isFile)
 
-            denied = true
+            denied.set(true)
             model.pause()
             model.resume()
             val revoked = model.awaitProblem(pdfId, ArtifactProblem.Denied)
@@ -221,10 +221,11 @@ class ArtifactPdfDetectionTest {
     fun resumeAfterOsCachePurgeRedownloadsFreshPdfAndClearsDeadHandleOnOfflineFailure() {
         val pdfId = "10000000-1000-4000-8000-000000000106"
         val downloads = AtomicInteger()
-        var failDownload = false
+        val failDownload = AtomicBoolean()
         withArtifactFileCatalog({
             pdf(pdfId, "trimmed.pdf") {
-                if (failDownload) MockResponse().setResponseCode(503).addHeader("Retry-After", "0")
+                if (failDownload.get())
+                    MockResponse().setResponseCode(503).addHeader("Retry-After", "0")
                 else MockResponse().setBody("%PDF-1.7 trimmed-${downloads.incrementAndGet()}")
             }
         }) { model ->
@@ -248,7 +249,7 @@ class ArtifactPdfDetectionTest {
             // handle so the UI shows a retryable temporary failure instead of a dead file.
             runStep { model.pause() }
             assertTrue(secondSource.file.delete())
-            failDownload = true
+            failDownload.set(true)
             model.resume()
             assertNull(model.awaitProblem(pdfId, ArtifactProblem.Temporary)?.content)
         }
@@ -259,7 +260,7 @@ class ArtifactPdfDetectionTest {
         val pdfCacheDir = File(testImageContext().cacheDir, "pdf_cache")
         pdfCacheDir.deleteRecursively()
         val remoteDownloads = AtomicInteger(0)
-        var revokePdf = false
+        val revokePdf = AtomicBoolean()
         withLocalPdfVisit(
             localFilename = "sent-local-neighbor.pdf",
             localContent = "%PDF-1.7 local-neighbor",
@@ -268,7 +269,7 @@ class ArtifactPdfDetectionTest {
             routes = { path ->
                 when (path) {
                     "/api/web/file-url" ->
-                        if (revokePdf) MockResponse().setResponseCode(403)
+                        if (revokePdf.get()) MockResponse().setResponseCode(403)
                         else
                             fileUrlJson(server.url("/artifact-bytes/local-neighbor.pdf"))
                                 .toJsonResponse()
@@ -306,7 +307,7 @@ class ArtifactPdfDetectionTest {
             assertTrue(pdfCacheDir.listFiles().orEmpty().isEmpty())
 
             // Revocation on refresh still retires the local preview.
-            revokePdf = true
+            revokePdf.set(true)
             model.pause()
             model.resume()
             val revoked = model.awaitProblem(pdfId, ArtifactProblem.Denied)
@@ -316,7 +317,7 @@ class ArtifactPdfDetectionTest {
 
     @Test
     fun failedLocalPdfFallbackClearsLocalContentWhenRemoteDownloadFails() {
-        var failRemoteDownload = false
+        val failRemoteDownload = AtomicBoolean()
         withLocalPdfVisit(
             localFilename = "sent-local-fallback-offline.pdf",
             localContent = "%PDF-1.7 unreadable-by-renderer",
@@ -328,7 +329,7 @@ class ArtifactPdfDetectionTest {
                         fileUrlJson(server.url("/artifact-bytes/local-fallback-offline.pdf"))
                             .toJsonResponse()
                     "/artifact-bytes/local-fallback-offline.pdf" ->
-                        if (failRemoteDownload)
+                        if (failRemoteDownload.get())
                             MockResponse().setResponseCode(503).addHeader("Retry-After", "0")
                         else MockResponse().setBody("%PDF-1.7 remote-ok")
                     else -> null
@@ -338,7 +339,7 @@ class ArtifactPdfDetectionTest {
             model.select(pdfId, pdfItem)
             model.await<Content.LocalPdf>(pdfId)
 
-            failRemoteDownload = true
+            failRemoteDownload.set(true)
             model.previewStore.fallbackFromLocalPdf(pdfId)
             assertNull(model.observePreview(pdfId).value?.content)
             assertNull(model.awaitProblem(pdfId, ArtifactProblem.Temporary)?.content)

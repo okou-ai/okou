@@ -122,14 +122,14 @@ class ArtifactPdfPreviewCatalogTest {
     @Test
     fun catalogModelPreservesPinnedActivePdfAcrossPauseAndSwitchesToReplacedFileOnRefresh() {
         val pdfId = "10000000-1000-4000-8000-000000000094"
-        var fileVersion = 1
+        val fileVersion = AtomicInteger(1)
         val infoRequests = AtomicInteger()
         val v1Downloads = AtomicInteger()
         val v2Downloads = AtomicInteger()
         withPreviewCatalog { api, model ->
             api.onPath("/api/artifacts/catalog/$pdfId") {
                 val requestNumber = infoRequests.incrementAndGet()
-                if (fileVersion == 1) {
+                if (fileVersion.get() == 1) {
                     val title =
                         if (requestNumber == 1) "Versioned PDF" else "Versioned PDF (checked)"
                     val signedUrl =
@@ -189,7 +189,7 @@ class ArtifactPdfPreviewCatalogTest {
             checkNotNull(v1Source.pin()).close()
 
             // Replacing the artifact's underlying file on refresh selects a new cache key.
-            fileVersion = 2
+            fileVersion.set(2)
             model.pause()
             model.resume()
             val replaced =
@@ -214,7 +214,7 @@ class ArtifactPdfPreviewCatalogTest {
         val detailCalls = AtomicInteger()
         val referenceCalls = AtomicInteger()
         val pdfDownloads = AtomicInteger()
-        var demoteToText = false
+        val demoteToText = AtomicBoolean()
         withPreviewCatalog { api, model ->
             api.onPath("/api/artifacts/catalog/$pdfId") {
                 val n = detailCalls.incrementAndGet()
@@ -231,12 +231,13 @@ class ArtifactPdfPreviewCatalogTest {
             }
             api.onPath("/api/artifact-references/promotepdf") {
                 val n = referenceCalls.incrementAndGet()
-                val ext = if (demoteToText) "txt" else "pdf"
-                val sig = if (demoteToText) "txt$n" else "sig$n"
+                val asText = demoteToText.get()
+                val ext = if (asText) "txt" else "pdf"
+                val sig = if (asText) "txt$n" else "sig$n"
                 val filename = "report.$ext"
                 val url = api.server.url("/artifact-bytes/$filename?X-Amz-Signature=$sig")
                 val download = api.server.url("/artifact-bytes/$filename?sig=$n")
-                val type = if (demoteToText) "text/plain" else "application/pdf"
+                val type = if (asText) "text/plain" else "application/pdf"
                 """{"artifactId":"$pdfId","url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$download","downloadAllowed":true,"filename":"$filename","contentType":"$type","target":{"kind":"file","id":"$fileId"}}"""
                     .toJsonResponse()
             }
@@ -277,7 +278,7 @@ class ArtifactPdfPreviewCatalogTest {
             }
 
             // If the server changes the file's MIME away from PDF, revert cleanly to File.
-            demoteToText = true
+            demoteToText.set(true)
             model.pause()
             model.resume()
             val demoted = model.awaitContent<Content.Text>(pdfId)
@@ -339,11 +340,11 @@ class ArtifactPdfPreviewCatalogTest {
     fun closedPdfReopensCleanlyAfterReplacementOrTypeChange() {
         val artifactId = "10000000-1000-4000-8000-000000000104"
         val siteConvertedId = "10000000-1000-4000-8000-000000000105"
-        var mode = "pdf-v1"
-        var siteMode = false
+        val documentMode = AtomicReference("pdf-v1")
+        val siteMode = AtomicBoolean()
         withPreviewCatalog { api, model ->
             api.onPath("/api/artifacts/catalog/$artifactId") {
-                when (mode) {
+                when (val mode = documentMode.get()) {
                     "pdf-v1",
                     "pdf-v2" -> {
                         val version = mode.removePrefix("pdf-")
@@ -374,7 +375,7 @@ class ArtifactPdfPreviewCatalogTest {
                 }
             }
             api.onPath("/api/artifacts/catalog/$siteConvertedId") {
-                if (!siteMode) {
+                if (!siteMode.get()) {
                     api.catalogFile(
                         siteConvertedId,
                         "Deck PDF",
@@ -411,7 +412,7 @@ class ArtifactPdfPreviewCatalogTest {
             assertEquals("%PDF-v1", v1Source.file.readText())
 
             model.select(null)
-            mode = "pdf-v2"
+            documentMode.set("pdf-v2")
             model.select(artifactId)
             val v2Source = model.awaitPdfSource(artifactId)
             assertNotEquals(v1Source.cacheKey, v2Source.cacheKey)
@@ -419,7 +420,7 @@ class ArtifactPdfPreviewCatalogTest {
 
             // 2. Demote PDF to Image while closed -> reopening renders image cleanly.
             model.select(null)
-            mode = "image"
+            documentMode.set("image")
             model.select(artifactId)
             assertEquals(
                 Kind.Image,
@@ -428,11 +429,11 @@ class ArtifactPdfPreviewCatalogTest {
 
             // 3. Cache PDF again, close, then demote to plain text -> reopening renders text.
             model.select(null)
-            mode = "pdf-v2"
+            documentMode.set("pdf-v2")
             model.select(artifactId)
             model.awaitContent<Content.Pdf>(artifactId)
             model.select(null)
-            mode = "text"
+            documentMode.set("text")
             model.select(artifactId)
             assertEquals(Kind.File, model.awaitContent<Content.Text>(artifactId).item?.kind)
 
@@ -441,7 +442,7 @@ class ArtifactPdfPreviewCatalogTest {
             model.awaitContent<Content.Pdf>(siteConvertedId)
 
             model.select(null)
-            siteMode = true
+            siteMode.set(true)
             model.select(siteConvertedId)
             val actualKind = model.awaitContent<Content.HostedWeb>(siteConvertedId).item?.kind
             assertEquals(Kind.Website, actualKind)
