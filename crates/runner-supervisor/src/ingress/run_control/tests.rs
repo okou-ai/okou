@@ -214,7 +214,7 @@ async fn validate_everything_before_waking_the_reader() {
 
 #[tokio::test]
 async fn cancellation_is_registration_scoped_coalesced_and_joined() {
-    let h = Harness::start(
+    let mut h = Harness::start(
         (0..3)
             .map(|_| RawHttpAction::Respond(json_response("503 Unavailable", "{}")))
             .collect(),
@@ -227,6 +227,9 @@ async fn cancellation_is_registration_scoped_coalesced_and_joined() {
     let second = h.registry.register(b).await.unwrap();
     let gate = first.handle().transfer_guard().await;
     let _input = h.bind(a).await;
+    // Each bind starts a reconciliation read. Let the fixture capture its headers
+    // before unregister or shutdown can cancel the request mid-write.
+    h.server.next_request("initial read for a").await;
     for mode in ["cooperative", "hard", "cooperative", "hard"] {
         assert_eq!(
             h.post("cancel", json!({"runIds":[a,b],"mode":mode})).await,
@@ -235,6 +238,7 @@ async fn cancellation_is_registration_scoped_coalesced_and_joined() {
     }
     // b received its push between registration and observer attachment.
     let mut input = h.bind(b).await;
+    h.server.next_request("initial read for b").await;
     timeout(
         Duration::from_secs(2),
         second.handle().signals().hard().cancelled(),
@@ -253,6 +257,7 @@ async fn cancellation_is_registration_scoped_coalesced_and_joined() {
         .unwrap();
     let replacement = h.registry.register(a).await.unwrap();
     let _input = h.bind(a).await;
+    h.server.next_request("replacement read for a").await;
     drop(gate);
     h.post("cancel", json!({"runIds":[a],"mode":"cooperative"}))
         .await;
