@@ -53,7 +53,7 @@ function apple(options = {}) {
     "/v1/builds/b/buildBetaDetail": {
       data: {
         attributes: {
-          internalBuildState: "IN_BETA_TESTING",
+          internalBuildState: options.internalState ?? "IN_BETA_TESTING",
           externalBuildState: "IN_BETA_TESTING",
         },
       },
@@ -174,6 +174,13 @@ test("TestFlight requires a currently valid build assigned to each supported gro
     "Public",
   ]);
   await assert.rejects(
+    verifyDistribution(
+      apple({ internalState: "READY_FOR_BETA_TESTING" }),
+      beta,
+    ),
+    /not in testing for group Team/,
+  );
+  await assert.rejects(
     verifyDistribution(apple({ externalBuilds: [] }), beta),
     /unavailable to Public/,
   );
@@ -191,6 +198,10 @@ test("TestFlight requires a currently valid build assigned to each supported gro
 });
 
 test("bind the upload to the exact successful publisher step on the release source", () => {
+  const upload = {
+    name: `Verified iOS ${version} (${build}) at ${sha}`,
+    conclusion: "success",
+  };
   const read = (path) => {
     if (path.startsWith("git/ref/")) return { object: { type: "commit", sha } };
     if (path.includes("release-please"))
@@ -203,18 +214,18 @@ test("bind the upload to the exact successful publisher step on the release sour
       {
         name: "publish-ios-testflight",
         head_sha: sha,
-        steps: [
-          {
-            name: `Verified iOS ${version} (${build}) at ${sha}`,
-            conclusion: "success",
-          },
-        ],
+        steps: [upload],
       },
     ];
   };
   assert.equal(releaseCommit(read, version, build), sha);
   assert.throws(
     () => releaseCommit(read, version, "52"),
+    /No protected release/,
+  );
+  upload.conclusion = "skipped";
+  assert.throws(
+    () => releaseCommit(read, version, build),
     /No protected release/,
   );
 });
