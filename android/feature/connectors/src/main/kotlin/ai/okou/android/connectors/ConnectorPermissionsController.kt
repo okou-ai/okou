@@ -454,7 +454,9 @@ internal class ConnectorPermissionsController(
                             current
                         else current.copy(permissionSave = ConnectorPermissionSave.Idle)
                     }
-                    if (refreshCatalog && mutableState.value.slug == slug) catalogRead.replace()
+                    if (refreshCatalog && mutableState.value.slug == slug) {
+                        catalogRead.replace(keepScheduledRetry = true)
+                    }
                     val current = mutableState.value
                     val needsInitialGrants =
                         current.slug == slug &&
