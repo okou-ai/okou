@@ -4,6 +4,7 @@ import ai.okou.android.chat.ConnectorConversationAction as CardAction
 import ai.okou.android.chat.ConversationActionBlock as ActionBlock
 import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.settings.CodexResetRequest
 import java.util.Locale
 import org.commonmark.node.*
 import org.junit.Assert.*
@@ -392,7 +393,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         val expected =
             ExternalBlock.WorkspaceAction(
                 reset,
-                ConversationWorkspaceRequest.Reset(accountId, requestId),
+                CodexResetRequest(accountId, requestId),
             )
         assertEquals(expected, action(reset))
         assertUnavailable(
