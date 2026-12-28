@@ -823,6 +823,63 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
             }
         }
 
+    private fun withOverviewAndDetailPending(
+        loadBrowse: Boolean,
+        exercise: suspend (ConnectorApiFixture, ConnectorModel, CountDownLatch) -> Unit,
+    ) = withSingleThreadMainModel { fixture, model ->
+        val overview = LatchGate()
+        val detail = CountDownLatch(1)
+        releaseLatches(overview.release, detail) {
+            fixture.overviewReplyStarted = overview.started
+            fixture.overviewReplyGate = overview.release
+            fixture.detailReplyGate = detail
+            model.setOpen(true, loadBrowse = loadBrowse)
+            overview.started.awaitReady()
+            fixture.authorizeGmail()
+            exercise(fixture, model, overview.release)
+        }
+    }
+
+    @Test
+    fun firstOverviewKeepsReopenedAccountsWhileServiceDetailIsPending() =
+        withOverviewAndDetailPending(loadBrowse = true) { fixture, model, release ->
+            val catalog = checkNotNull(model.await { it.browse.data != null }.browse.data)
+            val gmail = catalog.entries.single { it.slug == "gmail" }
+            model.select(gmail.target, gmail)
+            model.await { it.accounts.data?.singleOrNull()?.id == CONNECTOR_GMAIL_ACCOUNT }
+
+            model.select(null)
+            withLatch({ fixture.accountsReplyGate = it }) {
+                model.select(gmail.target, gmail)
+                val pending = model.await { it.accounts.startedAt != null }
+                assertEquals(CONNECTOR_GMAIL_ACCOUNT, pending.selectedAccountContent?.single()?.id)
+
+                release.countDown()
+                val settled = model.await { it.connected.startedAt == null }
+                assertEquals(CONNECTOR_GMAIL_ACCOUNT, settled.selectedAccountContent?.single()?.id)
+                assertFalse(settled.canChangeAccounts)
+            }
+        }
+
+    @Test
+    fun firstOverviewKeepsSearchAccountAfterLeavingBeforeDetailLoads() =
+        withOverviewAndDetailPending(loadBrowse = false) { _, model, release ->
+            model.setFilter(ConnectorBrowseFilter("gmail", null))
+            val found = model.await { it.matches?.entries?.data != null }
+            val gmail =
+                checkNotNull(found.matches?.entries?.data).entries.single { it.slug == "gmail" }
+            model.select(gmail.target, gmail)
+            model.await { it.accounts.data?.singleOrNull()?.id == CONNECTOR_GMAIL_ACCOUNT }
+
+            model.select(null)
+            release.countDown()
+            val connected = model.await { it.connected.startedAt == null }.visibleConnected
+            assertEquals(
+                CONNECTOR_GMAIL_ACCOUNT,
+                connected?.get(gmail.target)?.accounts?.single()?.id,
+            )
+        }
+
     @Test
     fun firstOverviewSuppliesArtworkAndKeepsNewerAccountsAcrossServiceSwitches() =
         withSingleThreadMainModel { fixture, model ->
@@ -834,7 +891,9 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
                 model.setOpen(true)
                 captured.awaitReady()
 
+                model.await { it.browse.data != null }
                 fixture.addAccount("slack", CONNECTOR_SLACK_ACCOUNT)
+                fixture.icons = mapOf("slack" to FixtureConnectorIcon("slack-v2"))
                 model.select(slackTarget)
                 model.await { it.detail.data != null && it.accounts.data?.size == 1 }
 
@@ -846,10 +905,9 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
                 release.countDown()
                 val overview =
                     checkNotNull(model.await { it.connected.startedAt == null }.visibleConnected)
-                assertEquals(
-                    CONNECTOR_SLACK_ACCOUNT,
-                    overview.getValue(slackTarget).accounts.single().id,
-                )
+                val slack = overview.getValue(slackTarget)
+                assertEquals(CONNECTOR_SLACK_ACCOUNT, slack.accounts.single().id)
+                assertEquals("slack-v2.svg", slack.entry.icon?.url?.pathSegments?.last())
                 val calendar = overview.getValue(calendarTarget)
                 assertEquals(CONNECTOR_CALENDAR_SECONDARY, calendar.accounts.single().id)
                 assertEquals("calendar-v2.svg", calendar.entry.icon?.url?.pathSegments?.last())

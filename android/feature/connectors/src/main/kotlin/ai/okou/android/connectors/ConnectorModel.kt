@@ -1877,13 +1877,16 @@ class ConnectorModel(
     private fun ConnectorUiState.accountEntry(
         target: ConnectorTarget,
         cached: ServiceReadSnapshot?,
-    ): ConnectorEntry? =
-        connected.data?.get(target)?.entry
+    ): ConnectorEntry? {
+        val cachedEntry = cached?.detail?.data?.entry
+        return connected.data?.get(target)?.entry
             ?: detail.data?.entry?.takeIf { it.target == target }
-            ?: (target as? ConnectorTarget.Custom)?.let {
-                userCustomByTarget?.get(it)?.toConnectorEntry()
+            ?: when (target) {
+                is ConnectorTarget.Builtin -> cachedEntry ?: builtinCatalogEntry(target, filter)
+                is ConnectorTarget.Custom ->
+                    userCustomByTarget?.get(target)?.toConnectorEntry() ?: cachedEntry
             }
-            ?: cached?.detail?.data?.entry
+    }
 
     private fun publishAccounts(
         target: ConnectorTarget,
@@ -1901,14 +1904,11 @@ class ConnectorModel(
         val cached = recentServices.getFresh(target)
         if (cached != null) putRecentService(target, cached.copy(accounts = confirmed))
         mutableState.update { state ->
-            val knownServices = state.connected.data
-            val entry = state.accountEntry(target, cached)
             val services =
-                when {
-                    knownServices == null -> null
-                    accounts.isEmpty() -> knownServices - target
-                    entry != null -> knownServices + (target to ConnectedService(entry, accounts))
-                    else -> knownServices
+                state.connected.data?.let { known ->
+                    if (accounts.isEmpty()) return@let known - target
+                    val entry = state.accountEntry(target, cached) ?: return@let known
+                    known + (target to ConnectedService(entry, accounts))
                 }
             state.copy(
                 connected = state.connected.copy(data = services),
