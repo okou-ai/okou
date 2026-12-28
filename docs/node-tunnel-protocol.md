@@ -997,7 +997,9 @@ For a download with an existing destination, supply its file metadata in
 `existing`. Size is the unsigned byte count. The modification time consists
 of signed whole Unix seconds and a nanosecond fraction from 0 to 999999999.
 No query options or HTTP preconditions apply. Reject directories, unknown
-directions and unsupported versions before staging.
+directions and unsupported versions before staging. The sender needs a
+reliable byte count. If a source reports zero length but yields data, reject
+it as unsupported before offering or skipping the file.
 
 - `204` means skipped. The native quick check requires equal size, seconds
   and nonzero, equal nanosecond fractions. It assumes accurate timestamps.

@@ -16,6 +16,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Method, StatusCode, Version};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncReadExt;
 
 use super::{
     Conflict, Error, Native,
@@ -157,7 +158,7 @@ async fn accept(
         }
         Open::Download { path, existing } => {
             let path = resolve(path)?;
-            let source = LocalFile::open(&path).await?;
+            let source = open_source(&path).await?;
             let file = Info::from(&source.meta);
             if file.matches(existing) {
                 return Ok(http::empty_response(StatusCode::NO_CONTENT));
@@ -213,7 +214,7 @@ impl IrohSession {
 
     /// Copy one local file to an exact remote destination under the session's file grant.
     pub async fn upload_file(&self, local: &Path, remote: &str) -> Result<Outcome, TransferError> {
-        let source = LocalFile::open(local).await?;
+        let source = open_source(local).await?;
         let file = Info::from(&source.meta);
         let open = Open::Upload {
             path: remote.to_owned(),
@@ -257,6 +258,16 @@ impl IrohSession {
         stream::receive(io, stage, file.size, modified).await?;
         Ok(Outcome::Transferred(file.size))
     }
+}
+
+async fn open_source(path: &Path) -> super::Result<LocalFile> {
+    let mut source = LocalFile::open(path).await?;
+    // Some virtual files report zero length but yield data. Confirm EOF before
+    // offering an empty file or using its metadata to skip the transfer.
+    if source.meta.len() == 0 && source.file.read(&mut [0]).await? != 0 {
+        return Err(Error::Unsupported);
+    }
+    Ok(source)
 }
 
 async fn verify(path: &Path, before: &Metadata) -> super::Result<()> {

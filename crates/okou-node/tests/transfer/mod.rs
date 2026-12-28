@@ -114,6 +114,27 @@ async fn direct_single_files() -> TestResult {
     with_file_grant(vec![], round_trip).await
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn nonempty_sources_reporting_zero_length_cannot_clear_files() -> TestResult {
+    with_file_grant(vec![], async |session, home| {
+        let source = "/proc/version";
+        let upload = home.join("upload");
+        let download = home.join("download");
+        fs::write(&upload, b"original")?;
+        fs::write(&download, b"original")?;
+        let sent = session.upload_file(Path::new(source), "~/upload").await;
+        let received = session.download_file(source, &download).await;
+        for result in [sent, received] {
+            assert!(result.unwrap_err().to_string().contains("unsupported"));
+        }
+        assert_eq!(fs::read(upload)?, b"original");
+        assert_eq!(fs::read(download)?, b"original");
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 async fn directory_addresses_cannot_become_file_destinations() -> TestResult {
     with_file_grant(vec![], async |session, home| {
