@@ -567,6 +567,75 @@ fn complete_execution_reports_timeout_reason_with_recovery_finalization() {
 }
 
 #[test]
+#[cfg(feature = "test-support")]
+fn complete_execution_posts_while_a_live_telemetry_reply_is_outstanding() {
+    let _test_state_guard = lock_test_state();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), complete_with_pending_telemetry())
+                .await
+                .expect("completion must not wait for the blocked telemetry RPC");
+        });
+}
+
+#[cfg(feature = "test-support")]
+async fn complete_with_pending_telemetry() {
+    let server = &*COMPLETE_EXECUTION_MOCK_SERVER;
+    server.reset_async().await;
+    let _runtime_root_guard = TestRuntimeRootGuard::new();
+    let runtime = test_guest_runtime(
+        test_guest_config(server, Some("/help")),
+        test_http_client(server),
+    );
+    let complete = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/webhooks/run/complete")
+            .json_body_includes(r#"{"exitCode":0,"completion":{}}"#);
+        then.status(200)
+            .json_body(json!({"success":true,"status":"completed"}));
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("runner.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let paths = paths::GuestPaths::from_runtime_dir(dir.path());
+    paths::write_private(paths.metrics_log_file(), "{\"cpu\":3}\n").unwrap();
+    let telemetry = Telemetry::spawn_for_test(&paths, socket);
+    telemetry.flush_if_idle();
+    let (mut host, _) = listener.accept().await.unwrap();
+    let request = runner_rpc_proto::read_request(&mut host).await.unwrap();
+    assert_eq!(request.method, "run.telemetry");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(request.params.get()).unwrap(),
+        json!({"metrics":[{"cpu":3}]})
+    );
+
+    let (exit_code, _) = complete_execution(
+        0,
+        0,
+        Duration::ZERO,
+        CompletionState {
+            last_event_sequence: None,
+            failure_message: None,
+            disk_evidence: failure_diagnostics::DiskEvidence::None,
+            failure_diagnostic: None,
+            session_metadata: None,
+        },
+        &telemetry,
+        &runtime,
+    )
+    .await;
+    assert_eq!(exit_code, 0);
+    complete.assert_calls_async(1).await;
+    // The peer received the frame but the response was lost. The final pass
+    // must finish without opening another socket to repeat that frame.
+    drop(host);
+    assert!(!telemetry.final_flush_and_shutdown().await.unwrap().uploaded);
+}
+
+#[test]
 fn complete_execution_keeps_success_when_history_is_unavailable() {
     let _test_state_guard = lock_test_state();
     tokio::runtime::Builder::new_current_thread()

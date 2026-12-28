@@ -270,9 +270,23 @@ Credentials remain on the host. Each call uses the standard 400 KiB request
 limit, cancellation and terminal response checks. An independent incident
 slot keeps memory evidence deliverable during an ordinary upload.
 
-The Runner acknowledges a batch only after Axiom confirms every row.
-The Guest advances a source cursor after all parts of that source succeed.
-A lost reply can leave an already ingested batch eligible for a later flush.
+The Runner acknowledges a batch only after Axiom confirms every row. A timeout
+can hide a successful write. Failure logs identify the sink, delivery mode,
+row count, encoded size, elapsed time and receipt outcome without payloads.
+
+For ordinary diagnostics, one Guest uploader remembers its read position and
+the unsent parts of each bounded read. A known non-dispatch can be retried.
+An attempted part with an unknown or incomplete receipt is a failure and is
+never replayed by that uploader. This can lose unaccepted rows. A local cursor
+write failure does not rewind the running uploader. There is no deduplication
+guarantee across process restarts.
+
+Successful execution can wake an idle uploader during output preparation.
+Run completion waits for the prepared outputs and proceeds independently of
+the upload. After producers stop, the final pass collects new records and any
+unsent parts within the existing shutdown budget. OOM evidence retains its
+separate bounded attempts and local persistence.
+
 Without the service, the Guest skips remote delivery and still persists
 bounded OOM evidence locally. The Guest has no HTTP telemetry transport.
 

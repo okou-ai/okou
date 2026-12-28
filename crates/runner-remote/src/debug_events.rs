@@ -87,13 +87,9 @@ impl Sink {
         url: String,
         token: String,
     ) -> Result<(mpsc::Sender<Batch>, Guard), reqwest::Error> {
-        let ingest = AxiomIngest::new(
-            url,
-            token,
-            INGEST_BYTES,
-            INGEST_EVENTS,
-            report_ingest_failure,
-        )?;
+        let ingest = AxiomIngest::new(url, token, INGEST_BYTES, INGEST_EVENTS, |batch| {
+            report_ingest_failure(batch.failure)
+        })?;
         Ok(ingest.spawn(QUEUE_BATCHES, FLUSH_INTERVAL))
     }
 
@@ -283,6 +279,7 @@ fn report_ingest_failure(failure: IngestFailure) {
         IngestFailure::Rejected(status) => {
             tracing::warn!(status = %status, "debug event Axiom ingest rejected");
         }
+        IngestFailure::DeadlineExceeded => tracing::warn!("debug event Axiom ingest timed out"),
         IngestFailure::Request { timeout } => {
             tracing::warn!(timeout, "debug event Axiom ingest failed");
         }

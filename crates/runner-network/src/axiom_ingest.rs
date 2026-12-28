@@ -1,12 +1,12 @@
 //! Bounded Axiom delivery for Runner diagnostic sinks.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use reqwest::{Client, StatusCode, redirect::Policy};
 use serde::{Deserialize, de::IgnoredAny};
 use tokio::{
     sync::mpsc,
-    time::{Instant, MissedTickBehavior, interval_at, timeout},
+    time::{Instant, MissedTickBehavior, interval_at, timeout, timeout_at},
 };
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
@@ -23,7 +23,7 @@ pub fn edge_ingest_url(origin: &str, dataset: &str) -> String {
 }
 
 /// Safe metadata for reporting an unsuccessful diagnostic batch.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum IngestFailure {
     /// The supplied batch is empty, unserializable or exceeds a local limit.
     InvalidBatch,
@@ -34,6 +34,8 @@ pub enum IngestFailure {
         /// Whether the request timed out.
         timeout: bool,
     },
+    /// The caller's deadline expired while waiting for the upload or receipt.
+    DeadlineExceeded,
     /// The response body could not be read as a bounded receipt.
     UnverifiedReceipt {
         /// Event count in the submitted batch.
@@ -50,6 +52,31 @@ pub enum IngestFailure {
         /// Number of entries in the failure details array.
         failure_details: usize,
     },
+}
+
+/// Safe counters for one failed attempt. Never pass URLs, bodies or errors from
+/// the HTTP client to the logging callback.
+#[derive(Debug)]
+pub struct FailedBatch {
+    pub failure: IngestFailure,
+    pub event_count: usize,
+    pub body_bytes: usize,
+    pub elapsed_ms: u128,
+    pub mode: &'static str,
+}
+
+impl FailedBatch {
+    /// A missing or unreadable reply does not establish rejection.
+    pub fn outcome(&self) -> &'static str {
+        match self.failure {
+            IngestFailure::InvalidBatch => "invalid_batch",
+            IngestFailure::Rejected(_) => "rejected",
+            IngestFailure::DeadlineExceeded
+            | IngestFailure::Request { .. }
+            | IngestFailure::UnverifiedReceipt { .. } => "unconfirmed",
+            IngestFailure::IncompleteReceipt { .. } => "incomplete_receipt",
+        }
+    }
 }
 
 /// An accepted diagnostic item that the worker owns through all its event pushes.
@@ -79,7 +106,7 @@ pub struct AxiomIngest {
     token: String,
     max_bytes: usize,
     max_events: usize,
-    report_failure: fn(IngestFailure),
+    report_failure: Arc<dyn Fn(FailedBatch) + Send + Sync>,
     body: Vec<u8>,
     events: usize,
 }
@@ -95,7 +122,7 @@ impl AxiomIngest {
         token: String,
         max_bytes: usize,
         max_events: usize,
-        report_failure: fn(IngestFailure),
+        report_failure: impl Fn(FailedBatch) + Send + Sync + 'static,
     ) -> Result<Self, reqwest::Error> {
         let client = Client::builder()
             .timeout(REQUEST_TIMEOUT)
@@ -107,7 +134,7 @@ impl AxiomIngest {
             token,
             max_bytes,
             max_events,
-            report_failure,
+            report_failure: Arc::new(report_failure),
             body: Vec::new(),
             events: 0,
         })
@@ -121,7 +148,7 @@ impl AxiomIngest {
             token: self.token.clone(),
             max_bytes: self.max_bytes,
             max_events: self.max_events,
-            report_failure: self.report_failure,
+            report_failure: self.report_failure.clone(),
             body: Vec::new(),
             events: 0,
         }
@@ -202,20 +229,60 @@ impl AxiomIngest {
         let expected = std::mem::take(&mut self.events);
         self.body.push(b']');
         let body = std::mem::take(&mut self.body);
-        if let Err(failure) = self.send(body, expected).await {
-            (self.report_failure)(failure);
-        }
+        let _ = self.send_reported(Ok(body), expected, "queued", None).await;
     }
 
     /// Send a complete batch now. RPC callers may acknowledge only a matching receipt.
     pub async fn ingest_confirmed(&self, events: &[serde_json::Value]) -> bool {
-        match self.ingest_batch(events).await {
-            Ok(_) => true,
-            Err(failure) => {
-                (self.report_failure)(failure);
-                false
-            }
-        }
+        self.send_reported(self.encode(events), events.len(), "receipt_required", None)
+            .await
+            .is_ok()
+    }
+
+    /// Apply the RPC work deadline inside the same accounting boundary as HTTP.
+    /// The caller retains its terminal response budget.
+    ///
+    /// # Errors
+    /// Returns the failure, including expiry of the caller's own deadline.
+    pub async fn ingest_confirmed_until(
+        &self,
+        events: &[serde_json::Value],
+        deadline: Instant,
+    ) -> Result<(), IngestFailure> {
+        self.send_reported(
+            self.encode(events),
+            events.len(),
+            "receipt_required",
+            Some(deadline),
+        )
+        .await
+    }
+
+    async fn send_reported(
+        &self,
+        body: Result<Vec<u8>, IngestFailure>,
+        event_count: usize,
+        mode: &'static str,
+        deadline: Option<Instant>,
+    ) -> Result<(), IngestFailure> {
+        let started = Instant::now();
+        let body_bytes = body.as_ref().map_or(0, Vec::len);
+        let send = async { self.send(body?, event_count).await.map(|_| ()) };
+        let result = match deadline {
+            Some(deadline) => timeout_at(deadline, send)
+                .await
+                .unwrap_or(Err(IngestFailure::DeadlineExceeded)),
+            None => send.await,
+        };
+        result.inspect_err(|&failure| {
+            (self.report_failure)(FailedBatch {
+                failure,
+                event_count,
+                body_bytes,
+                elapsed_ms: started.elapsed().as_millis(),
+                mode,
+            })
+        })
     }
 
     /// Return the HTTP status only after verifying the full receipt.
@@ -223,6 +290,10 @@ impl AxiomIngest {
         &self,
         events: &[serde_json::Value],
     ) -> Result<StatusCode, IngestFailure> {
+        self.send(self.encode(events)?, events.len()).await
+    }
+
+    fn encode(&self, events: &[serde_json::Value]) -> Result<Vec<u8>, IngestFailure> {
         if events.is_empty() || events.len() > self.max_events {
             return Err(IngestFailure::InvalidBatch);
         }
@@ -230,7 +301,7 @@ impl AxiomIngest {
         if body.len() > self.max_bytes {
             return Err(IngestFailure::InvalidBatch);
         }
-        self.send(body, events.len()).await
+        Ok(body)
     }
 
     async fn send(&self, body: Vec<u8>, expected: usize) -> Result<StatusCode, IngestFailure> {
@@ -417,7 +488,7 @@ mod tests {
     #[tokio::test]
     async fn spawn_defers_first_interval_tick_and_flushes_at_interval() {
         static FAILURES: AtomicUsize = AtomicUsize::new(0);
-        fn record_failure(failure: IngestFailure) {
+        fn record_failure(failure: FailedBatch) {
             FAILURES.fetch_add(1, Ordering::SeqCst);
             panic!("unexpected ingest failure: {failure:?}");
         }
