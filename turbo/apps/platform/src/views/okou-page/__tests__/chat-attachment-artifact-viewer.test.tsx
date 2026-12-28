@@ -580,7 +580,7 @@ test("chat-attachment-artifact-viewer-006 each open chat navigates only its own 
         files[0].url,
       );
     });
-    click(await findAction("button", "Next image artifact", dialog));
+    click(await findAction("button", "2 / 2 · " + files[1].filename, dialog));
     await waitFor(() => {
       return expect(dialog.querySelector("img")).toHaveAttribute(
         "src",
@@ -602,7 +602,7 @@ test("chat-attachment-artifact-viewer-006 each open chat navigates only its own 
       within(side).getByTestId("artifact-sidebar-body-image"),
     ).toHaveAttribute("src", left[1].url);
   });
-  click(await findAction("button", "Previous image artifact", side));
+  click(await findAction("button", "1 / 2 · " + left[0].filename, side));
   await waitFor(() => {
     return expect(
       within(side).getByTestId("artifact-sidebar-body-image"),
