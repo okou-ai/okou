@@ -144,6 +144,18 @@ describe("GitHub OAuth", () => {
       },
     },
     {
+      scenario: "HTML 522 during token exchange",
+      operation: "token_exchange",
+      response: () => {
+        return HttpResponse.html(`<p>${PRIVATE_VALUE}</p>`, { status: 522 });
+      },
+      diagnostics: {
+        failureKind: "oauth_http",
+        httpStatus: 522,
+        providerResponse: "received",
+      },
+    },
+    {
       scenario: "profile transport failure after a successful token exchange",
       operation: "profile",
       response: () => {
@@ -197,13 +209,16 @@ describe("GitHub OAuth", () => {
   ])(
     "safely attributes $scenario",
     async ({ operation, response, diagnostics }) => {
+      const requests: string[] = [];
       server.use(
         http.post(TOKEN_URL, () => {
+          requests.push("token");
           return operation === "token_exchange"
             ? response()
             : HttpResponse.json(TOKEN);
         }),
         http.get(PROFILE_URL, () => {
+          requests.push("profile");
           return response();
         }),
       );
@@ -216,6 +231,9 @@ describe("GitHub OAuth", () => {
         ...diagnostics,
         oauthOperation: operation,
       });
+      expect(requests).toStrictEqual(
+        operation === "token_exchange" ? ["token"] : ["token", "profile"],
+      );
       expect(JSON.stringify(recorded)).not.toContain(PRIVATE_VALUE);
     },
   );
