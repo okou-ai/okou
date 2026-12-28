@@ -4,11 +4,13 @@ import {
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
 import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  FeatureSwitchKey,
+  googleRemediationSwitch,
+} from "@okouai/core/feature-switch-key";
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import type { ConnectorRuntimeMethod } from "./connector-catalog-runtime.service";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
-import { workspaceMcpOnly } from "./google-workspace-access";
 import { optionalEnv } from "../../lib/env";
 
 const googleUserClient = {
@@ -42,7 +44,10 @@ export function startConnectorOAuthClient(
   }
   const gmail =
     runtime.connectorSlug === "gmail" && runtime.authMethodId === "oauth";
-  const useUserClient = gmail && features && workspaceMcpOnly(features);
+  const useUserClient =
+    gmail &&
+    features &&
+    isFeatureEnabled(googleRemediationSwitch(runtime.connectorSlug), features);
   const authClient = resolveConnectorAuthClient(
     useUserClient ? googleUserClient : client,
     optionalEnv,
