@@ -22,6 +22,7 @@ import {
 import { db$ } from "../external/db";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { toolRulesWhere } from "./connector-tool-policy";
+import { isOriginalGmailOAuthClient } from "./connector-oauth-request.service";
 import { chatConnectorExecutionReadPlan } from "./chat-connector-execution";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import {
@@ -122,6 +123,7 @@ export const runningToolAccount$ = command(
         chatThreadId: activeAgentRuns.chatThreadId,
         externalId: connectors.externalId,
         methodId: connectors.authMethod,
+        oauthClientId: connectors.oauthClientId,
         methods: connectorCatalogEntries.authMethods,
         grantedScopes: connectors.oauthGrantedScopes,
         email: connectors.externalEmail,
@@ -162,6 +164,14 @@ export const runningToolAccount$ = command(
       .where(and(currentCatalogSchema, selectedAccount(owner)));
     signal.throwIfAborted();
     if (!row?.mcp || !row.binding || !row.externalId) {
+      return null;
+    }
+    // A Run can outlive a Gmail reconnect or a catalog promotion. Recheck
+    // the current grant at admission even if the Run still lists this tool.
+    if (
+      owner.slug === "gmail" &&
+      !isOriginalGmailOAuthClient(row.oauthClientId)
+    ) {
       return null;
     }
     const method = row.methods.find(({ id }) => {

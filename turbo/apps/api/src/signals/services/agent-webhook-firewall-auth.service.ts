@@ -69,7 +69,6 @@ import {
   connectorRefreshMetadataHasRefreshableSecret,
   getConnectorRuntimeBindingPlatformSecretName,
   getConnectorRuntimeBindingSecretName,
-  resolveConnectorAuthClient,
   type ConnectorAuthClient,
   type ConnectorAuthMethodAccessMetadata,
   type ConnectorAuthMethodRuntimeMetadata,
@@ -109,6 +108,7 @@ import { command } from "ccstate";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
 import { env, optionalEnv } from "../../lib/env";
+import { resolveConnectorOAuthClient } from "./connector-oauth-request.service";
 import { badRequestMessage, insufficientCredits } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
@@ -752,6 +752,7 @@ interface RefreshState extends RefreshStateRow {
 }
 
 interface RefreshStateRow {
+  readonly oauthClientId: string | null;
   readonly stateRevision: string | null;
   readonly authMethod: string | null;
   readonly connectorId: string | null;
@@ -781,7 +782,6 @@ type PreparedRefreshTokenContext = {
   readonly connectorSlug: ConnectorSlug;
   readonly authMethodId: ConnectorAuthMethodId;
   readonly runtimeMethod: ConnectorRuntimeMethod;
-  readonly authClient?: ConnectorAuthClient;
   readonly context: RefreshTokenContext;
 };
 
@@ -1221,23 +1221,11 @@ function prepareRefreshTokenContext(
     return null;
   }
   const accessMetadata = connectorAccess.accessMetadata;
-  const clientConfig = connectorAccess.runtimeMethod.method.client;
-  const authClient = clientConfig
-    ? resolveConnectorAuthClient(clientConfig, optionalEnv)
-    : undefined;
-  if (clientConfig && !authClient) {
-    L.debug(
-      `${connectorSlug} connector client not configured, skipping token refresh`,
-    );
-    return null;
-  }
-
   return {
     connectorId: connectorAccess.connectorId,
     connectorSlug: connectorAccess.runtimeMethod.connectorSlug,
     authMethodId: connectorAccess.runtimeMethod.authMethodId,
     runtimeMethod: connectorAccess.runtimeMethod,
-    ...(authClient ? { authClient } : {}),
     context: {
       inputSources: Object.fromEntries(
         Object.entries(accessMetadata.inputs).map(([inputName, metadata]) => {
@@ -1400,6 +1388,7 @@ const loadBuiltinFirewallRefreshState$ = command(
       .select({
         account: {
           authMethod: connectors.authMethod,
+          oauthClientId: connectors.oauthClientId,
           connectorId: connectors.id,
           storageVersion: connectors.storageVersion,
           stateRevision: sql`${connectors.updatedAt}::text`.mapWith(
@@ -1626,11 +1615,14 @@ function refreshFailureUpdate(
   };
 }
 
+interface ProviderRefreshArgs {
+  readonly prepared: PreparedRefreshTokenContext;
+  readonly authClient: ConnectorAuthClient | undefined;
+  readonly inputs: Readonly<Record<string, string>>;
+}
+
 function refreshPreparedConnectorAccessToken(
-  args: {
-    readonly prepared: PreparedRefreshTokenContext;
-    readonly inputs: Readonly<Record<string, string>>;
-  },
+  args: ProviderRefreshArgs,
   signal: AbortSignal,
 ) {
   return refreshConnectorAuthProviderAccessTokenWithMethod(
@@ -1639,9 +1631,7 @@ function refreshPreparedConnectorAccessToken(
       connectorSlug: args.prepared.connectorSlug,
       authMethodId: args.prepared.authMethodId,
       method: args.prepared.runtimeMethod.method,
-      ...(args.prepared.authClient
-        ? { authClient: args.prepared.authClient }
-        : {}),
+      ...(args.authClient ? { authClient: args.authClient } : {}),
       inputs: args.inputs,
     },
     signal,
@@ -1829,10 +1819,7 @@ const refreshStoredAccessToken$ = command(
 const GOOGLE_OAUTH_REFRESH_MAX_ATTEMPTS = 3;
 
 async function refreshPreparedAccessTokenWithRecovery(
-  args: {
-    readonly prepared: PreparedRefreshTokenContext;
-    readonly inputs: Readonly<Record<string, string>>;
-  },
+  args: ProviderRefreshArgs,
   signal: AbortSignal,
 ) {
   const maxAttempts = isGoogleOAuthConnectorSlug(args.prepared.connectorSlug)
@@ -1891,6 +1878,14 @@ const refreshPreparedStoredAccessToken$ = command(
   ): Promise<RefreshAccessTokenResult> {
     const { refreshArgs, prepared, state } = args;
 
+    // The grant may have changed since the Run started. Use the same
+    // statement snapshot for the refresh token and its issuing client.
+    const authClient = resolveConnectorOAuthClient(prepared.runtimeMethod, {
+      oauthClientId: state.oauthClientId,
+    });
+    if (prepared.runtimeMethod.method.client && !authClient) {
+      return { ok: false };
+    }
     const refreshSignal = get(rootSignal$);
     const inputs = refreshInputsFromState({
       accessSourceKey: refreshArgs.accessSourceKey,
@@ -1898,7 +1893,7 @@ const refreshPreparedStoredAccessToken$ = command(
     });
     const { refreshResult, retryAttempted, attemptCount, firstProviderStatus } =
       await refreshPreparedAccessTokenWithRecovery(
-        { prepared, inputs },
+        { prepared, authClient, inputs },
         refreshSignal,
       );
     if (!refreshResult.ok) {

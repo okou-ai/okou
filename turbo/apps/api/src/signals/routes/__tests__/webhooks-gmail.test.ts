@@ -535,10 +535,10 @@ async function startTwoGmailOauths() {
 async function workflowAdminTwoAccountsParallel() {
   const accountA = gmailAccount("first");
   const accountB = gmailAccount("second");
-  const { admin, firstAuthUrl, secondAuthUrl } = await startTwoGmailOauths();
   const codeA = `code-a-${randomUUID()}`;
   const codeB = `code-b-${randomUUID()}`;
   mockGmailOAuthByCode({ [codeA]: accountA, [codeB]: accountB });
+  const { admin, firstAuthUrl, secondAuthUrl } = await startTwoGmailOauths();
   await Promise.all([
     completeGmailOauth(firstAuthUrl, codeA),
     completeGmailOauth(secondAuthUrl, codeB),
@@ -740,10 +740,10 @@ async function deniedFirstAndDeletedSecondGmail(
   const accountA = gmailAccount("first");
   const accountB = gmailAccount("second");
   mockGmailApi(["100", "200"]);
-  const { admin, firstAuthUrl, secondAuthUrl } = await startTwoGmailOauths();
   const codeA = `code-a-${randomUUID()}`;
   const codeB = `code-b-${randomUUID()}`;
   mockGmailOAuthByCode({ [codeA]: accountA, [codeB]: accountB });
+  const { admin, firstAuthUrl, secondAuthUrl } = await startTwoGmailOauths();
   await Promise.all([
     completeGmailOauth(firstAuthUrl, codeA),
     completeGmailOauth(secondAuthUrl, codeB),
@@ -876,6 +876,47 @@ describe("confirmed Gmail trigger accounts", () => {
     };
     return { actor, authenticate, workflowId, mcp, create };
   }
+
+  it.each([true, false])(
+    "refreshes the original Gmail grant for watch registration after switching away from remediation=%s",
+    async (enabled) => {
+      const gmail = mockGmailApi(["100"]);
+      const { actor, create } = await review();
+      await fixture.connectors.updateFeatureSwitches(actor, {
+        _googleOAuthRemediation: enabled,
+      });
+      await fixture.connectGmail(actor);
+      await fixture.connectors.updateFeatureSwitches(actor, {
+        _googleOAuthRemediation: !enabled,
+      });
+      mockNow(now() + 2 * 60 * 60 * 1000);
+      const prefix = enabled ? "google-user-client" : "google-client";
+      server.use(
+        http.post(
+          "https://oauth2.googleapis.com/token",
+          async ({ request }) => {
+            const form = new URLSearchParams(await request.text());
+            if (
+              form.get("grant_type") !== "refresh_token" ||
+              form.get("client_id") !== `${prefix}-id` ||
+              form.get("client_secret") !== `${prefix}-secret`
+            ) {
+              return HttpResponse.json(
+                { error: "invalid_client" },
+                { status: 401 },
+              );
+            }
+            return HttpResponse.json({
+              access_token: "refreshed-watch",
+              expires_in: 3600,
+            });
+          },
+        ),
+      );
+      await accept(create(), [201]);
+      expect(gmail.watchTokens).toStrictEqual(["refreshed-watch"]);
+    },
+  );
 
   it("does not treat an explicit email as permission to use another inbox or the default", async () => {
     const gmail = mockGmailApi(["100"]);

@@ -3,6 +3,7 @@ import {
   workspaceMcpOnly,
   canForwardGmail,
 } from "./google-workspace-access";
+import { isOriginalGmailOAuthClient } from "./connector-oauth-request.service";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
@@ -100,6 +101,7 @@ function builtinMcpAccounts(scope$: Computed<Promise<RunMcpConnectorScope>>) {
         id: connectors.id,
         slug: connectors.connectorSlug,
         authMethod: connectors.authMethod,
+        oauthClientId: connectors.oauthClientId,
         automaticAuthType: connectors.automaticAuthType,
         storageVersion: connectors.storageVersion,
         needsReconnect: connectors.needsReconnect,
@@ -123,6 +125,12 @@ function builtinMcpAccounts(scope$: Computed<Promise<RunMcpConnectorScope>>) {
         ),
       );
     return rows.flatMap((row) => {
+      if (
+        row.slug === "gmail" &&
+        !isOriginalGmailOAuthClient(row.oauthClientId)
+      ) {
+        return [];
+      }
       return row.slug !== null && builtinAccounts.get(row.slug) === row.id
         ? [{ ...row, slug: row.slug }]
         : [];

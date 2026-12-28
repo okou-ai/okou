@@ -1615,6 +1615,7 @@ export interface PreparedBuiltinConnectorTokenConnection {
   readonly connectorTokenState: PreparedBuiltinConnectorTokenState;
   readonly featureSwitchContext: FeatureSwitchContext;
   readonly userInfo: ExternalUserInfo | null;
+  readonly oauthClientId: string | null;
   readonly oauthRequestedScopes: readonly string[];
   readonly oauthGrantedScopes: readonly string[];
   readonly tokenExpiresAt: Date | null;
@@ -1648,6 +1649,7 @@ function builtinConnectorTokenConnectionValues(
       target: {
         kind: "builtin" as const,
         connectorSlug: connection.runtimeMethod.connectorSlug,
+        oauthClientId: connection.oauthClientId,
         identity:
           connection.userInfo === null
             ? {
@@ -1682,6 +1684,7 @@ interface BuiltinConnectorTokenConnectionArgs {
   readonly snapshot: ConnectorRuntimeSelection;
   readonly outputs: BuiltinConnectorTokenOutputValues;
   readonly userInfo: ExternalUserInfo | null;
+  readonly oauthClientId?: string | null;
   readonly oauthRequestedScopes: readonly string[];
   readonly oauthGrantedScopes: readonly string[];
   readonly expiresIn?: number;
@@ -1827,6 +1830,7 @@ export const prepareBuiltinConnectorTokenConnection$ = command(
       connectorTokenState,
       featureSwitchContext,
       userInfo: args.userInfo,
+      oauthClientId: args.oauthClientId ?? null,
       oauthRequestedScopes: args.oauthRequestedScopes,
       oauthGrantedScopes: args.oauthGrantedScopes,
       tokenExpiresAt,
