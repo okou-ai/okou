@@ -431,16 +431,19 @@ internal class DocumentTree(
     }
 
     // Check each batch against the rest of the cursor before touching any name in it.
-    private fun deletionBatch(parent: PhoneDocument) =
+    private fun deletionBatch(parent: PhoneDocument, limit: Int) =
         query(childrenUri(parent)) { cursor ->
-            val rows = cursor.documents(1024) { _, _ -> true }
+            val rows = cursor.documents(limit) { _, _ -> true }
             val names = rows.mapTo(mutableSetOf()) { it.name }
             if (names.size != rows.size) throw AmbiguousDocument()
+            var more = false
             while (cursor.moveToNext()) {
                 signal.throwIfCanceled()
                 if (cursor.getString(1) in names) throw AmbiguousDocument()
+                more = true
             }
-            rows
+            cursor.requireComplete()
+            rows to more
         }
 
     // Keep commits short so access changes can interrupt a long operation.
@@ -450,11 +453,12 @@ internal class DocumentTree(
         directoryKey: Any,
         location: File,
         commit: (() -> Unit) -> Unit,
+        limit: Int = 4096,
     ) {
         val directory = localDirectory(parent) ?: throw SecurityException()
         directory.use {
-            while (true) {
-                val batch = deletionBatch(parent)
+            do {
+                val (batch, more) = deletionBatch(parent, limit)
                 if (batch.isEmpty()) return
                 // Follow the pinned descriptor itself, never a child link.
                 val pinned =
@@ -479,7 +483,15 @@ internal class DocumentTree(
                     val file = File(directory.path, entry.name)
                     val key = checkType(entry, file)
                     if (entry.directory) {
-                        removeContents(depth + 1, entry, key, File(location, entry.name), commit)
+                        // Share the extra space across ancestors, keeping 1,024 slots per level.
+                        removeContents(
+                            depth + 1,
+                            entry,
+                            key,
+                            File(location, entry.name),
+                            commit,
+                            maxOf(1024, limit - batch.size),
+                        )
                     }
                     commit {
                         // Recheck both names locally without querying the provider again.
@@ -488,8 +500,7 @@ internal class DocumentTree(
                         Files.delete(file.toPath())
                     }
                 }
-                if (batch.size < 1024) return
-            }
+            } while (more)
         }
     }
 
