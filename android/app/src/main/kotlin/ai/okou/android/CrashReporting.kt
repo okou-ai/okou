@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SignedTransferHttpException
 import io.sentry.Breadcrumb
 import io.sentry.SentryEvent
 import io.sentry.SentryLevel
@@ -7,15 +9,6 @@ import io.sentry.android.core.SentryAndroid
 
 internal object CrashReporting {
     private const val MAX_BREADCRUMBS = 12
-    private val httpFailure =
-        Regex("""(?:API request|Signed transfer) failed with HTTP ([1-5][0-9]{2})""")
-    private val apiFailures =
-        setOf(
-            "An authenticated workspace session is required",
-            "API transport failed",
-            "Incompatible API response",
-            "An Android app update is required",
-        )
     private val lifecycleStates =
         mapOf(
             "app.lifecycle" to setOf("foreground", "background"),
@@ -69,14 +62,10 @@ internal object CrashReporting {
         event.request = null
         event.message = null
         // Nested and suppressed exceptions can include response snippets or signed URLs.
-        val statuses = mutableSetOf<String>()
-        event.exceptions?.forEach { exception ->
-            val value = exception.value ?: return@forEach
-            val status = httpFailure.matchEntire(value)?.groupValues?.get(1)
-            if (status != null) statuses.add(status)
-            else if (value !in apiFailures) exception.value = null
-        }
-        event.setTag("http.status_code", statuses.singleOrNull())
+        event.exceptions?.forEach { it.value = null }
+        val status = event.throwable?.httpStatus()
+        if (status != null && status in 100..599)
+            event.setTag("http.status_code", status.toString())
 
         event.contexts.trace?.setData("thread.name", null)
         event.threads?.forEach { thread -> thread.name = thread.isMain?.let(::threadRole) }
@@ -92,6 +81,19 @@ internal object CrashReporting {
         event.breadcrumbs =
             event.breadcrumbs?.mapNotNull(::sanitizeBreadcrumb)?.takeLast(MAX_BREADCRUMBS)
         return event
+    }
+
+    private fun Throwable.httpStatus(): Int? {
+        var error: Throwable? = this
+        val seen = mutableSetOf<Throwable>()
+        while (error != null && seen.add(error)) {
+            when (error) {
+                is ApiFailure.Http -> return error.status
+                is SignedTransferHttpException -> return error.status
+            }
+            error = error.cause
+        }
+        return null
     }
 
     private fun threadRole(main: Boolean) = if (main) "main" else "worker"

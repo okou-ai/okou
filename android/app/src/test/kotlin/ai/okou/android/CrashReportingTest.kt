@@ -40,44 +40,43 @@ class CrashReportingTest {
     }
 
     @Test
-    fun nestedFailuresKeepOnlyCompleteApiMessagesAndAnUnambiguousHttpStatus() {
-        val event = SentryEvent()
+    fun wrappedApiFailureKeepsStatusWithoutExceptionOrRequestText() {
+        val failure = ApiFailure.Http(403, "private-code", "private-text", null)
+        val wrapper = ApiFailure.IncompatibleResponse(failure)
+        val event = SentryEvent(wrapper)
         event.request = Request().apply { url = "https://example.org/private-signature" }
         event.message = Message().apply { formatted = "private-message" }
         event.exceptions =
             listOf(
+                SentryException().apply { value = failure.message },
+                SentryException().apply { value = wrapper.message },
                 SentryException().apply {
                     type = "JsonDecodingException"
                     value = "JSON input: private-chat"
                 },
-                SentryException().apply { value = ApiFailure.IncompatibleResponse().message },
-                SentryException().apply {
-                    value = ApiFailure.Http(403, "private-code", "private-text", null).message
-                },
-                SentryException().apply { value = "API request failed with HTTP 503\nprivate-url" },
-                SentryException().apply { value = "API request failed with HTTP 999" },
             )
 
         val report = report(event)
-        assertTrue(report.contains("JsonDecodingException"))
-        assertTrue(report.contains("Incompatible API response"))
-        assertTrue(report.contains("API request failed with HTTP 403"))
         assertEquals("403", event.getTag("http.status_code"))
+        assertTrue(report.contains("JsonDecodingException"))
+        assertFalse(report.contains(checkNotNull(failure.message)))
+        assertFalse(report.contains(checkNotNull(wrapper.message)))
         assertFalse(report.contains("private-"))
-        assertFalse(report.contains("HTTP 999"))
     }
 
     @Test
-    fun distinctHttpFailuresKeepBothDescriptionsWithoutPickingOneStatus() {
-        val event = SentryEvent()
-        event.exceptions =
-            listOf(
-                SentryException().apply { value = ApiFailure.Http(403, null, null, null).message },
-                SentryException().apply { value = SignedTransferHttpException(503, null).message },
-            )
-        val report = report(event)
-        assertTrue(report.contains("API request failed with HTTP 403"))
-        assertTrue(report.contains("Signed transfer failed with HTTP 503"))
+    fun signedTransferKeepsItsStatus() {
+        val event = SentryEvent(SignedTransferHttpException(503, null))
+        report(event)
+        assertEquals("503", event.getTag("http.status_code"))
+    }
+
+    @Test
+    fun exceptionTextCannotSupplyAnHttpStatus() {
+        val text = checkNotNull(ApiFailure.Http(503, null, null, null).message)
+        val event = SentryEvent(IllegalStateException(text))
+        event.exceptions = listOf(SentryException().apply { value = text })
+        assertFalse(report(event).contains(text))
         assertNull(event.getTag("http.status_code"))
     }
 
