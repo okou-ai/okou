@@ -1060,6 +1060,12 @@ test(
       history.root,
     );
     const fixture = await inbox.entitled();
+    // An unavailable download keeps the current file as a Teams reference.
+    server.use(
+      http.get(downloadUrl, () => {
+        return new HttpResponse(null, { status: 404 });
+      }),
+    );
     const execution = await fixture.receive(
       teamsMessageActivityForTest(installation, {
         text: "<at>Nova</at> ship the Teams dispatch",
