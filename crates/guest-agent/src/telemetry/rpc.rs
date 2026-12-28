@@ -11,6 +11,13 @@ const FLUSH_BUDGET: Duration = Duration::from_millis(
     api_contracts::generated::constants::runners::AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS,
 );
 
+fn has_work_budget(deadline: Instant) -> bool {
+    deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis()
+        > u128::from(runner_rpc_proto::STANDARD_TERMINAL_RESERVE_MS)
+}
+
 pub(super) async fn incident(
     evidence: &guest_contracts::oom_evidence::OomEvidence,
 ) -> Result<Value, AgentError> {
@@ -132,7 +139,7 @@ impl Source {
         report: &mut FlushReport,
     ) -> Result<(), AgentError> {
         while let Some(params) = self.pending.front() {
-            if Instant::now() >= deadline {
+            if !has_work_budget(deadline) {
                 return Err(AgentError::Execution("telemetry RPC timed out".into()));
             }
             let response =
@@ -165,6 +172,22 @@ impl Source {
         }
         Ok(())
     }
+
+    async fn flush<F: Future<Output = io::Result<UnixStream>>>(
+        &mut self,
+        mode: UploadMode,
+        connect: &impl Fn() -> F,
+        deadline: Instant,
+        report: &mut FlushReport,
+    ) -> Result<(), AgentError> {
+        if !self.pending.is_empty() {
+            self.send_pending(connect, deadline, report).await?;
+        }
+        if self.read(mode)? {
+            self.send_pending(connect, deadline, report).await?;
+        }
+        Ok(())
+    }
 }
 
 pub(super) async fn upload<F: Future<Output = io::Result<UnixStream>>>(
@@ -177,15 +200,18 @@ pub(super) async fn upload<F: Future<Output = io::Result<UnixStream>>>(
         uploaded: false,
         position_persisted: true,
     };
+    // A failed pass itself writes to systemLog. Don't let a failing first
+    // destination starve the other two, including on the final pass.
+    let mut first_error = None;
     for source in sources {
-        if !source.pending.is_empty() {
-            source.send_pending(&connect, deadline, &mut report).await?;
-        }
-        if source.read(mode)? {
-            source.send_pending(&connect, deadline, &mut report).await?;
+        if let Err(error) = source.flush(mode, &connect, deadline, &mut report).await {
+            first_error.get_or_insert(error);
+            if !has_work_budget(deadline) {
+                break;
+            }
         }
     }
-    Ok(report)
+    first_error.map_or(Ok(report), Err)
 }
 
 #[cfg(test)]

@@ -158,16 +158,16 @@ impl RunSink {
             scope.error(input, ErrorCode::InvalidRequest).await;
             return;
         };
+        let mut work_deadline =
+            deadline - Duration::from_millis(runner_rpc_proto::STANDARD_TERMINAL_RESERVE_MS);
         // An incident has a shorter independent Guest timeout. Release its
         // slot before another bounded evidence attempt can arrive.
-        let work_deadline = if incident {
+        if incident {
             let budget = Duration::from_millis(
                 api_contracts::generated::constants::runners::AGENT_TELEMETRY_INCIDENT_TIMEOUT_MS,
             );
-            (deadline - Duration::from_secs(1)).min(started + budget - Duration::from_millis(100))
-        } else {
-            deadline - Duration::from_secs(1)
-        };
+            work_deadline = work_deadline.min(started + budget - Duration::from_millis(100));
+        }
         if Instant::now() >= work_deadline {
             scope.error(input, ErrorCode::TimedOut).await;
             return;

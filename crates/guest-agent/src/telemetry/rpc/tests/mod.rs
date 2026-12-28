@@ -2,12 +2,21 @@ use super::*;
 use raw_http_test_support::clock::advance_timer_phase;
 use runner_rpc_proto::{ErrorCode, ResponseWriter, read_request};
 use std::{fs, io::Write};
-use tokio::sync::mpsc;
+use tokio::{io::AsyncReadExt, sync::mpsc};
 
 fn receipt(ingested: bool) -> Response {
     Response::Result {
         data: serde_json::value::to_raw_value(&json!({"ingested": ingested})).unwrap(),
     }
+}
+
+fn append(path: impl AsRef<std::path::Path>, bytes: &[u8]) {
+    fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .unwrap()
+        .write_all(bytes)
+        .unwrap();
 }
 
 // Each scripted reply requires one real, complete RPC frame. Withhold a reply
@@ -33,7 +42,7 @@ async fn pass(
             assert!(
                 request
                     .remaining_ms
-                    .is_some_and(|ms| ms > 0 && u128::from(ms) <= FLUSH_BUDGET.as_millis())
+                    .is_some_and(|ms| ms > 1_000 && u128::from(ms) <= FLUSH_BUDGET.as_millis())
             );
             received.push(serde_json::from_str(request.params.get()).unwrap());
             if let Some(reply) = reply {
@@ -83,12 +92,7 @@ async fn escaped_log_fits_standard_requests_and_a_partial_receipt_is_not_replaye
     assert_eq!(fs::read_to_string(log_pos).unwrap(), log.len().to_string());
     assert!(!metric_pos.exists());
 
-    fs::OpenOptions::new()
-        .append(true)
-        .open(&metrics)
-        .unwrap()
-        .write_all(br#"{"cpu":4}"#)
-        .unwrap();
+    append(&metrics, br#"{"cpu":4}"#);
     let (result, frames) = pass(&mut sources, UploadMode::Final, vec![Some(receipt(true))]).await;
     assert!(result.unwrap().uploaded);
     assert_eq!(frames, [json!({"metrics":[{"cpu":4}]})]);
@@ -126,12 +130,7 @@ async fn lost_reply_consumes_only_the_attempted_parts_and_keeps_unsent_data() {
     .await;
     assert!(result.is_err());
     assert_eq!(frames, [json!({"systemLog":parts[2]})]);
-    fs::OpenOptions::new()
-        .append(true)
-        .open(file)
-        .unwrap()
-        .write_all(b"tail")
-        .unwrap();
+    append(file, b"tail");
     let (result, frames) = pass(
         &mut sources,
         UploadMode::Final,
@@ -151,6 +150,82 @@ async fn lost_reply_consumes_only_the_attempted_parts_and_keeps_unsent_data() {
             json!({"systemLog":"tail"})
         ]
     );
+}
+
+#[tokio::test]
+async fn a_failed_system_log_does_not_starve_the_other_destinations() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = GuestPaths::from_runtime_dir(dir.path());
+    crate::paths::write_private(paths.system_log_file(), "first\n").unwrap();
+    crate::paths::write_private(paths.metrics_log_file(), "{\"cpu\":3}\n").unwrap();
+    crate::paths::write_private(paths.sandbox_ops_file(), "{\"op\":\"one\"}\n").unwrap();
+    let mut sources = sources(&paths);
+    let unavailable = || Some(Response::error(ErrorCode::Unavailable, Delivery::Unknown));
+    let (result, frames) = pass(
+        &mut sources,
+        UploadMode::Live,
+        vec![unavailable(), Some(receipt(true)), Some(receipt(true))],
+    )
+    .await;
+    assert!(result.is_err());
+    assert_eq!(
+        frames,
+        [
+            json!({"systemLog":"first\n"}),
+            json!({"metrics":[{"cpu":3}]}),
+            json!({"sandboxOperations":[{"op":"one"}]}),
+        ]
+    );
+
+    // The uploader appends a warning to the system log after a failed pass.
+    append(paths.system_log_file(), b"warning\n");
+    append(paths.sandbox_ops_file(), br#"{"op":"two"}"#);
+    let (result, frames) = pass(
+        &mut sources,
+        UploadMode::Final,
+        vec![unavailable(), Some(receipt(true))],
+    )
+    .await;
+    assert!(result.is_err());
+    assert_eq!(
+        frames,
+        [
+            json!({"systemLog":"warning\n"}),
+            json!({"sandboxOperations":[{"op":"two"}]}),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn connection_leaving_only_the_terminal_reserve_keeps_the_frame_for_final_upload() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("ops");
+    fs::write(&file, "{\"op\":\"one\"}\n").unwrap();
+    let mut sources = [Source::new(
+        "sandboxOperations",
+        file,
+        dir.path().join("pos"),
+    )];
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let result = upload(&mut sources, UploadMode::Live, || async {
+        let (guest, host) = UnixStream::pair()?;
+        tx.send(host).unwrap();
+        advance_timer_phase(FLUSH_BUDGET - Duration::from_secs(1)).await;
+        Ok(guest)
+    })
+    .await;
+    assert!(result.is_err());
+    // The host rejects budgets of 1,000 ms or less before dispatch. Even if
+    // no reply can reach us, this frame must still be eligible for delivery.
+    let mut host = rx.try_recv().unwrap();
+    assert_eq!(
+        host.read(&mut [0]).await.unwrap(),
+        0,
+        "unexpected request bytes"
+    );
+    let (result, frames) = pass(&mut sources, UploadMode::Final, vec![Some(receipt(true))]).await;
+    assert!(result.unwrap().uploaded);
+    assert_eq!(frames, [json!({"sandboxOperations":[{"op":"one"}]})]);
 }
 
 #[tokio::test]

@@ -205,12 +205,18 @@ where
         return Err(ErrorCode::InvalidRequest);
     }
     let mut stream = connect().await.map_err(|_| ErrorCode::Unavailable)?;
-    request.remaining_ms = Some(
-        deadline
-            .saturating_duration_since(Instant::now())
-            .as_millis()
-            .min(u128::from(max_duration_ms)) as u64,
-    );
+    let remaining_ms = deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis()
+        .min(u128::from(max_duration_ms)) as u64;
+    // Connecting can consume the last of a shared telemetry budget. The host
+    // cannot dispatch this frame if only its terminal response time remains.
+    if request.method == runner_rpc_proto::TELEMETRY_METHOD
+        && remaining_ms <= runner_rpc_proto::STANDARD_TERMINAL_RESERVE_MS
+    {
+        return Err(ErrorCode::TimedOut);
+    }
+    request.remaining_ms = Some(remaining_ms);
     if serde_json::to_vec(&request)
         .map_err(|_| ErrorCode::InvalidRequest)?
         .len()

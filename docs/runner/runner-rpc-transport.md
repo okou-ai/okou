@@ -276,6 +276,10 @@ row count, encoded size, elapsed time and receipt outcome without payloads.
 
 For ordinary diagnostics, one Guest uploader remembers its read position and
 the unsent parts of each bounded read. A known non-dispatch can be retried.
+If a previous frame or connection leaves only the Runner's final second for
+the reply, the Guest keeps the next part unsent for a later pass.
+A failed source stops for this pass. Other sources can use the remaining
+time in the same budget, and the pass still reports failure.
 An attempted part with an unknown or incomplete receipt is a failure and is
 never replayed by that uploader. This can lose unaccepted rows. A local cursor
 write failure does not rewind the running uploader. There is no deduplication

@@ -27,6 +27,8 @@ pub struct SessionOutputDelta {
 }
 
 pub const TELEMETRY_METHOD: &str = "run.telemetry";
+/// Standard RPCs require a positive work budget in addition to this reply time.
+pub const STANDARD_TERMINAL_RESERVE_MS: u64 = 1_000;
 pub const VSOCK_PORT: u32 = 52001;
 /// Dedicated Guest-to-Runner byte stream for the Browser CDP proxy.
 pub const BROWSER_CDP_VSOCK_PORT: u32 = 52002;
