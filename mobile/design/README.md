@@ -142,10 +142,10 @@ those invariants in automated tests or the platform engineering guides under
   - Author feature prose in platform-neutral language and units (`16`-unit
     insets, semantic roles, plain composite names) so Android and iOS read as
     peer clients of one product contract rather than subordinate copies.
-  - Before generalizing an existing rule, verify that the same outcome holds
-    across the affected platforms and entry points. If a condition changes
-    what users see, keep, or can do next, state it alongside the outcome in
-    the owning chapter.
+  - [Compare outcomes](../../REVIEW.md#documentation-scope) across the affected
+    platforms and entry points before generalizing a rule. If a condition
+    changes what users see, keep, or can do next, state it alongside the
+    outcome in the owning chapter.
   - Add brief `Android` / `iOS` callouts only where platform-native mechanics
     intentionally differ (for example, Liquid Glass vs. opaque flat tonal
     surfaces, navigation/Back mechanics, system sheets/menus, or two-pane
