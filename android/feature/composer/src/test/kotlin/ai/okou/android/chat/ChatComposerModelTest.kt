@@ -1800,6 +1800,31 @@ internal class ChatComposerForegroundDeliveryTest : ChatComposerModelTestFixture
     }
 
     @Test
+    fun customDirectionConfirmsInBackgroundWhenTheStatusNoLongerNeedsReplay() {
+        var now = 10_000L
+        check(wallMillis = { now }) { service, _, create ->
+            val model = openModel(create, cardTarget)
+            model.edit(cardTarget, "Direction")
+            val response = service.gate()
+            service.write = { throw httpError(503) }
+            service.read = { thread, event ->
+                response.await()
+                InputObservation(thread, event, Disposition.Queued)
+            }
+            val result = async { model.sendCustom() }
+            runCurrent()
+            val original = service.requests.single()
+            advanceAndRun(3_000)
+            runStep { foreground.value = false }
+            now += 30.days.inWholeMilliseconds
+            runStep { response.complete(Unit) }
+            assertTrue(result.isCompleted)
+            assertEquals(Disposition.Queued, result.await()?.disposition)
+            assertEquals(listOf(original), service.requests)
+        }
+    }
+
+    @Test
     fun presetWaitsForForegroundBetweenRetriedChatCreationAndSending() =
         check(wallMillis = { 10_000L }) { service, store, createModel ->
             val model = createModel(false, identity)

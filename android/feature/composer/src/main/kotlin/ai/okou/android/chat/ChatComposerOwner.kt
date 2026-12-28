@@ -2181,9 +2181,12 @@ internal class ChatComposerOwner(
                 val disposition = observation?.disposition
                 val needsPost =
                     disposition == null || custom && disposition != TextDisposition.Rejected
-                if (checking && needsPost) awaitDeliveryForeground(op)
-                val canPost =
+                var canPost =
                     needsPost && (!checking || pending.canReplayDirection(store.wallMillis()))
+                if (checking && canPost && !op.connection.foreground.value) {
+                    awaitDeliveryForeground(op)
+                    canPost = pending.canReplayDirection(store.wallMillis())
+                }
                 if (disposition != null && !canPost) {
                     settle(op, pending, disposition)
                     return@retryDelivery null
