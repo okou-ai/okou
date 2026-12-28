@@ -588,19 +588,16 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         val unreadBadge = tag("project_unread_badge", useUnmergedTree = true)
 
         val badgeColor = okouColors(false).running
-        fun assertBadgeVisible() {
-            assertTrue(header.pixels().buffer.any { isColorClose(Color(it), badgeColor, 0.02f) })
+        fun IntArray.hasSolidBadge() = any { isColorClose(Color(it), badgeColor, 0.02f) }
+
+        // A fading badge can still tint the neutral folder after its unread tag is gone.
+        fun IntArray.hasBadgeTint() = any {
+            val pixel = Color(it)
+            pixel.blue - pixel.red > 0.08f
         }
 
-        fun assertBadgeHidden() {
-            // A fading badge can still tint the neutral folder after its unread tag is gone.
-            assertFalse(
-                header.pixels().buffer.any {
-                    val pixel = Color(it)
-                    pixel.blue - pixel.red > 0.08f
-                },
-            )
-        }
+        fun assertBadgeVisible() = assertTrue(header.pixels().buffer.hasSolidBadge())
+        fun assertBadgeHidden() = assertFalse(header.pixels().buffer.hasBadgeTint())
 
         header.assert(stateDesc("Unread 1"))
         unreadBadge.assertIsDisplayed()
@@ -616,6 +613,10 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             advanceAndSettle(200)
             unreadBadge.assertIsDisplayed()
             header.toggle(expand = true)
+            advanceAndSettle(64)
+            val opening = header.pixels().buffer
+            assertTrue("Badge disappeared as soon as the folder opened", opening.hasBadgeTint())
+            assertFalse("Badge stayed opaque while the folder opened", opening.hasSolidBadge())
             advanceAndSettle(1_000)
             unreadBadge.assertDoesNotExist()
             header.assert(noStateDesc)
