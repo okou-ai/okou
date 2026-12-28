@@ -55,7 +55,7 @@ async function connectGithub(actor: ApiTestUser, githubUserId: number) {
   if (!state) {
     throw new Error("Expected GitHub authorization state");
   }
-  await connectors.completeOauthCallback("github", {
+  await connectors.completeOauthCallbackResult("github", {
     code: `code-${randomUUID()}`,
     state,
   });
@@ -218,7 +218,7 @@ async function connectTwoGithubAccounts(owner: ApiTestUser) {
     if (!state) {
       throw new Error("Expected GitHub authorization state");
     }
-    await connectors.completeOauthCallback("github", {
+    await connectors.completeOauthCallbackResult("github", {
       code: `code-${randomUUID()}`,
       state,
     });

@@ -9,9 +9,17 @@ import {
 } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
-import { connectorOAuthRedirectResponse } from "../../lib/connector-oauth-state";
+import {
+  pgBooleanDecoder,
+  pgIntegerDecoder,
+} from "../../lib/db-structured-result";
+import {
+  connectorOAuthRedirectResponse,
+  recordConnectorOAuthEvent,
+} from "../../lib/connector-oauth-state";
 import { env } from "../../lib/env";
-import { nowDate } from "../../lib/time";
+import { nowDate, monotonicNow } from "../../lib/time";
+import { setResHeader$ } from "../context/hono";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { writeDb$ } from "../external/db";
 import { safeJsonParse } from "../utils";
@@ -70,8 +78,8 @@ export const stageConnectorReturn$ = command(
     if (!query.state) {
       return undefined;
     }
+    const startedAt = monotonicNow();
     const row = await set(readReturnTarget$, query.state, signal);
-    // Only the legacy redirect adapter may continue on an unbound state.
     if (!row) {
       return undefined;
     }
@@ -116,11 +124,31 @@ export const stageConnectorReturn$ = command(
           hasReturnCapacity,
         ),
       )
-      .returning({ id: connectorOauthStates.id });
+      .returning({
+        // Both custom flows use the same binding. Only their server-written
+        // context distinguishes Automatic. Return just that bit for metrics.
+        ...(family === "custom" && {
+          customAutomatic:
+            sql`(${connectorOauthStates.oauthContext}::json ->> 'authMode' = 'automatic') IS TRUE`.mapWith(
+              pgBooleanDecoder,
+            ),
+        }),
+        pendingBytes:
+          sql`pg_column_size(${connectorOauthStates.pendingReturns})`.mapWith(
+            pgIntegerDecoder,
+          ),
+      });
     signal.throwIfAborted();
     if (!written) {
       return null;
     }
+    recordConnectorOAuthEvent({
+      phase: "staged",
+      family: written.customAutomatic ? "custom-automatic" : family,
+      mode,
+      pendingBytes: written.pendingBytes,
+      elapsedMs: monotonicNow() - startedAt,
+    });
     return {
       attemptId: row.id,
       ticket,
@@ -133,12 +161,17 @@ export const stageConnectorReturn$ = command(
 export const boundConnectorRedirect$ = command(
   async ({ set }, input: ReturnInput, signal: AbortSignal) => {
     if (input.query.responseMode === "json") {
-      return undefined;
+      set(setResHeader$, "Cache-Control", "no-store");
+      set(setResHeader$, "Referrer-Policy", "no-referrer");
+      return {
+        status: 200,
+        body: {
+          status: "error",
+          message: "Restart connector authorization in an updated client",
+        },
+      } as const;
     }
     const result = await set(stageConnectorReturn$, input, signal);
-    if (result === undefined) {
-      return undefined;
-    }
     // Cross from the API host directly to the verified app link. A second
     // same-site navigation in Safari can stay in the browser instead.
     const native = result?.nativeAppReturn;

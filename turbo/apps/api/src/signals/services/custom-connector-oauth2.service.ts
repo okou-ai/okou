@@ -742,8 +742,23 @@ interface StartCustomConnectorOAuth2Args {
 }
 
 type OAuthStartSource =
-  | { readonly connector: CustomConnectorRow; readonly feishuContext?: never }
-  | { readonly feishuContext: FeishuOAuthStartContext };
+  | {
+      readonly connector: CustomConnectorRow;
+      readonly feishuContext?: never;
+      readonly completionBinding: ConnectorOAuthBinding;
+    }
+  | {
+      readonly feishuContext: FeishuOAuthStartContext & {
+        readonly completionTarget: "custom";
+      };
+      readonly completionBinding: ConnectorOAuthBinding;
+    }
+  | {
+      readonly feishuContext: FeishuOAuthStartContext & {
+        readonly completionTarget: "feishu";
+      };
+      readonly completionBinding?: never;
+    };
 
 type PreparedOAuthStart = {
   readonly redirectUri: string;
@@ -1430,7 +1445,7 @@ function mcpOAuthReauthorizationUnavailable(target: "account" | "connector") {
 }
 
 interface McpOAuthReauthorizationArgs {
-  readonly completionBinding?: ConnectorOAuthBinding;
+  readonly completionBinding: ConnectorOAuthBinding;
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;

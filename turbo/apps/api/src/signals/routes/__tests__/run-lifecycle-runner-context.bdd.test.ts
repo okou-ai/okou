@@ -734,7 +734,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       }
 
       await Promise.all([
-        connectors.completeOauthCallback("slack", {
+        connectors.completeOauthCallbackResult("slack", {
           code: "slack-bdd-auth-code",
           state: slackState,
         }),

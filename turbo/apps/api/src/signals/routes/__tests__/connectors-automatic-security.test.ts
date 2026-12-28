@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { createStore } from "ccstate";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -58,10 +59,13 @@ async function startAutomatic(
     actor.orgRole,
   );
   return await accept(
-    automatic.start({
-      headers: { authorization: "Bearer clerk-session" },
-      params: { connectorSlug },
-      body: { authMethod: "smart-connect", account },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return automatic.start({
+        extraHeaders,
+        headers: { authorization: "Bearer clerk-session" },
+        params: { connectorSlug },
+        body: { completion, authMethod: "smart-connect", account },
+      });
     }),
     statuses,
   );
@@ -89,14 +93,15 @@ async function startAutomaticAuthorization(
 
 async function completeAutomaticCallback(state: string, issuer: string) {
   return await accept(
-    automatic.callback({
-      query: {
+    completeOAuth(
+      context,
+      { kind: "automatic" },
+      {
         state,
         code: `code-${randomUUID()}`,
         iss: issuer,
-        responseMode: "json",
       },
-    }),
+    ),
     [200],
   );
 }
@@ -449,14 +454,19 @@ describe("builtin Automatic account and consent ownership", () => {
       completeAutomaticCallback(firstStart.state, provider.issuer),
       startAutomaticAuthorization(member, fixture.slug, { intent: "add" }),
     ]);
-    const [foreignStart] = await Promise.all([
-      startAutomaticAuthorization(otherOwner, fixture.slug, { intent: "add" }),
-      completeAutomaticCallback(secondStart.state, provider.issuer),
-    ]);
-    const [firstReceipt] = await Promise.all([
-      readOAuthCompletion(member, fixture.slug, firstStart.attemptId, [200]),
-      completeAutomaticCallback(foreignStart.state, provider.issuer),
-    ]);
+    await completeAutomaticCallback(secondStart.state, provider.issuer);
+    const foreignStart = await startAutomaticAuthorization(
+      otherOwner,
+      fixture.slug,
+      { intent: "add" },
+    );
+    await completeAutomaticCallback(foreignStart.state, provider.issuer);
+    const firstReceipt = await readOAuthCompletion(
+      member,
+      fixture.slug,
+      firstStart.attemptId,
+      [200],
+    );
     if (!("connectionId" in firstReceipt.body)) {
       throw new Error("Expected a completed connection ID");
     }
@@ -510,14 +520,19 @@ describe("builtin Automatic account and consent ownership", () => {
       completeAutomaticCallback(firstStart.state, provider.issuer),
       startAutomaticAuthorization(member, fixture.slug, { intent: "add" }),
     ]);
-    const [foreignStart] = await Promise.all([
-      startAutomaticAuthorization(otherOwner, fixture.slug, { intent: "add" }),
-      completeAutomaticCallback(secondStart.state, provider.issuer),
-    ]);
-    const [firstReceipt] = await Promise.all([
-      readOAuthCompletion(member, fixture.slug, firstStart.attemptId, [200]),
-      completeAutomaticCallback(foreignStart.state, provider.issuer),
-    ]);
+    await completeAutomaticCallback(secondStart.state, provider.issuer);
+    const foreignStart = await startAutomaticAuthorization(
+      otherOwner,
+      fixture.slug,
+      { intent: "add" },
+    );
+    await completeAutomaticCallback(foreignStart.state, provider.issuer);
+    const firstReceipt = await readOAuthCompletion(
+      member,
+      fixture.slug,
+      firstStart.attemptId,
+      [200],
+    );
     if (!("connectionId" in firstReceipt.body)) {
       throw new Error("Expected a completed connection ID");
     }

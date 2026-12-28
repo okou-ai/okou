@@ -1,4 +1,4 @@
-import { command, computed, type Computed } from "ccstate";
+import { command } from "ccstate";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 import { and, eq, gt, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
@@ -9,7 +9,7 @@ import {
 } from "../../lib/db-structured-result";
 
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
+import { writeDb$ } from "../external/db";
 import { storedConnectorAccountMutationSelection } from "./connector-account-mutation.service";
 
 const storedOAuthStateSelection = Object.freeze({
@@ -71,19 +71,6 @@ type ConnectorOAuthStateClaimResult<TState> =
   | { readonly kind: "missing" }
   | { readonly kind: "invalid" }
   | { readonly kind: "usable"; readonly state: TState };
-
-type CustomConnectorOAuthStateReadResult =
-  | { readonly kind: "missing" }
-  | { readonly kind: "invalid" }
-  | {
-      readonly kind: "usable";
-      readonly state: StoredCustomConnectorOAuthState;
-    };
-
-type ConnectorOAuthStateStatus =
-  | { readonly kind: "missing" }
-  | { readonly kind: "invalid" }
-  | { readonly kind: "usable" };
 
 export const insertConnectorOAuthState$ = command(
   async (
@@ -172,52 +159,6 @@ function narrowStoredOAuthState(
     customConnectorId: state.customConnectorId,
   };
 }
-
-export const getConnectorOAuthStateStatus$ = command(
-  async (
-    { set },
-    args: {
-      readonly state: string;
-      readonly target: OAuthStateTarget;
-      readonly unboundOnly?: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<ConnectorOAuthStateStatus> => {
-    const db = set(writeDb$);
-    const [storedState] = await db
-      .select({
-        connectorSlug: connectorOauthStates.connectorSlug,
-        customConnectorId: connectorOauthStates.customConnectorId,
-        consumedAt: connectorOauthStates.consumedAt,
-        expiresAt: connectorOauthStates.expiresAt,
-      })
-      .from(connectorOauthStates)
-      .where(
-        and(
-          eq(connectorOauthStates.state, args.state),
-          args.unboundOnly
-            ? isNull(connectorOauthStates.completionBinding)
-            : undefined,
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-
-    if (!storedState) {
-      return { kind: "missing" };
-    }
-
-    if (
-      !matchesOAuthStateTarget(storedState, args.target) ||
-      storedState.consumedAt ||
-      storedState.expiresAt <= nowDate()
-    ) {
-      return { kind: "invalid" };
-    }
-
-    return { kind: "usable" };
-  },
-);
 
 const claimOAuthStateRow$ = command(
   async (
@@ -451,42 +392,22 @@ export const claimBuiltinConnectorOAuthState$ = command(
   },
 );
 
-export function customConnectorOAuthStateByState(
-  state$: Computed<string | undefined>,
-): Computed<Promise<StoredOAuthStateRow | undefined>> {
-  return computed(async (get) => {
-    const state = get(state$);
-    if (!state) {
-      return undefined;
-    }
-    const db = get(db$);
-    const [storedState] = await db
+// Dedicated installation callbacks share this table with managed connectors.
+// Match only a live, unbound custom row. The caller also checks its purpose.
+export const readUnboundCustomOAuthState$ = command(
+  async ({ set }, state: string, signal: AbortSignal) => {
+    const [row] = await set(writeDb$)
       .select(storedOAuthStateSelection)
       .from(connectorOauthStates)
       .where(
         and(
           eq(connectorOauthStates.state, state),
           isNull(connectorOauthStates.completionBinding),
+          isNull(connectorOauthStates.consumedAt),
+          gt(connectorOauthStates.expiresAt, nowDate()),
         ),
-      )
-      .limit(1);
-    return storedState;
-  });
-}
-
-export function customConnectorOAuthStatePreview(
-  storedState: StoredOAuthStateRow | undefined,
-): CustomConnectorOAuthStateReadResult {
-  if (!storedState) {
-    return { kind: "missing" };
-  }
-  const narrowed = narrowStoredOAuthState(storedState, { kind: "custom" });
-  if (
-    !narrowed ||
-    storedState.consumedAt ||
-    storedState.expiresAt <= nowDate()
-  ) {
-    return { kind: "invalid" };
-  }
-  return { kind: "usable", state: narrowed };
-}
+      );
+    signal.throwIfAborted();
+    return row ? narrowStoredOAuthState(row, { kind: "custom" }) : null;
+  },
+);

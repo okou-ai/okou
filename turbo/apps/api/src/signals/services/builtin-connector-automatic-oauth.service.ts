@@ -23,11 +23,10 @@ import {
 import { connectors } from "@okouai/db/runtime/connector";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { builtinConnectorDcrRegistrations } from "@okouai/db/schema/connector-dcr-registration";
-import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { secrets } from "@okouai/db/schema/secret";
 import { command } from "ccstate";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import {
@@ -46,6 +45,7 @@ import {
 import {
   connectorOAuthStateExpiresAt,
   generateConnectorOAuthState,
+  recordConnectorOAuthEvent,
 } from "../../lib/connector-oauth-state";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -77,7 +77,6 @@ import {
   connectorRuntimeSlugSelectionReadPlan,
 } from "./connector-catalog-slug-source.service";
 import {
-  claimBuiltinConnectorOAuthState$,
   insertConnectorOAuthState$,
   type StoredBuiltinOAuthState,
 } from "./connector-oauth-state.service";
@@ -146,7 +145,6 @@ type BuiltinAutomaticOAuthBinding = McpAutomaticOAuthBinding & {
 type FailureReason =
   | "invalid-account"
   | "stale-contract"
-  | "invalid-state"
   | "oauth-failed"
   | "unsafe"
   | "temporary"
@@ -439,7 +437,7 @@ const prepareBuiltinAutomaticAuthorization$ = command(
 );
 
 interface StartBuiltinAutomaticArgs {
-  readonly completionBinding?: ConnectorOAuthBinding;
+  readonly completionBinding: ConnectorOAuthBinding;
   readonly nativeCallback?: ConnectorNativeCallback;
   readonly orgId: string;
   readonly userId: string;
@@ -655,6 +653,7 @@ const finishAutomaticOAuth$ = command(
             signal,
           )
         : null;
+    recordConnectorOAuthEvent({ phase: "exchange", family: "automatic" });
     const exchanged = await settle(
       exchangeMcpAutomaticOAuthCode(
         {
@@ -731,69 +730,6 @@ type CompletedBuiltinAutomaticOAuth =
       readonly oauthAttemptId: string;
     };
 
-export const claimLegacyAutomatic$ = command(
-  async (
-    { set },
-    query: ConnectorProviderQuery,
-    redirectUri: string,
-    signal: AbortSignal,
-  ): Promise<AutomaticCallback | Failure | null> => {
-    const { state } = query;
-    if (!state) {
-      return null;
-    }
-    const db = set(writeDb$);
-    const [candidate] = await db
-      .select({
-        connectorSlug: connectorOauthStates.connectorSlug,
-        oauthContext: connectorOauthStates.oauthContext,
-      })
-      .from(connectorOauthStates)
-      .where(
-        and(
-          eq(connectorOauthStates.state, state),
-          isNull(connectorOauthStates.customConnectorId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    const context = parseAutomaticContext(candidate?.oauthContext);
-    if (!candidate?.connectorSlug || !context) {
-      return { kind: "error", reason: "invalid-state" };
-    }
-    const claimed = await set(
-      claimBuiltinConnectorOAuthState$,
-      {
-        state,
-        connectorSlug: candidate.connectorSlug,
-      },
-      signal,
-    );
-    if (
-      claimed.kind !== "usable" ||
-      claimed.state.oauthContext !== candidate.oauthContext
-    ) {
-      return { kind: "error", reason: "invalid-state" };
-    }
-    const stored = claimed.state;
-    const callback = prepareAutomaticReturn(
-      stored,
-      redirectUri,
-      query,
-      context,
-    );
-    if (callback.kind === "automatic") {
-      return callback;
-    }
-    return {
-      kind: "error",
-      reason: callback.kind === "cancelled" ? "oauth-failed" : callback.reason,
-      connectorSlug: stored.connectorSlug,
-      nativeAppReturn: connectorHttpsReturn(stored),
-    };
-  },
-);
-
 function parseAutomaticContext(raw: string | null | undefined) {
   const parsed = builtinAutomaticContextSchema.safeParse(
     raw ? safeJsonParse(raw) : null,
@@ -806,21 +742,7 @@ export function parseBoundAutomaticReturn(
   redirectUri: string,
   query: ConnectorProviderQuery,
 ) {
-  const callback = prepareAutomaticReturn(
-    stored,
-    redirectUri,
-    query,
-    parseAutomaticContext(stored.oauthContext),
-  );
-  return callback.kind === "error" ? null : callback;
-}
-
-function prepareAutomaticReturn(
-  stored: StoredBuiltinOAuthState,
-  redirectUri: string,
-  query: ConnectorProviderQuery,
-  context: zInfer<typeof builtinAutomaticContextSchema> | null,
-) {
+  const context = parseAutomaticContext(stored.oauthContext);
   if (
     !context ||
     context.connectorSlug !== stored.connectorSlug ||
@@ -828,16 +750,16 @@ function prepareAutomaticReturn(
     !stored.codeVerifier ||
     stored.redirectUri !== redirectUri
   ) {
-    return { kind: "error", reason: "invalid-state" } as const;
+    return null;
   }
   if (!mcpAutomaticOAuthIssuerMatches(context, query.iss)) {
-    return { kind: "error", reason: "oauth-failed" } as const;
+    return null;
   }
   if (query.error) {
     return { kind: "cancelled" } as const;
   }
   if (!query.code) {
-    return { kind: "error", reason: "oauth-failed" } as const;
+    return null;
   }
   return {
     kind: "automatic",
@@ -850,7 +772,7 @@ function prepareAutomaticReturn(
 }
 
 export type AutomaticCallback = Extract<
-  ReturnType<typeof prepareAutomaticReturn>,
+  ReturnType<typeof parseBoundAutomaticReturn>,
   { kind: "automatic" }
 >;
 

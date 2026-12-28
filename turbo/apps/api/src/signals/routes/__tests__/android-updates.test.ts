@@ -76,33 +76,35 @@ function failStaticStorage(error: Error): void {
   context.mocks.s3.send.mockRejectedValue(error);
 }
 
-async function expectBusinessApiExclusion(): Promise<void> {
+async function expectBusinessApiExclusion(
+  headers: Record<string, string> = androidClient,
+): Promise<void> {
   const org = await rawRequest("/api/org", {
     method: "GET",
-    headers: { ...androidClient, authorization: "Bearer clerk-session" },
+    headers: { ...headers, authorization: "Bearer clerk-session" },
   });
   expect(org.status).toBe(426);
 }
 
 describe("Android public update recovery", () => {
   it("android-updates-001 keeps the public update check open for an excluded Android client", async () => {
-    androidClientCompatibility.minimumSupportedVersion = "0.12.0";
-    const published = release("0.14.1", "a");
+    const previous = { ...androidClient, [CLIENT_VERSION_HEADER]: "0.221.0" };
+    const published = release("0.222.0", "a");
     publishInStaticStorage(() => {
       return published;
     });
 
     const current = await accept(
-      updates.get({ extraHeaders: androidClient }),
+      updates.get({ extraHeaders: previous }),
       [200],
     );
     expect(current.headers.get("cache-control")).toBe("no-store");
     expect(current.body).toStrictEqual({
-      minimumSupportedVersion: "0.12.0",
+      minimumSupportedVersion: published.version,
       release: published,
     });
 
-    await expectBusinessApiExclusion();
+    await expectBusinessApiExclusion(previous);
     const otherUpdatePath = await rawRequest("/api/android/updates/other", {
       method: "GET",
       headers: androidClient,

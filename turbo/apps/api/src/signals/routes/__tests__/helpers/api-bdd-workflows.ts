@@ -385,7 +385,7 @@ export function createWorkflowsBddApi(context: TestContext) {
           `Expected ${connectorSlug} OAuth start URL to include state`,
         );
       }
-      await connectors.completeOauthCallback(connectorSlug, {
+      await connectors.completeOauthCallbackResult(connectorSlug, {
         code: `${connectorSlug}-code`,
         state,
       });

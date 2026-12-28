@@ -4,7 +4,10 @@ import { randomUUID } from "node:crypto";
 import { http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { testContext } from "../../../__tests__/test-context";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
 import { mockEnv } from "../../../lib/env";
@@ -61,15 +64,24 @@ function stateOf(authorizationUrl: string): string {
   return state;
 }
 
+function consentQuery(
+  provider: ReturnType<typeof installProvider>,
+  authorizationUrl: string,
+) {
+  return {
+    state: stateOf(authorizationUrl),
+    code: `code-${randomUUID()}`,
+    iss: provider.issuer,
+  };
+}
+
 async function consent(
   provider: ReturnType<typeof installProvider>,
   authorizationUrl: string,
 ) {
-  return await connectors.completeCustomConnectorOAuth2CallbackResult({
-    state: stateOf(authorizationUrl),
-    code: `code-${randomUUID()}`,
-    iss: provider.issuer,
-  });
+  return await connectors.completeCustomConnectorOAuth2CallbackResult(
+    consentQuery(provider, authorizationUrl),
+  );
 }
 
 /** Connects through the parent resource the provider advertises. */
@@ -241,24 +253,6 @@ async function reconnectOnlyExactAccount(registration: Registration) {
   ).resolves.toStrictEqual([]);
 }
 
-async function consentAfterDefinitionDeleted(registration: "cimd" | "dcr") {
-  const provider = installProvider(registration);
-  const admin = bdd.user();
-  const connector = await createAutomaticConnector(admin, provider.endpoint);
-  const authorizationUrl = await connectors.startCustomConnectorOAuth2(
-    admin,
-    connector.id,
-  );
-  await connectors.deleteCustomConnector(admin, connector.id);
-  const completed = await consent(provider, authorizationUrl);
-  const remaining = await connectors.listCustomConnectors(admin);
-  return {
-    callback: completed.body,
-    tokenRequests: provider.tokenBodies.length,
-    remaining,
-  };
-}
-
 describe("Automatic custom connector preflight", () => {
   it("custom-connectors-automatic-preflight-003 rejects a protected resource on another origin before granting an account", async () => {
     await expect(
@@ -361,27 +355,46 @@ describe("Automatic custom connector preflight", () => {
     await expect(reconnectOnlyExactAccount("none")).resolves.toBeUndefined();
   });
 
-  it("custom-connectors-automatic-preflight-018 rejects cimd consent after the owner deletes the definition", async () => {
-    await expect(consentAfterDefinitionDeleted("cimd")).resolves.toStrictEqual({
-      callback: {
-        status: "error",
-        message: "Invalid OAuth state - please try again",
-      },
-      tokenRequests: 0,
-      remaining: [],
-    });
-  });
+  it.each([
+    ["018", "cimd"],
+    ["019", "dcr"],
+  ] as const)(
+    "custom-connectors-automatic-preflight-%s rejects %s consent after the owner deletes the definition",
+    async (_id, registration) => {
+      const provider = installProvider(registration);
+      const admin = bdd.user();
+      const connector = await createAutomaticConnector(
+        admin,
+        provider.endpoint,
+      );
+      const authorizationUrl = await connectors.startCustomConnectorOAuth2(
+        admin,
+        connector.id,
+      );
+      await connectors.deleteCustomConnector(admin, connector.id);
 
-  it("custom-connectors-automatic-preflight-019 rejects dcr consent after the owner deletes the definition", async () => {
-    await expect(consentAfterDefinitionDeleted("dcr")).resolves.toStrictEqual({
-      callback: {
-        status: "error",
-        message: "Invalid OAuth state - please try again",
-      },
-      tokenRequests: 0,
-      remaining: [],
-    });
-  });
+      const client = setupApp({
+        context,
+        routes: connectorOAuthCompletionRoutes,
+      })(connectorOAuthCompletionContract);
+      const rejected = await accept(
+        client.submitReturn({
+          body: {
+            target: { kind: "custom" },
+            query: consentQuery(provider, authorizationUrl),
+          },
+        }),
+        [400],
+      );
+      expect(rejected.body.error.message).toBe(
+        "Invalid or expired connector authorization",
+      );
+      expect(provider.tokenBodies).toHaveLength(0);
+      await expect(
+        connectors.listCustomConnectors(admin),
+      ).resolves.toStrictEqual([]);
+    },
+  );
 
   it("custom-connectors-automatic-preflight-021 rejects consent for a reconnect account deleted after authorization starts", async () => {
     const provider = installProvider("dcr");

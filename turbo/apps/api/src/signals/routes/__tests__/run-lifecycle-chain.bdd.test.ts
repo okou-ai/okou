@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import {
@@ -10,7 +11,6 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorsSearchContract,
 } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
@@ -54,7 +54,6 @@ import { server } from "../../../mocks/server";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
@@ -141,10 +140,7 @@ const builtinConnectorOauthStartApi = setupApp({
   context,
   routes: builtinConnectorsRoutes,
 })(builtinConnectorOauthStartContract);
-const builtinConnectorOauthCallbackApi = setupApp({
-  context,
-  routes: builtinConnectorsSlugCallbackRoutes,
-})(builtinConnectorsSlugCallbackContract);
+
 const chatEventsApi = setupApp({
   context,
   routes: chatEventsRoutes,
@@ -765,10 +761,17 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
       signIn(setup.actor);
       const xStart = await accept(
-        builtinConnectorOauthStartApi.start({
-          headers: SESSION_HEADERS,
-          params: { connectorSlug: "x" },
-          body: { authMethod: "oauth", account: { intent: "add" } },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return builtinConnectorOauthStartApi.start({
+            extraHeaders,
+            headers: SESSION_HEADERS,
+            params: { connectorSlug: "x" },
+            body: {
+              completion,
+              authMethod: "oauth",
+              account: { intent: "add" },
+            },
+          });
         }),
         [200],
       );
@@ -779,12 +782,12 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         throw new Error("Expected X OAuth state parameter");
       }
       await accept(
-        builtinConnectorOauthCallbackApi.callback({
-          headers: {},
-          params: { connectorSlug: "x" },
-          query: { state: xState, code: "x-chain-code" },
-        }),
-        [307],
+        completeOAuth(
+          context,
+          { kind: "builtin", connectorSlug: "x" },
+          { state: xState, code: "x-chain-code" },
+        ),
+        [200],
       );
 
       const first = await setup.launchChatRun({
@@ -815,10 +818,17 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
       signIn(setup.actor);
       const slackStart = await accept(
-        builtinConnectorOauthStartApi.start({
-          headers: SESSION_HEADERS,
-          params: { connectorSlug: "slack" },
-          body: { authMethod: "oauth", account: { intent: "add" } },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return builtinConnectorOauthStartApi.start({
+            extraHeaders,
+            headers: SESSION_HEADERS,
+            params: { connectorSlug: "slack" },
+            body: {
+              completion,
+              authMethod: "oauth",
+              account: { intent: "add" },
+            },
+          });
         }),
         [200],
       );
@@ -829,12 +839,12 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         throw new Error("Expected Slack OAuth state parameter");
       }
       await accept(
-        builtinConnectorOauthCallbackApi.callback({
-          headers: {},
-          params: { connectorSlug: "slack" },
-          query: { state: slackState, code: "slack-bdd-chain-code" },
-        }),
-        [307],
+        completeOAuth(
+          context,
+          { kind: "builtin", connectorSlug: "slack" },
+          { state: slackState, code: "slack-bdd-chain-code" },
+        ),
+        [200],
       );
 
       const third = await setup.launchChatRun({

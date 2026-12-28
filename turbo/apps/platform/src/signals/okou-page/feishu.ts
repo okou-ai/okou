@@ -26,12 +26,6 @@ import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { i18n } from "../../i18n/index.ts";
 
-export function feishuAppConnectUrl(connectUrl: string): string {
-  const url = new URL(connectUrl);
-  url.searchParams.set("callbackTarget", "app");
-  return url.toString();
-}
-
 export const feishuPlatform$ = computed((get): FeishuPlatform => {
   const path = get(pathname$);
   return path.startsWith(`${FEISHU_PLATFORMS.lark.settingsPath}/`) ||
@@ -450,9 +444,8 @@ export const completeFeishuInstallationSetup$ = command(
       return;
     }
     if (!result.body.isConnected && result.body.connectUrl) {
-      const url = feishuAppConnectUrl(result.body.connectUrl);
       set(resetFeishuSettingsUi$);
-      window.location.assign(url);
+      window.location.assign(result.body.connectUrl);
       return;
     }
     set(closeFeishuSetup$);

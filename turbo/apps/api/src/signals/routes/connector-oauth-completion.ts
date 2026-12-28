@@ -1,5 +1,8 @@
 import { command } from "ccstate";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
+import { recordConnectorOAuthEvent } from "../../lib/connector-oauth-state";
+import { monotonicNow } from "../../lib/time";
+import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { badRequestMessage, conflict } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
@@ -16,11 +19,11 @@ import { clearConnectorProofCookie$ } from "../services/connector-oauth-binding.
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import {
   claimBoundOAuthAttempt$,
-  getConnectorOAuthStateStatus$,
   type StoredBuiltinOAuthState,
   type StoredCustomConnectorOAuthState,
 } from "../services/connector-oauth-state.service";
 import { builtinConnectorAutomaticOAuthRedirectUri } from "../services/mcp-oauth-client-metadata.service";
+import { readDedicatedFeishuState$ } from "./feishu-oauth";
 import { completeBuiltinAutomatic$ } from "./connectors-automatic";
 import {
   finishBoundBuiltin$,
@@ -51,16 +54,15 @@ const submitReturn$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const result = await set(stageConnectorReturn$, body.data, signal);
   const { target, query } = body.data;
-  // Only a live pre-upgrade attempt can use the old JSON callback (#60266).
-  if (result === undefined && query.state && target.kind !== "automatic") {
-    const status = await set(
-      getConnectorOAuthStateStatus$,
-      { state: query.state, target, unboundOnly: true },
-      signal,
-    );
-    if (status.kind === "usable") {
-      return conflict("Use the original connector callback");
-    }
+  // The Feishu installation and managed connector pages share a redirect URI.
+  // Only a dedicated installation may continue at the integration callback.
+  if (
+    result === undefined &&
+    target.kind === "custom" &&
+    query.state &&
+    (await set(readDedicatedFeishuState$, query.state, signal))
+  ) {
+    return conflict("Use the Feishu installation callback");
   }
   return result ? { status: 200 as const, body: result } : invalidReturn();
 });
@@ -100,6 +102,7 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
+  const startedAt = monotonicNow();
   const verified = await set(verifyConnectorReturn$, body.data, signal);
   if (!verified) {
     return invalidReturn();
@@ -118,38 +121,42 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (binding.mode === "web") {
     set(clearConnectorProofCookie$, stored.id);
   }
+  let result: ConnectorOauthCallbackResult;
   switch (callback.kind) {
     case "cancelled": {
-      return {
-        status: 200 as const,
-        body: {
-          status: "error" as const,
-          message: "Connector authorization cancelled",
-          // A browser confirming for the pinned iOS app must also return on denial.
-          nativeAppReturn:
-            binding.mode === "web" ? connectorHttpsReturn(stored) : undefined,
-        },
+      result = {
+        status: "error",
+        message: "Connector authorization cancelled",
+        // A browser confirming for the pinned iOS app must also return on denial.
+        nativeAppReturn:
+          binding.mode === "web" ? connectorHttpsReturn(stored) : undefined,
       };
+      break;
     }
     case "custom": {
-      return {
-        status: 200 as const,
-        body: await set(finishBoundCustom$, callback, signal),
-      };
+      result = await set(finishBoundCustom$, callback, signal);
+      break;
     }
     case "automatic": {
-      return {
-        status: 200 as const,
-        body: await set(completeBuiltinAutomatic$, callback, signal),
-      };
+      result = await set(completeBuiltinAutomatic$, callback, signal);
+      break;
     }
     case "builtin": {
-      return {
-        status: 200 as const,
-        body: await set(finishBoundBuiltin$, callback, signal),
-      };
+      result = await set(finishBoundBuiltin$, callback, signal);
+      break;
     }
   }
+  recordConnectorOAuthEvent({
+    phase: "completion",
+    family:
+      "grant" in callback && callback.grant.kind === "automatic"
+        ? "custom-automatic"
+        : binding.family,
+    mode: binding.mode,
+    outcome: callback.kind === "cancelled" ? "cancelled" : result.status,
+    elapsedMs: monotonicNow() - startedAt,
+  });
+  return { status: 200 as const, body: result };
 });
 
 const requestBodyPolicy = Object.freeze({

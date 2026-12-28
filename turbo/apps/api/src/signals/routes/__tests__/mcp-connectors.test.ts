@@ -1,10 +1,8 @@
+import { startOAuth } from "./helpers/connector-oauth-client";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { randomUUID } from "node:crypto";
 
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -83,9 +81,6 @@ const completion = setupApp({
   routes: connectorOAuthCompletionRoutes,
   baseUrl: apiBase,
 })(connectorOAuthCompletionContract);
-const switches = setupApp({ context, routes: featureSwitchesRoutes })(
-  featureSwitchesContract,
-);
 const mcpApi = setupApp({ context, routes: mcpConnectorsRoutes })(
   mcpConnectorsContract,
 );
@@ -162,6 +157,48 @@ function oauthStateFromUrl(authorizationUrl: string): string {
     throw new Error(`Expected state parameter in ${authorizationUrl}`);
   }
   return state;
+}
+
+async function confirmRunRequest(
+  actor: ApiTestUser,
+  connectorId: string,
+  connectionId: string,
+  link: string,
+) {
+  const url = new URL(link);
+  expect(url.pathname).toBe("/connectors/oauth/confirm");
+  const confirmationId = url.searchParams.get("attemptId");
+  if (!confirmationId) {
+    throw new Error("Missing run authorization attempt");
+  }
+  const confirmed = await accept(
+    startOAuth(
+      context,
+      ({ extraHeaders }) => {
+        return customOAuth.start({
+          headers: bdd.authenticate(actor),
+          params: { id: connectorId },
+          extraHeaders,
+          body: {
+            account: { intent: "reconnect", connectionId },
+            completion: { mode: "web", confirmationId },
+          },
+        });
+      },
+      {
+        login: () => {
+          return bdd.authenticate(actor);
+        },
+      },
+    ),
+    [200],
+  );
+  if (confirmed.body.result !== "authorization") {
+    throw new Error("Expected a confirmed MCP authorization");
+  }
+  expect(confirmed.body.oauthAttemptId).toBe(confirmationId);
+  expect(confirmed.body.connectionId).toBe(connectionId);
+  return new URL(confirmed.body.authorizationUrl);
 }
 
 function firstInlineCustomFirewallApi(
@@ -1152,7 +1189,12 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         throw new Error("Expected oauth reauthorization response");
       }
       expect(Number.isNaN(Date.parse(firstReauth.body.expiresAt))).toBeFalsy();
-      const firstReauthUrl = new URL(firstReauth.body.authorizationUrl);
+      const firstReauthUrl = await confirmRunRequest(
+        actor,
+        connector.id,
+        pinnedAccount.id,
+        firstReauth.body.authorizationUrl,
+      );
       expect(firstReauthUrl.origin).toBe(primaryIssuer);
       expect(firstReauthUrl.searchParams.get("resource")).toBe(parentResource);
       expect(firstReauthUrl.searchParams.get("scope")).toBe(
@@ -1162,7 +1204,7 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
 
       await connectors.completeCustomConnectorOAuth2CallbackResult({
         code: "cimd-reauth-admin-code",
-        state: oauthStateFromUrl(firstReauth.body.authorizationUrl),
+        state: oauthStateFromUrl(firstReauthUrl.href),
         iss: primaryIssuer,
       });
 
@@ -1229,12 +1271,17 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
       if (secondReauth.body.kind !== "oauth") {
         throw new Error("Expected alternate-issuer oauth reauthorization");
       }
-      const secondReauthUrl = new URL(secondReauth.body.authorizationUrl);
+      const secondReauthUrl = await confirmRunRequest(
+        actor,
+        connector.id,
+        pinnedAccount.id,
+        secondReauth.body.authorizationUrl,
+      );
       expect(secondReauthUrl.origin).toBe(alternateIssuer);
 
       await connectors.completeCustomConnectorOAuth2CallbackResult({
         code: "cimd-reauth-owner-code",
-        state: oauthStateFromUrl(secondReauth.body.authorizationUrl),
+        state: oauthStateFromUrl(secondReauthUrl.href),
         iss: alternateIssuer,
       });
 
@@ -1436,13 +1483,18 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
       if (reauth.body.kind !== "oauth") {
         throw new Error("Expected oauth reauthorization response");
       }
-      const reauthUrl = new URL(reauth.body.authorizationUrl);
+      const reauthUrl = await confirmRunRequest(
+        actor,
+        connector.id,
+        account.id,
+        reauth.body.authorizationUrl,
+      );
       expect(reauthUrl.origin).toBe(primaryIssuer);
       expect(reauthUrl.searchParams.get("scope")).toBe("read admin");
 
       await connectors.completeCustomConnectorOAuth2CallbackResult({
         code: "dcr-stepup-code",
-        state: oauthStateFromUrl(reauth.body.authorizationUrl),
+        state: oauthStateFromUrl(reauthUrl.href),
         iss: primaryIssuer,
       });
 
@@ -1537,15 +1589,6 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
       }
 
       const headers = bdd.authenticate(actor);
-      await accept(
-        switches.update({
-          headers,
-          body: {
-            switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
-          },
-        }),
-        [200],
-      );
       const started = await envSetup.startRun({
         prompt: "Use static OAuth MCP",
       });

@@ -74,7 +74,7 @@ async function connectGitHub(owner: ApiTestUser, login: string) {
   if (!state) {
     throw new Error("Expected GitHub authorization state");
   }
-  await connectors.completeOauthCallback("github", {
+  await connectors.completeOauthCallbackResult("github", {
     code: `code-${randomUUID()}`,
     state,
   });

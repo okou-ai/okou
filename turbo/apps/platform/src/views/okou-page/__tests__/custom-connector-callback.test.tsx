@@ -1,8 +1,5 @@
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
-import {
-  customConnectorByIdContract,
-  customConnectorOAuth2Contract,
-} from "@okouai/api-contracts/contracts/custom-connectors";
+import { customConnectorByIdContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
@@ -16,21 +13,29 @@ const iconDataUrl =
 
 test("an OAuth callback identifies the connected custom connector and retains its ID for refresh", async () => {
   const connector = customConnector({ displayName: "Acme API", iconDataUrl });
+  const attemptId = crypto.randomUUID();
+  const ticket = "t".repeat(43);
   context.mocks.api(
     connectorOAuthCompletionContract.submitReturn,
-    ({ respond }) => {
-      return respond(409, {
-        error: { code: "CONFLICT", message: "Original callback" },
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({
+        target: { kind: "custom" },
+        query: { code: "granted-code", state: "consented-state" },
+      });
+      return respond(200, { attemptId, ticket });
+    },
+  );
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      return respond(200, {
+        status: "success",
+        username: null,
+        customConnectorId: connector.id,
       });
     },
   );
-  context.mocks.api(customConnectorOAuth2Contract.callback, ({ respond }) => {
-    return respond(200, {
-      status: "success",
-      username: null,
-      customConnectorId: connector.id,
-    });
-  });
   context.mocks.api(customConnectorByIdContract.get, ({ respond }) => {
     return respond(200, connector);
   });

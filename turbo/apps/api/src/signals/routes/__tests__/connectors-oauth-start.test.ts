@@ -1,6 +1,6 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { createHash, randomUUID } from "node:crypto";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
@@ -10,7 +10,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
@@ -69,10 +68,18 @@ async function requestStart(
     baseUrl,
   })(builtinConnectorOauthStartContract);
   return await accept(
-    client.start({
-      headers,
-      params: { connectorSlug },
-      body: { authMethod: "oauth", account: { intent: "add" }, ...options },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return client.start({
+        extraHeaders,
+        headers,
+        params: { connectorSlug },
+        body: {
+          completion,
+          authMethod: "oauth",
+          account: { intent: "add" },
+          ...options,
+        },
+      });
     }),
     statuses,
   );
@@ -95,40 +102,17 @@ async function start(
   return { body: response.body, url, state };
 }
 
-async function callbackAt(
-  baseUrl: string,
-  connectorSlug: string,
-  query: Readonly<Record<string, string>>,
-): Promise<URL> {
-  const client = setupApp({
-    context,
-    routes: builtinConnectorsSlugCallbackRoutes,
-    baseUrl,
-  })(builtinConnectorsSlugCallbackContract);
-  const response = await accept(
-    client.callback({ params: { connectorSlug }, query, headers: {} }),
-    [307],
-  );
-  return new URL(response.headers.get("location") ?? "");
-}
-
-/** The provider returns the browser directly to the API callback. */
 async function callback(
   connectorSlug: string,
   query: Readonly<Record<string, string>>,
-): Promise<URL> {
-  return await callbackAt("https://api.okou.ai", connectorSlug, query);
-}
-
-function appResult(
-  connectorSlug: string,
-  outcome: "success" | "error",
-): string {
-  return `https://app.okou.ai/connectors/${connectorSlug}/callback/${outcome}`;
-}
-
-function redirectTarget(location: URL): string {
-  return `${location.origin}${location.pathname}`;
+) {
+  const response = await accept(
+    completeOAuth(context, { kind: "builtin", connectorSlug }, query, {
+      baseUrl: "https://api.okou.ai",
+    }),
+    [200],
+  );
+  return response.body;
 }
 
 interface ProviderRequest {
@@ -197,11 +181,11 @@ async function connectThroughApp(
   },
 ) {
   const started = await start(connectorSlug);
-  const location = await callback(connectorSlug, {
+  const result = await callback(connectorSlug, {
     ...query,
     state: started.state,
   });
-  return { ...started, location };
+  return { ...started, result };
 }
 
 function appCallback(connectorSlug: string): string {
@@ -359,9 +343,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "github",
     });
     expect(started.url.searchParams.get("scope")).toBe("repo project workflow");
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("github", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "github");
   });
 
@@ -374,9 +356,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     });
 
     expect(started.state).toMatch(STATE);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("github", "error"),
-    );
+    expect(started.result.status).toBe("error");
   });
 
   it("connectors-oauth-start-013 uses the direct Okou App callback for Airtable and reuses its exact PKCE redirect URI", async () => {
@@ -399,7 +379,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "airtable-test-client-id",
       connectorSlug: "airtable",
     });
-    expect(started.location.origin).toBe("https://app.okou.ai");
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "airtable");
     expectPkce(started.url, requests);
     const account = await accept(
@@ -506,9 +486,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       appCallback("gmail"),
     );
     expect(started.state).toMatch(STATE);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("gmail", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "gmail");
   });
 
@@ -532,9 +510,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "box-test-client-id",
       connectorSlug: "box",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("box", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "box");
   });
 
@@ -563,9 +539,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "hubspot-test-client-id",
       connectorSlug: "hubspot",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("hubspot", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "hubspot");
   });
 
@@ -589,9 +563,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "meta-ads-test-client-id",
       connectorSlug: "meta-ads",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("meta-ads", "success"),
-    );
+    expect(started.result.status).toBe("success");
     const withRedirect = [...posted, ...fetched].filter((request) => {
       return request.body.has("redirect_uri");
     });
@@ -623,9 +595,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "tiktok-ads",
       clientIdParam: "app_id",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("tiktok-ads", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expect(requests).toHaveLength(1);
     expect(Object.fromEntries(requests[0]?.body ?? [])).toStrictEqual({
       app_id: "tiktok-ads-test-client-id",
@@ -656,9 +626,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "asana-test-client-id",
       connectorSlug: "asana",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("asana", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "asana");
   });
 
@@ -685,9 +653,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "gumroad-test-client-id",
       connectorSlug: "gumroad",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("gumroad", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "gumroad");
   });
 
@@ -715,9 +681,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "linear-test-client-id",
       connectorSlug: "linear",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("linear", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "linear");
   });
 
@@ -745,9 +709,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "monday-test-client-id",
       connectorSlug: "monday",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("monday", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "monday");
   });
 
@@ -774,9 +736,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "quickbooks-test-client-id",
       connectorSlug: "quickbooks",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("quickbooks", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "quickbooks");
   });
 
@@ -799,9 +759,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "sentry-test-client-id",
       connectorSlug: "sentry",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("sentry", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "sentry");
   });
 
@@ -828,9 +786,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "todoist-test-client-id",
       connectorSlug: "todoist",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("todoist", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "todoist");
   });
 
@@ -854,9 +810,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "xero-test-client-id",
       connectorSlug: "xero",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("xero", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "xero");
   });
 
@@ -885,9 +839,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "stripe-test-client-id",
       connectorSlug: "stripe",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("stripe", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expect(requests).toHaveLength(1);
     expect(Object.fromEntries(requests[0]?.body ?? [])).toStrictEqual({
       code: "stripe-authorization-code",
@@ -913,9 +865,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "x-test-client-id",
       connectorSlug: "x",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("x", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "x");
     expectPkce(started.url, requests);
   });
@@ -938,9 +888,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "intervals-icu-test-client-id",
       connectorSlug: "intervals-icu",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("intervals-icu", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body.get("code")).toBe(
       "intervals-icu-authorization-code",
@@ -969,9 +917,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientId: "strava-test-client-id",
       connectorSlug: "strava",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("strava", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body.get("code")).toBe("strava-authorization-code");
     expect(requests[0]?.body.has("redirect_uri")).toBeFalsy();
@@ -990,9 +936,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     );
     expect(started.url.searchParams.has("redirect_uri")).toBeFalsy();
     expect(started.state).toMatch(STATE);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("vercel", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expect(requests).toHaveLength(2);
     expect(requests[0]?.body.get("redirect_uri")).toBe(appCallback("vercel"));
     expect(requests[1]?.body.get("grant_type")).toBe("client_credentials");
@@ -1005,7 +949,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     signIn();
 
     const started = await start("vercel", {});
-    const location = await callback("vercel", {
+    const result = await callback("vercel", {
       code: "vercel-authorization-code",
       state: started.state,
     });
@@ -1015,9 +959,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     );
     expect(started.url.searchParams.has("redirect_uri")).toBeFalsy();
     expect(started.state).toMatch(STATE);
-    expect(redirectTarget(location), location.href).toBe(
-      appResult("vercel", "success"),
-    );
+    expect(result.status).toBe("success");
     expect(requests).toHaveLength(2);
     expect(requests[0]?.body.get("redirect_uri")).toBe(appCallback("vercel"));
     expect(requests[1]?.body.get("grant_type")).toBe("client_credentials");
@@ -1028,14 +970,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     const result = await authorizeNotion({ callbackTarget: "app" });
 
     expect(result.redirectUri).toBe(appCallback("notion"));
-    expect(result.destination).toBe(appResult("notion", "success"));
+    expect(result.status).toBe("success");
   });
 
   it("pf-288 reuses Notion’s App redirect URI when the client omits the target", async () => {
     const result = await authorizeNotion({});
 
     expect(result.redirectUri).toBe(appCallback("notion"));
-    expect(result.destination).toBe(appResult("notion", "success"));
+    expect(result.status).toBe("success");
   });
 });
 
@@ -1056,7 +998,7 @@ async function authorizeNotion(options: StartOptions) {
   signIn();
 
   const started = await start("notion", options);
-  const location = await callback("notion", {
+  const result = await callback("notion", {
     code: "notion-authorization-code",
     state: started.state,
   });
@@ -1075,7 +1017,7 @@ async function authorizeNotion(options: StartOptions) {
   });
   return {
     redirectUri: started.url.searchParams.get("redirect_uri"),
-    destination: redirectTarget(location),
+    status: result.status,
   };
 }
 
@@ -1126,9 +1068,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "cal-com",
     });
     expectNoPkce(started.url);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("cal-com", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "cal-com");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
@@ -1155,9 +1095,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       clientId: "calendly-test-client-id",
       connectorSlug: "calendly",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("calendly", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "calendly");
     expectPkceVerifier(started.url, requests);
   });
@@ -1183,9 +1121,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "close",
     });
     expectNoPkce(started.url);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("close", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "close");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
@@ -1210,9 +1146,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "copper",
     });
     expectNoPkce(started.url);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("copper", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "copper");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
@@ -1235,9 +1169,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       clientId: "datadog-test-client-id",
       connectorSlug: "datadog",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("datadog", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "datadog");
     expectPkceVerifier(started.url, requests);
   });
@@ -1262,9 +1194,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       clientId: "docusign-test-client-id",
       connectorSlug: "docusign",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("docusign", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "docusign");
     expectPkceVerifier(started.url, requests);
   });
@@ -1290,9 +1220,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "dropbox",
     });
     expectNoPkce(started.url);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("dropbox", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "dropbox");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
@@ -1318,9 +1246,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "figma",
     });
     expectNoPkce(started.url);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("figma", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "figma");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
@@ -1352,9 +1278,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "mailchimp",
     });
     expectNoPkce(started.url);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("mailchimp", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "mailchimp");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
@@ -1377,9 +1301,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       clientId: "mercury-test-client-id",
       connectorSlug: "mercury",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("mercury", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "mercury");
     expectPkceVerifier(started.url, requests);
   });
@@ -1409,9 +1331,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       clientId: "https://app.okou.ai/connectors/posthog/metadata.json",
       connectorSlug: "posthog",
     });
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("posthog", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "posthog");
     expectPkceVerifier(started.url, requests);
     expect(requests[0]?.authorization).toBeNull();
@@ -1442,9 +1362,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "spotify",
     });
     expectNoPkce(started.url);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("spotify", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "spotify");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
@@ -1471,9 +1389,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "webflow",
     });
     expectNoPkce(started.url);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("webflow", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "webflow");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
@@ -1496,9 +1412,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "zoom",
     });
     expectNoPkce(started.url);
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("zoom", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "zoom");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
@@ -1526,9 +1440,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     expect(started.url.searchParams.get("scope")).toBe(
       "dns-firewall.read offline_access",
     );
-    expect(redirectTarget(started.location), started.location.href).toBe(
-      appResult("cloudflare", "success"),
-    );
+    expect(started.result.status).toBe("success");
     expectSingleTokenRedirect(requests, "cloudflare");
   });
 });
