@@ -76,6 +76,11 @@ export const imagePanelThumbnails$ = computed((get) => {
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });
+export const presentationColorThemeSync$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[
+    FeatureSwitchKey.PresentationColorThemeSync
+  ];
+});
 
 export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {
