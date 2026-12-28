@@ -174,4 +174,4 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) to set up a development environment.
 
 ## License
 
-See [LICENSE](./LICENSE) for details.
+Okou is licensed under the [MIT License](./LICENSE).

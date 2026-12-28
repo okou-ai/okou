@@ -42,8 +42,8 @@ export function scopedViewer(
       },
     ],
   });
-  async function start(split: boolean) {
-    await openPage();
+  async function start(split: boolean, env?: Record<string, string>) {
+    await openPage(context, env);
     await expectStreamingAt(firstUrl);
     if (split) {
       click(screen.getByLabelText("Browser settings"));

@@ -534,12 +534,11 @@ function ChatTextLink({
   const enabled = useGet(chatExternalLinkCopy$);
   const { t } = useTranslation();
   const link = <PlainLink href={href} {...rest} />;
-  const url = enabled ? URL.parse(href, window.location.href) : null;
-  if (
-    !url ||
-    (url.protocol !== "https:" && url.protocol !== "http:") ||
-    url.origin === window.location.origin
-  ) {
+  const url =
+    enabled && !href.startsWith("#")
+      ? URL.parse(href, window.location.href)
+      : null;
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) {
     return link;
   }
   return (

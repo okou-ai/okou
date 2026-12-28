@@ -127,7 +127,13 @@ export function createAttachmentPanel(
       markdownTree$: kind === "markdown" ? preview.markdownTree$ : undefined,
     };
   });
-  const subscribe$ = createArtifactSubscription(reads);
+  const artifactId$ = computed(async (get) => {
+    return (
+      (await get(preview$))?.artifactId ??
+      (await get(reads.detail$))?.owner?.artifactId
+    );
+  });
+  const subscribe$ = createArtifactSubscription(reads, { artifactId$ });
   const setup$ = command(async ({ get, set }, signal: AbortSignal) => {
     const ref = await get(ref$);
     signal.throwIfAborted();

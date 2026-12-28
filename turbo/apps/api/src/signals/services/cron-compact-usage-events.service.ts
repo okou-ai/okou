@@ -28,6 +28,7 @@ import { logger } from "../../lib/log";
 import { timestampWithoutTimeZone } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
+import { RAW_USAGE_RETENTION_DAYS } from "./credit-usage-batch";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 
 const L = logger("CronCompactUsageEvents");
@@ -372,7 +373,7 @@ const compactUsageEventBatch$ = command(
       cutoffRowSchema,
       await db.execute(sql`
       SELECT (date_trunc('hour', timezone('UTC', statement_timestamp()))
-        - interval '4 days')::timestamp AS cutoff
+        - make_interval(days => ${RAW_USAGE_RETENTION_DAYS}))::timestamp AS cutoff
     `),
     );
     const cutoffDate = cutoffRows[0]?.cutoff;

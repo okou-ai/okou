@@ -123,8 +123,7 @@ function falPayloadBody(payload: unknown): FalWebhookPayload | null {
 
 const FAL_OUTPUT_SAFETY_FILTER_MESSAGE =
   "The generated image was blocked by the safety filter.";
-const FAL_INPUT_SAFETY_FILTER_MESSAGE =
-  "The content could not be processed because it contained material flagged by a content checker.";
+const FAL_CONTENT_POLICY_VIOLATION = "content_policy_violation";
 const FAL_FILE_DOWNLOAD_ERROR = "file_download_error";
 const FAL_INPUT_MEDIA_LOAD_MESSAGE =
   "Failed to load the image. Please ensure the image file is not corrupted and is in a supported format.";
@@ -170,7 +169,7 @@ function normalizeFalFailureMessage(message: string): string {
 interface FalFailureDiagnostic {
   readonly message: string | undefined;
   readonly providerErrorType: string | undefined;
-  readonly location: readonly (string | number)[] | undefined;
+  readonly location: readonly (string | number)[] | null | undefined;
 }
 
 function falFailureDetailDiagnostics(
@@ -196,22 +195,26 @@ function falFailureDetailDiagnostics(
     // Return only constants used by the business rules. Unknown/malformed types
     // remain evidence against classifying the whole envelope from its status.
     const providerErrorType =
-      FAL_PROVIDER_FAILURE_TYPES.find((type) => {
-        return type === entry.type;
-      }) ??
-      FAL_STRUCTURED_FAILURE_RULES.find((rule) => {
-        return rule.providerErrorType === entry.type;
-      })?.providerErrorType;
+      entry.type === FAL_CONTENT_POLICY_VIOLATION
+        ? FAL_CONTENT_POLICY_VIOLATION
+        : (FAL_PROVIDER_FAILURE_TYPES.find((type) => {
+            return type === entry.type;
+          }) ??
+          FAL_STRUCTURED_FAILURE_RULES.find((rule) => {
+            return rule.providerErrorType === entry.type;
+          })?.providerErrorType);
     if (entry.type !== undefined && providerErrorType === undefined) {
       return null;
     }
     const location =
-      Array.isArray(entry.loc) &&
-      entry.loc.every((segment) => {
-        return typeof segment === "string" || typeof segment === "number";
-      })
-        ? entry.loc
-        : undefined;
+      entry.loc === undefined
+        ? undefined
+        : Array.isArray(entry.loc) &&
+            entry.loc.every((segment) => {
+              return typeof segment === "string" || typeof segment === "number";
+            })
+          ? entry.loc
+          : null;
     return {
       message:
         providerErrorType !== FAL_FILE_DOWNLOAD_ERROR &&
@@ -233,21 +236,8 @@ interface FalStructuredFailureRule {
   readonly userInput: boolean;
 }
 
-// Keep moderation messages exact. Fal uses content_policy_violation for
-// both input and generated-output moderation.
+// Structured input-location rules for Fal validation errors.
 const FAL_STRUCTURED_FAILURE_RULES: readonly FalStructuredFailureRule[] = [
-  {
-    providerErrorType: "content_policy_violation",
-    message: FAL_INPUT_SAFETY_FILTER_MESSAGE,
-    locations: ["body.prompt", "body.image"],
-    retryPolicy: "after_input_change",
-    error: {
-      message:
-        "The prompt or reference image was blocked by the safety filter.",
-      code: "GENERATION_INPUT_SAFETY_REJECTED",
-    },
-    userInput: true,
-  },
   {
     // Fal's machine type and input location identify a download failure.
     providerErrorType: FAL_FILE_DOWNLOAD_ERROR,
@@ -339,6 +329,15 @@ const FAL_STRUCTURED_FAILURE_RULES: readonly FalStructuredFailureRule[] = [
   },
 ];
 
+const FAL_INPUT_SAFETY_FAILURE: FalGenerationFailure = Object.freeze({
+  error: {
+    message: "The prompt or reference image was blocked by the safety filter.",
+    code: "GENERATION_INPUT_SAFETY_REJECTED",
+  },
+  retryPolicy: "after_input_change",
+  userInput: true,
+});
+
 const FAL_PROVIDER_UNAVAILABLE_FAILURE: FalGenerationFailure = Object.freeze({
   error: {
     message: "The image generation provider is temporarily unavailable.",
@@ -373,8 +372,9 @@ function classifyFalFailureDiagnostic(
   }
   if (diagnostic.message === FAL_OUTPUT_SAFETY_FILTER_MESSAGE) {
     if (
-      diagnostic.providerErrorType !== undefined &&
-      diagnostic.providerErrorType !== "content_policy_violation"
+      diagnostic.location === null ||
+      (diagnostic.providerErrorType !== undefined &&
+        diagnostic.providerErrorType !== FAL_CONTENT_POLICY_VIOLATION)
     ) {
       return undefined;
     }
@@ -387,7 +387,13 @@ function classifyFalFailureDiagnostic(
       userInput: true,
     };
   }
-  // Only these two documented provider types are independent of prose/location.
+  // Fal documents content_policy_violation as a non-retryable 422 policy
+  // rejection whose prose and location vary across models; output moderation
+  // is matched above first.
+  if (diagnostic.providerErrorType === FAL_CONTENT_POLICY_VIOLATION) {
+    return diagnostic.location === null ? undefined : FAL_INPUT_SAFETY_FAILURE;
+  }
+  // Documented provider outage types are independent of prose/location.
   if (
     FAL_PROVIDER_FAILURE_TYPES.some((type) => {
       return type === diagnostic.providerErrorType;
@@ -402,6 +408,7 @@ function classifyFalFailureDiagnostic(
       (candidate.message === null ||
         normalizeFalFailureMessage(candidate.message) === diagnostic.message) &&
       diagnosticLocation !== undefined &&
+      diagnosticLocation !== null &&
       candidate.locations.some((location) => {
         return falFailureLocationMatches(diagnosticLocation, location);
       })

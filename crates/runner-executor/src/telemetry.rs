@@ -5,12 +5,17 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
+use guest_contracts::antigravity_failure::{
+    AntigravityFailureSourceKind, AntigravityNoticeKind, AntigravityRpcMethod,
+};
+use guest_contracts::diagnostics::FailureReason;
 use guest_contracts::epoch_milliseconds::is_plausible_epoch_milliseconds;
 use serde::Serialize;
 use tokio::task::JoinHandle;
 use tracing::warn;
 
 use crate::duration::duration_ms;
+use crate::executor::ExecutionFailure;
 use crate::resource_budget::ResourceBudget;
 use runner_host::home_observation::{
     HomeObservation, HomeObservationLocalDetails, HomeObservationOutcome,
@@ -252,6 +257,21 @@ fn bounded_home_identity(value: &str) -> String {
 }
 
 #[derive(Serialize, Clone)]
+struct AntigravityFailureFields {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure_reason: Option<FailureReason>,
+    antigravity_failure_source_kind: AntigravityFailureSourceKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    antigravity_notice_kind: Option<AntigravityNoticeKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    antigravity_http_status: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    antigravity_rpc_method: Option<AntigravityRpcMethod>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    antigravity_rpc_code: Option<i64>,
+}
+
+#[derive(Serialize, Clone)]
 struct SandboxOp {
     ts: String,
     action_type: String,
@@ -291,6 +311,8 @@ struct SandboxOp {
     runner_resource_budget_memory_utilization_bucket: Option<RunnerResourceBudgetUtilizationBucket>,
     #[serde(skip_serializing_if = "Option::is_none")]
     runner_resource_budget_lease_count_bucket: Option<RunnerResourceBudgetLeaseCountBucket>,
+    #[serde(flatten)]
+    antigravity_failure: Option<Box<AntigravityFailureFields>>,
     #[serde(flatten)]
     dns_readiness: Option<dns_readiness::DnsReadinessTelemetryFields>,
     #[serde(flatten)]
@@ -670,6 +692,34 @@ impl JobTelemetry {
         error: Option<&str>,
     ) {
         self.record_inner(action_type, duration, success, error, None);
+    }
+
+    pub(crate) fn record_agent_execute(
+        &mut self,
+        duration: Duration,
+        failure: Option<&ExecutionFailure>,
+    ) {
+        let mut op = sandbox_op(
+            "agent_execute",
+            duration,
+            failure.is_none(),
+            failure.map(|failure| failure.error.as_str()),
+            None,
+        );
+        if let Some(diagnostic) = failure.and_then(|failure| failure.diagnostic.as_ref())
+            && let Some(evidence) = diagnostic.antigravity_failure
+        {
+            // Host auth classification can change the reason while the CLI evidence stays intact.
+            op.antigravity_failure = Some(Box::new(AntigravityFailureFields {
+                failure_reason: diagnostic.failure_reason,
+                antigravity_failure_source_kind: evidence.source_kind,
+                antigravity_notice_kind: evidence.notice_kind,
+                antigravity_http_status: evidence.http_status,
+                antigravity_rpc_method: evidence.rpc_method,
+                antigravity_rpc_code: evidence.rpc_code,
+            }));
+        }
+        self.push_operation(op);
     }
 
     /// Record a timed operation with an optional bounded terminal outcome.
@@ -1355,6 +1405,7 @@ fn sandbox_op_at(
         runner_resource_budget_vcpu_utilization_bucket: None,
         runner_resource_budget_memory_utilization_bucket: None,
         runner_resource_budget_lease_count_bucket: None,
+        antigravity_failure: None,
         dns_readiness: None,
         traffic: None,
         storage_batch: None,

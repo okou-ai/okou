@@ -60,10 +60,6 @@ export interface DesktopFolderBrowserSignals {
   readonly startPathEdit$: Command<void, [string]>;
   readonly cancelPathEdit$: Command<void, []>;
   readonly setPathDraft$: Command<void, [string]>;
-  readonly submitPathEdit$: Command<
-    Promise<void>,
-    [string, string, AbortSignal]
-  >;
 }
 
 function mapStartBrowseErrorCode(
@@ -125,6 +121,7 @@ function previousListingForConnection(
 function createBrowseDirectoryCommand(
   browseState$: State<WorkspaceDirectoryBrowseState>,
   resetBrowseSignal$: ReturnType<typeof resetSignal>,
+  finishPathEdit$: Command<void, []>,
 ) {
   return command(
     async (
@@ -154,6 +151,7 @@ function createBrowseDirectoryCommand(
       );
       signal.throwIfAborted();
       if (tunneled.kind === "ok") {
+        set(finishPathEdit$);
         set(browseState$, {
           status: "loaded",
           connectionId,
@@ -193,9 +191,14 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
   const browseState$ = state<WorkspaceDirectoryBrowseState>({ status: "idle" });
   const resetBrowseSignal$ = resetSignal();
 
+  const finishPathEdit$ = command(({ set }) => {
+    set(pathEditingState$, false);
+    set(pathDraftState$, "");
+  });
   const browseDirectory$ = createBrowseDirectoryCommand(
     browseState$,
     resetBrowseSignal$,
+    finishPathEdit$,
   );
 
   const selectDevice$ = command(
@@ -206,34 +209,9 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
       parentSignal: AbortSignal,
     ): Promise<void> => {
       set(selectedConnectionState$, connectionId);
-      set(pathEditingState$, false);
-      set(pathDraftState$, "");
+      set(finishPathEdit$);
       set(stepState$, "folders");
       await set(browseDirectory$, connectionId, initialPath, parentSignal);
-    },
-  );
-
-  const submitPathEdit$ = command(
-    async (
-      { get, set },
-      connectionId: string,
-      rawPath: string,
-      parentSignal: AbortSignal,
-    ): Promise<void> => {
-      const trimmed = rawPath.trim();
-      if (!trimmed) {
-        return;
-      }
-      await set(browseDirectory$, connectionId, trimmed, parentSignal);
-      parentSignal.throwIfAborted();
-      const current = get(browseState$);
-      if (
-        current.status === "loaded" &&
-        current.connectionId === connectionId
-      ) {
-        set(pathEditingState$, false);
-        set(pathDraftState$, "");
-      }
     },
   );
 
@@ -264,15 +242,13 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
       set(stepState$, "closed");
       set(search$, "");
       set(selectedConnectionState$, null);
-      set(pathEditingState$, false);
-      set(pathDraftState$, "");
+      set(finishPathEdit$);
       set(browseState$, { status: "idle" });
     }),
     setStep$: command(({ set }, nextStep: DesktopFolderPickerStep) => {
       if (nextStep !== "folders") {
         set(resetBrowseSignal$);
-        set(pathEditingState$, false);
-        set(pathDraftState$, "");
+        set(finishPathEdit$);
       }
       set(stepState$, nextStep);
     }),
@@ -288,8 +264,7 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
       set(pathEditingState$, true);
     }),
     cancelPathEdit$: command(({ get, set }) => {
-      set(pathEditingState$, false);
-      set(pathDraftState$, "");
+      set(finishPathEdit$);
       const current = get(browseState$);
       if (current.status === "error" && current.previous) {
         set(browseState$, {
@@ -302,6 +277,5 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
     setPathDraft$: command(({ set }, nextPath: string) => {
       set(pathDraftState$, nextPath);
     }),
-    submitPathEdit$,
   };
 }

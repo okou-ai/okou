@@ -357,6 +357,7 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
         val readback = CompletableDeferred<Indicators>()
         val service = gatedService(manualReceipt, automaticReceipt)
         withRefreshedModel(service, settle = true) { model ->
+            model.selectFilter(ChatListFilter.Unread)
             runRowAction(model, ChatRowAction.MarkRead, CHAT_IN_PROJECT)
             assertEquals(1, service.submissions)
             publishUnread(service, model)
@@ -374,8 +375,11 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
             assertEquals(listOf(null, nextTerminalId), service.readBoundaries)
             runStep { readback.complete(unreadIndicators(CHAT_IN_PROJECT, newerReadAt)) }
             assertFalse(model.isProjectChatUnread())
+            val undo = checkNotNull(model.uiState.value.rowUndo)
             failRead(automaticReceipt)
             assertTrue(model.isProjectChatUnread())
+            assertNull(model.uiState.value.rowUndo)
+            assertFalse(model.undoRowAction(undo))
             model.assertNoRowActionFailures()
         }
     }

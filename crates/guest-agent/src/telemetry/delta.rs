@@ -119,7 +119,14 @@ fn read_bounded_at(file: &mut std::fs::File, file_len: u64, pos: u64) -> Option<
     Some((buf, unread_len))
 }
 
-/// Read new bytes from `file_path` starting at the position stored in `pos_path`.
+pub(super) fn read_position(pos_path: impl AsRef<Path>) -> u64 {
+    std::fs::read_to_string(pos_path)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// Read new bytes from `file_path` starting at the uploader's current position.
 /// Returns the new content, updated position, and whether the position advanced.
 ///
 /// In `Live` mode, the read is aligned to the last newline: any trailing
@@ -134,12 +141,12 @@ fn read_bounded_at(file: &mut std::fs::File, file_len: u64, pos: u64) -> Option<
 /// read window after any required line-boundary resync.
 pub(super) fn read_file_delta(
     file_path: impl AsRef<Path>,
-    pos_path: impl AsRef<Path>,
+    last_pos: u64,
     mode: UploadMode,
 ) -> TextDelta {
     read_file_delta_with_behavior(
         file_path.as_ref(),
-        pos_path.as_ref(),
+        last_pos,
         mode,
         OversizedLineBehavior::EmitSystemLogMarker,
     )
@@ -147,15 +154,10 @@ pub(super) fn read_file_delta(
 
 fn read_file_delta_with_behavior(
     file_path: &Path,
-    pos_path: &Path,
+    last_pos: u64,
     mode: UploadMode,
     oversized_line_behavior: OversizedLineBehavior,
 ) -> TextDelta {
-    let last_pos: u64 = std::fs::read_to_string(pos_path)
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0);
-
     let mut file = match std::fs::File::open(file_path) {
         Ok(f) => f,
         Err(_) => return TextDelta::empty(last_pos),
@@ -233,12 +235,12 @@ fn read_file_delta_with_behavior(
 /// Read new JSONL entries from a file, skipping invalid lines.
 pub(super) fn read_jsonl_delta(
     file_path: impl AsRef<Path>,
-    pos_path: impl AsRef<Path>,
+    last_pos: u64,
     mode: UploadMode,
 ) -> JsonlDelta {
     let delta = read_file_delta_with_behavior(
         file_path.as_ref(),
-        pos_path.as_ref(),
+        last_pos,
         mode,
         OversizedLineBehavior::Drop,
     );

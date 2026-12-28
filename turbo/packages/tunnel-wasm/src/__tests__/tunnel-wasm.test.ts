@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import {
   createIrohWasmDialer,
+  tryConnectBrowserSession,
   validateBrowserIrohRelayUrl,
   type WasmBiStreamLike,
   type WasmConnectionLike,
@@ -164,6 +165,41 @@ describe("createIrohWasmDialer", () => {
       succeed(conn);
       await pending;
       expect(conn.close).toHaveBeenCalledExactlyOnceWith("aborted");
+    },
+  );
+
+  it.each([
+    { code: "timeout", message: "timed out" },
+    { code: "policy_denied", message: "No matching publication" },
+  ])(
+    "propagates a $code handshake failure after a successful dial",
+    async (error) => {
+      const { target, ticket, signal } = controllerParams(
+        new AbortController().signal,
+      );
+      const { stream } = makeMockBiStream([
+        frameJson({ type: "error", ...error }),
+      ]);
+      const pureBrowserDialer = createIrohWasmDialer({
+        loadWasm: () => {
+          return Promise.resolve();
+        },
+        connectFn: () => {
+          return Promise.resolve(connection(stream));
+        },
+      });
+      await expect(
+        tryConnectBrowserSession({
+          connect: {
+            target,
+            ticket,
+            ticketExp: Math.floor(Date.now() / 1000) + 60,
+          },
+          signal,
+          client: CLIENT,
+          pureBrowserDialer,
+        }),
+      ).rejects.toMatchObject(error);
     },
   );
 

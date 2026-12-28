@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.225.0](https://github.com/okou-ai/okou/compare/android-v0.224.3...android-v0.225.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+## [0.224.3](https://github.com/okou-ai/okou/compare/android-v0.224.2...android-v0.224.3) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.224.2](https://github.com/okou-ai/okou/compare/android-v0.224.1...android-v0.224.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** honor history retry delays across visits and queued updates ([#60389](https://github.com/okou-ai/okou/issues/60389)) ([915ef79](https://github.com/okou-ai/okou/commit/915ef795d96ff2056c9ebdc8d7bda10477063679))
+* **android:** retire acknowledged chat edits after snapshot compaction ([#60385](https://github.com/okou-ai/okou/issues/60385)) ([fe8f0f9](https://github.com/okou-ai/okou/commit/fe8f0f9f45e1d6ccd89fe921e0965accee148873))
+
+## [0.224.1](https://github.com/okou-ai/okou/compare/android-v0.224.0...android-v0.224.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** recheck conflicting mail batch summaries after viewing a draft ([#60310](https://github.com/okou-ai/okou/issues/60310)) ([0e438e7](https://github.com/okou-ai/okou/commit/0e438e7d1a56ac5b43940d65203eb319f10cbfa8))
+
+
+### Performance Improvements
+
+* **android:** share api 32 clipboard setup across jvm tests ([#60472](https://github.com/okou-ai/okou/issues/60472)) ([d3688ff](https://github.com/okou-ai/okou/commit/d3688ff1e4186d90a54af3db139716775529d5d1))
+
 ## [0.224.0](https://github.com/okou-ai/okou/compare/android-v0.223.1...android-v0.224.0) (2026-12-28)
 
 

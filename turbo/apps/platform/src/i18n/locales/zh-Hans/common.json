@@ -41,6 +41,8 @@
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
+    "liveStatsUnavailable": "实时统计信息暂不可用。",
+    "liveUpdatesPaused": "实时更新已暂停",
     "now": "现在",
     "peak": "峰值 {{rate}}",
     "plan": {
@@ -139,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "已获得访问权限？",
       "backToBrand": "返回 {{brandName}}",
       "continue": "继续",
       "description": "它可能是私有的，也可能已不再可用。",
@@ -148,10 +151,15 @@
       "signedInAs": "当前登录账号：{{email}}",
       "signedInDescription": "它可能不存在，也可能分享给了其他账号或组织。",
       "signIn": "登录",
+      "signInAnotherAccount": "登录其他账号",
       "signInFailed": "无法打开登录页面。",
       "switchAccount": "切换账号",
-      "switchAccountFailed": "无法打开账号切换器。",
+      "switchAccountFailed": "切换账号失败，请重试。",
+      "switchAction": "切换",
+      "switchingAccount": "正在切换账号…",
       "title": "你没有权限查看这个成果",
+      "tryAnotherAccount": "换个账号试试",
+      "websiteAccessDenied": "暂时无法访问此网站。",
       "websiteAuthenticationDescription": "请使用有权访问此网站的账号登录。",
       "websiteAuthenticationSignedInDescription": "继续以当前账号验证访问权限。",
       "websiteAuthenticationTitle": "验证此网站的访问权限",
@@ -1694,6 +1702,7 @@
       "presentationFormat": {
         "html": "网页演示",
         "htmlDescription": "快速灵活地制作网页幻灯片。",
+        "htmlOnlyHint": "此模板仅支持网页演示。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生幻灯片，方便团队改稿和复用。"
       },
@@ -2019,7 +2028,7 @@
       "open": "打开此网站",
       "reference": "参考《{{title}}》制作网站（{{url}}）。",
       "request": "你的需求",
-      "summary": "圣诞贺卡与网页",
+      "summary": "节日贺卡与网页",
       "tinsel": {
         "description": "转动镜子，让光线点亮所有灯笼。",
         "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
@@ -4063,6 +4072,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "请求失败"
+    },
+    "sessionChanged": {
+      "description": "请刷新页面，使用当前账号继续。",
+      "refresh": "刷新",
+      "title": "登录状态已变更"
     }
   },
   "ideation": {
@@ -5971,12 +5985,18 @@
     },
     "paidTools": {
       "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
+      "descriptionWithNativeFallback": "这些工具会在需要时自动消耗内置积分。关闭后不再使用 Okou 托管工具；支持的个人订阅仍可使用其自带能力。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
+      "imageGenerationDescription": "使用 Okou 积分生成图片。关闭后，支持的个人订阅会改用自带生图工具。",
       "imageModel": {
         "flux": "产品摄影、材质细节与商业视觉",
         "gptImage": "复杂构图、精细排版与指令还原",
         "label": "模型",
+        "modelNative": "模型自带",
+        "modelNativeDescription": "使用订阅自带生图",
         "nanoBanana": "日常创作、多图参考与局部修改",
+        "off": "关闭",
+        "offDescription": "关闭 Okou 生图",
         "qwen": "中文文字、海报与图文设计",
         "recraft": "生成可编辑的 SVG 图标和矢量插画",
         "saveError": "图片模型没有保存成功。",

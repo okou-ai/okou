@@ -137,11 +137,10 @@ test.each([
     expect(choices.queryByText(unrelated.title)).toBeNull();
     const select = await findAction("button", own.title, shelf);
     // The illustration option displays a published example; the composer chip uses its cover.
-    const target =
-      kind === "illustration"
-        ? previewImage(select, own.previewAssets[0]!.url)
-        : select;
-    click(target);
+    if (kind === "illustration") {
+      previewImage(select, own.previewAssets[0]!.url);
+    }
+    click(await findAction("button", "Use template " + own.title, shelf));
 
     const attachment = await expectInlineTemplate(own.title);
     const selectedContent =

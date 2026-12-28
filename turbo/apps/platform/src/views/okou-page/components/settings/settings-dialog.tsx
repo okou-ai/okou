@@ -135,16 +135,6 @@ const STATIC_SECTION_META = {
       }),
     };
   },
-  tools: () => {
-    return {
-      title: i18n.t(($) => {
-        return $.settings.dialog.sections.tools.title;
-      }),
-      description: i18n.t(($) => {
-        return $.settings.paidTools.description;
-      }),
-    };
-  },
   model: () => {
     return {
       title: i18n.t(($) => {
@@ -246,14 +236,29 @@ const STATIC_SECTION_META = {
     };
   },
 } as const satisfies Record<
-  Exclude<SettingsSection, "usage-records">,
+  Exclude<SettingsSection, "usage-records" | "tools">,
   () => { title: string; description: string }
 >;
 
 function sectionMetaFor(
   section: SettingsSection,
   showUsageDashboard: boolean,
+  showImageNativeCopy = false,
 ): { title: string; description: string } {
+  if (section === "tools") {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.tools.title;
+      }),
+      description: showImageNativeCopy
+        ? i18n.t(($) => {
+            return $.settings.paidTools.descriptionWithNativeFallback;
+          })
+        : i18n.t(($) => {
+            return $.settings.paidTools.description;
+          }),
+    };
+  }
   if (section !== "usage-records") {
     return STATIC_SECTION_META[section]();
   }
@@ -512,6 +517,8 @@ function SettingsDialog({
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
+  const showImageNativeCopy =
+    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] ?? false;
   const hiddenSections = switchedOffSections(
     showDebug,
     useGet(workspaceComputers$),
@@ -525,7 +532,11 @@ function SettingsDialog({
   const resolvedSection: SettingsSection = hiddenSections.has(availableSection)
     ? "preference"
     : availableSection;
-  const meta = sectionMetaFor(resolvedSection, showUsageDashboard);
+  const meta = sectionMetaFor(
+    resolvedSection,
+    showUsageDashboard,
+    showImageNativeCopy,
+  );
   const SectionComponent = SECTION_CONFIG[resolvedSection].Component;
 
   return (

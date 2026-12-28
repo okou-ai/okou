@@ -315,7 +315,9 @@ jobs:
           tar -xzf "$archive" actionlint
 
       - name: Check Release Please workspace coverage
-        run: .github/scripts/checks/check-release-please-workspace-coverage.sh
+        run: |
+          .github/scripts/checks/check-release-please-workspace-coverage.sh
+          python3 .github/scripts/tests/check-release-please-component-releases-test.py
 
       - name: Run workflow static checks
         shell: bash

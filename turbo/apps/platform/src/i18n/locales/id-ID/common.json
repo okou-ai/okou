@@ -41,6 +41,8 @@
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
+    "liveStatsUnavailable": "Statistik real-time tidak tersedia.",
+    "liveUpdatesPaused": "Pembaruan langsung dijeda",
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "plan": {
@@ -139,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Sudah punya akses?",
       "backToBrand": "Kembali ke {{brandName}}",
       "continue": "Lanjutkan",
       "description": "Artefak ini mungkin bersifat pribadi atau sudah tidak tersedia.",
@@ -148,10 +151,15 @@
       "signedInAs": "Masuk sebagai {{email}}",
       "signedInDescription": "Artefak ini mungkin tidak ada atau dibagikan ke akun atau organisasi lain.",
       "signIn": "Masuk",
+      "signInAnotherAccount": "Masuk dengan akun lain",
       "signInFailed": "Tidak dapat membuka halaman masuk.",
       "switchAccount": "Ganti akun",
-      "switchAccountFailed": "Tidak dapat membuka pemilih akun.",
+      "switchAccountFailed": "Tidak dapat beralih akun. Coba lagi.",
+      "switchAction": "Beralih",
+      "switchingAccount": "Beralih akun…",
       "title": "Anda tidak dapat melihat artefak ini",
+      "tryAnotherAccount": "Coba akun lain",
+      "websiteAccessDenied": "tidak dapat mengakses situs ini.",
       "websiteAuthenticationDescription": "Masuk dengan akun yang memiliki akses ke situs web ini.",
       "websiteAuthenticationSignedInDescription": "Lanjutkan untuk memverifikasi akses dengan akun Anda saat ini.",
       "websiteAuthenticationTitle": "Verifikasi akses ke situs web ini",
@@ -1694,6 +1702,7 @@
       "presentationFormat": {
         "html": "Slide web",
         "htmlDescription": "Buat slide web dengan cepat dan fleksibel.",
+        "htmlOnlyHint": "Templat ini hanya mendukung Slide web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Slide asli PowerPoint yang dapat tim Anda edit dan gunakan kembali."
       },
@@ -4063,6 +4072,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Permintaan gagal"
+    },
+    "sessionChanged": {
+      "description": "Muat ulang halaman ini untuk melanjutkan dengan akun saat ini.",
+      "refresh": "Muat ulang",
+      "title": "Sesi berubah"
     }
   },
   "ideation": {
@@ -5971,12 +5985,18 @@
     },
     "paidTools": {
       "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
+      "descriptionWithNativeFallback": "Alat-alat ini menggunakan kredit bawaan secara otomatis saat diperlukan. Matikan salah satunya untuk berhenti menggunakan alat Okou; langganan yang didukung tetap dapat menggunakan alatnya sendiri.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
+      "imageGenerationDescription": "Buat gambar dengan kredit Okou. Saat nonaktif, langganan yang didukung menggunakan alat gambarnya sendiri.",
       "imageModel": {
         "flux": "Foto produk dan detail tekstur",
         "gptImage": "Tata letak rumit dan instruksi terperinci",
         "label": "Model",
+        "modelNative": "Bawaan model",
+        "modelNativeDescription": "Gunakan alat gambar langganan Anda",
         "nanoBanana": "Beberapa gambar acuan dan edit sebagian",
+        "off": "Nonaktif",
+        "offDescription": "Nonaktifkan pembuatan gambar Okou",
         "qwen": "Teks Mandarin, poster, dan grafis",
         "recraft": "Ikon dan ilustrasi SVG yang bisa diedit",
         "saveError": "Model gambar Anda tidak tersimpan.",

@@ -42,6 +42,11 @@ On a new V3 Control session, the browser on `https://app.okou.ai` can open
 use browser iroh for this page. Once open,
 authentication or dial failures end the attempt. Renewal keeps the same link.
 
+Control replies are JSON text. If the socket closes before a reply, the
+handshake deadline expires or a binary frame arrives in place of a reply,
+discard that socket and stop automatic dialing for the failed exchange.
+Fresh demand starts a new handshake with a new challenge and ticket.
+
 The resident node checks Host and Origin. It signs the newline-separated
 values `okou-loopback-v3`, local host ID, browser challenge and fresh node
 nonce with its registered iroh key. The existing connect request verifies
@@ -311,8 +316,11 @@ Run grants without desktop resources or interactive browser/owner sessions.
 { "type": "error", "code": "ticket_expired", "message": "Ticket expired" }
 ```
 
-Handshake error codes: `unsupported_version`, `ticket_invalid`,
-`ticket_expired`, `wrong_audience`, `protocol_error`.
+Handshake error codes include `unsupported_version`, `ticket_invalid`,
+`ticket_expired`, `wrong_audience` and `protocol_error`. After the Sandbox
+validates an exact Agent or Context grant, a missing or cancelled publisher
+returns `publication_unavailable`. A live target with a different publication
+epoch returns `publication_stale`. TCP resolves targets per stream.
 
 ### Re-authentication
 
@@ -1118,6 +1126,16 @@ The built-in producer publishes only `svc:agent:context` over a Unix socket.
 A separate publisher can offer a custom `svc:agent` on a loopback port.
 Only the built-in target accepts a browser ticket. Web checks the Thread ID
 and displayed Run ID on each connection before opening the stream.
+
+Browser discovery includes the ticket's epoch in `target.publicationEpoch`
+(32 lowercase hex digits). On `publication_stale` at hello, Web can refresh
+discovery once under the same Run throttle. It only dials a changed endpoint
+or epoch for the same Thread and Run. On `publication_unavailable` or a
+second rejection, Web waits for the next demand event. It skips the last
+rejected publication while the view stays open. If an older API omits the
+epoch, Web skips the automatic retry. A later demand event can still start
+a connection with a new grant from that API. Web never retries a generic
+`policy_denied` from an older Node based on its message.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size

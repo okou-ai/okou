@@ -254,6 +254,9 @@ pub(super) async fn start(
                     ingress.enable_dispatch_telemetry(sink.operation_batcher());
                 }
                 ingress.enable_memory_warm(ctx.exec_config);
+                if let Some(control) = ctx.provider.provider.run_control() {
+                    ingress.enable_run_control(control);
+                }
                 ingress.enable_run_wss(
                     ctx.shared.active_runs.clone(),
                     ctx.provider.cancel_tokens.clone(),

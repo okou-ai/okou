@@ -24,7 +24,7 @@ enum CrashReporting {
       options.enableCrashHandler = true
       options.enableAutoSessionTracking = !isExtension
       options.enableWatchdogTerminationTracking = !isExtension
-      options.enableAppHangTracking = !isExtension
+      options.enableAppHangTracking = false
       // Crash reporting must not collect chat content, signed URLs, or credentials.
       options.sendDefaultPii = false
       options.tracesSampleRate = 0

@@ -486,6 +486,30 @@ export function createTestMocks(getSignal: () => AbortSignal) {
           restoreWindowProperty(window, "isSecureContext", original);
         });
       },
+      fullscreen: (): void => {
+        const original = defineWindowProperty(
+          document,
+          "fullscreenElement",
+          null,
+        );
+        const request = defineWindowProperty(
+          HTMLElement.prototype,
+          "requestFullscreen",
+          function (this: HTMLElement) {
+            defineWindowProperty(document, "fullscreenElement", this);
+            document.dispatchEvent(new Event("fullscreenchange"));
+            return Promise.resolve();
+          },
+        );
+        restoreOnAbort(getSignal(), () => {
+          restoreWindowProperty(
+            HTMLElement.prototype,
+            "requestFullscreen",
+            request,
+          );
+          restoreWindowProperty(document, "fullscreenElement", original);
+        });
+      },
       fedCm: (options: BrowserFedCmOptions = {}): void => {
         const secureContextDescriptor = defineWindowProperty(
           window,

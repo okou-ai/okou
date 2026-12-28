@@ -122,7 +122,10 @@ test("Cancelling an image fork keeps the original size and the next fork starts 
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.ComposerImageCategories]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerImageCategories]: true,
+      [FeatureSwitchKey.PresentationTemplatePage]: false,
+    },
   });
   const original = await findComposerEditor();
   await startImage(original, "Design a banner");

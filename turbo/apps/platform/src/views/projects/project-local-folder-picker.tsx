@@ -431,18 +431,18 @@ function FolderBreadcrumbs({
 function FolderPathInput({
   loading,
   confirmDirectly,
+  onOpenFolder,
   pathDraft,
   onCancelPathEdit,
   onPathDraftChange,
-  onSubmitPathEdit,
   onConfirmFolder,
 }: {
   readonly loading: boolean;
   readonly confirmDirectly: boolean;
+  readonly onOpenFolder: (path: string) => void;
   readonly pathDraft: string;
   readonly onCancelPathEdit: () => void;
   readonly onPathDraftChange: (value: string) => void;
-  readonly onSubmitPathEdit: (path: string) => void;
   readonly onConfirmFolder: (path: string) => void;
 }) {
   const { t } = useTranslation();
@@ -455,7 +455,7 @@ function FolderPathInput({
     if (confirmDirectly) {
       onConfirmFolder(trimmed);
     } else {
-      onSubmitPathEdit(trimmed);
+      onOpenFolder(trimmed);
     }
   }
 
@@ -523,7 +523,6 @@ function FolderAddressBar({
   onStartPathEdit,
   onCancelPathEdit,
   onPathDraftChange,
-  onSubmitPathEdit,
   onConfirmFolder,
 }: {
   readonly listing: WorkspaceDirectoryListing | null;
@@ -538,7 +537,6 @@ function FolderAddressBar({
   readonly onStartPathEdit: (initialPath: string) => void;
   readonly onCancelPathEdit: () => void;
   readonly onPathDraftChange: (value: string) => void;
-  readonly onSubmitPathEdit: (path: string) => void;
   readonly onConfirmFolder: (path: string) => void;
 }) {
   const { t } = useTranslation();
@@ -548,13 +546,13 @@ function FolderAddressBar({
     return (
       <FolderPathInput
         loading={loading}
+        onOpenFolder={onOpenFolder}
         confirmDirectly={
           error?.code === "offline" || error?.code === "unsupported"
         }
         pathDraft={pathDraft}
         onCancelPathEdit={onCancelPathEdit}
         onPathDraftChange={onPathDraftChange}
-        onSubmitPathEdit={onSubmitPathEdit}
         onConfirmFolder={onConfirmFolder}
       />
     );
@@ -631,7 +629,6 @@ function FolderListStep({
   onStartPathEdit,
   onCancelPathEdit,
   onPathDraftChange,
-  onSubmitPathEdit,
   onConfirmFolder,
 }: {
   readonly deviceOption: DesktopDeviceOption;
@@ -644,7 +641,6 @@ function FolderListStep({
   readonly onStartPathEdit: (initialPath: string) => void;
   readonly onCancelPathEdit: () => void;
   readonly onPathDraftChange: (value: string) => void;
-  readonly onSubmitPathEdit: (path: string) => void;
   readonly onConfirmFolder: (path: string) => void;
 }) {
   const { t } = useTranslation();
@@ -695,7 +691,6 @@ function FolderListStep({
           onStartPathEdit={onStartPathEdit}
           onCancelPathEdit={onCancelPathEdit}
           onPathDraftChange={onPathDraftChange}
-          onSubmitPathEdit={onSubmitPathEdit}
           onConfirmFolder={onConfirmFolder}
         />
       </div>
@@ -826,7 +821,6 @@ function ActiveFolderPickerStep({
   const startPathEdit = useSet(projectEditorFolderBrowser.startPathEdit$);
   const cancelPathEdit = useSet(projectEditorFolderBrowser.cancelPathEdit$);
   const setPathDraft = useSet(projectEditorFolderBrowser.setPathDraft$);
-  const submitPathEdit = useSet(projectEditorFolderBrowser.submitPathEdit$);
   const signal = useGet(pageSignal$);
 
   if (!selectedDeviceOption || step === "devices") {
@@ -885,16 +879,6 @@ function ActiveFolderPickerStep({
         onStartPathEdit={startPathEdit}
         onCancelPathEdit={cancelPathEdit}
         onPathDraftChange={setPathDraft}
-        onSubmitPathEdit={(nextPath) => {
-          detach(
-            submitPathEdit(
-              selectedDeviceOption.connection.id,
-              nextPath,
-              signal,
-            ),
-            Reason.DomCallback,
-          );
-        }}
         onConfirmFolder={confirmPath}
       />
     );

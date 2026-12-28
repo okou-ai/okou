@@ -3970,6 +3970,16 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   },
 ];
 
+/** Supported output formats declared for a built-in presentation style. */
+export function presentationTemplateSupportedFormats(
+  templateId: string,
+): readonly PresentationOutputFormat[] {
+  const def = PRESENTATION_RUNBOOK_PACKAGE_DEFS.find((entry) => {
+    return entry.templateId === templateId;
+  });
+  return def?.supportedFormats ?? PRESENTATION_OUTPUT_FORMATS;
+}
+
 /** Select a real package before download. A failed native pull must never trigger conversion. */
 export function resolvePresentationRunbookPackage(
   def: PresentationStyle,
@@ -4370,11 +4380,14 @@ export function buildPresentationRunbookInstructionLines(args: {
       ? "./generated/resources/pptx"
       : "./generated/resources";
   const packageDir = `${resourceDir}/${pkg.slug}`;
+  const isHtmlOnly =
+    pkg.supportedFormats !== undefined &&
+    !pkg.supportedFormats.includes("pptx");
   return [
     `Selected presentation template: ${pkg.name} (${pkg.templateId})`,
     pkg.authoringFormat === pkg.outputFormat
       ? `Package output format: ${pkg.outputFormat.toUpperCase()}`
-      : "HTML-only template. Author in HTML and deliver PPTX.",
+      : "HTML-only built-in template. Author and deliver as HTML (web slides) first; do not auto-convert to PPTX on initial generation.",
     ...(pkg.slug === "ambient"
       ? [
           `Keep the selected Ambient scene "${colorSystemToken}" on every slide. Set data-color-system and inline color-systems/${colorSystemToken}.css in the shared shell.`,
@@ -4388,7 +4401,9 @@ export function buildPresentationRunbookInstructionLines(args: {
     `Color system token: ${colorSystemToken}`,
     "",
     "To produce the presentation:",
-    `- If the user's message requests a different output format, resolve this style for that format with \`okou generate presentation --format <html|pptx> --template ${pkg.templateId} --prompt "<user request>"\` before pulling a package. Keep the selected color system. The message wins over the selected format preference.`,
+    isHtmlOnly
+      ? "- This built-in template only has an HTML package. Always author and deliver it as HTML (web slides) first instead of auto-converting to PPTX."
+      : `- If the user's message requests a different output format, resolve this style for that format with \`okou generate presentation --format <html|pptx> --template ${pkg.templateId} --prompt "<user request>"\` before pulling a package. Keep the selected color system. The message wins over the selected format preference.`,
     `- Pull the selected package once: okou resource pull ${pkg.resourceId} --dir ${resourceDir}`,
     "- If the selected package is unavailable, stop and report it; do not substitute another package or style.",
     `- Before preparing sources, planning slides, or authoring, read ${packageDir}/SKILL.md fully and follow its template, authoring, and verification instructions.`,

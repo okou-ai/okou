@@ -6,7 +6,10 @@ import type {
 } from "@okouai/api-contracts/contracts/builtin-templates";
 import { createDocumentTemplateSignals } from "./document-template-preview.ts";
 import { command, computed, state } from "ccstate";
-import { onRef } from "../utils.ts";
+import { record, string } from "zod";
+import { presentationColorThemeSync$ } from "../external/feature-switch.ts";
+import { localStorageSignals } from "../external/local-storage.ts";
+import { jsonParseOr, onRef } from "../utils.ts";
 import {
   createPresentationTemplatePreviewSignals,
   type SelectTemplatePreview,
@@ -234,17 +237,62 @@ function createTemplatePreviewSignals(
   };
 }
 
+const presentationTemplateThemesSchema = record(string(), string());
+const EMPTY_PRESENTATION_TEMPLATE_THEMES: Readonly<Record<string, string>> =
+  Object.freeze({});
+const presentationTemplateThemesStorage = localStorageSignals(
+  "presentation-template-themes",
+);
+
+function readPresentationTemplateThemes(
+  raw: string | null,
+): Readonly<Record<string, string>> {
+  if (!raw) {
+    return EMPTY_PRESENTATION_TEMPLATE_THEMES;
+  }
+  const parsed = presentationTemplateThemesSchema.safeParse(
+    jsonParseOr<unknown>(raw, null),
+  );
+  return parsed.success ? parsed.data : EMPTY_PRESENTATION_TEMPLATE_THEMES;
+}
+
 function createPresentationTemplateThemeSignals() {
-  const themes$ = state<Readonly<Record<string, string>>>({});
+  const sessionThemes$ = state<Readonly<Record<string, string>>>({});
+  const presentationTemplateThemeIdBySlug$ = computed((get) => {
+    if (!get(presentationColorThemeSync$)) {
+      return get(sessionThemes$);
+    }
+    return readPresentationTemplateThemes(
+      get(presentationTemplateThemesStorage.get$),
+    );
+  });
+  const setPresentationTemplateTheme$ = command(
+    ({ get, set }, slug: string, themeId: string) => {
+      if (!get(presentationColorThemeSync$)) {
+        if (get(sessionThemes$)[slug] === themeId) {
+          return;
+        }
+        set(sessionThemes$, { ...get(sessionThemes$), [slug]: themeId });
+        return;
+      }
+      const current = readPresentationTemplateThemes(
+        set(presentationTemplateThemesStorage.readFresh$),
+      );
+      if (
+        current[slug] === themeId &&
+        get(presentationTemplateThemeIdBySlug$)[slug] === themeId
+      ) {
+        return;
+      }
+      set(
+        presentationTemplateThemesStorage.set$,
+        JSON.stringify({ ...current, [slug]: themeId }),
+      );
+    },
+  );
   return {
-    presentationTemplateThemeIdBySlug$: computed((get) => {
-      return get(themes$);
-    }),
-    setPresentationTemplateTheme$: command(
-      ({ get, set }, slug: string, themeId: string) => {
-        set(themes$, { ...get(themes$), [slug]: themeId });
-      },
-    ),
+    presentationTemplateThemeIdBySlug$,
+    setPresentationTemplateTheme$,
   };
 }
 

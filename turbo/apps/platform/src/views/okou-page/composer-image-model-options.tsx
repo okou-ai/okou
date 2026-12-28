@@ -1,7 +1,12 @@
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { useGet, useLastResolved, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { effectiveImageModel$ } from "../../signals/external/user-models.ts";
+import {
+  effectiveImageModel$,
+  findUserModel,
+  userModels$,
+} from "../../signals/external/user-models.ts";
 import {
   composerImageModelDraft$,
   imageGenerationEnabled$,
@@ -24,6 +29,16 @@ export function ComposerImageModelOptions({
   const { t } = useTranslation();
   const mobile = useMediaQuery("(width < 640px)") && showSize;
   const selected = useLastResolved(effectiveImageModel$);
+  const modelSelection = useLastResolved(signals.model.modelSelection$);
+  const models = useLastResolved(userModels$);
+  const selectedModel = modelSelection?.selectedModel ?? null;
+  const selectedModelEntry =
+    selectedModel !== null && !isAutoSelectedModel(selectedModel)
+      ? findUserModel(models, selectedModel)
+      : undefined;
+  const nativeFallback =
+    selectedModelEntry?.provider === "codex" ||
+    selectedModelEntry?.provider === "antigravity";
   const draft = useGet(composerImageModelDraft$);
   const enabled = useLoadable(imageGenerationEnabled$);
   const off = enabled.state === "hasData" && !enabled.data;
@@ -35,6 +50,7 @@ export function ComposerImageModelOptions({
         composer={{
           mobile,
           off,
+          nativeFallback,
           onTurnOff: () => {
             detach(selectModel("off", off, signal), Reason.DomCallback);
           },
@@ -51,7 +67,7 @@ export function ComposerImageModelOptions({
           detach(selectModel(model, off, signal), Reason.DomCallback);
         }}
       />
-      {showSize && !off && (
+      {showSize && (
         <ComposerImageSize create={signals.create} mobile={mobile} />
       )}
     </>

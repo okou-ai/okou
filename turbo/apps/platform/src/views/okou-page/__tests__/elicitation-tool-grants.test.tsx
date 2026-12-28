@@ -1320,6 +1320,16 @@ test("Gmail Trash separates provider labels and leaves the multilingual snippet 
   ]);
 });
 
+test("request details open on hovering the info mark", async () => {
+  const { card } = await openGmailApproval("trash_message", true);
+  await userEvent.hover(
+    await within(card).findByLabelText("View permission details"),
+  );
+  await expect(screen.findByRole("dialog")).resolves.toHaveTextContent(
+    "Sender <sender@example.com>",
+  );
+});
+
 test("Gmail retains the provider's original preview with remediation off", async () => {
   const { card } = await openGmailApproval("trash_message", false);
   expect(card).toHaveTextContent(

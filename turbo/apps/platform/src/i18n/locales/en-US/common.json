@@ -41,6 +41,8 @@
     "averageRate": "Average speed",
     "averageTtft": "Average TTFT",
     "calls": "Tool calls",
+    "liveStatsUnavailable": "Live statistics are unavailable.",
+    "liveUpdatesPaused": "Live updates paused",
     "now": "Now",
     "peak": "Peak {{rate}}",
     "plan": {
@@ -139,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Already have access?",
       "backToBrand": "Back to {{brandName}}",
       "continue": "Continue",
       "description": "It may be private or no longer available.",
@@ -148,10 +151,15 @@
       "signedInAs": "Signed in as {{email}}",
       "signedInDescription": "It may not exist, or it may be shared with a different account or organization.",
       "signIn": "Sign in",
+      "signInAnotherAccount": "Sign in with another account",
       "signInFailed": "Could not open sign-in.",
       "switchAccount": "Switch account",
-      "switchAccountFailed": "Could not open the account switcher.",
+      "switchAccountFailed": "Couldn’t switch accounts. Try again.",
+      "switchAction": "Switch",
+      "switchingAccount": "Switching accounts…",
       "title": "You can’t view this artifact",
+      "tryAnotherAccount": "Try another account",
+      "websiteAccessDenied": "can’t access this website.",
       "websiteAuthenticationDescription": "Sign in with an account that can access this website.",
       "websiteAuthenticationSignedInDescription": "Continue to verify access with your current account.",
       "websiteAuthenticationTitle": "Verify access to this website",
@@ -1699,6 +1707,7 @@
       "presentationFormat": {
         "html": "Web slides",
         "htmlDescription": "Fast, flexible web slides.",
+        "htmlOnlyHint": "This template only supports Web slides.",
         "pptx": "PowerPoint",
         "pptxDescription": "Native slides your team can edit and reuse."
       },
@@ -4085,6 +4094,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Request failed"
+    },
+    "sessionChanged": {
+      "description": "Refresh this page to continue with your current account.",
+      "refresh": "Refresh",
+      "title": "Session changed"
     }
   },
   "ideation": {
@@ -6000,12 +6014,18 @@
     },
     "paidTools": {
       "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
+      "descriptionWithNativeFallback": "These tools use built-in credits automatically when needed. Turn one off to stop using Okou's tool; supported subscriptions may still use their own.",
       "disabledForCreation": "{{tool}} is off for you",
+      "imageGenerationDescription": "Generate images with Okou credits. When off, supported subscriptions use their own image tool.",
       "imageModel": {
         "flux": "Product photos and detailed textures",
         "gptImage": "Complex layouts and detailed prompts",
         "label": "Model",
+        "modelNative": "Model native",
+        "modelNativeDescription": "Use your subscription's image tool",
         "nanoBanana": "Reference photos and targeted edits",
+        "off": "Off",
+        "offDescription": "Disable Okou image generation",
         "qwen": "Chinese text, posters and graphics",
         "recraft": "Editable SVG icons and illustrations",
         "saveError": "Your image model was not saved.",

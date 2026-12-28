@@ -308,8 +308,10 @@ install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 
 Desktop and standalone releases build a pinned commit of
 [kantutani](https://github.com/okou-ai/kantutani) and verify the Herdr
-Core archive for each target in `desktop/scripts/agent_tools.py`. Both
-sources are public. A failed fetch, build or checksum check stops packaging.
+Core archive for each target with [the preparation script](scripts/prepare-agent-tools.py).
+Both workflows run it from the repository root so Cargo uses the same Rust
+toolchain that installed the target. Both sources are public. A failed fetch,
+build or checksum check stops packaging.
 
 For a local build set `OKOU_AGENT_TOOLS` to an absolute directory containing
 `kantutani`, `herdr-core`, `LICENSE`, `THIRD-PARTY-NOTICES`, and

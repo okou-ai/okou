@@ -54,7 +54,7 @@ third-party dependencies of `okou-node-android`. Check versions against
 Apache 2.0 option. `iroh-BSD3.txt` preserves the additional
 [Tailscale attribution in iroh 1.7.0](https://github.com/n0-computer/iroh/blob/21eba9a79aacee3542db5ca2e820c8414e36f26f/iroh/LICENSE-BSD3).
 `tokio.txt` is the identical MIT license shipped by
-[tokio 1.55.0](https://github.com/tokio-rs/tokio/blob/5fb19a83dcd29e63fbd1c185c3a478607b67bd67/tokio/LICENSE)
+[tokio 1.55.1](https://github.com/tokio-rs/tokio/blob/72d242f2e21b021a3a2abeac0d60b11acc009e1d/tokio/LICENSE)
 and [tokio-util 0.7.20](https://github.com/tokio-rs/tokio/blob/5ec9e6b8d5a7111fe9cd35a637bd8b4e4eb1e483/tokio-util/LICENSE).
 
 The shared file index also links [ignore 0.4.35](https://crates.io/crates/ignore/0.4.35)
