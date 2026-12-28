@@ -3616,9 +3616,9 @@ async fn outbound_dialer_uses_only_the_linked_device_and_closes_on_disconnect() 
         .await
         .unwrap();
     parse(activate.wait_with_output().await.unwrap());
-    let destination = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap();
+    // Reserve the port without listening yet so the first connection is refused.
+    let destination = tokio::net::TcpSocket::new_v4().unwrap();
+    destination.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
     let renewed = issue(
         json!({"permit":"network-test","operation":"tcp","renewEndpoint":eid}),
         expires_at,
@@ -3647,6 +3647,16 @@ async fn outbound_dialer_uses_only_the_linked_device_and_closes_on_disconnect() 
     renewed.assert_calls_async(1).await;
     tokio::time::timeout(Duration::from_secs(10), async {
         let port = u16::try_from(pipe["port"].as_u64().unwrap()).unwrap();
+        let mut early = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        assert_eq!(early.read(&mut [0]).await.unwrap(), 0);
+        let pipes = parse(cli(&["pipe", "net", "list"]).output().await.unwrap());
+        assert_eq!(pipes[0]["id"], pipe["id"]);
+        assert_eq!(pipes[0]["running"], true);
+        assert!(pipes[0]["lastConnectionError"].is_string());
+        // A new TCP client can use the same pipe after the service comes up.
+        let destination = destination.listen(8).unwrap();
         let mut local = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
             .await
             .unwrap();

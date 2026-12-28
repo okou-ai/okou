@@ -188,6 +188,52 @@ test("checks the actual account and catalog policy before injecting a credential
   expect(calls).toHaveLength(2);
 });
 
+test("a declined MCP request stays denied even while the device allows asking again", async () => {
+  const owner = bdd.user();
+  if (!owner.orgId) {
+    throw new Error("Missing test organization");
+  }
+  const { hostId, v3Channel } =
+    await createComputerUseBddApi(context).startComputerUseHost(owner);
+  serveAblyPresence(context, v3Channel, owner.userId);
+  const token = mcp.authorize(owner)({ scope });
+  const request = await mcp.call(token, "remote_request_access", {
+    deviceId: hostId,
+    service: "control",
+    reason: "Review test output",
+  });
+  const { actionId } = object({ actionId: string() }).parse(
+    request.structuredContent,
+  );
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+  const headers = { authorization: "Bearer clerk-session" };
+  const review = await accept(
+    devices.accessRequest({ headers, params: { actionId } }),
+    [200],
+  );
+  expect(review.body.status).toBe("pending");
+  await accept(
+    devices.decideAccess({
+      headers,
+      params: { actionId },
+      body: { action: "deny" },
+    }),
+    [204],
+  );
+  expect(
+    (await mcp.call(token, "remote_list", { actionId })).structuredContent,
+  ).toStrictEqual({ actionId, status: "denied" });
+  expect(
+    (await mcp.call(token, "remote_list")).structuredContent,
+  ).toMatchObject({
+    devices: [{ deviceId: hostId, control: { action: "ask" } }],
+  });
+  const other = mcp.authorize(bdd.user({ orgId: owner.orgId }))({ scope });
+  expect(
+    (await mcp.call(other, "remote_list", { actionId })).isError,
+  ).toBeTruthy();
+});
+
 test("exchanges a proof-bound permit for agent-only tickets and rejects renewal after revocation", async () => {
   setupOkouRelayEnv();
   const owner = bdd.user({ orgRole: "org:admin" });
@@ -216,7 +262,7 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
     context,
     { ...owner, orgId: owner.orgId },
     {
-      [FeatureSwitchKey.RemoteAgentSessions]: true,
+      [FeatureSwitchKey.RemoteAgentSessions]: false,
     },
   );
   const token = mcp.authorize(owner)({ scope });
@@ -241,13 +287,14 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
     service: "control",
     reason: "Test a local build",
   });
-  const { authorizationUrl } = object({ authorizationUrl: string() }).parse(
-    request.structuredContent,
-  );
-  const actionId = new URL(authorizationUrl).searchParams.get("actionId");
-  if (!actionId) {
-    throw new Error("Missing approval identifier");
-  }
+  const { authorizationUrl, actionId } = object({
+    authorizationUrl: string(),
+    actionId: string(),
+  }).parse(request.structuredContent);
+  expect(new URL(authorizationUrl).searchParams.get("actionId")).toBe(actionId);
+  expect(
+    (await mcp.call(token, "remote_list", { actionId })).structuredContent,
+  ).toStrictEqual({ actionId, status: "pending" });
   const headers = { authorization: "Bearer clerk-session" };
   createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   await accept(
@@ -266,6 +313,9 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
     }),
     [204],
   );
+  expect(
+    (await mcp.call(token, "remote_list", { actionId })).structuredContent,
+  ).toStrictEqual({ actionId, status: "approved" });
   const expiry = Math.floor(now() / 1000) + 900;
   const shorter = mcp.authorize(owner)({ scope, exp: expiry });
   const result = await mcp.call(shorter, "remote_connect", input);
@@ -336,14 +386,6 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
     ...object({ permit: string() }).parse(fresh.structuredContent),
   };
   await accept(ticket.ticket({ body: freshBody }), [200]);
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    {
-      [FeatureSwitchKey.RemoteAgentSessions]: false,
-    },
-  );
-  await accept(ticket.ticket({ body: freshBody }), [403]);
 });
 
 test("returns a review link for a named ungranted permission and respects a later explicit refusal", async () => {

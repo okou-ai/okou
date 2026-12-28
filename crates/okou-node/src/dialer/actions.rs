@@ -3,7 +3,7 @@ use super::{
     session::{Link, Tunnel},
 };
 use clap::Subcommand;
-use futures_util::TryStreamExt;
+use futures_util::{StreamExt, TryStreamExt, stream::FuturesUnordered};
 use http_body_util::{BodyExt, StreamBody};
 use okou_node::node::{frame::OpenPayload, iroh::client::IrohSession};
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,10 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-use tokio::{io::AsyncWriteExt, net::TcpListener, task::JoinSet};
+use tokio::{
+    io::AsyncWriteExt,
+    net::{TcpListener, TcpStream},
+};
 use tokio_util::{io::ReaderStream, sync::CancellationToken};
 use uuid::Uuid;
 
@@ -48,6 +51,7 @@ pub(super) struct Tasks {
 struct State {
     log: Vec<u8>,
     result: Option<Value>,
+    last_connection_error: Option<String>,
 }
 
 struct Job {
@@ -64,9 +68,14 @@ impl Job {
     fn status(&self, details: bool) -> Value {
         let state = self.state();
         let mut value = json!({"id":self.id,"port":self.port,"running":state.result.is_none()});
-        if details && let Some(fields) = value.as_object_mut() {
-            fields.insert("output".into(), json!(String::from_utf8_lossy(&state.log)));
-            fields.insert("result".into(), json!(state.result));
+        if let Some(fields) = value.as_object_mut() {
+            if let Some(error) = &state.last_connection_error {
+                fields.insert("lastConnectionError".into(), json!(error));
+            }
+            if details {
+                fields.insert("output".into(), json!(String::from_utf8_lossy(&state.log)));
+                fields.insert("result".into(), json!(state.result));
+            }
         }
         value
     }
@@ -165,7 +174,7 @@ impl Tasks {
                     tokio::spawn(async move {
                         job.finish(
                             tunnel
-                                .during(forward(&tunnel, listener, address, &job.stop))
+                                .during(forward(&tunnel, listener, address, &job))
                                 .await,
                         );
                     });
@@ -242,21 +251,57 @@ async fn execute(session: &IrohSession, script: &str, job: Option<&Job>) -> Resu
     )
 }
 
+async fn forward_client(
+    session: &IrohSession,
+    mut socket: TcpStream,
+    target: &OpenPayload,
+    job: &Job,
+) -> Result<()> {
+    let pending = session.open_target_pipelined(target).await?;
+    let mut remote = match pending.finish_open_io().await {
+        Ok(stream) => stream,
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::TimedOut
+            ) =>
+        {
+            job.state().last_connection_error = Some(err.to_string());
+            return Ok(());
+        }
+        Err(err) => return Err(err.into()),
+    };
+    // A peer reset belongs to this client. Never replay its bytes on another stream.
+    if let Err(err) = tokio::io::copy_bidirectional(&mut socket, &mut remote).await {
+        job.state().last_connection_error = Some(err.to_string());
+    }
+    Ok(())
+}
+
 async fn forward(
     tunnel: &Tunnel,
     listener: TcpListener,
     address: String,
-    stop: &CancellationToken,
+    job: &Job,
 ) -> Result<Value> {
-    let mut streams = JoinSet::new();
+    let target = OpenPayload {
+        target: "svc:network".into(),
+        operation: Some("tcp".into()),
+        address: Some(address),
+        reason: Some("Local loopback forward".into()),
+        thread_id: None,
+        thread_title: None,
+        authorization: None,
+    };
+    let mut streams = FuturesUnordered::new();
     loop {
         tokio::select! {
-            ()=stop.cancelled()=>return Ok(json!({"closed":true})),
-            Some(result)=streams.join_next()=>{result??;}
-            accepted=listener.accept(), if streams.len()<128=>{
-                let (mut socket,_)=accepted?;
-                let mut remote=tunnel.session.open_target(&OpenPayload{target:"svc:network".into(),operation:Some("tcp".into()),address:Some(address.clone()),reason:Some("Local loopback forward".into()),thread_id:None,thread_title:None,authorization:None}).await?;
-                streams.spawn(async move{tokio::io::copy_bidirectional(&mut socket,&mut remote).await});
+            () = job.stop.cancelled() => return Ok(json!({"closed":true})),
+            reason = tunnel.session.closed() => return Err(reason.into()),
+            Some(result) = streams.next() => result?,
+            accepted = listener.accept(), if streams.len() < 128 => {
+                let (socket, _) = accepted?;
+                streams.push(forward_client(&tunnel.session, socket, &target, job));
             }
         }
     }

@@ -1076,7 +1076,7 @@ test.each([
     await setupPage({
       context,
       path: url.pathname + "?actionId=" + request.actionId,
-      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: true },
+      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: false },
     });
     await expect(screen.findByText("Build Mac")).resolves.toBeInTheDocument();
     expect(screen.getByText("Check the preview")).toBeInTheDocument();
@@ -1122,7 +1122,7 @@ test.each([
     await setupPage({
       context,
       path: url.pathname + "?actionId=" + request.actionId,
-      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: true },
+      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: false },
     });
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
       message,

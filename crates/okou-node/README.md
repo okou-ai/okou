@@ -30,8 +30,11 @@ does not enroll a host, read a host credential or need a personal API token.
    `curl -fsSL https://node.okou.ai | sh -s -- --install-only`.
 2. Call `remote_list`. Select the intended device ID and either `control` or
    `network`. For `ask`, call `remote_request_access` with the device ID,
-   service and reason. Show the returned URL to the user and check
-   `remote_list` again after approval. Stop on denial.
+   service and reason. Show the returned URL to the user. Pass the returned
+   `actionId` to `remote_list` to check this request's status. Wait while
+   `pending` and stop on `denied`. A device policy of `ask` does not tell you
+   whether a request was denied. After `approved`, confirm current access with
+   `remote_list` without arguments.
 3. Run `okou-node connect mac`. Send the returned `challenge` to
    `remote_connect` with the exact `deviceId` and `service`. Within five
    minutes, pass only the returned `permit` on standard input to
@@ -65,6 +68,7 @@ okou-node agent mac list
 okou-node agent mac send "$SESSION_NAME" 'Check the CI result' --enter
 okou-node resources mac
 okou-node pipe net open 127.0.0.1:3000
+okou-node pipe net list
 okou-node pipe net close "$PIPE_ID"
 okou-node disconnect net
 okou-node disconnect mac
@@ -76,6 +80,10 @@ result before sending another instruction. The device needs the corresponding
 helper for `desktop`, the extension for `browser` and local coding Agent
 tools for `agent`. Use `--help` for each command. Uploads and downloads
 stream regular files. Downloads require a new destination path.
+
+A refused connection, a target timeout or a TCP reset affects only that client.
+`pipe net list` reports the most recent client error in `lastConnectionError`.
+Session loss or a failed authorization renewal closes the pipe.
 
 Each alias owns an in-memory worker and a private local socket. Commands
 open operation-specific tunnels. The worker renews tickets for active

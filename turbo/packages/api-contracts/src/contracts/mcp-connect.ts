@@ -36,7 +36,7 @@ export const mcpConnectContract = initContract().router({
   list: {
     ...post,
     path: "/internal/mcp/remote/list",
-    body: object({}).strict(),
+    body: object({ actionId: uuid().optional() }).strict(),
   },
   requestAccess: {
     ...post,

@@ -126,6 +126,36 @@ export function standaloneRequest(owner: RemoteDeviceOwner, actionId: string) {
   );
 }
 
+export const readStandaloneRequest$ = command(
+  async (
+    { get },
+    owner: RemoteDeviceOwner,
+    actionId: string,
+    active: SQL | undefined,
+    signal: AbortSignal,
+  ) => {
+    const [row] = await get(db$)
+      .select({
+        items: requests.payload,
+        approved: requests.approvedAt,
+        denied: requests.deniedAt,
+      })
+      .from(requests)
+      .where(and(standaloneRequest(owner, actionId), active))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!row) {
+      return;
+    }
+    const status = row.approved
+      ? ("approved" as const)
+      : row.denied
+        ? ("denied" as const)
+        : ("pending" as const);
+    return { actionId, items: row.items, status };
+  },
+);
+
 type Target = {
   id: string;
   generation: number;

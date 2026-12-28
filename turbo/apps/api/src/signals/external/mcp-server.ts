@@ -1205,7 +1205,7 @@ function registerConnectTools(
             install:
               "curl -fsSL https://node.okou.ai | sh -s -- --install-only",
             steps: [
-              "Choose an online device with remote_list. If access is ask, use remote_request_access and have the user approve the returned link.",
+              "Choose an online device with remote_list. If access is ask, use remote_request_access and show the returned link. Check remote_list with the returned actionId. Wait while pending and stop on denial.",
               "Run okou-node connect NAME locally. Supply its challenge to remote_connect along with deviceId and service. Use a different name for each device and service.",
               "Pass the returned permit on stdin to okou-node connect NAME --authorize. No login, host enrollment or personal API token is required.",
               "Use okou-node COMMAND NAME. Control supports exec, jobs, logs, kill, upload, download, fs, terminal, desktop, browser, agent and resources when granted. Network supports pipe. Run okou-node COMMAND --help for arguments.",
@@ -1223,14 +1223,14 @@ function registerConnectTools(
       "remote_list",
       routes.list,
       "okou:remote:read",
-      "List devices, online state, capabilities and the calling Agent's effective grants.",
+      "List devices, online state, capabilities and effective grants. With actionId, return only that access request's status (pending, approved or denied).",
       readAnnotations,
     ],
     [
       "remote_request_access",
       routes.requestAccess,
       "okou:remote:connect",
-      "Request Control or Network access for one device. Give the approval URL to the user and wait for approval.",
+      "Request Control or Network access for one device. Give the approval URL to the user. Check remote_list with the returned actionId. If denied, stop without requesting again.",
       writeAnnotations,
     ],
     [

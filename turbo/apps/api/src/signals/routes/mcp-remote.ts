@@ -18,7 +18,10 @@ import { randomUUID } from "node:crypto";
 import { env } from "../../lib/env";
 import type { AgentIdentity } from "../../types/auth";
 import { remoteCredentialActive } from "../auth/remote";
-import { requestRemoteBatch$ } from "../services/remote-batch-approval";
+import {
+  requestRemoteBatch$,
+  readStandaloneRequest$,
+} from "../services/remote-batch-approval";
 import { httpError, conflict, providerUnavailable } from "../../lib/error";
 import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -48,15 +51,9 @@ const denied = httpError(
   "Device or operation is not authorized for this Agent",
 );
 const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
-const agent$ = computed(async (get) => {
+const agent$ = computed((get) => {
   const auth = get(organizationAuthContext$);
-  if (
-    auth.tokenType !== "oauth" ||
-    !isFeatureEnabled(
-      FeatureSwitchKey.RemoteAgentSessions,
-      await get(features$),
-    )
-  ) {
+  if (auth.tokenType !== "oauth") {
     return;
   }
   const identity: AgentIdentity = {
@@ -71,7 +68,7 @@ const agent$ = computed(async (get) => {
 });
 const directory$ = command(
   async ({ get, set }, inspect: boolean, signal: AbortSignal) => {
-    const agent = await get(agent$);
+    const agent = get(agent$);
     signal.throwIfAborted();
     if (!agent) {
       return;
@@ -90,6 +87,29 @@ const directory$ = command(
   },
 );
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const body = await get(bodyResultOf(mcpConnectContract.list));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const { actionId } = body.data;
+  if (actionId) {
+    const agent = get(agent$);
+    if (!agent) {
+      return denied;
+    }
+    const request = await set(
+      readStandaloneRequest$,
+      agent.identity,
+      actionId,
+      agent.active,
+      signal,
+    );
+    if (!request) {
+      return denied;
+    }
+    return { status: 200 as const, body: { actionId, status: request.status } };
+  }
   const devices = await set(directory$, true, signal);
   if (!devices) {
     return denied;
@@ -145,7 +165,7 @@ const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const { deviceId, service } = body.data;
-  const agent = await get(agent$);
+  const agent = get(agent$);
   signal.throwIfAborted();
   if (
     !agent ||
@@ -196,7 +216,13 @@ const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   url.searchParams.set("actionId", actionId);
   return {
     status: 200 as const,
-    body: { action: "ask", deviceId, service, authorizationUrl: url.href },
+    body: {
+      action: "ask",
+      deviceId,
+      service,
+      actionId,
+      authorizationUrl: url.href,
+    },
   };
 });
 
@@ -259,16 +285,14 @@ const access$ = command(
     const chrome = scope === "svc:chrome" || scope === "svc:chrome-profiles";
     const localAgent = scope === "svc:agent-sessions";
     const terminal = localAgent || scope === "svc:agent-pty";
-    const features = await set(
-      loadUserFeatureSwitchContext$,
-      orgId,
-      userId,
-      signal,
-    );
-    if (!isFeatureEnabled(FeatureSwitchKey.RemoteAgentSessions, features)) {
-      return { error: denied };
-    }
     if (chrome || localAgent) {
+      const features = await set(
+        loadUserFeatureSwitchContext$,
+        orgId,
+        userId,
+        signal,
+      );
+      signal.throwIfAborted();
       if (
         !isFeatureEnabled(
           chrome
@@ -326,7 +350,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const agent = await get(agent$);
+  const agent = get(agent$);
   signal.throwIfAborted();
   if (
     auth.tokenType !== "oauth" ||

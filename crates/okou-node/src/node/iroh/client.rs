@@ -79,23 +79,37 @@ impl PendingTargetStream {
 
     /// Reads the server's `Control::Opened` or `Control::Error` reply, returning the
     /// ready bidirectional stream or the exact server rejection error code.
-    pub async fn finish_open(mut self) -> Result<IrohBiStream, String> {
+    pub async fn finish_open(self) -> Result<IrohBiStream, String> {
+        self.finish_open_io().await.map_err(|err| err.to_string())
+    }
+
+    /// Keep TCP target failures distinct from session and policy errors.
+    pub async fn finish_open_io(mut self) -> std::io::Result<IrohBiStream> {
         Self::read_opened(&mut self.stream).await?;
         Ok(self.stream)
     }
 
-    async fn read_opened(reader: &mut (impl tokio::io::AsyncRead + Unpin)) -> Result<(), String> {
+    async fn read_opened(reader: &mut (impl tokio::io::AsyncRead + Unpin)) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
         let reply: Control = timeout(HANDSHAKE_TIMEOUT, read_json(reader))
             .await
-            .map_err(|_| "Timed out reading Opened".to_string())?
-            .map_err(|err| format!("Failed reading Opened: {err}"))?;
+            .map_err(|_| Error::new(ErrorKind::TimedOut, "Timed out reading Opened"))?
+            .map_err(|err| Error::other(format!("Failed reading Opened: {err}")))?;
 
         match reply {
             Control::Opened => Ok(()),
             Control::Error { code, message } => {
-                Err(format!("Stream open rejected ({code}): {message}"))
+                let kind = match code.as_str() {
+                    "refused" => ErrorKind::ConnectionRefused,
+                    "timeout" => ErrorKind::TimedOut,
+                    _ => ErrorKind::Other,
+                };
+                Err(Error::new(
+                    kind,
+                    format!("Stream open rejected ({code}): {message}"),
+                ))
             }
-            other => Err(format!("Unexpected open reply: {other:?}")),
+            other => Err(Error::other(format!("Unexpected open reply: {other:?}"))),
         }
     }
 }
@@ -293,7 +307,9 @@ impl IrohSession {
             .map_err(|err| err.to_string())?;
         tokio::spawn(connection.with_upgrades());
         let open = async move {
-            PendingTargetStream::read_opened(&mut recv).await?;
+            PendingTargetStream::read_opened(&mut recv)
+                .await
+                .map_err(|err| err.to_string())?;
             let _ = ready.send(recv);
             Ok::<_, String>(())
         };
@@ -484,6 +500,11 @@ impl IrohSession {
             Control::Error { code, message } => Err(format!("Reauth rejected ({code}): {message}")),
             other => Err(format!("Unexpected reauth reply: {other:?}")),
         }
+    }
+
+    /// Wait for a lost or revoked session, even when no target streams are open.
+    pub async fn closed(&self) -> String {
+        self.conn.closed().await.to_string()
     }
 
     /// Gracefully closes the underlying QUIC connection.
