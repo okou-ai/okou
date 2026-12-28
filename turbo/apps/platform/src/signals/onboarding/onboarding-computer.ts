@@ -1,4 +1,5 @@
 import { command, computed, state } from "ccstate";
+import type { ComposerSignals } from "../okou-page/composer-signals.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import {
@@ -47,11 +48,18 @@ export const developerGuideVisible$ = computed((get) => {
   );
 });
 
-export const dismissDeveloperGuide$ = command(({ set }) => {
-  set(activeGuide$, null);
-});
-
-export const startLocalProject$ = command(({ set }) => {
-  set(openProjectEditor$);
-  set(projectEditorFolderBrowser.setStep$, "devices");
-});
+export const activateBuildAction$ = command(
+  (
+    { set },
+    signals: ComposerSignals,
+    action: "local_project" | "mention_computer" | "connect_device",
+  ) => {
+    set(signals.taskChips.home.cards.build.click$, action);
+    if (action === "local_project") {
+      set(openProjectEditor$);
+      set(projectEditorFolderBrowser.setStep$, "devices");
+    } else if (action === "mention_computer") {
+      set(signals.editor.insertText$, "@");
+    }
+  },
+);

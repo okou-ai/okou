@@ -1,4 +1,7 @@
-import { createGmailPreviewAttachments } from "./gmail-preview-attachments.ts";
+import {
+  createGmailPreviewAttachments,
+  gmailAttachmentMessageId,
+} from "./gmail-preview-attachments.ts";
 import { createGmailReview, type GmailReview } from "./gmail-reviewed-send.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import pLimit, { type LimitFunction } from "p-limit";
@@ -11,6 +14,8 @@ import type {
 } from "@okouai/api-contracts/contracts/mail";
 import {
   GMAIL_DRAFT_READ_TIMEOUT_CODE,
+  GMAIL_DRAFT_UNVERIFIED_CODE,
+  GMAIL_REVIEW_STALE_CODE,
   MAIL_RATE_LIMITED_CODE,
   type MailReviewDraft,
 } from "@okouai/api-contracts/validators/mail";
@@ -21,6 +26,7 @@ import { object, string, unknown } from "zod";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
+import { isNetworkRequestError } from "../../lib/network-error.ts";
 import { mailReviewRecovery$ } from "../external/feature-switch.ts";
 import { resetSignal } from "../utils.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -94,8 +100,20 @@ export interface MailAttachmentPreviews {
   readonly inlineImages: readonly MailInlineImagePreview[];
 }
 
+export type GmailTrashBlock =
+  typeof GMAIL_DRAFT_UNVERIFIED_CODE | typeof GMAIL_REVIEW_STALE_CODE;
+
+export function isGmailTrashBlock(
+  code: string | null,
+): code is GmailTrashBlock {
+  return (
+    code === GMAIL_DRAFT_UNVERIFIED_CODE || code === GMAIL_REVIEW_STALE_CODE
+  );
+}
+
 /**
  * Product-visible domain outcome for this tab's send/discard actions.
+ * - A Gmail Trash block requires a fresh read before any further action.
  * - "unknown": provider write outcome is uncertain; blocks resending even if
  *   readback still says "draft", until the server confirms "sent" or "deleted".
  * - "queued": server accepted the draft into the background send queue; cleared
@@ -103,7 +121,8 @@ export interface MailAttachmentPreviews {
  * - "failed": server rejected the last batch send attempt for this draft.
  * - "deleted": confirmed local discard, kept so batch rows can render Discarded.
  */
-export type MailDraftOutcome = "queued" | "failed" | "unknown" | "deleted";
+export type MailDraftOutcome =
+  "queued" | "failed" | "unknown" | "deleted" | GmailTrashBlock;
 
 export interface MailDraftMutationResult {
   readonly action: "send" | "delete";
@@ -124,6 +143,16 @@ export function isGmailDraftTimeout(error: unknown): boolean {
     error instanceof ApiError &&
     error.status === 409 &&
     error.code === GMAIL_DRAFT_READ_TIMEOUT_CODE
+  );
+}
+
+// A transient read failure can keep the preview in place. Access denials
+// and missing drafts must still replace it with the normal unavailable UI.
+export function canRetryGmailRefresh(error: unknown): boolean {
+  return (
+    isNetworkRequestError(error) ||
+    (error instanceof ApiError &&
+      (error.status === 409 || error.status === 429 || error.status >= 500))
   );
 }
 
@@ -163,7 +192,11 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   >;
   readonly closeDetails$: Command<void, []>;
   readonly openDetails$: Command<void, [AbortSignal]>;
-  readonly reloadDraft$: Command<void, [reason?: "connector"]>;
+  readonly reloadDraft$: Command<void, []>;
+  /** Display only. A rejected send never authorizes a write on this snapshot. */
+  readonly staleSend$: Computed<MailDraft | null>;
+  readonly refreshStaleSend$: Command<void, [MailDraft]>;
+  readonly reloadForConnector$: Command<Promise<void>, [AbortSignal]>;
   /** Advances each time this draft is marked for a fresh read. */
   readonly reloadVersion$: Computed<number>;
   /** Re-read this draft after provider edits or mail connector changes. */
@@ -400,8 +433,13 @@ function classifyMutationRejection(
   };
 }
 
-function isLockedOutcome(outcome: MailDraftOutcome | null): boolean {
-  return outcome === "unknown" || outcome === "queued" || outcome === "deleted";
+export function isLockedOutcome(outcome: MailDraftOutcome | null): boolean {
+  return (
+    outcome === "unknown" ||
+    outcome === "queued" ||
+    outcome === "deleted" ||
+    isGmailTrashBlock(outcome)
+  );
 }
 
 // The panel may replace its read registry while a provider write is unresolved.
@@ -444,6 +482,7 @@ interface MailDraftMutationContext extends ReturnType<MailWriteState> {
   readonly descriptor: MailDraftDescriptor;
   readonly draft$: Computed<Promise<MailDraft | null>>;
   readonly reloadDraft$: Command<void, []>;
+  readonly refreshStaleSend$: MailDraftSignals["refreshStaleSend$"];
   readonly reviewed: ReturnType<typeof createGmailReview>;
 }
 
@@ -453,14 +492,34 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
   const commitWriteResult$ = command(
     (
       { set },
-      action: "send" | "delete",
+      request: MailDraftMutationRequest,
       write: Awaited<ReturnType<typeof reviewed.write$.write>>,
     ): MailDraftMutationResult => {
+      const { action } = request;
+      if (write.status === "stale") {
+        set(setOutcome$, "failed");
+        if (request.canContinueBatch) {
+          set(reloadDraft$);
+        } else {
+          set(context.refreshStaleSend$, request.visibleDraft);
+        }
+        return { action, outcome: "failed" };
+      }
       if (
         write.status !== 200 &&
         write.status !== 204 &&
         write.status !== "declined"
       ) {
+        if (
+          action === "delete" &&
+          write.status === 400 &&
+          isGmailTrashBlock(write.body.error.code)
+        ) {
+          // The provider write was blocked. Keep the reviewed content on screen
+          // until a new read, without rethrowing or resuming the Trash request.
+          set(setOutcome$, write.body.error.code);
+          return { action, outcome: "failed" };
+        }
         const error = mailActionError(write);
         const classified = classifyMutationRejection(action, error);
         if (
@@ -557,7 +616,7 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
       dispatched = true;
       const write = await set(reviewed.write$, action, draft, signal);
       signal.throwIfAborted();
-      const result = set(commitWriteResult$, action, write);
+      const result = set(commitWriteResult$, request, write);
       dispatched = false;
       return result;
     },
@@ -713,18 +772,46 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
 
 function createDraftSubscription(
   mailDraftId: string,
-  reloadDraft$: MailDraftSignals["reloadDraft$"],
+  invalidate$: Command<void, []>,
+  draft$: MailDraftSignals["draft$"],
+  gmailAttachments: MailDraftSignals["gmailAttachments"],
 ) {
+  const reloadDraft$ = command(({ set }) => {
+    set(gmailAttachments.release$);
+    set(invalidate$);
+  });
+  const reloadForConnector$ = command(
+    async ({ get, set }, signal: AbortSignal) => {
+      set(invalidate$);
+      // The notice can complete attachment OAuth. Only reconcile a selected
+      // message, keeping unopened drafts lazy and same-message consent alive.
+      const selected = get(gmailAttachments.selection$)?.messageId;
+      if (!selected) {
+        return;
+      }
+      const request = get(draft$);
+      const refreshed = await request;
+      signal.throwIfAborted();
+      if (
+        gmailAttachmentMessageId(refreshed) !== selected &&
+        get(gmailAttachments.selection$)?.messageId === selected &&
+        request === get(draft$)
+      ) {
+        set(gmailAttachments.release$);
+      }
+    },
+  );
+
   const reloadOnConnectorChange$ = command(
-    ({ set }, payload: unknown): boolean => {
+    async ({ set }, payload: unknown, signal: AbortSignal) => {
       if (isMailConnectorChange(payload)) {
-        set(reloadDraft$, "connector");
+        await set(reloadForConnector$, signal);
       }
       return false;
     },
   );
 
-  return command(({ set }, signal: AbortSignal) => {
+  const subscribeChanges$ = command(({ set }, signal: AbortSignal) => {
     set(
       setAblyInvalidationLoop$,
       {
@@ -744,6 +831,7 @@ function createDraftSubscription(
       signal,
     );
   });
+  return { reloadDraft$, reloadForConnector$, subscribeChanges$ };
 }
 
 export function createMailDraftSignals(
@@ -760,6 +848,10 @@ export function createMailDraftSignals(
   const { outcome$, setOutcome$ } = write;
   const reviewed = createGmailReview(descriptor.mailDraftId);
   const approvedRead$ = state<MailDraft | null>(null);
+  const rejectedDraft$ = state<MailDraft | null>(null);
+  const staleSend$ = computed((get) => {
+    return get(outcome$) === "failed" ? get(rejectedDraft$) : null;
+  });
 
   const draft$ = computed(async (get): Promise<MailDraft | null> => {
     get(draftReloadVersion$);
@@ -770,6 +862,7 @@ export function createMailDraftSignals(
     const client = get(apiClient$)(mailContract);
     // Only standalone reviews handle a denial like a missing resource.
     const statuses = reviewStatuses(!threadId && get(mailReviewRecovery$));
+    const recovering = get(rejectedDraft$) !== null;
     const response = await limitReads(() => {
       return accept(
         client.getDraft({ params: { mailDraftId: descriptor.mailDraftId } }),
@@ -778,6 +871,7 @@ export function createMailDraftSignals(
         {
           expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
           showExpectedErrorToast: false,
+          showErrorToast: !recovering,
         },
       );
     });
@@ -815,16 +909,14 @@ export function createMailDraftSignals(
     }
   });
 
-  const reloadDraft$ = command(({ get, set }, reason?: "connector") => {
+  const invalidate$ = command(({ get, set }) => {
     set(approvedRead$, null);
-    // The connector notice also completes the current attachment OAuth flow.
-    if (reason !== "connector") {
-      set(gmailAttachments.release$);
-    }
+    set(rejectedDraft$, null);
     // Preserve uncertain-send lock ("unknown"), local discard ("deleted"),
     // and last failed outcome ("failed") across readbacks; clear "queued" so
     // Ably `mailDraftChanged` reflects the server's delivered status.
-    if (get(outcome$) === "queued") {
+    const outcome = get(outcome$);
+    if (outcome === "queued" || isGmailTrashBlock(outcome)) {
       set(setOutcome$, null);
     }
     set(draftReloadVersion$, (version) => {
@@ -833,11 +925,22 @@ export function createMailDraftSignals(
     set(releaseUrls$);
   });
 
+  const subscription = createDraftSubscription(
+    descriptor.mailDraftId,
+    invalidate$,
+    draft$,
+    gmailAttachments,
+  );
+  const refreshStaleSend$ = command(({ set }, draft: MailDraft) => {
+    set(subscription.reloadDraft$);
+    set(rejectedDraft$, draft);
+  });
   const mutations = createMailDraftMutations({
     descriptor,
     draft$,
     ...write,
-    reloadDraft$,
+    reloadDraft$: subscription.reloadDraft$,
+    refreshStaleSend$,
     reviewed,
   });
   return {
@@ -852,12 +955,10 @@ export function createMailDraftSignals(
       limitReads,
     ),
     gmailAttachments,
-    reloadDraft$,
     reloadVersion$,
-    subscribeChanges$: createDraftSubscription(
-      descriptor.mailDraftId,
-      reloadDraft$,
-    ),
+    ...subscription,
+    staleSend$,
+    refreshStaleSend$,
     approval$: reviewed.approval$,
     readGmail$,
     outcome$,
@@ -884,14 +985,18 @@ export function createMailDraftCardSignalsRegistry(
     return false;
   });
 
-  const onConnectorNotice$ = command(({ set }, payload: unknown): boolean => {
-    if (isMailConnectorChange(payload)) {
-      for (const signals of byId.values()) {
-        set(signals.reloadDraft$, "connector");
+  const onConnectorNotice$ = command(
+    async ({ set }, payload: unknown, signal: AbortSignal) => {
+      if (isMailConnectorChange(payload)) {
+        await Promise.all(
+          Array.from(byId.values(), (draft) => {
+            return set(draft.reloadForConnector$, signal);
+          }),
+        );
       }
-    }
-    return false;
-  });
+      return false;
+    },
+  );
 
   // One shared listener on the credential channel + one on connector:changed
   // covers every draft in this registry regardless of how many exist.

@@ -5,6 +5,7 @@ import SwiftUI
 struct ViewerView<Navigation: View>: View {
   @Bindable var session: ViewerSession
   @ObservedObject var directory: ComputersModel
+  var isStandalone = false
   @ViewBuilder let navigation: () -> Navigation
   @State private var pasteboard: ViewerPasteboard?
   @State private var showShortcuts = false
@@ -15,25 +16,11 @@ struct ViewerView<Navigation: View>: View {
   var body: some View {
     Group {
       if let error = session.error {
-        VStack(spacing: 0) {
-          if session.mode == .desktop {
-            HStack {
-              navigation()
-              Spacer()
-              if directory.fullScreen { FullScreenButton(directory: directory) }
-            }
-            .buttonStyle(.plain).padding(.horizontal, 14).frame(height: 56)
-            Divider()
-          }
-          ContentUnavailableView {
-            Label("Disconnected from \(session.computer.name)", systemImage: "wifi.slash")
-          } description: {
-            Text(error)
-          } actions: {
-            Button("Dashboard") { directory.disconnect() }
-            Button("Reconnect") { session.start() }.buttonStyle(.borderedProminent)
-          }
-        }
+        DisconnectedViewer(
+          name: session.computer.name, error: error, isStandalone: isStandalone,
+          navigation: session.mode == .desktop ? navigation() : nil,
+          exitFullScreen: directory.fullScreen ? FullScreenButton(directory: directory) : nil,
+          disconnect: directory.disconnect, reconnect: session.start)
       } else if session.mode == .desktop {
         VStack(spacing: 0) {
           toolbar

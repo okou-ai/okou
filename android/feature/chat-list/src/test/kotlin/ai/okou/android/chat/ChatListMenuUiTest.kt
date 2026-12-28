@@ -916,16 +916,11 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                     readDetail = { null },
                 )
             }
-            val target = WorkspaceRenameTarget.Project(project.id)
-            val projectRename = ProjectRename(target, project.name, restoreFocus = false)
-            val editor = mutableStateOf<ProjectRename?>(projectRename)
-            var closed = 0
+            val names = store.testModel { WorkspaceNamePresentation() }
+            names.openProject(project.id, restoreFocus = false, list = state.value)
             compose.setOkouContent {
-                editor.value?.let { active ->
-                    ProjectRenameDialogHost(chats = chats, list = state.value, editor = active) {
-                        closed++
-                        editor.value = null
-                    }
+                (names.editor as? ProjectRename)?.let { active ->
+                    ProjectRenameDialogHost(chats, state.value, active, names)
                 }
             }
             assertDisplayed("Rename project")
@@ -940,7 +935,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                     )
             }
             compose.waitForIdle()
-            assertEquals(1, closed)
+            assertNull(names.editor)
             assertMissing("Rename project")
         } finally {
             store.clear()

@@ -1,10 +1,6 @@
 import { workspaceMcpOnly } from "./google-workspace-access";
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { FEISHU_PLATFORMS } from "@okouai/core/feishu-platform";
 
 /**
@@ -18,7 +14,6 @@ const INTEGRATION_NOTE_HEADING = "# Integration Note";
 interface IntegrationNotePromptInputs {
   readonly triggerSource: TriggerSource;
   readonly workspaceMcpOnly: boolean;
-  readonly markdownHtmlPreviewEnabled: boolean;
   readonly agentPhoneChannel?: string | null;
 }
 
@@ -63,12 +58,8 @@ function integrationNoteLines(
           ? "Use only the official Gmail MCP forward tool for explicitly requested forwards. All other Web email requires a draft for user review. Read `okou mail --help`, the provider skill and `okou mail link --help` before drafting. Reuse the draft and review URL. The user sends drafts."
           : "For email delivery read `okou mail --help` before choosing sender or provider. Web email is draft-only. Never send directly. Read the provider skill and `okou mail link --help` before drafting. Revisions reuse the draft and review URL. The user sends.",
         "For multiple drafts use `okou mail batch-send --help` before linking individual drafts.",
-        ...(args.markdownHtmlPreviewEnabled
-          ? [
-              "- Choose visuals proactively when they make the answer clearer. Use Markdown tables for exact values and lookups, Mermaid for flows, sequences and dependencies, and inline `html-preview` for compact charts, trends and spatial comparisons. Create a standalone interactive HTML artifact when the user needs to filter data, adjust inputs or explore scenarios.",
-              "- Use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Previews render inline in the message column (up to ~900px wide on desktop, ~360px on mobile), not a full webpage. Put complete styles first, then write the visual in reading order so it can appear progressively. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Keep scripts, controls and external resources out of previews. Use `html` fences for source examples.",
-            ]
-          : []),
+        "- Choose visuals proactively when they make the answer clearer. Use Markdown tables for exact values and lookups, Mermaid for flows, sequences and dependencies, and inline `html-preview` for compact charts, trends and spatial comparisons. Create a standalone interactive HTML artifact when the user needs to filter data, adjust inputs or explore scenarios.",
+        "- Use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Previews render inline in the message column (up to ~900px wide on desktop, ~360px on mobile), not a full webpage. Put complete styles first, then write the visual in reading order so it can appear progressively. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Keep scripts, controls and external resources out of previews. Use `html` fences for source examples.",
       ];
     }
     case "slack": {
@@ -186,9 +177,5 @@ export function resolveIntegrationNotePrompt(args: {
     triggerSource: args.triggerSource,
     workspaceMcpOnly: workspaceMcpOnly(args.featureSwitchContext),
     agentPhoneChannel: args.agentPhoneChannel,
-    markdownHtmlPreviewEnabled: isFeatureEnabled(
-      FeatureSwitchKey.MarkdownHtmlPreview,
-      args.featureSwitchContext,
-    ),
   });
 }

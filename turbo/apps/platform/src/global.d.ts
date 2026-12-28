@@ -1,3 +1,4 @@
+import type { DesktopMenu } from "./lib/desktop-menu.ts";
 import type { DesktopComputerBridge } from "./lib/desktop-chat.ts";
 import type { ClerkUIConstructor } from "@clerk/shared/ui";
 import type { ClerkOptions } from "@clerk/shared/types";
@@ -38,6 +39,18 @@ interface OkouClerkRouterHandlers {
 interface OkouGlobal {
   readonly rootSignal: AbortSignal;
   readonly switchClerkSession: (sessionId: string) => Promise<void>;
+  readonly guardClerkSession: (
+    request: Promise<string | null>,
+    missingSession: (error: unknown) => {
+      readonly userId: string;
+      readonly orgId: string | null;
+      readonly prompt: {
+        readonly title: string;
+        readonly description: string;
+        readonly refresh: string;
+      };
+    } | null,
+  ) => Promise<string | null>;
   readonly requireForceUpgrade: () => void;
   loggers?: DebugLoggers;
   getBuildCommitSha?: () => string | null;
@@ -51,6 +64,7 @@ declare global {
     readonly okouDesktop?: {
       readonly usePreviewGateway?: boolean;
       readonly computer?: DesktopComputerBridge;
+      readonly contextMenu?: DesktopMenu;
       readonly verify: (userId: string, orgId: string) => Promise<boolean>;
       readonly failed: () => void;
       readonly manageAccount: () => void;

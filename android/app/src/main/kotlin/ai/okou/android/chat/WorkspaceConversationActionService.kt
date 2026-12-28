@@ -1,14 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiClient
+import ai.okou.android.settings.CodexResetService
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.SubscriptionResetResult
 import ai.okou.android.settings.WorkspaceBillingSummary
-
-internal sealed interface ConversationWorkspaceRequest {
-    data class Reset(val accountId: String, val idempotencyKey: String) :
-        ConversationWorkspaceRequest
-}
 
 class WorkspaceConversationActionService
 internal constructor(

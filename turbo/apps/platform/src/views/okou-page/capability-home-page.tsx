@@ -14,6 +14,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@okouai/ui";
+import {
+  forkLandingReady$,
+  markForkLanding$,
+} from "../../signals/okou-page/workspace-composer-signals.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
   HomeExploreKind,
@@ -22,7 +26,8 @@ import type {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
-import { DeveloperComposerGuide } from "./developer-composer-guide.tsx";
+import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
+import { BuildActions } from "./build-actions.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
@@ -41,6 +46,7 @@ import {
   HolidayTemplateEntry,
   useHolidayTemplates,
 } from "./holiday-template-page.tsx";
+import { ChallengeTemplateEntry } from "./challenge-template-entry.tsx";
 import { isChristmasOfferActive } from "./christmas-offer.ts";
 import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
@@ -127,17 +133,17 @@ function useHomeSwap(signals: ComposerSignals): (change: HomeSwap) => void {
 const GREETING_ROW = "flex min-h-14 [view-transition-name:capability-greeting]";
 
 /**
- * Find people and Research open their Explore tray from anywhere on the card;
- * the Explore button along the bottom gives them the same anatomy as Create
- * and Workflow. It takes only the left column, so the drawing keeps the right
- * column's full height.
+ * Each card opens its suggestions from anywhere on its surface. The developer
+ * landing names both actions because Research also hosts Find people.
  */
 function ExploreCapabilityCard({
   signals,
   kind,
+  showPeople = false,
 }: {
   readonly signals: ComposerSignals;
   readonly kind: HomeExploreKind;
+  readonly showPeople?: boolean;
 }) {
   const { t } = useTranslation();
   const title = t(($) => {
@@ -166,7 +172,7 @@ function ExploreCapabilityCard({
         description={description}
         className="max-w-36"
       />
-      <div className={CHOICE_ROW}>
+      <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
         <Button
           variant="neutral"
           size="sm"
@@ -175,17 +181,32 @@ function ExploreCapabilityCard({
           }}
         >
           {t(($) => {
-            return $.chat.capabilityHome.explore;
+            return showPeople
+              ? $.chat.capabilityHome.research.start
+              : $.chat.capabilityHome.explore;
           })}
         </Button>
+        {showPeople && (
+          <Button
+            variant="neutral"
+            size="sm"
+            onClick={() => {
+              swap({ kind: "find-people" });
+            }}
+          >
+            {t(($) => {
+              return $.chat.capabilityHome.search.title;
+            })}
+          </Button>
+        )}
       </div>
     </section>
   );
 }
 
 /**
- * Holiday 20% off pill in the home header. Shares the icy sky-blue and deep
- * pine palette of HolidayTemplateEntry; clicking opens the CHRISTMAS20 dialog.
+ * Holiday 20% off pill in the home header, in icy sky blue and deep pine;
+ * clicking opens the CHRISTMAS20 dialog.
  */
 function ChristmasOfferEntry() {
   const { t } = useTranslation();
@@ -288,6 +309,38 @@ function WorkflowCapabilityCard({
   );
 }
 
+function BuildCapabilityCard({
+  signals,
+}: {
+  readonly signals: ComposerSignals;
+}) {
+  const { t } = useTranslation();
+  const title = t(($) => {
+    return $.chat.capabilityHome.build.title;
+  });
+  const setCard = useSet(signals.taskChips.home.cards.build.ref$);
+  return (
+    <section
+      ref={setCard}
+      className={cn(
+        CAPABILITY_CARD,
+        "min-h-42 @2xl:col-span-9 @2xl:row-span-2",
+      )}
+      aria-label={title}
+    >
+      <CapabilityArt card="build" />
+      <CapabilityCopy
+        title={title}
+        description={t(($) => {
+          return $.chat.capabilityHome.build.description;
+        })}
+        className="max-w-80 @max-[580px]:max-w-40"
+      />
+      <BuildActions signals={signals} />
+    </section>
+  );
+}
+
 function CapabilityCards({
   signals,
   templatePages,
@@ -307,22 +360,34 @@ function CapabilityCards({
   );
   const swap = useHomeSwap(signals);
   const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
-  // Explore takes the top row in halves. Below it the row runs 5:4, which still
-  // fits Create's five choices on one line and gives Workflow the width its
-  // wide flow drawing needs.
+  // On the developer landing Build fills the left column and Research
+  // and Create share the right. Narrow layouts keep Build first.
+  const developer = useGet(developerGuideVisible$);
   return (
     <div
-      className="grid min-w-0 gap-3 @2xl:grid-cols-18"
+      className="@container/cards grid min-w-0 gap-3 @2xl:grid-cols-18"
       role="group"
       aria-label={t(($) => {
         return $.chat.capabilityHome.capabilities;
       })}
     >
-      <ExploreCapabilityCard signals={signals} kind="search" />
-      <ExploreCapabilityCard signals={signals} kind="research" />
+      {developer ? (
+        <BuildCapabilityCard signals={signals} />
+      ) : (
+        <ExploreCapabilityCard signals={signals} kind="search" />
+      )}
+      <ExploreCapabilityCard
+        signals={signals}
+        kind="research"
+        showPeople={developer}
+      />
       <section
         ref={setCreateCard}
-        className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-10")}
+        className={cn(
+          CAPABILITY_CARD,
+          "min-h-48",
+          developer ? "@2xl:col-span-9" : "@2xl:col-span-10",
+        )}
         aria-label={createTitle}
       >
         <CapabilityCardCover
@@ -348,6 +413,7 @@ function CapabilityCards({
             const button = (
               <Button
                 key={task}
+                className={developer ? "@2xl:px-2" : undefined}
                 variant="neutral"
                 size="sm"
                 onClick={() => {
@@ -374,9 +440,10 @@ function CapabilityCards({
               button
             );
           })}
+          <ChallengeTemplateEntry />
         </div>
       </section>
-      <WorkflowCapabilityCard signals={signals} />
+      {!developer && <WorkflowCapabilityCard signals={signals} />}
     </div>
   );
 }
@@ -398,21 +465,16 @@ function homeContainerClassName({
   hasHeading,
   holidayPage,
   open,
-  holidayTemplates,
 }: {
   readonly hasHeading: boolean;
   readonly holidayPage: boolean;
   readonly open: boolean;
-  readonly holidayTemplates: boolean;
 }): string {
   if (!hasHeading || holidayPage) {
     return "flex flex-col";
   }
   if (open) {
     return "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]";
-  }
-  if (holidayTemplates) {
-    return "grid grid-rows-[auto_minmax(0,2fr)_auto_minmax(0,3fr)]";
   }
   return "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]";
 }
@@ -428,36 +490,34 @@ function CapabilityHomeOverview({
   readonly templatePages: boolean;
   readonly holidayTemplates: ReturnType<typeof useHolidayTemplates>;
 }) {
-  const cardsRowClass =
-    heading === undefined
-      ? "mt-auto mb-1"
-      : holidayTemplates
-        ? "row-start-3"
-        : "row-start-2";
+  const holidayEntry = holidayTemplates && (
+    <HolidayTemplateEntry signals={signals} mode={holidayTemplates} />
+  );
   return (
-    <>
-      {holidayTemplates && (
-        <div
-          className={cn(
-            "flex justify-center pb-6",
-            heading !== undefined && "row-start-1",
-          )}
-        >
-          <HolidayTemplateEntry signals={signals} mode={holidayTemplates} />
+    <div
+      className={cn(
+        "flex min-w-0 shrink-0 flex-col gap-5",
+        heading === undefined ? "mt-auto mb-1" : "row-start-2",
+      )}
+    >
+      {heading === undefined ? (
+        // The entry grows to the left, so it needs the row's right end here too.
+        holidayEntry && <div className="flex justify-end">{holidayEntry}</div>
+      ) : (
+        // The holiday entry shares the greeting's line, so it takes no height
+        // of its own.
+        <div className="flex min-w-0 items-center gap-4">
+          {/* A waiting suggestion speaks in the greeting's own line, so
+              showing it never pushes the cards or the composer down. */}
+          <div className={cn(GREETING_ROW, "min-w-0 flex-1 items-center")}>
+            {heading}
+          </div>
+          {holidayEntry}
         </div>
       )}
-      <div
-        className={cn("flex min-w-0 shrink-0 flex-col gap-5", cardsRowClass)}
-      >
-        {heading !== undefined && (
-          // A waiting suggestion speaks in the greeting's own line, so
-          // showing it never pushes the cards or the composer down.
-          <div className={cn(GREETING_ROW, "items-center")}>{heading}</div>
-        )}
-        <CapabilityCards signals={signals} templatePages={templatePages} />
-        <CapabilityHomeCompliance />
-      </div>
-    </>
+      <CapabilityCards signals={signals} templatePages={templatePages} />
+      <CapabilityHomeCompliance />
+    </div>
   );
 }
 
@@ -532,7 +592,6 @@ export function CapabilityHomeContent({
             hasHeading: heading !== undefined,
             holidayPage,
             open,
-            holidayTemplates: holidayTemplates !== undefined,
           }),
         )}
       >
@@ -582,6 +641,8 @@ export function CapabilityHomePage({
   readonly signals: ComposerSignals;
   readonly heading: ReactNode;
 }) {
+  const landingReady = useGet(forkLandingReady$);
+  const markLanding = useSet(markForkLanding$);
   return (
     <ChatPageLayout
       header={
@@ -591,8 +652,7 @@ export function CapabilityHomePage({
         </ChatPageHeader>
       }
       footer={
-        <ChatComposerFooter>
-          <DeveloperComposerGuide signals={signals} />
+        <ChatComposerFooter ref={landingReady ? markLanding : undefined}>
           <ChatComposer signals={signals} layout="home" />
         </ChatComposerFooter>
       }

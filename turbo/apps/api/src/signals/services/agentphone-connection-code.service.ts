@@ -7,7 +7,11 @@ import { and, eq } from "drizzle-orm";
 
 import { nowDate } from "../../lib/time";
 import type { AgentPhoneChannel } from "./agentphone-shared.service";
-import { linkAgentPhoneIdentity$ } from "./agentphone-link.service";
+import {
+  findUniqueActiveConnectionCode$,
+  linkAgentPhoneIdentity$,
+  type ActiveConnectionCode,
+} from "./agentphone-link.service";
 import { command } from "ccstate";
 import { writeDb$ } from "../external/db";
 
@@ -24,8 +28,15 @@ export interface AgentPhoneConnectionCode {
   readonly expiresAt: Date;
 }
 
+export type AgentPhoneCodeResolution =
+  | { readonly kind: "invalid" }
+  | {
+      readonly kind: "code";
+      readonly channel: AgentPhoneChannel;
+      readonly candidate: ActiveConnectionCode;
+    };
+
 export type AgentPhoneConnectionCodeConsumeResult =
-  | { readonly kind: "not-code" }
   | { readonly kind: "invalid" }
   | {
       readonly kind: "conflict";
@@ -46,15 +57,13 @@ function generateAgentPhoneConnectionCode(): string {
     .padStart(AGENTPHONE_CONNECTION_CODE_DIGITS, "0");
 }
 
-function normalizeAgentPhoneConnectionCode(value: string): string | null {
+export function normalizeAgentPhoneConnectionCode(
+  value: string,
+): string | null {
   const normalized = value.trim();
   return AGENTPHONE_CONNECTION_CODE_PATTERN.test(normalized)
     ? normalized
     : null;
-}
-
-export function isAgentPhoneConnectionCodeMessage(value: string): boolean {
-  return normalizeAgentPhoneConnectionCode(value) !== null;
 }
 
 function hashAgentPhoneConnectionCode(
@@ -149,51 +158,59 @@ export const createAgentPhoneConnectionCode$ = command(
   },
 );
 
-export const consumeAgentPhoneConnectionCode$ = command(
+export const resolveAgentPhoneConnectionCode$ = command(
   async (
     { set },
     args: {
-      readonly message: string;
-      readonly phoneHandle: string;
+      readonly code: string;
       readonly channel: AgentPhoneChannel;
       readonly secret: string;
     },
     signal: AbortSignal,
+  ): Promise<AgentPhoneCodeResolution> => {
+    const { channel } = args;
+    const candidate = await set(
+      findUniqueActiveConnectionCode$,
+      {
+        table:
+          channel === "whatsapp"
+            ? whatsappConnectionCodes
+            : agentphoneConnectionCodes,
+        codeHash: hashAgentPhoneConnectionCode(args.code, args.secret, channel),
+        at: nowDate(),
+      },
+      signal,
+    );
+    return candidate
+      ? { kind: "code", channel, candidate }
+      : { kind: "invalid" };
+  },
+);
+
+export const consumeAgentPhoneConnectionCode$ = command(
+  async (
+    { set },
+    resolution: AgentPhoneCodeResolution,
+    phoneHandle: string,
+    signal: AbortSignal,
   ): Promise<AgentPhoneConnectionCodeConsumeResult> => {
-    const normalizedCode = normalizeAgentPhoneConnectionCode(args.message);
-    if (!normalizedCode) {
-      return { kind: "not-code" };
+    if (resolution.kind === "invalid") {
+      return resolution;
     }
+    const { channel, candidate } = resolution;
     const result =
-      args.channel === "whatsapp"
+      channel === "whatsapp"
         ? {
             ...(await set(
               linkWhatsappIdentity$,
-              {
-                codeHash: hashAgentPhoneConnectionCode(
-                  normalizedCode,
-                  args.secret,
-                  args.channel,
-                ),
-                phoneHandle: args.phoneHandle,
-              },
+              { candidate, phoneHandle },
               signal,
             )),
             getStartedTaskEventId: undefined,
           }
         : await set(
             linkAgentPhoneIdentity$,
-            {
-              source: {
-                kind: "code",
-                codeHash: hashAgentPhoneConnectionCode(
-                  normalizedCode,
-                  args.secret,
-                ),
-              },
-              phoneHandle: args.phoneHandle,
-              channel: args.channel,
-            },
+            { source: resolution, phoneHandle, channel },
             signal,
           );
     if (result.kind !== "linked") {

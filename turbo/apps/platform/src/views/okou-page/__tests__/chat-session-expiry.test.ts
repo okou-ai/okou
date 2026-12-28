@@ -1,3 +1,5 @@
+import { ClerkAPIResponseError } from "@clerk/shared/error";
+import { pushSubscriptionsContract } from "@okouai/api-contracts/contracts/push-subscriptions";
 import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import {
   chatEventsContract,
@@ -18,6 +20,8 @@ import {
   setupPage,
   startPage,
 } from "../../../__tests__/page-helper.ts";
+import { mockNow, now } from "../../../lib/time.ts";
+import { setupSentryLogger } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   composerWorkflow,
@@ -32,6 +36,8 @@ import {
   continuityThread,
   installContinuityWorkspace,
 } from "./chat-continuity-test-helpers.ts";
+import { createChatLifecycleHelpers } from "./chat-lifecycle-test-helpers.ts";
+import { threadLinkByTitle } from "./sidebar-test-helpers.tsx";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { slashChoice, slashRows } from "./workflow-composer-boundary.ts";
 
@@ -279,6 +285,230 @@ test("a burst of expired composer reads shares one fresh token", async () => {
   expect(new Set(reads)).toStrictEqual(new Set(requests));
   expect(reads).toHaveLength(2);
 });
+
+async function runningChat() {
+  const thread = continuityThread(967, 1, "Build in progress");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 967,
+    threads: [thread],
+  });
+  const loaded = context.mocks.deferred<void>();
+  const events = { events: { [thread.id]: [] }, notFoundThreads: [] };
+  const unread = {
+    threads: { [thread.id]: "unread" },
+    unreadAt: { [thread.id]: thread.updatedAt },
+  };
+  let expired = false;
+  const retried: string[] = [];
+  const deniedReads: string[] = [];
+  function read(
+    request: Request,
+    name: string,
+    body: typeof events | typeof unread,
+  ) {
+    if (request.headers.get("authorization") === "Bearer renewed") {
+      retried.push(name);
+      return HttpResponse.json(body);
+    }
+    deniedReads.push(name);
+    return denied();
+  }
+  context.mocks.http.post(
+    "*" + chatThreadEventsContract.catchUp.path,
+    ({ request }) => {
+      if (expired) {
+        return read(request, "sync", events);
+      }
+      if (!loaded.settled()) {
+        loaded.resolve();
+      }
+      return HttpResponse.json(events);
+    },
+  );
+  context.mocks.http.get(
+    "*" + chatThreadsContract.indicators.path,
+    ({ request }) => {
+      if (expired) {
+        return read(request, "indicators", unread);
+      }
+      return HttpResponse.json({
+        threads: { [thread.id]: "active" },
+        unreadAt: {},
+      });
+    },
+  );
+  await setupPage({ ...workspace.pageOptions, context, path: "/" });
+  await loaded.promise;
+  const link = () => {
+    return threadLinkByTitle("Build in progress");
+  };
+  await waitFor(() => {
+    expect(link()).toHaveAccessibleName("Build in progress Running");
+  });
+  expired = true;
+  return {
+    thread,
+    user: workspace.pageOptions.auth.user,
+    orgId: workspace.pageOptions.auth.organization?.activeOrg?.id,
+    link,
+    deniedReads,
+    retried,
+  };
+}
+
+async function expiredChatReads() {
+  const refresh = context.mocks.deferred<string>();
+  const scopes: (string | undefined)[] = [];
+  mockedClerk.sessionGetToken.mockImplementation(async (options) => {
+    if (options?.skipCache) {
+      scopes.push(options.organizationId);
+      return await refresh.promise;
+    }
+    return "test-token";
+  });
+  const chat = await runningChat();
+  const { deniedReads, retried } = chat;
+  context.mocks.ably.trigger("chatIndicatorsChanged", {});
+  context.mocks.ably.trigger("chatRunFinished", { threadId: chat.thread.id });
+  await waitFor(() => {
+    expect(deniedReads.slice().sort()).toStrictEqual(["indicators", "sync"]);
+    expect(scopes.length).toBeGreaterThan(0);
+  });
+  expect(scopes).toStrictEqual([chat.orgId]);
+  return { chat, refresh, retried, scopes };
+}
+
+test("indicators and chat sync share one workspace refresh and replay each read once", async () => {
+  const { chat, refresh, retried, scopes } = await expiredChatReads();
+  refresh.resolve("renewed");
+  await waitFor(() => {
+    expect(chat.link()).toHaveAccessibleName("Build in progress Unread");
+    expect(retried.slice().sort()).toStrictEqual(["indicators", "sync"]);
+  });
+  expect(scopes).toStrictEqual([chat.orgId]);
+});
+
+function missingSession() {
+  return new ClerkAPIResponseError("Not found", {
+    status: 404,
+    data: [{ code: "session_not_found", message: "Not found" }],
+  });
+}
+
+test.each(["renewed", "missing"])(
+  "a workspace change discards a late %s session from both reads",
+  async (outcome) => {
+    const navigation = context.mocks.browser.locationReplace();
+    const { refresh, retried } = await expiredChatReads();
+    await act(() => {
+      context.mocks.clerk().organization({
+        activeOrg: { id: "org_other", name: "Another workspace" },
+      });
+      if (outcome === "renewed") {
+        refresh.resolve("renewed");
+      } else {
+        refresh.reject(missingSession());
+      }
+    });
+    expect(retried).toStrictEqual([]);
+    expect(mockedClerk.client.reload).not.toHaveBeenCalled();
+    expect(navigation.calls).toHaveLength(0);
+  },
+);
+
+test("a missing session during a shared refresh leaves the workspace once", async () => {
+  const navigation = context.mocks.browser.locationReplace();
+  const { refresh, retried } = await expiredChatReads();
+  mockedClerk.client.reload.mockResolvedValue({
+    lastActiveSessionId: null,
+    signedInSessions: [],
+  });
+  refresh.reject(missingSession());
+  await waitFor(() => {
+    expect(navigation.calls).toHaveLength(1);
+  });
+  expect(mockedClerk.client.reload).toHaveBeenCalledTimes(1);
+  expect(mockedClerk.signOut).not.toHaveBeenCalled();
+  expect(retried).toStrictEqual([]);
+});
+
+test("expired indicators wait past unrelated Clerk updates for a renewed token", async () => {
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  const chat = await runningChat();
+  context.mocks.ably.trigger("chatIndicatorsChanged", {});
+  await waitFor(() => {
+    expect(reports).toMatchObject([{ error: { status: 401 } }]);
+  });
+
+  // A profile edit can notify listeners while the expired token is unchanged.
+  mockNow(now() + 2000, context.signal);
+  const clerk = context.mocks.clerk();
+  const user = { ...chat.user, fullName: "Updated name" };
+  await act(() => {
+    clerk.user(user, { token: "test-token" });
+    clerk.stateChanged();
+  });
+  expect(chat.link()).toHaveAccessibleName("Build in progress Running");
+  expect(chat.deniedReads).toStrictEqual(["indicators"]);
+
+  await act(() => {
+    clerk.user(user, { token: "renewed" });
+    clerk.stateChanged();
+  });
+  await waitFor(() => {
+    expect(chat.link()).toHaveAccessibleName("Build in progress Unread");
+  });
+  expect(chat.retried).toStrictEqual(["indicators"]);
+  expect(reports).toHaveLength(1);
+});
+
+test.each([true, false])(
+  "overlapping send and push registration stay failed without replay (marked expiry: %s)",
+  async (expired) => {
+    vi.stubEnv("VITE_VAPID_PUBLIC_KEY_PREVIEW", "AQID");
+    createChatLifecycleHelpers(context).mockPushBrowserSupport();
+    conversation();
+    const { reports } = context.mocks.sentry();
+    setupSentryLogger();
+    const writes: string[] = [];
+    const both = context.mocks.deferred<void>();
+    for (const route of [
+      chatEventsContract.send,
+      pushSubscriptionsContract.register,
+    ]) {
+      context.mocks.http.post("*" + route.path, async () => {
+        writes.push(route.path);
+        if (writes.length === 2) {
+          both.resolve();
+        }
+        await both.promise;
+        return denied(expired);
+      });
+    }
+    await setupPage({ context, path: RUN_PATH });
+    const editor = await findComposerEditor();
+    await fill(editor, "Delivery check");
+    click(await findEnabledButton("Send"));
+    const retry = await findEnabledButton("Retry sending message");
+    await fill(editor, "Next draft");
+    expect(editor).toHaveTextContent("Next draft");
+    expect(writes.slice().sort()).toStrictEqual(
+      [
+        chatEventsContract.send.path,
+        pushSubscriptionsContract.register.path,
+      ].sort(),
+    );
+    const expected = expired ? 1 : 2;
+    expect(reports).toHaveLength(expected);
+    // A later, deliberate retry must be able to report its own failure.
+    click(retry);
+    await waitFor(() => {
+      expect(reports).toHaveLength(expected + 1);
+    });
+    expect(editor).toHaveTextContent("Next draft");
+  },
+);
 
 test("an expired send retains the failed message for explicit retry without replacing newer edits", async () => {
   conversation();

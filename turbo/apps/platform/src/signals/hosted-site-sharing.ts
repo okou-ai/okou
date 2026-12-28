@@ -18,7 +18,6 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../i18n/index.ts";
 import { accept } from "../lib/accept.ts";
 import { resolveEditableHostedSiteDomain } from "../lib/platform-host.ts";
-import { copyAttachmentLinkToClipboard } from "../views/okou-page/attachment-url.ts";
 import { apiClient$ } from "./api-client.ts";
 import { isHostedSiteUrl } from "./chat-page/parse-body-blocks.ts";
 import {
@@ -314,6 +313,7 @@ function createSiteUrlSignals(
 
 function createSiteSharingSettings(
   details$: Computed<Promise<SiteUrl | null>>,
+  copyUrl$: Computed<Promise<string>>,
   knownArtifactId?: string,
 ) {
   const visibility = createSiteVisibilitySignals(details$, knownArtifactId);
@@ -325,20 +325,21 @@ function createSiteSharingSettings(
   });
   const people = createSharePeopleSignals(peopleTarget$);
   const banner = createHostedSiteBannerSignals(visibility.visibility$);
-  const hasSettings$ = computed(async (get) => {
+  // Only a recipient needs the address before the first click.
+  const directCopyUrl$ = computed(async (get) => {
     const [details, permissions] = await Promise.all([
       get(details$),
       get(visibility.visibility$),
     ]);
-    return (
+    const hasSettings =
       permissions !== null ||
       (details?.isActive === true &&
         new URL(details.url).hostname.endsWith(
           `.${resolveEditableHostedSiteDomain()}`,
-        ))
-    );
+        ));
+    return hasSettings ? null : get(copyUrl$);
   });
-  return { visibility, people, banner, hasSettings$ };
+  return { visibility, people, banner, directCopyUrl$ };
 }
 
 function createHostedSiteSaveCommand(args: {
@@ -419,40 +420,22 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
     set(domains.stop$);
     set(editor.cancel$, get(open$));
   });
-  const { visibility, people, banner, hasSettings$ } =
-    createSiteSharingSettings(details$, artifactId);
   const copyUrl$ = computed(async (get) => {
     return get(domains.effectiveUrl$) ?? (await get(platformCopyUrl$));
   });
-  const resetOpenSignal$ = resetSignal();
+  const { visibility, people, banner, directCopyUrl$ } =
+    createSiteSharingSettings(details$, copyUrl$, artifactId);
   const linkCopy = createShareLinkCopy();
   const setOpen$ = command(({ set }, open: boolean) => {
     set(open$, open);
-    if (!open) {
+    if (open) {
+      set(people.reload$);
+    } else {
       set(people.clear$);
-      set(resetOpenSignal$);
       set(cancel$);
       set(linkCopy.clear$);
     }
   });
-  const show$ = command(async ({ get, set }, parentSignal: AbortSignal) => {
-    const signal = set(resetOpenSignal$, parentSignal);
-    set(people.reload$);
-    set(open$, true);
-    const hasSettings = await get(hasSettings$);
-    signal.throwIfAborted();
-    if (!hasSettings) {
-      set(open$, false);
-      const url = await get(copyUrl$);
-      signal.throwIfAborted();
-      await copyAttachmentLinkToClipboard(url, signal);
-    }
-  });
-  const copy$ = command(
-    async ({ set }, address: string, signal: AbortSignal) => {
-      await set(linkCopy.copy$, address, signal);
-    },
-  );
   const { pending$: pendingVisibility$, change$: changeVisibility$ } =
     createAudienceChange(visibility.changeVisibility$, linkCopy.clear$);
   const save$ = createHostedSiteSaveCommand({
@@ -467,7 +450,7 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
     sourceUrl,
     details$,
     copyUrl$,
-    hasSettings$,
+    directCopyUrl$,
     visibility$: visibility.visibility$,
     pendingVisibility$,
     people,
@@ -484,8 +467,7 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
     inputId: `hosted-site-url-${crypto.randomUUID()}`,
     peopleInputId: `hosted-site-people-${crypto.randomUUID()}`,
     setOpen$,
-    show$,
-    copy$,
+    copy$: linkCopy.copy$,
     copiedUrl$: linkCopy.copiedUrl$,
   };
 }
@@ -497,17 +479,11 @@ export type HostedSiteShareSession = ReturnType<
 function createHostedSiteShareScope() {
   const source$ = state<{
     readonly url: string;
-    readonly artifactId?: string;
+    readonly session: HostedSiteShareSession;
     readonly signal: AbortSignal;
   } | null>(null);
   const view$ = computed((get) => {
-    const source = get(source$);
-    return (
-      source && {
-        ...source,
-        session: createHostedSiteShareSession(source.url, source.artifactId),
-      }
-    );
+    return get(source$);
   });
   const session$ = computed((get) => {
     return get(view$)?.session ?? null;
@@ -528,7 +504,10 @@ function createHostedSiteShareScope() {
       const source = {
         url: selection.url,
         signal,
-        ...(selection.artifactId ? { artifactId: selection.artifactId } : {}),
+        session: createHostedSiteShareSession(
+          selection.url,
+          selection.artifactId,
+        ),
       };
       set(source$, source);
 

@@ -11,6 +11,7 @@ import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
 import ai.okou.android.chat.ProjectCreatePhase as CreatePhase
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
@@ -22,6 +23,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class ChatListModelTest : ChatListTestFixture() {
+    @Test
+    fun chatRenameOnlySendsTheNameStillShownOnTheActivePage() {
+        val titles = mutableListOf<String>()
+        refreshedModelTest({ renameWrite = { _, title, _ -> titles += title } }) { _, model ->
+            val names = WorkspaceNamePresentation()
+            names.manageChat(WorkspaceRenameTarget.Chat(CHAT_PERSONAL, false), restoreFocus = false)
+            val management = names.editor as ChatManagement
+            val title = model.singleThread.title.orEmpty()
+            fun openRename() =
+                RenameEditor(title).also {
+                    management.page = ChatManagementPage.Rename(it)
+                    it.field.input.setTextAndPlaceCursorAtEnd("Beta")
+                }
+            val first = openRename()
+            val form = first.form(title, enabled = true)
+            first.field.input.setTextAndPlaceCursorAtEnd("Gamma")
+            runStep { names.submitRename(first, form, model) }
+            assertEquals("Gamma", first.field.input.text.toString())
+
+            first.field.input.setTextAndPlaceCursorAtEnd("Beta")
+            management.page = ChatManagementPage.Actions
+            val active = openRename()
+            runStep { names.submitRename(first, form, model) }
+            assertNull(first.submitted)
+            assertTrue(titles.isEmpty())
+
+            runStep { names.submitRename(active, active.form(title, enabled = true), model) }
+            assertEquals(listOf("Beta"), titles)
+            assertEquals("Beta", active.submitted?.name)
+        }
+    }
+
     @Test
     fun aFailedRenameAllowsANewSaveBeforeTheOriginalEventArrives() {
         val latest = gate()
@@ -2087,6 +2120,43 @@ internal class ChatListProjectMembershipModelTest : ChatListTestFixture() {
 
 internal class ChatListProjectNameTest : ChatListTestFixture() {
     private val nameAtLimit = "a".repeat(119) + "🚀"
+
+    @Test
+    fun projectRenameChecksTheRenderedEditBeforeValidatingOrSending() {
+        refreshedModelTest(HeldProjectRenameService(), settle = true) { service, model ->
+            val names = WorkspaceNamePresentation()
+            val project = model.singleProject
+            names.openProject(project.id, restoreFocus = false, list = model.state)
+            val editor = (names.editor as ProjectRename).editor
+            fun edit(name: String): RenameForm {
+                editor.field.input.setTextAndPlaceCursorAtEnd(name)
+                return editor.form(project.name, enabled = true)
+            }
+            val rendered = edit("Beta")
+            edit("Gamma")
+            runStep { names.submitRename(editor, rendered, model) }
+            assertTrue(service.sent.isEmpty())
+            assertNull(editor.submitted)
+            assertEquals("Gamma", editor.field.input.text.toString())
+
+            val overlong = edit(nameAtLimit + "x")
+            names.submitRename(editor, rendered, model)
+            assertNull(editor.field.overlongSubmission)
+            names.submitRename(editor, overlong, model)
+            assertEquals(nameAtLimit + "x", editor.field.overlongSubmission)
+
+            val valid = edit("\uFEFFBeta ")
+            names.openProject(project.id, restoreFocus = false, list = model.state)
+            runStep { names.submitRename(editor, valid, model) }
+            assertTrue(service.sent.isEmpty())
+            val active = (names.editor as ProjectRename).editor
+            active.field.input.setTextAndPlaceCursorAtEnd("\uFEFFBeta ")
+            runStep { names.submitRename(active, active.form(project.name, true), model) }
+            assertEquals(listOf(checkNotNull(active.submitted).eventId), service.sent)
+            release(service.response, settle = true)
+            assertEquals("Beta", model.singleProject.name)
+        }
+    }
 
     @Test
     fun folderSuggestionKeepsTheLastWholeCodePointAndPlacesTheCursorAfterIt() {

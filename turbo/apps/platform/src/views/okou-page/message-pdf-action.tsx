@@ -1,17 +1,27 @@
-import { Button, buttonVariants, cn, TooltipHint } from "@okouai/ui";
-import { useSet } from "ccstate-react";
+import { Button, buttonVariants, TooltipHint } from "@okouai/ui";
+import { useResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { Root } from "hast";
 import { Download, FileType2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
+  defaultMessagePdfFilename,
   generateMessagePdf$,
   GenerateMessagePdfEvent,
+  idlePdfFilename$,
   messagePdfActionRef$,
 } from "../../signals/chat-page/chat-message-pdf.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+
+// A native export has already been requested. Ordinary toolbar activations
+// keep the two-step generation and independent download link.
+export class ExportMessagePdfClick extends MouseEvent {
+  constructor() {
+    super("click", { bubbles: true, cancelable: true });
+  }
+}
 
 export function MessagePdfAction({
   threadId,
@@ -28,6 +38,9 @@ export function MessagePdfAction({
   const viewSignal = useViewSignal();
   const actionRef = useSet(messagePdfActionRef$);
   const [operation, generate] = useLoadableSet(generateMessagePdf$);
+  const filename = useResolved(
+    operation.state === "hasData" ? operation.data.filename$ : idlePdfFilename$,
+  );
   const generating = operation.state === "loading";
   const label =
     operation.state === "hasData"
@@ -55,16 +68,14 @@ export function MessagePdfAction({
           operation.state === "hasData" ? (
             <a
               ref={operation.data.ref}
-              download={operation.data.filename}
+              data-desktop-action="exportPDF"
+              download={filename ?? defaultMessagePdfFilename}
               aria-label={label}
-              className={cn(
-                buttonVariants({
-                  variant: "quiet",
-                  size: "icon-xs",
-                  iconSize: "sm",
-                }),
-                "text-muted-foreground/60",
-              )}
+              className={buttonVariants({
+                variant: "quiet",
+                size: "icon-xs",
+                iconSize: "sm",
+              })}
             >
               <Download aria-hidden />
             </a>
@@ -75,7 +86,7 @@ export function MessagePdfAction({
               size="icon-xs"
               iconSize="sm"
               pending={generating}
-              className="text-muted-foreground/60"
+              data-desktop-action={generating ? undefined : "exportPDF"}
               aria-label={label}
               onClick={(event) => {
                 const trigger = event.currentTarget;
@@ -83,7 +94,15 @@ export function MessagePdfAction({
                   new GenerateMessagePdfEvent((ownerSignal) => {
                     detach(
                       generate(
-                        { threadId, eventIds, contents, trees, trigger },
+                        {
+                          threadId,
+                          eventIds,
+                          contents,
+                          trees,
+                          trigger,
+                          downloadNow:
+                            event.nativeEvent instanceof ExportMessagePdfClick,
+                        },
                         AbortSignal.any([viewSignal, ownerSignal]),
                       ),
                       Reason.DomCallback,

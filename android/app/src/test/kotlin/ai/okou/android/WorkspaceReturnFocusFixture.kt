@@ -138,8 +138,9 @@ internal abstract class WorkspaceReturnFocusFixture : ActivityComposeFixture() {
                     if (includeManage) owners.testModel { WorkspaceNamePresentation() } else null
                 chats.refresh()
                 OkouAppModels(
+                    identity = api.identity,
                     chats = chats,
-                    history = history,
+                    authorizedHistory = history,
                     composer = composer,
                     controls = controls,
                     recovery = recovery,

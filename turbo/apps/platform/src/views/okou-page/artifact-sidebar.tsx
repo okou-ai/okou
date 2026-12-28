@@ -259,6 +259,8 @@ export function ArtifactSidebarContent({
       />
       <div className="min-h-0 flex-1 overflow-hidden bg-background">
         <ArtifactPreviewContent
+          threadId={threadId}
+          shareAvailable={artifactRef.shareAvailable}
           surface="sidebar"
           resource={resource}
           shareUrl={shareUrl}

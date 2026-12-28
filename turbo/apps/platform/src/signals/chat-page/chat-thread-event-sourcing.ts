@@ -24,12 +24,7 @@ import {
   type ChatThreadMetadataShortcutOutcome,
   captureChatThreadMetadataShortcut$,
 } from "../../lib/posthog.ts";
-import {
-  resetSignal,
-  createDeferredPromise,
-  settle,
-  withCleanup,
-} from "../utils.ts";
+import { resetSignal, createDeferredPromise, settle } from "../utils.ts";
 import type { ChatThreadEventQueryResult } from "../chat-database/types.ts";
 import type {
   OptimisticChatThreadEvent,
@@ -502,16 +497,14 @@ export function createThreadMetaLookup(): Command<
         canonicalEventStreamReady,
         raceSignal,
       );
-      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-      return await withCleanup(
-        resolveCacheMissThreadMetaAttempts(metadataShortcut, eventStream),
-        () => {
-          // A replaced or cancelled lookup must not reset a newer race.
-          if (!raceSignal.aborted) {
-            set(resetRace$);
-          }
-        },
+      const resolution = await resolveCacheMissThreadMetaAttempts(
+        metadataShortcut,
+        eventStream,
       );
+      signal.throwIfAborted();
+      raceSignal.throwIfAborted();
+      set(resetRace$);
+      return resolution;
     },
   );
 

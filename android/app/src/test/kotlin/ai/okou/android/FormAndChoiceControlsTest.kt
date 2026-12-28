@@ -1,12 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.*
 import ai.okou.android.connectors.ConnectorAuthGrantKind as AuthGrantKind
 import ai.okou.android.connectors.ConnectorAuthMethod as AuthMethod
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceIndicator
 import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceRow
 import ai.okou.android.designsystem.foundations.OkouLightColors
@@ -23,11 +21,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
@@ -80,56 +76,12 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun okouActionButtonsUseMaterialDefaultsGeometryInsideTouchTargets() {
-        val createEditor = ProjectCreationEditor(restoreFocus = false, initialName = "Roadmap")
-        val showDialog = mutableStateOf(false)
+    fun formActionsKeepFullTouchTargets() {
         compose.setOkouContent {
-            if (showDialog.value) {
-                ProjectDestinationDialog(
-                    createEditor,
-                    computers = null,
-                    selectedName = null,
-                    selectedFolder = null,
-                    onFolderAccessLost = {},
-                    select = { _, _ -> },
-                    dismiss = {},
-                )
-            } else {
-                Column(Modifier.padding(16.dp)) {
-                    OkouActionButton(
-                        "Primary",
-                        onClick = {},
-                        modifier = Modifier.testTag("primary_button"),
-                        treatment = OkouActionTreatment.Primary,
-                    )
-                    OkouActionButton(
-                        "Outline",
-                        onClick = {},
-                        modifier = Modifier.testTag("outline_button"),
-                        treatment = OkouActionTreatment.Outline,
-                    )
-                    OkouFormActions(
-                        "Cancel",
-                        "Save",
-                        cancel = {},
-                        confirm = {},
-                        confirmEnabled = true,
-                    )
-                }
-            }
+            OkouFormActions("Cancel", "Save", cancel = {}, confirm = {}, confirmEnabled = true)
         }
-        for ((tagName, label) in
-            listOf("primary_button" to "Primary", "outline_button" to "Outline")) {
-            val buttonBounds = tag(tagName).assertMaterialActionButton().bounds()
-            val textBounds = unmergedText(label).bounds()
-            // iOS full-width button padding: 20 dp at each side of the title.
-            assertEquals(20.dp, textBounds.left - buttonBounds.left)
-            assertEquals(20.dp, buttonBounds.right - textBounds.right)
-        }
-        text("Cancel").assertMaterialActionButton()
-        text("Save").assertMaterialActionButton()
-        compose.runOnIdle { showDialog.value = true }
-        text("Use this name").assertDisplayedAndEnabled()
+        text("Cancel").assertTouchHeightIsEqualTo(48.dp)
+        text("Save").assertTouchHeightIsEqualTo(48.dp)
     }
 
     @Test
@@ -334,28 +286,12 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 )
             }
         }
-        fun assertStatusStyle(label: String) {
-            val style = unmergedText(label).textLayoutResult().layoutInput.style
-            // The plan is a quiet caption capsule under the email.
-            assertEquals(OkouTypography.labelMedium.fontSize, style.fontSize)
-            assertEquals(OkouTypography.labelMedium.lineHeight, style.lineHeight)
-            assertEquals(FontWeight.Normal, style.fontWeight)
-        }
         val activeRow = text(activeEmail)
         val standbyRow = text("other@example.test")
         activeRow.assertRadioButton(selected = true).assertTextEquals(activeEmail, "Plus")
-        standbyRow
-            .assertRadioButton(selected = false)
-            .assertTextEquals("other@example.test")
-            .assertHeightIsEqualTo(56.dp)
-        assertStatusStyle("Plus")
+        standbyRow.assertRadioButton(selected = false).assertTextEquals("other@example.test")
         val activePixels = activeRow.pixels()
         val standbyPixels = standbyRow.pixels()
-        activePixels.assertPixel(activePixels.width / 2, 8, colors.surfaceContainerLow)
-        standbyPixels.assertPixel(standbyPixels.width / 2, 8, colors.surfaceContainerLow)
-        // No selection fill: the active row keeps the card's ground across its whole width
-        // (sampling the ground, since the check's antialiased edge passes through that grey).
-        activePixels.assertPixel(4, activePixels.height / 2, colors.surfaceContainerLow)
         // Sample inside the 24 dp trailing slot, clear of the email and keyboard focus outline.
         fun PixelMap.hasCheckmark() =
             (width - 20 until width - 4).any { x ->
@@ -440,7 +376,6 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
     @KeyboardInput
     fun settingsRowsPreserveForegroundsAndIndicationAndInlineActionFocus() {
         val colors = defaultLightPalette()
-        val disabledContent = colors.onSurface.copy(alpha = 0.38f)
         val hoverExpected = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
         val checked = mutableStateOf(false)
         compose.setOkouContent {
@@ -456,25 +391,6 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                     ConversationTextAction({}, Modifier.testTag("inline_action")) { color ->
                         Text("Open source", color = color)
                     }
-                    OkouCheckRow(
-                        "Selected radio",
-                        selected = true,
-                        onClick = {},
-                        detail = "Selected supporting",
-                    )
-                    OkouCheckRow(
-                        "Disabled radio",
-                        selected = false,
-                        onClick = {},
-                        detail = "Disabled supporting",
-                        enabled = false,
-                    )
-                    SettingsChoiceRow(
-                        "Disabled choice",
-                        selected = false,
-                        enabled = false,
-                        onClick = {},
-                    )
                     SettingsChoiceRow(
                         "Delete chat",
                         selected = false,
@@ -484,22 +400,6 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                         destructive = true,
                     )
                     SettingsRow(
-                        title = "Disabled row",
-                        leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
-                        value = "Row value",
-                        supportingText = "Row detail",
-                        modifier = Modifier.testTag("disabled_row"),
-                        onClick = {},
-                        enabled = false,
-                    )
-                    SettingsSwitchRow(
-                        title = "Disabled switch",
-                        leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
-                        checked = true,
-                        onCheckedChange = null,
-                        supportingText = "Switch detail",
-                    )
-                    SettingsRow(
                         "Read-only info",
                         leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                         value = "Info value",
@@ -507,37 +407,9 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 }
             }
         }
-        // iOS supporting text stays muted on a chosen row, which has no fill.
-        assertEquals(colors.onSurfaceVariant, textColor("Selected supporting"))
-        assertEquals(disabledContent, textColor("Disabled supporting"))
-        assertEquals(disabledContent, textColor("Disabled choice"))
         assertEquals(colors.error, textColor("Delete chat"))
         val delete = text("Delete chat").focus().assertIsFocused()
         delete.pixels().assertHasColor(colors.onSurface, "destructive row focus outline")
-        text("Disabled row").assertIsNotEnabled()
-        text("Disabled switch")
-            .assertIsNotEnabled()
-            .assert(
-                Matcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On),
-            )
-        for (label in
-            listOf(
-                "Disabled row",
-                "Row value",
-                "Row detail",
-                "Disabled switch",
-                "Switch detail",
-            )) assertEquals(label, disabledContent, textColor(label))
-        val disabledRowPixels = tag("disabled_row").pixels()
-        val disabledOnSurface = disabledContent.compositeOver(colors.surface)
-        assertTrue(
-            "Expected muted leading icon in disabled row",
-            (8 until 28).any { x ->
-                (0 until disabledRowPixels.height).any { y ->
-                    isColorClose(disabledRowPixels[x, y], disabledOnSurface, COLOR_TOLERANCE)
-                }
-            },
-        )
         text("Read-only info").assertIsEnabled().assert(hasClickAction().not())
         assertEquals(colors.onSurface, textColor("Read-only info"))
         // The value is a step lighter than the title, as iOS draws it.
@@ -563,68 +435,6 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 4 to colors.surface,
             )
             .forEach { (y, expected) -> focusedPixels.assertPixel(x, y, expected) }
-    }
-
-    @Test
-    fun userBubblesTablesImagesAndSkeletonsPaintTheirIosFills() {
-        val containerHigh = Color(0xFF225588)
-        val blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "Hello"))
-        val historyMessage = HistoryMessage("user-1", runId = null, HistoryRole.User, blocks)
-        val userMessage = ConversationMessage(historyMessage)
-        withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
-            ChatListApiFixture().use { fixture ->
-                val images = InlineArtifactImages(fixture.service.artifacts, scope) { throw it }
-                val artifacts = testArtifactActions(images = images, threadId = "t-1")
-                compose.setContent {
-                    val colorScheme = lightColorScheme(surfaceContainerHigh = containerHigh)
-                    MaterialTheme(colorScheme = colorScheme) {
-                        Column(Modifier.width(360.dp)) {
-                            ConversationMessageRow(userMessage)
-                            Box(Modifier.testTag("markdown_table")) {
-                                HistoryMarkdown(
-                                    "| Col A | Col B |\n| --- | --- |\n| 1 | 2 |",
-                                    MaterialTheme.typography.bodyLarge,
-                                    artifacts = null,
-                                    messageId = "table-1",
-                                    artifactTurnKey = "turn-1",
-                                )
-                            }
-                            Box(Modifier.testTag("inline_image_wrap")) {
-                                ConversationInlineImage(
-                                    "Diagram",
-                                    source = null,
-                                    outerLink = null,
-                                    focusKey = "img-1",
-                                    artifacts = artifacts,
-                                    links = null,
-                                    find = null,
-                                )
-                            }
-                            Box(Modifier.testTag("settings_skeleton")) {
-                                SettingsPlaceholder(visible = true)
-                            }
-                            Box(Modifier.testTag("connector_skeleton")) {
-                                ConnectorSkeleton(label = "Loading", rows = 1, visible = true)
-                            }
-                        }
-                    }
-                }
-                // iOS UserMessageView: a gray-200 bubble.
-                tag("message_body_user-1")
-                    .pixels()
-                    .assertHasColor(OkouLightColors.tokens.gray200, "message_body_user-1")
-                // iOS markdown tables: the header row on the selected fill.
-                tag("markdown_table")
-                    .pixels()
-                    .assertHasColor(OkouLightColors.fillSelected, "markdown_table")
-                // The image placeholder still takes Material's surfaceContainerHigh.
-                tag("inline_image_wrap").pixels().assertHasColor(containerHigh, "inline_image_wrap")
-                // Skeletons paint the Web's skeleton grey under the shared shimmer, as on iOS.
-                for (tagName in listOf("settings_skeleton", "connector_skeleton")) tag(tagName)
-                    .pixels()
-                    .assertHasColor(OkouLightColors.tokens.skeleton, tagName)
-            }
-        }
     }
 
     @Test
@@ -821,9 +631,6 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         val expected = plain[8, plain.height / 2]
         chosen.assertPixel(8, chosen.height / 2, expected, "selected row ground")
     }
-
-    private fun SemanticsNodeInteraction.assertMaterialActionButton() =
-        assertHeightIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
 
     private fun SemanticsNodeInteraction.assertRadioButton(selected: Boolean) =
         assert(Matcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).let {

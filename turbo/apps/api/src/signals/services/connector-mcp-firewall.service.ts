@@ -39,7 +39,7 @@ export const admitMcpFirewallRequest$ = command(
       connectionId,
       allowThreadlessRun: true as const,
     };
-    const account = await set(runningToolAccount$, owner, undefined);
+    const account = await set(runningToolAccount$, owner, undefined, signal);
     signal.throwIfAborted();
     if (!account) {
       return false;

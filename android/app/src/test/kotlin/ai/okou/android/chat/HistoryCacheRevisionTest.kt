@@ -9,6 +9,7 @@ import ai.okou.android.chat.HistoryPhase.Failed
 import ai.okou.android.chat.HistoryPhase.Loading
 import ai.okou.android.chat.HistoryPhase.Missing
 import ai.okou.android.chat.HistoryPhase.Ready
+import ai.okou.android.chat.TestHistoryService as Service
 import android.database.SQLException
 import androidx.sqlite.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -428,6 +429,25 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             assertEquals(anchor, model.anchor())
             assertEquals(original, lease.cp())
         }
+
+    @Test
+    fun deletionWaitsForAQueuedPositionSaveAndKeepsItClearedAfterReopening() = runTest {
+        val dir = temporary.newFolder()
+        withLeaseAndCloseStore(cache(dir)) { lease ->
+            lease.save(checkpoint())
+            // Joining starts this delayed scroll save. Await it even if deletion skips the join.
+            val queued =
+                async(start = CoroutineStart.LAZY) {
+                    lease.saveReadingAnchor(CHAT_PERSONAL, ConversationAnchor("old", 15f))
+                }
+            lease.deleteHistory(CHAT_PERSONAL, precedingPositionWrite = queued)
+            assertTrue(queued.await())
+            assertNull(lease.loadReadingAnchor(CHAT_PERSONAL))
+        }
+        val reopened = openLease(cache(dir))
+        assertNull(reopened.loadReadingAnchor(CHAT_PERSONAL))
+        assertNull(reopened.loadHistory(CHAT_PERSONAL))
+    }
 
     @Test
     fun aFailedPositionRewriteCannotRestoreADeletedChatsPositionAfterReopening() = runTest {

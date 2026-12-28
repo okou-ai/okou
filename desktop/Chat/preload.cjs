@@ -6,6 +6,22 @@ if (
   process.isMainFrame &&
   process.argv.includes("--okou-origin=" + location.origin)
 ) {
+  // Only a real context click in this frame can request one native popup.
+  let contextClick;
+  window.addEventListener(
+    "contextmenu",
+    (event) => {
+      if (event.isTrusted) contextClick = new WeakRef(event);
+    },
+    true,
+  );
+  // Reserve the native controls even on pages without a navigation rail.
+  // Electron clears the inset when macOS takes over the controls in fullscreen.
+  window.addEventListener("DOMContentLoaded", () => {
+    const root = document.documentElement;
+    root.dataset.macTitlebar = "";
+    root.style.setProperty("--sat", "env(titlebar-area-height, 0px)");
+  });
   let composing = false;
   const checks = new Set();
   let computer;
@@ -13,6 +29,14 @@ if (
   ipcRenderer.on("chat:computer", (_, state) => {
     computer = state;
     for (const listener of listeners) listener(state);
+  });
+  ipcRenderer.on("chat:home", () => {
+    if (location.pathname === "/") return;
+    // Let the app router leave the current page without reloading the document.
+    history.pushState({}, "", "/");
+    window.dispatchEvent(
+      new PopStateEvent("popstate", { state: history.state }),
+    );
   });
   window.addEventListener(
     "compositionstart",
@@ -54,6 +78,17 @@ if (
   });
 
   contextBridge.exposeInMainWorld("okouDesktop", {
+    contextMenu: async (actions, file) => {
+      if (!contextClick?.deref()?.eventPhase) return;
+      contextClick = undefined;
+      const result = await ipcRenderer.invoke("chat:menu", actions, file);
+      if (!result?.ticket) return result;
+      const { action, ticket } = result;
+      return {
+        action,
+        deliver: (data) => ipcRenderer.invoke("chat:deliver", ticket, data),
+      };
+    },
     usePreviewGateway: process.argv.includes("--okou-preview-gateway"),
     verify: (userId, orgId) =>
       ipcRenderer.invoke(

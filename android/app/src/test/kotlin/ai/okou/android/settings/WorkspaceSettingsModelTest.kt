@@ -1044,7 +1044,7 @@ internal class WorkspaceSettingsResyncTest : WorkspaceSettingsModelTestFixture()
                         if (++emailReads == 1) throw httpError(400)
                         return EmailSubscription(
                             true,
-                            SettingsApiFixture.emailAddress,
+                            EmailSubscriptionApiFixture.emailAddress,
                             EmailDeliveryStatus.AVAILABLE,
                         )
                     }
@@ -1086,7 +1086,7 @@ internal class WorkspaceSettingsResyncTest : WorkspaceSettingsModelTestFixture()
 
     @Test
     fun resyncRefreshesOpenProactiveSettings() = withSettingsSession { api ->
-        val fixture = ProactiveSettingsApiFixture(api)
+        val fixture = api.installProactiveSettings()
         val m = realtimeSettings(api, api.service, invalidations)
         val proactive = checkNotNull(m.proactive)
         proactive.show()

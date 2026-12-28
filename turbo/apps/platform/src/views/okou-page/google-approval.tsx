@@ -2,7 +2,7 @@ import {
   workspaceLabel,
   type WorkspaceAction,
 } from "./google-approval-copy.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { googleRemediationSwitch } from "@okouai/core/feature-switch-key";
 import type { WorkspaceApproval } from "../../signals/chat-page/workspace-approval.ts";
 import { useTranslation } from "react-i18next";
 import { useLastResolved } from "ccstate-react";
@@ -10,11 +10,10 @@ import { DropdownMenuItem } from "@okouai/ui";
 import { PermissionDecisionButtons } from "./components/permission-card.tsx";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 
-export function useGoogleRemediation() {
+export function useGoogleRemediation(source?: string) {
   return (
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.GoogleOAuthRemediation
-    ] === true
+    useLastResolved(featureSwitches$)?.[googleRemediationSwitch(source)] ===
+    true
   );
 }
 

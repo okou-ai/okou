@@ -122,7 +122,7 @@ test("opening a template preview stops active hover clips and reopens with the s
     expect(clip).toHaveAttribute("data-active");
   });
 
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const modal = await screen.findByRole("dialog");
   expect(clip).not.toHaveAttribute("data-active");
 
@@ -132,7 +132,7 @@ test("opening a template preview stops active hover clips and reopens with the s
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const reopened = await screen.findByRole("dialog");
   await expect(
     findAction("button", "Deep dive", reopened),
@@ -140,9 +140,9 @@ test("opening a template preview stops active hover clips and reopens with the s
 });
 
 function swatchColors(button: HTMLElement): string[] {
-  return Array.from(button.querySelectorAll("span"), (dot) => {
-    return dot.style.backgroundColor;
-  });
+  return Array.from(button.querySelectorAll("span"), (span) => {
+    return span.style.backgroundColor;
+  }).filter(Boolean);
 }
 
 test.each([false, true])(
@@ -154,8 +154,7 @@ test.each([false, true])(
       path: "/",
       host: "app.okou.ai",
       featureSwitches: {
-        [FeatureSwitchKey.PresentationColorSwatches]: true,
-        [FeatureSwitchKey.PresentationColorThemeSync]: true,
+        [FeatureSwitchKey.PresentationColorThemes]: true,
         [FeatureSwitchKey.PresentationTemplatePage]: page,
       },
     });
@@ -170,6 +169,18 @@ test.each([false, true])(
     );
     const initialSwatches = swatchColors(colors);
     const otherInitialSwatches = swatchColors(otherColors);
+    expect(initialSwatches).toStrictEqual([
+      "#FFFFFF",
+      "#1A1726",
+      "#7257E6",
+      "#FF6B4A",
+      "#AEE63E",
+    ]);
+    expect(otherInitialSwatches).toStrictEqual([
+      "#FFFFFF",
+      "#16243B",
+      "#2F5BD0",
+    ]);
     const initialCover = card.querySelector("img")?.getAttribute("src");
     const otherInitialCover = otherCard
       .querySelector("img")
@@ -188,9 +199,17 @@ test.each([false, true])(
     expect(card.querySelector("img")?.getAttribute("src")).toBe(initialCover);
 
     click(getAction("tab", "Color Play"));
+    expect(
+      swatchColors(await findAction("button", "Color Play · Midnight stage")),
+    ).toStrictEqual(["#121316", "#F2F2F0", "#C6FF4A"]);
+    expect(
+      swatchColors(await findAction("button", "Color Play · Neon browser")),
+    ).toStrictEqual(["#111016", "#F4F2FA", "#3D7BFF", "#FF3D9A", "#C6FF4A"]);
     click(await findAction("button", "Color Play · " + deck.title));
     const reopened = await screen.findByRole("dialog");
-    click(await findAction("button", "Deep dive", reopened));
+    const deepDiveOption = await findAction("button", "Deep dive", reopened);
+    const expectedDeepDiveSwatch = swatchColors(deepDiveOption);
+    click(deepDiveOption);
     click(getAction("button", "Use this template", reopened));
     await waitFor(() => {
       expect(editor).toHaveTextContent(deck.title);
@@ -200,10 +219,11 @@ test.each([false, true])(
       "button",
       "Color Play · " + deck.title,
     );
+    expect(swatchColors(updatedColors)).toStrictEqual(expectedDeepDiveSwatch);
     expect(swatchColors(updatedColors)).toStrictEqual([
+      "#0E2A33",
+      "#EAF6F4",
       "#38C7B4",
-      "#5A93A8",
-      "#1F4A52",
     ]);
     expect(updatedCard.querySelector("img")?.getAttribute("src")).toContain(
       "-ocean-deep-",
@@ -226,8 +246,7 @@ test.each([false, true])(
   async (page) => {
     serveDeck(context, "<section data-slide>Revenue</section>");
     const featureSwitches = {
-      [FeatureSwitchKey.PresentationColorSwatches]: true,
-      [FeatureSwitchKey.PresentationColorThemeSync]: true,
+      [FeatureSwitchKey.PresentationColorThemes]: true,
       [FeatureSwitchKey.PresentationTemplatePage]: page,
     };
     await setupPage({
@@ -262,9 +281,9 @@ test.each([false, true])(
       "Color Play · " + deck.title,
     );
     expect(swatchColors(restoredColors)).toStrictEqual([
+      "#0E2A33",
+      "#EAF6F4",
       "#38C7B4",
-      "#5A93A8",
-      "#1F4A52",
     ]);
     expect(restoredCard.querySelector("img")?.getAttribute("src")).toContain(
       "-ocean-deep-",
@@ -285,11 +304,10 @@ test.each([false, true])(
   },
 );
 
-test("when presentationColorThemeSync is disabled, confirmed theme does not mutate card swatch, cover, or persist across reload", async () => {
+test("when presentationColorThemes is disabled, color swatches are hidden and confirmed theme does not mutate card cover or persist across reload", async () => {
   serveDeck(context, "<section data-slide>Revenue</section>");
   const featureSwitches = {
-    [FeatureSwitchKey.PresentationColorSwatches]: true,
-    [FeatureSwitchKey.PresentationColorThemeSync]: false,
+    [FeatureSwitchKey.PresentationColorThemes]: false,
   };
   await setupPage({
     context,
@@ -299,11 +317,10 @@ test("when presentationColorThemeSync is disabled, confirmed theme does not muta
   });
   click(await findAction("button", "Presentation"));
   const card = await findAction("button", deck.title);
-  const colors = await findAction("button", "Color Play · " + deck.title);
-  const initialSwatches = swatchColors(colors);
+  expect(queryAction("button", "Color Play · " + deck.title)).toBeNull();
   const initialCover = card.querySelector("img")?.getAttribute("src");
 
-  click(colors);
+  click(card);
   const preview = await screen.findByRole("dialog");
   click(await findAction("button", "Deep dive", preview));
   click(getAction("button", "Use this template", preview));
@@ -311,7 +328,6 @@ test("when presentationColorThemeSync is disabled, confirmed theme does not muta
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  expect(swatchColors(colors)).toStrictEqual(initialSwatches);
   expect(card.querySelector("img")?.getAttribute("src")).toBe(initialCover);
 
   cleanup();
@@ -322,7 +338,7 @@ test("when presentationColorThemeSync is disabled, confirmed theme does not muta
     featureSwitches,
   });
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Color Play · " + deck.title));
+  click(await findAction("button", deck.title));
   const reopened = await screen.findByRole("dialog");
   await expect(
     findAction("button", "Deep dive", reopened),
@@ -347,12 +363,10 @@ test("presentation tabs filter the available designs and keep import in All", as
   expect(within(tray).getByText("Import your own deck")).toBeVisible();
   const allPreviewButtons = queryAllByRoleFast("button", tray).filter(
     (button) => {
-      return button.getAttribute("aria-label")?.startsWith("Preview template ");
+      return button.getAttribute("aria-haspopup") === "dialog";
     },
   );
-  expect(allPreviewButtons[0]).toHaveAccessibleName(
-    "Preview template Chalkboard",
-  );
+  expect(allPreviewButtons[0]).toHaveAccessibleName("Chalkboard");
   const cover = getAction("button", "Tide", tray);
   expect(cover).toHaveTextContent("Motion");
   expect(tray.querySelectorAll("video[data-ambient]")).toHaveLength(0);
@@ -412,12 +426,10 @@ test("presentation tabs filter the available designs and keep import in All", as
   await findAction("button", "Chalkboard", tray);
   const signaturePreviewButtons = queryAllByRoleFast("button", tray).filter(
     (button) => {
-      return button.getAttribute("aria-label")?.startsWith("Preview template ");
+      return button.getAttribute("aria-haspopup") === "dialog";
     },
   );
-  expect(signaturePreviewButtons[0]).toHaveAccessibleName(
-    "Preview template Chalkboard",
-  );
+  expect(signaturePreviewButtons[0]).toHaveAccessibleName("Chalkboard");
   expect(getAction("button", "Mediterranean", tray)).toBeVisible();
   expect(getAction("button", "Bold Signal", tray)).toBeVisible();
   expect(getAction("button", "Fluted Glass", tray)).toBeVisible();
@@ -433,7 +445,7 @@ test("an Ambient preview has one isolated player and accepts status only from th
     host: "app.okou.ai",
   });
   click(await findAction("button", "Presentation"));
-  const preview = await findAction("button", "Preview template Prism");
+  const preview = await findAction("button", "Prism");
   preview.focus();
   await userEvent.keyboard("{Enter}");
   const modal = await screen.findByRole("dialog");
@@ -517,7 +529,7 @@ test("the selected Ambient scene reaches the request as its own template", async
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Present the coastal survey.");
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Soundings"));
+  click(await findAction("button", "Use template Soundings"));
   await waitFor(() => {
     return expect(editor).toHaveTextContent("Soundings");
   });
@@ -547,7 +559,7 @@ test("selecting Chalkboard submits its fixed-theme HTML template without a color
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Explain gravitational time dilation.");
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Chalkboard"));
+  click(await findAction("button", "Use template Chalkboard"));
   await waitFor(() => {
     return expect(editor).toHaveTextContent("Chalkboard");
   });
@@ -612,7 +624,7 @@ test("CMF templates appear in Signature Styles with hover motion, live preview p
   expect(queryAction("button", "Fluted Glass", tray)).toBeNull();
   click(getAction("tab", "Signature Styles", tray));
   await findAction("button", "Fluted Glass", tray);
-  click(getAction("button", "Preview template Fluted Glass", tray));
+  click(getAction("button", "Fluted Glass", tray));
   const modal = await screen.findByRole("dialog");
   const frame =
     await within(modal).findByTitle<HTMLIFrameElement>("Light & Structure");
@@ -661,7 +673,7 @@ test("chat-composer-presentation-gallery-mediterranean fixed-theme template pres
   const prompt = "Create a Mediterranean coastal brand deck.";
   await fill(editor, prompt);
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Preview template " + mediterranean.title));
+  click(await findAction("button", mediterranean.title));
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 2");
   expect(within(modal).queryByText("Theme")).toBeNull();
@@ -723,7 +735,7 @@ test("Chalkboard template preview steps through data-beat elements on stage clic
     host: "app.okou.ai",
   });
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Preview template " + chalkboard.title));
+  click(await findAction("button", chalkboard.title));
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 2");
 

@@ -1,7 +1,21 @@
-import type { hostedDomainSchema } from "@okouai/api-contracts/contracts/hosted-site-domains";
+import type {
+  hostedDomainSchema,
+  hostedDomainSettingsSchema,
+} from "@okouai/api-contracts/contracts/hosted-site-domains";
 import type { infer as zInfer } from "zod";
 
 export type HostedSiteDomain = zInfer<typeof hostedDomainSchema>;
+
+export function activeDomainUrl(
+  domain: HostedSiteDomain,
+  settings: zInfer<typeof hostedDomainSettingsSchema>,
+) {
+  return settings.allowed &&
+    domain.ready &&
+    settings.selectedDomainId === domain.id
+    ? settings.effectiveUrl
+    : null;
+}
 
 export function domainVerificationDeadline(domain: HostedSiteDomain) {
   const automatic = domain.verification?.automatic;

@@ -304,6 +304,7 @@ function createRunnerRegistry(group: string) {
     const dispatches: CapturedDispatch[] = [];
     const expectedAuth = officialRunnerHeaders().authorization;
 
+    context.registerRunnerControl(hostname, runnerId, heartbeatGeneration);
     server.use(
       http.post(
         `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,
@@ -970,6 +971,9 @@ describe("Independent finalizing resource dispatch", () => {
         capacity: cold,
       };
       expect(next.dispatch.envelope.runnerId).toBe(owners[expected].runnerId);
+      expect(next.dispatch.envelope.completedPredecessorRunId).toBe(
+        expected === "finalizing" ? fixture.predecessor.runId : undefined,
+      );
       expect(next.dispatch.envelope.notAfter).toBe(
         exact.dispatches[0]?.envelope.notAfter,
       );
@@ -1070,8 +1074,6 @@ describe("Independent finalizing resource dispatch", () => {
 
       expect(replacement.dispatches).toHaveLength(2);
       const [firstPreferred, secondPreferred] = replacement.dispatches;
-      expect(firstPreferred).toBeDefined();
-      expect(secondPreferred).toBeDefined();
       if (!firstPreferred || !secondPreferred) {
         throw new Error("Expected two preferred dispatches to replacement");
       }
@@ -1084,6 +1086,9 @@ describe("Independent finalizing resource dispatch", () => {
         Buffer.compare(firstPreferred.rawBytes, secondPreferred.rawBytes),
       ).toBe(0);
       expect(firstPreferred.bytes).toBe(secondPreferred.bytes);
+      // A replacement needs the source-bound disk hint, never a second copy
+      // of the same ID competing for the dispatch body budget.
+      expect(firstPreferred.envelope.completedPredecessorRunId).toBeUndefined();
       expect(
         firstPreferred.envelope.preferredHomeCheckout?.predecessorRunId,
       ).toBe(fixture.predecessor.runId);
@@ -1099,7 +1104,6 @@ describe("Independent finalizing resource dispatch", () => {
 
       expect(alternative.dispatches).toHaveLength(1);
       const [fallbackDispatch] = alternative.dispatches;
-      expect(fallbackDispatch).toBeDefined();
       if (!fallbackDispatch) {
         throw new Error("Expected one fallback dispatch to alternative");
       }
@@ -1108,6 +1112,9 @@ describe("Independent finalizing resource dispatch", () => {
         largePrompt,
       );
       expect(fallbackDispatch.envelope.preferredHomeCheckout).toBeUndefined();
+      expect(
+        fallbackDispatch.envelope.completedPredecessorRunId,
+      ).toBeUndefined();
       expect(fallbackDispatch.envelope.notAfter).toBe(
         firstPreferred.envelope.notAfter,
       );

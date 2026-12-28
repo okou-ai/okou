@@ -43,6 +43,7 @@
     "averageTtft": "TTFT medio",
     "calls": "Chiamate agli strumenti",
     "liveStatsUnavailable": "Le statistiche in tempo reale non sono disponibili.",
+    "liveUpdatesPaused": "Aggiornamenti in tempo reale in pausa",
     "now": "Ora",
     "peak": "Picco {{rate}}",
     "plan": {
@@ -141,6 +142,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Hai già accesso?",
       "backToBrand": "Torna a {{brandName}}",
       "continue": "Continua",
       "description": "Potrebbe essere privato o non più disponibile.",
@@ -150,10 +152,15 @@
       "signedInAs": "Accesso effettuato come {{email}}",
       "signedInDescription": "Potrebbe non esistere o essere condiviso con un altro account o un’altra organizzazione.",
       "signIn": "Accedi",
+      "signInAnotherAccount": "Accedi con un altro account",
       "signInFailed": "Impossibile aprire l’accesso.",
       "switchAccount": "Cambia account",
-      "switchAccountFailed": "Impossibile aprire il selettore di account.",
+      "switchAccountFailed": "Impossibile cambiare account. Riprova.",
+      "switchAction": "Cambia",
+      "switchingAccount": "Cambio di account…",
       "title": "Non puoi visualizzare questo artefatto",
+      "tryAnotherAccount": "Prova con un altro account",
+      "websiteAccessDenied": "non ha accesso a questo sito.",
       "websiteAuthenticationDescription": "Accedi con un account che può accedere a questo sito web.",
       "websiteAuthenticationSignedInDescription": "Continua per verificare l’accesso con il tuo account attuale.",
       "websiteAuthenticationTitle": "Verifica l’accesso a questo sito web",
@@ -204,6 +211,8 @@
       "loading": "Caricamento degli artefatti"
     },
     "customDomain": {
+      "activate": "Attiva dominio",
+      "active": "Dominio attivo",
       "addressHint": "Scegli l’indirizzo completo da usare per condividere questo sito.",
       "automaticHint": "Conferma il TXT di proprietà e il CNAME del sito presso il tuo provider DNS. HTTPS viene configurato automaticamente. Poi torna qui e fai clic su Verifica.",
       "backgroundHint": "Puoi chiudere questa finestra. La verifica continuerà in background.",
@@ -232,7 +241,6 @@
       "domain": "Dominio",
       "findingProvider": "Ricerca delle opzioni DNS…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS pronto",
       "keepTxtValues": "Mantieni i valori TXT esistenti con lo stesso nome. Aggiungi ogni valore come record TXT separato.",
       "manage": "Gestisci {{hostname}}",
       "manualHint": "Copia i record nelle impostazioni DNS, poi torna a verificare.",
@@ -240,7 +248,6 @@
       "okouUrl": "URL di Okou",
       "openDns": "Apri DNS di {{provider}}",
       "ownDomain": "Inserisci un dominio di tua proprietà",
-      "ready": "Dominio pronto",
       "recordName": "Nome",
       "recordValue": "Valore",
       "remove": "Rimuovi",
@@ -248,11 +255,14 @@
       "removeHostname": "Rimuovi {{hostname}}",
       "removeTitle": "Rimuovere il dominio personalizzato?",
       "removing": "Il dominio è scollegato. Fai clic su «Rimuovi» per eliminare le impostazioni rimanenti.",
+      "saveAndActivate": "Salva e attiva",
+      "saveToActivate": "Dominio verificato. Salva per attivarlo",
       "setUpDns": "Configura i record DNS",
       "setupStages": "Fasi di configurazione del dominio",
       "timedOut": "Tempo di verifica scaduto",
       "title": "Dominio personalizzato",
       "verificationChecks": "Controlli di verifica del dominio",
+      "verified": "Verificato, non attivo",
       "verify": "Verifica",
       "verifyAgain": "Verifica di nuovo",
       "verifyFailed": "Impossibile verificare il dominio. Riprova.",
@@ -424,7 +434,6 @@
         "text": "testo",
         "video": "video"
       },
-      "slideTitle": "Diapositiva {{number}}",
       "unavailable": "{{kind}} anteprima non disponibile.",
       "videoLabel": "Anteprima video per {{filename}}"
     },
@@ -1590,8 +1599,13 @@
     },
     "capabilityHome": {
       "back": "Tutte le funzionalità",
+      "build": {
+        "description": "Scrivi codice con Okou in una cartella del tuo computer.",
+        "title": "Sviluppa"
+      },
       "capabilities": "Cosa può fare Okou?",
       "create": {
+        "challengeTemplates": "Modelli per concorsi",
         "description": "Dai forma alle tue idee e condividile.",
         "documentFormats": "Documento · PDF · Foglio di calcolo",
         "title": "Crea"
@@ -1608,6 +1622,7 @@
           "traffic": "Confrontare il traffico web"
         },
         "prompt": "{{task}}. Chiarisci cosa voglio sapere, confronta le prove e riassumi i risultati principali con le fonti.",
+        "start": "Avvia ricerca",
         "title": "Fai ricerche"
       },
       "search": {
@@ -1714,6 +1729,7 @@
       "presentationFormat": {
         "html": "Diapositive web",
         "htmlDescription": "Crea slide con rapidità e flessibilità.",
+        "htmlOnlyHint": "Questo modello supporta solo Diapositive web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Diapositive native che il team può modificare e riutilizzare."
       },
@@ -2042,7 +2058,7 @@
       "open": "Apri il sito",
       "reference": "Crea un sito ispirato a {{title}} ({{url}}).",
       "request": "La tua richiesta",
-      "summary": "Biglietti e siti di Natale",
+      "summary": "Biglietti e siti per le feste",
       "tinsel": {
         "description": "Gira gli specchi per accendere le lanterne.",
         "sample": "Crea un rompicapo con specchi per bambini. Mostra un animale diverso ogni volta che si accende una lanterna.",
@@ -2259,11 +2275,21 @@
       "gmailAttachments": "Apri Gmail per vedere o scaricare gli allegati.",
       "gmailRead": "Verifica accesso",
       "gmailReadRequired": "Google richiede la tua approvazione per mostrare questa email.",
+      "gmailSendStale": {
+        "failed": "L’email non è stata inviata. Non è stato possibile aggiornare la bozza.",
+        "permission": "L’email non è stata inviata. Google ha bisogno della tua autorizzazione per aggiornare la bozza.",
+        "reason": "La conferma di invio è scaduta o la bozza è cambiata.",
+        "refreshed": "L’email non è stata inviata. La bozza è stata aggiornata automaticamente.",
+        "refreshing": "L’email non è stata inviata. Aggiornamento della bozza in corso…",
+        "retry": "Riprova"
+      },
       "gmailTimeout": "Gmail ha impiegato troppo tempo a rispondere.",
       "gmailTrash": "Sposta nel cestino",
       "gmailTrashDescription": "Google chiederà conferma prima di spostare ogni bozza di Gmail nel cestino. Le altre bozze selezionate verranno eliminate.",
       "gmailTrashed": "Spostata nel cestino",
+      "gmailTrashStale": "La conferma è scaduta o la bozza è cambiata. Aggiornala e controllala di nuovo.",
       "gmailTrashUnknown": "Controlla in Gmail se la bozza è nel cestino. Non riprovare.",
+      "gmailTrashUnverified": "Gmail non ha potuto verificare questa bozza. Controllala in Gmail o aggiornala.",
       "loadAttachments": "Carica allegati",
       "loadFailed": "Impossibile caricare la bozza",
       "loadingDetails": "Caricamento dei dettagli dell'e-mail",
@@ -2317,6 +2343,7 @@
       "reconnecting": "Riconnessione…",
       "reconnectProvider": "Riconnetti {{provider}}",
       "reconnectToAccess": "Riconnetti {{provider}} per accedere all'e-mail: {{subject}}",
+      "refreshDraft": "Aggiorna bozza",
       "refreshStatus": "Aggiorna stato",
       "reviewUnavailable": "Questa revisione non è disponibile in questo spazio di lavoro.",
       "sendingDescription": "Non è stato possibile confermare l’invio. Controlla Outlook prima di riprovare.",
@@ -2979,6 +3006,7 @@
       "categories": {
         "all": "Tutti",
         "booking": "Prenotazioni",
+        "holiday": "Feste",
         "product": "Siti di prodotto",
         "services": "Consulenze",
         "shop": "Acquisti"
@@ -3169,9 +3197,7 @@
     "busy": "Tutti i computer Okou sono occupati",
     "buy": "Aumenta limite · {{price}}/mese",
     "capacityDescription": "I computer Okou possono navigare sul web ed eseguire codice nel cloud. Solo le attività in corso occupano un computer. Al termine dell’attività, il computer si libera automaticamente.",
-    "cloud": "Computer di Okou",
     "connect": "Collega dispositivo",
-    "description": "Okou può lavorare nel cloud o usare le app e i file di un dispositivo connesso.",
     "deviceDescription": "Collega un dispositivo per usarne le app e i file in chat.",
     "devices": "Dispositivi",
     "empty": "Nessuna chat attiva. Avvia una chat per affidare un’attività a Okou.",
@@ -3187,14 +3213,12 @@
     "manageComputers": "Gestisci computer",
     "members": "Vedi utilizzo",
     "mine": "I miei dispositivi",
-    "myHint": "Avvia una chat su un dispositivo connesso per usare app e file locali.",
     "noneShared": "Nessun dispositivo condiviso con te",
     "okou": "Computer Okou",
     "one": "Ogni attività in corso richiede un computer Okou. Le attività concluse non contano ai fini del limite.",
     "other": "Altri",
     "others": "Altri membri",
     "plan": "Fino a {{slots}} computer Okou attivi",
-    "privacy": "Tutti i membri della tua organizzazione condividono Okou Cloud Computer, ma i dati di ciascun utente sono completamente isolati. La condivisione dei computer cloud non permette agli altri membri di vedere i tuoi dati o le tue chat.",
     "purchase": "Esegui più attività in parallelo in questo spazio di lavoro. Fatturazione mensile.",
     "quantity_one": "{{count}} Computer Okou",
     "quantity_many": "{{count}} Computer Okou",
@@ -3206,15 +3230,9 @@
     "scopeHint": "Qui appaiono solo le chat attive recenti. Altre attività potrebbero ancora usare un computer.",
     "settings": "Computer",
     "sharedPrivacy": "I computer cloud sono condivisi. Le tue chat e i tuoi file restano privati.",
-    "team": "Condivisi con me",
-    "teamHint": "Usa i dispositivi condivisi con te nei limiti delle autorizzazioni ricevute.",
-    "title": "Computer",
     "unlimited": "{{active}} in uso · Nessun limite",
-    "usage": "{{active}} / {{limit}} attivi nello spazio di lavoro",
-    "view": "Vedi computer e dispositivi",
     "waitHint": "Tutti i computer cloud sono occupati. Le nuove attività iniziano automaticamente quando se ne libera uno.",
-    "waiting": "In attesa di un computer Okou",
-    "working": "Al lavoro per te"
+    "waiting": "In attesa di un computer Okou"
   },
   "connectorChatAccess": {
     "accountAccess": "Accesso di {{account}}",
@@ -3287,6 +3305,7 @@
       "uninstalling": "Disinstallazione..."
     },
     "authorizationWindow": {
+      "blocked": "Impossibile aprire la finestra di autorizzazione. Consenti i popup per questo sito e riprova.",
       "description": "{{connector}} si apre in una nuova finestra. Accedi e autorizza l'accesso per completare.",
       "open": "Apri {{connector}}",
       "source": {
@@ -3700,6 +3719,8 @@
       "common": {
         "backToSettings": "Torna alle impostazioni",
         "checkingTitle": "Verifica dello stato dell'account in corso...",
+        "confirmAccount": "È il tuo account?",
+        "confirmPhone": "È il tuo numero di telefono?",
         "connectionFailed": "Connessione non riuscita",
         "invalidBotConnectLink": "Questo link di connessione non è valido o è scaduto. Torna su {{provider}} e invia un messaggio al bot per ottenere un nuovo link.",
         "invalidLink": "Collegamento non valido",
@@ -4133,6 +4154,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Richiesta non riuscita"
+    },
+    "sessionChanged": {
+      "description": "Aggiorna questa pagina per continuare con il tuo account attuale.",
+      "refresh": "Aggiorna",
+      "title": "Sessione cambiata"
     }
   },
   "ideation": {
@@ -4659,7 +4685,7 @@
         "copy": "Installa Okou sul Mac o sul computer Linux e accedi con questo account per lavorare sui file locali. Puoi farlo anche più tardi.",
         "hint": "Dopo la connessione, crea un progetto da una cartella locale o digita @ per scegliere il computer.",
         "mention": "Menziona il tuo computer",
-        "project": "Crea un progetto locale",
+        "project": "Scegli una cartella",
         "registered": "{{name}} è collegato al tuo account",
         "title": "Collega il tuo computer"
       },
@@ -5456,14 +5482,6 @@
       "title": "Aggiungi computer cloud"
     },
     "redirecting": "Reindirizzamento...",
-    "status": {
-      "availableNow": "Disponibili ora"
-    },
-    "tiers": {
-      "free": "Gratuito",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "Passa a {{plan}}",
       "features": {
@@ -5517,6 +5535,7 @@
     "other": "Un altro dispositivo",
     "pathRelay": "Relay del percorso attivo",
     "popout": "Apri in una nuova scheda",
+    "popoutWindow": "Apri in una nuova finestra",
     "primaryDisplay": "Principale",
     "privacy": "Schermo privacy",
     "privacyBlack": "Schermo nero",
@@ -6563,7 +6582,7 @@
     "chromeHint": "Usa Chrome in background",
     "connected": "Connesso",
     "connecting": "Connessione…",
-    "description": "Okou esegue le attività nel cloud. Collega un dispositivo per consentire a Okou di usarne app e file.",
+    "description": "Gestisci il modo in cui Okou si connette a questo Mac e usa le sue app.",
     "disabled": "Disattivato",
     "disconnecting": "Disconnessione…",
     "error": "Errore di connessione",
@@ -6576,7 +6595,6 @@
     "needsSetup": "Da configurare",
     "openDesktop": "Apri desktop remoto",
     "openTerminal": "Apri terminale",
-    "others": "Altri miei dispositivi",
     "permissionHint": "Consenti registrazione dello schermo e accessibilità",
     "setUp": "Configura",
     "setUpChrome": "Configura Chrome",
@@ -6656,11 +6674,8 @@
     "numbered": "Terminale {{number}}",
     "options": "Opzioni terminale",
     "retry": "Riconnetti",
-    "take": "Prendi il controllo",
     "title": "Terminale",
-    "unavailable": "Scegli un altro terminale o chiudi una sessione inutilizzata.",
-    "visibility": "Chiunque abbia accesso a questo computer può vedere questo terminale.",
-    "watching": "Osservazione"
+    "unavailable": "Scegli un altro terminale o chiudi una sessione inutilizzata."
   },
   "workflows": {
     "automations": {

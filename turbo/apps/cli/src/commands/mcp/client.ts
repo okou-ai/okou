@@ -350,10 +350,14 @@ function createMcpFetch(
   deadlineSignal: AbortSignal,
   http: McpHttpContext,
   confirmationId?: string,
+  fileTool?: string,
 ): FetchLike {
   return async (url: string | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     headers.set(CONNECTOR_INTENT_HEADER, connectorId);
+    const hasFile =
+      fileTool !== undefined && headers.get("Mcp-Method") === "tools/call";
+    if (hasFile) headers.set("X-Okou-Mcp-File", fileTool);
     const hasOneTimeConfirmation = Boolean(
       confirmationId && headers.get("Mcp-Method") === "tools/call",
     );
@@ -373,6 +377,7 @@ function createMcpFetch(
       response.status === 401 &&
       !signal.aborted &&
       !hasOneTimeConfirmation &&
+      !hasFile &&
       isReplayableRequestBody(init?.body)
     ) {
       cancelResponse(response, new Error("Retrying MCP request after 401"));
@@ -603,6 +608,7 @@ async function safeMcpError(
 }
 
 interface RunMcpOperationOptions {
+  readonly fileTool?: string;
   readonly confirmationId?: string;
   readonly capabilities?: ClientCapabilities;
 }
@@ -637,6 +643,7 @@ async function runMcpOperation<T>(
       signal,
       http,
       options.confirmationId,
+      options.fileTool,
     ),
     reconnectionOptions: {
       initialReconnectionDelay: 1_000,
@@ -948,6 +955,7 @@ export async function callMcpTool(
   deadline: McpDeadline,
   confirmationId: string | undefined,
   signal: AbortSignal,
+  upload = false,
 ): Promise<McpOperationResult<McpToolCallOutcome>> {
   return runMcpOperation(
     connector,
@@ -973,6 +981,9 @@ export async function callMcpTool(
           false,
         );
       }
+      if (upload && actualEra !== "modern") {
+        throw new Error("MCP file upload requires a modern Drive endpoint");
+      }
       const resolved =
         typeof toolInput === "function"
           ? await toolInput(actualEra, deadlineSignal)
@@ -989,7 +1000,11 @@ export async function callMcpTool(
         ? callModernMcpTool(args, deadlineSignal)
         : callLegacyMcpTool(args, deadlineSignal);
     },
-    { capabilities: { elicitation: { form: {} } }, confirmationId },
+    {
+      capabilities: { elicitation: { form: {} } },
+      confirmationId,
+      fileTool: upload ? toolName : undefined,
+    },
     signal,
   );
 }

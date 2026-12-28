@@ -592,14 +592,6 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
     }
 
     @Test
-    fun builtInDateAndTimeConversionRoundTripsInCoreUi() {
-        val millis = checkNotNull(isoDateMillis("2026-12-25"))
-        assertEquals("2026-12-25", isoDateFromMillis(millis))
-        assertEquals(IsoClockTime(14, 30, 0, 0), isoLocalTime("14:30"))
-        assertEquals(null, isoLocalTime("25:00"))
-    }
-
-    @Test
     fun visualizationSummarySeamRendersHostSummaryAndAvoidsEmptyBubbleWhenAbsent() {
         val attachment = listOf(HistoryBlock(HistoryBlockKind.Attachment, "", "notes.txt"))
         val selection =

@@ -84,6 +84,17 @@ private val readOperations =
         "read_file",
         "list_files",
         "search_files",
+        "download_file_content",
+        "get_file_metadata",
+        "get_file_permissions",
+        "get_shared_drive_metadata",
+        "list_file_revisions",
+        "list_recent_files",
+        "list_shared_drives",
+        "read_file_content",
+        "read_presentation",
+        "read_slide_page",
+        "read_slide_page_thumbnail",
         "get_document",
         "get_spreadsheet",
         "get_presentation",
@@ -104,7 +115,15 @@ fun McpElicitationPayload.workspaceApproval(
 ): WorkspaceApproval? {
     if (!requiresMemberConfirmation || grant != null || toolContext.isNullOrBlank()) return null
     if (source == null || !workspaceElicitationSource.matches(source)) return null
-    if (source != GmailMcp && switches["_googleOAuthRemediation"] != true) return null
+    val rollout =
+        when (source) {
+            "google-drive",
+            "google-workspace-drive-mcp" -> "_googleDriveOAuthRemediation"
+            "google-slides",
+            "google-workspace-slides-mcp" -> "_googleSlidesOAuthRemediation"
+            else -> "_googleOAuthRemediation"
+        }
+    if (switches[rollout] != true) return null
     if (schema.fields.size != 1) return null
     val field = schema.fields["approval_choice"] ?: return null
     val options = (field.kind as? ElicitationFieldKind.SingleChoice)?.options ?: return null

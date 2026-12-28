@@ -1,12 +1,6 @@
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isUserPresentationTemplateId } from "@okouai/core/presentation-template-selection";
 import { findWorkflowTemplateItem } from "@okouai/core/workflow-template-items";
-import { command } from "ccstate";
 import { v5 as uuidv5 } from "uuid";
 
 import { env } from "../../lib/env";
@@ -22,7 +16,6 @@ import {
   startUntrackedBestEffortCleanup,
 } from "../utils";
 import { projectUserMessage } from "./chat-user-message.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 
 const L = logger("template-usage");
 
@@ -32,14 +25,9 @@ type TemplateUsage = {
   readonly threadId: string;
   readonly runId: string;
   readonly sourceEventId: string;
+  readonly dispatchPath: "queued-claim" | "active-input";
   readonly templates: readonly LiveGenerationTemplate[];
-} & (
-  | {
-      readonly dispatchPath: "queued-claim";
-      readonly featureSwitchContext: FeatureSwitchContext;
-    }
-  | { readonly dispatchPath: "active-input" }
-);
+};
 
 // The steer acknowledgement arrives in a separate request from prompt rendering.
 // Match its all-or-nothing validation without rendering the templates again.
@@ -111,68 +99,57 @@ function templateProperties(template: LiveGenerationTemplate) {
 }
 
 /** One batch per committed input. Repeated selections have distinct positions. */
-export const captureTemplateUsage$ = command(
-  async ({ set }, input: TemplateUsage, signal: AbortSignal): Promise<void> => {
-    const key = env("POSTHOG_KEY");
-    if (env("ENV") !== "production" || !key) {
-      return;
-    }
-    const features =
-      input.dispatchPath === "queued-claim"
-        ? input.featureSwitchContext
-        : await set(
-            loadUserFeatureSwitchContext$,
-            input.orgId,
-            input.userId,
-            signal,
-          );
-    signal.throwIfAborted();
-    if (!isFeatureEnabled(FeatureSwitchKey.TemplateUsage, features)) {
-      return;
-    }
-    const result = await settleIncludingAbort(() => {
-      const timestamp = nowDate().toISOString();
-      const batch = input.templates.map((template, index) => {
-        return {
-          event: "template_used",
-          uuid: uuidv5(
-            `template-used:v2:${input.sourceEventId}:${index}`,
-            uuidv5.URL,
-          ),
-          distinct_id: input.userId,
-          timestamp,
-          properties: {
-            source: "api",
-            org_id: input.orgId,
-            thread_id: input.threadId,
-            run_id: input.runId,
-            source_event_id: input.sourceEventId,
-            dispatch_path: input.dispatchPath,
-            template_category: template.type,
-            template_role: index === 0 ? "primary" : "inline",
-            template_index: index,
-            template_count: input.templates.length,
-            ...templateProperties(template),
-            $geoip_disable: true,
-          },
-        };
-      });
-      return fetch(new URL("/batch/", env("POSTHOG_HOST")), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: key, batch }),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-      });
+export async function captureTemplateUsage(
+  input: TemplateUsage,
+  signal: AbortSignal,
+): Promise<void> {
+  const key = env("POSTHOG_KEY");
+  if (env("ENV") !== "production" || !key) {
+    return;
+  }
+  signal.throwIfAborted();
+  const result = await settleIncludingAbort(() => {
+    const timestamp = nowDate().toISOString();
+    const batch = input.templates.map((template, index) => {
+      return {
+        event: "template_used",
+        uuid: uuidv5(
+          `template-used:v2:${input.sourceEventId}:${index}`,
+          uuidv5.URL,
+        ),
+        distinct_id: input.userId,
+        timestamp,
+        properties: {
+          source: "api",
+          org_id: input.orgId,
+          thread_id: input.threadId,
+          run_id: input.runId,
+          source_event_id: input.sourceEventId,
+          dispatch_path: input.dispatchPath,
+          template_category: template.type,
+          template_role: index === 0 ? "primary" : "inline",
+          template_index: index,
+          template_count: input.templates.length,
+          ...templateProperties(template),
+          $geoip_disable: true,
+        },
+      };
     });
-    signal.throwIfAborted();
-    if (result.ok && result.value.body) {
-      startUntrackedBestEffortCleanup(result.value.body.cancel());
-    }
-    if (!result.ok || !result.value.ok) {
-      L.warn("PostHog template capture failed", {
-        runId: input.runId,
-        ...(result.ok ? { status: result.value.status } : {}),
-      });
-    }
-  },
-);
+    return fetch(new URL("/batch/", env("POSTHOG_HOST")), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: key, batch }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+    });
+  });
+  signal.throwIfAborted();
+  if (result.ok && result.value.body) {
+    startUntrackedBestEffortCleanup(result.value.body.cancel());
+  }
+  if (!result.ok || !result.value.ok) {
+    L.warn("PostHog template capture failed", {
+      runId: input.runId,
+      ...(result.ok ? { status: result.value.status } : {}),
+    });
+  }
+}

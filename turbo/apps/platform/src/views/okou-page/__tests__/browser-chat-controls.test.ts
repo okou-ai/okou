@@ -375,7 +375,6 @@ test("collapsing and restoring a live browser preserves the viewer connection", 
   });
   const { requests } = await openBrowserChat(context, "live", false, {
     direct: true,
-    panelShortcut: true,
   });
   const input = await remoteBrowserInput();
   const key = { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };

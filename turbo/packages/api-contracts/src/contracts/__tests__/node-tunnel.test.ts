@@ -97,6 +97,13 @@ describe("Thread node requests", () => {
     expect(threadNodeConnectResponseSchema.parse(resolved)).toStrictEqual(
       resolved,
     );
+    const current = {
+      ...dial,
+      target: { ...target, runId, publicationEpoch: "b".repeat(32) },
+    };
+    expect(threadNodeConnectResponseSchema.parse(current)).toStrictEqual(
+      current,
+    );
   });
 
   it("selects a single service on the current instance", () => {

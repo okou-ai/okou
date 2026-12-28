@@ -239,6 +239,7 @@ runs:
         # Repository variables configure previews; production overrides the
         # same names through its GitHub Environment, like the Clerk bindings.
         add_var MCP_OAUTH_ISSUER MCP_OAUTH_ISSUER
+        add_var MCP_CLERK_ENABLED MCP_CLERK_ENABLED
         # GitHub Environment production overrides the same repository keys.
         add_var GCP_LLM_PROJECT_ID GCP_LLM_PROJECT_ID
         add_var GCP_FCM_SERVICE_ACCOUNT_EMAIL GCP_FCM_SERVICE_ACCOUNT_EMAIL
@@ -419,6 +420,13 @@ runs:
         for prefix in "${oauth_client_config_prefixes[@]}"; do
           add_oauth_client_config "$prefix"
         done
+        # Only production is provisioned by default. A preview may supply its
+        # own pair, but must never borrow the agent client for user grants.
+        if [[ "$INPUT_ENVIRONMENT" == "production" ||
+              -n "$(doppler_secret GOOGLE_USER_OAUTH_CLIENT_ID)" ||
+              -n "$(doppler_secret GOOGLE_USER_OAUTH_CLIENT_SECRET)" ]]; then
+          add_oauth_client_config GOOGLE_USER
+        fi
 
         # Partner credentials may be provisioned after this API prerequisite.
         add_doppler_config EXPENSIFY_OAUTH_CLIENT_ID

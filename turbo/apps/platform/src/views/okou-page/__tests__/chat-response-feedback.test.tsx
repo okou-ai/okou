@@ -608,7 +608,7 @@ test("Response ratings are available alongside copy, share and PDF actions", asy
   await findRating(actions);
 });
 
-test("An icon-only like fills the thumb and shows a heart immediately without a spinner or avatar", async () => {
+test("An icon-only like fills the thumb and shows a heart immediately without a spinner", async () => {
   const saving = context.mocks.deferred<void>();
   installConversation();
   await openConversation();
@@ -630,7 +630,6 @@ test("An icon-only like fills the thumb and shows a heart immediately without a 
     expect(
       selected?.querySelector('[data-slot="response-like-heart"]'),
     ).toBeInTheDocument();
-    expect(actions.querySelector("[data-okou-avatar]")).not.toBeInTheDocument();
   } finally {
     saving.resolve();
   }

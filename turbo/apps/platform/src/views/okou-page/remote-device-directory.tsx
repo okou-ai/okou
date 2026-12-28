@@ -1,6 +1,3 @@
-import { MacActions, MacCard, MacMenuItems } from "./this-mac.tsx";
-import type { DesktopComputer } from "../../lib/desktop-chat.ts";
-import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
   computerRowRadius,
@@ -10,9 +7,12 @@ import { openAuditHistory$ } from "../../signals/okou-page/settings/settings-dia
 import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { ComputerVersion } from "./computer-version.tsx";
-import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
+import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { NodeActions, getNodeCapabilities } from "./remote-node-actions.tsx";
-import { remotePanel$ } from "../../signals/remote-node.ts";
+import {
+  openDirectoryViewer$,
+  remotePanel$,
+} from "../../signals/remote-node.ts";
 import {
   ComputerPresenceBadge,
   useComputerTitle,
@@ -36,6 +36,9 @@ import type {
   RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Tabs,
   TabsContent,
   TabsList,
@@ -85,11 +88,13 @@ import {
   LockKeyhole,
   LockKeyholeOpen,
   Pencil,
-  User,
+  Building2,
+  UserRound,
+  UsersRound,
   Users,
   Trash2,
 } from "lucide-react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent, MouseEvent, ReactNode } from "react";
 import { i18n } from "../../i18n/index.ts";
 import { useTranslation } from "react-i18next";
 import {
@@ -564,15 +569,57 @@ function DeviceMenuTrigger({
   );
 }
 
-function SharingScope({ scope }: { readonly scope: RemoteAudience["scope"] }) {
-  const { t } = useTranslation();
-  return t(($) => {
+function sharingScopeLabel(scope: RemoteAudience["scope"]) {
+  return i18n.t(($) => {
     return scope === "private"
       ? $.remoteDevices.onlyMe
       : scope === "organization"
         ? $.remoteDevices.wholeOrganization
         : $.remoteDevices.specificMembers;
   });
+}
+
+function SharingScopeIcon({
+  name,
+  scope,
+}: {
+  readonly name: string;
+  readonly scope: RemoteAudience["scope"];
+}) {
+  const { t } = useTranslation();
+  const Icon =
+    scope === "private"
+      ? UserRound
+      : scope === "organization"
+        ? Building2
+        : UsersRound;
+  const label = sharingScopeLabel(scope);
+  const title = t(($) => {
+    return $.remoteDevices.sharingScope;
+  });
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={200}
+        render={
+          <IconButton
+            aria-label={`${name} · ${title} · ${label}`}
+            className="relative -m-1 size-6 shrink-0 text-muted-foreground hover:text-foreground"
+          />
+        }
+      >
+        <Icon size={14} aria-hidden />
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        aria-label={title}
+        className="w-auto rounded-md px-2 py-1 text-xs"
+      >
+        {label}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function ShareDeviceMenuItem({
@@ -597,7 +644,7 @@ function ShareDeviceMenuItem({
         return $.remoteDevices.shareDevice;
       })}
       <span className="ml-auto pl-2 text-right text-xs text-muted-foreground">
-        <SharingScope scope={scope} />
+        {sharingScopeLabel(scope)}
       </span>
     </DropdownMenuItem>
   );
@@ -625,33 +672,7 @@ function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
   );
 }
 
-function LocalDeviceActions({
-  device,
-  row,
-  mac,
-}: DeviceOptionsProps & { readonly mac: DesktopComputer }) {
-  return (
-    <>
-      <DeviceChatButton device={device} />
-      {device.services && (
-        <ServicePermissionButton
-          device={device}
-          summary={row.summary}
-          size="icon-sm"
-        />
-      )}
-      <MacActions mac={mac}>
-        <DeviceMenuTrigger device={device} />
-      </MacActions>
-    </>
-  );
-}
-
-function DeviceOptions({
-  device,
-  row,
-  mac,
-}: DeviceOptionsProps & { readonly mac?: DesktopComputer }) {
+function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
   const signal = useViewSignal();
   const policy = useDevicePolicy(device);
@@ -673,21 +694,11 @@ function DeviceOptions({
       }}
     >
       <DropdownMenu>
-        {mac ? (
-          <LocalDeviceActions device={device} row={row} mac={mac} />
-        ) : (
-          <DeviceCardContent device={device} row={row} />
-        )}
+        <DeviceCardContent device={device} row={row} />
         <DropdownMenuContent
           align="end"
           className="min-w-48 max-w-[var(--available-width)]"
         >
-          {mac && (
-            <>
-              <MacMenuItems mac={mac} />
-              <DropdownMenuSeparator />
-            </>
-          )}
           {history}
           {hasActions && <DropdownMenuSeparator />}
           {!device.services && (
@@ -921,51 +932,36 @@ function DeleteDeviceButton({
   );
 }
 
-function DeviceLink({
-  target,
-  label,
-}: {
-  readonly target: { terminal: string } | { desktop: string };
-  readonly label: string;
-}) {
+function useViewerLink() {
   const mac = useGet(thisMac$);
-  const openViewer = useSet(openMacViewer$);
-  if (mac !== undefined) {
-    return (
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          if ("desktop" in target) {
-            openViewer("desktop", target.desktop);
-          } else {
-            openViewer("terminal", target.terminal);
-          }
-        }}
-      >
-        {label}
-      </Button>
-    );
-  }
-  const options = {
-    searchParams: new URLSearchParams({
-      ...directoryParams,
-      pnl_type: "desktop" in target ? "desktop" : "terminal",
-      pnl_connectionId: "desktop" in target ? target.desktop : target.terminal,
-    }),
-  };
+  const open = useSet(openDirectoryViewer$);
   return (
-    <Link
-      pathname="/computers"
-      options={options}
-      className={buttonVariants({ variant: "outline", size: "sm" })}
-    >
-      {label}
-    </Link>
-  );
+    type: "terminal" | "desktop",
+    connectionId: string,
+    keywords?: string,
+  ) => {
+    const searchParams = new URLSearchParams({
+      ...directoryParams,
+      ...(keywords ? { keywords } : {}),
+      pnl_type: type,
+      pnl_connectionId: connectionId,
+    });
+    return {
+      options: { searchParams },
+      onClick(event: MouseEvent<HTMLAnchorElement>) {
+        if (mac !== undefined && shouldHandleLinkClick(event)) {
+          // A copied URL still requires confirmation on the receiving Mac.
+          event.preventDefault();
+          open(searchParams);
+        }
+      },
+    };
+  };
 }
+
 function useDeviceLinks(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
+  const viewerLink = useViewerLink();
   const desktop = device.connections.find((item) => {
     return item.supportsRemoteDesktop;
   });
@@ -975,21 +971,27 @@ function useDeviceLinks(device: RemoteDirectoryDevice) {
   const mac = useGet(thisMac$);
   const desktopLink = desktop &&
     getNodeCapabilities(device, desktop, now(), mac).desktop && (
-      <DeviceLink
-        target={{ desktop: desktop.id }}
-        label={t(($) => {
+      <Link
+        pathname="/computers"
+        {...viewerLink("desktop", desktop.id)}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        {t(($) => {
           return $.remoteDesktop.title;
         })}
-      />
+      </Link>
     );
   const terminalLink = terminal &&
     getNodeCapabilities(device, terminal, now(), mac).terminal && (
-      <DeviceLink
-        target={{ terminal: terminal.id }}
-        label={t(($) => {
+      <Link
+        pathname="/computers"
+        {...viewerLink("terminal", terminal.id)}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        {t(($) => {
           return $.webTerminal.title;
         })}
-      />
+      </Link>
     );
   if (!desktopLink && !terminalLink) {
     return null;
@@ -1146,11 +1148,13 @@ export function ProjectComputer({
 export function OfflineNode({
   guidance = false,
   name,
+  title,
   lastSeen,
   children,
 }: {
   readonly name: string;
   readonly guidance?: boolean;
+  readonly title?: string;
   readonly lastSeen?: string | null;
   readonly children: ReactNode;
 }) {
@@ -1159,7 +1163,10 @@ export function OfflineNode({
   const date = useGet(monthDayTimeFormat$);
   return (
     <Dialog>
-      <DialogTrigger className="flex min-w-0 flex-1 items-center rounded-md text-left">
+      <DialogTrigger
+        aria-label={title}
+        className="flex min-w-0 flex-1 items-center rounded-md text-left"
+      >
         {children}
       </DialogTrigger>
       <DialogContent maxWidth="sm">
@@ -1195,77 +1202,140 @@ export function OfflineNode({
     </Dialog>
   );
 }
-function DirectoryIdentity({
-  device,
-  row,
-  paired,
-}: DeviceOptionsProps & {
-  readonly paired: RemoteDeviceConnection | undefined;
+
+function DevicePresence({
+  online,
+  sharedWithMe,
+}: {
+  readonly online: boolean | null;
+  readonly sharedWithMe: boolean;
 }) {
   const { t } = useTranslation();
-  const host = useDeviceHost(paired);
-  const online = host?.status === "online";
-  const status = t(($) => {
-    return online ? $.remoteDevices.online : $.remoteDevices.offline;
-  });
+  if (online === null) {
+    return sharedWithMe ? (
+      <span className="inline-flex items-center gap-1">
+        <UsersRound size={13} aria-hidden />
+        {t(($) => {
+          return $.remoteDevices.sharedWithMe;
+        })}
+      </span>
+    ) : null;
+  }
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-3 py-3">
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-nested-fill text-muted-foreground">
-        {paired?.kind === "android" ? (
-          <Smartphone size={20} aria-hidden />
-        ) : (
-          <Laptop size={20} aria-hidden />
+    <span
+      key={online ? "online" : "offline"}
+      className="inline-flex items-center gap-1.5 motion-safe:animate-thinking-in"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "size-1.5 rounded-full",
+          online ? "bg-emerald-500" : "bg-muted-foreground/60",
         )}
-      </span>
-      <span className="grid min-w-0 gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span
-            title={device.displayName}
-            className="truncate text-sm font-medium"
-          >
-            {device.displayName}
-          </span>
-          {canOpenBrowserPanel(device, paired) &&
-            host?.status !== "offline" && (
-              <ChevronRight
-                aria-hidden
-                className="size-3.5 shrink-0 text-muted-foreground"
-              />
-            )}
-        </span>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-          {host && (
-            <span
-              key={status}
-              className="inline-flex items-center gap-1.5 motion-safe:animate-thinking-in"
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  "size-1.5 rounded-full",
-                  // The product's live/online dot (see `useNodeSignal`).
-                  online ? "bg-emerald-500" : "bg-muted-foreground/60",
-                )}
-              />
-              {status}
-            </span>
-          )}
-          <span className="inline-flex min-w-0 items-center gap-1">
-            {row.allowed ? (
-              <LockKeyholeOpen className="size-3 shrink-0" aria-hidden />
-            ) : (
-              <LockKeyhole className="size-3 shrink-0" aria-hidden />
-            )}
-            <span className="sr-only">
-              {t(($) => {
-                return $.remoteDevices.agentAccess;
-              })}{" "}
-            </span>
-            {row.summary}
-          </span>
-        </span>
-      </span>
+      />
+      {t(($) => {
+        return online ? $.remoteDevices.online : $.remoteDevices.offline;
+      })}
     </span>
+  );
+}
+
+function DeviceAccessSummary({ device, row }: DeviceOptionsProps) {
+  const { t } = useTranslation();
+  const Lock = row.allowed ? LockKeyholeOpen : LockKeyhole;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2">
+      <span className="inline-flex min-w-0 items-center gap-1">
+        <Lock className="size-3 shrink-0" aria-hidden />
+        <span className="sr-only">
+          {t(($) => {
+            return $.remoteDevices.agentAccess;
+          })}{" "}
+        </span>
+        {row.summary}
+      </span>
+      {!device.sharedWithMe && device.sharing && (
+        <SharingScopeIcon
+          name={device.displayName}
+          scope={device.sharing.scope}
+        />
+      )}
+    </span>
+  );
+}
+
+// Stretch the name action over the identity, keeping the sharing control
+// beside it in the DOM so tapping the icon never opens a device.
+export function DeviceListIdentity({
+  device,
+  connection: paired = device.connections[0],
+  compact = false,
+  row,
+  host,
+  renderName,
+}: DeviceOptionsProps & {
+  readonly connection?: RemoteDeviceConnection;
+  readonly compact?: boolean;
+  readonly host?: ReturnType<typeof useDeviceHost>;
+  readonly renderName?: (name: ReactNode, title: string) => ReactNode;
+}) {
+  const Icon = paired?.kind === "android" ? Smartphone : Laptop;
+  const online = host ? host.status === "online" : null;
+  const title = useComputerTitle(device.displayName, online);
+  const name = (
+    <span
+      className={cn(
+        "flex min-w-0 items-center gap-1.5",
+        renderName && "after:absolute after:inset-0",
+      )}
+    >
+      <span title={device.displayName} className="truncate text-sm font-medium">
+        {device.displayName}
+      </span>
+      {canOpenBrowserPanel(device, paired) && host?.status !== "offline" && (
+        <ChevronRight
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      )}
+    </span>
+  );
+  return (
+    <div className="flex min-w-0 flex-1 flex-col @lg:flex-row @lg:items-center">
+      <div
+        className={cn(
+          "relative flex min-w-0 flex-1 items-center",
+          compact ? "gap-2.5 py-1.5" : "gap-3 py-3",
+          compact &&
+            renderName &&
+            "-mx-2 rounded-lg px-2 hover:bg-state-hover focus-within:bg-state-hover",
+        )}
+      >
+        <span
+          className={cn(
+            "grid shrink-0 place-items-center bg-nested-fill text-muted-foreground",
+            compact ? "size-8 rounded-lg" : "size-10 rounded-xl",
+          )}
+        >
+          <Icon size={compact ? 16 : 20} aria-hidden />
+        </span>
+        <div className="grid min-w-0 grid-cols-1 gap-0.5">
+          {renderName ? renderName(name, title) : name}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <DevicePresence
+              online={online}
+              sharedWithMe={compact && !!device.sharedWithMe}
+            />
+            <DeviceAccessSummary device={device} row={row} />
+          </div>
+        </div>
+      </div>
+      {!compact && device.software && (
+        <div className="-mt-2 flex max-w-full flex-wrap items-center gap-1 pb-2 pl-13 @lg:mt-0 @lg:pb-0 @lg:px-2">
+          <ComputerVersion device={device} online={!!online} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1295,87 +1365,10 @@ function DeviceChatButton({
   ) : null;
 }
 
-function ComputerIdentityAndScope({
-  children,
-  device,
-  host,
-}: {
-  readonly children: ReactNode;
-  readonly device: RemoteDirectoryDevice;
-  readonly host: ReturnType<typeof useDeviceHost>;
-}) {
-  const { t } = useTranslation();
-  const separate = useGet(workspaceComputers$);
-  const scope = !device.sharedWithMe && device.sharing?.scope;
-  const version = device.software && (
-    <ComputerVersion device={device} online={host?.status === "online"} />
-  );
-  const sharing = scope && (
-    <span
-      className={cn(
-        "text-xs text-muted-foreground @3xl:col-start-3 @3xl:row-start-1 @3xl:px-3 @3xl:text-sm",
-        separate
-          ? "inline-flex items-center gap-1"
-          : "col-span-full mb-2 pl-13 @3xl:col-span-1 @3xl:mb-0",
-      )}
-    >
-      {separate &&
-        (scope === "private" ? (
-          <User aria-hidden className="size-3 shrink-0 @3xl:hidden" />
-        ) : (
-          <Users aria-hidden className="size-3 shrink-0 @3xl:hidden" />
-        ))}
-      <span className={separate ? "sr-only" : "@3xl:sr-only"}>
-        {t(($) => {
-          return $.remoteDevices.sharingScope;
-        })}{" "}
-      </span>
-      <SharingScope scope={scope} />
-    </span>
-  );
-  if (separate) {
-    // On narrow cards, keep both properties under the name, above the actions.
-    // On wide cards they participate in the same column grid as the header.
-    return (
-      <>
-        {children}
-        {(sharing || version) && (
-          <div className="col-span-full row-start-2 -mt-2 mb-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-13 @3xl:contents">
-            {sharing}
-            {version && (
-              <div className="flex min-w-0 flex-wrap items-center gap-1 @3xl:col-start-2 @3xl:row-start-1">
-                {version}
-              </div>
-            )}
-          </div>
-        )}
-      </>
-    );
-  }
-  return (
-    <>
-      {version ? (
-        <div className="flex min-w-0 flex-1 flex-col items-stretch @lg:flex-row @lg:items-center">
-          {children}
-          <div className="flex max-w-full flex-wrap items-center gap-1 pb-2 pl-13 @lg:pb-0 @lg:pl-2">
-            {version}
-          </div>
-        </div>
-      ) : (
-        children
-      )}
-      {sharing}
-    </>
-  );
-}
-
 function DeviceCardContent({ device, row }: DeviceOptionsProps) {
   const selected = useGet(remotePanel$);
   const paired = device.connections[0];
   const keywords = useGet(connectorsSearch$);
-  const identity = (
-    <DirectoryIdentity device={device} paired={paired} row={row} />
-  );
   const host = useDeviceHost(paired);
   const params = deviceLink().searchParams;
   if (keywords) {
@@ -1386,34 +1379,41 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
     params.set("pnl_connectionId", paired.id);
   }
 
-  const panelSupported = canOpenBrowserPanel(device, paired);
-
+  function renderName(name: ReactNode, title: string) {
+    if (host?.status === "offline") {
+      return (
+        <OfflineNode
+          guidance
+          title={title}
+          name={device.displayName}
+          lastSeen={host.lastSeenAt}
+        >
+          {name}
+        </OfflineNode>
+      );
+    }
+    return (
+      <Link
+        pathname="/computers"
+        options={{ searchParams: params }}
+        aria-current={paired.id === selected?.connectionId ? "true" : undefined}
+        aria-label={title}
+        className="flex min-w-0 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        {name}
+      </Link>
+    );
+  }
   return (
     <>
-      <ComputerIdentityAndScope device={device} host={host}>
-        {!(panelSupported && paired) ? (
-          identity
-        ) : host?.status === "offline" ? (
-          <OfflineNode
-            guidance
-            name={device.displayName}
-            lastSeen={host.lastSeenAt}
-          >
-            {identity}
-          </OfflineNode>
-        ) : (
-          <Link
-            pathname="/computers"
-            options={{ searchParams: params }}
-            aria-current={
-              paired.id === selected?.connectionId ? "true" : undefined
-            }
-            className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            {identity}
-          </Link>
-        )}
-      </ComputerIdentityAndScope>
+      <DeviceListIdentity
+        device={device}
+        row={row}
+        host={host}
+        renderName={
+          paired && canOpenBrowserPanel(device, paired) ? renderName : undefined
+        }
+      />
       <ComputerRowActions
         device={device}
         row={row}
@@ -1443,46 +1443,18 @@ function ComputerRowActions({
   readonly offline: boolean;
   readonly keywords: string;
 }) {
-  const separate = useGet(workspaceComputers$);
-  const native = useGet(thisMac$) !== undefined;
-  const openViewer = useSet(openMacViewer$);
+  const viewerLink = useViewerLink();
   return (
     <>
       {(paired || device.services) && (
         // 44px of inset puts the New chat glyph (8px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
-        <div
-          className={cn(
-            "col-span-full -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-4",
-            separate ? "row-start-3" : "row-start-2",
-          )}
-        >
+        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0">
           <DeviceChatButton device={device} />
           <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
             {paired && !offline && (
               <NodeActions device={device} connection={paired} time={row.time}>
                 {(tab, Icon, label) => {
-                  if (native) {
-                    return (
-                      <Button
-                        key={tab}
-                        showTooltip
-                        variant="quiet"
-                        size="icon-sm"
-                        aria-label={label}
-                        className={
-                          tab === "desktop"
-                            ? "@xl:col-start-2"
-                            : "@xl:col-start-1"
-                        }
-                        onClick={() => {
-                          openViewer(tab, paired.id);
-                        }}
-                      >
-                        <Icon size={16} aria-hidden />
-                      </Button>
-                    );
-                  }
                   return (
                     <TooltipProvider key={tab} delay={200}>
                       <Tooltip>
@@ -1490,14 +1462,7 @@ function ComputerRowActions({
                           render={
                             <Link
                               pathname="/computers"
-                              options={{
-                                searchParams: new URLSearchParams({
-                                  ...directoryParams,
-                                  ...(keywords ? { keywords } : {}),
-                                  pnl_type: tab,
-                                  pnl_connectionId: paired.id,
-                                }),
-                              }}
+                              {...viewerLink(tab, paired.id, keywords)}
                               aria-label={label}
                               className={buttonVariants({
                                 variant: "quiet",
@@ -1531,22 +1496,17 @@ function ComputerRowActions({
           )}
         </div>
       )}
-      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8 @3xl:col-start-5">
+      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8">
         <DeviceMenuTrigger device={device} />
       </div>
     </>
   );
 }
 
-function DeviceEntry({
-  device,
-  time,
-  mac,
-}: {
-  readonly device: RemoteDirectoryDevice;
-  readonly time: number;
-  readonly mac?: DesktopComputer;
-}) {
+export function useDeviceRow(
+  device: RemoteDirectoryDevice,
+  time: number,
+): DeviceRow {
   const { t } = useTranslation();
   const allowed = deviceAccessAllowed(device, time);
   const summary = device.services
@@ -1560,25 +1520,27 @@ function DeviceEntry({
       : t(($) => {
           return $.remoteDevices.off;
         });
-  if (mac) {
-    return (
-      <DeviceOptions
-        device={device}
-        row={{ allowed, summary, time }}
-        mac={mac}
-      />
-    );
-  }
+  return { allowed, summary, time };
+}
+
+function DeviceEntry({
+  device,
+  time,
+}: {
+  readonly device: RemoteDirectoryDevice;
+  readonly time: number;
+}) {
+  const row = useDeviceRow(device, time);
   return (
     <div
       className={cn(
         // Bleeds 8px past the section inset so the tile and name sit on
         // the heading's line and the hover fill keeps an even margin.
-        "-mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 px-2 text-foreground transition-colors hover:bg-state-hover has-[a[aria-current=true]]:bg-state-selected @xl:grid-cols-[minmax(0,1fr)_auto_auto] @3xl:col-span-full @3xl:grid-cols-subgrid",
+        "-mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 px-2 text-foreground transition-colors hover:bg-state-hover has-[a[aria-current=true]]:bg-state-selected @xl:grid-cols-[minmax(0,1fr)_auto_auto]",
         computerRowRadius,
       )}
     >
-      <DeviceOptions device={device} row={{ allowed, summary, time }} />
+      <DeviceOptions device={device} row={row} />
     </div>
   );
 }
@@ -1587,13 +1549,11 @@ function DeviceGroupList({
   items,
   received,
   searching,
-  directory,
   children,
 }: {
   readonly items: readonly RemoteDirectoryDevice[];
   readonly received: boolean;
   readonly searching?: boolean;
-  readonly directory?: boolean;
   readonly children: (device: RemoteDirectoryDevice) => ReactNode;
 }) {
   const { t } = useTranslation();
@@ -1610,41 +1570,12 @@ function DeviceGroupList({
       </p>
     );
   }
-  if (!directory) {
-    return (
-      <div className="min-w-0 divide-y divide-divider/50">
-        {items.map(children)}
-      </div>
-    );
-  }
-  return (
-    <div className="min-w-0 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]">
-      {!received &&
-        items.some((item) => {
-          return !!item.sharing;
-        }) && (
-          <div className="col-span-full hidden grid-cols-subgrid text-xs text-muted-foreground @3xl:grid">
-            <span>
-              {t(($) => {
-                return $.remoteDevices.name;
-              })}
-            </span>
-            <span className="col-start-3 px-3">
-              {t(($) => {
-                return $.remoteDevices.sharingScope;
-              })}
-            </span>
-          </div>
-        )}
-      {items.map(children)}
-    </div>
-  );
+  return <div className="min-w-0">{items.map(children)}</div>;
 }
 
 export function DeviceDirectoryActions() {
   const catalog = useLastLoadable(computerCatalog$);
-  const mac = useGet(thisMac$);
-  if (!mac && catalog.state === "hasData" && !catalog.data.length) {
+  if (catalog.state === "hasData" && !catalog.data.length) {
     return null;
   }
   return <DeviceActions />;
@@ -1659,51 +1590,18 @@ function DeviceActions() {
   );
 }
 
-function DeviceGroupHint({ received }: { readonly received: boolean }) {
-  const { t } = useTranslation();
-  const allowance = useLastResolved(computerAllowance$);
-  const mac = useGet(thisMac$);
-  const showHint = received || !mac;
-  if (!showHint && !allowance) {
-    return null;
-  }
-  return (
-    <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
-      {showHint && (
-        <p>
-          {t(($) => {
-            return received ? $.computers.teamHint : $.computers.myHint;
-          })}
-        </p>
-      )}
-      {!received && allowance && (
-        <span className="text-xs tabular-nums">
-          {t(
-            ($) => {
-              return $.computers.registered;
-            },
-            { used: allowance.used, limit: allowance.limit },
-          )}
-        </span>
-      )}
-    </div>
-  );
-}
-
 export function ComputerGroups({
   devices,
   children,
-  add = false,
+  surface,
   searching = false,
 }: {
   readonly devices: readonly RemoteDirectoryDevice[];
   readonly children: (device: RemoteDirectoryDevice) => ReactNode;
-  readonly add?: boolean;
+  readonly surface: "directory" | "panel";
   readonly searching?: boolean;
 }) {
   const allowance = useLastResolved(computerAllowance$);
-  const separate = useGet(workspaceComputers$) && add;
-  const mac = useGet(thisMac$);
   const { t } = useTranslation();
   const mine = devices.filter((device) => {
     return !device.sharedWithMe;
@@ -1716,40 +1614,17 @@ export function ComputerGroups({
       value: "mine",
       items: mine,
       title: t(($) => {
-        return mac && add ? $.thisMac.others : $.computers.mine;
+        return $.computers.mine;
       }),
     },
     {
       value: "shared",
       items: shared,
       title: t(($) => {
-        return separate ? $.remoteDevices.sharedWithMe : $.computers.team;
+        return $.remoteDevices.sharedWithMe;
       }),
     },
   ];
-  if (!add) {
-    return (
-      <div className="grid min-w-0 gap-6">
-        {groups.map(({ value, items, title }) => {
-          return (
-            <section key={value} className="grid min-w-0 gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold">{title}</h2>
-                <span className="text-xs text-muted-foreground">
-                  {value === "mine" && allowance
-                    ? `${allowance.used}/${allowance.limit}`
-                    : items.length}
-                </span>
-              </div>
-              <DeviceGroupList items={items} received={value === "shared"}>
-                {children}
-              </DeviceGroupList>
-            </section>
-          );
-        })}
-      </div>
-    );
-  }
   // A search with results in just one tab should reveal those devices immediately.
   const onlyMatch = searching && (!mine.length || !shared.length);
   const initial = onlyMatch && !mine.length ? "shared" : "mine";
@@ -1757,12 +1632,16 @@ export function ComputerGroups({
     <Tabs
       key={onlyMatch ? initial : "both"}
       defaultValue={initial}
-      className={computerSectionClassName}
+      className={
+        surface === "directory"
+          ? computerSectionClassName
+          : "@container grid min-w-0 grid-cols-1 gap-3"
+      }
     >
       <div className="group/tabs flex min-w-0 flex-wrap items-center justify-between gap-2">
         <TabsList
-          variant={separate ? "plain" : "default"}
-          indicator={separate}
+          variant="plain"
+          indicator
           activateOnFocus
           aria-label={t(($) => {
             return $.remoteDevices.title;
@@ -1776,10 +1655,7 @@ export function ComputerGroups({
                 value={value}
                 data-ownership={value}
                 disabled={searching && !items.length}
-                className={cn(
-                  "h-auto min-h-8 min-w-0 shrink whitespace-normal py-1",
-                  separate && "px-2 text-[13px] sm:px-3 sm:text-sm",
-                )}
+                className="h-auto min-h-8 min-w-0 shrink px-2 py-1 text-[13px] whitespace-normal @lg:px-3 @lg:text-sm"
               >
                 {title}
                 <span className="text-xs tabular-nums">{items.length}</span>
@@ -1787,9 +1663,8 @@ export function ComputerGroups({
             );
           })}
         </TabsList>
-        {!separate && !mac && <DeviceActions />}
-        {separate && allowance && !searching && mine.length > 0 && (
-          <span className="hidden text-xs text-muted-foreground tabular-nums sm:group-has-[[data-ownership=mine][data-active]]/tabs:block">
+        {allowance && !searching && mine.length > 0 && (
+          <span className="hidden text-xs text-muted-foreground tabular-nums @lg:group-has-[[data-ownership=mine][data-active]]/tabs:block">
             {t(
               ($) => {
                 return $.computers.registered;
@@ -1803,12 +1678,10 @@ export function ComputerGroups({
         const received = value === "shared";
         return (
           <TabsContent key={value} value={value} className="min-w-0">
-            {!separate && !searching && <DeviceGroupHint received={received} />}
             <DeviceGroupList
               items={items}
               received={received}
               searching={searching}
-              directory
             >
               {children}
             </DeviceGroupList>
@@ -1846,44 +1719,14 @@ function ConnectFirstDevice() {
   );
 }
 
-function isThisMac(
-  device: RemoteDirectoryDevice,
-  mac: DesktopComputer | undefined | null,
-) {
-  return (
-    !!mac?.connectionId &&
-    device.connections.some((connection) => {
-      return connection.id === mac.connectionId;
-    })
-  );
-}
-
-export function LocalComputer({ mac }: { readonly mac: DesktopComputer }) {
-  const devices = useLastResolved(computerCatalog$);
-  const device = devices?.find((item) => {
-    return isThisMac(item, mac);
-  });
-  return (
-    <MacCard name={device?.displayName ?? mac.name} mac={mac}>
-      {device ? (
-        <DeviceEntry device={device} time={now()} mac={mac} />
-      ) : (
-        <MacActions mac={mac} />
-      )}
-    </MacCard>
-  );
-}
-
 export function RemoteDeviceDirectory() {
-  const separate = useGet(workspaceComputers$);
   const { t } = useTranslation();
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
-  const mac = useGet(thisMac$);
   const visible = devices?.filter((d) => {
-    return !isThisMac(d, mac) && matchesRemoteDevice(d, term);
+    return matchesRemoteDevice(d, term);
   });
   const time = now();
   const loading = load.state === "loading" && !devices;
@@ -1899,10 +1742,14 @@ export function RemoteDeviceDirectory() {
         <Skeleton className="w-full h-40 rounded-surface" />
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
-      ) : !mac && separate && devices?.length === 0 ? (
+      ) : devices?.length === 0 ? (
         <ConnectFirstDevice />
       ) : visible && (visible.length || !term) ? (
-        <ComputerGroups devices={visible} add searching={!!term}>
+        <ComputerGroups
+          devices={visible}
+          surface="directory"
+          searching={!!term}
+        >
           {(device) => {
             return <DeviceEntry key={device.id} device={device} time={time} />;
           }}

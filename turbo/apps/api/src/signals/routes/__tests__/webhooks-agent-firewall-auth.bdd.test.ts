@@ -258,6 +258,7 @@ function createFirewallRunHarness(
   chatCallbacks.disableVapid();
   mockClaudeCodeTokenEndpoint();
 
+  context.registerRunnerControl(hostname, runnerId, 1);
   server.use(
     http.post(
       `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,
@@ -1808,61 +1809,115 @@ describe("FW-6: Test OAuth token resolution", () => {
     },
   );
 
-  it("keeps Sheets available when the same Run requires Gmail MCP", async () => {
-    const harness = await readyRunHarness();
-    const { actor } = harness;
-    const connections = createPublicFirewallConnections(context);
-    await connections.googleOAuth(actor, "google-sheets", {
-      accessToken: "sheets-access",
-      expiresIn: 3600,
-    });
-    await connections.googleOAuth(actor, "gmail", {
-      accessToken: "gmail-access",
-      expiresIn: 3600,
-    });
-    const connectors = createConnectorBddApi(context);
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
-    });
-    const { execution } = await harness.launchRun(
-      "Read a spreadsheet and mail",
-    );
-    const directAuth = (slug: "google-sheets" | "gmail") => {
-      const name = slug === "gmail" ? "GMAIL_TOKEN" : "GOOGLE_SHEETS_TOKEN";
-      return firewallAuthApi.firewallAuth({
-        headers: bearerHeaders(execution.firewallToken),
-        body: {
-          authHeaders: { Authorization: `Bearer ${secretTemplate(name)}` },
-          matchedFirewall: {
-            name: slug,
-            connectorSlug: slug,
-            sourceId: execution.secretConnectorMetadataMap?.[name]?.sourceId,
-            apiId: slug + ":0",
-            base:
-              slug === "gmail"
-                ? "https://gmail.googleapis.com/gmail"
-                : "https://sheets.googleapis.com",
-            routingVariables: {},
-          },
-          secretConnectorMap: execution.secretConnectorMap ?? undefined,
-          secretConnectorMetadataMap:
-            execution.secretConnectorMetadataMap ?? undefined,
-        },
+  it.each([
+    { gmail: true, drive: false, slides: false },
+    { gmail: false, drive: true, slides: false },
+    { gmail: false, drive: false, slides: true },
+    { gmail: true, drive: true, slides: true },
+  ])(
+    "routes file and mail tasks independently with Gmail $gmail, Drive $drive and Slides $slides",
+    async ({ gmail, drive, slides }) => {
+      const harness = await readyRunHarness();
+      const { actor } = harness;
+      const connections = createPublicFirewallConnections(context);
+      await connections.googleOAuth(actor, "google-sheets", {
+        accessToken: "sheets-access",
+        expiresIn: 3600,
       });
-    };
-    const sheets = await accept(directAuth("google-sheets"), [200]);
-    expect(sheets.body.headers.Authorization).toBe("Bearer sheets-access");
-    await accept(directAuth("gmail"), [424]);
-    expect(execution.appendSystemPrompt).toContain(
-      "Never use direct REST, scripts or bearer tokens for Gmail data.",
-    );
+      await connections.googleOAuth(actor, "google-drive", {
+        accessToken: "drive-access",
+        expiresIn: 3600,
+      });
+      await connections.googleOAuth(actor, "gmail", {
+        accessToken: "gmail-access",
+        expiresIn: 3600,
+      });
+      const connectors = createConnectorBddApi(context);
+      await connectors.updateFeatureSwitches(actor, {
+        [FeatureSwitchKey.GoogleOAuthRemediation]: gmail,
+        [FeatureSwitchKey.GoogleDriveOAuthRemediation]: drive,
+        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: slides,
+      });
+      const { execution } = await harness.launchRun(
+        "Read a spreadsheet and mail",
+      );
+      const definitions = {
+        "google-sheets": [
+          "GOOGLE_SHEETS_TOKEN",
+          "https://sheets.googleapis.com",
+        ],
+        "google-drive": [
+          "GOOGLE_DRIVE_TOKEN",
+          "https://www.googleapis.com/drive",
+        ],
+        gmail: ["GMAIL_TOKEN", "https://gmail.googleapis.com/gmail"],
+      } as const;
+      const directAuth = (slug: keyof typeof definitions, api = 0) => {
+        const [name, defaultBase] = definitions[slug];
+        const base = [
+          defaultBase,
+          "https://www.googleapis.com/upload/drive",
+          "https://www.googleapis.com/resumable/upload/drive",
+          "https://slides.googleapis.com",
+          "https://www.googleapis.com/unknown",
+        ][api]!;
+        return firewallAuthApi.firewallAuth({
+          headers: bearerHeaders(execution.firewallToken),
+          body: {
+            authHeaders: { Authorization: `Bearer ${secretTemplate(name)}` },
+            matchedFirewall: {
+              name: slug,
+              connectorSlug: slug,
+              sourceId: execution.secretConnectorMetadataMap?.[name]?.sourceId,
+              apiId: slug + ":" + api,
+              base,
+              routingVariables: {},
+            },
+            secretConnectorMap: execution.secretConnectorMap ?? undefined,
+            secretConnectorMetadataMap:
+              execution.secretConnectorMetadataMap ?? undefined,
+          },
+        });
+      };
+      const sheets = await accept(directAuth("google-sheets"), [200]);
+      expect(sheets.body.headers.Authorization).toBe("Bearer sheets-access");
+      for (const api of [0, 1, 2]) {
+        await accept(directAuth("google-drive", api), [drive ? 424 : 200]);
+      }
+      await accept(directAuth("google-drive", 3), [slides ? 424 : 200]);
+      if (drive || slides) {
+        await accept(directAuth("google-drive", 4), [424]);
+      }
+      await accept(directAuth("gmail"), [gmail ? 424 : 200]);
+      const prompt = execution.appendSystemPrompt;
+      expect(prompt?.includes("google-workspace-drive-mcp")).toBe(drive);
+      expect(prompt?.includes("google-workspace-slides-mcp")).toBe(slides);
+      expect(
+        prompt?.includes(
+          "Never use direct REST, scripts or bearer tokens for Gmail data.",
+        ),
+      ).toBe(gmail);
+      expect(execution.platformEnvironment.OKOU_GOOGLE_DRIVE_MCP_ONLY).toBe(
+        drive ? "1" : undefined,
+      );
+      expect(execution.platformEnvironment.OKOU_GOOGLE_SLIDES_MCP_ONLY).toBe(
+        slides ? "1" : undefined,
+      );
+      expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
+        gmail ? "1" : undefined,
+      );
 
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.GoogleOAuthRemediation]: false,
-    });
-    const gmail = await accept(directAuth("gmail"), [200]);
-    expect(gmail.body.headers.Authorization).toBe("Bearer gmail-access");
-  });
+      // Re-evaluate a live Run, including the sibling service on the same account.
+      await connectors.updateFeatureSwitches(actor, {
+        [FeatureSwitchKey.GoogleOAuthRemediation]: !gmail,
+        [FeatureSwitchKey.GoogleDriveOAuthRemediation]: !drive,
+        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: !slides,
+      });
+      await accept(directAuth("google-drive"), [drive ? 200 : 424]);
+      await accept(directAuth("google-drive", 3), [slides ? 200 : 424]);
+      await accept(directAuth("gmail"), [gmail ? 200 : 424]);
+    },
+  );
 
   it(
     "webhooks-agent-firewall-auth.bdd-069 reads the current platform secret together with the Google Ads token",

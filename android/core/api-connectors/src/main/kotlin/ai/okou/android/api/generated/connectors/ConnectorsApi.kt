@@ -287,8 +287,7 @@ fun ConnectorAccountPoliciesQuery.toQueryParameters(): Map<String, String> {
                     value["connectorSlug"].let { field ->
                         (field is JsonPrimitive &&
                             field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
+                            field.content.codePointCount(0, field.content.length) in 1..64 &&
                             Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
                     }),
                 (value.keys.all { it in setOf("kind", "customConnectorId") } &&
@@ -329,8 +328,7 @@ fun ConnectorPermissionGrantsQuery.toQueryParameters(): Map<String, String> {
                     value["connectorSlug"].let { field ->
                         (field is JsonPrimitive &&
                             field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
+                            field.content.codePointCount(0, field.content.length) in 1..64 &&
                             Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
                     }),
                 (value.keys.all { it in setOf("kind", "customConnectorId") } &&
@@ -379,8 +377,7 @@ fun ConnectorAccountsQuery.toQueryParameters(): Map<String, String> {
                     value["connectorSlug"].let { field ->
                         (field is JsonPrimitive &&
                             field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
+                            field.content.codePointCount(0, field.content.length) in 1..64 &&
                             Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
                     } &&
                     (!value.containsKey("includeScopeMismatch") ||
@@ -389,7 +386,9 @@ fun ConnectorAccountsQuery.toQueryParameters(): Map<String, String> {
                         }) &&
                     (!value.containsKey("cursor") ||
                         value["cursor"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content.length >= 1)
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                field.content.codePointCount(0, field.content.length) >= 1)
                         }) &&
                     value["limit"].let { field ->
                         (field is JsonPrimitive &&
@@ -402,8 +401,7 @@ fun ConnectorAccountsQuery.toQueryParameters(): Map<String, String> {
                         value["search"].let { field ->
                             (field is JsonPrimitive &&
                                 field.isString &&
-                                field.content.length >= 1 &&
-                                field.content.length <= 255)
+                                field.content.codePointCount(0, field.content.length) in 1..255)
                         })),
                 (value.keys.all {
                     it in setOf("kind", "customConnectorId", "cursor", "limit", "search")
@@ -421,7 +419,9 @@ fun ConnectorAccountsQuery.toQueryParameters(): Map<String, String> {
                     } &&
                     (!value.containsKey("cursor") ||
                         value["cursor"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content.length >= 1)
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                field.content.codePointCount(0, field.content.length) >= 1)
                         }) &&
                     value["limit"].let { field ->
                         (field is JsonPrimitive &&
@@ -434,8 +434,7 @@ fun ConnectorAccountsQuery.toQueryParameters(): Map<String, String> {
                         value["search"].let { field ->
                             (field is JsonPrimitive &&
                                 field.isString &&
-                                field.content.length >= 1 &&
-                                field.content.length <= 255)
+                                field.content.codePointCount(0, field.content.length) in 1..255)
                         })),
             )
             .count { it } == 1,
@@ -463,8 +462,7 @@ fun ConnectorAccountQuery.toQueryParameters(): Map<String, String> {
                     value["connectorSlug"].let { field ->
                         (field is JsonPrimitive &&
                             field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
+                            field.content.codePointCount(0, field.content.length) in 1..64 &&
                             Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
                     }),
                 (value.keys.all { it in setOf("kind", "customConnectorId") } &&
@@ -531,8 +529,7 @@ fun ConnectorAccountImpactQuery.toQueryParameters(): Map<String, String> {
                     value["connectorSlug"].let { field ->
                         (field is JsonPrimitive &&
                             field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
+                            field.content.codePointCount(0, field.content.length) in 1..64 &&
                             Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
                     }),
                 (value.keys.all { it in setOf("kind", "customConnectorId") } &&
@@ -574,8 +571,7 @@ fun ConnectorOauthCompletionQuery.toQueryParameters(): Map<String, String> {
                     value["connectorSlug"].let { field ->
                         (field is JsonPrimitive &&
                             field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
+                            field.content.codePointCount(0, field.content.length) in 1..64 &&
                             Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
                     }),
                 (value.keys.all { it in setOf("kind", "customConnectorId") } &&

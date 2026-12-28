@@ -18,7 +18,6 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import build
-from agent_tools import BINARIES as AGENT_TOOL_BINARIES
 from package_chrome_extension import stage_chrome_extension
 
 SCRIPT = Path(__file__).with_name("debug_symbols.py")
@@ -32,6 +31,33 @@ def run(*args):
     if result.returncode:
         raise RuntimeError(f"Command failed: {args}\n{result.stdout}{result.stderr}")
     return result
+
+
+def make_framework(directory, contents, name, value):
+    framework = contents / "Frameworks" / f"{name}.framework"
+    version = framework / "Versions/A"
+    (version / "Resources").mkdir(parents=True)
+    (version / "Resources/Info.plist").write_bytes(
+        plistlib.dumps(
+            {
+                "CFBundleExecutable": name,
+                "CFBundleIdentifier": "ai.okou.fixture.framework",
+                "CFBundlePackageType": "FMWK",
+                "CFBundleVersion": "1",
+            }
+        )
+    )
+    (framework / "Versions/Current").symlink_to("A")
+    for item in ("Resources", name):
+        (framework / item).symlink_to(f"Versions/Current/{item}")
+    source = directory / f"{name}.c"
+    source.write_text(f"int fixture(void) {{ return {value}; }}\n")
+    architectures = ("-arch", "arm64", "-arch", "x86_64")
+    obj = source.with_suffix(".o")
+    run("xcrun", "clang", *architectures, "-g", "-c", source, "-o", obj)
+    run("xcrun", "clang", *architectures, "-dynamiclib", obj, "-o", version / name)
+    run("codesign", "--force", "--sign", "-", framework)
+    return version / name
 
 
 def make_app(directory, value):
@@ -52,33 +78,17 @@ def make_app(directory, value):
         )
     )
     (chat / "Resources/app/main.cjs").write_text("// Chat packaging fixture\n")
-    # codesign validates nested code recursively. Use a real signed framework
-    # layout so this fixture exercises the same packaging checks as Electron.
-    framework = chat / "Frameworks/Electron Framework.framework"
-    version = framework / "Versions/A"
-    (version / "Resources").mkdir(parents=True)
-    (version / "Resources/Info.plist").write_bytes(
-        plistlib.dumps(
-            {
-                "CFBundleExecutable": "Electron Framework",
-                "CFBundleIdentifier": "ai.okou.fixture.framework",
-                "CFBundlePackageType": "FMWK",
-                "CFBundleVersion": "1",
-            }
-        )
-    )
-    (framework / "Versions/Current").symlink_to("A")
-    for item in ("Resources", "Electron Framework"):
-        (framework / item).symlink_to(f"Versions/Current/{item}")
-    run(
-        "xcrun", "clang", "-arch", "arm64", "-dynamiclib", "-x", "c", "/dev/null",
-        "-o", version / "Electron Framework",
-    )
-    run("codesign", "--force", "--sign", "-", framework)
+    # Exercise signed, versioned frameworks and the universal SwiftPM symbol layout.
+    make_framework(directory, chat, "Electron Framework", 0)
+    sparkle = make_framework(directory, contents, "Sparkle", value)
+    artifacts = directory / "artifacts"
+    dsym = artifacts / "sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/dSYMs"
+    dsym.mkdir(parents=True)
+    run("dsymutil", sparkle, "-o", dsym / "Sparkle.framework.dSYM")
+    build.stage_sparkle_symbols(artifacts, symbols)
     resources = contents / "Resources"
     (resources / "Clerk_ClerkKit.bundle").mkdir(parents=True)
     (resources / "Clerk_ClerkKitUI.bundle").mkdir()
-    (resources / "AgentTools").mkdir()
     (resources / "desktop-runtime-config.json").write_text(
         json.dumps(
             {
@@ -114,7 +124,6 @@ def make_app(directory, value):
             ("Helpers/okou-node", None),
             ("Helpers/Okou Chat.app/Contents/MacOS/Electron", None),
             ("Helpers/okou-screen", None),
-            *((f"Helpers/{name}", None) for name in AGENT_TOOL_BINARIES),
         )
     ):
         source = directory / f"main-{index}.c"
@@ -127,6 +136,14 @@ def make_app(directory, value):
         binary.chmod(0o755)
         if bundle is not None:
             run("dsymutil", binary, "-o", symbols / bundle)
+    tools = directory / "agent-tools"
+    tools.mkdir()
+    for name in build.AGENT_TOOL_BINARIES:
+        shutil.copyfile(contents / "Helpers/okou-node", tools / name)
+    for name in build.AGENT_TOOL_NOTICES:
+        (tools / name).write_text(name)
+    with patch.dict(os.environ, OKOU_AGENT_TOOLS=str(tools)):
+        build.stage_agent_tools(app)
     run("codesign", "--force", "--sign", "-", chat.parent)
     return app, symbols
 
@@ -373,6 +390,16 @@ class DebugSymbolsTests(DebugSymbolsTestCase):
         self.command("--upload", success=False)
         self.assertFalse(self.log.exists())
 
+    def test_sparkle_symbols_must_match_before_upload(self):
+        bundle = "Sparkle.framework.dSYM"
+        shutil.rmtree(self.symbols / bundle)
+        self.command("--upload", success=False)
+        shutil.copytree(self.other_app.parent / "dSYMs" / bundle, self.symbols / bundle)
+        result = self.command("--upload", success=False)
+        self.assertIn("Binary/dSYM UUID mismatch", result.stderr)
+        self.assertIn("Sparkle.framework", result.stderr)
+        self.assertFalse(self.log.exists())
+
     def test_linked_symbols_are_rejected(self):
         bundle = self.symbols / "Okou.app.dSYM"
         shutil.rmtree(bundle)
@@ -388,7 +415,7 @@ class DebugSymbolsTests(DebugSymbolsTestCase):
 
     def test_upload_verifies_all_symbols_and_waits_for_processing(self):
         result = self.command("--upload")
-        self.assertIn("Verified 1 canonical dSYM UUIDs in Sentry", result.stdout)
+        self.assertIn("Verified 2 canonical dSYM UUIDs in Sentry", result.stdout)
         self.assertCountEqual(self.remote_symbols, self.expected_symbols.values())
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         upload = calls[-1]
@@ -399,7 +426,7 @@ class DebugSymbolsTests(DebugSymbolsTestCase):
     def test_rerun_verifies_existing_symbols(self):
         self.command("--upload")
         rerun = self.command("--upload")
-        self.assertIn("Verified 1 canonical dSYM UUIDs in Sentry", rerun.stdout)
+        self.assertIn("Verified 2 canonical dSYM UUIDs in Sentry", rerun.stdout)
         self.assertCountEqual(self.remote_symbols, self.expected_symbols.values())
 
     def test_finds_exact_symbols_on_later_page(self):
@@ -407,7 +434,7 @@ class DebugSymbolsTests(DebugSymbolsTestCase):
         symbol = self.expected_symbols["Okou"]
         self.readback[symbol["debugId"]] = [{**symbol, "sha1": "0" * 40}, symbol]
         result = self.command("--upload")
-        self.assertIn("Verified 1 canonical dSYM UUIDs in Sentry", result.stdout)
+        self.assertIn("Verified 2 canonical dSYM UUIDs in Sentry", result.stdout)
 
     def test_missing_or_incorrect_remote_symbols_fail_the_command(self):
         symbol = self.expected_symbols["Okou"]

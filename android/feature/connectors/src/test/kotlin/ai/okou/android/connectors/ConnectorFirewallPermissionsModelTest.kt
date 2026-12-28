@@ -142,6 +142,53 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         }
     }
 
+    private suspend fun ConnectorModel.withHeldPermissionReplies(
+        fixture: ConnectorApiFixture,
+        block: suspend () -> Unit,
+    ) {
+        val captured = CountDownLatch(2)
+        withLatch({ release ->
+            fixture.onPermissionReadReply = { captured.signalAndAwait { release.await() } }
+        }) {
+            showPermissions()
+            captured.awaitReady()
+            fixture.onPermissionReadReply = null
+            block()
+        }
+    }
+
+    @Test
+    fun cardReceiptReplacesBothPermissionReadsBeforeTheirOldRepliesArrive() {
+        val changes = MutableSharedFlow<Invalidation>()
+        withCalPerms(invalidations = changes) { fixture, model ->
+            model.withHeldPermissionReplies(fixture) {
+                val tool = "find_time"
+                fixture.firewallCatalogNamesForSlug = { listOf(CAL_READ, tool) }
+                fixture.grant(tool, "allow")
+                changes.emit(Invalidation.CardApplied("calendar"))
+                val updated = model.await {
+                    it.permissions.data?.supports(tool) == true && it.policy(tool) == Policy.Allow
+                }
+                assertTrue(updated.canEditPermissions)
+            }
+        }
+    }
+
+    @Test
+    fun localResetReplacesAnInFlightCatalogBeforeItsOldReplyArrives() =
+        withCalPerms(configure = { it.grant(CAL_WRITE, "deny") }) { fixture, model ->
+            model.withHeldPermissionReplies(fixture) {
+                fixture.firewallCatalogNamesForSlug = { listOf(CAL_READ) }
+                model.resetPermissions()
+                model.savePermissions()
+                val updated = model.await {
+                    it.permissions.data?.supports(CAL_WRITE) == false &&
+                        it.confirmedPermissionGrants?.isEmpty() == true
+                }
+                assertEquals(SaveState.Idle, updated.permissionSave)
+            }
+        }
+
     @Test
     fun remoteResetRemovesPersonalToolsAndKeepsEditsToOtherPermissions() {
         val changes = MutableSharedFlow<Invalidation>()

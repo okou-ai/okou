@@ -9,7 +9,6 @@ import { command, computed } from "ccstate";
 import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
 import { SignJWT } from "jose";
-import type { RunnerBrowserInvalidate } from "@okouai/api-contracts/contracts/runner-browser";
 import {
   foregroundChannelName,
   mailDraftChangedEvent,
@@ -23,7 +22,6 @@ import {
   type BrowserSessionChangedPayload,
   type UserPreferenceChangedPayload,
 } from "@okouai/api-contracts/contracts/realtime";
-import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
 
 import { env } from "../../lib/env";
@@ -255,6 +253,17 @@ export const threadNodePresenceEpoch$ = command(
       /^[0-9a-f]{32}$/.test(data.epoch)
       ? data.epoch
       : null;
+  },
+);
+
+// Use a single bounded publish and wait for Ably to accept it before issuing a ticket.
+export const requestThreadNodeRelay$ = command(
+  ({ set }, channelName: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    return awaitWithSignal(
+      set(publishSignalNow$, channelName, "relayRequested", null),
+      signal,
+    );
   },
 );
 
@@ -960,67 +969,6 @@ export const publishOrgSignal$ = command(
     const channel = client.channels.get(getOrgChannelName(orgId));
     await channel.publish(topic, null);
     L.debug(`Published "${topic}" to org:${orgId}`);
-  },
-);
-
-/**
- * Notify a runner-group channel that a run should halt. The runner subscribes
- * to its group's channel and applies the requested cancellation mode.
- */
-export const publishCancelToRunnerGroup$ = command(
-  async (
-    { get },
-    group: string,
-    runId: string,
-    mode: RunnerCancellationMode,
-  ): Promise<void> => {
-    const client = get(ablyClient$);
-    const channel = client.channels.get(`runner-group:${group}`);
-    await channel.publish("cancel", { runId, mode });
-    L.debug(`Published ${mode} cancel ${runId} to runner-group:${group}`);
-  },
-);
-
-export const publishConnectorRuntimeSyncBatch$ = command(
-  async ({ get }, group: string, messages: Ably.Message[]): Promise<void> => {
-    const channel = `runner-group:${group}`;
-    const batch = await get(ablyClient$).batchPublish({
-      channels: [channel],
-      messages,
-    });
-    const [result] = batch.results;
-    if (result && "error" in result) {
-      throw result.error;
-    }
-    if (
-      batch.successCount !== 1 ||
-      batch.failureCount !== 0 ||
-      batch.results.length !== 1 ||
-      result?.channel !== channel
-    ) {
-      throw new Error(
-        "Ably did not acknowledge the connector runtime sync batch",
-      );
-    }
-  },
-);
-
-export const publishBrowserInvalidationToRunnerGroup$ = command(
-  async (
-    { get },
-    group: string,
-    notification: RunnerBrowserInvalidate,
-  ): Promise<void> => {
-    const channel = get(ablyClient$).channels.get(`runner-group:${group}`);
-    await channel.publish("browser-authority-invalidated", notification);
-  },
-);
-
-export const publishActiveInputToRunnerGroup$ = command(
-  async ({ get }, group: string, runId: string): Promise<void> => {
-    const channel = get(ablyClient$).channels.get(`runner-group:${group}`);
-    await channel.publish("active-input", { runId });
-    L.debug(`Published active input ${runId} to runner-group:${group}`);
   },
 );
 

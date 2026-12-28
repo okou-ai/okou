@@ -18,7 +18,6 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agent_tools import BINARIES, stage_agent_tools
 from debug_symbols import verify_symbols
 from package_chrome_extension import stage_chrome_extension, verify_chrome_extension
 
@@ -30,6 +29,8 @@ AGENT_DESKTOP_SHA256 = {
     "x86_64": "4ebddfbb7f0bb46d6ae08a46f30a02a14943cef0a6bbdefcc5aa9508018c59f6",
 }
 AGENT_DESKTOP_BINARIES = ("agent-desktop", "agent-desktop-macos-helper")
+AGENT_TOOL_BINARIES = ("herdr-core", "kantutani")
+AGENT_TOOL_NOTICES = ("LICENSE", "THIRD-PARTY-NOTICES", "kantutani-LICENSE")
 RIPGREP_VERSION = "14.1.1"
 RIPGREP_ARCHIVE = f"ripgrep-{RIPGREP_VERSION}-aarch64-apple-darwin.tar.gz"
 RIPGREP_URL = (
@@ -123,6 +124,21 @@ def stage_agent_desktop(app, arch="aarch64"):
     missing = set(AGENT_DESKTOP_BINARIES) - extracted
     if missing:
         raise ValueError(f"Missing binaries in {archive_path.name}: {sorted(missing)}")
+
+
+def stage_agent_tools(app):
+    folder = os.environ.get("OKOU_AGENT_TOOLS")
+    if not folder:
+        return
+    source = Path(folder)
+    helpers = app / "Contents/Helpers"
+    notices = app / "Contents/Resources/AgentTools"
+    notices.mkdir(parents=True, exist_ok=True)
+    for name in AGENT_TOOL_BINARIES:
+        shutil.copyfile(source / name, helpers / name)
+        (helpers / name).chmod(0o755)
+    for name in AGENT_TOOL_NOTICES:
+        shutil.copyfile(source / name, notices / name)
 
 
 def resolve_ripgrep_archive():
@@ -276,7 +292,7 @@ def stage_chat(app, identifier):
             shutil.copyfile(Path(tmp) / license_name, resources / license_name)
     (resources / "default_app.asar").unlink()
     (resources / "app").mkdir()
-    for name in ("package.json", "main.cjs", "preload.cjs", "policy.cjs"):
+    for name in ("package.json", "main.cjs", "preload.cjs", "policy.cjs", "context-menu.cjs"):
         shutil.copyfile(ROOT / "Chat" / name, resources / "app" / name)
     shutil.copyfile(ROOT / "Resources/icon.icns", resources / "electron.icns")
     for bundle in [chat, *(chat / "Contents/Frameworks").glob("*.app")]:
@@ -293,6 +309,21 @@ def stage_chat(app, identifier):
             )
             info.pop("CFBundleURLTypes", None)
         info_path.write_bytes(plistlib.dumps(info))
+
+
+def stage_sparkle_symbols(artifacts, symbols):
+    # The pinned SwiftPM package ships a universal dSYM alongside its XCFramework.
+    # Upload only the arm64 slice so the file digest matches Sentry's readback.
+    bundles = list(
+        artifacts.glob("*/Sparkle/Sparkle.xcframework/macos-*/dSYMs/Sparkle.framework.dSYM")
+    )
+    if len(bundles) != 1:
+        raise ValueError(f"Expected one Sparkle macOS dSYM in {artifacts}")
+    source = bundles[0]
+    target = symbols / source.name
+    dwarf = Path("Contents/Resources/DWARF/Sparkle")
+    run("ditto", source, target)
+    run("lipo", source / dwarf, "-thin", "arm64", "-output", target / dwarf)
 
 
 def build(version, development, output):
@@ -363,6 +394,7 @@ def build(version, development, output):
     symbols.mkdir()
     app_dsym = ROOT / f".build-app/Build/Products/Release/{name}.app.dSYM"
     run("ditto", app_dsym, symbols / app_dsym.name)
+    stage_sparkle_symbols(ROOT / ".build-app/SourcePackages/artifacts", symbols)
     return app
 
 
@@ -480,7 +512,7 @@ def verify(app, version, development):
     assert [p.name for p in (app / "Contents/MacOS").iterdir()] == [name]
     helpers = BUNDLED_HELPER_BINARIES
     if os.environ.get("OKOU_AGENT_TOOLS") or (app / "Contents/Resources/AgentTools").exists():
-        helpers += BINARIES
+        helpers += AGENT_TOOL_BINARIES
     for helper_name in helpers:
         helper_path = app / "Contents/Helpers" / helper_name
         assert helper_path.is_file() and not helper_path.is_symlink(), helper_path

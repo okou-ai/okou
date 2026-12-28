@@ -515,6 +515,89 @@ test(
 );
 
 test(
+  "uses the Teams connector only for its own attachment views",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const service = inbox.installation.serviceUrl;
+    const attachment = `${service}v3/attachments/review/views/original`;
+    const redirect = `${service}v3/attachments/redirect/views/original`;
+    const files = [
+      ["review", attachment],
+      ["direct", downloadUrl],
+      ["moved", redirect],
+      ["other", "https://regional.trafficmanager.net/v3/attachments/notes"],
+      ["path", `${service}archive/v3/attachments/notes`],
+      ["port", "https://smba.trafficmanager.net:8443/v3/attachments/notes"],
+      ["userinfo", "https://user@smba.trafficmanager.net/v3/attachments/notes"],
+      ["insecure", "http://smba.trafficmanager.net/v3/attachments/notes"],
+    ] as const;
+    inbox.history.replies.push(
+      inbox.graphMessage(
+        "earlier",
+        "Review these notes",
+        4,
+        files.map(([id, contentUrl]) => {
+          return {
+            id,
+            contentType: "text/plain",
+            name: `${id}.txt`,
+            contentUrl,
+          };
+        }),
+      ),
+    );
+    const fixture = await inbox.entitled();
+    const requests: { url: string; authorization: string | null }[] = [];
+    function note({ request }: { request: Request }) {
+      requests.push({
+        url: request.url,
+        authorization: request.headers.get("authorization"),
+      });
+      return HttpResponse.text("Review notes");
+    }
+    server.use(
+      http.get(attachment, note),
+      http.get(downloadUrl, note),
+      http.get(redirect, () => {
+        return HttpResponse.redirect(downloadUrl, 302);
+      }),
+    );
+    const execution = await fixture.receive(
+      teamsMessageActivityForTest(inbox.installation, {
+        text: "<at>Nova</at> read the earlier notes",
+      }),
+    );
+    const client = setupApp({
+      context,
+      routes: integrationsTeamsDownloadFileRoutes,
+    })(integrationsTeamsDownloadFileContract);
+    const headers = {
+      authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+    };
+    for (const [id] of files) {
+      const entry = execution.prompt.split(`[Teams attachment ID] ${id}\n`)[1];
+      const fileId = /^\s*\[ID\] (teams_file_[\w-]+)/u.exec(entry ?? "")?.[1];
+      if (!fileId) {
+        throw new Error(`Missing Teams file ID for ${id}`);
+      }
+      const status =
+        id === "review" || id === "direct" ? 200 : id === "moved" ? 502 : 400;
+      await accept(client.download({ headers, query: { file_id: fileId } }), [
+        status,
+      ]);
+    }
+    expect(requests).toStrictEqual([
+      {
+        url: attachment,
+        authorization: `Bearer ${providerToken.access_token}`,
+      },
+      { url: downloadUrl, authorization: null },
+    ]);
+  },
+);
+
+test(
   "teams-bot-019 exposes a Graph reference image as a canonical chat file",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
@@ -534,7 +617,8 @@ test(
       }),
       http.get(
         "https://release-docs.sharepoint.com/review/image-bytes.png",
-        () => {
+        ({ request }) => {
+          expect(request.headers.get("authorization")).toBeNull();
           return new HttpResponse(new Uint8Array(actualImage), {
             headers: { "content-type": "image/png" },
           });
@@ -976,6 +1060,12 @@ test(
       history.root,
     );
     const fixture = await inbox.entitled();
+    // An unavailable download keeps the current file as a Teams reference.
+    server.use(
+      http.get(downloadUrl, () => {
+        return new HttpResponse(null, { status: 404 });
+      }),
+    );
     const execution = await fixture.receive(
       teamsMessageActivityForTest(installation, {
         text: "<at>Nova</at> ship the Teams dispatch",

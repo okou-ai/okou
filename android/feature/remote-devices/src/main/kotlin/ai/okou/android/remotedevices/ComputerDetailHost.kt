@@ -21,6 +21,7 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadNotice
 import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.RenameFieldError
+import ai.okou.android.RenameForm
 import ai.okou.android.RenameTextField
 import ai.okou.android.RestoreModalFocus
 import ai.okou.android.SettingsDivider
@@ -146,7 +147,9 @@ fun ComputerDetailHost(
     val resumed = rememberDestinationResumed()
     SideEffect {
         if (resumed) {
-            detailAnnouncements.retain(listOfNotNull(state.directoryFailureRound))
+            detailAnnouncements.retain(
+                listOfNotNull(state.directoryFailureRound, state.orgMembersFailureRound),
+            )
         }
     }
 
@@ -179,7 +182,7 @@ fun ComputerDetailHost(
             modifier = modifier,
             enabled = actionsEnabled,
             status = phone.status,
-            policy = device?.controlPolicy(now),
+            policy = device?.displayedPolicy(now),
             onBack = { filesOpen = false },
             onAccess = {
                 filesOpen = false
@@ -284,6 +287,11 @@ fun ComputerDetailHost(
                             displayedState.directoryFailure != RemoteDeviceReadFailure.Unavailable
                     }
                     ?.let { PaneReadNotice(it, R.string.computers_refresh_failed) },
+                displayedState.orgMembersFailureRound
+                    ?.takeIf {
+                        editor is ComputerEditor.Sharing && displayedState.orgMembers != null
+                    }
+                    ?.let { PaneReadNotice(it, R.string.computers_sharing_members_refresh_failed) },
             )
         val feedbackErrors:
             @Composable
@@ -513,7 +521,9 @@ fun ComputerDetailHost(
                                 onFiles = { filesOpen = true },
                                 value =
                                     remoteDeviceControlPolicyLabel(
-                                        controlPolicy ?: RemoteDeviceControlPolicy.Ask,
+                                        device.savedPolicy
+                                            ?: controlPolicy
+                                            ?: RemoteDeviceControlPolicy.Ask,
                                         now,
                                         dates,
                                     ),
@@ -571,7 +581,8 @@ fun ComputerDetailHost(
                             device = device,
                             allowGrants = link.allowsGrants(device),
                             active =
-                                controlPolicy is RemoteDeviceControlPolicy.Allow ||
+                                device.savedPolicy != null ||
+                                    controlPolicy is RemoteDeviceControlPolicy.Allow ||
                                     controlPolicy is RemoteDeviceControlPolicy.Partial,
                             enabled = accessEnabled,
                             onChoose = { choice ->
@@ -608,7 +619,6 @@ fun ComputerDetailHost(
                         ComputerSharingSheet(
                             editor = editor,
                             currentAudience = device.sharing,
-                            currentUserId = currentUserId,
                             members = displayedState.orgMembers,
                             loadingMembers = displayedState.orgMembersLoading,
                             orgMembersStartedAt = displayedState.orgMembersStartedAt,
@@ -617,9 +627,7 @@ fun ComputerDetailHost(
                             actionsEnabled = actionsEnabled,
                             feedback = detailSnackbar,
                             onDismiss = { if (!sharingPending) closeEditor(editor) },
-                            onSave = { audience ->
-                                model.saveSharing(device.id, audience) { editor.result = it }
-                            },
+                            onSave = { form -> model.saveSharing(editor, form) },
                         )
                     }
 
@@ -631,11 +639,7 @@ fun ComputerDetailHost(
                             saving = renamePending,
                             actionsEnabled = actionsEnabled,
                             onDismiss = { if (!renamePending) closeEditor(editor) },
-                            onSave = { nextName ->
-                                model.renameDevice(device.id, nextName) {
-                                    editor.finish(nextName, it)
-                                }
-                            },
+                            onSave = { form -> model.saveRename(editor, form) },
                         )
                     }
 
@@ -1181,7 +1185,6 @@ private fun ComputerUpdateModal(
 private fun ComputerSharingSheet(
     editor: ComputerEditor.Sharing,
     currentAudience: RemoteDeviceSharingAudience,
-    currentUserId: String?,
     members: List<WorkspaceMemberSummary>?,
     loadingMembers: Boolean,
     orgMembersStartedAt: TimeMark?,
@@ -1190,12 +1193,12 @@ private fun ComputerSharingSheet(
     actionsEnabled: Boolean,
     feedback: androidx.compose.material3.SnackbarHostState,
     onDismiss: () -> Unit,
-    onSave: (RemoteDeviceSharingAudience) -> Unit,
+    onSave: (SharingForm) -> Unit,
 ) {
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
     val otherMembers =
-        remember(members, currentUserId) { visibleSharingMembers(members, currentUserId) }
+        remember(members, editor) { visibleSharingMembers(members, editor.currentUserId) }
     val visibleMemberIds =
         remember(members, otherMembers) {
             if (members == null) null else otherMembers.mapTo(mutableSetOf()) { it.userId }
@@ -1245,10 +1248,7 @@ private fun ComputerSharingSheet(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = if (saving) savingLabel else saveLabel,
                     cancel = onDismiss,
-                    confirm = {
-                        editor.result = null
-                        onSave(form.audience)
-                    },
+                    confirm = { onSave(form) },
                     confirmEnabled = form.canSave,
                     cancelEnabled = !saving,
                     confirmLayoutLabels = listOf(saveLabel, savingLabel),
@@ -1387,7 +1387,7 @@ private fun ComputerRenameDialog(
     saving: Boolean,
     actionsEnabled: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
+    onSave: (RenameForm) -> Unit,
 ) {
     val draft = editor.draft
     LaunchedEffect(draft, confirmedName, saving) {
@@ -1411,14 +1411,16 @@ private fun ComputerRenameDialog(
         when (form.error) {
             RenameFieldError.Required -> requiredMessage
             RenameFieldError.TooLong -> tooLongMessage
-            null -> editor.saveError?.let { stringResource(remoteDeviceFeedbackMessageRes(it)) }
+            null ->
+                editor.saveError
+                    ?.takeUnless { saving }
+                    ?.let {
+                        stringResource(remoteDeviceFeedbackMessageRes(it))
+                    }
         }
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
-    val submit: () -> Unit = {
-        editor.result = null
-        onSave(form.name)
-    }
+    val submit = { onSave(form) }
 
     // iOS renames in an alert with one field.
     OkouConfirmationDialog(

@@ -11,8 +11,11 @@ and `runner start --help`.
 ## Execution transports
 
 Official remote Runners receive complete execution publications through direct
-HTTP dispatch. Ably carries cancellation, active input, connector sync and
-SSH/VNC control messages.
+HTTP dispatch. The API sends cancellation, active input, Browser invalidation
+and connector sync requests to the assigned process over HTTP, including while
+it drains. New processes do not subscribe to an Ably group. Keep the token
+endpoint available until the last older subscriber exits.
+Local execution, Runner output and client realtime are unchanged.
 
 Remote execution requires an official Runner configuration. Independent
 `runner start --local` submissions use the local filesystem queue, acceptance
@@ -57,6 +60,20 @@ peak RSS, peak allocation under the cache's `.session-backup` directory,
 actual free space, and time to recover headroom. Track staging skips separately
 from transfer failures. Alert on `evicted home session backup was not confirmed`
 and `home cache pressure eviction without a confirmed session backup`.
+
+For `home cache session staging skipped`, group failures by the hashed
+`cache_key`, extraction `step` and `error_kind`. A scratch lock held by
+another collector, occupied snapshot slots and concurrent checkout do
+not emit this warning. An ordinary failure keeps the Home for a later
+attempt after the 60-second producer backoff.
+
+Count only `result=Committed` as a confirmed backup. `Obsolete` means the
+API confirmed that the Thread disappeared or the producer changed. It ends
+publication without an alert. Investigate `PackFailed`, `GrantFailed`,
+`OpenFailed`, `PutFailed` and `Expired` separately. Grant and PUT failures
+include a bounded cause or HTTP status. A generic grant 404 and a conditional
+PUT 412 still alert. Keep response bodies, signed URLs and Session paths out
+of diagnostics.
 
 To stop uploads, drain the Runners and roll back to a version without the
 writer. Drain stops new work. The API can still issue grants while the
@@ -125,6 +142,59 @@ timeout against the pinned owner. A new process or generation cannot settle the
 previous process's custody: generation mismatch, expired history, connection loss
 or a missing route never authorizes blind reassignment.
 Caller disconnect and Caddy restart do not cancel accepted execution.
+
+## Batched Run control
+
+Send an uncompressed JSON POST to `/runners/<runnerId>/control/runs/<action>`
+with the same canonical host and service credential as dispatch. Set
+`x-okou-runner-heartbeat-generation` to the assigned process generation.
+The [wire schemas](../../turbo/packages/api-contracts/src/contracts/runner-control.ts)
+require 1–128 distinct canonical UUIDs in `runIds`, even for one Run. The
+entire body must fit in 64 KiB.
+
+| Action | Additional fields | Local effect |
+| --- | --- | --- |
+| `cancel` | `mode` of `cooperative` or `hard` | Retain the strongest intent for each captured registration. |
+| `active-input` | None | Wake the input readers. |
+| `browser/invalidate` | Required `instanceId`, optional `primaryWindowId` | Revoke matching bindings or record the scope during pending lookup. An explicit null instance selects all bindings for the listed Runs. Only a concrete instance can include a window. |
+| `connector-runtime/wake` | 1–256 unique `targets`, up to 1,024 Run and target pairs | Schedule registered targets through the existing sync worker. |
+
+A 200 response reports local admission in `{"unresolvedRunIds":[]}`.
+Retry only the listed IDs when that array is nonempty. Missing local work
+requires no retry. Cancellation and sync can finish later. Invalid batches
+fail before any effect. A 409 indicates a generation mismatch and a 503
+indicates unavailable admission.
+
+The API groups identical parameters per process within one operation. Each
+action sends up to two batches concurrently. First attempts take priority
+over a single retry within the same two-second HTTP budget. A changed
+generation never redirects work to a new owner. Inspect the API's
+`Runner control delivery incomplete` warnings for residual failures.
+HTTP admission does not confirm execution.
+
+- Cancellation uses the owner captured at the committed transition, even when
+  it released the active slot. The Runner still checks cancellation every 30 s.
+  Chat deletion and access revocation independently invalidate Browser bindings
+  with a null instance. A slow cancellation cannot hold up that request.
+- Input notifications carry only Run IDs. Startup, steering follow-up and the
+  existing minute job recover missed wakes. The job revisits unrevoked prompts
+  and Run-specific reminders, including those outside the time warning window.
+  Each minute it starts with a different pair of batches so slow owners cannot
+  repeatedly block the same recipients. A reader can decline to steer the
+  queue head even after repeated wakes.
+- Connector wakes carry only the targets selected for that user or workspace.
+  The registered sync worker performs the refresh. Persistent delivery failure
+  can leave its view stale.
+- Browser retirement sends the exact instance and primary window before release,
+  including on closing retries. Whole-instance stops omit the window. Residual
+  failures count toward reconciliation errors without preventing provider
+  cleanup. A binding may persist until reopen or teardown.
+
+Rollback requires a [Runner with batched HTTP control](../../.github/rollback-floors/runner-batched-control)
+and an [API that sends all four actions over HTTP](../../.github/rollback-floors/runner-http-control-api).
+To restore an older API publisher, first restore dual-capable Runners and
+verify every running and draining owner can receive its messages before
+changing the API floor. A healthy process alone does not prove compatibility.
 
 ## Recover an incomplete mount in a retained Home
 

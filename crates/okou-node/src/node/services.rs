@@ -96,6 +96,11 @@ async fn route(
             "/v1/fs/git/summary" | "/v1/fs/git/status" | "/v1/fs/git/diff" | "/v1/fs/git/file",
         ) => super::git::read(&ctx, &req).await,
         #[cfg(not(target_os = "android"))]
+        (&Method::POST, "/v1/fs/transfer") if super::files::supports_transfer(ctx.kind) => {
+            super::files::transfer::handle(req, upgrade, super::files::Native { ctx: &ctx, labels })
+                .await
+        }
+        #[cfg(not(target_os = "android"))]
         _ if scope == SCOPE_FS => {
             super::files::handle(req, super::files::Native { ctx: &ctx, labels }).await
         }

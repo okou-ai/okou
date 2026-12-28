@@ -75,8 +75,12 @@ vi.hoisted(() => {
 test("chat-capability-voice-draft-loading-001 the tray opens with the microphone, the first real PCM buffer enables Transcribe and neither buffer is lost", async () => {
   const connected = context.mocks.deferred<(data: Float32Array) => void>();
   const uploaded = context.mocks.deferred<ArrayBuffer>();
+  const microphoneStopped = context.mocks.deferred<void>();
   context.mocks.browser.voiceInput({
     rms: 0.25,
+    onTrackStop: () => {
+      microphoneStopped.resolve();
+    },
     onPcmCapture: (emit) => {
       return connected.resolve(emit);
     },
@@ -131,6 +135,7 @@ test("chat-capability-voice-draft-loading-001 the tray opens with the microphone
     return expect(uploaded.settled()).toBeTruthy();
   });
   const bytes = await uploaded.promise;
+  expect(microphoneStopped.settled()).toBeTruthy();
   const samples = new Int16Array(bytes, 44);
   expect(samples).toHaveLength(8192);
   expect(
@@ -1480,9 +1485,9 @@ test.each([nextChat, "Workflows"])(
       within(chooser).findByRole("article", { name: "Team plan" }),
     ).resolves.toBeInTheDocument();
     await waitFor(() => {
-      expect(new URLSearchParams(location.search).get("settings")).toBe(
-        "billing",
-      );
+      const params = new URLSearchParams(location.search);
+      expect(params.get("settings")).toBe("billing");
+      expect(params.get("billingView")).toBe("plans");
     });
 
     window.history.back();

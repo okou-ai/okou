@@ -6,9 +6,16 @@ import {
   applyPresentationBeatStep,
   applyPresentationPreviewThemeStyle,
   collectPresentationBeats,
-  parsePresentationPreviewDraft,
-  previewPresentationHtml,
+  previewPresentationSlides,
+  type PresentationPreviewSlideDocument,
 } from "../../views/okou-page/presentation-html-preview.ts";
+
+const MAX_CACHED_TEMPLATE_PREVIEWS = 8;
+
+interface CachedTemplatePreview {
+  readonly embedUrl: string;
+  readonly slides: readonly PresentationPreviewSlideDocument[];
+}
 
 interface TemplatePreviewSelection {
   readonly index: number;
@@ -44,7 +51,9 @@ function beatStepForIndex(beats: readonly number[], beatIndex: number): number {
   return clamped > 0 ? (beats[clamped - 1] ?? 0) : 0;
 }
 
-async function loadTemplatePreview(item: BuiltinPresentationTemplateItem) {
+async function loadTemplatePreview(
+  item: BuiltinPresentationTemplateItem,
+): Promise<CachedTemplatePreview> {
   const response = await fetchResource(
     readableAttachmentResourceUrl(item.embedUrl),
     { mode: "cors" },
@@ -52,11 +61,14 @@ async function loadTemplatePreview(item: BuiltinPresentationTemplateItem) {
   if (!response.ok) {
     throw new Error(`Failed to load template HTML (${response.status})`);
   }
-  const draft = parsePresentationPreviewDraft(await response.text());
-  if (draft.slides.length === 0) {
+  const slides = previewPresentationSlides({
+    html: await response.text(),
+    sourceUrl: item.embedUrl,
+  });
+  if (slides.length === 0) {
     throw new Error("Presentation template preview has no slides");
   }
-  return { item, draft };
+  return { embedUrl: item.embedUrl, slides };
 }
 
 function equalNumberLists(
@@ -210,9 +222,9 @@ function createPreviewFrameSignals(
       frame: HTMLIFrameElement,
       slideIndex: number | undefined,
     ) => {
-      frame.dataset.loaded = "true";
       const selection = get(internalSelection$);
       const frameDocument = applyFrameTheme(frame, selection?.themeCss ?? "");
+      frame.dataset.loaded = "true";
       if (frameDocument === null) {
         return;
       }
@@ -319,30 +331,45 @@ function createTemplatePreviewSignals() {
       : null;
   });
 
-  // Only the selected template controls loading. Slide and theme changes reuse
-  // this computed's result without retaining previously visited templates.
-  // Keep an empty preview synchronous; only a selected template starts loading.
-  const template$ = computed((get) => {
+  // Bounded LRU cache owned by this composer preview session. Content-addressed
+  // built-in template HTML is immutable, so reopening a recently viewed template
+  // resolves synchronously without refetching or reparsing the deck.
+  const slideDocumentCache = new Map<string, CachedTemplatePreview>();
+
+  async function fetchAndCacheSlideDocuments(
+    item: BuiltinPresentationTemplateItem,
+  ): Promise<CachedTemplatePreview> {
+    const loaded = await loadTemplatePreview(item);
+    slideDocumentCache.delete(item.embedUrl);
+    slideDocumentCache.set(item.embedUrl, loaded);
+    if (slideDocumentCache.size > MAX_CACHED_TEMPLATE_PREVIEWS) {
+      const oldest = slideDocumentCache.keys().next().value;
+      if (oldest !== undefined) {
+        slideDocumentCache.delete(oldest);
+      }
+    }
+    return loaded;
+  }
+
+  function loadOrReuseSlideDocuments(
+    item: BuiltinPresentationTemplateItem,
+  ): CachedTemplatePreview | Promise<CachedTemplatePreview> {
+    const cached = slideDocumentCache.get(item.embedUrl);
+    if (cached !== undefined) {
+      slideDocumentCache.delete(item.embedUrl);
+      slideDocumentCache.set(item.embedUrl, cached);
+      return cached;
+    }
+    return fetchAndCacheSlideDocuments(item);
+  }
+
+  // One pair of documents per slide (full stage + font-light thumbnail),
+  // without a baked theme. Themes are applied to live frames in place
+  // (`onFrameLoad$` / `repaint$`), so switching themes repaints instead of
+  // reloading iframes.
+  const slideDocuments$ = computed((get) => {
     const item = get(item$);
-    return item === null ? null : loadTemplatePreview(item);
-  });
-  // One document per slide, without a theme. A theme is applied to the frames
-  // showing them in place (`onFrameLoad$`), so switching it repaints
-  // the slides instead of reloading every frame.
-  const slideDocuments$ = computed(async (get) => {
-    const template = await get(template$);
-    return (
-      template?.draft.slides.map((slide) => {
-        return {
-          id: slide.id,
-          html: previewPresentationHtml({
-            activeSlideId: slide.id,
-            html: template.draft.html,
-            sourceUrl: template.item.embedUrl,
-          }),
-        };
-      }) ?? []
-    );
+    return item === null ? null : loadOrReuseSlideDocuments(item);
   });
   const frames = createPreviewFrameSignals(internalSelection$);
   const select$ = command(({ get, set }, selection: SelectTemplatePreview) => {
@@ -374,7 +401,6 @@ function createTemplatePreviewSignals() {
   });
   return {
     item$,
-    template$,
     selection$,
     slideDocuments$,
     activeSlideHasBeats$: frames.activeSlideHasBeats$,
@@ -389,7 +415,6 @@ export function createPresentationTemplatePreviewSignals() {
   const opened = createTemplatePreviewSignals();
   return {
     openedTemplateItem$: opened.item$,
-    openedTemplate$: opened.template$,
     openedTemplateSelection$: opened.selection$,
     openedTemplateSlideDocuments$: opened.slideDocuments$,
     openedTemplateActiveSlideHasBeats$: opened.activeSlideHasBeats$,

@@ -252,6 +252,51 @@ test(
   },
 );
 
+test("a Run refreshes a Gmail grant with its user client after rollout reversal", async () => {
+  const connections = createPublicFirewallConnections(context);
+  onTestFinished(() => {
+    return connections.cleanup();
+  });
+  const { actor, headers } = await connections.run();
+  const connectors = createConnectorBddApi(context);
+  mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "user-client");
+  mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", "user-secret");
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: true,
+  });
+  await connections.googleOAuth(actor, "gmail", {
+    accessToken: "expired-gmail-access",
+    refreshToken: "user-refresh",
+    expiresIn: -60,
+  });
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+  });
+  const account = await connectors.readDefaultBuiltinAccount(actor, "gmail");
+  server.use(
+    http.post(GOOGLE_OAUTH_TOKEN_URL, async ({ request }) => {
+      const form = new URLSearchParams(await request.text());
+      if (
+        form.get("refresh_token") !== "user-refresh" ||
+        form.get("client_id") !== "user-client" ||
+        form.get("client_secret") !== "user-secret"
+      ) {
+        return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+      }
+      return googleTokenResponse("user-refreshed-access");
+    }),
+  );
+  const response = await createFirewallApi(context).requestFirewallAuth(
+    headers,
+    oauthFirewallAuthRequest("gmail", account.id),
+    [200],
+  );
+  expect(response.body).toMatchObject({
+    headers: { Authorization: "Bearer user-refreshed-access" },
+    refreshedConnectors: ["gmail"],
+  });
+});
+
 test(
   "retries transient HTTP 5xx and fetch network failures across Google OAuth connectors",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

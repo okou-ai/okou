@@ -5,6 +5,7 @@ import { command } from "ccstate";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
 import {
+  currentImageModelId,
   isImageModelId,
   type ImageModelId,
 } from "@okouai/api-contracts/contracts/image-models";
@@ -45,10 +46,6 @@ import {
   type BuiltInGenerationErrorResponse,
 } from "../services/built-in-generation.service";
 import { falBuiltInGenerationWebhookUrl } from "../services/built-in-generation-provider-webhooks.service";
-import {
-  openAiImageOrchestrationPricing$,
-  submitOpenAiImageJob$,
-} from "../services/openai-image-generation.service";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import { admitRunBuiltInImageGeneration$ } from "../services/run-built-in-admission.service";
 import { userModelPreference } from "../services/user-data.service";
@@ -91,7 +88,6 @@ function imageRequestRecord(options: ImageOptions): Record<string, unknown> {
 function acceptedImageResponse(
   generationId: string,
   realtime: BuiltInGenerationRealtimeSubscription,
-  clientReconciliation: boolean,
 ) {
   return {
     status: 202 as const,
@@ -100,7 +96,6 @@ function acceptedImageResponse(
       type: "image" as const,
       status: "queued" as const,
       realtime,
-      ...(clientReconciliation ? { clientReconciliation: true as const } : {}),
     },
   };
 }
@@ -247,10 +242,11 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return cachedPlanKey;
   };
   let model =
-    runImageModel ??
-    preference?.selectedExpandedImageModel ??
-    preference?.selectedImageModel ??
-    DEFAULT_IMAGE_MODEL;
+    currentImageModelId(
+      runImageModel ??
+        preference?.selectedExpandedImageModel ??
+        preference?.selectedImageModel,
+    ) ?? DEFAULT_IMAGE_MODEL;
   if (
     isImageModelRestrictedForPlan(model, null) &&
     isImageModelRestrictedForPlan(model, await resolvePlanKey())
@@ -318,22 +314,11 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  if (options.provider === "fal" && !env("FAL_KEY")) {
+  if (!env("FAL_KEY")) {
     return serviceUnavailable(
       "Fal image generation is not configured",
       "NOT_CONFIGURED",
     );
-  }
-  if (options.provider === "openai" && !env("OPENAI_API_KEY")) {
-    return serviceUnavailable(
-      "OpenAI image generation is not configured",
-      "NOT_CONFIGURED",
-    );
-  }
-
-  if (options.provider === "openai") {
-    await get(openAiImageOrchestrationPricing$);
-    signal.throwIfAborted();
   }
 
   const generationId = randomUUID();
@@ -347,7 +332,7 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     imageRequestRecord(options),
     {
       provider: options.provider,
-      providerTask: options.provider === "openai" ? "image-response" : "image",
+      providerTask: "image",
     },
   );
   if (runId) {
@@ -379,29 +364,22 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  const submitError =
-    options.provider === "openai"
-      ? await set(submitOpenAiImageJob$, generationId, signal)
-      : await set(
-          submitImageProviderWebhookJob$,
-          {
-            generationId,
-            orgId: auth.orgId,
-            userId: auth.userId,
-            options,
-          },
-          signal,
-        );
+  const submitError = await set(
+    submitImageProviderWebhookJob$,
+    {
+      generationId,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      options,
+    },
+    signal,
+  );
   signal.throwIfAborted();
   if (submitError) {
     return submitError;
   }
 
-  return acceptedImageResponse(
-    generationId,
-    realtime,
-    options.provider === "openai",
-  );
+  return acceptedImageResponse(generationId, realtime);
 });
 
 const imageWriteAuth = {

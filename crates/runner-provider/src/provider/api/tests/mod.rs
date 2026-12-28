@@ -1872,12 +1872,10 @@ fn api_provider_for_test(api_url: String, cancel: CancellationToken) -> Arc<ApiP
         connector_runtime_sync: ConnectorRuntimeSyncHandle::new(api.clone()),
         builtin_firewall_catalog_refresh: BuiltinFirewallCatalogRefreshController::disabled(),
         api,
-        group: "default".into(),
-        ably_supervisor: Mutex::new(Some(AblySupervisor::disabled())),
         active_input_notifications: ActiveInputNotifications::new(),
         heartbeat_degradation_tracker: DegradationEpisodeTracker::new(),
         cancel_tokens: RunCancellationRegistry::new(),
-        ably_side_message_handler: None,
+        browser_control: None,
         cancel,
     })
 }

@@ -382,6 +382,7 @@ internal class PhoneFileTransfer(
                     relative,
                     !entry.writable,
                     request["cached"]?.jsonPrimitive?.contentOrNull,
+                    request["snapshot"]?.jsonPrimitive?.boolean == true,
                 )
             }
         return when (op) {

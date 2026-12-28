@@ -33,6 +33,7 @@ import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
 import {
   CenterText,
+  ConnectIdentity,
   ConnectActionGroup,
   ConnectErrorAlert,
   ConnectCheckingState,
@@ -445,6 +446,10 @@ function PageContent() {
           },
           { brandName },
         )}
+      />
+      <ConnectIdentity
+        identity={parsed.params.phoneHandle}
+        phoneNumber={!parsed.params.phoneHandle.includes("@")}
       />
       <SmsMmsRiskNotice channel={parsed.channel} />
       <ConnectErrorAlert error={error} />

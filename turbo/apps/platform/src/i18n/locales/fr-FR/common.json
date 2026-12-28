@@ -43,6 +43,7 @@
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",
     "liveStatsUnavailable": "Les statistiques en temps réel sont indisponibles.",
+    "liveUpdatesPaused": "Mises à jour en direct suspendues",
     "now": "Maintenant",
     "peak": "Pic {{rate}}",
     "plan": {
@@ -141,6 +142,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Vous avez déjà accès au site ?",
       "backToBrand": "Retour à {{brandName}}",
       "continue": "Continuer",
       "description": "Il est peut-être privé ou n’est plus disponible.",
@@ -150,10 +152,15 @@
       "signedInAs": "Connecté en tant que {{email}}",
       "signedInDescription": "Il n’existe peut-être pas, ou il est partagé avec un autre compte ou une autre organisation.",
       "signIn": "Se connecter",
+      "signInAnotherAccount": "Se connecter avec un autre compte",
       "signInFailed": "Impossible d’ouvrir la connexion.",
       "switchAccount": "Changer de compte",
-      "switchAccountFailed": "Impossible d’ouvrir le sélecteur de compte.",
+      "switchAccountFailed": "Impossible de changer de compte. Réessayez.",
+      "switchAction": "Changer",
+      "switchingAccount": "Changement de compte…",
       "title": "Vous ne pouvez pas consulter cet artefact",
+      "tryAnotherAccount": "Essayez un autre compte",
+      "websiteAccessDenied": "n’a pas accès à ce site.",
       "websiteAuthenticationDescription": "Connectez-vous avec un compte autorisé à accéder à ce site web.",
       "websiteAuthenticationSignedInDescription": "Continuez pour vérifier l’accès avec votre compte actuel.",
       "websiteAuthenticationTitle": "Vérifier l’accès à ce site web",
@@ -204,6 +211,8 @@
       "loading": "Chargement des artéfacts"
     },
     "customDomain": {
+      "activate": "Activer le domaine",
+      "active": "Domaine actif",
       "addressHint": "Choisissez l’adresse complète à utiliser pour partager ce site.",
       "automaticHint": "Confirmez le TXT de propriété et le CNAME du site chez votre fournisseur DNS. HTTPS est configuré automatiquement. Revenez ensuite ici et cliquez sur Vérifier.",
       "backgroundHint": "Vous pouvez fermer cette fenêtre. La vérification continuera en arrière-plan.",
@@ -232,7 +241,6 @@
       "domain": "Domaine",
       "findingProvider": "Recherche des options de configuration DNS…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS opérationnel",
       "keepTxtValues": "Conservez les valeurs TXT existantes portant le même nom. Ajoutez chaque valeur dans un enregistrement TXT distinct.",
       "manage": "Gérer {{hostname}}",
       "manualHint": "Copiez les enregistrements dans vos paramètres DNS, puis revenez vérifier.",
@@ -240,7 +248,6 @@
       "okouUrl": "URL d’Okou",
       "openDns": "Ouvrir le DNS {{provider}}",
       "ownDomain": "Saisissez un domaine qui vous appartient",
-      "ready": "Domaine prêt",
       "recordName": "Nom",
       "recordValue": "Valeur",
       "remove": "Retirer",
@@ -248,11 +255,14 @@
       "removeHostname": "Retirer {{hostname}}",
       "removeTitle": "Retirer le domaine personnalisé ?",
       "removing": "Ce domaine est déconnecté. Cliquez sur « Retirer » pour supprimer les derniers paramètres.",
+      "saveAndActivate": "Enregistrer et activer",
+      "saveToActivate": "Domaine vérifié. Enregistrez pour l’activer",
       "setUpDns": "Configurez les enregistrements DNS",
       "setupStages": "Étapes de configuration du domaine",
       "timedOut": "Délai de vérification dépassé",
       "title": "Domaine personnalisé",
       "verificationChecks": "Vérifications du domaine",
+      "verified": "Vérifié, non activé",
       "verify": "Vérifier",
       "verifyAgain": "Vérifier à nouveau",
       "verifyFailed": "Impossible de vérifier votre domaine. Réessayez.",
@@ -424,7 +434,6 @@
         "text": "texte",
         "video": "vidéo"
       },
-      "slideTitle": "Slide {{number}}",
       "unavailable": "Aperçu {{kind}} indisponible.",
       "videoLabel": "Aperçu vidéo pour {{filename}}"
     },
@@ -1590,8 +1599,13 @@
     },
     "capabilityHome": {
       "back": "Toutes les fonctionnalités",
+      "build": {
+        "description": "Codez avec Okou dans un dossier de votre ordinateur.",
+        "title": "Développer"
+      },
       "capabilities": "Que peut faire Okou ?",
       "create": {
+        "challengeTemplates": "Modèles de concours",
         "description": "Transformez vos idées en créations prêtes à partager.",
         "documentFormats": "Document · PDF · Feuille de calcul",
         "title": "Créer"
@@ -1608,6 +1622,7 @@
           "traffic": "Comparer le trafic web"
         },
         "prompt": "{{task}}. Précise ce que je veux apprendre, puis compare les éléments et résume les principales conclusions avec leurs sources.",
+        "start": "Lancer la recherche",
         "title": "Analyser"
       },
       "search": {
@@ -1714,6 +1729,7 @@
       "presentationFormat": {
         "html": "Diapositives web",
         "htmlDescription": "Création rapide et flexible de diapos.",
+        "htmlOnlyHint": "Ce modèle prend uniquement en charge les Diapositives web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Des diapositives natives que votre équipe peut modifier et réutiliser."
       },
@@ -2042,7 +2058,7 @@
       "open": "Ouvrir le site",
       "reference": "Crée un site inspiré de {{title}} ({{url}}).",
       "request": "Votre demande",
-      "summary": "Cartes et sites de Noël",
+      "summary": "Cartes et sites de fêtes",
       "tinsel": {
         "description": "Orientez les miroirs pour allumer les lanternes.",
         "sample": "Crée un jeu de miroirs pour enfants. À chaque lanterne allumée, fais apparaître un animal différent.",
@@ -2259,11 +2275,21 @@
       "gmailAttachments": "Ouvrez Gmail pour consulter ou télécharger les pièces jointes.",
       "gmailRead": "Vérifier l’accès",
       "gmailReadRequired": "Google a besoin de votre accord pour afficher cet e-mail.",
+      "gmailSendStale": {
+        "failed": "L’e-mail n’a pas été envoyé. Impossible d’actualiser le brouillon.",
+        "permission": "L’e-mail n’a pas été envoyé. Google a besoin de votre accord pour actualiser le brouillon.",
+        "reason": "Votre confirmation d’envoi a expiré ou le brouillon a changé.",
+        "refreshed": "L’e-mail n’a pas été envoyé. Le brouillon a été actualisé automatiquement.",
+        "refreshing": "L’e-mail n’a pas été envoyé. Actualisation du brouillon…",
+        "retry": "Réessayer"
+      },
       "gmailTimeout": "Gmail a mis trop de temps à répondre.",
       "gmailTrash": "Mettre à la corbeille",
       "gmailTrashDescription": "Google demandera confirmation avant de mettre chaque brouillon Gmail à la corbeille. Les autres brouillons sélectionnés seront supprimés.",
       "gmailTrashed": "Mis à la corbeille",
+      "gmailTrashStale": "La confirmation a expiré ou le brouillon a changé. Actualisez-le et vérifiez-le à nouveau.",
       "gmailTrashUnknown": "Vérifiez dans Gmail si le brouillon est dans la corbeille. Ne réessayez pas.",
+      "gmailTrashUnverified": "Gmail n’a pas pu vérifier ce brouillon. Consultez-le dans Gmail ou actualisez-le.",
       "loadAttachments": "Charger les pièces jointes",
       "loadFailed": "Impossible de charger le brouillon",
       "loadingDetails": "Chargement des détails de l'email",
@@ -2317,6 +2343,7 @@
       "reconnecting": "Reconnexion…",
       "reconnectProvider": "Reconnecter {{provider}}",
       "reconnectToAccess": "Reconnecter {{provider}} pour accéder à l'e-mail : {{subject}}",
+      "refreshDraft": "Actualiser le brouillon",
       "refreshStatus": "Actualiser le statut",
       "reviewUnavailable": "Cette vérification n’est pas disponible dans cet espace de travail.",
       "sendingDescription": "L’envoi n’a pas pu être confirmé. Vérifiez Outlook avant de réessayer.",
@@ -2979,6 +3006,7 @@
       "categories": {
         "all": "Tous",
         "booking": "Réservations",
+        "holiday": "Fêtes",
         "product": "Sites produit",
         "services": "Conseil",
         "shop": "Shopping"
@@ -3169,9 +3197,7 @@
     "busy": "Tous les ordinateurs Okou sont occupés",
     "buy": "Augmenter la limite · {{price}}/mois",
     "capacityDescription": "Les ordinateurs Okou peuvent naviguer sur le Web et exécuter du code dans le cloud. Seules les tâches en cours occupent un ordinateur. Une fois la tâche terminée, l’ordinateur est automatiquement libéré.",
-    "cloud": "Ordinateurs Okou",
     "connect": "Connecter un appareil",
-    "description": "Okou peut travailler dans le cloud ou utiliser les applications et fichiers d’un appareil connecté.",
     "deviceDescription": "Connectez un appareil pour utiliser ses applications et ses fichiers dans un chat.",
     "devices": "Appareils",
     "empty": "Aucune discussion active. Démarrez une discussion pour confier une tâche à Okou.",
@@ -3187,14 +3213,12 @@
     "manageComputers": "Gérer les ordinateurs",
     "members": "Voir l’utilisation",
     "mine": "Mes appareils",
-    "myHint": "Démarrez une discussion sur un appareil connecté pour utiliser ses applications et fichiers.",
     "noneShared": "Aucun appareil partagé avec vous",
     "okou": "Ordinateurs Okou",
     "one": "Chaque tâche en cours nécessite un ordinateur Okou. Les tâches terminées ne comptent pas dans la limite.",
     "other": "Autres",
     "others": "Autres membres",
     "plan": "Jusqu’à {{slots}} ordinateurs Okou actifs",
-    "privacy": "Tous les membres de votre organisation utilisent Okou Cloud Computer en commun, mais les données de chaque utilisateur sont entièrement isolées. Ce partage ne permet pas aux autres membres de voir vos données ou vos discussions.",
     "purchase": "Exécutez plus de tâches en parallèle dans cet espace de travail. Facturation mensuelle.",
     "quantity_one": "{{count}} ordinateur Okou",
     "quantity_many": "{{count}} Ordinateurs Okou",
@@ -3206,15 +3230,9 @@
     "scopeHint": "Seules les discussions actives récentes sont affichées. D’autres tâches peuvent encore utiliser un ordinateur.",
     "settings": "Ordinateurs",
     "sharedPrivacy": "Les ordinateurs cloud sont partagés. Vos chats et fichiers restent privés.",
-    "team": "Partagés avec moi",
-    "teamHint": "Utilisez les appareils partagés avec vous dans les limites des autorisations accordées.",
-    "title": "Ordinateur",
     "unlimited": "{{active}} en cours d’utilisation · Sans limite",
-    "usage": "{{active}} / {{limit}} actifs dans l’espace de travail",
-    "view": "Voir les ordinateurs et appareils",
     "waitHint": "Tous les ordinateurs cloud sont occupés. Les nouvelles tâches démarrent automatiquement dès qu’un ordinateur se libère.",
-    "waiting": "En attente d’un ordinateur Okou",
-    "working": "À votre service"
+    "waiting": "En attente d’un ordinateur Okou"
   },
   "connectorChatAccess": {
     "accountAccess": "Accès de {{account}}",
@@ -3287,6 +3305,7 @@
       "uninstalling": "Désinstallation..."
     },
     "authorizationWindow": {
+      "blocked": "Impossible d’ouvrir la fenêtre d’autorisation. Autorisez les fenêtres contextuelles sur ce site et réessayez.",
       "description": "{{connector}} s'ouvre dans une nouvelle fenêtre. Connectez-vous et autorisez l'accès pour terminer.",
       "open": "Ouvrir {{connector}}",
       "source": {
@@ -3700,6 +3719,8 @@
       "common": {
         "backToSettings": "Retour aux paramètres",
         "checkingTitle": "Vérification de l'état du compte...",
+        "confirmAccount": "Est-ce votre compte ?",
+        "confirmPhone": "Est-ce votre numéro de téléphone ?",
         "connectionFailed": "Connexion échouée",
         "invalidBotConnectLink": "Ce lien de connexion est invalide ou a expiré. Retournez sur {{provider}} et envoyez un message au bot pour obtenir un nouveau lien.",
         "invalidLink": "Lien invalide",
@@ -4133,6 +4154,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "La requête a échoué"
+    },
+    "sessionChanged": {
+      "description": "Actualisez cette page pour continuer avec votre compte actuel.",
+      "refresh": "Actualiser",
+      "title": "La session a changé"
     }
   },
   "ideation": {
@@ -4659,7 +4685,7 @@
         "copy": "Installez Okou sur votre Mac ou ordinateur Linux et connectez-vous avec ce compte pour travailler sur vos fichiers locaux. Vous pouvez le faire plus tard.",
         "hint": "Une fois la connexion établie, créez un projet à partir d’un dossier local ou tapez @ pour choisir votre ordinateur.",
         "mention": "Mentionner votre ordinateur",
-        "project": "Créer un projet local",
+        "project": "Choisir un dossier",
         "registered": "{{name}} est associé à votre compte",
         "title": "Connectez votre ordinateur"
       },
@@ -5456,14 +5482,6 @@
       "title": "Ajouter des ordinateurs cloud"
     },
     "redirecting": "Redirection en cours...",
-    "status": {
-      "availableNow": "Disponible maintenant"
-    },
-    "tiers": {
-      "free": "Gratuit",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "Passer à {{plan}}",
       "features": {
@@ -5517,6 +5535,7 @@
     "other": "Un autre appareil",
     "pathRelay": "Relais du chemin actif",
     "popout": "Ouvrir dans un nouvel onglet",
+    "popoutWindow": "Ouvrir dans une nouvelle fenêtre",
     "primaryDisplay": "Principal",
     "privacy": "Écran de confidentialité",
     "privacyBlack": "Écran noir",
@@ -6563,7 +6582,7 @@
     "chromeHint": "Utiliser Chrome en arrière-plan",
     "connected": "Connecté",
     "connecting": "Connexion…",
-    "description": "Okou exécute les tâches dans le cloud. Connectez un appareil pour donner accès à ses applications et fichiers.",
+    "description": "Gérez la façon dont Okou se connecte à ce Mac et utilise ses applications.",
     "disabled": "Désactivé",
     "disconnecting": "Déconnexion…",
     "error": "Erreur de connexion",
@@ -6576,7 +6595,6 @@
     "needsSetup": "À configurer",
     "openDesktop": "Ouvrir le bureau à distance",
     "openTerminal": "Ouvrir le terminal",
-    "others": "Mes autres appareils",
     "permissionHint": "Autoriser l’enregistrement de l’écran et l’accessibilité",
     "setUp": "Configurer",
     "setUpChrome": "Configurer Chrome",
@@ -6656,11 +6674,8 @@
     "numbered": "Terminal {{number}}",
     "options": "Options du terminal",
     "retry": "Reconnecter",
-    "take": "Prendre la main",
     "title": "Terminal",
-    "unavailable": "Choisissez un autre terminal ou fermez une session inutilisée.",
-    "visibility": "Toute personne ayant accès à cet ordinateur peut voir ce terminal.",
-    "watching": "Observation"
+    "unavailable": "Choisissez un autre terminal ou fermez une session inutilisée."
   },
   "workflows": {
     "automations": {

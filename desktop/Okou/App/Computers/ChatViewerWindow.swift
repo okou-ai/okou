@@ -100,11 +100,12 @@ private struct ChatViewer: View {
     let computer = inventory.computers.first { $0.connection.id == connectionId }
     let reachable = computer?.reachable(inventory.presence[connectionId]) == true
     let supported = mode == .desktop ? computer?.supportsDesktop : computer?.supportsTerminal
-    let available = reachable && supported == true && connectionId != model.localConnectionId
+    let available = reachable && supported == true
+      && (mode == .terminal || connectionId != model.localConnectionId)
       && !inventory.loading && !inventory.failed && model.chatIdentity != nil && model.canShow(.computers)
     Group {
       if let session = directory.viewer {
-        ViewerView(session: session, directory: directory) {
+        ViewerView(session: session, directory: directory, isStandalone: true) {
           Text(session.computer.name).fontWeight(.medium).lineLimit(1)
         }
       } else if inventory.loading || available {

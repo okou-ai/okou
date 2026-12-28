@@ -63,6 +63,42 @@ private fun ComputersHub(
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceComputerAccessFocusTest : ActivityComposeFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun bothPanesShowTheSavedPolicyAndAllowRevocationBeforeRefresh() {
+        val refresh = SuspendGate()
+        var holdDirectory = false
+        val service =
+            DirectoryStub(
+                listHandler = {
+                    if (holdDirectory) {
+                        refresh.hold()
+                        throw httpError(400)
+                    }
+                    listOf(ownedDevice())
+                },
+            )
+        val model = buildModel(service)
+        compose.setContent { ComputersHub(model, selected = "dev-owned", listWidth = 344) }
+        val access = tag("computer-agent-access-row")
+        completeOnExit(refresh.release) {
+            access.scrollAndClick()
+            text("Allow for 1 hour").performClick()
+            compose.runOnIdle { holdDirectory = true }
+            tag("computer-access-confirm").clickAndSettle()
+            access.performScrollTo().assertIsEnabled().assertTextContains("Saved, syncing…")
+            text("Agent access · Saved, syncing…").assertIsDisplayed()
+
+            access.performClick()
+            text("Stop access and ask every time").clickAndSettle()
+            assertEquals(RemoteDevicePolicyChoice.Ask, service.accessCalls.last())
+            refresh.release.signalAndAwait {
+                access.assertIsEnabled().assertTextContains("Saved, access unconfirmed")
+                text("Agent access · Saved, access unconfirmed").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
     @KeyboardInput
     fun accessReviewReturnsToTheChosenDurationBeforeLeavingTheSheet() {
         val model = buildModel(DirectoryStub())
@@ -281,10 +317,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val model = buildModel(DirectoryStub(listOf(device)))
         compose.setContent { ComputersHub(model, selected = device.id) }
         val menu = tag("computer-manage")
-        menu.performClick()
+        menu.focus().assertIsFocused().performClick()
+        assertMissing("Rename computer", "Delete computer")
         text("System usage").performClick()
+        val close = text("Close").assertDisplayedAndEnabled()
         menu.assertIsNotFocused()
-        text("Close").performClick()
+        // The async resource check can add Try again and move Close between lookup and tap.
+        close.performSemanticsAction(SemanticsActions.OnClick)
+        close.assertDoesNotExist()
         menu.assertIsFocused()
     }
 
@@ -453,7 +493,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         attachDetail(model)
         clickThrough(tag("computer-manage"), text("Rename computer"))
         val input = tag("computer-rename-input")
-        input.performTextReplacement("New Mac")
+        val save = text("Save")
+        val limitName = "a".repeat(119) + "🚀"
+        input.replaceTextAndExpect("\uFEFFMac Studio ") { save.assertIsNotEnabled() }
+        input.replaceTextAndExpect("\uFEFF") { save.assertIsNotEnabled() }
+        input.performImeAction()
+        input.replaceTextAndExpect(limitName + "x") { save.assertIsNotEnabled() }
+        input.performImeAction()
+        input.replaceTextAndExpect("\uFEFF$limitName ") { save.assertIsEnabled() }
         input.performImeAction()
         text("Saving…").assertIsNotEnabled()
         input.performTextReplacement("Newer Mac")
@@ -463,7 +510,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         reply.completeExceptionally(httpError(500, message = "failure"))
         assertDisplayed("Couldn’t save. Your changes are kept.")
         input.assertTextContains("Newer Mac")
-        assertEquals(listOf("New Mac"), writes)
+        assertEquals(listOf(limitName), writes)
     }
 
     @Test
@@ -490,6 +537,48 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         text("Saving…").assertIsNotEnabled()
         reply.signalAndAwait { tag("computer-sharing-sheet").assertDoesNotExist() }
         assertEquals(listOf(RemoteDeviceSharingAudience.Members(listOf("user-2"))), writes)
+    }
+
+    @Test
+    fun sharingSeparatesInitialFailureFromCachedRefreshFeedback() {
+        val loadFailure = "Couldn’t load members"
+        val refreshFailure = "Couldn’t refresh. Showing the last loaded members."
+        val alice = WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)
+        var fail = true
+        val model =
+            buildModel(
+                DirectoryStub(
+                    orgMembersHandler = {
+                        if (fail) throw httpError(400)
+                        listOf(alice)
+                    },
+                ),
+            )
+        fun resumeWithFailure(failure: Boolean) = onIdle {
+            model.foregroundChanged(false)
+            fail = failure
+            model.foregroundChanged(true)
+        }
+        compose.setContent { ComputersHub(model, selected = "dev-owned") }
+        tag("computer-sharing-row").scrollAndClick()
+        text("Selected members").clickAndSettle()
+        assertDisplayed(loadFailure)
+        assertMissing(refreshFailure)
+
+        resumeWithFailure(false)
+        text("Alice").assertDisplayedAndClick()
+        resumeWithFailure(true)
+        assertDisplayed(refreshFailure)
+        assertMissing(loadFailure)
+        text("Alice").assertIsOn()
+
+        resumeWithFailure(false)
+        assertMissing(refreshFailure)
+        text("Alice").assertIsOn()
+        resumeWithFailure(true)
+        assertDisplayed(refreshFailure)
+        text("Cancel").clickAndSettle()
+        assertMissing(refreshFailure)
     }
 
     @Test
@@ -731,8 +820,9 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                     OkouApp(
                         models =
                             OkouAppModels(
+                                identity = identity,
                                 chats = chats,
-                                history = history,
+                                authorizedHistory = history,
                                 composer = composer,
                                 computers = computers,
                             ),

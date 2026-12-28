@@ -10,6 +10,7 @@ import { projectRoutes } from "../projects";
 import { chatEventsRoutes } from "../chat-events";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { v7 } from "uuid";
+import { object, uuid } from "zod";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -3058,10 +3059,10 @@ describe("Native Computer Use session authentication", () => {
         },
       });
     };
-    const chrome = () => {
+    const chrome = (renewEndpoint?: string) => {
       return node.connectV3({
         headers: agentHeaders,
-        query: { service: "control" },
+        query: { service: "control", renewEndpoint },
         body: { connectionId, services: ["svc:chrome"] },
       });
     };
@@ -3083,23 +3084,23 @@ describe("Native Computer Use session authentication", () => {
     await accept(grant("control", "24h"), [204]);
     await accept(grant("fs", "1h"), [204]);
     const browser = await accept(chrome(), [200]);
-    const browserPayload = browser.body.ticket.split(".")[1] ?? "";
-    expect(
-      JSON.parse(Buffer.from(browserPayload, "base64url").toString()),
-    ).toMatchObject({
+    const ticketPayload = (ticket: string): unknown => {
+      return JSON.parse(
+        Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString(),
+      );
+    };
+    const browserClaims = ticketPayload(browser.body.ticket);
+    expect(browserClaims).toMatchObject({
       scope: ["svc:control"],
       operations: ["chrome"],
-      chrome_run: execution.runId,
       access_exp: expect.any(Number),
     });
+    const session = object({ chrome_run: uuid() }).parse(browserClaims);
+    expect(session.chrome_run).not.toBe(execution.runId);
+    const renewed = await accept(chrome(browser.body.target.endpointId), [200]);
+    expect(ticketPayload(renewed.body.ticket)).toMatchObject(session);
     const ticket = await accept(control(), [200]);
-    const claims: unknown = JSON.parse(
-      Buffer.from(
-        ticket.body.ticket.split(".")[1] ?? "",
-        "base64url",
-      ).toString(),
-    );
-    expect(claims).toMatchObject({
+    expect(ticketPayload(ticket.body.ticket)).toMatchObject({
       scope: ["svc:control"],
       operations: ["exec", "fs", "resources"],
     });
@@ -3123,10 +3124,7 @@ describe("Native Computer Use session authentication", () => {
     await accept(grant("forward", "always"), [403]);
     for (const issue of [control, network, chrome]) {
       const limited = await accept(issue(), [200]);
-      const payload = limited.body.ticket.split(".")[1] ?? "";
-      expect(
-        JSON.parse(Buffer.from(payload, "base64url").toString()),
-      ).toMatchObject({
+      expect(ticketPayload(limited.body.ticket)).toMatchObject({
         access_exp: Math.floor(start / 1000) + 3600,
       });
     }
@@ -3141,14 +3139,10 @@ describe("Native Computer Use session authentication", () => {
     await accept(control(), [403]);
     await accept(chrome(), [403]);
     const forwarded = await accept(network(), [200]);
-    expect(
-      JSON.parse(
-        Buffer.from(
-          forwarded.body.ticket.split(".")[1] ?? "",
-          "base64url",
-        ).toString(),
-      ),
-    ).toMatchObject({ scope: ["svc:network"], operations: ["tcp"] });
+    expect(ticketPayload(forwarded.body.ticket)).toMatchObject({
+      scope: ["svc:network"],
+      operations: ["tcp"],
+    });
   });
 
   it("shares an enrolled node without inheriting grants and enforces per-service revocation", async () => {

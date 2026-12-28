@@ -10,26 +10,29 @@ extension RemoteDeviceDirectory.DevicesElement.ConnectionsElement {
 public struct RemoteComputer: Identifiable, Sendable, Equatable {
   public let device: RemoteDeviceDirectory.DevicesElement
   public let connection: RemoteDeviceDirectory.DevicesElement.ConnectionsElement
+  private let isLocal: Bool
   let lastAccessedAt: Date?
   public var id: String { device.id }
   public var name: String { device.displayName }
   public var shared: Bool { device.sharedWithMe == true }
   public var isMac: Bool { device.software?.product == .desktop }
-  public var supportsDesktop: Bool { compatible && connection.supportsRemoteDesktop == true }
+  public var supportsDesktop: Bool {
+    !isLocal && compatible && connection.supportsRemoteDesktop == true
+  }
   public var supportsTerminal: Bool { compatible && connection.supportsTerminal == true }
   public var supportsResources: Bool { compatible && device.supportsResources == true }
   private var compatible: Bool {
     device.supportsTunnelV3 == true && device.serviceSessions == true
   }
 
-  public init?(_ device: RemoteDeviceDirectory.DevicesElement, excluding host: String?) {
-    guard !device.connections.contains(where: { $0.id == host }),
-      let connection = device.connections.first(where: {
-        $0.isComputer && UUID(uuidString: $0.id) != nil
-      })
+  public init?(_ device: RemoteDeviceDirectory.DevicesElement, localHost: String?) {
+    guard let connection = device.connections.first(where: {
+      $0.isComputer && UUID(uuidString: $0.id) != nil
+    })
     else { return nil }
     self.device = device
     self.connection = connection
+    isLocal = device.connections.contains { $0.id == localHost }
     lastAccessedAt = device.lastAccessedAt.flatMap(RemoteDeviceAccessState.parseISO8601)
   }
 
@@ -108,10 +111,10 @@ public struct ComputerClient: Sendable {
     return result.token
   }
 
-  public func computers(excluding host: String?) async throws -> [RemoteComputer] {
+  public func computers(localHost: String?) async throws -> [RemoteComputer] {
     let directory = try await request(
       ApiRoutes.remoteDevicesDirectory, as: RemoteDeviceDirectory.self)
-    return directory.devices.compactMap { RemoteComputer($0, excluding: host) }
+    return directory.devices.compactMap { RemoteComputer($0, localHost: localHost) }
   }
 
   public func presence(_ computer: RemoteComputer) async throws -> ComputerPresence {

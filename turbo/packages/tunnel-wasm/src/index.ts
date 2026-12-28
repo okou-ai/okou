@@ -440,10 +440,15 @@ export function createIrohWasmDialer(
   };
 }
 
-/** Let subscription owners handle a dial timeout separately from session errors. */
+/** Let diagnostics handle dial timeouts and publication changes independently. */
 export async function tryConnectBrowserSession(
   options: Omit<ConnectNodeTunnelV3Options, "loopback">,
-): Promise<NodeTunnelSession | "timed-out"> {
+): Promise<
+  | NodeTunnelSession
+  | "timed-out"
+  | "publication_stale"
+  | "publication_unavailable"
+> {
   try {
     return (await connectNodeTunnelV3(options)).session;
   } catch (error) {
@@ -451,6 +456,13 @@ export async function tryConnectBrowserSession(
     // connectIrohTunnel rejects with a JS string. Keep peer and handshake errors distinct.
     if (error === "iroh-wasm QUIC connect failed: timed out") {
       return "timed-out";
+    }
+    if (
+      error instanceof NodeTunnelError &&
+      (error.code === "publication_stale" ||
+        error.code === "publication_unavailable")
+    ) {
+      return error.code;
     }
     throw error;
   }

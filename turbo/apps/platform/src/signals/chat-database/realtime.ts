@@ -16,19 +16,9 @@ import { logger } from "../log.ts";
 import { reloadThreadGit$ } from "../projects/project-git.ts";
 import { syncProjects$ } from "../projects/projects.ts";
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
-import {
-  setAblyLoop$,
-  setAblyPayloadLoop$,
-  setForegroundPresence$,
-} from "../realtime.ts";
+import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 import { rootVersion$ } from "../root-signal.ts";
-import {
-  createDeferredPromise,
-  detach,
-  Reason,
-  setLoop,
-  throttleCommand,
-} from "../utils.ts";
+import { detach, Reason, throttleCommand } from "../utils.ts";
 import { catchUpChatEventsInDatabase$ } from "./signals.ts";
 
 const L = logger("ChatDatabaseRealtime");
@@ -221,64 +211,6 @@ const reloadQueueDataFromRealtime$ = command(
   },
 );
 
-const setupForegroundPresence$ = command(
-  ({ set }, signal: AbortSignal): void => {
-    signal.throwIfAborted();
-    let desiredVisible = document.visibilityState === "visible";
-    let waitForChange: ReturnType<typeof createDeferredPromise<void>> | null =
-      null;
-    const updateVisibility = (visible: boolean): void => {
-      desiredVisible = visible;
-      if (waitForChange && !waitForChange.settled()) {
-        waitForChange.resolve(undefined);
-      }
-    };
-    document.addEventListener(
-      "visibilitychange",
-      () => {
-        updateVisibility(document.visibilityState === "visible");
-      },
-      { signal },
-    );
-    window.addEventListener(
-      "pageshow",
-      () => {
-        updateVisibility(document.visibilityState === "visible");
-      },
-      { signal },
-    );
-    window.addEventListener(
-      "pagehide",
-      () => {
-        updateVisibility(false);
-      },
-      { signal },
-    );
-
-    // A failed write is not repeated; the next visibility change requests
-    // presence again.
-    let requested = false;
-    setLoop(
-      async (loopSignal) => {
-        const visible = desiredVisible;
-        if (visible !== requested) {
-          requested = visible;
-          await set(setForegroundPresence$, visible, loopSignal);
-          loopSignal.throwIfAborted();
-        }
-        if (desiredVisible === visible) {
-          waitForChange = createDeferredPromise<void>(loopSignal);
-          await waitForChange.promise;
-          loopSignal.throwIfAborted();
-        }
-        return false;
-      },
-      0,
-      signal,
-    );
-  },
-);
-
 export const setupChatDatabaseRealtime$ = command(
   async (
     { set },
@@ -291,7 +223,6 @@ export const setupChatDatabaseRealtime$ = command(
       return;
     }
 
-    set(setupForegroundPresence$, signal);
     const onError = (error: unknown) => {
       L.warn("chat database realtime subscriptions failed", error);
     };

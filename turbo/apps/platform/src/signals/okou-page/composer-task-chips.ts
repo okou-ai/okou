@@ -76,6 +76,7 @@ function createTemplatePersistenceCommands(
 function createShelfCategoryFilters() {
   const presentation$ = state<string>("all");
   const document$ = state<string>("all");
+  const image$ = state<string>("all");
   return {
     presentationCategory$: computed((get) => {
       return get(presentation$);
@@ -89,12 +90,21 @@ function createShelfCategoryFilters() {
     selectDocumentCategory$: command(({ set }, category: string) => {
       set(document$, category);
     }),
+    imageCategory$: computed((get) => {
+      return get(image$);
+    }),
+    selectImageCategory$: command(({ set }, category: string) => {
+      set(image$, category);
+    }),
     resetForTask$: command(({ set }, task: ComposerTask | null) => {
       if (task !== "presentation") {
         set(presentation$, "all");
       }
       if (task !== "document") {
         set(document$, "all");
+      }
+      if (task !== "image") {
+        set(image$, "all");
       }
     }),
   };

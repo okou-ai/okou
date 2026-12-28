@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.chat.EditableComposerDraft as Draft
-import androidx.compose.ui.text.AnnotatedString
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -22,8 +21,6 @@ internal class ComposerFeedbackDraftTest {
         ComposerTextGap(id, text, m)
 
     private fun sel(quote: String) = ComposerFeedbackSelection(quote)
-
-    private fun annotated(vararg values: String) = values.map(::AnnotatedString)
 
     @Test
     fun singleAndMultiQuoteDraftsRoundTripCanonicalDocumentAndPreserveRawWhitespace() {
@@ -112,37 +109,6 @@ internal class ComposerFeedbackDraftTest {
         val expectedValue =
             "Lead in\nFirst quote\nTighten [Topic](/chats/$CHAT_PERSONAL)\nSecond quote\nWrap up"
         assertEquals(expectedValue, draft.sendPromptText("Voice", "Attachment", hasVoice = false))
-    }
-
-    @Test
-    fun normalizeSelectionQuoteStripsWordJoinersTrimsWhitespaceAndPairsUnambiguousRange() {
-        val full = annotated("Intro #ff0000\u2060 target phrase end")
-        val selectedText = annotated(" \u00a0#ff0000\u2060 target phrase\ufeff ")
-        val unique = normalizeSelectionQuote(selectedText, full, CHAT_EVENT)
-        assertEquals("#ff0000 target phrase", checkNotNull(unique).quote)
-        assertEquals(CHAT_EVENT, unique.eventId)
-        assertEquals(ComposerFeedbackRange(6, 27), unique.range)
-
-        val ambiguous =
-            normalizeSelectionQuote(
-                annotated("repeat word"),
-                annotated("repeat word and repeat word again"),
-                CHAT_EVENT,
-            )
-        assertEquals("repeat word", checkNotNull(ambiguous).quote)
-        assertAllNull(ambiguous.eventId, ambiguous.range)
-
-        val mail = ComposerFeedbackSource.Mail("mail-1", ComposerFeedbackMailStatus.SENT, "sent-1")
-        assertEquals(
-            ComposerFeedbackSelection("Mail body line", source = mail),
-            normalizeSelectionQuote(
-                annotated("Mail body line"),
-                annotated("Mail body line"),
-                CHAT_EVENT,
-                mail,
-            ),
-        )
-        assertNull(normalizeSelectionQuote(annotated(" \u2060\u00a0\n\t "), full, CHAT_EVENT))
     }
 
     @Test

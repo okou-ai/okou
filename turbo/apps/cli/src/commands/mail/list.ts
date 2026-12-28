@@ -75,11 +75,7 @@ function printMailRows(rows: readonly MailListRow[], mcpOnly: boolean): void {
       row.connectorSlug === gmailMcp.connectorSlug &&
       row.status === "ready"
     ) {
-      console.log(
-        chalk.dim(
-          `  Gmail uses ${row.connectorSlug} (connectionId ${row.connectionId}).`,
-        ),
-      );
+      console.log(chalk.dim(`  Gmail connection ID: ${row.connectionId}`));
     }
   }
   console.log(
@@ -124,7 +120,7 @@ async function gmailMcpRow(): Promise<MailListRow> {
       getOkouChatThreadId()?.trim().toLowerCase()
   ) {
     return unavailableGmail(
-      "Cannot verify Gmail MCP access for this Chat. Run okou mail list in the current Chat.",
+      "Cannot verify Gmail access for this Chat. Run okou mail list in the current Chat.",
     );
   }
   const accounts = chat.accounts.filter(({ target }) => {
@@ -133,7 +129,7 @@ async function gmailMcpRow(): Promise<MailListRow> {
   const slug = gmailMcp.connectorSlug;
   if (!accounts.length) {
     return unavailableGmail(
-      `Connect Gmail MCP with okou connector oauth start ${slug} --add`,
+      `Connect Gmail with okou connector oauth start ${slug} --add`,
     );
   }
   const current = accounts.find((account) => {
@@ -146,7 +142,7 @@ async function gmailMcpRow(): Promise<MailListRow> {
         return account.enabled;
       })
         ? `${inspect} Select an enabled account with okou connector account switch.`
-        : `Gmail MCP is disabled in this Chat. ${inspect} Request owner approval with okou connector account switch-request.`,
+        : `Gmail is disabled in this Chat. ${inspect} Request owner approval with okou connector account switch-request.`,
     );
   }
 
@@ -180,12 +176,12 @@ async function gmailMcpRow(): Promise<MailListRow> {
       connectionId,
       sender: account.externalEmail,
       status: "reconnect",
-      guidance: `Reconnect Gmail MCP with okou connector oauth start ${slug} --reconnect ${connectionId}`,
+      guidance: `Reconnect Gmail with okou connector oauth start ${slug} --reconnect ${connectionId}`,
     };
   }
   if (!route?.runtimeAvailable) {
     return unavailableGmail(
-      `No usable Gmail MCP sender matches this Chat. Compare okou connector account list ${slug} --json with okou mcp list --json before retrying.`,
+      `No usable Gmail sender matches this Chat. Compare okou connector account list ${slug} --json with okou mcp list --json before retrying.`,
     );
   }
   if (!account.externalEmail?.trim()) {

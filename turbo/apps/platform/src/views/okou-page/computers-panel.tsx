@@ -1,7 +1,7 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ServiceMenu } from "./remote-service-permissions.tsx";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
-import { Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
+import { Button, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import {
   ChevronDown,
@@ -16,7 +16,7 @@ import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { createComputerUseGuideSignals } from "../../signals/computer-use-setup.ts";
 import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
-import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
+import { SearchField } from "./search-field.tsx";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
@@ -28,6 +28,8 @@ import {
 import {
   connectionLabel,
   ComputerGroups,
+  DeviceListIdentity,
+  useDeviceRow,
   deviceLink,
   matchesRemoteDevice,
   RemoteDeviceLoadError,
@@ -121,7 +123,7 @@ function DeviceRow({
   readonly toggle: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const enabled = deviceAccessAllowed(device, time);
+  const row = useDeviceRow(device, time);
   return (
     <Collapsible.Root
       className="@container"
@@ -130,35 +132,23 @@ function DeviceRow({
         toggle(device.id);
       }}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_2rem] items-center">
-        <Collapsible.Trigger
-          render={
-            <Button
-              variant="quiet"
-              highlightWhenOpen
-              className="col-span-full row-start-1 grid h-auto min-h-12 grid-cols-subgrid gap-0 px-0 py-2 text-left font-normal text-foreground"
-            />
-          }
-        >
-          <span className="flex min-w-0 items-center gap-2 px-2">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
-              <Laptop aria-hidden />
-            </span>
-            <span
-              className="truncate text-sm font-medium"
-              title={device.displayName}
-            >
-              {device.displayName}
-            </span>
-          </span>
-          <span className="col-start-3 flex justify-center text-muted-foreground">
-            {expanded ? (
-              <ChevronDown aria-hidden />
-            ) : (
-              <ChevronRight aria-hidden />
-            )}
-          </span>
-        </Collapsible.Trigger>
+      <div className="-mx-2 flex min-w-0 items-center gap-1 rounded-lg px-2 hover:bg-state-hover">
+        <DeviceListIdentity
+          device={device}
+          row={row}
+          renderName={(name) => {
+            return (
+              <Collapsible.Trigger className="flex min-w-0 items-center gap-1 rounded-md text-left">
+                {name}
+                {expanded ? (
+                  <ChevronDown size={14} aria-hidden />
+                ) : (
+                  <ChevronRight size={14} aria-hidden />
+                )}
+              </Collapsible.Trigger>
+            );
+          }}
+        />
         {device.services && (
           <ServiceMenu
             device={device}
@@ -166,7 +156,7 @@ function DeviceRow({
               <Button
                 variant="quiet"
                 size="xs"
-                className="col-start-2 row-start-1 gap-1.5 px-2 text-xs font-normal"
+                className="shrink-0 gap-1.5 px-2 text-xs font-normal"
                 aria-label={t(
                   ($) => {
                     return $.connectors.permissions.title;
@@ -187,7 +177,7 @@ function DeviceRow({
         )}
       </div>
       <Collapsible.Panel className="border-t border-border/50 p-2">
-        <DeviceDetails device={device} enabled={enabled} />
+        <DeviceDetails device={device} enabled={row.allowed} />
       </Collapsible.Panel>
     </Collapsible.Root>
   );
@@ -246,7 +236,9 @@ function DeviceList({
       )}
       {matches.length > 0 && (
         <div className="min-w-0">
-          <ComputerGroups devices={matches}>{renderDevice}</ComputerGroups>
+          <ComputerGroups devices={matches} surface="panel" searching={!!term}>
+            {renderDevice}
+          </ComputerGroups>
         </div>
       )}
     </section>
@@ -275,15 +267,7 @@ export function ComputersPanel({ thread }: { readonly thread: ToolPanel }) {
         />
       )}
       <div className="mx-4 my-3">
-        <Input
-          type="search"
-          value={search}
-          aria-label={label}
-          placeholder={label}
-          onChange={(event) => {
-            change(event.currentTarget.value);
-          }}
-        />
+        <SearchField label={label} value={search} onChange={change} />
       </div>
       <PageScrollArea className="overscroll-contain px-4 pb-3">
         <DeviceList thread={thread} search={search} />

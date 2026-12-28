@@ -473,6 +473,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", group);
 
+    context.registerRunnerControl(hostname, runnerId, 1);
     server.use(
       http.post(
         `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,
@@ -861,7 +862,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       );
 
       const execution = setup.runner.acceptedByRunId.get(activeRunId);
-      expect(execution).toBeDefined();
       expect(execution?.prompt).toContain(deliveryId);
       expect(execution?.prompt).toContain('review with state "approved"');
       expect(execution?.prompt).toContain('"authorAssociation"');
@@ -949,7 +949,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       ).toContain('A GitHub deployment changed to "success".');
 
       const execution = setup.runner.acceptedByRunId.get(activeRunId);
-      expect(execution).toBeDefined();
       expect(execution?.prompt).toContain(
         `a GitHub deployment status changed to "success" (GitHub webhook delivery ${deliveryId}).`,
       );
@@ -1030,7 +1029,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       ).toContain('GitHub user "trusted-user" added a comment.');
 
       const execution = setup.runner.acceptedByRunId.get(activeRunId);
-      expect(execution).toBeDefined();
       expect(execution?.prompt).toContain(
         `GitHub user "trusted-user" created a comment (GitHub webhook delivery ${deliveryId}).`,
       );
@@ -1412,8 +1410,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
           );
         },
       );
-      expect(automationEvent).toBeDefined();
-      expect(promptEvent).toBeDefined();
 
       const automationParts = automationEvent?.userMessage?.parts ?? [];
       const automationPart = automationParts.find((part) => {
@@ -1436,7 +1432,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       );
 
       const execution = setup.runner.acceptedByRunId.get(activeRunId);
-      expect(execution).toBeDefined();
       const okouClaims = readOkouTokenClaims(
         execution?.platformEnvironment.OKOU_TOKEN,
       );

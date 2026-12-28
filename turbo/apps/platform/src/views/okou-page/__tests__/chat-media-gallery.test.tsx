@@ -1,4 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { attachment, serveReference } from "./attachment-preview-boundaries.ts";
 import { HttpResponse } from "msw";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -57,7 +59,7 @@ test("nine numbered references stay inline, even when the gallery is enabled", a
   expect(queryAction("button", "1 / 9 · 1")).toBeNull();
   click(getAction("link", "8"));
   const viewer = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "Next image artifact", viewer));
+  click(await findAction("button", "9 / 9 · 9.png", viewer));
   await waitFor(() => {
     expect(viewer.querySelector("img")).toHaveAttribute(
       "src",
@@ -121,6 +123,55 @@ test("adjacent image and video previews switch in place without moving across pr
   expect(screen.getByRole("img", { name: "Another" })).toBeVisible();
   click(getAction("button", "1 / 3 · 01"));
   expect(film).not.toBeInTheDocument();
+});
+
+test("private videos have distinct strip images before selection and keep the original players", async () => {
+  const train = attachment("Train.mp4", "video/mp4");
+  const orbit = attachment("Orbit.mp4", "video/mp4");
+  const railway = attachment("railway.jpg", "image/jpeg");
+  const rocket = attachment("rocket.jpg", "image/jpeg");
+  const files = [
+    { ...train, previewImageUrl: railway.path },
+    { ...orbit, previewImageUrl: rocket.path },
+    { ...railway, previewImageUrl: undefined },
+    { ...rocket, previewImageUrl: undefined },
+  ];
+  context.mocks.api(
+    artifactReferencesContract.resolve,
+    ({ params, respond }) => {
+      const file = files.find((candidate) => {
+        return candidate.path === "/artifacts/" + params.reference;
+      });
+      if (!file) {
+        throw new Error("Unexpected artifact");
+      }
+      return respond(200, {
+        url: file.url,
+        downloadUrl: file.url,
+        filename: file.filename,
+        contentType: file.contentType,
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        target: { kind: "file", id: file.id },
+        previewImageUrl: file.previewImageUrl,
+      });
+    },
+  );
+  await reply(`![Train](${train.path})\n\n![Orbit](${orbit.path})`);
+  const first = await findAction("button", "1 / 2 · Train");
+  const second = getAction("button", "2 / 2 · Orbit");
+  await waitFor(() => {
+    expect(first.querySelector("img")?.src).toContain("railway.jpg");
+    expect(second.querySelector("img")?.src).toContain("rocket.jpg");
+  });
+  expect(screen.getByLabelText("Train")).toHaveAttribute("src", train.url);
+  click(second);
+  const active = await screen.findByLabelText("Orbit");
+  expect(active).toHaveAttribute("src", orbit.url);
+  expect(active).toHaveAttribute(
+    "poster",
+    expect.stringContaining("rocket.jpg"),
+  );
+  expect(screen.queryByLabelText("Train")).toBeNull();
 });
 
 test("returning to a failed video after loading another lets the reader retry playback", async () => {
@@ -375,7 +426,7 @@ test("a wide cover and eight squares stay together in message and viewer order",
   ).toBeNull();
   click(train);
   const viewer = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "Next image artifact", viewer));
+  click(await findAction("button", "2 / 9 · Island.png", viewer));
   await waitFor(() => {
     expect(viewer.querySelector("img")).toHaveAttribute(
       "src",
@@ -394,6 +445,33 @@ test("portrait thumbnails without preset dimensions narrow the gallery to the wi
   expect(preview.closest("[style*='aspect-ratio']")).toHaveStyle({
     aspectRatio: "0.75",
   });
+});
+
+test("a video poster and its neighbouring photos share one fitted preview", async () => {
+  const film = attachment("Lighthouse.mp4", "video/mp4");
+  serveReference(context, film, prefix + "lighthouse.jpg");
+  await reply(
+    `![Sail](${prefix}sail.png)\n\n![Lighthouse](${film.path})\n\n![Whale](${prefix}whale.png)`,
+  );
+  const first = await findAction("button", "1 / 3 · Sail");
+  const middle = getAction("button", "2 / 3 · Lighthouse");
+  const last = getAction("button", "3 / 3 · Whale");
+  loaded(first.querySelector("img"), 128, 80);
+  loaded(last.querySelector("img"), 128, 80);
+  await waitFor(() => {
+    expect(middle.querySelector("img")?.src).toContain("lighthouse.jpg");
+  });
+  loaded(middle.querySelector("img"), 128, 80);
+  const photo = screen.getByRole("img", { name: "Sail" });
+  const fitted = { aspectRatio: "1.6" };
+  expect(photo.closest("[style*='aspect-ratio']")).toHaveStyle(fitted);
+  click(middle);
+  const player = await screen.findByLabelText("Lighthouse");
+  expect(player).toHaveAttribute("src", film.url);
+  expect(player.closest("[style*='aspect-ratio']")).toHaveStyle(fitted);
+  click(last);
+  const whale = await screen.findByRole("img", { name: "Whale" });
+  expect(whale.closest("[style*='aspect-ratio']")).toHaveStyle(fitted);
 });
 
 test("late thumbnails preserve the selection and swipe order across different shapes", async () => {
@@ -439,7 +517,7 @@ test("explicit images open in message order", async () => {
 
   click(train);
   const viewer = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "Next image artifact", viewer));
+  click(await findAction("button", "2 / 2 · book", viewer));
   await waitFor(() => {
     expect(viewer.querySelector("img")).toHaveAttribute(
       "src",
@@ -473,7 +551,7 @@ test("sized previews separate consecutive heights before load and keep viewer or
   expect(beach.closest("a")).toHaveAttribute("href", prefix + "beach.png");
   click(beach);
   const viewer = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "Next image artifact", viewer));
+  click(await findAction("button", "3 / 5 · book.png", viewer));
   await waitFor(() => {
     expect(viewer.querySelector("img")).toHaveAttribute(
       "src",

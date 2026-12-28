@@ -23,19 +23,37 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+  ])("keeps %s off for staff until explicitly enabled", (key) => {
+    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
+    expect(
+      isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, staff),
+    ).toBe(true);
+    expect(isFeatureEnabled(key, staff)).toBe(false);
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    const states = getAllFeatureStates({
+      ...staff,
+      overrides: { [key]: true },
+    });
+    expect(states[FeatureSwitchKey.GoogleDriveOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+    );
+  });
+
+  it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.OkouChromeExtension,
-    FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.ChatExternalLinkCopy,
-    FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
-    FeatureSwitchKey.ImagePanelThumbnails,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
-    FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,
@@ -45,9 +63,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.ImageGenerationNativeCopy,
-    FeatureSwitchKey.PresentationColorSwatches,
-    FeatureSwitchKey.PresentationColorThemeSync,
-    FeatureSwitchKey.ComposerWebsiteCategories,
+    FeatureSwitchKey.PresentationColorThemes,
     FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
     FeatureSwitchKey.FullBleedPresentationPreview,
@@ -69,13 +85,13 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.TemplateUsage, "internal"],
+    [FeatureSwitchKey.ComposerImageCategories, "released"],
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.NewYear, "released"],
-    [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
-    [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
-    [FeatureSwitchKey.WorkspaceComputers, "released"],
-    [FeatureSwitchKey.ProjectGitStatus, "released"],
+    [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
+    [FeatureSwitchKey.PresentationTemplatePage, "released"],
+    [FeatureSwitchKey.ImagePanelThumbnails, "released"],
+    [FeatureSwitchKey.ChatForms, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -96,8 +112,10 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("keeps voice-only recording opt-in for all workspaces", () => {
-    const key = FeatureSwitchKey.ComposerVoiceOnly;
+  it.each([
+    FeatureSwitchKey.ComposerVoiceOnly,
+    FeatureSwitchKey.ChallengeTemplates,
+  ])("keeps %s opt-in for all workspaces", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
       expect(getAllFeatureStates({ orgId })[key]).toBe(false);
@@ -337,14 +355,11 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
     );
-    expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
+    expect(metadata[FeatureSwitchKey.DeveloperOnboarding].rolloutStage).toBe(
       "released",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
-      "released",
-    );
   });
 });
 

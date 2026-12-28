@@ -1,5 +1,5 @@
 import { createControlPool } from "../control-pool";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   EXEC_MESSAGE,
   ExecMessageDecoder,
@@ -8,11 +8,14 @@ import {
 import { openNodeExec } from "../exec";
 import { TestNode, encodeJson, type NodeHandlers } from "./test-node";
 import { nodeTunnelFetch, type NodeTunnelRequest } from "../http";
+import { openResourceStream } from "../resources";
 import {
   type NativeTunnelLink,
   NodeTunnelError,
   startTunnelSession,
 } from "../session";
+import { createNodeSubscription } from "../subscription";
+import { ByteStreamChannel } from "../v3/mux";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const encoder = new TextEncoder();
@@ -127,6 +130,31 @@ describe("Control session ownership", () => {
     const next = await pool.acquire(NODE_ID, resources.signal, open);
     expect(dials).toBe(2);
     next.release();
+  });
+  it("cancels a resource read without failing the shared control session", async () => {
+    const link = fakeNode(async (stream) => {
+      await stream.accept();
+      await new Response(stream.body().readable).text();
+      stream.send(
+        encoder.encode(
+          "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {}\n\n",
+        ),
+      );
+    });
+    const session = await start(link);
+    const owner = new AbortController();
+    const body = await openResourceStream(session, owner.signal);
+    if (!body || body instanceof Error) {
+      throw new Error("Missing resource stream");
+    }
+    const chunks = body[Symbol.asyncIterator]();
+    await expect(chunks.next()).resolves.toMatchObject({ done: false });
+    const pending = chunks.next();
+    owner.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await session.reauth("next");
+    expect(session.welcome.ticketExp).toBe(42);
+    session.close();
   });
   it("keeps an admitted desktop alive when a sibling cannot renew", async () => {
     let time = 0;
@@ -478,6 +506,191 @@ describe("node tunnel session", () => {
     await expect(link.closed).resolves.toBe("handshake failed");
   });
 
+  it("keeps the peer close when opening the control stream also fails", async () => {
+    const peer = fakeNode();
+    const close = vi.fn<NativeTunnelLink["close"]>(peer.close.bind(peer));
+    const started = start({
+      closed: peer.closed,
+      close,
+      streamCount: 0,
+      async open() {
+        throw new Error(await peer.closed);
+      },
+    });
+    peer.close(`aborted by peer: ${NODE_ID}`);
+    await expect(started).rejects.toStrictEqual(
+      new NodeTunnelError(
+        "handshake_closed",
+        "Peer aborted the tunnel while opening the control stream",
+      ),
+    );
+    expect(close).toHaveBeenCalledExactlyOnceWith("handshake failed", "abort");
+  });
+
+  it.each(["owner", "peer"])(
+    "releases a late control stream after %s shutdown without sending hello",
+    async (source) => {
+      const owner = new AbortController();
+      const peer = fakeNode();
+      const close = vi.fn<NativeTunnelLink["close"]>();
+      const started = start(
+        {
+          closed: peer.closed,
+          close,
+          streamCount: 0,
+          open: peer.open.bind(peer),
+        },
+        owner.signal,
+      );
+      if (source === "owner") {
+        owner.abort();
+        await expect(started).rejects.toBe(owner.signal.reason);
+        expect(close).toHaveBeenCalledExactlyOnceWith("aborted", "abort");
+      } else {
+        peer.close(`aborted by peer: ${NODE_ID}`);
+        await expect(started).rejects.toStrictEqual(
+          new NodeTunnelError(
+            "handshake_closed",
+            "Peer aborted the tunnel while opening the control stream",
+          ),
+        );
+        expect(close).toHaveBeenCalledExactlyOnceWith(
+          "handshake failed",
+          "abort",
+        );
+      }
+      expect(peer.streamCount).toBe(0);
+      expect(peer.controls).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    {
+      source: "WASM peer abort",
+      failure: `iroh-wasm open_bi failed: aborted by peer: ${NODE_ID}`,
+      expected: new NodeTunnelError(
+        "handshake_closed",
+        "Peer aborted the tunnel while opening the control stream",
+      ),
+    },
+    {
+      source: "unexpected adapter error",
+      failure: new TypeError("Adapter failed"),
+      expected: new TypeError("Adapter failed"),
+    },
+  ])(
+    "reports $source before the control stream opens",
+    async ({ failure, expected }) => {
+      const link = fakeNode();
+      const started = start({
+        closed: link.closed,
+        close: link.close.bind(link),
+        streamCount: 0,
+        async open() {
+          throw failure;
+        },
+      });
+      await expect(started).rejects.toStrictEqual(expected);
+      await expect(link.closed).resolves.toBe("handshake failed");
+    },
+  );
+
+  it.each([
+    [
+      `aborted by peer: ${NODE_ID}`,
+      "Peer aborted the tunnel while awaiting welcome",
+    ],
+    [
+      `disconnected from ${NODE_ID}`,
+      "Tunnel link closed while awaiting welcome",
+    ],
+  ])("omits transport details from %s", async (reason, message) => {
+    const owner = new AbortController();
+    let disconnect!: (reason: string) => void;
+    const closed = new Promise<string>((resolve) => {
+      disconnect = resolve;
+    });
+    const peer = new TestNode({
+      control() {
+        disconnect(reason);
+      },
+      onClose() {
+        owner.abort();
+      },
+    });
+    const close = vi.fn<NativeTunnelLink["close"]>(peer.close.bind(peer));
+    const link = { closed, close, streamCount: 0, open: peer.open.bind(peer) };
+    await expect(start(link, owner.signal)).rejects.toStrictEqual(
+      new NodeTunnelError("handshake_closed", message),
+    );
+    expect(close).toHaveBeenCalledExactlyOnceWith("handshake failed", "abort");
+    expect(peer.streamCount).toBe(0);
+  });
+
+  it.each(["owner", "peer", "refusal"])(
+    "keeps the first result when the %s ends startup just after the control reply",
+    async (source) => {
+      const owner = new AbortController();
+      const reason = new DOMException("Panel closed", "AbortError");
+      const peer = fakeNode();
+      const close = vi.fn<NativeTunnelLink["close"]>((message) => {
+        peer.close(message);
+        owner.abort(reason);
+      });
+      async function* responses() {
+        const payload = encodeJson(
+          source === "refusal"
+            ? {
+                type: "error",
+                code: "policy_denied",
+                message: "No matching publication",
+              }
+            : WELCOME,
+        );
+        const size = new Uint8Array(4);
+        new DataView(size.buffer).setUint32(0, payload.length);
+        yield size;
+        yield payload;
+        // The next read starts once the session has consumed the reply.
+        if (source === "owner") owner.abort(reason);
+        else peer.close(`aborted by peer: ${NODE_ID}`);
+      }
+      const started = start(
+        {
+          closed: peer.closed,
+          close,
+          streamCount: 0,
+          async open() {
+            return new ByteStreamChannel({
+              readable: responses(),
+              writable: new WritableStream(),
+              abort() {},
+              onClose() {},
+            });
+          },
+        },
+        owner.signal,
+      );
+      if (source === "owner") {
+        await expect(started).rejects.toBe(reason);
+        expect(close).toHaveBeenCalledExactlyOnceWith("aborted", "abort");
+      } else {
+        await expect(started).rejects.toStrictEqual(
+          source === "refusal"
+            ? new NodeTunnelError("policy_denied", "No matching publication")
+            : new NodeTunnelError(
+                "handshake_closed",
+                "Peer aborted the tunnel after welcome, before session handoff",
+              ),
+        );
+        expect(close).toHaveBeenCalledExactlyOnceWith(
+          "handshake failed",
+          "abort",
+        );
+      }
+    },
+  );
+
   it("surfaces handshake errors with their protocol code", async () => {
     const link = fakeNode(undefined, {
       type: "error",
@@ -502,6 +715,33 @@ describe("node tunnel session", () => {
     await expect(session.openStream("svc:fs")).rejects.toMatchObject({
       code: "refused",
     });
+  });
+
+  it("distinguishes a lost diagnostics OPEN reply from a node refusal", async () => {
+    const service = "svc:agent:context";
+    let attempts = 0;
+    const link = fakeNode(
+      (stream) => {
+        attempts++;
+        if (attempts === 1) {
+          stream.reset();
+          return;
+        }
+        return stream.sendHeader({ type: "error", code: "refused" });
+      },
+      { ...WELCOME, kind: "sandbox", services: [service] },
+    );
+    const session = await start(link);
+    const { signal } = new AbortController();
+    const subscription = createNodeSubscription(service, signal);
+    const open = () => {
+      return subscription.open(session.openStream(service, { signal }));
+    };
+    await expect(open()).rejects.toMatchObject({
+      diagnostics: { service, phase: "opening", owner_closed: false },
+    });
+    await expect(open()).rejects.toMatchObject({ code: "refused" });
+    session.close();
   });
 
   it("refuses new streams after GOAWAY", async () => {
@@ -531,6 +771,29 @@ describe("node tunnel session", () => {
     const session = await start(link);
     await session.reauth("next");
     expect(session.welcome.ticketExp).toBe(42);
+  });
+
+  it("keeps a disconnect before the first target stream distinct from a failed handshake", async () => {
+    const link = fakeNode();
+    const session = await start(link);
+    link.close(`aborted by peer: ${NODE_ID}`);
+    await session.closed;
+    await expect(session.openStream("svc:meta")).rejects.toStrictEqual(
+      new NodeTunnelError("internal", "Tunnel link closed after startup"),
+    );
+  });
+
+  it("keeps an interrupted renewal distinct from the initial handshake", async () => {
+    const link = new TestNode({
+      control(request) {
+        if (request.type === "hello") return WELCOME;
+        link.close("connection lost");
+      },
+    });
+    const session = await start(link);
+    await expect(session.reauth("next")).rejects.toStrictEqual(
+      new NodeTunnelError("internal", "connection lost"),
+    );
   });
 
   it("rejects re-authentication at once when the session has closed", async () => {

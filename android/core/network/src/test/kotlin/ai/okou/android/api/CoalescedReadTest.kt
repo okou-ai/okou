@@ -147,6 +147,29 @@ class CoalescedReadTest {
     }
 
     @Test
+    fun pauseKeepsOnlyScheduledRetriesAndRechecksEligibilityAtDispatch() = runTest {
+        var active = true
+        val slot =
+            SlotHarness(scope = this, canRead = { active }) { attempt ->
+                if (attempt == 1) throw httpError(429, retryAfter = 9)
+                awaitCancellation()
+            }
+        runStep { slot.refresh() }
+        active = false
+        slot.cancel(keepScheduledRetry = true)
+        advanceTimeBy(9_000)
+        assertTrue(slot.running)
+        runCurrent()
+        slot.assertFinished(attempts = 1)
+
+        active = true
+        runStep { slot.refresh() }
+        active = false
+        runStep { slot.cancel(keepScheduledRetry = true) }
+        slot.assertFinished(attempts = 2, finishes = 2)
+    }
+
+    @Test
     fun cancelClearsQueuedRerunAndFiresOnFinishOnce() = runTest {
         val gate = CompletableDeferred<String>()
         val slot = SlotHarness(scope = this) { gate.await() }
@@ -719,5 +742,5 @@ private class SlotHarness(
 
     fun replace(keepScheduledRetry: Boolean = false) = slot.replace(keepScheduledRetry)
 
-    fun cancel() = slot.cancel()
+    fun cancel(keepScheduledRetry: Boolean = false) = slot.cancel(keepScheduledRetry)
 }

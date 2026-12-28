@@ -168,34 +168,40 @@ describe("createIrohWasmDialer", () => {
     },
   );
 
-  it("propagates a session handshake timeout after the QUIC dial succeeds", async () => {
-    const { target, ticket, signal } = controllerParams(
-      new AbortController().signal,
-    );
-    const { stream } = makeMockBiStream([
-      frameJson({ type: "error", code: "timeout", message: "timed out" }),
-    ]);
-    const pureBrowserDialer = createIrohWasmDialer({
-      loadWasm: () => {
-        return Promise.resolve();
-      },
-      connectFn: () => {
-        return Promise.resolve(connection(stream));
-      },
-    });
-    await expect(
-      tryConnectBrowserSession({
-        connect: {
-          target,
-          ticket,
-          ticketExp: Math.floor(Date.now() / 1000) + 60,
+  it.each([
+    { code: "timeout", message: "timed out" },
+    { code: "policy_denied", message: "No matching publication" },
+  ])(
+    "propagates a $code handshake failure after a successful dial",
+    async (error) => {
+      const { target, ticket, signal } = controllerParams(
+        new AbortController().signal,
+      );
+      const { stream } = makeMockBiStream([
+        frameJson({ type: "error", ...error }),
+      ]);
+      const pureBrowserDialer = createIrohWasmDialer({
+        loadWasm: () => {
+          return Promise.resolve();
         },
-        signal,
-        client: CLIENT,
-        pureBrowserDialer,
-      }),
-    ).rejects.toMatchObject({ code: "timeout", message: "timed out" });
-  });
+        connectFn: () => {
+          return Promise.resolve(connection(stream));
+        },
+      });
+      await expect(
+        tryConnectBrowserSession({
+          connect: {
+            target,
+            ticket,
+            ticketExp: Math.floor(Date.now() / 1000) + 60,
+          },
+          signal,
+          client: CLIENT,
+          pureBrowserDialer,
+        }),
+      ).rejects.toMatchObject(error);
+    },
+  );
 
   it("keeps reading after local FIN and releases a reset stream once", async () => {
     let send!: (chunk: Uint8Array) => void;

@@ -206,11 +206,11 @@ Await or return finite work. At a DOM callback that cannot await, use
 `detach(save(signal), Reason.DomCallback)`. An empty catch or `void` leaves
 the work outside [test teardown](app-testing.md#test-context-and-cleanup).
 
-`ccstate/no-with-cleanup` prohibits new `withCleanup` usages. Existing references
-have next-line waivers dated `20261022`; remove the waiver with the reference and
-do not copy it to new work. See [withCleanup](signals/withCleanup.md) for the
-anti-patterns and alternatives. A local `finally` is not a migration if it merely
-moves duplicated loading/error state or redundant cancellation bookkeeping.
+`ccstate/no-with-cleanup` prohibits new `withCleanup` usages. If a reload
+restores the page, drop the failure callback. Let the server clean up
+persistent resources. Existing frontend references have next-line waivers
+dated `20261228`. Remove the waiver with the reference. See
+[why Platform bans withCleanup](../apps/withCleanup.md) for examples.
 
 `ccstate/no-settle` and `ccstate/no-best-effort` prohibit new `settle` and
 `bestEffort` usages. Existing references have next-line waivers dated
@@ -221,9 +221,8 @@ notifications instead of rolling back optimistic state.
 
 The `no-with-cleanup`, `no-settle`, `no-best-effort`, and `no-on-rejection`
 rules track runtime references to the helper binding both through imports and
-inside `signals/utils.ts`. Moving an existing wrapper into that module must
-move its next-line waiver with the reference; centralization does not remove
-legacy usage from the lint inventory. New unwaived references remain errors.
+inside `signals/utils.ts`. Centralizing a call in that module still counts as
+a use. New unwaived references remain errors.
 
 `readImageDimensions` inherits the workspace dialog signal. Load, decode error,
 and cancellation all release the image listeners and object URL. Browser event

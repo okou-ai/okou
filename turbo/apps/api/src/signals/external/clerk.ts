@@ -1,5 +1,14 @@
 import { computed, type Computed } from "ccstate";
 
+import {
+  clerkInstrumentHandler,
+  generateProtectedResourceMetadata,
+  isClerkAuthInfo,
+  McpAuthError,
+  type ClerkAuthInfo,
+} from "@clerk/mcp-tools/hono";
+import type { Context } from "hono";
+import { decodeJwt } from "@clerk/backend/jwt";
 import { createClerkClient, verifyToken } from "@clerk/backend";
 import {
   ClerkAPIResponseError,
@@ -16,6 +25,7 @@ import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import {
   safeJsonParse,
+  safeSync,
   settle,
   settleIncludingAbort,
   startUntrackedBestEffortCleanup,
@@ -45,6 +55,124 @@ const oauthClaimsSchema = object({
   scope: string().optional(),
   scp: array(string().min(1)).optional(),
 });
+
+// Clerk's reduced OAuth auth object omits the organization and expiration.
+// Only decode the exact JWT the Clerk adapter has already authenticated.
+function verifiedMcpIdentity(
+  auth: ClerkAuthInfo,
+  issuer: string,
+  exclusiveResource?: string,
+): ClerkOAuthIdentity | undefined {
+  if (!isClerkOAuthAccessToken(auth.token)) {
+    return undefined;
+  }
+  const decoded = safeSync(() => {
+    return decodeJwt(auth.token).payload;
+  });
+  if ("error" in decoded || decoded.ok.iss !== issuer) {
+    return undefined;
+  }
+  const { aud } = decoded.ok;
+  const audiences = Array.isArray(aud) ? aud : [aud];
+  if (
+    exclusiveResource &&
+    (audiences.length !== 1 || audiences[0] !== exclusiveResource)
+  ) {
+    return undefined;
+  }
+  const claims = oauthClaimsSchema.safeParse(decoded.ok);
+  if (
+    !claims.success ||
+    claims.data.sub !== auth.extra.userId ||
+    claims.data.client_id !== auth.clientId
+  ) {
+    return undefined;
+  }
+  return {
+    userId: auth.extra.userId,
+    orgId: claims.data.org_id,
+    clientId: auth.clientId,
+    scopes: auth.scopes,
+    expiresAt: claims.data.exp,
+  };
+}
+
+// Preserve the original authInfo object for Clerk's per-request attribution.
+// The rest of the application only needs the MCP transport's structural fields.
+export interface ClerkMcpGrant {
+  readonly principal: ClerkOAuthIdentity;
+  readonly authInfo: { token: string; clientId: string; scopes: string[] };
+}
+
+declare module "hono" {
+  interface ContextVariableMap {
+    clerkMcpGrant?: ClerkMcpGrant;
+  }
+}
+
+export function clerkMcpMetadata(
+  resource: string,
+  issuer: string,
+  scopes: readonly string[],
+) {
+  return generateProtectedResourceMetadata({
+    resourceUrl: resource,
+    authServerUrl: issuer,
+    properties: {
+      resource_name: "Okou MCP",
+      scopes_supported: [...scopes],
+    },
+  });
+}
+
+export async function serveClerkMcp(
+  context: Context,
+  options: {
+    readonly resourceUrl: string;
+    readonly issuer: string;
+    readonly debug: boolean;
+    readonly challengeScopes: readonly string[];
+  },
+  handler: () => Promise<Response>,
+): Promise<Response | undefined> {
+  const dispatch = clerkInstrumentHandler(
+    async (_request, { authInfo }) => {
+      if (isClerkAuthInfo(authInfo)) {
+        const principal = verifiedMcpIdentity(
+          authInfo,
+          options.issuer,
+          options.debug ? options.resourceUrl : undefined,
+        );
+        if (principal) {
+          context.set("clerkMcpGrant", { principal, authInfo });
+        }
+      }
+      return await handler();
+    },
+    {
+      resourceUrl: options.resourceUrl,
+      clerkClient: clerkSdk(),
+      discoverable: false,
+      challengeScopes: options.challengeScopes,
+      // The Debug identity probe is not a second tool call.
+      reporting: options.debug
+        ? false
+        : {
+            identity: true,
+            serverName: "okou",
+            secretKey: env("CLERK_SECRET_KEY"),
+          },
+    },
+  );
+  const result = await settle(dispatch(context));
+  if (result.ok) {
+    return result.value;
+  }
+  if (result.error instanceof McpAuthError) {
+    return undefined;
+  }
+  throw result.error;
+}
 
 const invalidOAuthTokenReasons: readonly string[] = Object.freeze([
   TokenVerificationErrorReason.TokenExpired,

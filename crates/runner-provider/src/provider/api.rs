@@ -2,7 +2,6 @@
 mod execution_inputs;
 mod response_decode;
 mod session_upload;
-use super::api_ably_supervisor::{AblySupervisor, AblySupervisorConfig};
 use super::api_cancellation_reconciliation::CancellationReconciliation;
 use super::builtin_firewall_catalog::{
     BuiltinFirewallCatalog, BuiltinFirewallCatalogRefreshController,
@@ -38,7 +37,7 @@ use runner_types::types::{
     ExecutionContext, HeartbeatState,
 };
 use serde::Deserialize;
-pub use session_upload::{SessionBackupWriter, SessionPutResult, SessionUpload};
+pub use session_upload::{SessionBackupWriter, SessionGrantError, SessionPutError, SessionUpload};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -174,12 +173,10 @@ impl DegradationEpisodeTracker {
 
 pub struct ApiProvider {
     api: ApiClient,
-    group: String,
-    ably_supervisor: Mutex<Option<AblySupervisor>>,
     cancel_tokens: RunCancellationRegistry,
     cancellation_reconciliation: CancellationReconciliation,
     connector_runtime_sync: ConnectorRuntimeSyncHandle,
-    ably_side_message_handler: Option<Arc<dyn super::AblySideMessageHandler>>,
+    browser_control: Option<Arc<dyn super::BrowserControl>>,
     builtin_firewall_catalog_refresh: BuiltinFirewallCatalogRefreshController,
     active_input_notifications: ActiveInputNotifications,
     heartbeat_degradation_tracker: DegradationEpisodeTracker,
@@ -192,7 +189,7 @@ pub struct BuiltinFirewallCatalogCachePaths {
 }
 
 pub struct ApiProviderConfig {
-    pub ably_side_message_handler: Option<Arc<dyn super::AblySideMessageHandler>>,
+    pub browser_control: Option<Arc<dyn super::BrowserControl>>,
     pub runner_identity: RunnerProcessIdentity,
     pub group: String,
 }
@@ -207,11 +204,8 @@ impl ApiProvider {
         cancel: CancellationToken,
         cancel_tokens: RunCancellationRegistry,
     ) -> Arc<Self> {
-        let cancellation_reconciliation = CancellationReconciliation::new(
-            http.clone(),
-            config.group.clone(),
-            config.runner_identity,
-        );
+        let cancellation_reconciliation =
+            CancellationReconciliation::new(http.clone(), config.group, config.runner_identity);
         let api = ApiClient::new(http, token);
         let connector_runtime_sync = ConnectorRuntimeSyncHandle::new(api.clone());
         let builtin_firewall_catalog_refresh = BuiltinFirewallCatalogRefreshController::new(
@@ -222,12 +216,10 @@ impl ApiProvider {
         );
         Arc::new(Self {
             api,
-            group: config.group,
-            ably_supervisor: Mutex::new(None),
             cancel_tokens,
             cancellation_reconciliation,
             connector_runtime_sync,
-            ably_side_message_handler: config.ably_side_message_handler,
+            browser_control: config.browser_control,
             builtin_firewall_catalog_refresh,
             active_input_notifications: ActiveInputNotifications::new(),
             heartbeat_degradation_tracker: DegradationEpisodeTracker::new(),
@@ -241,23 +233,6 @@ impl ApiProvider {
 
     pub fn session_backup_reader(&self, identity: RunnerProcessIdentity) -> SessionBackupReader {
         SessionBackupReader::new(self.api.clone(), identity)
-    }
-
-    async fn ensure_ably_supervisor_started(&self) {
-        let mut ably_supervisor = self.ably_supervisor.lock().await;
-        if ably_supervisor.is_some() {
-            return;
-        }
-
-        *ably_supervisor = Some(AblySupervisor::spawn(AblySupervisorConfig {
-            api: self.api.clone(),
-            group: self.group.clone(),
-            cancel_tokens: self.cancel_tokens.clone(),
-            connector_runtime_sync: self.connector_runtime_sync.clone(),
-            ably_side_message_handler: self.ably_side_message_handler.clone(),
-            active_input_notifications: self.active_input_notifications.clone(),
-            provider_cancel: self.cancel.clone(),
-        }));
     }
 
     async fn record_heartbeat_failure_at(
@@ -295,6 +270,16 @@ impl ApiProvider {
 
 #[async_trait::async_trait]
 impl JobProvider for ApiProvider {
+    fn run_control(&self) -> Option<super::RunControl> {
+        Some(super::RunControl {
+            cancellations: self.cancel_tokens.clone(),
+            input: self.active_input_notifications.clone(),
+            connectors: self.connector_runtime_sync.clone(),
+            browser: self.browser_control.clone(),
+            shutdown: self.cancellation_reconciliation.shutdown_token(),
+        })
+    }
+
     async fn prepare_startup_readiness(&self) -> ProviderResult<()> {
         self.builtin_firewall_catalog_refresh
             .prepare_startup_readiness()
@@ -304,7 +289,6 @@ impl JobProvider for ApiProvider {
                 "provider startup readiness cancelled".to_string(),
             ));
         }
-        self.ensure_ably_supervisor_started().await;
         Ok(())
     }
 
@@ -342,13 +326,6 @@ impl JobProvider for ApiProvider {
 
     async fn shutdown(&self) {
         self.cancellation_reconciliation.shutdown().await;
-        {
-            let mut owner = self.ably_supervisor.lock().await;
-            if let Some(supervisor) = owner.as_ref() {
-                supervisor.shutdown().await;
-                *owner = None;
-            }
-        }
         self.connector_runtime_sync.shutdown().await;
         self.builtin_firewall_catalog_refresh.shutdown().await;
     }
@@ -802,23 +779,6 @@ impl ApiClient {
         check_api_status(resp, "complete").await?;
 
         Ok(())
-    }
-
-    /// Fetch an Ably token for subscribing to runner group notifications.
-    pub(super) async fn realtime_token(
-        &self,
-        group: &str,
-    ) -> ProviderResult<ably_subscriber::TokenRequest> {
-        let resp = send_api(
-            self.http
-                .request_route(routes::runners::realtime::token::CREATE, &self.token)
-                .json(&serde_json::json!({ "group": group })),
-            "realtime token",
-        )
-        .await?;
-
-        let resp = check_api_status(resp, "realtime token").await?;
-        decode_api_json(resp, "realtime token").await
     }
 
     pub(super) async fn sync_connector_runtime(

@@ -680,9 +680,21 @@ test("chat-private-artifact-previews-009 the assistant's two private pictures ke
   const thumbs = [west.src, east.src];
   click(west);
   const dialog = await previewImage(first.url);
-  click(await findAction("button", "Next image artifact", dialog));
+  click(
+    await findAction(
+      "button",
+      "2 / 2 · " + second.path.slice("/artifacts/".length),
+      dialog,
+    ),
+  );
   await previewImage(second.url);
-  click(await findAction("button", "Previous image artifact", dialog));
+  click(
+    await findAction(
+      "button",
+      "1 / 2 · " + first.path.slice("/artifacts/".length),
+      dialog,
+    ),
+  );
   await previewImage(first.url);
   expect(screen.getByAltText("West map")).toHaveAttribute("src", thumbs[0]);
   expect(screen.getByAltText("Site survey")).toHaveAttribute("src", thumbs[1]);
@@ -809,7 +821,7 @@ async function secondSlide(html: string) {
     return expect(editor).toHaveTextContent(deck.title);
   });
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 2");
   const choice = await findAction("button", "Preview slide 2", modal);

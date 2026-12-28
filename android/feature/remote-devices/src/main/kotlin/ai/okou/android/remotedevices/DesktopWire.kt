@@ -38,14 +38,18 @@ internal enum class DesktopController {
     }
 }
 
-private suspend fun ComputerStream.claimDesktop(confirm: suspend (DesktopController) -> Unit) {
+internal data class DesktopAdmission(val display: DisplaySpec, val inherited: PrivacyStyle?)
+
+private suspend fun ComputerStream.claimDesktop(
+    confirm: suspend (DesktopController) -> Unit,
+): PrivacyStyle? {
     val owner = handshake { read(1).single().toInt() }
-    if (owner == 0) return
+    if (owner == 0) return null
     handshake(timeoutMillis = 60_000) { confirm(DesktopController.decode(owner)) }
-    handshake {
+    return handshake {
         write(byteArrayOf(1))
-        // The host retains the cover. Android has no local cover preference to restore.
-        require(read(1).single().toInt() in 0..4)
+        PrivacyStyle.entries.getOrNull(read(1).single().toInt())
+            ?: throw SessionException(ViewerFailure.Unsupported)
     }
 }
 
@@ -54,7 +58,7 @@ internal suspend fun ComputerStream.negotiateDesktop(
     limit: CaptureLimit = CaptureLimit.FullHd,
     displaySwitch: Boolean = false,
     confirm: (suspend (DesktopController) -> Unit)? = null,
-): DisplaySpec {
+): DesktopAdmission {
     handshake {
         if (codecs == 0 || !read(4).contentEquals("OKS2".encodeToByteArray())) {
             throw SessionException(ViewerFailure.Unsupported)
@@ -63,7 +67,7 @@ internal suspend fun ComputerStream.negotiateDesktop(
         if (displaySwitch && confirm != null) write(byteArrayOf((flags or 128).toByte(), 5))
         else write(byteArrayOf(flags.toByte()))
     }
-    if (displaySwitch && confirm != null) claimDesktop(confirm)
+    val inherited = if (displaySwitch && confirm != null) claimDesktop(confirm) else null
     // The host allows 90 seconds for capture setup, including the Wayland consent dialog.
     val header = ByteBuffer.wrap(handshake(timeoutMillis = 90_000) { read(6) })
     val width = header.short.toInt() and 0xffff
@@ -72,7 +76,7 @@ internal suspend fun ComputerStream.negotiateDesktop(
     require(width in 1..limit.width && height in 1..limit.height)
     require((codec == Avc || codec == Hevc) && (codec and codecs) != 0)
     handshake { write(ByteArray(4)) }
-    return DisplaySpec(width, height, codec)
+    return DesktopAdmission(DisplaySpec(width, height, codec), inherited)
 }
 
 internal sealed interface DesktopPacket
@@ -124,6 +128,7 @@ private fun readDisplays(bytes: ByteArray): DisplayCatalog =
 
 internal suspend fun ComputerStream.readDesktopPacket(
     displaySwitch: Boolean,
+    privacy: ((PrivacyStyle, PrivacyEvent) -> Unit)? = null,
     acknowledge: suspend () -> Unit,
 ): DesktopPacket {
     while (true) {
@@ -135,7 +140,15 @@ internal suspend fun ComputerStream.readDesktopPacket(
             kind == 3 && length in 1..65536 -> read(length)
             kind == 4 && displaySwitch && length in 16..(16 + 64 * 9) && (length - 16) % 9 == 0 ->
                 return readDisplays(read(length))
-            kind == 6 && displaySwitch && length == 2 -> read(length)
+            kind == 6 && displaySwitch && privacy != null && length == 2 -> {
+                val status = read(length)
+                privacy(
+                    PrivacyStyle.entries.getOrNull(status[0].toInt())
+                        ?: throw SessionException(ViewerFailure.Unsupported),
+                    PrivacyEvent.entries.getOrNull(status[1].toInt())
+                        ?: throw SessionException(ViewerFailure.Unsupported),
+                )
+            }
             kind == 7 && displaySwitch && length == 1 ->
                 throw SessionException(
                     ViewerFailure.Disconnected,
@@ -270,6 +283,16 @@ private constructor(
 
     fun selectDisplay(id: Int) {
         enqueueOrDisconnect(Packet(ByteBuffer.allocate(5).put(4).putInt(id).array(), null))
+    }
+
+    fun setPrivacy(style: PrivacyStyle) {
+        enqueueOrDisconnect(Packet(byteArrayOf(8, style.ordinal.toByte()), null))
+    }
+
+    fun changeQuality(limit: CaptureLimit) {
+        // Command 9 takes an explicit ceiling. Auto uses 1080p on this transport.
+        val ceiling = if (limit == CaptureLimit.Auto) CaptureLimit.FullHd else limit
+        enqueueOrDisconnect(Packet(byteArrayOf(9, (ceiling.bits shr 3).toByte()), null))
     }
 
     suspend fun ready(epoch: Int) {

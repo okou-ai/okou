@@ -276,6 +276,9 @@ function createBoundMockApi(context?: SignalContextLike) {
       ) {
         return new HttpResponse(null, { status: result.status });
       }
+      if (result.body instanceof Blob) {
+        return new HttpResponse(result.body, { status: result.status });
+      }
       if (result.body instanceof ReadableStream) {
         const response = route.responses[result.status];
         if (

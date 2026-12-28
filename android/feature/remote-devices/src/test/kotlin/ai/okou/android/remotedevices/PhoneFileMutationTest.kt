@@ -1,8 +1,11 @@
 package ai.okou.android.remotedevices
 
 import android.content.Intent
+import android.database.MatrixCursor
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.system.Os
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
@@ -299,6 +302,118 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertEquals(200, result.status)
             assertFalse(folder.exists())
             assertTrue(listings <= 2 * parts.size)
+        }
+
+    private fun PhoneFileTransfer.removeTree(path: String) =
+        open("remove", path) { put("recursive", true) }
+
+    @Test
+    fun recursiveRemoveChecksTheTailForDuplicatesAndSkipsTheEmptyFinalQuery() =
+        withWritableFolder { root, session, mount ->
+            val folder = root.resolve("folder").apply { mkdir() }
+            repeat(4095) { folder.resolve("note$it").createNewFile() }
+            // The parent fills its window. The nested directory needs a second batch.
+            val nested = folder.resolve("nested").apply { mkdir() }
+            repeat(1025) { nested.resolve("child$it").createNewFile() }
+            val path = "/$mount/folder"
+            afterLocalListing = { parent ->
+                if (parent == folder) {
+                    newRow()
+                        .add(Document.COLUMN_DOCUMENT_ID, "r/folder/alias")
+                        .add(Document.COLUMN_DISPLAY_NAME, "note0")
+                }
+            }
+            // A cursor window can fail while collecting the batch or checking its tail.
+            val normalCursor = childCursor
+            for (unread in listOf(1, 4096)) {
+                childCursor = { parent, columns ->
+                    object : MatrixCursor(columns) {
+                        override fun onMove(oldPosition: Int, newPosition: Int): Boolean {
+                            if (parent == "r/folder" && newPosition == unread) return false
+                            return super.onMove(oldPosition, newPosition)
+                        }
+                    }
+                }
+                val incomplete = session.transfer().removeTree(path)
+                assertEquals(500, incomplete.status)
+                assertFalse("changed" in incomplete)
+                assertEquals(4096, checkNotNull(folder.list()).size)
+            }
+
+            childCursor = normalCursor
+            val ambiguous = session.transfer().removeTree(path)
+            assertEquals(409, ambiguous.status)
+            assertEquals("ambiguous_name", ambiguous.getValue("reason").jsonPrimitive.content)
+            assertFalse("changed" in ambiguous)
+            assertEquals(4096, checkNotNull(folder.list()).size)
+
+            var listings = 0
+            afterLocalListing = { if (it == folder) listings++ }
+            assertEquals(200, session.transfer().removeTree(path).status)
+            assertFalse(folder.exists())
+            assertEquals(1, listings)
+        }
+
+    @Test
+    fun recursiveRemoveRejectsIncompleteListingsAndStaleChildTypes() =
+        withWritableFolder { root, session, mount ->
+            val folder = root.resolve("folder").apply { mkdir() }
+            val note = folder.resolve("note").apply { writeText("keep") }
+            val path = "/$mount/folder"
+            // The provider reports an incomplete result only after yielding the last row.
+            loadingDirectory = "r/folder"
+            childCursor = { parent, columns ->
+                object : MatrixCursor(columns) {
+                    override fun getExtras(): Bundle {
+                        if (parent != loadingDirectory || !isAfterLast) return super.getExtras()
+                        return Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+                    }
+                }
+            }
+            val incomplete = session.transfer().removeTree(path)
+            assertEquals(500, incomplete.status)
+            assertFalse("changed" in incomplete)
+            assertEquals("keep", note.readText())
+
+            loadingDirectory = null
+            afterLocalListing = { parent ->
+                if (parent == folder) {
+                    Files.move(note.toPath(), root.resolve("moved").toPath())
+                    assertTrue(note.mkdir())
+                }
+            }
+            val stale = session.transfer().removeTree(path)
+            assertEquals(403, stale.status)
+            assertFalse("changed" in stale)
+            assertTrue(note.isDirectory)
+            assertEquals("keep", root.resolve("moved").readText())
+        }
+
+    @Test
+    fun recursiveRemoveStopsBetweenSiblingsOnRevocationOrCancellationAndCanRetry() =
+        withWritableFolder { root, session, mount ->
+            val resolver = session.owner.resolver
+            val uri = resolver.persistedUriPermissions.single().uri
+            val path = "/$mount/folder"
+            for (revoke in listOf(true, false)) {
+                val folder = root.resolve("folder").apply { mkdir() }
+                repeat(2) { folder.resolve("note$it").writeText("keep") }
+                val transfer = session.transfer()
+                onChildCheck = {
+                    if (it.startsWith("r/folder/") && checkNotNull(folder.list()).size == 1) {
+                        onChildCheck = null
+                        if (revoke) resolver.releasePersistableUriPermission(uri, flags)
+                        else transfer.cancel()
+                    }
+                }
+                val partial = transfer.removeTree(path)
+                assertEquals(403, partial.status)
+                assertTrue(partial.getValue("changed").jsonPrimitive.boolean)
+                assertEquals("keep", checkNotNull(folder.listFiles()).single().readText())
+                if (revoke) resolver.takePersistableUriPermission(uri, flags)
+                assertEquals(200, session.transfer().removeTree(path).status)
+                assertFalse(folder.exists())
+            }
         }
 
     @Test

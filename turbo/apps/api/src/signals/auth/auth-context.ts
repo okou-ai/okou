@@ -1,3 +1,7 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { REMOTE_AGENT_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/remote-devices";
 import { command, computed, state, type Computed } from "ccstate";
 import { isStaffOrg } from "@okouai/core/staff-org";
 import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
@@ -21,11 +25,16 @@ import {
   verifyCliToken,
   verifySandboxToken,
   verifyOkouToken,
+  verifyRemoteAgentToken,
 } from "./tokens";
 import { clerkSessionAuth$, clerkSessionTokenExpired$ } from "./clerk-session";
-import { mcpServerConfig } from "../../lib/mcp-server-config";
+import {
+  clerkMcpEnabled,
+  DEBUG_MCP_RESOURCE,
+  mcpServerConfig,
+} from "../../lib/mcp-server-config";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
-import { AgentAuthContext, AuthContext, CliAuth } from "../../types/auth";
+import { RunAgentAuthContext, AuthContext, CliAuth } from "../../types/auth";
 import {
   cliTokenRecord,
   getMemberRoleAndUpdateCache$,
@@ -34,6 +43,8 @@ import {
 import {
   authorization$,
   cookie$,
+  clerkMcpGrant$,
+  mcpToolAuth$,
   route$,
   setResHeader$,
 } from "../context/hono";
@@ -49,6 +60,8 @@ export interface AuthOptions {
   readonly oauthScope?: string | readonly string[];
   /** Opt into verified OKOU_TOKEN access, optionally requiring a conditional grant. */
   readonly agentAccess?: true | Capability;
+  /** Only the device directory, approval and device tunnel routes opt in. */
+  readonly remoteAgent?: true;
   /** Admit both Run and sandbox credentials, subject to the route's credential type filter. */
   readonly acceptAnySandboxCapability?: boolean;
   readonly requireOrganization?: boolean;
@@ -234,7 +247,7 @@ const agentAuth$ = command(
       return null;
     }
 
-    const result: AgentAuthContext = {
+    const result: RunAgentAuthContext = {
       tokenType: "agent",
       userId: agentAuth.userId,
       orgId: agentAuth.orgId,
@@ -242,6 +255,7 @@ const agentAuth$ = command(
       ...(agentAuth.chatThreadId
         ? { chatThreadId: agentAuth.chatThreadId }
         : {}),
+      browserSessionId: agentAuth.browserSessionId,
       ...(agentAuth.nodeAssignment
         ? { nodeAssignment: agentAuth.nodeAssignment }
         : {}),
@@ -287,20 +301,26 @@ const sandboxTokenAuth$ = command(
   },
 );
 
+async function legacyDebugGrant(authorization: string | undefined) {
+  const bearer = authorization?.match(/^Bearer +([^\s,]+)$/iu)?.[1];
+  if (!bearer || !isClerkOAuthAccessToken(bearer)) {
+    return undefined;
+  }
+  return await verifyClerkOAuthAccessToken(bearer, {
+    resource: DEBUG_MCP_RESOURCE,
+    requireResourceBinding: true,
+  });
+}
+
 const debugMcpAuth$ = command(
   async (
     { get, set },
     signal: AbortSignal,
   ): Promise<AuthContext | AuthErrorResponse | null> => {
     set(setResHeader$, "Cache-Control", "no-store");
-    const bearer = get(authorization$)?.match(/^Bearer +([^\s,]+)$/iu)?.[1];
-    if (!bearer || !isClerkOAuthAccessToken(bearer)) {
-      return null;
-    }
-    const principal = await verifyClerkOAuthAccessToken(bearer, {
-      resource: "https://debug.okou.ai/mcp",
-      requireResourceBinding: true,
-    });
+    const principal = clerkMcpEnabled()
+      ? get(clerkMcpGrant$)?.principal
+      : await legacyDebugGrant(get(authorization$));
     signal.throwIfAborted();
     if (!principal || !isStaffOrg(principal.orgId)) {
       return null;
@@ -310,6 +330,58 @@ const debugMcpAuth$ = command(
       return resourceUnavailable("Insufficient scope");
     }
     return await readLiveOAuthContext(get(clerk$), principal, signal);
+  },
+);
+
+const remoteAgentAuth$ = command(
+  async (
+    { set },
+    token: string,
+    options: AuthOptions,
+    signal: AbortSignal,
+  ): Promise<AuthContext | null> => {
+    if (!options.remoteAgent || !options.agentAccess) {
+      return null;
+    }
+    const remote = verifyRemoteAgentToken(token);
+    if (remote) {
+      if (
+        typeof options.agentAccess === "string" &&
+        !remote.capabilities.includes(options.agentAccess)
+      ) {
+        return null;
+      }
+      const membership = await set(
+        getMemberRoleAndUpdateCache$,
+        remote.orgId,
+        remote.userId,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (membership.kind !== "member") {
+        return null;
+      }
+      const flags = await set(
+        loadUserFeatureSwitchContext$,
+        remote.orgId,
+        remote.userId,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!isFeatureEnabled(FeatureSwitchKey.RemoteAgentSessions, flags)) {
+        return null;
+      }
+      return {
+        tokenType: "remote-agent",
+        userId: remote.userId,
+        orgId: remote.orgId,
+        orgRole: membership.role,
+        capabilities: remote.capabilities,
+        browserSessionId: remote.browserSessionId,
+        expiresAt: remote.exp,
+      };
+    }
+    return null;
   },
 );
 
@@ -340,12 +412,12 @@ const resolvedAuthContext$ = command(
       return null;
     }
 
+    if (token.startsWith(REMOTE_AGENT_TOKEN_PREFIX)) {
+      return set(remoteAgentAuth$, token, options, signal);
+    }
+
     if (isSandboxToken(token)) {
-      const result = await set(sandboxTokenAuth$, token, options, signal);
-      if (result) {
-        return result;
-      }
-      return null;
+      return await set(sandboxTokenAuth$, token, options, signal);
     }
 
     if (isClerkOAuthAccessToken(token)) {
@@ -456,6 +528,21 @@ function sandboxTokenAuthError(
   };
 }
 
+const requestAuth$ = command(
+  async ({ get, set }, options: AuthOptions, signal: AbortSignal) => {
+    if (options.debugMcpOAuth) {
+      return await set(debugMcpAuth$, signal);
+    }
+    // Only the internal MCP tool app can supply this identity. Leave scope
+    // checks to oauthAccessAllowed, just as for a verified HTTP grant.
+    const toolAuth = get(mcpToolAuth$);
+    if (toolAuth) {
+      return options.oauthScope && !options.orgAdminOAuth ? toolAuth : null;
+    }
+    return await set(resolvedAuthContext$, options, signal);
+  },
+);
+
 export const requiredAuthContext$ = command(
   async (
     { get, set },
@@ -463,12 +550,7 @@ export const requiredAuthContext$ = command(
     signal: AbortSignal,
   ): Promise<AuthContext | AuthErrorResponse> => {
     const authHeader = get(authorization$);
-    const resolved = await settle(
-      options.debugMcpOAuth
-        ? set(debugMcpAuth$, signal)
-        : set(resolvedAuthContext$, options, signal),
-      signal,
-    );
+    const resolved = await settle(set(requestAuth$, options, signal), signal);
     if (!resolved.ok) {
       if (resolved.error instanceof ClerkOAuthVerificationUnavailableError) {
         set(setResHeader$, "Cache-Control", "no-store");

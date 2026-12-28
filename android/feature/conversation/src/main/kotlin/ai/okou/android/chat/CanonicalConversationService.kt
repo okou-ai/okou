@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.RunActivitySummaryStatus
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Foreground reads, warming and control reconciliation share one workspace's clients. */
@@ -36,6 +37,17 @@ class CanonicalConversationService(
 
     override suspend fun historyArchive(url: String): List<HistoryEvent> =
         transfers.downloadChatArchive(url, ::readHistoryNdjson)
+
+    suspend fun searchMessages(keyword: String): List<SearchMessageHit> {
+        val results = api.searchChatMessages(keyword).results
+        if (results.isEmpty()) return emptyList()
+        return withContext(Dispatchers.Default) {
+            results.mapNotNull { result ->
+                ensureActive()
+                result.toSearchMessageHit()
+            }
+        }
+    }
 
     override suspend fun sendControl(request: SendRequest) = api.sendInput(request)
 

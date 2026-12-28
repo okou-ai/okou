@@ -1,5 +1,132 @@
 # Changelog
 
+## [0.227.1](https://github.com/okou-ai/okou/compare/android-v0.227.0...android-v0.227.1) (2026-12-28)
+
+
+### Refactoring
+
+* **android:** isolate unread, workflow and reading position cache files ([#60730](https://github.com/okou-ai/okou/issues/60730)) ([6cb03df](https://github.com/okou-ai/okou/commit/6cb03dff26993d4ece58f5a3924b3d2cf705edc4))
+* **android:** isolate workspace conversation opening and linked returns ([#60731](https://github.com/okou-ai/okou/issues/60731)) ([12864c6](https://github.com/okou-ai/okou/commit/12864c6b68025655b5ae84ba31cc2483d2ac1a3f))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.227.0](https://github.com/okou-ai/okou/compare/android-v0.226.2...android-v0.227.0) (2026-12-28)
+
+
+### Features
+
+* **android:** control mac privacy screens and change quality without reconnecting ([#60675](https://github.com/okou-ai/okou/issues/60675)) ([474fd42](https://github.com/okou-ai/okou/commit/474fd42d88f654c5dc2f1b63f73ddd9561e528c9))
+* connect mcp agents to approved devices and connector apis ([#60711](https://github.com/okou-ai/okou/issues/60711)) ([1db3620](https://github.com/okou-ai/okou/commit/1db3620bb67fb2f8c3689cdef587913e809c7d80))
+
+
+### Bug Fixes
+
+* **android:** match api whitespace and unicode limits for computer and account names ([#60701](https://github.com/okou-ai/okou/issues/60701)) ([a3e25ee](https://github.com/okou-ai/okou/commit/a3e25ee1855314f2b837041baa5fccf08eaa2562))
+* **android:** match the mouse text selection menu to the active theme ([#60643](https://github.com/okou-ai/okou/issues/60643)) ([011dd81](https://github.com/okou-ai/okou/commit/011dd81d79290fbdf51f946e5549c79369c5c298))
+* **android:** pause automatic message delivery retries in the background ([#60619](https://github.com/okou-ai/okou/issues/60619)) ([b275f93](https://github.com/okou-ai/okou/commit/b275f93fc7cbc9510a385d2280d37ea3933e2813))
+* **android:** preserve computer directory retry timing after writes ([#60699](https://github.com/okou-ai/okou/issues/60699)) ([e788323](https://github.com/okou-ai/okou/commit/e788323d992fcff8256d08c4b45290bb03e98395))
+* **android:** recover sharing member reads while the panel is open ([#60704](https://github.com/okou-ai/okou/issues/60704)) ([0eb31e5](https://github.com/okou-ai/okou/commit/0eb31e52bdaacffca3844b31faacfb3486eab6ad))
+* **app:** keep optional client work from blocking uploads and chat actions ([#60715](https://github.com/okou-ai/okou/issues/60715)) ([7aca701](https://github.com/okou-ai/okou/commit/7aca70109cbb61012592d2d7ade2e8f866706d87))
+* **mobile:** align sharing and banking, retire shell cards and clarify gmail errors ([#60700](https://github.com/okou-ai/okou/issues/60700)) ([8c9b9c5](https://github.com/okou-ai/okou/commit/8c9b9c5ad4ea85758cc461d819cd4ccff9dfafbe))
+
+
+### Refactoring
+
+* **android:** separate artifact catalog mapping from chat cache storage ([#60696](https://github.com/okou-ai/okou/issues/60696)) ([066d353](https://github.com/okou-ai/okou/commit/066d353135f3e7ae3a3daeb6d6709a0f18d0c136))
+* **android:** unify workspace search and directory detail navigation ([#60697](https://github.com/okou-ai/okou/issues/60697)) ([68e685b](https://github.com/okou-ai/okou/commit/68e685b94d8766d20df3cbfd35a51373009dd17a))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.226.2](https://github.com/okou-ai/okou/compare/android-v0.226.1...android-v0.226.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** reject incomplete folder name checks during listing ([#60649](https://github.com/okou-ai/okou/issues/60649)) ([ff01373](https://github.com/okou-ai/okou/commit/ff01373a294a2e279483f9db35852042b71b1276))
+* **mobile:** keep mixed gallery photos and video posters aligned ([#60656](https://github.com/okou-ai/okou/issues/60656)) ([bbd3a01](https://github.com/okou-ai/okou/commit/bbd3a012e4b4db944efc4d575109cdf9726f27ba))
+
+## [0.226.1](https://github.com/okou-ai/okou/compare/android-v0.226.0...android-v0.226.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** recover release smoke logcat after an adb disconnect ([#60563](https://github.com/okou-ai/okou/issues/60563)) ([5741a81](https://github.com/okou-ai/okou/commit/5741a81bb8da5aa708d1827f2944405bf9999f22))
+* **android:** require a current impact check before disconnecting a connector account ([#60620](https://github.com/okou-ai/okou/issues/60620)) ([73c8566](https://github.com/okou-ai/okou/commit/73c856614dcca2f3d583612a84b532fa389cd5ff))
+
+
+### Refactoring
+
+* **android:** derive workspace search results outside compose ([#60603](https://github.com/okou-ai/okou/issues/60603)) ([12289d6](https://github.com/okou-ai/okou/commit/12289d60d643d9d57a2b2a21f6ed1f91bd690ce6))
+* **android:** move workspace message search into conversation ([#60595](https://github.com/okou-ai/okou/issues/60595)) ([519e128](https://github.com/okou-ai/okou/commit/519e128bf65120bf5b03a188fbf1369a10b9b807))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.226.0](https://github.com/okou-ai/okou/compare/android-v0.225.1...android-v0.226.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Bug Fixes
+
+* **android:** preserve queued chat effort across model switches ([#60387](https://github.com/okou-ai/okou/issues/60387)) ([166aa7a](https://github.com/okou-ai/okou/commit/166aa7a673332161490a8ddc647207c168e13d8a))
+* **api-contracts:** count unicode code points in kotlin query validation ([#60622](https://github.com/okou-ai/okou/issues/60622)) ([7b500c5](https://github.com/okou-ai/okou/commit/7b500c567f390f8e314d7c569e46c05d10a41d64))
+
+
+### Refactoring
+
+* **android:** prepare the startup chat list in the workspace ([#60594](https://github.com/okou-ai/okou/issues/60594)) ([02e0b1d](https://github.com/okou-ai/okou/commit/02e0b1d7d2a2bbc78469702df4814f94e80cecc7))
+
+## [0.225.1](https://github.com/okou-ai/okou/compare/android-v0.225.0...android-v0.225.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **chat:** restart attachment uploads on the last transfer attempt ([#60531](https://github.com/okou-ai/okou/issues/60531)) ([eb5e753](https://github.com/okou-ai/okou/commit/eb5e7537d7f121fb1ff7d5b85db4b487c24b6ee2)) [#60445](https://github.com/okou-ai/okou/issues/60445)
+
+
+### Refactoring
+
+* remove markdown html preview feature switch ([#60592](https://github.com/okou-ai/okou/issues/60592)) ([bd29e06](https://github.com/okou-ai/okou/commit/bd29e06a95a07e232beb11d91da97ab305778fa1))
+
+
+### Performance Improvements
+
+* **okou-node:** reuse android directory snapshots across pages ([#60538](https://github.com/okou-ai/okou/issues/60538)) ([ddc944b](https://github.com/okou-ai/okou/commit/ddc944bdbf37650533a0cb8be321ca039b771402))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.225.0](https://github.com/okou-ai/okou/compare/android-v0.224.3...android-v0.225.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+## [0.224.3](https://github.com/okou-ai/okou/compare/android-v0.224.2...android-v0.224.3) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.224.2](https://github.com/okou-ai/okou/compare/android-v0.224.1...android-v0.224.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** honor history retry delays across visits and queued updates ([#60389](https://github.com/okou-ai/okou/issues/60389)) ([915ef79](https://github.com/okou-ai/okou/commit/915ef795d96ff2056c9ebdc8d7bda10477063679))
+* **android:** retire acknowledged chat edits after snapshot compaction ([#60385](https://github.com/okou-ai/okou/issues/60385)) ([fe8f0f9](https://github.com/okou-ai/okou/commit/fe8f0f9f45e1d6ccd89fe921e0965accee148873))
+
 ## [0.224.1](https://github.com/okou-ai/okou/compare/android-v0.224.0...android-v0.224.1) (2026-12-28)
 
 

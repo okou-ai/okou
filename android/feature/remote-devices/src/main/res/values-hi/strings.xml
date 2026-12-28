@@ -87,6 +87,8 @@
     <string name="computers_policy_allow_30d">30 दिन के लिए अनुमति दें</string>
     <string name="computers_policy_active">आंशिक एक्सेस</string>
     <string name="computers_policy_blocked">अवरुद्ध</string>
+    <string name="computers_policy_syncing">सहेजा गया, सिंक हो रहा है…</string>
+    <string name="computers_policy_unconfirmed">सहेजा गया, ऐक्सेस की पुष्टि नहीं हुई</string>
     <string name="computers_policy_block">एक्सेस रोकें</string>
     <string name="computers_policy_stop_network">नेटवर्क एक्सेस रोकें</string>
     <string name="computers_sharing">साझाकरण</string>
@@ -95,6 +97,7 @@
     <string name="computers_sharing_choose_members">सदस्य चुनें</string>
     <string name="computers_sharing_no_members">अभी तक कोई अन्य वर्कस्पेस सदस्य नहीं है।</string>
     <string name="computers_sharing_members_failed">सदस्य लोड नहीं हो सके</string>
+    <string name="computers_sharing_members_refresh_failed">रीफ़्रेश नहीं हो सका। पिछली बार लोड की गई सदस्यों की सूची दिखाई जा रही है।</string>
     <string name="computers_sharing_loading_members">सदस्य लोड हो रहे हैं</string>
     <string name="computers_rename">कंप्यूटर का नाम बदलें</string>
     <string name="computers_rename_label">कंप्यूटर का नाम</string>

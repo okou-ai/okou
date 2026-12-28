@@ -1,3 +1,4 @@
+import type { DesktopMenuChoice } from "../lib/desktop-menu.ts";
 import { hostedSiteLabel } from "@okouai/core/hosted-site-preview";
 import { command, computed, state, type Computed } from "ccstate";
 import {
@@ -17,6 +18,7 @@ import { now } from "../lib/time.ts";
 import { authenticatedWebFile } from "../lib/message-url.ts";
 import {
   downloadAttachmentUrl,
+  fetchBlobForDownload,
   triggerBlobDownload,
 } from "../views/okou-page/attachment-url.ts";
 import { i18n } from "../i18n/index.ts";
@@ -38,6 +40,7 @@ type AttachmentDownload = {
   readonly filename: string;
   readonly url: string;
   readonly onProgress?: DownloadProgress;
+  readonly desktop?: DesktopMenuChoice;
 };
 
 type TransferProgress = Computed<number | null>;
@@ -394,6 +397,26 @@ const downloadHostedPublication$ = command(
  * Authorize each download independently of its preview. Signed attachments
  * use browser delivery; unmanaged URLs retain the CORS-readable blob path.
  */
+// Decode the authorized original. Copying the displayed element would
+// include the temporary URL in HTML and may copy only a thumbnail.
+async function clipboardImage(url: string, signal: AbortSignal) {
+  // The preview's cached image response may not be readable by a CORS fetch.
+  const blob = await fetchBlobForDownload(url, undefined, signal);
+  if (!blob) {
+    return;
+  }
+  const bitmap = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext("2d");
+  context?.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  if (!context) {
+    return;
+  }
+  const png = await canvas.convertToBlob({ type: "image/png" });
+  return new Uint8Array(await png.arrayBuffer());
+}
+
 const performAttachmentDownload$ = command(
   async (
     { set },
@@ -450,8 +473,25 @@ const performAttachmentDownload$ = command(
       );
       return;
     }
+    const downloadUrl =
+      source.kind === "managed" ? source.downloadUrl : resourceUrl;
+    if (attachment.desktop?.deliver) {
+      const data =
+        attachment.desktop.action === "copyImage"
+          ? await clipboardImage(resourceUrl, signal)
+          : downloadUrl;
+      signal.throwIfAborted();
+      if (!data || !(await attachment.desktop.deliver(data))) {
+        toast.error(
+          i18n.t(($) => {
+            return $.artifacts.toasts.downloadFailed;
+          }),
+        );
+      }
+      return;
+    }
     await downloadAttachmentUrl(
-      source.kind === "managed" ? source.downloadUrl : resourceUrl,
+      downloadUrl,
       attachment.filename,
       source.kind === "managed" ||
         (audience === "app" &&

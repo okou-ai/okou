@@ -1,4 +1,3 @@
-import type { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen } from "@testing-library/react";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 
@@ -33,7 +32,6 @@ export async function projectEditor(
   projects: Project[],
   options: {
     path?: string;
-    featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>;
     chat?: { threadId: string; chatEvents: MockChatEventInput[] };
     threads?: readonly ChatThreadSnapshotProjection[];
     createGate?: Promise<void>;
@@ -168,7 +166,6 @@ export async function projectEditor(
   await setupPage({
     context,
     ...pageOptions,
-    featureSwitches: options.featureSwitches,
     path:
       options.path === "chat" ? "/chats/" + ordinary.id : (options.path ?? "/"),
   });

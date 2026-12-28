@@ -2,7 +2,6 @@
 import { HttpResponse } from "msw";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -21,9 +20,6 @@ import {
 } from "./chat-conversation-locator-test-helpers.ts";
 
 const context = testContext();
-const featureSwitches = Object.freeze({
-  [FeatureSwitchKey.MarkdownHtmlPreview]: true,
-});
 const source = '<div style="color:green">Growth 24%</div>';
 const fence = "```html-preview\n" + source + "\n```";
 
@@ -44,7 +40,7 @@ async function startStreamingReply() {
     "org_default",
     runId,
   );
-  await setupPage({ context, path: chat.path, featureSwitches });
+  await setupPage({ context, path: chat.path });
   await screen.findByText("Compare sales");
   await waitFor(() => {
     expect(
@@ -154,7 +150,6 @@ async function openScrollablePreview() {
   await setupPage({
     context,
     path: completedMarkdownReply(context, fence + "\n\nLast line."),
-    featureSwitches,
   });
   const frame = await screen.findByTitle<HTMLIFrameElement>("HTML content");
   const pane = requiredElement("[data-scroll-container]");
@@ -272,7 +267,6 @@ test("A chat preview follows theme changes and keeps authored colors", async () 
       context,
       fence.replace(source, `<section>${source}</section>`),
     ),
-    featureSwitches,
   });
   const checkPreview = (theme: string) => {
     const frame = screen.getByTitle<HTMLIFrameElement>("HTML content");
@@ -314,7 +308,6 @@ test("Chat visuals are isolated from navigation and surrounding code examples", 
   await setupPage({
     context,
     path: completedMarkdownReply(context, content),
-    featureSwitches,
   });
   const frame = await screen.findByTitle<HTMLIFrameElement>("HTML content");
   await waitFor(() => {
@@ -331,17 +324,6 @@ test("Chat visuals are isolated from navigation and surrounding code examples", 
   expect(examples).toStrictEqual(["<p>Ordinary</p>", "<p>Unfinished</p>"]);
 });
 
-test("Chat keeps the visual source with the report switch off", async () => {
-  await setupPage({
-    context,
-    path: completedMarkdownReply(context, fence),
-    featureSwitches: { [FeatureSwitchKey.MarkdownHtmlPreview]: false },
-  });
-  await waitFor(() => {
-    expect(document.querySelector("pre code")).toHaveTextContent(source);
-  });
-});
-
 test("Chat refuses external background images before fetching them", async () => {
   const requests: Request[] = [];
   context.mocks.http.get(
@@ -356,7 +338,6 @@ test("Chat refuses external background images before fetching them", async () =>
   await setupPage({
     context,
     path: completedMarkdownReply(context, fence.replace(source, external)),
-    featureSwitches,
   });
   await screen.findByText("This section could not be displayed.", {
     exact: false,
@@ -394,7 +375,6 @@ test("Chat embeds authorized image bytes without disclosing the temporary URL", 
   await setupPage({
     context,
     path: completedMarkdownReply(context, fence.replace(source, image)),
-    featureSwitches,
   });
   const frame = await screen.findByTitle<HTMLIFrameElement>("HTML content");
   await waitFor(() => {
@@ -417,7 +397,6 @@ test("Leaving a chat cancels the iframe's image download", async () => {
   await setupPage({
     context,
     path: completedMarkdownReply(context, fence.replace(source, image)),
-    featureSwitches,
   });
   await screen.findByTitle("HTML content");
   const request = await started.promise;
@@ -436,7 +415,6 @@ test("Multiple html-preview blocks in one reply render rewritten styles independ
   await setupPage({
     context,
     path: completedMarkdownReply(context, twoBlocks),
-    featureSwitches,
   });
   const frames = await screen.findAllByTitle<HTMLIFrameElement>("HTML content");
   expect(frames).toHaveLength(2);

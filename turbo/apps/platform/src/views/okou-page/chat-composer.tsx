@@ -4,7 +4,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   composerVoiceOnly$,
   featureSwitches$,
-  presentationColorThemeSync$,
+  presentationColorThemes$,
 } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
@@ -119,7 +119,10 @@ import {
 } from "../../signals/external/user-models.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import type { RestorableAttachment } from "../../signals/okou-page/chat-draft.ts";
-import { readChatMessageFromClipboard } from "../../signals/okou-page/clipboard.ts";
+import {
+  readChatMessageFromClipboard,
+  type ChatClipboardPayload,
+} from "../../signals/okou-page/clipboard.ts";
 import type {
   ComposerPendingEvent,
   ComposerPrimaryAction,
@@ -1080,6 +1083,48 @@ function ProgressiveTemplatePreviewImage({
   );
 }
 
+const INITIAL_EAGER_THUMBNAIL_COUNT = 6;
+
+function PresentationTemplateThemePlaceholder({
+  theme,
+  className,
+}: {
+  readonly theme: PresentationTemplateThemeOption;
+  readonly className?: string;
+}) {
+  const [bg, surface, ink, , accent] = theme.colors;
+  return (
+    <div
+      aria-hidden="true"
+      data-template-theme-placeholder={theme.id}
+      className={cn(
+        "pointer-events-none absolute inset-0 flex flex-col justify-between p-[10%]",
+        className,
+      )}
+      style={{ backgroundColor: bg }}
+    >
+      <span
+        className="block h-[8%] w-[26%] rounded-full opacity-70 motion-safe:animate-pulse"
+        style={{ backgroundColor: accent }}
+      />
+      <div className="flex flex-col gap-[8%] motion-safe:animate-pulse">
+        <span
+          className="block h-[10%] w-[72%] rounded-full opacity-20"
+          style={{ backgroundColor: ink }}
+        />
+        <span
+          className="block h-[10%] w-[48%] rounded-full opacity-15"
+          style={{ backgroundColor: ink }}
+        />
+      </div>
+      <span
+        className="block h-[22%] w-full rounded-sm opacity-60 motion-safe:animate-pulse"
+        style={{ backgroundColor: surface }}
+      />
+    </div>
+  );
+}
+
 function PresentationTemplateHtmlFrame({
   html,
   title,
@@ -1146,7 +1191,6 @@ function TemplatePreviewPage({
   const { t } = useTranslation();
   const focusPreview = useSet(signals.template.focusTemplatePreviewRef$);
   const detailPreview = useGet(signals.template.openedTemplateSelection$);
-  const template = useLoadable(signals.template.openedTemplate$);
   const slideDocuments = useLoadable(
     signals.template.openedTemplateSlideDocuments$,
   );
@@ -1174,20 +1218,18 @@ function TemplatePreviewPage({
   const selectedThemeCss = selectedTheme
     ? presentationTemplateThemeCss(selectedTheme)
     : "";
-  const loadedTemplate =
-    template.state === "hasData" && template.data?.item.slug === item.slug
-      ? template.data
+  const htmlPreviewFailed = slideDocuments.state === "hasError";
+  const documents =
+    slideDocuments.state === "hasData" &&
+    slideDocuments.data?.embedUrl === item.embedUrl
+      ? slideDocuments.data.slides
       : null;
   const detailSlideCount =
-    loadedTemplate?.draft.slides.length ?? presentationTemplateSlideCount(item);
+    documents?.length ?? presentationTemplateSlideCount(item);
   const activeSlideIndex = Math.min(
     visibleDetailPreview?.index ?? 0,
     detailSlideCount - 1,
   );
-  const htmlPreviewFailed =
-    template.state === "hasError" || slideDocuments.state === "hasError";
-  const documents =
-    slideDocuments.state === "hasData" ? slideDocuments.data : null;
   const detailImageSource = presentationTemplateDetailSlideImageSource(
     item,
     activeSlideIndex,
@@ -1265,6 +1307,11 @@ function TemplatePreviewPage({
             slideCount={detailSlideCount}
             lowResolutionImage={detailLowResolutionImage}
             highResolutionImage={detailHighResolutionImage}
+            placeholderTheme={
+              needsHtmlThumbnails && activeSlideIndex > 0 && !htmlPreviewFailed
+                ? selectedTheme
+                : undefined
+            }
             documents={documents}
             hasBeats={activeSlideHasBeats}
             onAdvanceBeat={(delta) => {
@@ -1279,27 +1326,43 @@ function TemplatePreviewPage({
             onChange={selectDetailSlide}
             onKeyDown={handleDetailSlideKeyDown}
             renderThumbnail={(slideIndex) => {
+              const useThemePlaceholder =
+                slideIndex > 0 &&
+                needsHtmlThumbnails &&
+                !htmlPreviewFailed &&
+                selectedTheme !== undefined;
               return (
                 <>
-                  <img
-                    src={r2ImageTransformUrl(
-                      presentationTemplateDetailSlideImageSource(
-                        item,
-                        slideIndex,
-                        selectedTheme,
-                        htmlPreviewFailed,
-                      ),
-                      TEMPLATE_DETAIL_THUMBNAIL_PREVIEW_SIZE,
-                    )}
-                    alt=""
-                    loading="lazy"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
+                  {useThemePlaceholder ? (
+                    <PresentationTemplateThemePlaceholder
+                      theme={selectedTheme}
+                    />
+                  ) : (
+                    <img
+                      src={r2ImageTransformUrl(
+                        presentationTemplateDetailSlideImageSource(
+                          item,
+                          slideIndex,
+                          selectedTheme,
+                          htmlPreviewFailed,
+                        ),
+                        TEMPLATE_DETAIL_THUMBNAIL_PREVIEW_SIZE,
+                      )}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  )}
                   {needsHtmlThumbnails ? (
                     <PresentationTemplateHtmlFrame
-                      html={documents?.[slideIndex]?.html ?? null}
+                      html={documents?.[slideIndex]?.thumbnailHtml ?? null}
                       onFrameLoad={onFrameLoad}
-                      loading="lazy"
+                      loading={
+                        slideIndex < INITIAL_EAGER_THUMBNAIL_COUNT
+                          ? "eager"
+                          : "lazy"
+                      }
+                      className="transition-opacity duration-150 motion-reduce:transition-none"
                       title={t(
                         ($) => {
                           return $.artifacts.templates.slideThumbnail;
@@ -1368,6 +1431,7 @@ function TemplateDetailStage({
   slideCount,
   lowResolutionImage,
   highResolutionImage,
+  placeholderTheme,
   documents,
   hasBeats = false,
   onAdvanceBeat,
@@ -1385,6 +1449,7 @@ function TemplateDetailStage({
   readonly slideCount: number;
   readonly lowResolutionImage: string;
   readonly highResolutionImage: string;
+  readonly placeholderTheme?: PresentationTemplateThemeOption;
   readonly documents:
     readonly { readonly id: string; readonly html: string }[] | null;
   readonly hasBeats?: boolean;
@@ -1426,11 +1491,18 @@ function TemplateDetailStage({
           : TEMPLATE_DETAIL_STAGE
       }
     >
-      <ProgressiveTemplatePreviewImage
-        dataTestId={`${title} detail image preview`}
-        highResolutionUrl={highResolutionImage}
-        lowResolutionUrl={lowResolutionImage}
-      />
+      {placeholderTheme !== undefined ? (
+        <PresentationTemplateThemePlaceholder
+          theme={placeholderTheme}
+          className="z-20"
+        />
+      ) : (
+        <ProgressiveTemplatePreviewImage
+          dataTestId={`${title} detail image preview`}
+          highResolutionUrl={highResolutionImage}
+          lowResolutionUrl={lowResolutionImage}
+        />
+      )}
       {/* Only the active slide and its immediate neighbors stay mounted on the
           stage so stepping forward or back swaps frames that are already
           painted without holding every slide iframe in memory. */}
@@ -1872,21 +1944,10 @@ function PresentationColorSwatches({
     <IconButton
       aria-label={[label, item.title].join(" · ")}
       aria-haspopup="dialog"
-      className="h-7 w-full -space-x-0.5 border border-border bg-background"
+      className="h-7 w-full"
       onClick={onPreview}
     >
-      {presentationTemplateThemePreviewSwatches(theme)
-        .slice(1)
-        .map(({ id, color }) => {
-          return (
-            <span
-              key={id}
-              aria-hidden
-              className="size-3 rounded-full border border-background"
-              style={{ backgroundColor: color }}
-            />
-          );
-        })}
+      <PresentationTemplateThemeSwatch item={item} theme={theme} />
     </IconButton>
   );
 }
@@ -1894,14 +1955,12 @@ function PresentationColorSwatches({
 function ThemedPresentationTemplateCard({
   item,
   page,
-  showSwatches,
   signals,
   onPreview,
   onSelect,
 }: {
   readonly item: PresentationTemplateItem;
   readonly page: boolean;
-  readonly showSwatches: boolean | undefined;
   readonly signals: ComposerSignals;
   readonly onPreview: () => void;
   readonly onSelect: (value: GenerationTemplateRequest) => void;
@@ -1923,13 +1982,11 @@ function ThemedPresentationTemplateCard({
       title={item.title}
       page={page}
       captionAction={
-        showSwatches ? (
-          <PresentationColorSwatches
-            item={item}
-            theme={selectedTheme}
-            onPreview={onPreview}
-          />
-        ) : undefined
+        <PresentationColorSwatches
+          item={item}
+          theme={selectedTheme}
+          onPreview={onPreview}
+        />
       }
       previewTone={lightPresentationCovers.has(item.slug) ? "light" : "dark"}
       onPreview={onPreview}
@@ -1970,11 +2027,7 @@ function PresentationRail({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const showSwatches =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.PresentationColorSwatches
-    ];
-  const syncTheme = useGet(presentationColorThemeSync$);
+  const colorThemesEnabled = useGet(presentationColorThemes$);
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
@@ -2039,13 +2092,12 @@ function PresentationRail({
               },
             });
           };
-          if (syncTheme && hasPresentationTemplateThemes(item)) {
+          if (colorThemesEnabled && hasPresentationTemplateThemes(item)) {
             return (
               <ThemedPresentationTemplateCard
                 key={item.slug}
                 item={item}
                 page={page}
-                showSwatches={showSwatches}
                 signals={signals}
                 onPreview={onPreview}
                 onSelect={selection.onChange}
@@ -2058,17 +2110,6 @@ function PresentationRail({
               key={item.slug}
               title={item.title}
               page={page}
-              captionAction={
-                showSwatches && hasPresentationTemplateThemes(item) ? (
-                  <PresentationColorSwatches
-                    item={item}
-                    theme={findPresentationTemplateTheme(
-                      defaultPresentationTemplateThemeId(item),
-                    )}
-                    onPreview={onPreview}
-                  />
-                ) : undefined
-              }
               previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
@@ -2858,7 +2899,7 @@ function VoiceDraftFooter({
   children: ReactNode;
 }) {
   const capture = useGet(signals.voice.capture$);
-  const pendingAction = useGet(signals.voice.pendingAction$);
+  const invocation = useGet(signals.voice.invocation$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const [sendOperation, sendRecording] = useLoadableSet(
     signals.submission.sendRecording$,
@@ -2890,7 +2931,8 @@ function VoiceDraftFooter({
         recordingAvailable={recordingAvailable}
         voiceMessage={voiceMessage}
         textActionFailed={
-          operation.state === "hasError" && pendingAction === "transcribing"
+          operation.state === "hasError" &&
+          invocation?.action === "transcribing"
         }
         onDiscard={() => {
           detach(runVoice("discard", signal), Reason.DomCallback);
@@ -2908,7 +2950,11 @@ function VoiceDraftFooter({
       phase={
         status === "sending"
           ? "sending"
-          : voiceDraftLivePhase(status, capture !== null, pendingAction)
+          : voiceDraftLivePhase(
+              status,
+              capture !== null,
+              invocation?.active ? invocation.action : null,
+            )
       }
       startedAt={capture?.startedAt ?? null}
       recordedDurationMs={recordedDurationMs}
@@ -3028,15 +3074,23 @@ function chatClipboardPayload(event: ComposerPasteEvent) {
   if (!payload) {
     return;
   }
+  const message = composerMessage(payload);
+  if (
+    !message.userMessage &&
+    message.attachments.length === 0 &&
+    !shouldUseUserMessage(payload.userMessage)
+  ) {
+    return;
+  }
+  event.preventDefault();
+  return message;
+}
+
+export function composerMessage(payload: ChatClipboardPayload) {
   const userMessage = shouldUseUserMessage(payload.userMessage)
     ? payload.userMessage
     : undefined;
   const persistedAttachments = toRestorableAttachments(payload.attachments);
-  if (!userMessage && persistedAttachments.length === 0) {
-    return;
-  }
-
-  event.preventDefault();
   const hasInsertableUserMessagePart = userMessage?.parts.some((part) => {
     return (
       part.type === "text" ||
@@ -3821,6 +3875,8 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
 function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
+  const retryAttachment = useSet(signals.draft.retryAttachment$);
+  const rootSignal = useGet(rootSignal$);
   const viewSignal = useViewSignal();
 
   if (attachments.length === 0) {
@@ -3829,6 +3885,12 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   return (
     <AttachmentChips
       attachments={attachments}
+      onRetry={(attachment) => {
+        detach(
+          retryAttachment(attachment, rootSignal, viewSignal),
+          Reason.DomCallback,
+        );
+      }}
       onRemove={(attachment) => {
         detach(removeAttachment(attachment, viewSignal), Reason.DomCallback);
       }}

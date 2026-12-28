@@ -93,6 +93,7 @@ final class ApprovalCardRegistry {
   private let didFail: @MainActor (Error) -> Void
 
   var stateStore: CCState.Store { graph }
+  private let featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>?
   private let gmailReviewEnabled: Computed<Bool>
   private let mailIconLifetime = CCState.State(true)
   private let mailIconTasks = LifecycleTasks()
@@ -146,6 +147,7 @@ final class ApprovalCardRegistry {
     self.didContinue = didContinue
     self.persistedEventIDs = persistedEventIDs
     self.inputReceipts = inputReceipts
+    self.featureSwitches = featureSwitches
     gmailReviewEnabled = Computed { get in
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("_googleOAuthRemediation") == true
@@ -194,7 +196,7 @@ final class ApprovalCardRegistry {
       key, state: lifecycleState,
       make: {
         ElicitationStore(
-          form: form, commands: commands, graph: graph, gmailReviewEnabled: gmailReviewEnabled,
+          form: form, commands: commands, graph: graph, featureSwitches: featureSwitches,
           gmailIcon: gmailIcon,
           persistedEventIDs: persistedEventIDs, didFail: didFail, didContinue: didContinue,
           retain: { [weak self] card in self?.elicitations.retain(card, for: key) },

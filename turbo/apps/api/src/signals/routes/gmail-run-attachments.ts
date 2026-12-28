@@ -82,7 +82,7 @@ const attachmentRequest$ = command(
       sourceEventId,
       card,
       inputEventId,
-      linkMcpAccount: policy.linkMcpAccount,
+      linkMcpAccount: policy.reviewed,
       submitted: !!source.accepted,
     };
   },

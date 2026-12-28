@@ -15,6 +15,27 @@ import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 
+function websitePreviewConfirmation(item: ComposerWebsitePreview) {
+  if ("referencePrompt" in item) {
+    return {
+      kind: "example" as const,
+      selection: null,
+      prompt: item.referencePrompt,
+      fromPage: item.fromPage === true,
+    };
+  }
+  const selection = websitePreview(item);
+  if (item.examplePrompt === undefined) {
+    return { kind: "template" as const, selection };
+  }
+  return {
+    kind: "example" as const,
+    selection,
+    prompt: item.examplePrompt,
+    fromPage: item.fromPage === true,
+  };
+}
+
 function WebsiteTemplatePreviewDialog({
   item,
   open,
@@ -38,6 +59,7 @@ function WebsiteTemplatePreviewDialog({
     signals.template.confirmWebsiteTemplatePreview$,
   );
   const lifetime = useViewSignal();
+  const isReference = "referencePrompt" in item;
   const { examplePrompt } = item;
   const placeholderUrl = r2ImageTransformUrl(item.previewImageUrl, {
     width: 480,
@@ -93,7 +115,13 @@ function WebsiteTemplatePreviewDialog({
                 },
               )}
               src={item.previewUrl}
-              sandbox="allow-same-origin allow-scripts"
+              referrerPolicy={isReference ? "no-referrer" : undefined}
+              sandbox={
+                isReference
+                  ? "allow-same-origin allow-scripts allow-downloads"
+                  : "allow-same-origin allow-scripts"
+              }
+              allow={isReference ? item.iframeAllow : undefined}
               className="h-full w-full border-0 bg-background"
               onLoad={markPreviewLoaded}
             />
@@ -112,16 +140,7 @@ function WebsiteTemplatePreviewDialog({
               className="shrink-0"
               onClick={() => {
                 detach(
-                  confirmPreview(
-                    websitePreview(item),
-                    examplePrompt === undefined
-                      ? undefined
-                      : {
-                          prompt: examplePrompt,
-                          fromPage: item.fromPage === true,
-                        },
-                    lifetime,
-                  ),
+                  confirmPreview(websitePreviewConfirmation(item), lifetime),
                   Reason.DomCallback,
                 );
               }}

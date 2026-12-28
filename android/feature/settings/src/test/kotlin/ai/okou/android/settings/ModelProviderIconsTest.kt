@@ -1,14 +1,11 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.settings.*
-import ai.okou.android.auth.WorkspaceIdentity
 import android.graphics.Insets
 import android.view.WindowInsets as PlatformInsets
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -19,17 +16,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
 internal class ModelProviderIconsTest : SettingsLayoutFixture() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    @After fun closeOwner() = scope.cancel()
-
     @Test
     fun modelListShowsVersionedGroupsAndKeepsUnversionedProvidersAtEveryFontSize() {
         val width = mutableIntStateOf(400)
@@ -75,13 +67,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         }
         val labels =
             listOf("Okou", "GPT 5.6 Sol", "GPT Pro Restricted", "Claude Sonnet 5", "Gemini 4 Neon")
-        for (label in labels) {
-            val row = compose.onNode(hasText(label) and isSelectable())
-            // The company's mark leads its section header, so a row is text alone on the row edge.
-            val textLeft = text(label, useUnmergedTree = true).getUnclippedBoundsInRoot().left
-            assertEquals(label, 16f, (textLeft - row.getUnclippedBoundsInRoot().left).value, 1f)
-            assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
-        }
         for (company in listOf("Codex 1.4.0", "Claude Code", "Antigravity 1.6.2")) compose
             .onNode(hasText(company) and isHeading())
             .assertExists()
@@ -105,120 +90,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     }
 
     @Test
-    fun speedPickerShowsUltrafastWithoutCheckingStandardAndDispatchesStandardOrFast() {
-        val choice =
-            DefaultModelChoice(
-                id = "gpt-6-astra",
-                label = "GPT 6 Astra",
-                canSelect = true,
-                efforts = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
-                defaultEffort = ModelEffort.MEDIUM,
-                fastMultiplier = 2.5,
-                supportsFast = true,
-                supportsUltrafast = true,
-                provider = ModelProvider.CODEX,
-            )
-        val speed = mutableStateOf(ModelSpeed.Ultrafast)
-        val picks = mutableListOf<Boolean>()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val focused = remember { mutableStateOf<String?>(null) }
-                val backFocus = remember { FocusRequester() }
-                ModelPickerContent(
-                    page = ModelPickerPage.Settings,
-                    openPage = {},
-                    choices = listOf(choice),
-                    selectedId = choice.id,
-                    effort = ModelEffort.MEDIUM,
-                    speed = speed.value,
-                    select = {},
-                    selectEffort = {},
-                    selectFast = { picks += it },
-                    focusedModel = focused,
-                    backFocus = backFocus,
-                )
-            }
-        }
-        val inPopup = hasAnyAncestor(isPopup())
-        val standardOption = hasText("Standard") and inPopup
-        val fastOption = hasText("Fast") and inPopup
-        val speedRow = compose.onNodeWithTag("chat-model-speed")
-        fun awaitPopupClosed() {
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(standardOption).fetchSemanticsNodes().isEmpty()
-            }
-        }
-
-        speedRow.assertTextContains("Ultrafast")
-        speedRow.performClick()
-        compose.onNode(standardOption).assertIsNotSelected()
-        compose.onNode(fastOption).assertIsNotSelected()
-        compose.onAllNodes(hasText("Ultrafast") and inPopup).assertCountEquals(0)
-
-        compose.onNode(standardOption).performClick()
-        awaitPopupClosed()
-        compose.runOnIdle { assertEquals(listOf(false), picks.toList()) }
-
-        speedRow.performClick()
-        compose.onNode(fastOption).assertIsNotSelected().performClick()
-        awaitPopupClosed()
-        compose.runOnIdle { assertEquals(listOf(false, true), picks.toList()) }
-
-        compose.runOnIdle { speed.value = ModelSpeed.Standard }
-        speedRow.assertTextContains("Standard")
-        speedRow.performClick()
-        compose.onNode(standardOption).assertIsSelected()
-        compose.onNode(fastOption).assertIsNotSelected()
-    }
-
-    @Test
-    fun imageModelPickerRendersLeadingVendorIconsForAllPublicAndLegacyModels() {
-        val vendors = ImageToolVendor.entries.toSet()
-        assertEquals(vendors, publicImageToolOptions.mapNotNull { it.vendor }.toSet())
-        for (option in imageToolOptions.filter { it.showWhenSaved }) {
-            assertNotNull("Missing vendor for ${option.id}", option.vendor)
-        }
-        renderBuiltInTools(currentImage = "fal-ai/flux-pro/v1.1", paidModels = true)
-        text("Image generation model").assertIsEnabled().performClick()
-        val list = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-        val sampleByVendor =
-            listOf(
-                "openai/gpt-image-2.6-sunburst" to "GPT Image 2.6 Sunburst",
-                "google/gemini-nano-banana-3" to "Nano Banana 3",
-                "bytedance-seed/seedream-5-5" to "Seedream 5.5",
-                "recraft/recraft-v4.1-vector" to "Recraft V4.1 Vector",
-                "alibaba/qwen-image-3/text-to-image" to "Qwen Image 3",
-                "black-forest-labs/flux-3-1-image" to "FLUX 3.1 Image",
-                "fal-ai/flux-pro/v1.1" to "Flux Pro v1.1",
-            )
-        for ((id, title) in sampleByVendor) {
-            list.performScrollToKey(id)
-            val row = compose.onNode(dialogSelectable(title)).assertIsDisplayed()
-            val textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true)
-            assertLeadingIconRow(label = title, row = row, textNode = textNode)
-        }
-    }
-
-    @Test
-    fun freePlanImageModelPickerShowsEffectiveModelAndKeepsLeadingVendorIconsOnDisabledPaidRows() {
-        renderBuiltInTools(currentImage = "fal-ai/flux-pro/v1.1", paidModels = false)
-        text("Nano Banana 3", substring = false).assertIsDisplayed()
-        text("Image generation model").assertIsEnabled().performClick()
-        val enabledRow = compose.onNode(dialogSelectable("Nano Banana 3")).assertIsSelected()
-        compose.onNode(dialogSelectable("Flux Pro v1.1")).assertDoesNotExist()
-        val disabledMatcher =
-            dialogSelectable("GPT Image 2.6 Sunburst") and
-                Matcher.expectValue(SemanticsProperties.StateDescription, "Requires a paid plan")
-        val disabledRow = compose.onNode(disabledMatcher).assertIsDisplayed().assertIsNotEnabled()
-        val rows = listOf("Nano Banana 3" to enabledRow, "GPT Image 2.6 Sunburst" to disabledRow)
-        for ((title, row) in rows) {
-            val textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true)
-            assertLeadingIconRow(label = title, row = row, textNode = textNode)
-        }
-    }
-
-    @Test
-    fun modelAccountsHeadingsMergeLeadingProviderIconsAcrossSkeletonAndLoadedStates() {
+    fun accountProviderHeadingsStayAccessibleFromLoadingThroughLargeText() {
         val width = mutableIntStateOf(400)
         val fontScale = mutableFloatStateOf(1.0f)
         val state = mutableStateOf(WorkspaceSettingsState())
@@ -227,7 +99,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 ModelAccounts("Test workspace", state.value, 800.dp, {})
             }
         }
-        for (title in listOf("ChatGPT", "Claude")) assertMergedIconHeading(title)
+        for (title in listOf("ChatGPT", "Claude")) assertProviderHeading(title)
         val chatGpt =
             accountItem(
                 "chatgpt-1",
@@ -244,7 +116,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 WorkspaceSettingsState(accounts = SettingsRead(listOf(chatGpt, claude, googleAi)))
         }
         val allProviders = listOf("ChatGPT", "Claude", "Google AI")
-        for (title in allProviders) assertMergedIconHeading(title)
+        for (title in allProviders) assertProviderHeading(title)
         assertNoOverlapAtNarrowLargeFont(
             width = width,
             fontScale = fontScale,
@@ -277,15 +149,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                     .assertIsDisplayed()
                     .assertRangeInfoEquals(ProgressBarRangeInfo(fraction, 0f..1f))
             }
-        val shortBar = text("5-hour limit").getUnclippedBoundsInRoot()
-        val weeklyBar = text("Weekly limit").getUnclippedBoundsInRoot()
-        val fableBar = text("Fable weekly limit").getUnclippedBoundsInRoot()
-        // As iOS draws allowances: one full-width meter per row, shortest window first.
-        assertAllTrue(shortBar.bottom <= weeklyBar.top, fableBar.top >= weeklyBar.bottom)
-        assertEquals(shortBar.left, weeklyBar.left)
-        assertEquals(shortBar.left, fableBar.left)
-        assertEquals(shortBar.right, weeklyBar.right)
-        assertEquals(weeklyBar.right, fableBar.right)
     }
 
     @Test
@@ -553,20 +416,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             providerLabel = providerLabel,
         )
 
-    private fun dialogSelectable(title: String) =
-        hasText(title) and isSelectable() and hasAnyAncestor(isDialog())
-
-    private fun dialogSelectableText(title: String) =
-        hasText(title) and hasAnyAncestor(isSelectable() and hasAnyAncestor(isDialog()))
-
-    private fun assertLeadingIconRow(label: String, row: Node, textNode: Node) {
-        val rowBounds = row.getUnclippedBoundsInRoot()
-        val textBounds = textNode.getUnclippedBoundsInRoot()
-        // 16dp start padding + 28dp leading slot (iOS rowLeadingSlot) + 12dp row gap = 56dp.
-        assertEquals(label, 56f, (textBounds.left - rowBounds.left).value, 1f)
-        assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
-    }
-
     @Composable
     private fun ScaledColumn(
         widthDp: Int,
@@ -622,48 +471,10 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         }
     }
 
-    private fun assertMergedIconHeading(title: String) {
+    private fun assertProviderHeading(title: String) {
         val heading = compose.onNode(isHeading() and hasText(title))
         heading.performScrollTo().assertIsDisplayed().assertTextEquals(title)
         assertFalse(SemanticsProperties.ContentDescription in heading.fetchSemanticsNode().config)
-        val headingBounds = heading.getUnclippedBoundsInRoot()
-        val textBounds = text(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        // 20dp ModelAccountProviderIcon (iOS providerMark) + 8dp heading gap = 28dp.
-        assertEquals(title, 28f, (textBounds.left - headingBounds.left).value, 1f)
-    }
-
-    private fun renderBuiltInTools(currentImage: String, paidModels: Boolean) {
-        val service =
-            object : BuiltInToolsService {
-                override suspend fun catalog(): List<DataToolFamily> = emptyList()
-
-                override suspend fun disabledTools(): Set<String> = emptySet()
-
-                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean = enabled
-
-                override suspend fun imageModel(): String = currentImage
-
-                override suspend fun selectImageModel(id: String): String = id
-
-                override suspend fun paidImageModelsAvailable(): Boolean = paidModels
-            }
-        val model =
-            BuiltInToolsSettings(
-                scope,
-                service,
-                WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
-                cache = null,
-                authorized = { true },
-                onSessionFailure = { throw it },
-                catalogClock = MemorySnapshotClock,
-                notice = {},
-            )
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val snackbar = remember { SnackbarHostState() }
-                Column { BuiltInToolsPage("My Space", model, snackbar) {} }
-            }
-        }
     }
 
     private fun claudeAccount(

@@ -504,6 +504,23 @@ function useImageTemplatePanels(signals: ComposerSignals) {
   return { panels, isLoading, catalogReady: catalog !== null };
 }
 
+function filterImagePanel<
+  Panel extends {
+    readonly templates: readonly UserTemplateCatalogEntry[];
+    readonly previews: readonly ComposerTemplatePreview[];
+  },
+>(panel: Panel, query: string): Panel {
+  return {
+    ...panel,
+    templates: panel.templates.filter((template) => {
+      return matchesTemplateQuery(query, template.title);
+    }),
+    previews: panel.previews.filter((preview) => {
+      return matchesTemplateQuery(query, preview.title, [preview.slug]);
+    }),
+  };
+}
+
 export function ComposerImageTemplateCategories({
   page,
   signals,
@@ -514,28 +531,37 @@ export function ComposerImageTemplateCategories({
   const { t } = useTranslation();
   const { panels, isLoading, catalogReady } = useImageTemplatePanels(signals);
   const labels = useImageCategoryLabels();
+  const category = useGet(signals.taskChips.imageCategory$);
+  const selectCategory = useSet(signals.taskChips.selectImageCategory$);
+  const activePanel =
+    panels.find((panel) => {
+      return panel.category === category;
+    }) ?? panels[0]!;
   const query = templatePageQuery(page);
-  const shown = panels.map((panel) => {
-    return {
-      ...panel,
-      templates: panel.templates.filter((template) => {
-        return matchesTemplateQuery(query, template.title);
-      }),
-      previews: panel.previews.filter((preview) => {
-        return matchesTemplateQuery(query, preview.title, [preview.slug]);
-      }),
-    };
-  });
+  const shownActive = filterImagePanel(activePanel, query);
   // Reuse the filtered category grids after the mixed tiles in All so the
   // technical covers stay uncropped. Guides still wait for the remote styles.
-  const trailingShelves = shown.filter(({ category, previews }) => {
-    return (
-      previews.length > 0 &&
-      (category === "technical" ||
-        category === "productMaterial" ||
-        (category === "brandGuides" && !isLoading))
-    );
-  });
+  const trailingShelves =
+    shownActive.category === "all"
+      ? panels
+          .filter(({ category: panelCategory }) => {
+            return (
+              panelCategory === "technical" ||
+              panelCategory === "productMaterial" ||
+              (panelCategory === "brandGuides" && !isLoading)
+            );
+          })
+          .map((panel) => {
+            return filterImagePanel(panel, query);
+          })
+          .filter(({ previews }) => {
+            return previews.length > 0;
+          })
+      : [];
+  const shelves = [shownActive, ...trailingShelves];
+  const count = shelves.reduce((total, shelf) => {
+    return total + shelf.templates.length + shelf.previews.length;
+  }, 0);
   return (
     <div
       role="group"
@@ -548,58 +574,49 @@ export function ComposerImageTemplateCategories({
       <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
-        defaultValue="all"
+        value={shownActive.category}
+        onValueChange={selectCategory}
         label={t(($) => {
           return $.ideation.categoryFilter;
         })}
-        categories={panels.map(({ category }) => {
-          return { value: category, label: labels[category] };
+        categories={panels.map(({ category: panelCategory }) => {
+          return { value: panelCategory, label: labels[panelCategory] };
         })}
       >
-        {shown.map((panel) => {
-          const shelves =
-            panel.category === "all" ? [panel, ...trailingShelves] : [panel];
-          const count = shelves.reduce((total, shelf) => {
-            return total + shelf.templates.length + shelf.previews.length;
-          }, 0);
-          return (
-            <TabsContent
-              key={panel.category}
-              value={panel.category}
-              className={cn("min-w-0", page && TEMPLATE_PAGE_FILL)}
+        <TabsContent
+          value={shownActive.category}
+          className={cn("min-w-0", page && TEMPLATE_PAGE_FILL)}
+        >
+          <TemplateCategoryBody page={page}>
+            <TemplateSearchResults
+              page={page}
+              catalogReady={catalogReady}
+              count={count}
             >
-              <TemplateCategoryBody page={page}>
-                <TemplateSearchResults
-                  page={page}
-                  catalogReady={catalogReady}
-                  count={count}
-                >
-                  <div className="flex min-w-0 flex-col gap-4">
-                    {shelves.map((shelf) => {
-                      if (
-                        query &&
-                        !shelf.templates.length &&
-                        !shelf.previews.length
-                      ) {
-                        return null;
-                      }
-                      return (
-                        <ComposerTemplateRail
-                          key={shelf.category}
-                          page={!!page}
-                          signals={signals}
-                          task="image"
-                          searching={query !== ""}
-                          {...shelf}
-                        />
-                      );
-                    })}
-                  </div>
-                </TemplateSearchResults>
-              </TemplateCategoryBody>
-            </TabsContent>
-          );
-        })}
+              <div className="flex min-w-0 flex-col gap-4">
+                {shelves.map((shelf) => {
+                  if (
+                    query &&
+                    !shelf.templates.length &&
+                    !shelf.previews.length
+                  ) {
+                    return null;
+                  }
+                  return (
+                    <ComposerTemplateRail
+                      key={shelf.category}
+                      page={!!page}
+                      signals={signals}
+                      task="image"
+                      searching={query !== ""}
+                      {...shelf}
+                    />
+                  );
+                })}
+              </div>
+            </TemplateSearchResults>
+          </TemplateCategoryBody>
+        </TabsContent>
       </TemplateCategoryFilter>
     </div>
   );

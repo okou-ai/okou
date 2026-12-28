@@ -69,6 +69,8 @@ enum Request {
     Input {
         id: Uuid,
         data: String,
+        #[serde(default)]
+        ack: bool,
     },
     Resize {
         id: Uuid,
@@ -408,7 +410,7 @@ async fn snapshot(
     let (view, bytes, cols, rows, _) = session.snapshot(id, SHARED_WRITER);
     write_json(
         out,
-        &json!({"type":"snapshot","name":name,"id":id,"cols":cols,"rows":rows}),
+        &json!({"type":"snapshot","name":name,"id":id,"bytes":bytes.len(),"cols":cols,"rows":rows}),
     )
     .await?;
     output(out, &bytes).await?;
@@ -529,7 +531,7 @@ async fn serve_tools(
             }
         };
         match action {
-            Request::Input { id, data } => {
+            Request::Input { id, data, ack } => {
                 if let Some(current) = &viewer
                     && current.view.id == id
                 {
@@ -543,6 +545,10 @@ async fn serve_tools(
                     )
                     .await?
                     .map_err(|_| io::ErrorKind::BrokenPipe)?;
+                    if ack {
+                        write_json(&mut out, &json!({"type":"inputQueued","accepted":true}))
+                            .await?;
+                    }
                 }
             }
             Request::Resize { id, cols, rows } => {

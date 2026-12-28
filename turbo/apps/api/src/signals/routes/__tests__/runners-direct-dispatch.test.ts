@@ -325,6 +325,11 @@ function createRunnerRegistry(defaultGroup: string) {
     ) => Response | Promise<Response>;
   }): void {
     const expectedAuth = officialRunnerHeaders().authorization;
+    context.registerRunnerControl(
+      args.hostname,
+      args.runnerId,
+      args.heartbeatGeneration,
+    );
     server.use(
       http.post(
         `https://${args.hostname}/runners/${args.runnerId}/control/runs/:runId/dispatch`,
@@ -749,7 +754,6 @@ describe("Direct Runner dispatch", () => {
       expect(setup.registry.allDispatches).toStrictEqual([]);
 
       const [firstRunId] = await setup.readThreadPromptRunIds(threadId);
-      expect(firstRunId).toBeDefined();
       if (!firstRunId) {
         throw new Error("Expected admitted Run ID in thread events");
       }
@@ -959,7 +963,6 @@ describe("Direct Runner dispatch", () => {
       });
 
       const [runId] = await setup.readThreadPromptRunIds(sent.threadId);
-      expect(runId).toBeDefined();
       if (!runId) {
         throw new Error("Expected admitted Run ID in thread events");
       }
@@ -1300,7 +1303,6 @@ describe("Direct Runner dispatch", () => {
       });
 
       const [runId] = await setup.readThreadPromptRunIds(sent.threadId);
-      expect(runId).toBeDefined();
       if (!runId) {
         throw new Error("Expected admitted Run ID in thread events");
       }
@@ -1366,6 +1368,7 @@ describe("Direct Runner dispatch", () => {
         firstExecution.sandboxToken,
       );
       expect(firstDispatch.encoding).toBe("gzip");
+      expect(firstDispatch.envelope.completedPredecessorRunId).toBeUndefined();
       expect(firstExecution.isFirstRun).toBeTruthy();
       expect(firstExecution.prompt).toContain(firstPrompt);
       expect(cancellationStates[0]).toMatchObject({
@@ -1401,6 +1404,9 @@ describe("Direct Runner dispatch", () => {
         secondExecution.sandboxToken,
       );
       expect(secondDispatch.encoding).toBe("gzip");
+      expect(secondDispatch.envelope.completedPredecessorRunId).toBe(
+        firstExecution.runId,
+      );
       expect(secondExecution.isFirstRun).toBeFalsy();
       expect(secondExecution.prompt).toContain(followUpPrompt);
       expect(cancellationStates[1]).toMatchObject({

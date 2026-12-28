@@ -30,8 +30,6 @@ import type {
 } from "./chat-composer.ts";
 import { loadCustomTemplateCatalog$ } from "./custom-template-library.ts";
 
-import { withCleanup } from "../utils.ts";
-
 export function createComposerTemplateSelection(
   taskChips: ComposerTaskChipsSignals,
   templates: ComposerUiSignalGroups["template"],
@@ -137,24 +135,39 @@ export function createComposerTemplatePreviewConfirmation({
   const confirmWebsiteTemplatePreview$ = command(
     async (
       { set },
-      selection: {
-        readonly template: GenerationTemplateRequest;
-        readonly attachment: ComposerTemplateAttachment;
-      },
-      example:
-        { readonly prompt: string; readonly fromPage: boolean } | undefined,
+      confirmation:
+        | {
+            readonly kind: "template";
+            readonly selection: {
+              readonly template: GenerationTemplateRequest;
+              readonly attachment: ComposerTemplateAttachment;
+            };
+          }
+        | {
+            readonly kind: "example";
+            readonly selection: {
+              readonly template: GenerationTemplateRequest;
+              readonly attachment: ComposerTemplateAttachment;
+            } | null;
+            readonly prompt: string;
+            readonly fromPage: boolean;
+          },
       signal: AbortSignal,
     ) => {
       set(templates.setTemplatePreviewFinalFocus$, editor.view.dom);
       set(templates.closeTemplatePreview$);
-      if (example === undefined) {
-        await set(taskChips.insertTemplateAndSave$, selection, signal);
+      if (confirmation.kind === "template") {
+        await set(
+          taskChips.insertTemplateAndSave$,
+          confirmation.selection,
+          signal,
+        );
       } else {
         await set(
           taskChips.websiteExamples.choose$,
-          selection,
-          example.prompt,
-          example.fromPage,
+          confirmation.selection,
+          confirmation.prompt,
+          confirmation.fromPage,
           signal,
         );
       }
@@ -266,33 +279,11 @@ export function createComposerDraftActions(
   editor: WorkflowComposerSignals,
   saveDraft$: Command<Promise<void>, [AbortSignal]>,
 ) {
-  const restorePastedAttachments$ = command(
-    async (
-      { set },
-      attachments: RestorableAttachment[],
-      signal: AbortSignal,
-    ): Promise<void> => {
-      // Insert the placeholders immediately, then persist the reconciled result.
-      // In particular, never leave an unavailable pasted attachment in storage.
-      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-      await withCleanup(
-        set(draft.restoreAttachments$, attachments, signal),
-        () => {
-          // A failed availability read must not lose the text or other draft input
-          // already inserted by the paste. Navigation is cancellation, not a new
-          // persistence owner: never start a save on an aborted page.
-          if (!signal.aborted) {
-            return set(saveDraft$, signal);
-          }
-          return undefined;
-        },
-      );
-    },
-  );
   const pasteMessage$ = command(
     async (
       { set },
       payload: {
+        append?: boolean;
         userMessage: UserMessageDocument | undefined;
         text: string | undefined;
         attachments: RestorableAttachment[];
@@ -300,16 +291,42 @@ export function createComposerDraftActions(
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
+      if (payload.append) {
+        set(editor.focus$);
+        if (!editor.editor.isEmpty && (payload.text || payload.userMessage)) {
+          editor.editor.commands.splitBlock();
+        }
+      }
       if (payload.userMessage) {
         set(editor.insertUserMessage$, payload.userMessage);
       } else if (payload.text) {
         set(editor.insertPromptMarkdown$, payload.text);
       }
       if (payload.attachments.length > 0) {
-        await set(restorePastedAttachments$, payload.attachments, signal);
-        return;
+        await set(draft.restoreAttachments$, payload.attachments, signal);
+        signal.throwIfAborted();
       }
       await set(saveDraft$, signal);
+    },
+  );
+  const retryAttachment$ = command(
+    async (
+      { get, set },
+      attachment: ChatAttachment,
+      rootSignal: AbortSignal,
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      if (
+        !attachment.recovery ||
+        !get(draft.attachments$).includes(attachment)
+      ) {
+        return;
+      }
+      await Promise.all([
+        set(attachment.recovery.retry$, rootSignal),
+        set(saveDraft$, signal),
+      ]);
     },
   );
   const removeAttachment$ = command(
@@ -327,6 +344,7 @@ export function createComposerDraftActions(
   return {
     pasteMessage$,
     transferFiles$: createFileTransferCommand(draft, editor, saveDraft$),
+    retryAttachment$,
     removeAttachment$,
     clearVoiceClips$,
   };

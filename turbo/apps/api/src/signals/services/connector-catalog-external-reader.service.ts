@@ -2,7 +2,10 @@ import {
   serviceResource,
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  FeatureSwitchKey,
+  googleRemediationSwitch,
+} from "@okouai/core/feature-switch-key";
 import {
   connectorScorer,
   connectorSearchTerms,
@@ -44,6 +47,11 @@ import {
   type CatalogEntry,
   type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
+import {
+  hidesLegacyWorkspaceSkill,
+  DRIVE_MCP,
+  SLIDES_MCP,
+} from "./google-workspace-access";
 import { isGmailConnector, withToolPermissions } from "./connector-tool-policy";
 import {
   acceptedCatalogEntriesReadPlan,
@@ -83,7 +91,8 @@ const CONNECTOR_CATALOG_ICON_BASE_URL = "https://static.vm0.io/";
 type CompatibleCatalogConnector = Pick<
   CatalogEntry,
   "slug" | "authMethods" | "mcp"
->;
+> &
+  Partial<Pick<CatalogEntry, "label">>;
 
 type CatalogPermissionConnector = Pick<
   CatalogEntry,
@@ -452,7 +461,7 @@ function effectiveConnectors<
   readonly catalog: ConnectorCatalogSlugSource<Connector>;
   readonly featureStates: ConnectorFeatureStates;
 }): readonly EffectiveConnector<Connector>[] {
-  return args.catalog.connectors.flatMap((connector) => {
+  const visible = args.catalog.connectors.flatMap((connector) => {
     const authMethods = connector.authMethods.filter((method) => {
       if (
         args.catalog.filteredMethodKeys.has(
@@ -479,6 +488,31 @@ function effectiveConnectors<
       return [];
     }
     return [{ connector, authMethods }];
+  });
+  // The visible list already filters each replacement by its own OAuth switch.
+  // Keep existing accounts manageable without showing two identical choices.
+  return visible.map((entry) => {
+    const { connector } = entry;
+    if (
+      !connector.label ||
+      (connector.slug !== "gmail" && connector.slug !== "google-drive")
+    ) {
+      return entry;
+    }
+    const replacement =
+      connector.slug === "gmail"
+        ? "google-gmail-mcp"
+        : "google-workspace-drive-mcp";
+    const duplicate = visible.some(({ connector: other }) => {
+      return other.slug === replacement && other.label === connector.label;
+    });
+    if (!duplicate) {
+      return entry;
+    }
+    return {
+      ...entry,
+      connector: { ...connector, label: connector.label + " (Legacy)" },
+    };
   });
 }
 
@@ -803,6 +837,32 @@ function discoveryEffectiveConnectors(
   ];
 }
 
+function preferWorkspaceAgentRoutes(
+  hits: BuiltinConnectorSearchItem[],
+  keyword: string,
+) {
+  // Rank the matching agent route before applying --limit. Keep the
+  // original account available for triggers and user-initiated access.
+  for (const [legacy, official] of [
+    ["gmail", "google-gmail-mcp"],
+    ["google-drive", /\bslides\b/iu.test(keyword) ? SLIDES_MCP : DRIVE_MCP],
+  ] as const) {
+    const ordinary = hits.findIndex((hit) => {
+      return !hit.custom && hit.slug === legacy;
+    });
+    const mcp = hits.findIndex((hit) => {
+      return !hit.custom && hit.slug === official;
+    });
+    if (ordinary !== -1 && mcp > ordinary) {
+      const [preferred] = hits.splice(mcp, 1);
+      hits.splice(ordinary, 0, {
+        ...preferred!,
+        score: hits[ordinary]!.score,
+      });
+    }
+  }
+}
+
 export function connectorCatalogSearchFromSnapshot(
   args: CatalogSearchSnapshotArgs,
 ): BuiltinConnectorSearchResponse {
@@ -811,8 +871,14 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
-  const gmailMcpOnly =
-    args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true;
+  const access = {
+    workspaceMcpOnly:
+      args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
+    driveMcpOnly:
+      args.featureStates?.[googleRemediationSwitch(DRIVE_MCP)] === true,
+    slidesMcpOnly:
+      args.featureStates?.[googleRemediationSwitch(SLIDES_MCP)] === true,
+  };
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
@@ -831,8 +897,9 @@ export function connectorCatalogSearchFromSnapshot(
       }),
       ...(connector.custom ? { custom: connector.custom } : {}),
       skillAvailable:
-        !(gmailMcpOnly && !connector.custom && connector.slug === "gmail") &&
-        skillSlugs.has(connector.slug),
+        !(
+          !connector.custom && hidesLegacyWorkspaceSkill(connector.slug, access)
+        ) && skillSlugs.has(connector.slug),
       score,
     });
   };
@@ -859,30 +926,19 @@ export function connectorCatalogSearchFromSnapshot(
         a.slug.localeCompare(b.slug)
       );
     });
-    if (gmailMcpOnly) {
-      // Treat Gmail as an alias for the visible agent connector before --limit.
-      // Keep the ordinary OAuth result for workflows and reviewed access.
-      const gmail = hits.findIndex((hit) => {
-        return !hit.custom && hit.slug === "gmail";
-      });
-      const mcp = hits.findIndex((hit) => {
-        return !hit.custom && hit.slug === "google-gmail-mcp";
-      });
-      if (gmail !== -1 && mcp > gmail) {
-        const [preferred] = hits.splice(mcp, 1);
-        hits.splice(gmail, 0, { ...preferred!, score: hits[gmail]!.score });
-      }
-    }
+    preferWorkspaceAgentRoutes(hits, keyword);
   }
   const connectors = hits.slice(0, limit);
   const showGmailGuidance =
-    gmailMcpOnly &&
+    access.workspaceMcpOnly &&
     connectors.some((hit) => {
       return !hit.custom && isGmailConnector(hit.slug);
     });
   return {
     connectors,
     ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
+    ...(access.driveMcpOnly ? { driveMcpOnly: true } : {}),
+    ...(access.slidesMcpOnly ? { slidesMcpOnly: true } : {}),
     total: keyword ? hits.length : effective.length + args.custom.length,
   };
 }

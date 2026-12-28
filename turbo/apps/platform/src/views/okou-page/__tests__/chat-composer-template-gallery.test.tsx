@@ -25,6 +25,7 @@ import {
   templatePart,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { HttpResponse } from "msw";
 import {
@@ -67,7 +68,7 @@ test("chat-composer-presentation-gallery-001 Deep dive is persisted with the sel
   await waitFor(() => {
     return expect(editor).toHaveTextContent(deck.title);
   });
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const modal = await screen.findByRole("dialog");
   click(await findAction("button", "Deep dive", modal));
   click(await findAction("button", "Use this template", modal));
@@ -110,7 +111,7 @@ test("chat-composer-presentation-gallery-003 selecting an unthemed recommendatio
   const prompt = "Create a presentation with this template.";
   await fill(editor, prompt);
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", deck.title));
+  click(await findAction("button", "Use template " + deck.title));
   await waitFor(() => {
     return expect(editor).toHaveTextContent(deck.title);
   });
@@ -130,7 +131,7 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
   );
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 4");
   const stageSlideIndices = () => {
@@ -182,7 +183,7 @@ test("the active slide changes theme during a thumbnail reload and the thumbnail
   );
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 2");
   const firstThumbnail = () => {
@@ -232,11 +233,15 @@ test("the active slide changes theme during a thumbnail reload and the thumbnail
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function draft(text: string) {
+async function draft(
+  text: string,
+  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
+) {
   const chat = mockTemplateChat();
   await setupPage({
     context,
     path: "/",
+    ...(featureSwitches ? { featureSwitches } : {}),
   });
   const editor = await findComposerEditor();
   await fill(editor, text);
@@ -304,12 +309,11 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
 });
 
 test("chat-composer-document-templates-006 Create opened as a whole offers its types as tabs, and Document from the Create card has the tray to itself", async () => {
-  await draft("Keep this draft");
+  await draft("Keep this draft", {
+    [FeatureSwitchKey.PresentationTemplatePage]: false,
+  });
   await clickComposerAddMenuItem("Create");
   const types = await screen.findByRole("tablist", { name: "Create" });
-  expect(
-    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
-  ).not.toBeInTheDocument();
   click(await findAction("tab", "Document", types));
   const picker = await screen.findByRole("group", {
     name: "Document templates",
@@ -347,7 +351,7 @@ async function openDocumentTray() {
 
 test("chat-composer-document-templates-004 opens the document recommendation preview by keyboard and returns to its draft", async () => {
   const editor = await openDocumentTray();
-  const eye = await screen.findByLabelText("Preview template Itemized invoice");
+  const eye = await screen.findByLabelText("Itemized invoice");
   eye.focus();
   await userEvent.keyboard("{Enter}");
   await screen.findByRole("dialog");
@@ -391,7 +395,7 @@ test("Select and send a website template", async () => {
   const picker = await openCreateTab("Website");
   const user = userEvent.setup({ delay: null });
 
-  click(within(picker).getByLabelText(`Use template ${website.title}`));
+  click(within(picker).getByLabelText("Use template Sparkling drinks"));
 
   await expectInlineTemplate(website.title);
   await sendComposerMessage(user, "Build this launch site");
@@ -425,7 +429,9 @@ test("chat-composer-template-tabs-001 picks a built-in deck while the custom cat
   await setupPage({ context, path: "/" });
   const shelf = await openCreateTab("Presentation");
   await started.promise;
-  const deck = await within(shelf).findByText("Paper magazine");
+  const deck = await within(shelf).findByLabelText(
+    "Use template Paper magazine",
+  );
   expect(deck).toBeEnabled();
   click(deck);
   await expectInlineTemplate("Paper magazine");

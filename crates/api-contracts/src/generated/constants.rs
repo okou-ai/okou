@@ -193,6 +193,15 @@ pub mod runners {
     /// The API stale barrier remains longer than this runner-owned deadline so delivery latency cannot release a healthy recovery early.
     pub const RUNNER_CANCELLATION_RECOVERY_GRACE_MS: u64 = 90000;
 
+    /// Maximum unencoded JSON bytes per batched Runner control request.
+    pub const RUNNER_CONTROL_MAX_BODY_BYTES: u64 = 65536;
+
+    /// Maximum distinct Runs per batched Runner control request.
+    pub const RUNNER_CONTROL_MAX_RUNS: u64 = 128;
+
+    /// Maximum Run and target pairs per connector wake request.
+    pub const RUNNER_CONTROL_MAX_TARGET_PAIRS: u64 = 1024;
+
     /// Handoff acceptance grace after both predecessor finalization and successor waiting begin.
     pub const RUNNER_FINALIZING_HANDOFF_ACCEPTANCE_GRACE_MS: u64 = 1500;
 
@@ -208,6 +217,9 @@ pub mod runners {
 
     /// Host scheduling, observation, and terminal proof delivery allowance.
     pub const RUNNER_JOB_TERMINAL_HOST_SLACK_MS: u64 = 3250;
+
+    /// Upload-only 404 for a deleted Thread or a superseded source Run.
+    pub const SESSION_BACKUP_OBSOLETE: &str = "SESSION_BACKUP_OBSOLETE";
 
     /// Wire and blob metadata value for gzip-compressed resume session history.
     /// Rust and TypeScript components use this shared contract value when negotiating session history uploads and execution publications.

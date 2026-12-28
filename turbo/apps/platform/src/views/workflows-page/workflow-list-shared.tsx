@@ -211,7 +211,7 @@ function ConnectorPopoverList({
             return $.workflows.list.automations;
           })}
         </span>
-        <span className="font-normal text-muted-foreground/70">
+        <span className="font-normal text-muted-foreground">
           {entries.length}
         </span>
       </div>

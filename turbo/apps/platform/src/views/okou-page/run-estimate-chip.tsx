@@ -13,7 +13,7 @@ export function RunEstimateChip({
   numberFormat: Intl.NumberFormat;
 }) {
   const { t } = useTranslation();
-  const { low, high } = runEstimateMinuteRange(estimate.estimatedSeconds);
+  const { low, high } = runEstimateMinuteRange(estimate);
   const range =
     low === 0
       ? `≤${numberFormat.format(high)}`

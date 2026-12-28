@@ -55,25 +55,40 @@ const { mockElicitationReceipt, openChatWithAssistantText } =
 
 function workspaceApprovalPayload(
   persistent = false,
-  source: "google-drive" | "google-gmail-mcp" = "google-drive",
+  source:
+    | "google-drive"
+    | "google-workspace-drive-mcp"
+    | "google-workspace-slides-mcp"
+    | "google-gmail-mcp" = "google-drive",
   defaultChoice?: string,
 ): ToolConfirmation["payload"] {
   const gmail = source === "google-gmail-mcp";
+  const slides = source === "google-workspace-slides-mcp";
   return {
     v: 1,
     source,
     toolContext: gmail
       ? "google-gmail-mcp · search_threads · primary · user@example.com"
-      : "google-drive · share · drive · user@example.com",
+      : source === "google-workspace-drive-mcp"
+        ? "google-workspace-drive-mcp · share_file · drive · user@example.com"
+        : slides
+          ? "google-workspace-slides-mcp · update_presentation · slides · user@example.com"
+          : "google-drive · share · drive · user@example.com",
     message: gmail
       ? "Allow searching your inbox for the launch plan?"
-      : "Share launch plan with team@example.com?",
+      : slides
+        ? "Update the launch plan presentation?"
+        : "Share launch plan with team@example.com?",
     requestedSchema: {
       type: "object",
       properties: {
         approval_choice: {
           type: "string",
-          title: gmail ? "Search your inbox?" : "Share file?",
+          title: gmail
+            ? "Search your inbox?"
+            : slides
+              ? "Update presentation?"
+              : "Share file?",
           default: defaultChoice,
           enum: persistent
             ? [
@@ -334,7 +349,7 @@ test.each([
     message:
       'This agent wants to read **"Re: The agents need feedback"** from an external user. Do you want to allow this?',
     summary:
-      "Allow Okou to use Gmail?Read an email conversation · Re: The agents need feedback",
+      "Allow Okou to read this conversation?Re: The agents need feedback · user@example.com",
     explanation:
       'Okou wants to read "Re: The agents need feedback" from an external user.',
   },
@@ -344,7 +359,7 @@ test.each([
     message:
       'To answer your request, this agent needs permission to read **3 external items**: **"Budget, Q1"**, **"Updates"**, **"Updates"**. Do you want to allow this?',
     summary:
-      "Allow Okou to use Gmail?Search your emails · External results (3)",
+      "Allow Okou to search your emails?External results (3) · user@example.com",
     explanation:
       'Okou needs permission to read 3 external items: "Budget, Q1", "Updates", "Updates".',
   },
@@ -353,7 +368,7 @@ test.each([
     title: "Allow Okou to use get_message for this email?",
     message:
       "The agents need permission under the external sharing policy. Do you want to allow this?",
-    summary: "Okou needs permission under the external sharing policy.",
+    summary: "Allow Okou to read this email?Gmail · user@example.com",
     explanation: "Okou needs permission under the external sharing policy.",
   },
 ])(
@@ -383,6 +398,9 @@ test.each([
     });
     await openChatWithAssistantText(
       memberConfirmationUrl(requestId, RUN_THREAD_ID),
+      undefined,
+      true,
+      true,
     );
     const card = await screen.findByTestId("elicitation-action-card");
     const details = await within(card).findByLabelText(
@@ -447,14 +465,15 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   );
   await openChatWithAssistantText(
     memberConfirmationUrl(requestId, RUN_THREAD_ID),
+    undefined,
+    true,
+    true,
   );
   const card = await screen.findByTestId("elicitation-action-card");
-  const view = within(card);
   const more = await findEnabledButton("More options", card);
   expect(card).toHaveTextContent(
-    "Allow Okou to use Gmail?Read an email · Re: Proposal",
+    "Allow Okou to read this email?Re: Proposal · user@example.com",
   );
-  expect(view.getByText("user@example.com")).toBeInTheDocument();
   expect(queryButton("Review permissions", card)).toBeNull();
   const showDetails = (
     await within(card).findByLabelText("View permission details")
@@ -712,6 +731,7 @@ test.each([
     });
     mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
     await setupPage({
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
       context,
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, RUN_THREAD_ID),
@@ -732,7 +752,7 @@ test.each([
 );
 
 test.each([
-  ["trash_message", "Move an email to Trash"],
+  ["trash_message", "Move to Trash"],
   ["trash_thread", "Move an email conversation to Trash"],
 ] as const)("Gmail %s keeps the one-time choices", async (tool, title) => {
   const requestId = crypto.randomUUID();
@@ -767,6 +787,7 @@ test.each([
   });
   mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
   await setupPage({
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
     context,
     host: "app.okou.ai",
     path: memberConfirmationPath(requestId, RUN_THREAD_ID),
@@ -812,6 +833,9 @@ test("allowing one Gmail request once leaves the other request unanswered", asyn
       memberConfirmationUrl(firstId, RUN_THREAD_ID),
       memberConfirmationUrl(secondId, RUN_THREAD_ID),
     ].join("\n\n"),
+    undefined,
+    true,
+    true,
   );
   const cards = await screen.findAllByTestId("elicitation-action-card");
   expect(cards).toHaveLength(2);
@@ -891,13 +915,15 @@ test("a Gmail confirmation retries a failed read and submits a broader permissio
     (body) => {
       sent.resolve(body);
     },
+    true,
+    true,
   );
   const card = await screen.findByTestId("elicitation-action-card");
   expect(within(card).getByRole("status")).toHaveAttribute("aria-busy", "true");
   firstRead.resolve();
   click(await findEnabledButton("Retry", card));
-  await within(card).findByText("Search your emails");
-  expect(within(card).getByText("user@example.com")).toBeInTheDocument();
+  await within(card).findByText("Allow Okou to search your emails?");
+  expect(card).toHaveTextContent("user@example.com");
   click(await within(card).findByLabelText("View permission details"));
   await screen.findByText(
     "Your organization requires approval before Okou can read these emails.",
@@ -934,6 +960,11 @@ test("a Gmail confirmation retries a failed read and submits a broader permissio
 
 test.each([
   ["ALLOW_ONCE", "Allow once", false, true, "google-drive"],
+  ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-drive-mcp"],
+  ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-slides-mcp"],
+  ["DENY_ONCE", "Don't allow", false, false, "google-workspace-slides-mcp"],
+  ["DENY_ONCE", "Don't allow", false, false, "google-workspace-drive-mcp"],
+  ["DENY_ONCE", "Don't allow", false, true, "google-workspace-drive-mcp"],
   ["DENY_ONCE", "Don't allow", false, true, "google-drive"],
   ["DENY_ONCE", "Don't allow", false, false, "google-drive"],
   [
@@ -943,13 +974,13 @@ test.each([
     true,
     "google-drive",
   ],
-  ["ALLOW_ONCE", "Allow once", false, false, "google-gmail-mcp"],
-  ["DENY_ONCE", "Don't allow", false, false, "google-gmail-mcp"],
+  ["ALLOW_ONCE", "Allow once", false, true, "google-gmail-mcp"],
+  ["DENY_ONCE", "Don't allow", false, true, "google-gmail-mcp"],
   [
     "ALLOW_TOOL_ALWAYS",
     "Always allow Okou to search email",
     true,
-    false,
+    true,
     "google-gmail-mcp",
   ],
 ] as const)(
@@ -987,19 +1018,27 @@ test.each([
       context,
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, threadId),
-      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
+      featureSwitches: {
+        [FeatureSwitchKey.GoogleOAuthRemediation]:
+          source === "google-gmail-mcp" ? enabled : !enabled,
+        [FeatureSwitchKey.GoogleDriveOAuthRemediation]:
+          source === "google-drive" || source === "google-workspace-drive-mcp"
+            ? enabled
+            : !enabled,
+        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]:
+          source === "google-workspace-slides-mcp" ? enabled : !enabled,
+      },
     });
     const card = await screen.findByTestId("elicitation-action-card");
-    const direct = enabled || source === "google-gmail-mcp";
-    if (!direct) {
+    if (!enabled) {
       await findEnabledButton("Decline to answer", card);
       click(within(card).getByText(label));
     } else if (persistent) {
       click(await findEnabledButton("More options", card));
       click(await screen.findByText(label));
     }
-    if (!direct || !persistent) {
-      const action = !direct
+    if (!enabled || !persistent) {
+      const action = !enabled
         ? "Submit"
         : value === "DENY_ONCE"
           ? "Deny"
@@ -1082,7 +1121,7 @@ test.each([
       context,
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, threadId),
-      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+      featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
     });
     const card = await screen.findByTestId("elicitation-action-card");
     const selected = await findEnabledButton(label, card);
@@ -1203,7 +1242,11 @@ test.each([
       context,
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, RUN_THREAD_ID),
-      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+      featureSwitches: {
+        [source === "google-drive"
+          ? FeatureSwitchKey.GoogleDriveOAuthRemediation
+          : FeatureSwitchKey.GoogleOAuthRemediation]: true,
+      },
     });
     const card = await screen.findByTestId("elicitation-action-card");
     click(await findEnabledButton("More options", card));
@@ -1313,15 +1356,21 @@ test("Gmail Trash separates provider labels and leaves the multilingual snippet 
   ]);
 });
 
-test("Gmail retains the provider's original preview with remediation off", async () => {
-  const { card } = await openGmailApproval("trash_message", false);
-  expect(card).toHaveTextContent(
-    "Allow Okou to use Gmail?Move an email to Trash",
+test("request details open on hovering the info mark", async () => {
+  const { card } = await openGmailApproval("trash_message", true);
+  await userEvent.hover(
+    await within(card).findByLabelText("View permission details"),
   );
-  click(await within(card).findByLabelText("View permission details"));
   await expect(screen.findByRole("dialog")).resolves.toHaveTextContent(
-    String.raw`**Subject:** \[Q4\] Budget`,
+    "Sender <sender@example.com>",
   );
+});
+
+test("a saved Gmail form has no Workspace shortcuts with remediation off", async () => {
+  const { card, answers } = await openGmailApproval("trash_message", false);
+  await findEnabledButton("Review permissions", card);
+  expect(queryButton("Allow once", card)).toBeNull();
+  expect(answers).toHaveLength(0);
 });
 
 test("a forward keeps the existing permission receipt with remediation off", async () => {

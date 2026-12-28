@@ -15,6 +15,7 @@ import { closeS3Clients } from "../lib/s3-client";
 import { setSecretKmsClientForTests } from "../lib/secret-kms-client";
 import { createApiTestKmsClient } from "./secret-kms";
 import { clearMockNow } from "../lib/time";
+import { handlers as defaultHandlers } from "../mocks/handlers/index";
 import { server } from "../mocks/server";
 import { clearAllDetached } from "../signals/utils";
 import {
@@ -33,6 +34,11 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // Run owners can issue public cancellation requests during teardown.
+  onTestFinished(() => {
+    // Fixture snapshots can replace MSW's initial handlers during cleanup.
+    server.resetHandlers(...defaultHandlers);
+  });
   // Fixture teardown can reopen S3 after the environment resets in afterEach.
   // Register first so these clients close after the case finishes its API cleanup.
   onTestFinished(closeS3Clients);
@@ -53,7 +59,6 @@ afterEach(async () => {
   clearMockNow();
   clearMockedEnv();
   resetApiTestMocks();
-  server.resetHandlers();
 });
 
 afterAll(() => {

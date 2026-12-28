@@ -2,7 +2,7 @@ import { Silero } from "@ricky0123/vad-web/dist/models/silero.js";
 import * as ort from "onnxruntime-web/wasm";
 import { platformStaticAssetUrl } from "../static-assets.ts";
 import { fetchResource } from "../resource-fetch.ts";
-import { waitLoopUntil, withCleanup } from "../../signals/utils.ts";
+import { waitLoopUntil } from "../../signals/utils.ts";
 
 export const VOICE_ACTIVITY_POLICY_VERSION = "silero-v5-conservative-1";
 const FRAME_SAMPLES = 512;
@@ -61,49 +61,37 @@ export async function analyzeVoiceActivity(
     }
     return await response.arrayBuffer();
   });
-  // Each analysis has fresh recurrent state. Separate composers cannot corrupt
-  // one another, and cancellation still releases a session created in flight.
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-  return await withCleanup(
-    (async (): Promise<VoiceActivityDecision> => {
-      signal.throwIfAborted();
-      let offset = 0;
-      let decision: VoiceActivityDecision = "no_speech";
-      // WASM inference can resolve synchronously. Process bounded batches so
-      // the owner loop yields to UI/cancellation without an inference worker.
-      await waitLoopUntil(
-        async () => {
-          const batchEnd = Math.min(
-            samples.length,
-            offset + 16 * FRAME_SAMPLES,
-          );
-          for (; offset < batchEnd; offset += FRAME_SAMPLES) {
-            const frame = new Float32Array(FRAME_SAMPLES);
-            frame.set(samples.subarray(offset, offset + FRAME_SAMPLES));
-            const { isSpeech } = await model.process(frame);
-            signal.throwIfAborted();
-            if (!Number.isFinite(isSpeech) || isSpeech < 0 || isSpeech > 1) {
-              throw new Error(
-                "Voice activity model returned invalid probabilities",
-              );
-            }
-            if (isSpeech > NO_SPEECH_MAX_PROBABILITY) {
-              decision =
-                isSpeech >= SPEECH_MIN_PROBABILITY ? "speech" : "uncertain";
-              return true;
-            }
-          }
-          return offset >= samples.length;
-        },
-        0,
-        signal,
-        { testIntervalMs: 0 },
-      );
-      signal.throwIfAborted();
-      return decision;
-    })(),
+  let offset = 0;
+  let decision: VoiceActivityDecision = "no_speech";
+  // WASM inference can resolve synchronously. Process bounded batches so
+  // the owner loop yields to UI/cancellation without an inference worker.
+  await waitLoopUntil(
     async () => {
-      await model.release();
+      const batchEnd = Math.min(samples.length, offset + 16 * FRAME_SAMPLES);
+      for (; offset < batchEnd; offset += FRAME_SAMPLES) {
+        const frame = new Float32Array(FRAME_SAMPLES);
+        frame.set(samples.subarray(offset, offset + FRAME_SAMPLES));
+        const { isSpeech } = await model.process(frame);
+        signal.throwIfAborted();
+        if (!Number.isFinite(isSpeech) || isSpeech < 0 || isSpeech > 1) {
+          throw new Error(
+            "Voice activity model returned invalid probabilities",
+          );
+        }
+        if (isSpeech > NO_SPEECH_MAX_PROBABILITY) {
+          decision =
+            isSpeech >= SPEECH_MIN_PROBABILITY ? "speech" : "uncertain";
+          return true;
+        }
+      }
+      return offset >= samples.length;
     },
+    0,
+    signal,
+    { testIntervalMs: 0 },
   );
+  // A cancelled loop skips inference even if model loading completed late.
+  await model.release();
+  signal.throwIfAborted();
+  return decision;
 }

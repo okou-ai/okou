@@ -1,4 +1,4 @@
-//! Run-scoped cancellation observation, independent of Ably and heartbeats.
+//! Run-scoped cancellation observation, independent of control pushes and heartbeats.
 //!
 //! Each live registration owns one observer containing separate read and
 //! delivery futures. Tokio's FIFO semaphore bounds reads across the provider;
@@ -319,20 +319,25 @@ impl CancellationReconciliation {
         let client = self.client.clone();
         let permits = self.permits.clone();
         let delivery_handle = handle.clone();
+        let pending = handle.stop_intent();
+        let reader_handle = handle.clone();
         handle.start_reconciliation(&self.tasks, async move {
-            let (intent, pending) = watch::channel(None);
             tokio::select! {
                 biased;
                 () = retirement.cancelled() => {}
                 () = cancel.cancelled() => {}
                 _ = async {
                     tokio::join!(
-                        read_loop(client, permits, run_id, sandbox_token, intent),
+                        read_loop(client, permits, run_id, sandbox_token, reader_handle),
                         deliver_loop(run_id, delivery_handle, pending),
                     );
                 } => {}
             }
         })
+    }
+
+    pub(super) fn shutdown_token(&self) -> CancellationToken {
+        self.cancel.clone()
     }
 
     pub(super) async fn shutdown(&self) {
@@ -360,7 +365,7 @@ async fn read_loop(
     permits: Arc<Semaphore>,
     run_id: RunId,
     sandbox_token: String,
-    intent: watch::Sender<Option<Mode>>,
+    handle: RunCancellationHandle,
 ) {
     let mut due = Instant::now();
     let mut failures = ReadFailures::default();
@@ -386,20 +391,12 @@ async fn read_loop(
                 continue;
             }
         };
-        if let Some(mode) = mode {
-            let changed = intent.send_if_modified(|pending| {
-                if pending.is_none_or(|previous| mode > previous) {
-                    *pending = Some(mode);
-                    true
-                } else {
-                    false
-                }
-            });
-            if changed {
-                info!(%run_id, ?mode, queue_wait_ms = queue_wait.as_millis(),
+        if let Some(mode) = mode
+            && handle.observe_stop_intent(mode)
+        {
+            info!(%run_id, ?mode, queue_wait_ms = queue_wait.as_millis(),
                         observation_ms = dispatched.elapsed().as_millis(),
                         "cancellation reconciliation observed stop intent");
-            }
         }
     }
 }

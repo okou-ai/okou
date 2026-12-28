@@ -9,6 +9,7 @@ import {
 import { threadNodeContract } from "@okouai/api-contracts/client/node-tunnel";
 
 import { tryConnectBrowserSession } from "@okouai/tunnel-wasm";
+import { createNodeSubscription } from "@okouai/core/node-tunnel/subscription";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import pLimit from "p-limit";
 import { accept } from "../lib/accept.ts";
@@ -22,10 +23,10 @@ const CONNECTION_THROTTLE_MS = 1500;
 const MAX_FRAME_LENGTH = 128 * 1024;
 
 function createAgentTarget(threadId: string, runId: string, activity: boolean) {
-  const frame$ = state<LiveRunDiagnostics | undefined>(undefined);
+  // Undefined while waiting for the first frame, null after a lost stream.
+  const frame$ = state<LiveRunDiagnostics | null | undefined>(undefined);
   const timedOut$ = state(false);
   return {
-    threadId,
     runId,
     activity,
     timedOut$: computed((get) => {
@@ -35,8 +36,12 @@ function createAgentTarget(threadId: string, runId: string, activity: boolean) {
       set(timedOut$, true);
       L.error("QUIC connection timed out while opening live Run diagnostics");
     }),
+    dial$: createContextDial(threadId, runId),
     frame$: computed((get) => {
       return get(frame$);
+    }),
+    pause$: command(({ set }) => {
+      set(frame$, null);
     }),
     receiveFrame$: command(({ set }, snapshot: LiveRunDiagnostics) => {
       // Panel updates and usage samples arrive independently, including after reconnect.
@@ -56,8 +61,9 @@ function createAgentTarget(threadId: string, runId: string, activity: boolean) {
 
 type AgentTarget = ReturnType<typeof createAgentTarget>;
 
-const issue$ = command(
-  async ({ get }, { threadId, runId }: AgentTarget, signal: AbortSignal) => {
+function createContextDial(threadId: string, runId: string) {
+  const rejected$ = state<string | undefined>(undefined);
+  return command(async ({ get, set }, signal: AbortSignal) => {
     const response = await accept(
       get(apiClient$)(threadNodeContract).connectV3({
         query: { service: "sandbox" },
@@ -76,25 +82,36 @@ const issue$ = command(
     if (target.nodeId !== threadId || target.runId !== runId) {
       return;
     }
-    return response.body;
-  },
-);
-
-const connect$ = command(
-  async ({ get, set }, target: AgentTarget, signal: AbortSignal) => {
-    const { activity, receiveFrame$ } = target;
-    const issued = await set(issue$, target, signal);
-    signal.throwIfAborted();
-    if (!issued) {
+    if (!target.publicationEpoch) {
+      throw new Error("Missing publication epoch in browser diagnostics grant");
+    }
+    // A new ticket can still point at the publication the Node just rejected.
+    const publication = `${target.endpointId}:${target.publicationEpoch}`;
+    if (publication === get(rejected$)) {
       return;
     }
-    const client = { kind: "web" as const, version: __OKOU_APP_VERSION__ };
-    const session = await tryConnectBrowserSession({
-      connect: issued,
-      client,
+    const result = await tryConnectBrowserSession({
+      connect: response.body,
+      client: { kind: "web", version: __OKOU_APP_VERSION__ },
       signal,
       pureBrowserDialer: get(pureBrowserIrohDialer$),
     });
+    if (typeof result !== "string" || result === "timed-out") {
+      return result;
+    }
+    signal.throwIfAborted();
+    set(rejected$, publication);
+    return result === "publication_stale" ? result : undefined;
+  });
+}
+
+const connect$ = command(
+  async ({ set }, target: AgentTarget, signal: AbortSignal) => {
+    const { activity, receiveFrame$ } = target;
+    const session = await set(target.dial$, signal);
+    if (!session || session === "publication_stale") {
+      return session;
+    }
     if (signal.aborted) {
       if (session !== "timed-out") {
         session.close("Run diagnostics stopped");
@@ -109,8 +126,11 @@ const connect$ = command(
       return session.close("Run diagnostics stopped");
     };
     signal.addEventListener("abort", close, { once: true });
-    const consume = async () => {
-      const stream = await session.openStream("svc:agent:context", { signal });
+    const service = "svc:agent:context";
+    const subscription = createNodeSubscription(service, signal);
+    const requestDiagnostics = async () => {
+      const stream = await session.openStream(service, { signal });
+      signal.throwIfAborted();
       const request = activity
         ? Uint8Array.of(RUN_ACTIVITY_REQUEST, HARNESS_VERSION_REQUEST)
         : Uint8Array.of(HARNESS_VERSION_REQUEST);
@@ -118,15 +138,16 @@ const connect$ = command(
       await writer.write(request).finally(() => {
         writer.releaseLock();
       });
-      const reader = stream.readable.getReader();
+      return stream.readable;
+    };
+    let ended = false;
+    const consume = async () => {
+      const body = await subscription.open(requestDiagnostics());
+      signal.throwIfAborted();
       const decoder = new TextDecoder();
       let pending = "";
-      while (!signal.aborted) {
-        const { done, value } = await reader.read();
+      for await (const value of subscription.read(body)) {
         signal.throwIfAborted();
-        if (done) {
-          return;
-        }
         const lines = (pending + decoder.decode(value, { stream: true })).split(
           "\n",
         );
@@ -142,10 +163,14 @@ const connect$ = command(
           set(receiveFrame$, liveRunDiagnosticsSchema.parse(frame));
         }
       }
+      ended = true;
     };
-    await consume().finally(() => {
+    return consume().finally(() => {
       signal.removeEventListener("abort", close);
       close();
+      if (!ended && !signal.aborted) {
+        set(target.pause$);
+      }
     });
   },
 );
@@ -172,7 +197,7 @@ export function createAgentStream(
   });
   const frame$ = computed((get) => {
     const target = get(target$);
-    return target && get(target.frame$);
+    return target ? get(target.frame$) : undefined;
   });
   const timedOut$ = computed((get) => {
     const target = get(target$);
@@ -204,9 +229,13 @@ export function createAgentStream(
       }
       set(current$, target);
       // Let a cancelled stream release its throttle slot before reopening it.
-      await get(streamSlot$)(() => {
+      await get(streamSlot$)(async () => {
         signal.throwIfAborted();
-        return set(scheduled$, target, signal);
+        const result = await set(scheduled$, target, signal);
+        signal.throwIfAborted();
+        if (result === "publication_stale" && get(target$) === target) {
+          await set(scheduled$, target, signal);
+        }
       }).finally(() => {
         if (!signal.aborted) {
           set(current$, null);

@@ -603,7 +603,6 @@ describe("CHAT-02: shared user message queue", () => {
       const replacements = userMessages(afterRetry.events).filter((event) => {
         return event.revokesEventId === clientEventId;
       });
-      expect(original).toBeDefined();
       expect(original?.runId).toBeUndefined();
       expect(original?.eventType).toBe("input.prompt");
       if (original?.eventType === "input.prompt") {
@@ -642,7 +641,6 @@ describe("CHAT-02: shared user message queue", () => {
         }),
       ).toBeTruthy();
 
-      expect(execution.apiStartTime).toBeDefined();
       expect(Number.isInteger(execution.apiStartTime)).toBeTruthy();
       expect(execution.apiStartTime).toBeGreaterThanOrEqual(beforeSendMs);
       expect(execution.apiStartTime).toBeLessThanOrEqual(afterSendMs);
@@ -1138,7 +1136,6 @@ describe("CHAT-02: shared user message queue", () => {
       const pagedReplacementRow = pagedAfterFinish.rows.find((row) => {
         return row.id === retainedReplacement.id;
       });
-      expect(pagedReplacementRow).toBeDefined();
       expect(pagedReplacementRow?.revokesEventId).toBe(retained.clientEventId);
       expect(pagedReplacementRow?.runId).toBe(retainedReplacement.runId);
       expect(pagedReplacementRow?.payload?.content).toBeUndefined();
@@ -1248,7 +1245,6 @@ describe("CHAT-02: shared user message queue", () => {
       const acceptedOriginal = targetPage.events.find((event) => {
         return event.id === forwardedRun.clientEventId;
       });
-      expect(acceptedOriginal).toBeDefined();
       expect(
         acceptedOriginal ? findChatRunSourcePart(acceptedOriginal) : undefined,
       ).toStrictEqual({

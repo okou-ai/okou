@@ -134,9 +134,9 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
 export const chatRailNavigation$ = computed((get) => {
   const active = isChatRoute(get(activeRoute$));
   const destination: ChatRailDestination = active
-    ? { pathname: ROUTES.home, options: { panel: new URLSearchParams() } }
+    ? { pathname: ROUTES.home }
     : get(internalLastVisitedChatPage$);
-  if (!active && !get(keepPanelOnNavigation$)) {
+  if (!get(keepPanelOnNavigation$)) {
     return {
       active,
       destination: {

@@ -1,7 +1,5 @@
 import { CloudComputers } from "../okou-page/cloud-computers.tsx";
-import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
-import { Link } from "../router/link.tsx";
 import { useGet, useSet, useLastLoadable, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -31,7 +29,6 @@ import {
   openComputerCapacityDialog$,
 } from "../../signals/queue-page/queue-panel-state.ts";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
-import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
   billingStatusAsync$,
   concurrencyConfirmDialog$,
@@ -47,7 +44,6 @@ import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgr
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
-  numberFormat$,
   usdFormat$,
   usdWholeFormat$,
 } from "../../signals/locale-formatters.ts";
@@ -98,104 +94,6 @@ function CheckCircleIcon() {
       <circle cx="12" cy="12" r="10" />
       <polyline points="16 9 10.5 15 8 12.5" />
     </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Drawer content
-// ---------------------------------------------------------------------------
-
-function CurrentPlanStatus({
-  concurrency,
-  tierColor,
-  tierLabel,
-}: {
-  readonly concurrency: ConcurrencyInfo;
-  readonly tierColor: string;
-  readonly tierLabel: string;
-}) {
-  const { t } = useTranslation();
-  const { memberUsage } = concurrency;
-  const hasUsageDetails = memberUsage.length > 0;
-  const numberFormat = useGet(numberFormat$);
-  const slotCountLabel = (count: number): string => {
-    return t(
-      ($) => {
-        return $.computers.quantity;
-      },
-      { count, value: numberFormat.format(count) },
-    );
-  };
-
-  return (
-    <div className="shrink-0 rounded-[var(--okou-card-radius)] border border-surface-border p-5">
-      <p className={`mb-3 text-sm font-mono font-semibold ${tierColor}`}>
-        {tierLabel}
-      </p>
-      <div className="flex items-center gap-2 mb-2">
-        {Array.from({ length: concurrency.limit }, (_, i) => {
-          const active = i < concurrency.active;
-          return (
-            <div
-              key={i}
-              className={`h-1.5 flex-1 rounded-full ${active ? "bg-destructive" : "bg-muted"}`}
-            />
-          );
-        })}
-      </div>
-      <p className="text-lg font-medium text-foreground">
-        {t(
-          ($) => {
-            return $.computers.usage;
-          },
-          {
-            active: concurrency.active,
-            limit: concurrency.limit || "∞",
-          },
-        )}
-      </p>
-      <div className="mt-3">
-        {hasUsageDetails && (
-          <ul className="flex flex-col gap-2.5">
-            {memberUsage.map((member) => {
-              return (
-                <li
-                  key={member.userId}
-                  className="flex min-w-0 items-center justify-between gap-4 text-sm"
-                >
-                  <span className="flex min-w-0 items-center gap-3 text-foreground">
-                    <span
-                      aria-hidden="true"
-                      className="size-1.5 shrink-0 rounded-full bg-muted-foreground/65"
-                    />
-                    <span className="truncate font-light">
-                      {member.displayName}
-                    </span>
-                  </span>
-                  <span className="shrink-0 font-medium tabular-nums text-foreground">
-                    {slotCountLabel(member.active)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        <div
-          className={`flex items-center justify-between gap-4 text-sm ${
-            hasUsageDetails ? "mt-4 border-t border-border/60 pt-3" : "mt-3"
-          }`}
-        >
-          <span className="font-light text-muted-foreground">
-            {t(($) => {
-              return $.queue.status.availableNow;
-            })}
-          </span>
-          <span className="shrink-0 font-medium tabular-nums text-foreground">
-            {slotCountLabel(Math.max(0, concurrency.available))}
-          </span>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -673,7 +571,6 @@ function ConcurrencyPurchaseCardMount({
 const tierColor = "text-[#D27939]";
 
 function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
-  const inDialog = useGet(computerCapacityDialogOpen$);
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
   const pageSignal = useGet(pageSignal$);
@@ -705,7 +602,7 @@ function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
           })}
         </p>
       )}
-      <ConcurrencyPurchaseCardMount showStatus={inDialog && !offerTeam} />
+      <ConcurrencyPurchaseCardMount showStatus={!offerTeam} />
     </>
   );
 }
@@ -785,58 +682,7 @@ function ManageComputers() {
   );
 }
 
-function QueuePanelContent() {
-  const { t } = useTranslation();
-  const dataLoadable = useLastLoadable(queueData$);
-  const data = dataLoadable.state === "hasData" ? dataLoadable.data : null;
-  const admin = useLastLoadable(isOrgAdmin$);
-  if (!data) {
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="h-24 animate-pulse rounded-[var(--okou-card-radius)] bg-muted/20" />
-        <div className="h-48 animate-pulse rounded-[var(--okou-card-radius)] bg-muted/20" />
-      </div>
-    );
-  }
-
-  const { concurrency } = data;
-  const tierLabel =
-    concurrency.tier === "limited-free-1"
-      ? t(($) => {
-          return $.queue.tiers.free;
-        })
-      : concurrency.tier === "pro"
-        ? t(($) => {
-            return $.queue.tiers.pro;
-          })
-        : t(($) => {
-            return $.queue.tiers.team;
-          });
-  return (
-    <div className="flex flex-col gap-4 h-full">
-      <CurrentPlanStatus
-        concurrency={concurrency}
-        tierColor={tierColor}
-        tierLabel={tierLabel}
-      />
-
-      <Link
-        pathname="/computers"
-        className="self-start rounded-lg px-2 py-1 text-sm font-medium hover:bg-state-hover"
-      >
-        {t(($) => {
-          return $.computers.view;
-        })}
-      </Link>
-      {admin.state === "hasData" && admin.data && (
-        <QueueOffers tier={concurrency.tier} />
-      )}
-    </div>
-  );
-}
-
 export function QueuePanel() {
-  const separate = useGet(workspaceComputers$);
   const close = useSet(closeQueuePanel$);
   const { t } = useTranslation();
   const queue = useLastLoadable(queueData$);
@@ -867,11 +713,7 @@ export function QueuePanel() {
         })}
       </p>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 pb-safe-offset-6">
-        {separate ? (
-          <CloudComputers surface="panel" action={ManageComputers} />
-        ) : (
-          <QueuePanelContent />
-        )}
+        <CloudComputers surface="panel" action={ManageComputers} />
       </div>
     </aside>
   );

@@ -42,6 +42,7 @@
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
     "liveStatsUnavailable": "实时统计信息暂不可用。",
+    "liveUpdatesPaused": "实时更新已暂停",
     "now": "现在",
     "peak": "峰值 {{rate}}",
     "plan": {
@@ -140,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "已获得访问权限？",
       "backToBrand": "返回 {{brandName}}",
       "continue": "继续",
       "description": "它可能是私有的，也可能已不再可用。",
@@ -149,10 +151,15 @@
       "signedInAs": "当前登录账号：{{email}}",
       "signedInDescription": "它可能不存在，也可能分享给了其他账号或组织。",
       "signIn": "登录",
+      "signInAnotherAccount": "登录其他账号",
       "signInFailed": "无法打开登录页面。",
       "switchAccount": "切换账号",
-      "switchAccountFailed": "无法打开账号切换器。",
+      "switchAccountFailed": "切换账号失败，请重试。",
+      "switchAction": "切换",
+      "switchingAccount": "正在切换账号…",
       "title": "你没有权限查看这个成果",
+      "tryAnotherAccount": "换个账号试试",
+      "websiteAccessDenied": "暂时无法访问此网站。",
       "websiteAuthenticationDescription": "请使用有权访问此网站的账号登录。",
       "websiteAuthenticationSignedInDescription": "继续以当前账号验证访问权限。",
       "websiteAuthenticationTitle": "验证此网站的访问权限",
@@ -203,6 +210,8 @@
       "loading": "正在加载成果"
     },
     "customDomain": {
+      "activate": "启用域名",
+      "active": "域名已生效",
       "addressHint": "选择分享此网站时使用的网址。",
       "automaticHint": "在 DNS 服务商处确认用于验证域名所有权的 TXT 记录和指向网站的 CNAME 记录。HTTPS 会自动配置，完成后请回到这里点击「验证」。",
       "backgroundHint": "可以关闭此窗口，系统会在后台继续检查。",
@@ -231,7 +240,6 @@
       "domain": "域名",
       "findingProvider": "正在查找 DNS 配置方式…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS 已就绪",
       "keepTxtValues": "保留同名的已有 TXT 值，每个值分别添加为一条 TXT 记录。",
       "manage": "管理 {{hostname}}",
       "manualHint": "将以下记录复制到 DNS 设置中，然后回到这里点击「验证」。",
@@ -239,7 +247,6 @@
       "okouUrl": "Okou 网址",
       "openDns": "打开 {{provider}} DNS",
       "ownDomain": "输入你拥有的域名",
-      "ready": "域名可用",
       "recordName": "名称",
       "recordValue": "值",
       "remove": "移除",
@@ -247,11 +254,14 @@
       "removeHostname": "移除 {{hostname}}",
       "removeTitle": "移除自定义域名？",
       "removing": "此域名已断开连接。点击「移除」即可清除剩余配置。",
+      "saveAndActivate": "保存并启用",
+      "saveToActivate": "验证通过，保存后生效",
       "setUpDns": "设置 DNS 记录",
       "setupStages": "域名设置步骤",
       "timedOut": "检查超时",
       "title": "自定义域名",
       "verificationChecks": "域名验证检查",
+      "verified": "已验证，未启用",
       "verify": "验证",
       "verifyAgain": "重新验证",
       "verifyFailed": "无法验证域名，请重试。",
@@ -422,7 +432,6 @@
         "text": "文本",
         "video": "视频"
       },
-      "slideTitle": "第 {{number}} 页",
       "unavailable": "无法预览 {{kind}}。",
       "videoLabel": "{{filename}} 的视频预览"
     },
@@ -1571,8 +1580,13 @@
     },
     "capabilityHome": {
       "back": "返回全部功能",
+      "build": {
+        "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
+        "title": "开发"
+      },
       "capabilities": "Okou 能做什么",
       "create": {
+        "challengeTemplates": "比赛模板",
         "description": "把想法变成可分享的作品",
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"
@@ -1589,6 +1603,7 @@
           "traffic": "对比网站流量"
         },
         "prompt": "{{task}}。先确认我想了解什么，再对比各方资料，归纳主要发现并注明来源。",
+        "start": "开始调研",
         "title": "研究"
       },
       "search": {
@@ -1695,6 +1710,7 @@
       "presentationFormat": {
         "html": "网页演示",
         "htmlDescription": "快速灵活地制作网页幻灯片。",
+        "htmlOnlyHint": "此模板仅支持网页演示。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生幻灯片，方便团队改稿和复用。"
       },
@@ -2020,7 +2036,7 @@
       "open": "打开此网站",
       "reference": "参考《{{title}}》制作网站（{{url}}）。",
       "request": "你的需求",
-      "summary": "圣诞贺卡与网页",
+      "summary": "节日贺卡与网页",
       "tinsel": {
         "description": "转动镜子，让光线点亮所有灯笼。",
         "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
@@ -2215,11 +2231,21 @@
       "gmailAttachments": "请在 Gmail 中查看或下载附件。",
       "gmailRead": "查看授权请求",
       "gmailReadRequired": "Google 需要你的授权才能显示这封邮件。",
+      "gmailSendStale": {
+        "failed": "邮件未发送，草稿刷新失败。",
+        "permission": "邮件未发送，需要 Google 授权才能刷新草稿。",
+        "reason": "发送确认已过期或草稿已更改。",
+        "refreshed": "邮件未发送，草稿已自动刷新。",
+        "refreshing": "邮件未发送，正在刷新草稿…",
+        "retry": "重新刷新"
+      },
       "gmailTimeout": "Gmail 响应超时。",
       "gmailTrash": "移入回收站",
       "gmailTrashDescription": "Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。",
       "gmailTrashed": "已移入回收站",
+      "gmailTrashStale": "确认已过期或草稿有更新。请刷新后重新核对。",
       "gmailTrashUnknown": "请前往 Gmail 核实这封草稿是否已移入回收站。请勿重试。",
+      "gmailTrashUnverified": "暂时无法核实这封草稿。请在 Gmail 中查看，或刷新草稿。",
       "loadAttachments": "加载附件",
       "loadFailed": "草稿加载失败",
       "loadingDetails": "正在加载邮件详情",
@@ -2273,6 +2299,7 @@
       "reconnecting": "正在重新连接…",
       "reconnectProvider": "重新连接 {{provider}}",
       "reconnectToAccess": "重新连接 {{provider}} 以访问邮件：{{subject}}",
+      "refreshDraft": "刷新草稿",
       "refreshStatus": "刷新状态",
       "reviewUnavailable": "当前工作区无法打开这条审核链接。",
       "sendingDescription": "无法确认是否已发送，请先在 Outlook 中核实。",
@@ -2919,6 +2946,7 @@
       "categories": {
         "all": "全部",
         "booking": "预约服务",
+        "holiday": "节日",
         "product": "产品官网",
         "services": "专业咨询",
         "shop": "商品导购"
@@ -3109,9 +3137,7 @@
     "busy": "所有 Okou 云电脑都在忙",
     "buy": "提高活跃上限 · {{price}}/月",
     "capacityDescription": "Okou 云电脑可以浏览网页、运行代码。每项任务占用一台，完成后自动释放。",
-    "cloud": "Okou 云电脑",
     "connect": "连接设备",
-    "description": "Okou 可以在云端工作，也可以使用你连接的设备上的应用和文件。",
     "deviceDescription": "连接设备后，就能在对话中使用上面的应用和文件。",
     "devices": "设备",
     "empty": "暂无活跃对话。新建对话，交给 Okou 一项任务。",
@@ -3127,14 +3153,12 @@
     "manageComputers": "管理云电脑",
     "members": "查看用量",
     "mine": "我的设备",
-    "myHint": "在已连接的设备上发起对话，让 Okou 使用本地应用和文件。",
     "noneShared": "还没有人分享设备给你",
     "okou": "Okou 云电脑",
     "one": "每个运行中的任务需要一台 Okou 云电脑。已结束的任务不计入上限。",
     "other": "其他人",
     "others": "其他成员",
     "plan": "最多可同时使用 {{slots}} 台 Okou 云电脑",
-    "privacy": "同一个组织内的所有用户共用 Okou 云电脑，但不同用户之间的数据是完全隔离的。共用 Okou 云电脑不会让其他成员看到你的数据或者聊天内容。",
     "purchase": "提高工作区可同时运行的任务数，按月计费。",
     "quantity_other": "{{count}} 台 Okou 云电脑",
     "queued": "任务已排队，Okou 云电脑空闲后会自动开始。",
@@ -3144,15 +3168,9 @@
     "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用 Okou 云电脑。",
     "settings": "云电脑",
     "sharedPrivacy": "工作区成员共用云电脑，彼此看不到对方的对话和文件。",
-    "team": "分享给我的设备",
-    "teamHint": "在所有者授权的范围内使用分享给你的设备。",
-    "title": "电脑",
     "unlimited": "已用 {{active}} 台，不限数量",
-    "usage": "工作区已用 {{active}} / {{limit}} 台",
-    "view": "查看 Okou 云电脑",
     "waitHint": "所有 Okou 云电脑都在忙。空闲后，新任务会自动开始。",
-    "waiting": "正在等待可用的 Okou 云电脑",
-    "working": "正在为你工作"
+    "waiting": "正在等待可用的 Okou 云电脑"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的访问权限",
@@ -3223,6 +3241,7 @@
       "uninstalling": "正在卸载…"
     },
     "authorizationWindow": {
+      "blocked": "无法打开授权窗口。请允许此网站打开弹出式窗口，然后重试。",
       "description": "{{connector}} 会在新窗口打开，登录并完成授权即可。",
       "open": "打开 {{connector}}",
       "source": {
@@ -3632,6 +3651,8 @@
       "common": {
         "backToSettings": "返回设置",
         "checkingTitle": "正在检查账号状态…",
+        "confirmAccount": "这是你的账号吗？",
+        "confirmPhone": "这是你的手机号吗？",
         "connectionFailed": "连接失败",
         "invalidBotConnectLink": "此绑定链接无效或已过期。请返回 {{provider}}，向机器人发送消息以获取新的绑定链接。",
         "invalidLink": "链接无效",
@@ -4064,6 +4085,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "请求失败"
+    },
+    "sessionChanged": {
+      "description": "请刷新页面，使用当前账号继续。",
+      "refresh": "刷新",
+      "title": "登录状态已变更"
     }
   },
   "ideation": {
@@ -4586,7 +4612,7 @@
         "copy": "在 Mac 或 Linux 电脑上安装 Okou，用当前账号登录，就能处理本地文件。也可以稍后再设置。",
         "hint": "连接后，你可以用本地文件夹创建项目，或在输入框里输入 @ 选择电脑。",
         "mention": "提及你的电脑",
-        "project": "创建本地项目",
+        "project": "选择文件夹",
         "registered": "已将 {{name}} 关联到你的账号",
         "title": "连接你的电脑"
       },
@@ -5377,14 +5403,6 @@
       "title": "增加 Okou 云电脑"
     },
     "redirecting": "正在跳转…",
-    "status": {
-      "availableNow": "当前可用"
-    },
-    "tiers": {
-      "free": "免费",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "升级到{{plan}}",
       "features": {
@@ -5438,6 +5456,7 @@
     "other": "另一台设备",
     "pathRelay": "当前路径中继",
     "popout": "在新标签页打开",
+    "popoutWindow": "在新窗口打开",
     "primaryDisplay": "主屏",
     "privacy": "隐私屏幕",
     "privacyBlack": "黑屏",
@@ -6476,7 +6495,7 @@
     "chromeHint": "在后台使用 Chrome",
     "connected": "已连接",
     "connecting": "正在连接…",
-    "description": "Okou 在云端运行任务。连接设备后，Okou 也能使用设备上的应用和文件。",
+    "description": "管理这台 Mac 的连接和访问权限。",
     "disabled": "已停用",
     "disconnecting": "正在断开…",
     "error": "连接出错",
@@ -6489,7 +6508,6 @@
     "needsSetup": "待设置",
     "openDesktop": "打开远程桌面",
     "openTerminal": "打开终端",
-    "others": "我的其他设备",
     "permissionHint": "允许录屏和辅助功能",
     "setUp": "设置",
     "setUpChrome": "设置 Chrome",
@@ -6567,11 +6585,8 @@
     "numbered": "终端 {{number}}",
     "options": "终端选项",
     "retry": "重新连接",
-    "take": "接管",
     "title": "终端",
-    "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。",
-    "visibility": "有权访问这台电脑的人都能看到此终端。",
-    "watching": "正在观看"
+    "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。"
   },
   "workflows": {
     "automations": {

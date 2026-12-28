@@ -130,6 +130,8 @@ pub struct NodeContext {
     pub(super) directory_pages: Arc<super::files::DirectoryPages>,
     pub(super) terminals: super::terminal::Hub,
     pub(super) desktops: super::screen::Hub,
+    // Dialers must never enumerate, attach to or take a human viewer's shell.
+    pub(super) agent_terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
     #[cfg(target_os = "macos")]
     pub(crate) screen_check: std::sync::OnceLock<crate::doctor::mac::ScreenChecks>,
@@ -185,7 +187,8 @@ impl NodeContext {
             fs_index: Default::default(),
             #[cfg(not(target_os = "android"))]
             directory_pages: Default::default(),
-            terminals: super::terminal::Hub::new(updates.clone(), options.directories),
+            terminals: super::terminal::Hub::new(updates.clone(), options.directories.clone()),
+            agent_terminals: super::terminal::Hub::new(updates.clone(), options.directories),
             updates,
             desktops: Default::default(),
             native_screen: watch::channel(false).0,
@@ -289,6 +292,7 @@ impl NodeContext {
 
     /// Cancel sessions without a signed owner claim, on agent revocation.
     pub fn revoke_agents(&self) {
+        self.agent_terminals.clear();
         self.agent_revocations.send_replace(());
     }
 
@@ -307,6 +311,7 @@ impl NodeContext {
     }
     pub fn revoke_all(&self) {
         self.terminals.clear();
+        self.agent_terminals.clear();
         if let Ok(mut token) = self.revoke.lock() {
             token.cancel();
             *token = self.shutdown.child_token();
@@ -332,6 +337,7 @@ impl NodeContext {
 
     pub fn shutdown(&self) {
         self.terminals.clear();
+        self.agent_terminals.clear();
         self.shutdown.cancel();
     }
 

@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
 import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
 import {
@@ -18,6 +17,7 @@ import {
 } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
@@ -282,6 +282,21 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
   await expect(
     within(dialog).findByLabelText("Project name"),
   ).resolves.toHaveValue("Campaign");
+  expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
+});
+
+test("opening a subfolder while editing the address selects the displayed folder", async () => {
+  installDesktopDevice();
+  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  const dialog = await openComputerFolders();
+  await findFastControl("button", "dev", dialog);
+  click(await findFastControl("button", "Enter path", dialog));
+  expect(within(dialog).getByLabelText("Folder path")).toHaveValue(HOME);
+  click(await findFastControl("button", "dev", dialog));
+  await findFastControl("button", "okou", dialog);
+  expect(within(dialog).queryByLabelText("Folder path")).toBeNull();
+  click(await findFastControl("button", "Select “dev”", dialog));
+  await within(dialog).findByLabelText("Project name");
   expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
 });
 
@@ -838,6 +853,67 @@ async function openGitReview(
   return panel;
 }
 
+test.each(["Retry", "device notification", "both"])(
+  "Git recovers from a failed initial connection via %s without reopening the panel",
+  async (recovery) => {
+    showProjectRows();
+    installDesktopDevice();
+    const local = {
+      ...project("Website"),
+      connectionId: CONNECTION_ID,
+      path: HOME + "/dev/site",
+    };
+    mockTunnelNode(context, {
+      nodeId: CONNECTION_ID,
+      fs() {
+        return {
+          status: 200,
+          body: { branch: "main", oid: "abcd1234", files: [] },
+        };
+      },
+    });
+    const retryStarted = context.mocks.deferred<void>();
+    const allowConnection = context.mocks.deferred<void>();
+    let requests = 0;
+    context.mocks.http.post(
+      "*" + nodeTunnelContract.connectV3.path,
+      async () => {
+        requests++;
+        if (requests === 1) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: "INTERNAL_SERVER_ERROR",
+                message: "Connection failed",
+              },
+            },
+            { status: 500 },
+          );
+        }
+        retryStarted.resolve();
+        await allowConnection.promise;
+        return undefined;
+      },
+    );
+    await projectEditor(context, [local], {
+      path: "/artifacts?pnl_type=local&pnl_projectId=" + local.id,
+    });
+    await screen.findByText("Could not read changes");
+    if (recovery !== "Retry") {
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    }
+    if (recovery === "both") {
+      await retryStarted.promise;
+    }
+    if (recovery !== "device notification") {
+      click(await findFastControl("button", "Retry"));
+    }
+    allowConnection.resolve();
+    await expect(screen.findByText("No changes")).resolves.toBeInTheDocument();
+    expect(requests).toBe(2);
+  },
+);
+
 test("Git reports a bridge outage once and recovers on a host change", async () => {
   installDesktopDevice();
   const telemetry = context.mocks.sentry();
@@ -868,7 +944,6 @@ test("Git reports a bridge outage once and recovers on a host change", async () 
   context.store.set(setPureBrowserIrohDialer$, dial);
   await projectEditor(context, [local], {
     path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
   });
   await screen.findByText("Computer unavailable");
   context.mocks.ably.trigger("computerUseHostsChanged");
@@ -890,6 +965,38 @@ test("a clean repository before the first commit explains where changes will app
   await screen.findByText("Edits in this folder will appear here.");
   expect(screen.getByText("No commits yet")).toBeInTheDocument();
   expect(screen.getByText("No changes")).toBeInTheDocument();
+});
+
+test("Git recovers in place when the first connection fails and the host comes back", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  let available = false;
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    controlAvailable() {
+      return available;
+    },
+    fs({ path }) {
+      if (path === "/v1/fs/git/status") {
+        return { status: 200, body: { branch: "main", oid: null, files: [] } };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  await projectEditor(context, [local], {
+    path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
+  });
+  await screen.findByText("Could not read changes");
+
+  available = true;
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await screen.findByText("Edits in this folder will appear here.");
+  expect(screen.queryByText("Could not read changes")).toBeNull();
 });
 
 test("a failed status read explains how to choose a repository", async () => {
@@ -1037,42 +1144,10 @@ test("a Git link over the artifact library resolves the project binding without 
     },
   });
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
     path: "/artifacts?pnl_type=local&pnl_projectId=" + local.id,
   });
   await findFastControl("button", /find\.ts/);
   expect(location.pathname).toBe("/artifacts");
-});
-
-test("with Git shortcuts off an expanded local project still shows its chats without fetching a summary", async () => {
-  showProjectRows();
-  installDesktopDevice();
-  const local = {
-    ...project("Website"),
-    connectionId: CONNECTION_ID,
-    path: HOME + "/dev/site",
-  };
-  const thread = chatListThread(905, "Change the page", {
-    projectId: local.id,
-  });
-  mockChatLifecycle(context, { threadId: thread.id });
-  const node = mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
-    fs({ path }) {
-      throw new Error("Unexpected filesystem request " + path);
-    },
-  });
-  await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
-    threads: [thread],
-    path: "/chats/" + thread.id,
-  });
-  await findFastControl("link", "Change the page");
-  expect(
-    queryFastControl("button", "Open local workspace for Website"),
-  ).toBeNull();
-  expect(queryFastControl("button", "Website local")).toBeNull();
-  expect(node.fsSessionTickets()).toHaveLength(0);
 });
 
 test("opens an independent Git panel connection and reuses it for the patch and file", async () => {
@@ -1212,9 +1287,7 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
       return { status: 404, body: { error: { code: "not_found" } } };
     },
   });
-  await projectEditor(context, folders, {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
-  });
+  await projectEditor(context, folders);
   for (const index of [0, 1, 2]) {
     const header = await findFastControl(
       "button",
@@ -1274,7 +1347,6 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
     },
   });
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [thread],
   });
   click(await findFastControl("button", "Show or hide chats in Docs"));
@@ -1374,7 +1446,6 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
     },
   ];
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
     chat: { threadId: thread.id, chatEvents },
@@ -1452,7 +1523,6 @@ test("opening Git from Side Chat replaces it with its own Project while the main
     },
   });
   await projectEditor(context, [website, docs], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [main, side],
     path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
   });

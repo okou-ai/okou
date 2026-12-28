@@ -389,9 +389,9 @@ deletion behavior.
   `Send to <Pending name>` (`folder-plus`) with trailing chevron.
   - Tapping opens the shared single-choice panel titled `Send to`
     (`Outside projects`, `New project`, then active Projects in order). `New project`
-    opens the [Inbox project form](inbox.md#project-management) with the same optional
+    opens the [Project form](projects.md#project-form) with the optional
     computer folder picker. Keep the name bounded at `256` UTF-16 code units
-    during editing. Apply the Inbox name limit after trimming. Show
+    during editing. Apply the Project name limit after trimming. Show
     `The project will be created when you send your first message.`
     Confirm with `Use this name` or, with a folder, `Use this project`.
     Save the selection with the local draft. Reopening restores both fields,
@@ -669,6 +669,13 @@ Accept photos, videos, documents, camera captures, and rich image paste (up to
 immediately so temporary clipboard or picker grants survive slow uploads or
 cold starts.
 
+- **Transfer retries.** On Web, Android and iOS, if a temporary error persists
+  through four attempts, restart the entire file once from the beginning.
+  Respect the server’s suggested wait when available. Leave other attachments
+  and the message intact. If the upload still fails, keep the file in the draft
+  for manual retry or removal. Never restart automatically after cancellation,
+  loss of access to the file, a definitive refusal, or failure to confirm an
+  upload that has already finished transferring.
 - **Draft attachment chips:** Display attachments in one horizontal scrolling
   row above the composer (`8` gaps) using `240`-unit wide chips: a `40 × 40`
   thumbnail (or `file` icon), filename, upload status line (`Waiting to
@@ -676,7 +683,10 @@ cold starts.
   remove button; failed chips display the failure message below in `Error` /
   destructive red followed by a separate platform-minimum-target (`48dp` on
   Android, `44pt` on iOS) `Retry attachment` action (`Choose file again` on
-  Android when unreadable). Sent messages
+  Android when unreadable). On iOS, if an uploaded file is missing, show
+  `File unavailable. Retry to upload it again.` when a local copy is readable.
+  Otherwise show `File unavailable. Remove it and choose it again.` without a
+  retry action. Sent messages
   place attachments end-aligned above the text bubble without a fill, `8` apart
   (following [sent attachment rules](conversation.md#sent-attachments)).
 
@@ -865,10 +875,10 @@ syncs.
   discard, waveform and a send arrow. Check the accessible name and verify no
   transcription action appears, including when restoring a recording.
 - On Android:
-  - Compare both voice-only examples in the Chat catalog in light and dark
-    themes. Check the TalkBack labels `Send recording` and `Save draft`.
-    In a chat, verify the arrow sends a recording and the waveform icon
-    saves a draft when sending is unavailable.
+  - Verify both voice-only tray states (`Send recording` and `Save draft`) in
+    light and dark themes, including TalkBack labels, confirming the arrow
+    sends a recording and the waveform icon saves a draft when sending is
+    unavailable.
   - Send a short message, type it again and edit it before the bubble lands.
     Verify the new draft stays visible and focused, including when an edit
     restores the original wording.

@@ -177,12 +177,52 @@ test("a denied opener write lets the member continue the same Wati authorization
   provider.close();
 });
 
-test("a blocked popup leaves the directed connection ready to retry", async () => {
+test("a blocked popup lets the member open the original authorization from a fresh click", async () => {
+  const telemetry = context.mocks.sentry();
+  initSentry();
   accounts(() => {
     return [];
   });
   const popup = context.mocks.browser.authWindow();
   vi.spyOn(window, "open").mockReturnValueOnce(null).mockReturnValue(popup);
+  const attempt = crypto.randomUUID();
+  let nextAttempt = attempt;
+  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
+    const oauthAttemptId = nextAttempt;
+    nextAttempt = crypto.randomUUID();
+    return respond(200, {
+      authorizationUrl: `https://notion.example.test/authorize?state=${oauthAttemptId}`,
+      oauthAttemptId,
+    });
+  });
+  mockOAuthCompletions(context);
+  await enter("/connectors/notion/connect");
+  await action("Connect");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Continue connecting Notion",
+  });
+  expect(popup.location.href).toBe("about:blank");
+  click(getConnectorAction("button", "Open Notion", dialog));
+  expect(popup.location.href).toBe(
+    `https://notion.example.test/authorize?state=${attempt}`,
+  );
+  expect(popup.opener).toBeNull();
+  expect(
+    telemetry.reports.filter((item) => {
+      return item.type === "exception";
+    }),
+  ).toStrictEqual([]);
+  popup.close();
+});
+
+test("an installed app continues in the same tab when the browser refuses the popup", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query === "(display-mode: standalone)";
+  });
+  context.mocks.browser.open(null);
+  accounts(() => {
+    return [];
+  });
   const authorizationUrl = "https://notion.example.test/authorize";
   context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
     return respond(200, {
@@ -190,18 +230,11 @@ test("a blocked popup leaves the directed connection ready to retry", async () =
       oauthAttemptId: crypto.randomUUID(),
     });
   });
-  mockOAuthCompletions(context);
   await enter("/connectors/notion/connect");
   await action("Connect");
-  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-    "Failed to open authorization window",
-  );
-  await action("Connect");
   await waitFor(() => {
-    expect(popup.location.href).toBe(authorizationUrl);
+    expect(window.location.href).toBe(authorizationUrl);
   });
-  expect(popup.opener).toBeNull();
-  popup.close();
 });
 
 test("directed-connect-page-009 Steam OpenID on the connect route returns the requested prompt to its chat", async () => {

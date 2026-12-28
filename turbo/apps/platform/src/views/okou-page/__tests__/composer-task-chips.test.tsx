@@ -140,17 +140,14 @@ test("composer-task-chips-012 Website presents the full recommendation shelf and
   const { editor } = await home();
   await press("Website");
   await fill(editor, draft);
-  const shelf = await screen.findByRole("group", { name: "Website templates" });
+  const shelf = await screen.findByRole("region", { name: "Website examples" });
   const choices = queryAllByRoleFast("button", shelf).filter((button) => {
     return /^Use template /i.test(button.getAttribute("aria-label") ?? "");
   });
   expect(choices.length).toBeGreaterThan(5);
   const choice = choices[4]!;
-  const title = choice
-    .getAttribute("aria-label")!
-    .replace(/^Use template /i, "");
   click(choice);
-  await expectInlineTemplateInComposer(title);
+  await expectInlineTemplateInComposer("Posterfield");
   expect(editor).toHaveTextContent(draft);
 });
 test("composer-task-chips-015 Advanced workflows keeps nine ordered recommendations beside the unsent draft", async () => {

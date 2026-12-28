@@ -20,7 +20,6 @@ import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-i
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
-import { computers$ } from "../computer-signals.ts";
 import type { ThinkingIndicators } from "./chat-panel-signals.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 
@@ -70,6 +69,9 @@ export function createAgentActivity(
   const current$ = createActivityPanel(visible$, activeRunId$, saved, stream);
   const usage$ = computed((get) => {
     const frame = get(stream.frame$);
+    if (frame === null) {
+      return null;
+    }
     return frame?.liveRates
       ? { rates: frame.liveRates, usage: frame.usage, context: frame.context }
       : undefined;
@@ -106,14 +108,7 @@ function createActivityConnectors(
         const item = (await get(customConnectors$)).find((candidate) => {
           return candidate.id === customId;
         });
-        return (
-          item && {
-            id,
-            customId,
-            label: item.displayName,
-            iconDataUrl: item.iconDataUrl,
-          }
-        );
+        return item && { id, kind: "custom" as const, connector: item };
       }
       const slug = connectorSlugSchema.safeParse(id);
       if (!slug.success) {
@@ -122,7 +117,7 @@ function createActivityConnectors(
       const item$ = builtins.get(id) ?? connectorCatalogItemBySlug(slug.data);
       builtins.set(id, item$);
       const item = await get(item$);
-      return item && { id, label: item.label, icon: item.icon };
+      return item && { id, kind: "builtin" as const, connector: item };
     });
     return (await Promise.all(targets)).filter((item) => {
       return item !== null && item !== undefined;
@@ -234,7 +229,9 @@ function createActivityPanel(
 ) {
   const hasLiveActivity$ = computed((get) => {
     const frame = get(stream.frame$);
+    // The pause notice belongs to this Run even when its last live item is gone.
     return Boolean(
+      frame === null ||
       frame?.subagents?.length ||
       frame?.panel?.connectors.length ||
       frame?.panel?.connections.length,
@@ -262,6 +259,9 @@ function createActivityPanel(
     const subagents$ = computed((get) => {
       return get(live$)?.subagents ?? saved?.subagents;
     });
+    const paused$ = computed((get) => {
+      return get(live$) === null;
+    });
     const panel$ = computed((get) => {
       const panel = get(live$)?.panel;
       return panel
@@ -274,17 +274,16 @@ function createActivityPanel(
       if (!ids?.length) {
         return [];
       }
-      const computers = await get(computers$);
       return (await get(remoteDeviceDirectory$)).flatMap((device) => {
         const connection = device.connections.find((c) => {
           return ids.includes(c.id);
         });
-        const computer = connection && computers.get(connection.id);
-        return computer ? [computer] : [];
+        return connection ? [{ device, connection }] : [];
       });
     });
     return {
       runId,
+      paused$,
       panel$,
       connectors$,
       devices$,

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.52.6](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.5...guest-contracts-v0.52.6) (2026-12-28)
+
+## [0.52.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.4...guest-contracts-v0.52.5) (2026-12-28)
+
 ## [0.52.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.3...guest-contracts-v0.52.4) (2026-12-25)
 
 

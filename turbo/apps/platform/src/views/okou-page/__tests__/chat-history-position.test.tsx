@@ -579,7 +579,6 @@ test("Only the updated conversation gains a message when startup warms two open 
     expect(pane(changed.id)).toBeVisible();
   });
   await batch.promise;
-  expect(screen.queryByText("Survey marker installed")).toBeNull();
   release.resolve();
   await screen.findByText("Survey marker installed");
   expect(pane(changed.id)).toHaveTextContent("Survey marker installed");

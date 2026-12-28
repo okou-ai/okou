@@ -17,7 +17,7 @@ final class ElicitationStore {
     // Bind edits and actions to the exact authenticated form, even across a scene refresh.
     var confirmation: ChatMemberConfirmation?
     var rejectedAnswer = false
-    var gmailReviewEnabled = false
+    var googleReviewEnabled = false
     var submittingChoice: ChatElicitation.Option?
 
     var pending: ChatMemberConfirmation.Pending? {
@@ -34,7 +34,7 @@ final class ElicitationStore {
     }
 
     var googleApproval: ChatGmailApproval? {
-      pending?.googleApproval(remediation: gmailReviewEnabled)
+      pending?.googleApproval(remediation: googleReviewEnabled)
     }
   }
 
@@ -60,7 +60,8 @@ final class ElicitationStore {
 
   init(
     form: ChatElicitation, commands: ChatCommands, graph: CCState.Store,
-    gmailReviewEnabled: Computed<Bool>, gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>,
+    featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>?,
+    gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>,
     persistedEventIDs: Computed<Set<String>>?,
     didFail: @escaping @MainActor (Error) -> Void,
     didContinue: @escaping @MainActor () async -> Void,
@@ -90,7 +91,10 @@ final class ElicitationStore {
     presentation = Computed { get in
       var state = try get(model)
       state.submitted = try get(answered)
-      state.gmailReviewEnabled = try get(gmailReviewEnabled)
+      if let featureSwitches {
+        let key = WorkspaceApprovalAction.remediationKey(source: state.pending?.form.source)
+        state.googleReviewEnabled = try get(featureSwitches).switches?.isEnabled(key) == true
+      }
       return state
     }
     let revision = revision

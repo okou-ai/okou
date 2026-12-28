@@ -3,6 +3,7 @@ package ai.okou.android.auth
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.PreparedChatList
+import ai.okou.android.chat.replayChatList
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberPreferencesCache
 import kotlinx.coroutines.CancellationException
@@ -12,6 +13,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal fun WorkspaceIdentity.withAccess(role: String, access: MembershipAccess?) =
     copy(
@@ -28,6 +30,16 @@ internal fun WorkspaceIdentity.withAccess(role: String, access: MembershipAccess
                         .orEmpty(),
             ),
     )
+
+internal suspend fun prepareStartupChatList(
+    cache: ChatCacheStore,
+    identity: WorkspaceIdentity,
+    dispatcher: CoroutineDispatcher,
+): PreparedChatList? {
+    val saved = cache.readStartupChats(identity) ?: return null
+    val rows = withContext(dispatcher) { replayChatList(saved.checkpoint) }
+    return PreparedChatList(identity, saved, rows)
+}
 
 /** Local reads for one opening. The session owns the lease and the list takes over its read. */
 internal class WorkspaceCachePreparation(
@@ -54,7 +66,7 @@ internal class WorkspaceCachePreparation(
         listIdentity = identity
         list = scope.async {
             try {
-                cache.prepareChatList(identity, dispatcher)
+                prepareStartupChatList(cache, identity, dispatcher)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

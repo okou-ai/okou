@@ -31,8 +31,7 @@ export function agentInstructions(
     executionLimit: buildExecutionTimeLimitPrompt(),
     tools: [
       buildAgentToolsPrompt(tools),
-      tools.markdownHtmlPreviewEnabled &&
-        (contextType === "web" || contextType === "agent_run") &&
+      (contextType === "web" || contextType === "agent_run") &&
         "Use tables for values, Mermaid for flows, html-preview for charts, artifacts for interaction. See okou run context.",
       PERSONAL_SCOPE_PROMPT,
       limited &&

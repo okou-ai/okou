@@ -231,7 +231,8 @@ final class ComposerDraftStore {
     },
     lifecycleTasks: LifecycleTasks? = nil, preservesFeedbackNotes: Bool = false
   ) {
-    self.lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
+    let lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
+    self.lifecycleTasks = lifecycleTasks
     self.syncSleep = syncSleep
     self.target = target
     self.preservesFeedbackNotes = preservesFeedbackNotes
@@ -249,8 +250,8 @@ final class ComposerDraftStore {
       ComposerVoiceInputStore(
         client: commands.voiceInput, storage: $0,
         capture: voiceCapture ?? NativeVoiceAudioCapture(), store: store,
-        allowsVoiceMessages: allowsVoiceMessages, featureSwitches: featureSwitches,
-        didRequireUpgrade: didFail)
+        lifecycleTasks: lifecycleTasks, allowsVoiceMessages: allowsVoiceMessages,
+        featureSwitches: featureSwitches, didRequireUpgrade: didFail)
     }
     self.voice = voice
     let attachments = AttachmentDraftStore(commands: commands, store: store, didFail: didFail)
@@ -278,12 +279,21 @@ final class ComposerDraftStore {
     }
     voice?.composer = self
     attachments.didChange = { [weak self] in self?.changed() }
-    attachments.didRemove = { [weak self] fileID in
-      guard let self, let fileID else { return }
-      document.parts.removeAll { $0["type"]?.string == "file" && $0["fileId"]?.string == fileID }
+    attachments.replaceReference = { [weak self] fileID, replacement in
+      guard let self else { return }
+      document.parts = document.parts.compactMap { part in
+        guard part["type"]?.string == "file", part["fileId"]?.string == fileID else { return part }
+        return replacement.map(Self.filePart)
+      }
       metadata.removeAll { $0.id == fileID }
-      changed()
     }
+  }
+
+  private static func filePart(_ file: ChatAttachment) -> MessageJSON {
+    .object([
+      "type": .string("file"), "fileId": .string(file.id),
+      "filenameSnapshot": .string(file.filename), "contentType": .string(file.contentType)
+    ])
   }
 
   var value: ComposerDraft {
@@ -292,11 +302,7 @@ final class ComposerDraftStore {
     let existing = Set(
       result.parts.compactMap { $0["type"]?.string == "file" ? $0["fileId"]?.string : nil })
     for file in files where !existing.contains(file.id) {
-      result.parts.append(
-        .object([
-          "type": .string("file"), "fileId": .string(file.id),
-          "filenameSnapshot": .string(file.filename), "contentType": .string(file.contentType)
-        ]))
+      result.parts.append(Self.filePart(file))
     }
     var persisted = metadata
     for file in files {

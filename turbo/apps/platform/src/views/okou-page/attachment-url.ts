@@ -232,7 +232,7 @@ function createDownloadAnchor(
 // Fetch the asset as a blob so downloads are delivered from a same-origin
 // object URL. Cross-origin `<a download>` is intentionally avoided because
 // browsers ignore it for CDN image URLs and open the asset instead.
-async function fetchBlobForDownload(
+export async function fetchBlobForDownload(
   url: string,
   onProgress: DownloadProgress | undefined,
   signal: AbortSignal,

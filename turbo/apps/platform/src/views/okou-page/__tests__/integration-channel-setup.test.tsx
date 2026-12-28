@@ -1716,7 +1716,6 @@ test("integrations-teams-004 the pending organization install opens its install 
   const popup = browser.calls.find(({ target }) => {
     return target === "_blank";
   });
-  expect(popup).toBeDefined();
   const url = new URL(popup?.url ?? "", "https://app.okou.ai");
   expect(url.origin + url.pathname).toBe(
     "https://api.example.test/api/teams/oauth/connect",
@@ -1742,7 +1741,6 @@ test("integrations-teams-008 a member opens their verified identity connection w
   const popup = browser.calls.find(({ target: popupTarget }) => {
     return popupTarget === "_blank";
   });
-  expect(popup).toBeDefined();
   const url = new URL(popup?.url ?? "", "https://app.okou.ai");
   expect(url.origin + url.pathname).toBe(
     "https://api.example.test/api/teams/oauth/connect",
@@ -1890,6 +1888,37 @@ test("Works shows a busy Teams card only before the first status and revalidates
   ).resolves.toBeEnabled();
 });
 
+test("Works allows connecting Teams while WeChat status is still loading", async () => {
+  mockTeams(context, { isInstalled: true, installUrl: null });
+  const requested = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(integrationsWechatContract.status, async ({ respond }) => {
+    requested.resolve();
+    await release.promise;
+    return respond(200, {
+      configured: true,
+      status: "disconnected",
+      binding: null,
+    });
+  });
+
+  const page = await startPage({
+    context,
+    path: "/works",
+    featureSwitches: { [FeatureSwitchKey.WechatIntegration]: true },
+  });
+  await requested.promise;
+  await page.content;
+  await expect(
+    screen.findByTestId("teams-connect-button"),
+  ).resolves.toBeEnabled();
+  release.resolve();
+  await page.ready;
+  await expect(
+    findAction("button", "Connect", getIntegrationCard("WeChat")),
+  ).resolves.toBeEnabled();
+});
+
 test("integrations-wechat-005 Escape returns focus to the keyboard connection trigger", async () => {
   const id = crypto.randomUUID();
   context.mocks.api(integrationsWechatContract.status, ({ respond }) => {
@@ -1913,7 +1942,9 @@ test("integrations-wechat-005 Escape returns focus to the keyboard connection tr
           error: { code: "NOT_FOUND", message: "Unknown attempt" },
         });
   });
-  context.mocks.api(integrationsWechatContract.cancel, ({ respond }) => {
+  const cancelled = context.mocks.deferred<string>();
+  context.mocks.api(integrationsWechatContract.cancel, ({ body, respond }) => {
+    cancelled.resolve(body.id);
     return respond(204);
   });
   await setupPage({
@@ -1936,6 +1967,7 @@ test("integrations-wechat-005 Escape returns focus to the keyboard connection tr
   ).resolves.toBeInTheDocument();
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   await keyboard.keyboard("{Escape}");
+  await expect(cancelled.promise).resolves.toBe(id);
   await waitFor(() => {
     return expect(connect).toHaveFocus();
   });
@@ -2012,9 +2044,6 @@ function mockWechatQrService(expiring = false) {
       return respond(200, { status: "verification_required" });
     },
   );
-  context.mocks.api(integrationsWechatContract.cancel, ({ respond }) => {
-    return respond(204);
-  });
   context.mocks.api(integrationsWechatContract.disconnect, ({ respond }) => {
     active = false;
     return respond(204);

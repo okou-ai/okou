@@ -1,4 +1,5 @@
 import CCStateSwiftUI
+import ChatData
 import ChatDomain
 import SwiftUI
 
@@ -201,6 +202,7 @@ struct UserMessageInlineText: View {
         in: part.displayText, range: NSRange(part.displayText.startIndex..., in: part.displayText)
       ) ?? [] {
         if let url = match.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+          !ChatComputerAuthorizationAction.isRetiredLink(url, webURL: webURL),
           let range = Range(match.range, in: part.displayText),
           let start = AttributedString.Index(range.lowerBound, within: text),
           let end = AttributedString.Index(range.upperBound, within: text)

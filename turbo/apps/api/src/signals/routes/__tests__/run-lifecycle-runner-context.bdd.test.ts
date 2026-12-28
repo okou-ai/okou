@@ -327,6 +327,7 @@ function createDirectRunnerHarness(
     const hostname = `runner-${runnerId}.okou.app`;
     const expectedAuth = officialRunnerHeaders().authorization;
 
+    context.registerRunnerControl(hostname, runnerId, heartbeatGeneration);
     server.use(
       http.post(
         `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,
@@ -810,6 +811,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "You are currently running inside: Web",
         "Web email is draft-only",
         "okou mail link --help",
+        "okou mail batch-send --help",
         "Reuse draft and review URL",
         "# Restricted Explicit Content",
         "Never produce, transform or facilitate",
@@ -1474,9 +1476,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         expect(content).toContain(
           "The message wins over the selected format preference.",
         );
-        expect(content).toContain(
-          "If the resolved new-presentation output is PPTX but the selected template is HTML-only, follow the platform's available conversion instructions",
-        );
+        expect(content).toContain("For HTML delivery, host the finished deck:");
       }
 
       expect(systemPrompt).not.toContain(

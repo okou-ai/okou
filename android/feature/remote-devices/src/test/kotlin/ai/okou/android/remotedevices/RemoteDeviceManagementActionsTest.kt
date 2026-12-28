@@ -10,7 +10,8 @@ import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Failed
 import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Succeeded
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Organization
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Private
-import java.io.IOException
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.ui.text.TextRange
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
@@ -41,6 +42,56 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     }
 
     @Test
+    fun renameRequiresTheDisplayedNameInTheSameOpenEditor() = runHarness { h ->
+        val device = ownedDevice(displayName = "Alpha")
+        openWith(h, device)
+        h.model.select(device.id)
+        fun edit() =
+            ComputerEditor.Rename(device.id, device.displayName).also {
+                h.model.openEditor(it)
+                it.draft.input.setTextAndPlaceCursorAtEnd("Beta")
+            }
+        val first = edit()
+        val rendered = first.draft.form(device.displayName, true, RemoteDeviceNameMaxLength)
+        assertTrue(rendered.canSave)
+        val submit = { h.model.saveRename(first, rendered) }
+
+        first.draft.input.setTextAndPlaceCursorAtEnd("Alpha")
+        runStep(submit)
+        first.draft.input.edit {
+            replace(0, length, "Gamma")
+            selection = TextRange(1, 3)
+        }
+        runStep(submit)
+        assertEquals("Gamma", first.draft.input.text.toString())
+        assertEquals(TextRange(1, 3), first.draft.input.selection)
+
+        first.draft.input.setTextAndPlaceCursorAtEnd("Beta")
+        h.model.closeEditor(first)
+        val current = edit()
+        runStep(submit)
+        assertTrue(h.service.renameCalls.isEmpty())
+        assertNull(first.result)
+
+        val form = current.draft.form(device.displayName, true, RemoteDeviceNameMaxLength)
+        h.service.listDevicesHandler = { listOf(device.copy(displayName = "Beta")) }
+        runStep { h.model.onExternalChange() }
+        runStep { h.model.saveRename(current, form) }
+        assertTrue(h.service.renameCalls.isEmpty())
+        assertNull(current.result)
+
+        h.service.listDevicesHandler = { listOf(device) }
+        runStep { h.model.onExternalChange() }
+        current.draft.input.setTextAndPlaceCursorAtEnd("\uFEFFBeta ")
+        runStep {
+            h.model.saveRename(current, form)
+            h.model.saveRename(current, form)
+        }
+        assertEquals(listOf(device.id to "Beta"), h.service.renameCalls)
+        assertEquals(Succeeded, current.result)
+    }
+
+    @Test
     fun renameDeviceTrimsValidatesUpdatesOptimisticallyAndRefreshes() = runHarness { h ->
         val device = ownedDevice(displayName = "Old Mac")
         h.service.renameHandler = { _, name ->
@@ -49,14 +100,17 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         }
         openWith(h, device)
 
+        val limitName = "a".repeat(119) + "🚀"
         assertEquals(Cancelled, renameAndRun(h, device.id, "   "))
-        val actual = renameAndRun(h, device.id, "a".repeat(RemoteDeviceNameMaxLength + 1))
-        assertEquals(Cancelled, actual)
+        assertEquals(Cancelled, renameAndRun(h, device.id, "\uFEFF"))
+        assertEquals(Cancelled, renameAndRun(h, device.id, "\uFEFFOld Mac\u3000"))
+        assertEquals(Cancelled, renameAndRun(h, device.id, limitName + "x"))
         assertTrue(h.service.renameCalls.isEmpty())
 
-        assertEquals(Succeeded, renameAndRun(h, device.id, "  Studio Pro  "))
-        assertEquals(listOf(device.id to "Studio Pro"), h.service.renameCalls)
-        assertEquals("Studio Pro", h.ui.deviceById(device.id)?.displayName)
+        assertEquals(Succeeded, renameAndRun(h, device.id, " \uFEFF$limitName\u00A0 "))
+        assertEquals(limitName, h.ui.deviceById(device.id)?.displayName)
+        assertEquals(Cancelled, renameAndRun(h, device.id, " $limitName "))
+        assertEquals(listOf(device.id to limitName), h.service.renameCalls)
         assertEquals(1, h.mutations)
     }
 
@@ -459,37 +513,25 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     }
 
     @Test
-    fun loadOrgMembersCachesSuccessAndRecoversAfterFailure() = runHarness { h ->
+    fun sharingReopensWithCachedMembersAndClearsThemOnAccessLoss() = runHarness { h ->
+        val device = ownedDevice()
+        openWith(h, device)
         val workspaceMemberSummary =
             WorkspaceMemberSummary("u-1", "alice@okou.ai", "Alice", "Chen", "", isAdmin = true)
         val members = listOf(workspaceMemberSummary)
-        h.service.orgMembersHandler = { throw IOException("offline") }
-        loadMembers(h)
-        assertTrue(h.ui.orgMembersFailed)
-        assertNull(h.ui.orgMembers)
-
         h.service.orgMembersHandler = { members }
-        loadMembers(h)
-        assertFalse(h.ui.orgMembersFailed)
+        val first = openSharingPanel(h, device)
+        h.model.closeEditor(first)
+
+        val refresh = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        h.service.orgMembersHandler = { refresh.await() }
+        openSharingPanel(h, device)
+        assertTrue(h.ui.orgMembersLoading)
         assertEquals(members, h.ui.orgMembers)
-        val callsAfterLoad = h.service.orgMemberCalls
 
-        // Cached -> subsequent call without force is a no-op
-        loadMembers(h)
-        assertEquals(callsAfterLoad, h.service.orgMemberCalls)
-
-        // Forced reload refreshes cached members and clears cache on access loss
-        val refreshed =
-            members +
-                WorkspaceMemberSummary("u-2", "bob@okou.ai", "Bob", "Lin", "", isAdmin = false)
-        h.service.orgMembersHandler = { refreshed }
-        runStep { h.model.loadOrgMembers(force = true) }
-        assertEquals(callsAfterLoad + 1, h.service.orgMemberCalls)
-        assertEquals(refreshed, h.ui.orgMembers)
-
-        h.service.orgMembersHandler = { throw httpError(403, message = "Forbidden") }
-        runStep { h.model.loadOrgMembers(force = true) }
+        runStep { refresh.completeExceptionally(httpError(403)) }
         assertNull(h.ui.orgMembers)
+        assertNull(h.ui.orgMembersConfirmedAt)
         assertTrue(h.ui.orgMembersFailed)
     }
 
@@ -549,12 +591,12 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             // Without invalidation, a closed sharing confirmation keeps the fresh fast path.
             val fastGate = CompletableDeferred<Unit>()
             h.service.setSharingHandler = { _, _ -> fastGate.await() }
-            var fastResult: RemoteDeviceMutationResult? = null
-            runStep { h.model.saveSharing(owned.id, Organization) { fastResult = it } }
+            val fastEditor = h.startSharing(owned.id, SharingAudienceMode.Organization)
+            runCurrent()
             h.model.setOpen(open = false)
             runStep { fastGate.complete(Unit) }
 
-            assertEquals(Succeeded, fastResult)
+            assertEquals(Succeeded, fastEditor.result)
             assertEquals(Organization, h.ui.deviceById(owned.id)?.sharing)
             assertNotNull(h.ui.directoryConfirmedAt)
             assertEquals(callsBeforeFastPath, h.service.listCalls)
@@ -572,12 +614,12 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             val callsBeforeInvalidated = h.service.listCalls
             val invalidatedGate = CompletableDeferred<Unit>()
             h.service.setSharingHandler = { _, _ -> invalidatedGate.await() }
-            var invalidatedResult: RemoteDeviceMutationResult? = null
-            runStep { h.model.saveSharing(owned.id, Private) { invalidatedResult = it } }
+            val invalidatedEditor = h.startSharing(owned.id, SharingAudienceMode.Private)
+            runCurrent()
             invalidateWhileClosed(h, callsBeforeInvalidated)
 
             runStep { invalidatedGate.complete(Unit) }
-            assertEquals(Succeeded, invalidatedResult)
+            assertEquals(Succeeded, invalidatedEditor.result)
             assertEquals(Private, h.ui.deviceById(owned.id)?.sharing)
             assertNull(h.ui.directoryConfirmedAt)
             assertEquals(callsBeforeInvalidated, h.service.listCalls)

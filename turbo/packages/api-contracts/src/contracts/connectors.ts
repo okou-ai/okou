@@ -331,8 +331,10 @@ const builtinConnectorSearchItemSchema = object({
 const builtinConnectorSearchResponseSchema = object({
   connectors: array(builtinConnectorSearchItemSchema),
   total: number().int().nonnegative(),
-  // Gmail agent guidance for this member, independent of account admission.
+  // Retain the Gmail hint for older clients during the Workspace rollout.
   gmailMcpOnly: literal(true).optional(),
+  driveMcpOnly: literal(true).optional(),
+  slidesMcpOnly: literal(true).optional(),
 });
 
 export type BuiltinConnectorSearchItem = zInfer<

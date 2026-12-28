@@ -1,15 +1,18 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.RenameForm
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.freshestMemorySnapshotMark
 import ai.okou.android.markContentReadStart
-import ai.okou.android.normalizedRenameName
+import ai.okou.android.renameForm
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -540,35 +544,26 @@ class ConnectorModel(
             isAccessDenied = Exception::isConnectorUnavailable,
         )
 
-    private val impactRead =
-        CoalescedRead<Long>(
+    private val impactRead: CoalescedRead<ConnectorImpact.Confirmed> =
+        CoalescedRead(
             scope = viewModelScope,
             canRead = {
                 canLoad() && mutableState.value.target != null && mutableState.value.impact != null
             },
             read = {
                 val state = mutableState.value
-                val target = state.target
-                val id = state.impact?.accountId
-                if (target == null || id == null) null else service.impact(target, id)
+                val target = state.target ?: return@CoalescedRead null
+                val id = state.impact?.accountId ?: return@CoalescedRead null
+                ConnectorImpact.Confirmed(id, service.impact(target, id))
             },
-            onSuccess = { count ->
-                mutableState.update { state ->
-                    val current = state.impact ?: return@update state
-                    state.copy(impact = ConnectorImpact(current.accountId, ConnectorRead(count)))
-                }
+            onSuccess = { impact ->
+                if (!impactRead.pending) mutableState.update { it.copy(impact = impact) }
             },
             onFailure = { error, _ ->
                 val failure = error.toConnectorReadFailure()
                 mutableState.update { state ->
-                    val current = state.impact ?: return@update state
-                    state.copy(
-                        impact =
-                            ConnectorImpact(
-                                current.accountId,
-                                ConnectorRead<Long>(failure = failure).retaining(current.read),
-                            ),
-                    )
+                    val id = state.impact?.accountId ?: return@update state
+                    state.copy(impact = ConnectorImpact.Failed(id, failure))
                 }
             },
             onSessionFailure = ::reportSessionFailure,
@@ -763,7 +758,7 @@ class ConnectorModel(
         refreshMatches()
         refreshDetail()
         if (permissions.requested) permissions.refresh()
-        if (mutableState.value.impact != null) impactRead.join()
+        refreshImpact()
         authorization.refreshPendingVerification()
         customAuthorization.resume()
     }
@@ -970,8 +965,13 @@ class ConnectorModel(
     fun prepareDisconnect(id: String) {
         if (!canStartAction() || mutableState.value.currentAccount(id) == null) return
         impactRead.cancel()
-        mutableState.update { it.copy(impact = ConnectorImpact(id, ConnectorRead())) }
-        impactRead.join()
+        refreshImpact(id)
+    }
+
+    private fun refreshImpact(id: String? = mutableState.value.impact?.accountId) {
+        if (id == null) return
+        mutableState.update { it.copy(impact = ConnectorImpact.Checking(id)) }
+        impactRead.refresh()
     }
 
     fun clearImpact() {
@@ -985,12 +985,7 @@ class ConnectorModel(
         val target = state.target ?: return
         if (state.detail.failure == ConnectorReadFailure.Unavailable) return
         val account = state.accounts.data?.firstOrNull { it.id == id } ?: return
-        renameEditor =
-            ConnectorRenameEditor(
-                target,
-                id,
-                account.displayName ?: account.identity ?: fallbackName,
-            )
+        renameEditor = ConnectorRenameEditor(target, id, account.savedLabel ?: fallbackName)
     }
 
     fun openPostConnectNaming(id: String): Boolean {
@@ -999,16 +994,20 @@ class ConnectorModel(
         val target = state.target ?: return false
         if (state.detail.failure == ConnectorReadFailure.Unavailable) return false
         val account = state.accounts.data?.firstOrNull { it.id == id } ?: return false
-        if (!account.displayName.isNullOrBlank()) return false
+        if (account.displayName.orEmpty().trimJsWhitespace().isNotEmpty()) return false
         renameEditor = ConnectorRenameEditor(target, id, initialName = "", postConnect = true)
         return true
     }
 
-    fun submitRename(editor: ConnectorRenameEditor, name: String) {
-        if (renameEditor !== editor) return
-        val submitted = normalizedRenameName(name)
-        if (rename(editor.accountId, submitted, compareDisplayNameOnly = editor.postConnect)) {
-            editor.submitted = submitted
+    internal fun submitRename(
+        editor: ConnectorRenameEditor,
+        form: RenameForm,
+        fallbackName: String,
+    ) {
+        if (renameEditor !== editor || mutableState.value.target != editor.target.target) return
+        val name = editor.draft.nameToSave(form) ?: return
+        if (rename(editor.accountId, name, fallbackName, postConnect = editor.postConnect)) {
+            editor.submitted = name
         }
     }
 
@@ -1020,18 +1019,37 @@ class ConnectorModel(
         if (renameEditor?.target?.target == target) renameEditor = null
     }
 
-    fun rename(id: String, name: String, compareDisplayNameOnly: Boolean = false): Boolean {
+    internal fun rename(
+        id: String,
+        name: String,
+        fallbackName: String = "",
+        postConnect: Boolean = false,
+    ): Boolean {
         if (!canStartAction()) return false
-        val label = normalizedRenameName(name)
-        if (label.isEmpty() || label.length > CONNECTOR_ACCOUNT_NAME_LIMIT) return false
         val state = mutableState.value
         val selected = state.target ?: return false
         val account = state.accounts.data.orEmpty().firstOrNull { it.id == id } ?: return false
         val confirmedName =
-            if (compareDisplayNameOnly) account.displayName
-            else account.displayName ?: account.identity
-        if (confirmedName != null && label == normalizedRenameName(confirmedName)) return false
+            if (postConnect) account.displayName.orEmpty() else account.savedLabel ?: fallbackName
+        val form =
+            renameForm(
+                name,
+                confirmedName,
+                enabled = true,
+                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
+                normalize = String::trimJsWhitespace,
+            )
+        if (!form.canSave) return false
         val target = ConnectorAccountTarget(selected, id)
+        val editor = renameEditor
+        // Reentry can temporarily clear the scoped list without retiring the account.
+        fun retired(current: ConnectorUiState) =
+            !authorized() ||
+                renameEditor !== editor ||
+                current.target != selected ||
+                current.detail.failure == ConnectorReadFailure.Unavailable ||
+                (current.accounts.isConfirmed && current.currentAccount(id) == null)
+
         return authorization.change(
             target,
             ConnectorResult.Renamed,
@@ -1044,7 +1062,19 @@ class ConnectorModel(
                 }
             },
         ) {
-            val saved = service.rename(target.target, id, label)
+            // Selection gates a pending send, but must not hide a response after dispatch.
+            val saved =
+                retryUnexecutedWrite(
+                    canWrite = authorized,
+                    awaitRetired = { mutableState.first(::retired) },
+                ) {
+                    service.rename(selected, id, form.name) {
+                        val current = mutableState.value
+                        if (retired(current)) throw CancellationException("Rename target retired")
+                        // Without confirmation at dispatch, report a save failure to the editor.
+                        check(current.accounts.data != null) { "Unconfirmed rename account" }
+                    }
+                }
             replaceAccount(target, id) { it.copy(displayName = saved) }
         }
     }
@@ -1058,13 +1088,23 @@ class ConnectorModel(
         memberPolicies.savePolicy(target.target, id, choice, account.policy)
     }
 
-    fun disconnect(id: String) {
+    fun disconnect(reviewed: ConnectorImpact.Confirmed) {
         if (!canStartAction()) return
-        val target = mutableState.value.currentAccount(id) ?: return
-        val impact = mutableState.value.impact ?: return
-        if (impact.accountId != id || impact.read.data == null) return
+        val state = mutableState.value
+        if (state.impact != reviewed) return
+        val id = reviewed.accountId
+        val target = state.currentAccount(id) ?: return
         authorization.change(target, ConnectorResult.Disconnected) {
-            service.disconnect(target.target, id)
+            try {
+                service.disconnect(target.target, id)
+            } catch (error: ApiFailure.Http) {
+                // A concurrent chat selection can reject a custom disconnect with HTTP 400.
+                if (target.target is ConnectorTarget.Custom && error.status == 400) {
+                    currentCoroutineContext().ensureActive()
+                    refreshImpact()
+                }
+                throw error
+            }
             replaceAccount(target, id) { null }
         }
     }
@@ -2011,6 +2051,7 @@ class ConnectorModel(
             if (resync || selectedTarget is ConnectorTarget.Custom) detailRead.refresh()
             else detailRead.join()
             refreshAccounts(selectedTarget, invalidate = true)
+            refreshImpact()
         }
     }
 
@@ -2191,7 +2232,7 @@ class ConnectorModel(
                 permissionDraft = ConnectorFirewallDraft(),
                 permissionSave = ConnectorPermissionSave.Idle,
                 permissionsOpen = false,
-                impact = state.impact?.copy(read = ConnectorRead()),
+                impact = state.impact?.let { ConnectorImpact.Checking(it.accountId) },
                 action = state.action.takeIf { keepCallerAction },
                 customEditor = null,
                 createdCustomConnector = null,

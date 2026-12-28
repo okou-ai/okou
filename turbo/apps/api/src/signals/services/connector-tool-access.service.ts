@@ -1,3 +1,8 @@
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import {
+  workspaceMcpService,
+  workspaceMcpOnly,
+} from "./google-workspace-access";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { array, string } from "zod";
 import type { CatalogMcp } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
@@ -17,6 +22,7 @@ import {
 import { db$ } from "../external/db";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { toolRulesWhere } from "./connector-tool-policy";
+import { isOriginalGmailOAuthClient } from "./connector-oauth-request.service";
 import { chatConnectorExecutionReadPlan } from "./chat-connector-execution";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import {
@@ -87,7 +93,26 @@ export interface ToolView {
 // Credential lookups bind the selected account and endpoint. Only approval
 // requests need a grant, and neither path needs tool descriptions or HTTP rules.
 export const runningToolAccount$ = command(
-  async ({ get }, owner: ToolRun, name: string | undefined) => {
+  async (
+    { get, set },
+    owner: ToolRun,
+    name: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (
+      workspaceMcpService(owner.slug) &&
+      !workspaceMcpOnly(
+        await set(
+          loadUserFeatureSwitchContext$,
+          owner.orgId,
+          owner.userId,
+          signal,
+        ),
+        owner.slug,
+      )
+    ) {
+      return null;
+    }
     const [row] = await get(db$)
       .select({
         mcp: connectorCatalogEntries.mcp,
@@ -98,6 +123,7 @@ export const runningToolAccount$ = command(
         chatThreadId: activeAgentRuns.chatThreadId,
         externalId: connectors.externalId,
         methodId: connectors.authMethod,
+        oauthClientId: connectors.oauthClientId,
         methods: connectorCatalogEntries.authMethods,
         grantedScopes: connectors.oauthGrantedScopes,
         email: connectors.externalEmail,
@@ -136,7 +162,16 @@ export const runningToolAccount$ = command(
             ),
       )
       .where(and(currentCatalogSchema, selectedAccount(owner)));
+    signal.throwIfAborted();
     if (!row?.mcp || !row.binding || !row.externalId) {
+      return null;
+    }
+    // A Run can outlive a Gmail reconnect or a catalog promotion. Recheck
+    // the current grant at admission even if the Run still lists this tool.
+    if (
+      owner.slug === "gmail" &&
+      !isOriginalGmailOAuthClient(row.oauthClientId)
+    ) {
       return null;
     }
     const method = row.methods.find(({ id }) => {

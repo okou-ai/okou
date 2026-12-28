@@ -22,6 +22,7 @@ import {
   createConnectorAccountAccessSettingsSignals,
 } from "./connector-accounts.ts";
 import {
+  builtinConnectorScopeReviewSelection$,
   resetBuiltinManualGrantForm$,
   setBuiltinConnectorScopeReviewSelection$,
   type BuiltinConnectorScopeReviewSelection,
@@ -285,6 +286,15 @@ interface ConnectorAccountNamePrompt {
 const internalConnectorAccountNamePrompt$ =
   state<ConnectorAccountNamePrompt | null>(null);
 const internalConnectorAccountNamePromptValue$ = state("");
+
+export const connectorAccountDialogsOpen$ = computed((get) => {
+  return Boolean(
+    get(internalAccountManager$) ||
+    get(internalAccountConnectDialog$) ||
+    get(builtinConnectorScopeReviewSelection$) ||
+    get(internalConnectorAccountNamePrompt$),
+  );
+});
 
 export const connectorAccountNamePrompt$ = computed((get) => {
   return get(internalConnectorAccountNamePrompt$);
@@ -589,9 +599,13 @@ export const resetConnectorAccountManagerDrafts$ = command(({ set }) => {
   set(internalConnectorAccountDeletionDraft$, null);
 });
 
-export const resetConnectorAccountDialogs$ = command(({ set }) => {
+export const resetConnectorAccountDialogs$ = command(({ get, set }) => {
+  if (!get(connectorAccountDialogsOpen$)) {
+    return;
+  }
   set(closeAccountManager$);
   set(closeAccountConnectDialog$);
+  set(setBuiltinConnectorScopeReviewSelection$, null);
   set(closeConnectorAccountNamePrompt$);
   set(resetConnectorAccountManagerDrafts$);
 });

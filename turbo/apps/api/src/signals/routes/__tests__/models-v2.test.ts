@@ -90,7 +90,6 @@ describe("GET /api/v2/models", () => {
     expect(claudeModel.shortName).toBe(
       claudeModel.name.replace(/^Claude /u, ""),
     );
-    expect(claudeModel.efforts).toBeDefined();
     expect(claudeModel.efforts).not.toContain("ultracode");
     expect(claudeModel.defaultEffort).toBeDefined();
     expect(claudeModel.efforts).toContain(claudeModel.defaultEffort);

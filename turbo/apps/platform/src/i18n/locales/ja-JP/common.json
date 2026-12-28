@@ -42,6 +42,7 @@
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
     "liveStatsUnavailable": "リアルタイム統計は利用できません。",
+    "liveUpdatesPaused": "リアルタイム更新を一時停止中",
     "now": "現在",
     "peak": "最大 {{rate}}",
     "plan": {
@@ -140,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "アクセス権を取得しましたか？",
       "backToBrand": "{{brandName}} に戻る",
       "continue": "続行",
       "description": "非公開か、利用できなくなった可能性があります。",
@@ -149,10 +151,15 @@
       "signedInAs": "{{email}} としてログイン中",
       "signedInDescription": "存在しないか、別のアカウントまたは組織に共有されている可能性があります。",
       "signIn": "ログイン",
+      "signInAnotherAccount": "別のアカウントでログイン",
       "signInFailed": "ログイン画面を開けませんでした。",
       "switchAccount": "アカウントを切り替える",
-      "switchAccountFailed": "アカウント切り替え画面を開けませんでした。",
+      "switchAccountFailed": "アカウントを切り替えられませんでした。もう一度お試しください。",
+      "switchAction": "切り替え",
+      "switchingAccount": "アカウントを切り替えています…",
       "title": "このアーティファクトを表示できません",
+      "tryAnotherAccount": "別のアカウントをお試しください",
+      "websiteAccessDenied": "ではこのサイトにアクセスできません。",
       "websiteAuthenticationDescription": "このウェブサイトにアクセスできるアカウントでログインしてください。",
       "websiteAuthenticationSignedInDescription": "現在のアカウントでアクセス権を確認するには、続行してください。",
       "websiteAuthenticationTitle": "このウェブサイトへのアクセス権を確認",
@@ -203,6 +210,8 @@
       "loading": "アーティファクトをロードしています"
     },
     "customDomain": {
+      "activate": "ドメインを有効化",
+      "active": "ドメインは有効です",
       "addressHint": "このウェブサイトを共有するときに使う URL を選択してください。",
       "automaticHint": "DNS プロバイダーで所有権確認用 TXT とサイトの CNAME を確認してください。HTTPS は自動設定されます。完了後、ここに戻って確認をクリックしてください。",
       "backgroundHint": "このウィンドウは閉じてもかまいません。確認はバックグラウンドで続行されます。",
@@ -231,7 +240,6 @@
       "domain": "ドメイン",
       "findingProvider": "DNS の設定方法を確認中…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS 利用可能",
       "keepTxtValues": "同じ名前の既存の TXT 値は残してください。各値を個別の TXT レコードとして追加してください。",
       "manage": "{{hostname}} を管理",
       "manualHint": "DNS 設定にレコードをコピーしてから、ここに戻って確認してください。",
@@ -239,7 +247,6 @@
       "okouUrl": "Okou の URL",
       "openDns": "{{provider}} の DNS を開く",
       "ownDomain": "所有しているドメインを入力",
-      "ready": "ドメインの準備完了",
       "recordName": "名前",
       "recordValue": "値",
       "remove": "設定を削除",
@@ -247,11 +254,14 @@
       "removeHostname": "{{hostname}} の設定を削除",
       "removeTitle": "カスタムドメインの設定を削除しますか？",
       "removing": "このドメインは切断済みです。［設定を削除］をクリックして残りの設定を削除してください。",
+      "saveAndActivate": "保存して有効化",
+      "saveToActivate": "確認が完了しました。保存すると有効になります",
       "setUpDns": "DNS レコードを設定",
       "setupStages": "ドメイン設定の手順",
       "timedOut": "確認がタイムアウトしました",
       "title": "カスタムドメイン",
       "verificationChecks": "ドメインの検証項目",
+      "verified": "確認済み・未有効化",
       "verify": "確認",
       "verifyAgain": "再確認",
       "verifyFailed": "ドメインを確認できませんでした。もう一度お試しください。",
@@ -422,7 +432,6 @@
         "text": "テキスト",
         "video": "ビデオ"
       },
-      "slideTitle": "スライド {{number}}",
       "unavailable": "{{kind}} プレビューは利用できません。",
       "videoLabel": "{{filename}} のビデオ プレビュー"
     },
@@ -1571,8 +1580,13 @@
     },
     "capabilityHome": {
       "back": "すべての機能",
+      "build": {
+        "description": "パソコンのフォルダで Okou と一緒にコードを書きましょう。",
+        "title": "開発"
+      },
       "capabilities": "Okou でできること",
       "create": {
+        "challengeTemplates": "コンテスト用テンプレート",
         "description": "アイデアを形にして、そのまま共有できます。",
         "documentFormats": "文書 · PDF · スプレッドシート",
         "title": "作成"
@@ -1589,6 +1603,7 @@
           "traffic": "サイトのアクセス数を比較"
         },
         "prompt": "{{task}}。知りたいことを確認してから、根拠を比較し、主な発見を出典付きでまとめてください。",
+        "start": "リサーチを開始",
         "title": "リサーチ"
       },
       "search": {
@@ -1695,6 +1710,7 @@
       "presentationFormat": {
         "html": "Webスライド",
         "htmlDescription": "スライドをすばやく柔軟に作成。",
+        "htmlOnlyHint": "このテンプレートはWebスライドのみ対応しています。",
         "pptx": "PowerPoint",
         "pptxDescription": "チームで編集・再利用しやすい PowerPoint 形式のスライドです。"
       },
@@ -2215,11 +2231,21 @@
       "gmailAttachments": "添付ファイルの確認やダウンロードは Gmail で行ってください。",
       "gmailRead": "アクセスを確認",
       "gmailReadRequired": "このメールを表示するには Google への承認が必要です。",
+      "gmailSendStale": {
+        "failed": "メールは未送信です。下書きを再読み込みできませんでした。",
+        "permission": "メールは未送信です。下書きの再読み込みには Google の承認が必要です。",
+        "reason": "送信確認の有効期限が切れたか、下書きが変更されました。",
+        "refreshed": "メールは未送信です。下書きを自動で再読み込みしました。",
+        "refreshing": "メールは未送信です。下書きを再読み込みしています…",
+        "retry": "再読み込み"
+      },
       "gmailTimeout": "Gmail の応答がタイムアウトしました。",
       "gmailTrash": "ゴミ箱に移動",
       "gmailTrashDescription": "Gmail の下書きをゴミ箱に移動する前に、Google が 1 件ずつ確認します。選択した他の下書きは削除されます。",
       "gmailTrashed": "ゴミ箱に移動しました",
+      "gmailTrashStale": "確認の有効期限が切れたか、下書きが変更されました。再読み込みしてもう一度確認してください。",
       "gmailTrashUnknown": "下書きがゴミ箱に移動したか Gmail で確認してください。再試行しないでください。",
+      "gmailTrashUnverified": "下書きを確認できませんでした。Gmail で確認するか、下書きを再読み込みしてください。",
       "loadAttachments": "添付ファイルを読み込む",
       "loadFailed": "下書きを読み込めませんでした",
       "loadingDetails": "メールの詳細を読み込んでいます",
@@ -2273,6 +2299,7 @@
       "reconnecting": "再接続中…",
       "reconnectProvider": "{{provider}} を再接続します",
       "reconnectToAccess": "{{provider}} を再接続してメールにアクセスします: {{subject}}",
+      "refreshDraft": "下書きを再読み込み",
       "refreshStatus": "状態を更新",
       "reviewUnavailable": "このワークスペースではメールを確認できません。",
       "sendingDescription": "送信を確認できませんでした。再試行する前に Outlook をご確認ください。",
@@ -2919,6 +2946,7 @@
       "categories": {
         "all": "すべて",
         "booking": "予約",
+        "holiday": "ホリデー",
         "product": "製品サイト",
         "services": "相談",
         "shop": "商品紹介"
@@ -3109,9 +3137,7 @@
     "busy": "すべての Okou コンピューターが使用中です",
     "buy": "同時使用の上限を増やす · {{price}}/月",
     "capacityDescription": "Okou コンピューターはクラウドでウェブの閲覧やコードの実行ができます。コンピューターを使うのは実行中のタスクだけです。タスクが完了すると、コンピューターは自動的に解放されます。",
-    "cloud": "Okou のクラウドコンピュータ",
     "connect": "デバイスを接続",
-    "description": "Okou はクラウドで作業するほか、接続したデバイスのアプリやファイルも使えます。",
     "deviceDescription": "デバイスを接続すると、チャットでそのアプリやファイルを使えます。",
     "devices": "デバイス",
     "empty": "実行中のチャットはありません。新しいチャットで Okou に仕事を依頼しましょう。",
@@ -3127,14 +3153,12 @@
     "manageComputers": "コンピュータを管理",
     "members": "使用状況を見る",
     "mine": "自分のデバイス",
-    "myHint": "接続したデバイスでチャットを始めると、ローカルのアプリやファイルを使えます。",
     "noneShared": "共有されたデバイスはありません",
     "okou": "Okou コンピューター",
     "one": "実行中のタスクごとに Okou コンピューターが 1 台必要です。終了したタスクは上限にカウントされません。",
     "other": "ほかの人",
     "others": "他のメンバー",
     "plan": "Okou コンピューターを同時に最大 {{slots}} 台使用可能",
-    "privacy": "組織内の全員で Okou Cloud Computer を共有しますが、ユーザーごとのデータは完全に分離されています。クラウドコンピュータを共有しても、他のメンバーにあなたのデータやチャットの内容が見えることはありません。",
     "purchase": "ワークスペースで同時に実行できるタスクを増やします。月ごとの請求です。",
     "quantity_other": "{{count}} Okou コンピューター",
     "queued": "タスクは待機中です。空きができると自動で開始します。",
@@ -3144,15 +3168,9 @@
     "scopeHint": "最近の実行中のチャットのみ表示されます。他のタスクがコンピュータを使用している場合もあります。",
     "settings": "コンピュータ",
     "sharedPrivacy": "クラウドコンピュータは共有されますが、チャットとファイルは非公開です。",
-    "team": "共有されたデバイス",
-    "teamHint": "所有者が許可した範囲で共有デバイスを使えます。",
-    "title": "コンピュータ",
     "unlimited": "{{active}} 台を使用中 · 上限なし",
-    "usage": "ワークスペースで {{active}} / {{limit}} 台を使用中",
-    "view": "クラウドコンピュータとデバイスを表示",
     "waitHint": "すべて使用中です。空きができると新しいタスクが自動的に始まります。",
-    "waiting": "Okou コンピューターの空きを待っています",
-    "working": "自分が使用中"
+    "waiting": "Okou コンピューターの空きを待っています"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} のアクセス",
@@ -3223,6 +3241,7 @@
       "uninstalling": "アンインストール中..."
     },
     "authorizationWindow": {
+      "blocked": "認証ウィンドウを開けませんでした。このサイトのポップアップを許可して、もう一度お試しください。",
       "description": "{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
       "open": "{{connector}} を開く",
       "source": {
@@ -3632,6 +3651,8 @@
       "common": {
         "backToSettings": "設定に戻る",
         "checkingTitle": "アカウントのステータスを確認しています...",
+        "confirmAccount": "ご自身のアカウントですか？",
+        "confirmPhone": "ご自身の電話番号ですか？",
         "connectionFailed": "接続に失敗しました",
         "invalidBotConnectLink": "この接続リンクは無効か、有効期限が切れています。{{provider}} に戻り、ボットにメッセージを送信して新しいリンクを取得してください。",
         "invalidLink": "無効なリンク",
@@ -4064,6 +4085,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "リクエストが失敗しました"
+    },
+    "sessionChanged": {
+      "description": "現在のアカウントで続行するには、このページを再読み込みしてください。",
+      "refresh": "再読み込み",
+      "title": "ログイン状態が変わりました"
     }
   },
   "ideation": {
@@ -4586,7 +4612,7 @@
         "copy": "Mac または Linux に Okou をインストールし、このアカウントでログインすると、ローカルファイルを扱えます。後からでも設定できます。",
         "hint": "接続後、ローカルフォルダからプロジェクトを作成するか、@ を入力してパソコンを選択できます。",
         "mention": "パソコンをメンション",
-        "project": "ローカルプロジェクトを作成",
+        "project": "フォルダを選択",
         "registered": "{{name}} はこのアカウントに登録されています",
         "title": "パソコンを接続"
       },
@@ -5377,14 +5403,6 @@
       "title": "クラウドコンピューターを追加"
     },
     "redirecting": "リダイレクト中...",
-    "status": {
-      "availableNow": "現在利用可能"
-    },
-    "tiers": {
-      "free": "無料",
-      "pro": "プロ",
-      "team": "チーム"
-    },
     "upgrade": {
       "action": "{{plan}} にアップグレードする",
       "features": {
@@ -5438,6 +5456,7 @@
     "other": "別のデバイス",
     "pathRelay": "現在の経路のリレー",
     "popout": "新しいタブで開く",
+    "popoutWindow": "新しいウィンドウで開く",
     "primaryDisplay": "メイン",
     "privacy": "プライバシー画面",
     "privacyBlack": "黒い画面",
@@ -6476,7 +6495,7 @@
     "chromeHint": "バックグラウンドで Chrome を使用",
     "connected": "接続済み",
     "connecting": "接続中…",
-    "description": "Okou はクラウドでタスクを実行します。デバイスを接続すると、そのアプリやファイルも使えます。",
+    "description": "Okou がこの Mac に接続し、アプリを使用する方法を設定します。",
     "disabled": "無効",
     "disconnecting": "切断中…",
     "error": "接続エラー",
@@ -6489,7 +6508,6 @@
     "needsSetup": "要設定",
     "openDesktop": "リモートデスクトップを開く",
     "openTerminal": "ターミナルを開く",
-    "others": "自分のほかのデバイス",
     "permissionHint": "画面収録とアクセシビリティを許可",
     "setUp": "設定",
     "setUpChrome": "Chrome を設定",
@@ -6567,11 +6585,8 @@
     "numbered": "ターミナル {{number}}",
     "options": "ターミナルのオプション",
     "retry": "再接続",
-    "take": "操作を引き継ぐ",
     "title": "ターミナル",
-    "unavailable": "別のターミナルを選択するか、未使用のセッションを終了してください。",
-    "visibility": "このコンピューターにアクセスできる人は誰でも、このターミナルの内容を見ることができます。",
-    "watching": "閲覧中"
+    "unavailable": "別のターミナルを選択するか、未使用のセッションを終了してください。"
   },
   "workflows": {
     "automations": {

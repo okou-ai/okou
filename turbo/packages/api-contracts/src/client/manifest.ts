@@ -282,7 +282,6 @@ export const clientDescriptorManifest = [
       "cronPruneMemoryVersionsContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
-      "cronReconcileImageGenerationsContract",
       "cronRefreshCodexTokensContract",
       "cronRenewGmailWatchesContract",
       "cronRenewGoogleCalendarWatchesContract",
@@ -538,6 +537,10 @@ export const clientDescriptorManifest = [
   {
     module: "mcp-chat-tools",
     contracts: ["mcpChatCommandContract"],
+  },
+  {
+    module: "mcp-connect",
+    contracts: ["mcpConnectContract", "mcpDialerContract"],
   },
   {
     module: "mcp-connectors",

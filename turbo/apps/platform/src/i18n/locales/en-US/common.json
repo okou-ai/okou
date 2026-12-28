@@ -42,6 +42,7 @@
     "averageTtft": "Average TTFT",
     "calls": "Tool calls",
     "liveStatsUnavailable": "Live statistics are unavailable.",
+    "liveUpdatesPaused": "Live updates paused",
     "now": "Now",
     "peak": "Peak {{rate}}",
     "plan": {
@@ -140,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Already have access?",
       "backToBrand": "Back to {{brandName}}",
       "continue": "Continue",
       "description": "It may be private or no longer available.",
@@ -149,10 +151,15 @@
       "signedInAs": "Signed in as {{email}}",
       "signedInDescription": "It may not exist, or it may be shared with a different account or organization.",
       "signIn": "Sign in",
+      "signInAnotherAccount": "Sign in with another account",
       "signInFailed": "Could not open sign-in.",
       "switchAccount": "Switch account",
-      "switchAccountFailed": "Could not open the account switcher.",
+      "switchAccountFailed": "Couldn’t switch accounts. Try again.",
+      "switchAction": "Switch",
+      "switchingAccount": "Switching accounts…",
       "title": "You can’t view this artifact",
+      "tryAnotherAccount": "Try another account",
+      "websiteAccessDenied": "can’t access this website.",
       "websiteAuthenticationDescription": "Sign in with an account that can access this website.",
       "websiteAuthenticationSignedInDescription": "Continue to verify access with your current account.",
       "websiteAuthenticationTitle": "Verify access to this website",
@@ -203,6 +210,8 @@
       "loading": "Loading artifacts"
     },
     "customDomain": {
+      "activate": "Activate domain",
+      "active": "Domain active",
       "addressHint": "Choose the full address used when you share this website.",
       "automaticHint": "Confirm the ownership TXT and website CNAME at your DNS provider. HTTPS is configured automatically, then return here and click Verify.",
       "backgroundHint": "You can close this window. We’ll keep checking in the background.",
@@ -231,7 +240,6 @@
       "domain": "Domain",
       "findingProvider": "Finding DNS setup options…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS ready",
       "keepTxtValues": "Keep existing TXT values at the same name. Add each value as a separate TXT record.",
       "manage": "Manage {{hostname}}",
       "manualHint": "Copy the records into your DNS settings, then return here and click Verify.",
@@ -239,7 +247,6 @@
       "okouUrl": "Okou URL",
       "openDns": "Open {{provider}} DNS",
       "ownDomain": "Enter a domain you own",
-      "ready": "Domain ready",
       "recordName": "Name",
       "recordValue": "Value",
       "remove": "Remove",
@@ -247,11 +254,14 @@
       "removeHostname": "Remove {{hostname}}",
       "removeTitle": "Remove custom domain?",
       "removing": "This domain is disconnected. Click Remove to finish cleaning up its configuration.",
+      "saveAndActivate": "Save and activate",
+      "saveToActivate": "Verified. Save to activate",
       "setUpDns": "Set up DNS records",
       "setupStages": "Domain setup stages",
       "timedOut": "Verification timed out",
       "title": "Custom domain",
       "verificationChecks": "Domain verification checks",
+      "verified": "Verified, inactive",
       "verify": "Verify",
       "verifyAgain": "Verify again",
       "verifyFailed": "We could not verify your domain. Try again.",
@@ -422,7 +432,6 @@
         "text": "text",
         "video": "video"
       },
-      "slideTitle": "Slide {{number}}",
       "unavailable": "{{kind}} preview unavailable.",
       "videoLabel": "Video preview for {{filename}}"
     },
@@ -1576,8 +1585,13 @@
     },
     "capabilityHome": {
       "back": "All capabilities",
+      "build": {
+        "description": "Code with Okou in a folder on your computer.",
+        "title": "Build"
+      },
       "capabilities": "Explore Okou capabilities",
       "create": {
+        "challengeTemplates": "Challenge templates",
         "description": "From your first idea to something ready to share.",
         "documentFormats": "Doc · PDF · Sheet",
         "title": "Create"
@@ -1594,6 +1608,7 @@
           "traffic": "Compare website traffic"
         },
         "prompt": "{{task}}. Clarify what I want to learn, then compare the evidence and summarize key findings with sources.",
+        "start": "Start research",
         "title": "Research"
       },
       "search": {
@@ -1700,6 +1715,7 @@
       "presentationFormat": {
         "html": "Web slides",
         "htmlDescription": "Fast, flexible web slides.",
+        "htmlOnlyHint": "This template only supports Web slides.",
         "pptx": "PowerPoint",
         "pptxDescription": "Native slides your team can edit and reuse."
       },
@@ -2231,11 +2247,21 @@
       "gmailAttachments": "Open Gmail to check or download attachments.",
       "gmailRead": "Review access",
       "gmailReadRequired": "Google needs your approval to show this email.",
+      "gmailSendStale": {
+        "failed": "The email wasn’t sent and the draft couldn’t be refreshed.",
+        "permission": "Your email wasn’t sent. Google needs your permission to refresh the draft.",
+        "reason": "Your approval expired or the draft changed.",
+        "refreshed": "We refreshed the draft without sending it.",
+        "refreshing": "We’re refreshing the draft without sending it.",
+        "retry": "Try again"
+      },
       "gmailTimeout": "Gmail took too long to respond.",
       "gmailTrash": "Move to Trash",
       "gmailTrashDescription": "Google will ask before moving each Gmail draft to Trash. Other selected drafts will be deleted.",
       "gmailTrashed": "Moved to Trash",
+      "gmailTrashStale": "This review expired or the draft changed. Refresh and review it again.",
       "gmailTrashUnknown": "Check Gmail to see whether this draft moved to Trash. Do not retry.",
+      "gmailTrashUnverified": "Gmail couldn’t verify this draft. Check it in Gmail or refresh the draft.",
       "loadAttachments": "Load attachments",
       "loadFailed": "Couldn’t load draft",
       "loadingDetails": "Loading email details",
@@ -2289,6 +2315,7 @@
       "reconnecting": "Reconnecting…",
       "reconnectProvider": "Reconnect {{provider}}",
       "reconnectToAccess": "Reconnect {{provider}} to access email: {{subject}}",
+      "refreshDraft": "Refresh draft",
       "refreshStatus": "Refresh status",
       "reviewUnavailable": "This review is unavailable in this workspace.",
       "sendingDescription": "Sending could not be confirmed. Check Outlook before trying again.",
@@ -2939,6 +2966,7 @@
       "categories": {
         "all": "All",
         "booking": "Booking",
+        "holiday": "Holiday",
         "product": "Product sites",
         "services": "Services",
         "shop": "Shopping"
@@ -3129,9 +3157,7 @@
     "busy": "All Okou Computers are busy",
     "buy": "Increase active limit · {{price}}/month",
     "capacityDescription": "Okou Computers can browse the web and run code in the cloud. Only running tasks use a computer. When a task finishes, the computer is automatically freed up.",
-    "cloud": "Okou computers",
     "connect": "Connect device",
-    "description": "Okou can work in the cloud or use the apps and files on a device you connect.",
     "deviceDescription": "Connect a device to use its apps and files in a chat.",
     "devices": "Devices",
     "empty": "No active chats. Start a new chat to give Okou a task.",
@@ -3147,14 +3173,12 @@
     "manageComputers": "Manage computers",
     "members": "View usage",
     "mine": "My devices",
-    "myHint": "Start a chat on a connected device to work with local apps and files.",
     "noneShared": "No devices shared with you",
     "okou": "Okou Computers",
     "one": "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
     "other": "Others",
     "others": "Other members",
     "plan": "Up to {{slots}} active Okou Computers",
-    "privacy": "Everyone in your organization shares Okou Cloud Computer, but each user’s data is fully isolated. Sharing cloud computers doesn’t give other members access to your data or chats.",
     "purchase": "Run more tasks at the same time in this workspace. Billed monthly.",
     "quantity_one": "{{count}} Okou Computer",
     "quantity_other": "{{count}} Okou Computers",
@@ -3165,15 +3189,9 @@
     "scopeHint": "Only recent active chats appear here. Other tasks may still use a computer.",
     "settings": "Computers",
     "sharedPrivacy": "Cloud computers are shared. Your chats and files stay private.",
-    "team": "Devices shared with me",
-    "teamHint": "Use devices shared with you, within the access granted by their owners.",
-    "title": "Computer",
     "unlimited": "{{active}} in use · No limit",
-    "usage": "{{active}} / {{limit}} active in workspace",
-    "view": "View computers and devices",
     "waitHint": "All cloud computers are busy. New tasks start automatically when a computer is free.",
-    "waiting": "Waiting for an Okou Computer",
-    "working": "Working for you"
+    "waiting": "Waiting for an Okou Computer"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} access",
@@ -3245,6 +3263,7 @@
       "uninstalling": "Uninstalling..."
     },
     "authorizationWindow": {
+      "blocked": "Couldn’t open the authorization window. Allow pop-ups for this site and try again.",
       "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
       "open": "Open {{connector}}",
       "source": {
@@ -3654,6 +3673,8 @@
       "common": {
         "backToSettings": "Back to settings",
         "checkingTitle": "Checking account status...",
+        "confirmAccount": "Is this your account?",
+        "confirmPhone": "Is this your phone number?",
         "connectionFailed": "Connection failed",
         "invalidBotConnectLink": "This connection link is invalid or has expired. Return to {{provider}} and message the bot for a new link.",
         "invalidLink": "Invalid link",
@@ -4086,6 +4107,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Request failed"
+    },
+    "sessionChanged": {
+      "description": "Refresh this page to continue with your current account.",
+      "refresh": "Refresh",
+      "title": "Session changed"
     }
   },
   "ideation": {
@@ -4610,7 +4636,7 @@
         "copy": "Install Okou on your Mac or Linux computer and sign in with this account to work with local files. You can finish setup later.",
         "hint": "Once connected, create a project from a local folder or type @ to choose your computer.",
         "mention": "Mention your computer",
-        "project": "Create a local project",
+        "project": "Choose a folder",
         "registered": "{{name}} is linked to your account",
         "title": "Connect your computer"
       },
@@ -5404,14 +5430,6 @@
       "title": "Add cloud computers"
     },
     "redirecting": "Redirecting...",
-    "status": {
-      "availableNow": "Available now"
-    },
-    "tiers": {
-      "free": "Free",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "Upgrade to {{plan}}",
       "features": {
@@ -5465,6 +5483,7 @@
     "other": "Another device",
     "pathRelay": "Selected path relay",
     "popout": "Open in a new tab",
+    "popoutWindow": "Open in a new window",
     "primaryDisplay": "Primary",
     "privacy": "Privacy screen",
     "privacyBlack": "Black screen",
@@ -6506,7 +6525,7 @@
     "chromeHint": "Use Chrome in the background",
     "connected": "Connected",
     "connecting": "Connecting…",
-    "description": "Okou runs tasks in the cloud. Connect a device to let Okou use its apps and files.",
+    "description": "Manage access to this Mac and its apps.",
     "disabled": "Disabled",
     "disconnecting": "Disconnecting…",
     "error": "Connection error",
@@ -6519,7 +6538,6 @@
     "needsSetup": "Setup needed",
     "openDesktop": "Open Remote Desktop",
     "openTerminal": "Open Terminal",
-    "others": "My other devices",
     "permissionHint": "Allow screen recording and accessibility",
     "setUp": "Set up",
     "setUpChrome": "Set up Chrome",
@@ -6597,11 +6615,8 @@
     "numbered": "Terminal {{number}}",
     "options": "Terminal options",
     "retry": "Reconnect",
-    "take": "Take control",
     "title": "Terminal",
-    "unavailable": "Cannot open this terminal. Choose another or end an unused session.",
-    "visibility": "Anyone with access to this computer can see this terminal.",
-    "watching": "Watching"
+    "unavailable": "Cannot open this terminal. Choose another or end an unused session."
   },
   "workflows": {
     "automations": {

@@ -2,6 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.chat.ChatArtifactCache
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatHistoryWarming
@@ -125,7 +126,7 @@ internal fun ViewModelStore.workspaceEntries(
         workspaceModel("chat-artifacts") {
             ArtifactCatalogModel(
                 owner.artifacts,
-                cache = cache,
+                cache = ChatArtifactCache(cache),
                 catalogChanges = artifactChanges().forChatCatalog(realtime.changes),
                 unavailableThreads = history.unavailableThreads,
                 onCatalogDenied = onCatalogDenied,

@@ -351,6 +351,7 @@ function createDirectRunnerHarness(group: string) {
     const expectedAuth = officialRunnerHeaders().authorization;
 
     if (options.mountHandler !== false) {
+      context.registerRunnerControl(hostname, runnerId, heartbeatGeneration);
       server.use(
         http.post(
           `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,
@@ -880,14 +881,11 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     },
   );
 
-  it.each([false, true])(
-    "run-lifecycle-chain.bdd-002 guides Web runs to choose visual formats with HTML previews enabled=%s",
+  it(
+    "run-lifecycle-chain.bdd-002 guides Web runs to choose visual formats and inline HTML previews",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async (htmlEnabled) => {
+    async () => {
       const setup = await setupNativeRunMember();
-      await setFeatureSwitches(setup.actor, {
-        [FeatureSwitchKey.MarkdownHtmlPreview]: htmlEnabled,
-      });
       const launched = await setup.launchChatRun({
         prompt: "write a project update",
         model: CLAUDE_MODEL,
@@ -900,17 +898,15 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       );
       const runContext =
         launched.execution.platformEnvironment.OKOU_RUN_CONTEXT;
-      expect(prompt.includes("html-preview")).toBe(htmlEnabled);
-      expect(runContext?.includes("html-preview")).toBe(htmlEnabled);
-      if (htmlEnabled) {
-        expect(runContext).toContain("Markdown tables for exact values");
-        expect(runContext).toContain("Mermaid for flows");
-        expect(runContext).toContain("responsive, self-contained static HTML");
-        expect(runContext).toContain(
-          "up to ~900px wide on desktop, ~360px on mobile",
-        );
-        expect(runContext).toContain("standalone interactive HTML artifact");
-      }
+      expect(prompt).toContain("html-preview");
+      expect(runContext).toContain("html-preview");
+      expect(runContext).toContain("Markdown tables for exact values");
+      expect(runContext).toContain("Mermaid for flows");
+      expect(runContext).toContain("responsive, self-contained static HTML");
+      expect(runContext).toContain(
+        "up to ~900px wide on desktop, ~360px on mobile",
+      );
+      expect(runContext).toContain("standalone interactive HTML artifact");
     },
   );
 
@@ -1032,7 +1028,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         launched.execution.startupInputs.contentBundles.skills.find((skill) => {
           return skill.name === workflowName;
         });
-      expect(workflowSkill).toBeDefined();
       if (!workflowSkill) {
         throw new Error("Expected workflow skill bundle in execution input");
       }

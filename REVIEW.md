@@ -111,6 +111,15 @@ flag feature descriptions, task plans, progress records, rollout/acceptance
 receipts, and one-off evidence that belongs in source or the owning issue/PR
 instead.
 
+For changed files under `mobile/design/`, also enforce the
+[mobile design authoring boundaries](mobile/design/README.md#what-belongs-in-mobiledesign):
+flag bug-fix concurrency/race/coalescing state-machine prose, parser/storage/wire
+internals, per-PR regression checklists appended to `## Verification`, duplicated
+`shared/` rules, and temporary parity-gap hedges ("currently Android-only") or
+incidental copy drift codified as permanent design rules. Pure internal bug fixes
+that leave user-observable product UI and contracts unchanged should not edit
+`mobile/design/`.
+
 For cleanup and consolidation, verify that rules, reusable examples, and shared
 contracts that still apply survive and that links and actual consumers follow
 the new location. Documentation removal alone does not justify retiring runtime
@@ -139,6 +148,20 @@ protections, compatibility obligations, tests, data, or migration history.
   state; do not treat browser-specific APIs or lint rules as Swift requirements.
 - Report concrete practice violations with the rule and source location. Do not
   infer a bug from function length, a search match, or a generic preference.
+
+### Check Browser UI Overrides
+
+For App and shared UI changes, apply the
+[component guide](docs/app/styles.md#before-overriding-a-component) even when
+no keyword matches. Compare the change with `@okouai/ui`, the relevant shadcn
+and Base UI APIs, and the project's Tailwind utilities.
+
+- Which wrapper, style or handler first changes the expected behavior? If the
+  patch compensates for an earlier workaround, ask for that workaround to be
+  removed or corrected at its source. Trace shared defects to the component
+  that owns them.
+- What concrete requirement still needs an override? Verify the narrowest
+  change against that case and the default behavior it could disrupt.
 
 ### UI Interaction Contracts
 

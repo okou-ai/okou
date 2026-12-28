@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice as PolicyChoice
 import ai.okou.android.connectors.ConnectorTarget as Target
 import ai.okou.android.state.ConnectorDirectoryScope
@@ -579,6 +580,145 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     fixture.discoveryStatusForKeyword = null
                     firstGate.countDown()
                     secondGate.countDown()
+                }
+            }
+        }
+
+    private suspend fun ConnectorModel.openCalendarPermissions() {
+        setOpen(true, loadBrowse = false)
+        select(calendarTarget)
+        uiState.first {
+            it.connected.data != null && it.detail.data != null && it.accounts.data != null
+        }
+        showPermissions()
+        uiState.first {
+            it.permissions.confirmedAt != null && it.permissionGrants.confirmedAt != null
+        }
+    }
+
+    @Test
+    fun cardReceiptInvalidatesBothSnapshotsWithoutRestartingPermissionRetries() = runTest {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val main = StandardTestDispatcher(testScheduler)
+        withMainModel(
+            main = main,
+            transportDispatcher = main,
+            permissionInvalidations = changes,
+        ) { fixture, model ->
+            model.openCalendarPermissions()
+
+            // Only the catalog and grants refresh here. Fail both before leaving the test clock.
+            val attempts = mutableListOf<Long>()
+            fixture.onToken = {
+                attempts += currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+            suspend fun applyDuringBackoff() {
+                model.showPermissions()
+                advanceTimeBy(1_000)
+                changes.emit(ConnectorPermissionInvalidation.CardApplied("calendar"))
+                runCurrent()
+            }
+
+            applyDuringBackoff()
+            val invalidated = model.uiState.value
+            assertAllNull(
+                invalidated.permissions.confirmedAt,
+                invalidated.permissionGrants.confirmedAt,
+            )
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 0L, 9_000L, 9_000L, 18_000L, 18_000L), attempts)
+            val settled = model.uiState.value
+            assertEquals(ConnectorReadFailure.Sustained, settled.permissions.failure)
+            assertEquals(ConnectorReadFailure.Sustained, settled.permissionGrants.failure)
+
+            attempts.clear()
+            applyDuringBackoff()
+            model.select(null)
+            advanceUntilIdle()
+            assertEquals(2, attempts.size)
+            val cleared = model.uiState.value
+            assertAllNull(cleared.permissions.data, cleared.permissionGrants.data)
+        }
+    }
+
+    @Test
+    fun successfulResetKeepsTheCatalogDeadlineAndConfirmedGrants() =
+        resetDuringCatalogBackoff(rejected = false)
+
+    @Test
+    fun rejectedResetKeepsTheCatalogDeadlineAndDraft() = resetDuringCatalogBackoff(rejected = true)
+
+    @Test
+    fun switchingServicesAfterResetStartsAnIndependentCatalogRetry() =
+        resetDuringCatalogBackoff(rejected = false, switchService = true)
+
+    private fun resetDuringCatalogBackoff(rejected: Boolean, switchService: Boolean = false) =
+        runTest {
+            // Waiting for the HTTP write must not advance the model's retry clock.
+            val clock = TestCoroutineScheduler()
+            val transport = StandardTestDispatcher(testScheduler)
+            withMainModel(
+                main = UnconfinedTestDispatcher(clock),
+                transportDispatcher = transport,
+            ) { fixture, model ->
+                withContext(transport) {
+                    fixture.setFirewallGrant(CONNECTOR_CALENDAR, OTHER_CONNECTOR_ENDPOINTS, "deny")
+                    model.openCalendarPermissions()
+
+                    val attempts = mutableListOf<Long>()
+                    val throttle: suspend () -> Unit = {
+                        attempts += clock.currentTime
+                        throw httpError(429, retryAfter = 9)
+                    }
+                    fixture.onToken = throttle
+                    model.showPermissions()
+                    runCurrent()
+                    // Both reads are waiting. Saving cancels the grants read. Allow one write.
+                    clock.advanceTimeBy(1_000)
+                    fixture.onToken = { fixture.onToken = throttle }
+                    if (rejected) fixture.firewallWriteStatus = 400
+                    model.resetPermissions()
+                    model.savePermissions()
+                    val result =
+                        model.uiState.first { it.permissionSave != ConnectorPermissionSave.Saving }
+                    runCurrent()
+                    assertEquals(listOf(0L, 0L), attempts)
+                    if (rejected) {
+                        assertEquals(ConnectorPermissionSave.CatalogChanged, result.permissionSave)
+                        assertTrue(result.permissionDraft.resetPending)
+                    } else {
+                        assertEquals(ConnectorPermissionSave.Idle, result.permissionSave)
+                        assertTrue(result.confirmedPermissionGrants?.isEmpty() == true)
+                    }
+
+                    if (switchService) {
+                        // Gmail has no accounts, so only its catalog should be retried.
+                        fixture.onToken = null
+                        model.select(Target.Builtin("gmail"))
+                        model.uiState.first { it.detail.data != null && it.accounts.data != null }
+                        fixture.onToken = throttle
+                        model.showPermissions()
+                        runCurrent()
+                    }
+                    repeat(2) {
+                        clock.advanceUntilIdle()
+                        runCurrent()
+                    }
+                    val expected =
+                        if (switchService) listOf(0L, 0L, 1_000L, 10_000L, 19_000L)
+                        else listOf(0L, 0L, 9_000L, 18_000L)
+                    assertEquals(expected, attempts)
+                    assertEquals(1, fixture.firewallWrites.size)
+                    val settled = model.uiState.value
+                    assertEquals(ConnectorReadFailure.Sustained, settled.permissions.failure)
+                    if (!switchService) {
+                        assertEquals(result.permissionSave, settled.permissionSave)
+                        assertEquals(
+                            result.confirmedPermissionGrants,
+                            settled.confirmedPermissionGrants,
+                        )
+                    }
                 }
             }
         }

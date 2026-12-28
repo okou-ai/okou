@@ -272,8 +272,13 @@ export function captureKeyboardShortcut(shortcut: string): void {
 }
 
 export type CapabilitySurface = "home" | "project" | "empty_thread";
-export type CapabilityCard = "find_people" | "research" | "create" | "workflow";
+export type CapabilityCard =
+  "build" | "find_people" | "research" | "create" | "workflow";
 export type CapabilityAction =
+  | "connect_device"
+  | "local_project"
+  | "mention_computer"
+  | "find_people"
   | "card"
   | "explore"
   | "presentation"

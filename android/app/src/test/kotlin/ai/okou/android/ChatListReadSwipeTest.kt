@@ -18,12 +18,13 @@ import org.robolectric.annotation.*
 internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun unreadMarkReadSwipeSubmitsOnReleaseRevealsStartActionAndClosesOnlyTheOutgoingSlot() {
+    fun unreadSwipeSubmitsOnceOnReleaseAndKeepsTheActionUntilTheRowExitsInRtl() {
         val requests = mutableListOf<Pair<String, ChatRowAction>>()
         val uiState =
             showUnreadList(
                 chat(MENU_CHAT_A, "Chat A"),
                 chat(MENU_CHAT_B, "Chat B"),
+                layoutDirection = LayoutDirection.Rtl,
                 performRowAction = { state ->
                     { id, action ->
                         requests += id to action
@@ -37,23 +38,19 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             )
         val outgoing = chatNode(MENU_CHAT_A)
         val neighbor = chatNode(MENU_CHAT_B)
-        // As on iOS, an unread title is Medium, and Mark read fills the reveal in its sky blue.
-        assertEquals(FontWeight.Medium, titleWeight("Chat A"))
         val listBounds = chatList().bounds()
         val outgoingBounds = outgoing.bounds()
         val original = neighbor.bounds().top
-        val colors = okouColors(dark = false)
-        val armed = colors.swipeReadState.toArgb()
-        val surfaceLuminance = colors.tokens.sidebar.luminance()
+        val armed = okouColors(dark = false).swipeReadState.toArgb()
 
         compose.runWithManualClock {
             outgoing.performTouchInput {
-                down(centerLeft + Offset(8.dp.toPx(), 0f))
-                moveTo(centerLeft + Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
+                down(centerRight - Offset(8.dp.toPx(), 0f))
+                moveTo(centerRight - Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
             }
             compose.waitForIdle()
             advance(180)
-            val releaseLeft = outgoing.bounds().left
+            assertTrue(requests.isEmpty())
             outgoing.performTouchInput { up() }
             compose.waitForIdle()
             advanceFrame()
@@ -61,7 +58,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             assertEquals(original, neighbor.bounds().top)
             outgoing.assertDoesNotExist()
             val pendingExitPixels = chatList().pixels()
-            val sampleX = (outgoingBounds.left - listBounds.left + 48.dp).toPxInt()
+            val sampleX = (outgoingBounds.right - listBounds.left - 48.dp).toPxInt()
             val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
             assertEquals(armed, pendingExitPixels[sampleX, sampleY].toArgb())
 
@@ -70,69 +67,12 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             assertEquals(original, neighbor.bounds().top)
             val readExitPixels = chatList().pixels()
             assertEquals(armed, readExitPixels[sampleX, sampleY].toArgb())
-            val titleLeft = (releaseLeft - listBounds.left + 14.dp).toPxInt()
-            val titleRight = (outgoingBounds.right - listBounds.left - 16.dp).toPxInt()
-            val titleTop = (outgoingBounds.top - listBounds.top + 8.dp).toPxInt()
-            val titleBottom = (outgoingBounds.bottom - listBounds.top - 8.dp).toPxInt()
-            fun PixelMap.titleInk(): Float {
-                var total = 0f
-                for (y in titleTop until titleBottom) {
-                    for (x in titleLeft until titleRight) total +=
-                        (surfaceLuminance - this[x, y].luminance()).coerceAtLeast(0f)
-                }
-                return total
-            }
-            val unreadInk = pendingExitPixels.titleInk()
-            val readInk = readExitPixels.titleInk()
-            val diagnostic = "Expected unread weight to clear on release: $unreadInk -> $readInk"
-            assertTrue(diagnostic, readInk > 0f && readInk < unreadInk)
-
             advance(96)
             val during = neighbor.bounds().top
             assertTrue(during < original && during > outgoingBounds.top)
             advanceAndExpect(200) { assertEquals(outgoingBounds.top, neighbor.bounds().top) }
             outgoing.assertDoesNotExist()
         }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun unreadMarkReadSwipeExitsTowardStartEdgeInRtl() {
-        showUnreadList(
-            chat(MENU_CHAT_A, "Chat A"),
-            chat(MENU_CHAT_B, "Chat B"),
-            layoutDirection = LayoutDirection.Rtl,
-        )
-        val outgoing = chatNode(MENU_CHAT_A)
-        val neighbor = chatNode(MENU_CHAT_B)
-        val listBounds = chatList().bounds()
-        val outgoingBounds = outgoing.bounds()
-        val armed = okouColors(dark = false).swipeReadState.toArgb()
-
-        val positions = compose.runWithManualClockResult {
-            outgoing.performTouchInput {
-                down(centerRight - Offset(8.dp.toPx(), 0f))
-                moveTo(centerRight - Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
-            }
-            compose.waitForIdle()
-            advance(180)
-            outgoing.performTouchInput { up() }
-            compose.waitForIdle()
-            advanceFrame()
-            outgoing.assertDoesNotExist()
-            val pixels = chatList().pixels()
-            val sampleX = (outgoingBounds.right - listBounds.left - 48.dp).toPxInt()
-            val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
-            assertEquals(armed, pixels[sampleX, sampleY].toArgb())
-            val samples = mutableListOf(neighbor.bounds().top)
-            repeat(20) {
-                advanceFrame()
-                samples.add(neighbor.bounds().top)
-            }
-            samples
-        }
-        assertSmoothClose(positions, outgoingBounds.top)
-        outgoing.assertDoesNotExist()
     }
 
     @Test

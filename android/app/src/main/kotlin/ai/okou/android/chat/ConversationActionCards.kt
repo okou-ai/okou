@@ -8,6 +8,8 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.settings.CodexResetModel
+import ai.okou.android.settings.CodexResetRequest
 import ai.okou.android.settings.ModelAccountSubscription
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidedValue
@@ -54,7 +56,7 @@ internal sealed interface ConversationCardOverlay : ConversationOverlay {
     class RemoteBatch(val request: RemoteDeviceRequest) : ExternalReview()
 
     class Reset(
-        val request: ConversationWorkspaceRequest.Reset,
+        val request: CodexResetRequest,
         val account: ModelAccountSubscription,
     ) : Review()
 
@@ -355,7 +357,7 @@ private constructor(
         }
         connectors?.onChatChanges(changes)
         browserAuthorizations?.onChatChanges(changes)
-        codexResets?.onChatChanges(changes)
+        if (changes.resync || changes.runModels) codexResets?.refreshVisible()
         financialCards?.onChatChanges(changes)
         mailDrafts?.onChatChanges(changes)
         gmailTriggers?.onChatChanges(changes)

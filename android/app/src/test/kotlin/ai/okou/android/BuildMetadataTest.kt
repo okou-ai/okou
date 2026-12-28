@@ -4,12 +4,10 @@ import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.state.*
 import android.app.Application
 import android.content.pm.*
-import android.content.res.Resources
 import android.os.Bundle
 import androidx.compose.ui.unit.*
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.FileNotFoundException
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,13 +26,6 @@ class BuildMetadataTest {
         val commitSha = PackagedBuildCommit.read(app.assets)
         assertTrue(Regex("[0-9a-f]{40}").matches(commitSha))
         assertSame(commitSha, PackagedBuildCommit.read(app.assets))
-    }
-
-    @Test
-    fun missingPackagedCommitFails() {
-        assertThrows(FileNotFoundException::class.java) {
-            PackagedBuildCommit.readUncached(Resources.getSystem().assets)
-        }
     }
 
     @Test

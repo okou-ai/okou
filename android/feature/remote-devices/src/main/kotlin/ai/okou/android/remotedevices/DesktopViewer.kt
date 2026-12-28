@@ -9,6 +9,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.showFeedbackFailure
+import ai.okou.android.showFeedbackResult
 import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -165,6 +166,13 @@ internal fun DesktopViewer(
     var keyboard by remember(owner) { mutableStateOf(false) }
     val feedback = remember(session) { SnackbarHostState() }
     val resources by rememberUpdatedState(LocalResources.current)
+    val privacyEvent = target.privacy?.event
+    LaunchedEffect(privacyEvent) {
+        val message = privacyEvent?.notice ?: return@LaunchedEffect
+        if (privacyEvent == PrivacyEvent.Locked)
+            feedback.showFeedbackResult(resources.getString(message))
+        else feedback.showFeedbackFailure(resources.getString(message))
+    }
     LaunchedEffect(controls) {
         controls?.textRejections?.collectLatest { reason ->
             val label =
@@ -186,7 +194,7 @@ internal fun DesktopViewer(
             else -> R.string.computer_viewer_watching
         }
     if (!fullscreen) {
-        topBar(stringResource(status)) {}
+        topBar(stringResource(status)) { PrivacyIndicator(target.privacy) }
     }
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -231,6 +239,7 @@ internal fun DesktopViewer(
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                PrivacyIndicator(target.privacy)
                                 if (catalog?.showChoices == true)
                                     FullscreenDisplays(target, session.targets)
                                 ViewerIcon(
@@ -309,6 +318,17 @@ internal fun DesktopViewer(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PrivacyIndicator(privacy: DesktopPrivacy?) {
+    if (privacy?.covered == true) {
+        Icon(
+            painterResource(UiR.drawable.okou_ic_shield_check),
+            stringResource(R.string.computer_privacy_on),
+            Modifier.padding(horizontal = OkouSpace.sm),
+        )
     }
 }
 

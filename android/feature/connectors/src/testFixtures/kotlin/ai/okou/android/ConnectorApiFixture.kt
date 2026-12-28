@@ -237,6 +237,7 @@ class ConnectorApiFixture(
     @Volatile var firewallCatalogNamesForSlug: ((String) -> List<String>?)? = null
     @Volatile var firewallCatalogGate: CountDownLatch? = null
     @Volatile var firewallCatalogStarted: CountDownLatch? = null
+    @Volatile var onPermissionReadReply: (() -> Unit)? = null
     @Volatile var firewallGrantReadStatus: Int? = null
     @Volatile var firewallWriteStatus: Int? = null
     @Volatile var loseFirewallReply = false
@@ -295,7 +296,12 @@ class ConnectorApiFixture(
     @Volatile var loseRenameReply = false
     @Volatile var loseDisconnectReply = false
     @Volatile var rejectRename = false
+    @Volatile var renameHandler: ((String?) -> MockResponse?)? = null
     @Volatile var renameReplyGate: CountDownLatch? = null
+    @Volatile var impactCount = 2L
+    @Volatile var failImpactReads = false
+    @Volatile var onImpactReply: (() -> Unit)? = null
+    @Volatile var disconnectStatus: Int? = null
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
     val oauthStartRequests = AtomicInteger()
@@ -467,11 +473,11 @@ class ConnectorApiFixture(
                             return rejected(it)
                         }
                     }
-                    if (
+                    val readsPermissionCatalog =
                         request.method == "GET" &&
                             parts.getOrNull(1) == "connector-catalog" &&
                             parts.getOrNull(3) == "permissions"
-                    ) {
+                    if (readsPermissionCatalog) {
                         val gate = firewallCatalogGate
                         firewallCatalogStarted?.countDown()
                         gate?.await()
@@ -548,6 +554,12 @@ class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (
+                        readsPermissionCatalog ||
+                            (request.method == "GET" && path == "/api/connector-permissions")
+                    ) {
+                        onPermissionReadReply?.invoke()
+                    }
                     if (path == "/api/custom-connectors" && request.method == "GET") {
                         onCustomDirectoryReply?.invoke()
                     }
@@ -590,6 +602,7 @@ class ConnectorApiFixture(
                     }
                     if (request.method == "PATCH" && parts.getOrNull(1) == "connector-accounts")
                         renameReplyGate?.await()
+                    if (parts.last() == "deletion-impact") onImpactReply?.invoke()
                     if (request.method == "DELETE" && parts.getOrNull(1) == "connector-accounts")
                         disconnectReplyGate?.await()
                     if (
@@ -1472,7 +1485,8 @@ class ConnectorApiFixture(
                     "GET" -> {
                         if (!matchesTarget(account)) return rejected(404)
                         if (parts.last() == "deletion-impact") {
-                            """{"connectionId":"$id","explicitSelectionCount":2,"hasSibling":true}"""
+                            if (failImpactReads) return rejected(500).setHeader("Retry-After", 0)
+                            """{"connectionId":"$id","explicitSelectionCount":$impactCount,"hasSibling":true}"""
                                 .toJsonResponse()
                         } else {
                             val exact =
@@ -1487,15 +1501,21 @@ class ConnectorApiFixture(
                         renameRequests.incrementAndGet()
                         if (rejectRename) return rejected(503)
                         val name = requestBody.textOrNull("displayName")
+                        renameHandler?.invoke(name)?.let {
+                            return it
+                        }
                         account.name = name
                         if (loseRenameReply) rejected(503) else json(account.row(id))
                     }
                     "DELETE" -> {
                         if (body(request)["target"] != account.targetJson()) return rejected(400)
                         disconnectRequests.incrementAndGet()
+                        disconnectStatus?.let {
+                            return rejected(it)
+                        }
                         accounts.remove(id)
                         if (loseDisconnectReply) return rejected(503)
-                        """{"deletedConnectionId":"$id","resolvedSelectionCount":2,"promotedDefaultConnectionId":null}"""
+                        """{"deletedConnectionId":"$id","resolvedSelectionCount":$impactCount,"promotedDefaultConnectionId":null}"""
                             .toJsonResponse()
                     }
                     else -> rejected(405)

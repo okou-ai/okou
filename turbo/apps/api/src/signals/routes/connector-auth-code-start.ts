@@ -1,8 +1,7 @@
-import {
-  resolveConnectorAuthClient,
-  type ConnectorAuthClient,
-  type ConnectorEnvReader,
-} from "@okouai/connectors/connector-auth-method";
+import type { ConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import { startConnectorOAuthClient } from "../services/connector-oauth-request.service";
+import type { ResolvedConnectorActionMethod } from "../services/connector-action-resolver.service";
 import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
 import { buildConnectorAuthCodeAuthorizationUrlWithMethod } from "@okouai/connectors/auth-providers";
 import type { AuthUrlResult } from "@okouai/connectors/auth-providers/provider-flow-types";
@@ -20,25 +19,33 @@ type PrepareBuiltinConnectorAuthCodeStartWithMethodResult =
       readonly state: string;
       readonly redirectUri: string;
       readonly authClient: ConnectorAuthClient;
+      readonly oauthClientId: string | null;
     }
   | {
       readonly ok: false;
       readonly reason: "auth_client_not_configured" | "wrong_grant_kind";
     };
 
+export type BuiltinAuthorizationMethod = Pick<
+  ResolvedConnectorActionMethod,
+  "connectorSlug" | "authMethodId" | "method"
+> & { readonly features: FeatureSwitchContext | undefined };
+
 export function prepareBuiltinConnectorAuthCodeStartWithMethod(args: {
-  readonly method: ConnectorAuthMethodRuntimeConfig;
+  readonly resolved: BuiltinAuthorizationMethod;
   readonly redirectUri: string;
-  readonly readEnv: ConnectorEnvReader;
 }): PrepareBuiltinConnectorAuthCodeStartWithMethodResult {
-  if (args.method.grant.kind !== "auth-code" || !args.method.client) {
+  if (
+    args.resolved.method.grant.kind !== "auth-code" ||
+    !args.resolved.method.client
+  ) {
     return { ok: false, reason: "wrong_grant_kind" };
   }
-  const authClient = resolveConnectorAuthClient(
-    args.method.client,
-    args.readEnv,
+  const client = startConnectorOAuthClient(
+    args.resolved,
+    args.resolved.features,
   );
-  if (!authClient) {
+  if (!client) {
     return { ok: false, reason: "auth_client_not_configured" };
   }
   const state = generateConnectorOAuthState();
@@ -46,7 +53,7 @@ export function prepareBuiltinConnectorAuthCodeStartWithMethod(args: {
     ok: true,
     state,
     redirectUri: args.redirectUri,
-    authClient,
+    ...client,
   };
 }
 

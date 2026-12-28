@@ -10,12 +10,12 @@ import { getConnectorSkill } from "../../lib/api/domains/connectors";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { downloadArchive } from "../../lib/download-archive";
 import { generateMcpSkill } from "../mcp/skill";
-import { workspaceMcpOnly } from "../../lib/okou-env";
-import { GMAIL_MCP_REQUIRED } from "./gmail-guidance";
+import { workspaceRequirement } from "./workspace-guidance";
 
 async function skillFiles(slug: string): Promise<readonly ContentBundleFile[]> {
-  if (slug === "gmail" && workspaceMcpOnly()) {
-    throw new Error(GMAIL_MCP_REQUIRED);
+  if (slug === "gmail" || slug === "google-drive") {
+    const required = workspaceRequirement(slug);
+    if (required) throw new Error(required.message);
   }
   let download;
   try {

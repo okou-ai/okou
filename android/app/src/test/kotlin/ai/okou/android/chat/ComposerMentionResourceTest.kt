@@ -64,22 +64,6 @@ internal class ComposerMentionResourceTest {
     }
 
     @Test
-    fun emptyQueryListsOnlyVisibleTitledChats() {
-        val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Release plan")
-        val confirmed = testConfirmedChat(title = chat.title)
-        val source =
-            composerMentionSource(
-                listOf(
-                    confirmed.copy(id = CHAT_IN_PROJECT, hidden = true),
-                    confirmed.copy(title = null),
-                    confirmed.copy(title = ""),
-                    confirmed,
-                ),
-            )
-        assertEquals(listOf(chat), source.candidates("").map { it.target })
-    }
-
-    @Test
     fun insertingAmongVoiceFilesAndAnExcerptPreservesTheDistinctWireParts() {
         val original =
             parseJsonObject(

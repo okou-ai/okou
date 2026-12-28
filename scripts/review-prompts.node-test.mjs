@@ -109,6 +109,137 @@ function platformReviews(names) {
   );
 }
 
+function matchedLocations(result) {
+  assert.equal(result.status, 0, result.stderr);
+  const prompts = {};
+  for (const path of result.stdout.trim().split("\n")) {
+    const lines = readFileSync(path, "utf8").matchAll(
+      /^    \S+\/([^/]+:\d+): /gm,
+    );
+    prompts[basename(path)] = Array.from(lines, (match) => match[1]);
+  }
+  return prompts;
+}
+
+test("Popup review finds focus changes and local hosts without flagging ordinary triggers or tests", (t) => {
+  const repository = createRepository(t);
+  const base = repository.commit(platformReviews(["popup-interactions"]));
+  const head = repository.commit({
+    "turbo/apps/platform/src/signals/input.ts": [
+      "input?.focus({ preventScroll: true });",
+      "input.blur();",
+      "const active = document.activeElement;",
+    ].join("\n"),
+    "turbo/apps/platform/src/views/menu.tsx": [
+      "<DropdownMenuTrigger render={<Button />} />",
+      "<DropdownMenuContent localPortal />",
+      "<DialogContent portalContainer={panel} />",
+      "<PopoverContent finalFocus={false} />",
+      "<Input autoFocus />",
+      "<DropdownMenu modal={false}>",
+      "if (details.reason === 'escape-key') details.cancel();",
+      "<Dialog disablePointerDismissal />",
+      "<ToggleButton tabIndex={selected ? 0 : -1} />",
+      "const tabbable = trigger.tabIndex === 0;",
+      "<ScrollArea.Viewport focusable={false} />",
+      "<Input onBlur={restoreFocus} />",
+    ].join("\n"),
+    "turbo/packages/ui/src/popup.tsx": [
+      '<div ref={host} className="absolute">',
+      '<div className="contents" ref={portalHostRef}>',
+      "<div ref={contentRef}>",
+    ].join("\n"),
+    "turbo/packages/ui/src/__tests__/menu.tsx": "trigger.focus();",
+  });
+  assert.deepEqual(matchedLocations(repository.run(base, head)), {
+    "popup-interactions.md": [
+      "input.ts:1",
+      "input.ts:2",
+      "menu.tsx:2",
+      "menu.tsx:3",
+      "menu.tsx:4",
+      "menu.tsx:5",
+      "menu.tsx:6",
+      "menu.tsx:7",
+      "menu.tsx:8",
+      "menu.tsx:9",
+      "menu.tsx:11",
+      "menu.tsx:12",
+      "popup.tsx:1",
+      "popup.tsx:2",
+    ],
+  });
+});
+
+test("UI reviews distinguish component overrides, event interception and pointer layers", (t) => {
+  const repository = createRepository(t);
+  const base = repository.commit(
+    platformReviews([
+      "component-overrides",
+      "event-interception",
+      "pointer-layers",
+    ]),
+  );
+  const head = repository.commit({
+    "turbo/apps/platform/src/views/picker.tsx": [
+      'import { Select } from "@base-ui/react/select";',
+      'import type { Menu } from "@base-ui/react/menu";',
+      '<div role="button" />',
+      '<div role="status" />',
+      "const menu = row.closest('[role=\"menu\"]');",
+      '<SelectTrigger className="[&>[data-slot=select-icon]]:hidden" />',
+      '<Button className="px-0!" />',
+      '<Button onClick={save} className="disabled:pointer-events-none" />',
+      '<PopoverContent className="pointer-events-auto" />',
+      '<DialogContent className="z-[9999]" />',
+      "<div onKeyDownCapture={handleKey} />",
+      "event.preventDefault();",
+      "event.stopPropagation();",
+      "if (event.defaultPrevented) return;",
+    ].join("\n"),
+    "turbo/apps/platform/src/views/css/vendor/lib.css":
+      ".widget { z-index: 1 !important; }",
+    "turbo/apps/platform/src/signals/key.ts": [
+      'document.addEventListener("keydown", dismiss, { capture: true });',
+      "event.stopImmediatePropagation();",
+    ].join("\n"),
+    "turbo/packages/ui/src/trigger.tsx": [
+      'import { Menu } from "@base-ui/react/menu";',
+      '<div className="pointer-events-none" />',
+      '<span className="before:pointer-events-none" />',
+      '<div className="relative z-10" />',
+      "event.preventBaseUIHandler();",
+      'target.style.pointerEvents = "none";',
+      'const hidden = target.style.pointerEvents === "none";',
+    ].join("\n"),
+    "turbo/packages/ui/src/__tests__/trigger.tsx":
+      "event.preventDefault(); target.style.pointerEvents = 'none';",
+  });
+  assert.deepEqual(matchedLocations(repository.run(base, head)), {
+    "component-overrides.md": [
+      "picker.tsx:1",
+      "picker.tsx:3",
+      "picker.tsx:6",
+      "picker.tsx:7",
+    ],
+    "event-interception.md": [
+      "key.ts:1",
+      "key.ts:2",
+      "picker.tsx:11",
+      "picker.tsx:12",
+      "picker.tsx:13",
+      "trigger.tsx:5",
+    ],
+    "pointer-layers.md": [
+      "picker.tsx:9",
+      "picker.tsx:10",
+      "trigger.tsx:2",
+      "trigger.tsx:4",
+      "trigger.tsx:6",
+    ],
+  });
+});
+
 test("Platform reviews catch generic refs and direct promise state without matching ordinary reads", (t) => {
   const repository = createRepository(t);
   const base = repository.commit(

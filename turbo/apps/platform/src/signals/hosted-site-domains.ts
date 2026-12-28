@@ -147,31 +147,37 @@ function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
     }
     return false;
   });
-  // Deadlines apply to the site's verification attempts, even when the
-  // user switches between the domain list and its detail view.
+  // The list and detail share one deadline. A backgrounded tab may wake
+  // after several attempts expired; one site read reconciles all of them.
   const schedule$ = command(({ get, set }, settings: Settings | null) => {
     const signal = set(resetDeadlines$);
     if (!settings?.allowed || get(scope.addressMode$) !== "custom") {
       return;
     }
-    const deadlines = new Set<number>();
-    for (const domain of settings.domains) {
-      const expiresAt = domainVerificationDeadline(domain);
-      if (expiresAt) {
-        deadlines.add(Date.parse(expiresAt));
-      }
-    }
-    for (const deadline of deadlines) {
-      if (deadline <= get(expiredThrough$)) {
-        continue;
+    const deadlines = settings.domains
+      .flatMap((domain) => {
+        const expiresAt = domainVerificationDeadline(domain);
+        return expiresAt ? [Date.parse(expiresAt)] : [];
+      })
+      .sort((a, b) => {
+        return a - b;
+      });
+    const scheduleNext = () => {
+      const through = get(expiredThrough$);
+      const deadline = deadlines.find((time) => {
+        return time > through;
+      });
+      if (deadline === undefined) {
+        return;
       }
       timeout(
         () => {
           if (signal.aborted || deadline <= get(expiredThrough$)) {
             return;
           }
-          set(expiredThrough$, deadline);
-          // Recover a missed final push once per verification deadline.
+          set(expiredThrough$, Math.max(deadline, now()));
+          // Keep later deadlines live even if this read stalls or fails.
+          scheduleNext();
           detach(
             set(refresh$, signal),
             Reason.Deferred,
@@ -181,7 +187,8 @@ function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
         Math.max(0, deadline - now()),
         { signal },
       );
-    }
+    };
+    scheduleNext();
   });
   const save$ = command(({ set }, settings: Settings | null) => {
     set(saved$, settings);

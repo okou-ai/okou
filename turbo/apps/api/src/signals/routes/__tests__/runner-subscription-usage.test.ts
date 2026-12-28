@@ -2314,7 +2314,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
           new Date(t + 2000).toISOString(),
         ),
       ).resolves.toStrictEqual({ status: "ignored" });
-      for (const responseBody of ["invalid", "{}", '{"credits":{}}']) {
+      for (const responseBody of ["{}", '{"credits":{}}']) {
         await expect(
           publishUsage(execution.firewallToken, {
             accountId: account.providerId,

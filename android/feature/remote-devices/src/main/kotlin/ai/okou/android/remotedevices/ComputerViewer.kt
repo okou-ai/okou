@@ -253,14 +253,11 @@ private fun ComputerViewer(
             showDivider = alternate == null,
             actions = {
                 actions()
-                // The mode switch is the segmented control below, not a menu item.
-                ViewerMenu(
-                    switch = null,
-                    (session as? DesktopSession)?.takeIf { active != null },
-                    onResolution = {
+                if (active != null && session is DesktopSession) {
+                    ViewerMenu(session) {
                         viewer.open(device.id, ComputerMode.Desktop, attempt.origin, it)
-                    },
-                )
+                    }
+                }
             },
         )
         if (alternate != null) {

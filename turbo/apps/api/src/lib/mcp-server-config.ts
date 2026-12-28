@@ -12,8 +12,18 @@ export const MCP_DEFAULT_SCOPES = [
   "okou:chat:send",
   "okou:chat:manage",
   "okou:run:cancel",
+  "okou:remote:read",
+  "okou:remote:connect",
+  "okou:connector:read",
+  "okou:connector:request",
   "offline_access",
 ] as const;
+
+export const DEBUG_MCP_RESOURCE = "https://debug.okou.ai/mcp";
+
+export function clerkMcpEnabled(): boolean {
+  return env("MCP_CLERK_ENABLED") === "true";
+}
 
 function configuredUrl(value: string): URL {
   const url = new URL(value);

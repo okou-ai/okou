@@ -2,6 +2,8 @@ import type { SocialFormat } from "@okouai/core/social-image-templates";
 import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import { command, computed, state } from "ccstate";
 import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
+import { isUserPresentationTemplateId } from "@okouai/core/presentation-template-selection";
+import { builtinTemplateCatalog$ } from "../external/builtin-template-catalog.ts";
 import type { WorkflowComposerSignals } from "./tiptap-workflow-composer.ts";
 import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 import { resetSignal } from "../utils.ts";
@@ -117,6 +119,25 @@ export function createComposerCreateSignals(
   const presentationFormat$ = computed((get) => {
     return get(internalPresentationFormat$);
   });
+  const presentationFormatLockedToHtml$ = computed(async (get) => {
+    const builtInPresentationTemplateIds = get(
+      composer.templateRequests$,
+    ).flatMap((template) => {
+      return template.type === "presentation" &&
+        !isUserPresentationTemplateId(template.selection.templateId)
+        ? [template.selection.templateId]
+        : [];
+    });
+    if (builtInPresentationTemplateIds.length === 0) {
+      return false;
+    }
+    const catalog = await get(builtinTemplateCatalog$);
+    return builtInPresentationTemplateIds.some((templateId) => {
+      const supported =
+        catalog.findPresentationByTemplateId(templateId)?.supportedFormats;
+      return supported !== undefined && !supported.includes("pptx");
+    });
+  });
   const selectPresentationFormat$ = command(
     async ({ set }, format: PresentationOutputFormat, signal: AbortSignal) => {
       set(internalPresentationFormat$, format);
@@ -172,6 +193,7 @@ export function createComposerCreateSignals(
     setMode$,
     selectCommand$,
     presentationFormat$,
+    presentationFormatLockedToHtml$,
     selectPresentationFormat$,
     ...slideCount,
   };

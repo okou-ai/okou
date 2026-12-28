@@ -63,6 +63,8 @@ import {
   getDatasetName,
   ingestToAxiom,
 } from "./signals/external/axiom";
+import { withClerkMcp } from "./signals/external/clerk-mcp";
+import type { AuthContext } from "./types/auth";
 import { clerkReadUnavailable } from "./signals/external/clerk";
 import type { RouteEntry } from "./signals/route-entry";
 import { configureChatRunFinishedEventDispatcher$ } from "./signals/services/chat-run-finished-event-registration.service";
@@ -483,10 +485,13 @@ export interface CreateAppWithRoutesOptions {
   readonly captureException?: (error: unknown) => void;
   readonly signal: AbortSignal | (() => AbortSignal);
   readonly routes: readonly RouteEntry[];
+  /** Only for the in-process app serving the explicit MCP tool allowlist. */
+  readonly mcpToolAuth?: Extract<AuthContext, { tokenType: "oauth" }>;
 }
 
 export function createAppWithRoutes({
   captureException,
+  mcpToolAuth,
   routes,
   signal,
 }: CreateAppWithRoutesOptions): Hono {
@@ -495,7 +500,10 @@ export function createAppWithRoutes({
     return handleError(error, context, captureException);
   });
 
-  app.use("*", (_context, next) => {
+  app.use("*", (context, next) => {
+    if (mcpToolAuth) {
+      context.set("mcpToolAuth", mcpToolAuth);
+    }
     return normalizeThrown(next);
   });
 
@@ -584,7 +592,7 @@ export function createAppWithRoutes({
       observeJsonResponse: entry.observeJsonResponse,
       streamJsonResponse: entry.streamJsonResponse,
     });
-    app.on(route.method, route.path, routeHandler);
+    app.on(route.method, route.path, withClerkMcp(route.path, routeHandler));
   }
 
   app.notFound((context) => {

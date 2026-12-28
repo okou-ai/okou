@@ -16,29 +16,11 @@ interface CapturedAblyPublication {
   readonly data?: unknown;
 }
 
-interface CapturedAblyBatchMessage {
-  readonly name: string;
-  readonly data?: unknown;
-  readonly encoding?: string;
-}
-
-interface CapturedAblyBatchPublication {
-  readonly channels: readonly string[];
-  readonly messages: readonly CapturedAblyBatchMessage[];
-}
-
 const ablyMessageSchema = object({
   name: string(),
   data: zUnknown().optional(),
   encoding: string().optional(),
 });
-
-const ablyBatchRequestSchema = array(
-  object({
-    channels: array(string()),
-    messages: array(ablyMessageSchema),
-  }),
-);
 
 function decodeAblyMsgPack(body: ArrayBuffer): unknown {
   if (
@@ -183,55 +165,4 @@ export function serveBackgroundMember(userId: string, orgId: string) {
       },
     ),
   );
-}
-
-export function captureAblyBatchPublications(context: TestContext) {
-  mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
-  context.mocks.ably.useRealBatchPublish.mockReturnValue(true);
-  const batches: CapturedAblyBatchPublication[] = [];
-  server.use(
-    http.post(
-      "https://main.realtime.ably.net/messages",
-      async ({ request }) => {
-        const specs = ablyBatchRequestSchema.parse(
-          decodeAblyMsgPack(await request.arrayBuffer()),
-        );
-        for (const spec of specs) {
-          batches.push({
-            channels: spec.channels,
-            messages: spec.messages.map((message) => {
-              return {
-                name: message.name,
-                ...(message.encoding === undefined
-                  ? {}
-                  : { encoding: message.encoding }),
-                ...(message.data === undefined
-                  ? {}
-                  : {
-                      data: decodeAblyMessageData(
-                        message.data,
-                        message.encoding,
-                      ),
-                    }),
-              };
-            }),
-          });
-        }
-        const responses = specs.map((spec) => {
-          return {
-            successCount: spec.channels.length,
-            failureCount: 0,
-            results: spec.channels.map((channel) => {
-              return { channel, messageId: `msg-${randomUUID()}` };
-            }),
-          };
-        });
-        return HttpResponse.arrayBuffer(encodeAblyMsgPack(responses), {
-          status: 201,
-          headers: { "content-type": "application/x-msgpack" },
-        });
-      },
-    ),
-  );
-  return batches;
 }

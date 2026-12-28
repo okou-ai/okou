@@ -47,7 +47,7 @@
 //! [`sandbox_finalization`](https://github.com/okou-ai/okou/blob/main/crates/runner/src/cmd/start/sandbox_finalization.rs#L809-L829)
 //! follows this ordering. The broader lifecycle is exercised by
 //! [`signals`](https://github.com/okou-ai/okou/blob/main/crates/runner-supervisor/src/reactor/signals.rs),
-//! [`provider cancellation`](https://github.com/okou-ai/okou/blob/main/crates/runner-provider/src/provider/api_ably_supervisor.rs),
+//! [`provider cancellation`](https://github.com/okou-ai/okou/blob/main/crates/runner-provider/src/provider/api_cancellation_reconciliation.rs),
 //! [`job activation`](https://github.com/okou-ai/okou/blob/main/crates/runner-supervisor/src/reactor/job_activation.rs),
 //! [`sandbox finalization`](https://github.com/okou-ai/okou/blob/main/crates/runner/src/cmd/start/sandbox_finalization.rs#L697-L732),
 //! and the focused
@@ -59,7 +59,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -143,6 +143,7 @@ struct RunCancellationInner {
     cooperative_user_token: CancellationToken,
     hard_token: CancellationToken,
     transfer_gate: Arc<Mutex<()>>,
+    stop_intent: watch::Sender<Option<RunCancellationMode>>,
     retired: CancellationToken,
     reconciliation: std::sync::Mutex<Option<TaskTracker>>,
 }
@@ -307,6 +308,7 @@ impl RunCancellationHandle {
                 cooperative_user_token: CancellationToken::new(),
                 hard_token: CancellationToken::new(),
                 transfer_gate: Arc::new(Mutex::new(())),
+                stop_intent: watch::Sender::new(None),
                 retired: CancellationToken::new(),
                 reconciliation: std::sync::Mutex::new(None),
             }),
@@ -357,9 +359,26 @@ impl RunCancellationHandle {
         self.apply_cancellation(RunCancellationMode::Hard)
     }
 
+    /// Record a push or reconciliation result without waiting for a transfer.
+    /// Registration precedes binding, so keep the intent even before subscription.
+    pub fn observe_stop_intent(&self, mode: RunCancellationMode) -> bool {
+        self.inner.stop_intent.send_if_modified(|pending| {
+            if pending.is_some_and(|previous| previous >= mode) {
+                return false;
+            }
+            *pending = Some(mode);
+            true
+        })
+    }
+
+    pub(crate) fn stop_intent(&self) -> watch::Receiver<Option<RunCancellationMode>> {
+        let mut pending = self.inner.stop_intent.subscribe();
+        pending.mark_changed();
+        pending
+    }
+
     /// Deliver an asynchronous API observation only while its captured
-    /// registration remains live. Keep existing Ably and LocalProvider entry
-    /// points unchanged; all paths share the same monotonic signal updates.
+    /// registration remains live.
     pub async fn request_reconciled_cancellation(&self, mode: RunCancellationMode) -> bool {
         let Some(_transfer_guard) = self.live_transfer_guard().await else {
             return false;

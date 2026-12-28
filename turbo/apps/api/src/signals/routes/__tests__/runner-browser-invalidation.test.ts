@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { runnerBrowserContract } from "@okouai/api-contracts/contracts/runner-browser";
 import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
@@ -17,14 +19,18 @@ import { runnerBrowserRoutes } from "../runner-browser";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { MINUTE, START } from "./helpers/browser-fixture";
+import { createDeferredPromise } from "../../utils";
+import { MINUTE, START, runnerBrowserRequest } from "./helpers/browser-fixture";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { holdDownloadSigning } from "./helpers/hold-download-signing";
 import { publicRunOwner } from "./helpers/public-run-owner";
-import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
+import {
+  createBrowserInvalidationFixture,
+  recordBrowserInvalidations,
+} from "./helpers/browser-invalidation-fixture";
 
 const context = testContext();
-const { fixtures, topic, activeInstance, invalidation, invalidations } =
+const { fixtures, activeInstance, activeWindow } =
   createBrowserInvalidationFixture(context);
 const bdd = createBddApi(context);
 const runs = createRunsApi(context);
@@ -49,9 +55,17 @@ test(
   "invalidates sibling Runs before stopping a shared Browser and tolerates a rejected notice",
   { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
+    const activeProvidersAtPublish: number[] = [];
+    const { batches, browserInvalidationReply } = recordBrowserInvalidations(
+      () => {
+        activeProvidersAtPublish.push(provider.sessionIds.size);
+        return new HttpResponse(null, { status: 503 });
+      },
+    );
     const { owned, start, provider, featureActor } = await fixtures.fixture(
       undefined,
       {
+        browserInvalidationReply,
         maxConcurrent: 4,
       },
     );
@@ -81,35 +95,36 @@ test(
     };
     const missing = await accept(restart(randomUUID()), [409]);
     expect(missing.body.error.code).toBe("BROWSER_RECLAIMING");
-    expect(invalidations()).toStrictEqual([]);
-
-    const activeProvidersAtPublish: number[] = [];
-    context.mocks.ably.publish.mockImplementation((name) => {
-      if (name === topic) {
-        activeProvidersAtPublish.push(provider.sessionIds.size);
-        return Promise.reject(new Error("Realtime provider is unavailable"));
-      }
-      return Promise.resolve(undefined);
-    });
+    expect(batches).toStrictEqual([]);
     const result = await accept(restart(instanceId), [200]);
     expect(result.body).toStrictEqual({ ok: true });
     expect(provider.sessionIds.size).toBe(0);
     expect(activeProvidersAtPublish).toStrictEqual([1, 1]);
-    expect(invalidations()).toHaveLength(2);
-    expect(invalidations()).toStrictEqual(
-      expect.arrayContaining([
-        invalidation(owned.runnerGroup, first.runId, instanceId),
-        invalidation(owned.runnerGroup, sibling.runId, instanceId),
-      ]),
-    );
+    const batch = {
+      runIds: expect.arrayContaining([first.runId, sibling.runId]),
+      instanceId,
+    };
+    expect(batches).toStrictEqual([batch, batch]);
+    for (const sent of batches) {
+      expect(sent.runIds).toHaveLength(2);
+    }
   },
 );
 
 test(
-  "invalidates a disappeared provider instance once per live Run",
+  "retries only the unresolved Run when a shared provider disappears",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const { owned, start, provider } = await fixtures.fixture();
+    const { batches, browserInvalidationReply } = recordBrowserInvalidations(
+      () => {
+        return HttpResponse.json({
+          unresolvedRunIds: batches.length === 1 ? [sibling.runId] : [],
+        });
+      },
+    );
+    const { start, provider } = await fixtures.fixture(undefined, {
+      browserInvalidationReply,
+    });
     const first = await start();
     const sibling = await start();
     const instanceId = activeInstance(await fixtures.open(first));
@@ -134,13 +149,14 @@ test(
     );
 
     expect(lease.body.error.code).toBe("BROWSER_RECLAIMING");
-    expect(invalidations()).toHaveLength(2);
-    expect(invalidations()).toStrictEqual(
-      expect.arrayContaining([
-        invalidation(owned.runnerGroup, first.runId, instanceId),
-        invalidation(owned.runnerGroup, sibling.runId, instanceId),
-      ]),
-    );
+    expect(batches).toStrictEqual([
+      {
+        runIds: expect.arrayContaining([first.runId, sibling.runId]),
+        instanceId,
+      },
+      { runIds: [sibling.runId], instanceId },
+    ]);
+    expect(batches[0]?.runIds).toHaveLength(2);
     expect((await fixtures.view(sibling)).status).toBe("suspended");
   },
 );
@@ -149,26 +165,78 @@ test(
   "notifies a sibling Run without an open window when the empty instance stops",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const { owned, start, provider } = await fixtures.fixture();
+    const { batches, browserInvalidationReply } = recordBrowserInvalidations();
+    const { start, provider } = await fixtures.fixture(undefined, {
+      browserInvalidationReply,
+    });
     const first = await start();
     const sibling = await start();
-    const instanceId = activeInstance(await fixtures.open(first));
+    const { instanceId, primaryWindowId } = activeWindow(
+      await fixtures.open(first),
+    );
 
     mockNow(START + 11 * MINUTE);
     const replacement = activeInstance(await fixtures.open(first));
     expect(replacement).not.toBe(instanceId);
 
     expect(provider.stoppedSessionIds.size).toBe(1);
-    const emitted = invalidations();
-    expect(emitted).toContainEqual(
-      invalidation(owned.runnerGroup, sibling.runId, instanceId),
+    expect(batches).toStrictEqual([
+      { runIds: [first.runId], instanceId, primaryWindowId },
+      {
+        runIds: expect.arrayContaining([first.runId, sibling.runId]),
+        instanceId,
+      },
+    ]);
+    expect(batches[1]?.runIds).toHaveLength(2);
+  },
+);
+
+test(
+  "fences a delayed retry after a concurrent open reclaims the closing window",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const sent = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    const { batches, browserInvalidationReply } = recordBrowserInvalidations(
+      async (batch) => {
+        if (batches.length === 1) {
+          sent.resolve();
+          await release.promise;
+          return HttpResponse.json({ unresolvedRunIds: batch.runIds });
+        }
+        return HttpResponse.json({ unresolvedRunIds: [] });
+      },
     );
-    expect(emitted).toContainEqual(
-      invalidation(owned.runnerGroup, first.runId, instanceId),
+    const { start } = await fixtures.fixture(undefined, {
+      browserInvalidationReply,
+    });
+    const chat = await start();
+    const sibling = await start();
+    const { instanceId, primaryWindowId } = activeWindow(
+      await fixtures.open(chat),
     );
-    for (const message of emitted) {
-      expect(message.payload).toMatchObject({ instanceId });
-    }
+    const kept = activeWindow(await fixtures.open(sibling));
+    mockNow(START + 9 * MINUTE);
+    await fixtures.renew(sibling);
+    mockNow(START + 11 * MINUTE);
+    const pending = accept(
+      fixtures.runner.use(runnerBrowserRequest(chat)),
+      [200, 409],
+    );
+    await sent.promise;
+    const replacement = activeWindow(await fixtures.open(chat));
+    release.resolve();
+    await pending;
+    const notice = { runIds: [chat.runId], instanceId, primaryWindowId };
+    expect(batches).toStrictEqual([notice, notice, notice]);
+    expect(replacement.instanceId).toBe(instanceId);
+    expect(replacement.primaryWindowId).not.toBe(primaryWindowId);
+    expect(activeWindow(await fixtures.view(chat)).primaryWindowId).toBe(
+      replacement.primaryWindowId,
+    );
+    expect(activeWindow(await fixtures.view(sibling)).primaryWindowId).toBe(
+      kept.primaryWindowId,
+    );
   },
 );
 
@@ -181,10 +249,16 @@ test(
     const sibling = await start();
     const instanceId = activeInstance(await fixtures.open(first));
     expect(activeInstance(await fixtures.open(sibling))).toBe(instanceId);
-    context.mocks.ably.publish.mockImplementation((name) => {
-      return name === topic
-        ? Promise.reject(new Error("Realtime provider is unavailable"))
-        : Promise.resolve(undefined);
+    const browserStarted = createDeferredPromise<void>(context.signal);
+    context.mocks.runnerControl.mockImplementation(async (action) => {
+      if (action === "cancel") {
+        await browserStarted.promise;
+      }
+      if (action === "browser/invalidate") {
+        browserStarted.resolve();
+        return new HttpResponse(null, { status: 409 });
+      }
+      return undefined;
     });
 
     const deleted = await chats.requestDeleteThread(
@@ -194,9 +268,17 @@ test(
     );
 
     expect(deleted.status).toBe(204);
-    expect(invalidations()).toStrictEqual([
-      invalidation(owned.runnerGroup, first.runId, null),
-    ]);
+    expect(context.mocks.runnerControl).toHaveBeenCalledWith(
+      "browser/invalidate",
+      {
+        runIds: [first.runId],
+        instanceId: null,
+      },
+    );
+    expect(context.mocks.runnerControl).toHaveBeenCalledWith("cancel", {
+      runIds: [first.runId],
+      mode: "hard",
+    });
     expect(activeInstance(await fixtures.view(sibling))).toBe(instanceId);
   },
 );
@@ -248,6 +330,6 @@ test(
     expect(sent.body.threadId).toBe(threadId);
 
     expect(deleted.status).toBe(204);
-    expect(invalidations()).toStrictEqual([]);
+    expect(context.mocks.runnerControl).not.toHaveBeenCalled();
   },
 );

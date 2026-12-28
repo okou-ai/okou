@@ -1,4 +1,4 @@
-import { workspaceMcpOnly } from "./google-workspace-access";
+import { googleAgentAccess } from "./google-workspace-access";
 import type { AVAILABLE_PAID_TOOL_IDS } from "@okouai/api-contracts/contracts/paid-tools";
 import {
   isFeatureEnabled,
@@ -10,11 +10,12 @@ export interface AgentToolsPromptInputs {
   readonly disabledPaidTools: readonly string[];
   readonly dataRouterEnabled: boolean;
   readonly workspaceMcpOnly?: boolean;
+  readonly driveMcpOnly?: boolean;
+  readonly slidesMcpOnly?: boolean;
   readonly bankingEnabled: boolean;
   readonly larkEnabled: boolean;
   readonly wechatEnabled: boolean;
   readonly artifactThreePointTimingEnabled: boolean;
-  readonly markdownHtmlPreviewEnabled: boolean;
 }
 
 export function buildAgentToolsPromptInputs(args: {
@@ -24,11 +25,7 @@ export function buildAgentToolsPromptInputs(args: {
 }): AgentToolsPromptInputs {
   const context = args.featureSwitchContext;
   return {
-    workspaceMcpOnly: workspaceMcpOnly(context),
-    markdownHtmlPreviewEnabled: isFeatureEnabled(
-      FeatureSwitchKey.MarkdownHtmlPreview,
-      context,
-    ),
+    ...googleAgentAccess(context),
     artifactThreePointTimingEnabled: isFeatureEnabled(
       FeatureSwitchKey.ArtifactThreePointTiming,
       context,
@@ -49,6 +46,27 @@ function isManagedToolEnabled(
   disabledPaidTools: readonly string[],
 ): boolean {
   return !disabledPaidTools.includes(tool);
+}
+
+function googleToolsGuidance(args: AgentToolsPromptInputs) {
+  return [
+    args.driveMcpOnly &&
+      "For Drive agent tasks use only google-workspace-drive-mcp. Upload with --upload-file and contentMimeType, download with --output-file. Preserve the original format unless asked to convert. Resume once with the same file after approval. Drive may omit files ineligible for AI access. Refer users to Drive for revoking or reducing access, ownership transfers, restoring and permanently deleting files. Keep existing Drive workflow triggers on their original connection.",
+    args.slidesMcpOnly &&
+      "For Slides agent tasks use only google-workspace-slides-mcp.",
+    (args.driveMcpOnly || args.slidesMcpOnly) &&
+      "For each service requiring these tools, verify its selected account with okou mcp list --json and okou mcp list-tools <slug> --json. Never use REST, scripts or tokens as a fallback. Stop on missing access, refusal, unsupported operations or unknown outcomes.",
+    args.driveMcpOnly &&
+      !args.slidesMcpOnly &&
+      "The google-drive skill remains available for Slides only.",
+    args.slidesMcpOnly &&
+      !args.driveMcpOnly &&
+      "The google-drive skill remains available for Drive only.",
+    args.workspaceMcpOnly &&
+      "For Gmail, use only the official MCP tools through okou mcp list --json and okou mcp --help. Never use direct REST, scripts or bearer tokens for Gmail data. Stop on refusal or policy blocks. Return the exact approval link and wait for the user. When adding a Gmail workflow automation, pass the user's exact requested email with --gmail-mailbox. If the CLI returns a review link, return it unchanged on its own line and stop. Approval creates the trigger. Verify it without adding it again. In web chat, when Gmail MCP identifies an attachment but cannot return its bytes, ask for one-time access with one standalone link: [Review attachments](/chats/{threadId}#gmail-attachment?connectionId={connectionId}&messageId={messageId}&from={senderEmail}&file={filename}). Use OKOU_CHAT_THREAD_ID, the exact connectionId from okou mcp list --json, the original Gmail message id, sender address and exact filename from MCP. Percent-encode each value. Repeat &file= for requested files in that message only. Wait for the approved files in a new run. Never call the approval endpoint yourself. For other missing tools or missing identifiers ask the user to complete the action in Google or attach the specific file in this chat. Never infer approval. For explicit Gmail forwards use only the listed forward tool with the original messageId and exact recipients. Google keeps original attachments. Share a confirmation only when Google requests it. Resume the saved call once. Stop on denial, expiry, missing access or an unknown outcome. Never substitute another write. Web Gmail new mail and replies stay draft-only. Use create_draft with all files and replyToMessageId for replies, then okou mail link (or okou mail batch-send for multiple drafts) with the draft IDs. For revisions, provide the revised text and ask the user to edit the same draft in Gmail. Do not overwrite the draft or create a duplicate. Wait for confirmation and refresh the review before sending.",
+    (args.workspaceMcpOnly || args.driveMcpOnly || args.slidesMcpOnly) &&
+      "For other Google Workspace services, follow the connector skill and permissions.",
+  ];
 }
 
 export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
@@ -74,8 +92,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     args.dataRouterEnabled &&
       isManagedToolEnabled("web-search", args.disabledPaidTools) &&
       "Search: okou data tools --family web-search.",
-    args.workspaceMcpOnly &&
-      "For Google Workspace services other than Gmail, follow the connector skill and permissions. For Gmail, use only the official MCP tools through okou mcp list --json and okou mcp --help. Never use direct REST, scripts or bearer tokens for Gmail data. Stop on refusal or policy blocks. Return the exact approval link and wait for the user. When adding a Gmail workflow automation, pass the user's exact requested email with --gmail-mailbox. If the CLI returns a review link, return it unchanged on its own line and stop. Approval creates the trigger. Verify it without adding it again. In web chat, when Gmail MCP identifies an attachment but cannot return its bytes, ask for one-time access with one standalone link: [Review attachments](/chats/{threadId}#gmail-attachment?connectionId={connectionId}&messageId={messageId}&from={senderEmail}&file={filename}). Use OKOU_CHAT_THREAD_ID, the exact connectionId from okou mcp list --json, the original Gmail message id, sender address and exact filename from MCP. Percent-encode each value. Repeat &file= for requested files in that message only. Wait for the approved files in a new run. Never call the approval endpoint yourself. For other missing tools or missing identifiers ask the user to complete the action in Google or attach the specific file in this chat. Never infer approval. For explicit Gmail forwards use only the listed forward tool with the original messageId and exact recipients. Google keeps original attachments. Share a confirmation only when Google requests it. Resume the saved call once. Stop on denial, expiry, missing access or an unknown outcome. Never substitute another write. Web Gmail new mail and replies stay draft-only. Use create_draft with all files and replyToMessageId for replies, then okou mail link with the draft ID. For revisions, provide the revised text and ask the user to edit the same draft in Gmail. Do not overwrite the draft or create a duplicate. Wait for confirmation and refresh the review before sending.",
+    ...googleToolsGuidance(args),
     [
       "Private: okou connector search <keyword>. For a connector or provider skill, run okou connector skill <slug> and read the returned SKILL.md before use.",
       "Diagnose blocks, then request needed approval directly. Explicit requests only: okou connector custom share --help.",

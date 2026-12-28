@@ -1,7 +1,4 @@
-import { i18n } from "../../i18n/index.ts";
-
 const EDITABLE_SELECTOR = '[data-okou-editable="text"]';
-const METADATA_SCRIPT_ID = "okou-deck-metadata";
 const SLIDE_SELECTORS = [
   "[data-okou-slide]",
   "[data-slide]",
@@ -32,31 +29,10 @@ const THEME_SWITCHER_SELECT_IDS = {
   palette: "swPal",
 } as const;
 
-export interface PresentationPreviewBlock {
-  readonly editId: string;
-  readonly slideId: string;
-  readonly tagName: string;
-  readonly text: string;
-}
-
-export interface PresentationPreviewSlide {
+export interface PresentationPreviewSlideDocument {
   readonly id: string;
-  readonly notes: string;
-  readonly title: string;
-}
-
-export interface PresentationPreviewDraft {
-  readonly blocks: readonly PresentationPreviewBlock[];
   readonly html: string;
-  readonly slides: readonly PresentationPreviewSlide[];
-}
-
-interface DeckMetadataSlide {
-  readonly speakerNotes?: string;
-}
-
-interface DeckMetadata {
-  readonly slides?: Record<string, DeckMetadataSlide>;
+  readonly thumbnailHtml: string;
 }
 
 type PresentationPalette = readonly [
@@ -69,43 +45,6 @@ type PresentationPalette = readonly [
 ];
 
 type PresentationFontPair = readonly [display: string, body: string];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function deckMetadataScript(doc: Document): HTMLScriptElement | null {
-  const script = doc.getElementById(METADATA_SCRIPT_ID);
-  return script instanceof HTMLScriptElement && script.textContent
-    ? script
-    : null;
-}
-
-function parseDeckMetadata(doc: Document): DeckMetadata {
-  const script = deckMetadataScript(doc);
-  if (script === null) {
-    return {};
-  }
-  const parsed: unknown = JSON.parse(script.textContent);
-  if (!isRecord(parsed)) {
-    throw new Error("Invalid presentation deck metadata");
-  }
-  const slidesValue = parsed.slides;
-  const slides: Record<string, DeckMetadataSlide> = {};
-  if (isRecord(slidesValue)) {
-    for (const [slideId, value] of Object.entries(slidesValue)) {
-      if (!isRecord(value)) {
-        continue;
-      }
-      const notes = value.speakerNotes;
-      slides[slideId] =
-        typeof notes === "string" ? { speakerNotes: notes } : {};
-    }
-  }
-  return {
-    slides,
-  };
-}
 
 function serializeDoc(doc: Document): string {
   return `<!doctype html>\n${doc.documentElement.outerHTML}`;
@@ -128,23 +67,6 @@ function editIdForElement(editable: Element, index: number): string | null {
     editable.dataset.nodeId ??
     `text-${index + 1}`
   );
-}
-
-function ensureEditIdForElement(editable: Element, index: number): string {
-  const editId = editIdForElement(editable, index) ?? `text-${index + 1}`;
-  if (editable instanceof HTMLElement && !editable.dataset.okouEditId) {
-    editable.dataset.okouEditId = editId;
-  }
-  return editId;
-}
-
-function slideTitle(slide: Element, fallback: string): string {
-  const firstEditable =
-    slide.querySelector(EDITABLE_SELECTOR) ??
-    selectEditableElements(slide)[0] ??
-    null;
-  const text = firstEditable?.textContent?.trim();
-  return text ? text.slice(0, 80) : fallback;
 }
 
 function selectSlideElements(doc: Document): Element[] {
@@ -264,47 +186,6 @@ function selectEditableElements(slide: Element): Element[] {
       return hasUsefulText(element) && isLeafTextElement(element);
     },
   );
-}
-
-export function parsePresentationPreviewDraft(
-  html: string,
-): PresentationPreviewDraft {
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const metadata = parseDeckMetadata(doc);
-  const slideElements = selectSlideElements(doc);
-  const slides = slideElements.map((slide, index): PresentationPreviewSlide => {
-    const id = slideIdForElement(slide, index);
-    return {
-      id,
-      notes: metadata.slides?.[id]?.speakerNotes ?? "",
-      title: slideTitle(
-        slide,
-        i18n.t(
-          ($) => {
-            return $.artifacts.preview.slideTitle;
-          },
-          { number: index + 1 },
-        ),
-      ),
-    };
-  });
-  const blocks = slideElements.flatMap(
-    (slide, slideIndex): PresentationPreviewBlock[] => {
-      const slideId = slideIdForElement(slide, slideIndex);
-      return selectEditableElements(slide).map(
-        (editable, blockIndex): PresentationPreviewBlock => {
-          const editId = ensureEditIdForElement(editable, blockIndex);
-          return {
-            editId,
-            slideId,
-            tagName: editable.tagName.toLowerCase(),
-            text: editable.textContent ?? "",
-          };
-        },
-      );
-    },
-  );
-  return { blocks, html: serializeDoc(doc), slides };
 }
 
 function isTransientPresentationEditorAttribute(name: string): boolean {
@@ -938,50 +819,115 @@ function annotatePresentationEditableElements(
   }
 }
 
-export function previewPresentationHtml(params: {
-  readonly activeSlideId: string;
+function isExternalGoogleFontLink(link: Element): boolean {
+  const href = link.getAttribute("href")?.trim();
+  if (!href || !URL.canParse(href)) {
+    return false;
+  }
+  const { hostname } = new URL(href);
+  return (
+    hostname === "fonts.googleapis.com" || hostname === "fonts.gstatic.com"
+  );
+}
+
+function stripExternalGoogleFontLinks(head: HTMLHeadElement): boolean {
+  let removed = false;
+  for (const link of Array.from(head.querySelectorAll("link[href]"))) {
+    if (isExternalGoogleFontLink(link)) {
+      link.remove();
+      removed = true;
+    }
+  }
+  return removed;
+}
+
+function createPreviewShellDocument(
+  sourceDoc: Document,
+  sourceUrl: string | undefined,
+): { readonly doc: Document; readonly stage: HTMLDivElement } {
+  const previewDoc = document.implementation.createHTMLDocument(
+    sourceDoc.title || "Presentation preview",
+  );
+  for (const attribute of Array.from(sourceDoc.documentElement.attributes)) {
+    previewDoc.documentElement.setAttribute(attribute.name, attribute.value);
+  }
+  for (const node of Array.from(sourceDoc.head.childNodes)) {
+    previewDoc.head.append(node.cloneNode(true));
+  }
+  applyPresentationPreviewBase(previewDoc, sourceUrl);
+  sanitizePreviewDocument(previewDoc);
+  appendPresentationPreviewStyle(previewDoc);
+  const stage = previewDoc.createElement("div");
+  stage.dataset.okouEditorStage = "true";
+  previewDoc.body.append(stage);
+  return { doc: previewDoc, stage };
+}
+
+function createThumbnailShellDocument(stageDoc: Document): {
+  readonly doc: Document;
+  readonly stage: HTMLDivElement;
+  readonly hasStrippedFontLinks: boolean;
+} {
+  const thumbnailDoc = document.implementation.createHTMLDocument(
+    stageDoc.title || "Presentation preview",
+  );
+  for (const attribute of Array.from(stageDoc.documentElement.attributes)) {
+    thumbnailDoc.documentElement.setAttribute(attribute.name, attribute.value);
+  }
+  for (const node of Array.from(stageDoc.head.childNodes)) {
+    thumbnailDoc.head.append(node.cloneNode(true));
+  }
+  const hasStrippedFontLinks = stripExternalGoogleFontLinks(thumbnailDoc.head);
+  const stage = thumbnailDoc.createElement("div");
+  stage.dataset.okouEditorStage = "true";
+  thumbnailDoc.body.append(stage);
+  return { doc: thumbnailDoc, stage, hasStrippedFontLinks };
+}
+
+/**
+ * Parses and sanitizes the template HTML once, then emits isolated per-slide
+ * documents for the stage and lightweight thumbnail documents without
+ * load-blocking external Google Fonts links.
+ */
+export function previewPresentationSlides(params: {
   readonly html: string;
   readonly sourceUrl?: string;
-}): string {
+}): readonly PresentationPreviewSlideDocument[] {
   const doc = new DOMParser().parseFromString(params.html, "text/html");
   materializePresentationThemeSwitcherDefaults(doc);
   sanitizePreviewTree(doc);
-  const previewDoc = document.implementation.createHTMLDocument(
-    doc.title || "Presentation preview",
-  );
-  for (const attribute of Array.from(doc.documentElement.attributes)) {
-    previewDoc.documentElement.setAttribute(attribute.name, attribute.value);
-  }
-  for (const node of Array.from(doc.head.childNodes)) {
-    previewDoc.head.append(node.cloneNode(true));
-  }
-  applyPresentationPreviewBase(previewDoc, params.sourceUrl);
-  const stage = previewDoc.createElement("div");
-  previewDoc.body.append(stage);
-  let activeSlideClone: Element | null = null;
-  let activeSlideId = "";
   const slides = selectSlideElements(doc);
+  if (slides.length === 0) {
+    return [];
+  }
   const activeClassNames = observedActiveSlideClassNames(slides);
-  for (const [index, slide] of slides.entries()) {
-    if (slideIdForElement(slide, index) === params.activeSlideId) {
-      const previewClone = clonePresentationSlideForPreview(
-        slide,
-        activeClassNames,
-      );
-      if (previewClone) {
-        sanitizePreviewTree(previewClone.root);
-        activeSlideClone = previewClone.slide;
-        activeSlideId = slideIdForElement(slide, index);
-        stage.append(previewClone.root);
-      }
-      break;
+  const stageShell = createPreviewShellDocument(doc, params.sourceUrl);
+  const thumbnailShell = createThumbnailShellDocument(stageShell.doc);
+  return slides.map((slide, index) => {
+    const slideId = slideIdForElement(slide, index);
+    const previewClone = clonePresentationSlideForPreview(
+      slide,
+      activeClassNames,
+    );
+    if (previewClone) {
+      annotatePresentationEditableElements(previewClone.slide, slideId);
+      stageShell.stage.replaceChildren(previewClone.root);
+    } else {
+      stageShell.stage.replaceChildren();
     }
-  }
-  sanitizePreviewDocument(previewDoc);
-  stage.dataset.okouEditorStage = "true";
-  if (activeSlideClone) {
-    annotatePresentationEditableElements(activeSlideClone, activeSlideId);
-  }
-  appendPresentationPreviewStyle(previewDoc);
-  return serializeDoc(previewDoc);
+    const html = serializeDoc(stageShell.doc);
+    if (!thumbnailShell.hasStrippedFontLinks) {
+      return { id: slideId, html, thumbnailHtml: html };
+    }
+    if (previewClone) {
+      thumbnailShell.stage.replaceChildren(previewClone.root);
+    } else {
+      thumbnailShell.stage.replaceChildren();
+    }
+    return {
+      id: slideId,
+      html,
+      thumbnailHtml: serializeDoc(thumbnailShell.doc),
+    };
+  });
 }

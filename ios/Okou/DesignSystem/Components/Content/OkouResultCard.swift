@@ -97,6 +97,18 @@ struct OkouPictureLoading: View {
   }
 }
 
+/// Tapping a video opens the player independently of its optional poster.
+struct OkouVideoPlayMark: View {
+  var size: CGFloat = OkouIconSize.mediaOverlay
+
+  var body: some View {
+    OkouIcon("circle-play", size: size)
+      .foregroundStyle(OkouMediaColor.foreground)
+      .background(OkouMediaColor.scrim.opacity(0.55), in: Circle())
+      .accessibilityHidden(true)
+  }
+}
+
 /// A picture or video in the transcript, as the web's Markdown image: one fixed 200 × 180 pt
 /// frame with the whole picture fitted inside on the neutral ground, nothing cropped, so a
 /// run of them stays even and the transcript never jumps when one loads. While it loads it is
@@ -111,14 +123,7 @@ struct OkouResultTile: View {
     OkouColor.stateHover
       .frame(width: OkouControl.mediaTileWidth, height: OkouControl.cardMediaHeight)
       .overlay { content }
-      .overlay {
-        // The play mark sits on the video's frame; without a frame the glyph says what it is.
-        if isVideo, case .image = state {
-          OkouIcon("circle-play", size: OkouIconSize.mediaOverlay)
-            .foregroundStyle(OkouMediaColor.foreground)
-            .background(OkouMediaColor.scrim.opacity(0.55), in: Circle())
-        }
-      }
+      .overlay { if isVideo { OkouVideoPlayMark() } }
       .clipShape(outline)
       .overlay { outline.strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline) }
   }
@@ -127,12 +132,14 @@ struct OkouResultTile: View {
   private var content: some View {
     switch state {
     case .loading:
-      OkouPictureLoading(icon: isVideo ? "video" : "image")
+      OkouPictureLoading(icon: isVideo ? nil : "image")
     case .image(let image):
       Image(uiImage: image).resizable().scaledToFit()
     case .placeholder(let icon):
-      OkouIcon(icon, size: OkouIconSize.mediaOverlay)
-        .foregroundStyle(OkouColor.mutedForeground)
+      if !isVideo {
+        OkouIcon(icon, size: OkouIconSize.mediaOverlay)
+          .foregroundStyle(OkouColor.mutedForeground)
+      }
     }
   }
 }

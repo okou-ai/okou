@@ -121,7 +121,7 @@ fun parseOptionsFence(
     )
 }
 
-fun parseOptionsFencePayload(json: String): ChatOptionsPayload? {
+internal fun parseOptionsFencePayload(json: String): ChatOptionsPayload? {
     if (json.length > 64 * 1024) return null
     val spec = parseStrictJsonObject(json) ?: return null
     if ("v" in spec) return null

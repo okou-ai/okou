@@ -31,7 +31,10 @@ const tracker = new PromiseTracker();
 
 /** Report a failure that no caller awaits: detached work and loop rounds. */
 function reportUnawaitedRejection(error: unknown, reason: Reason): void {
-  if (!isAbortError(error) && !(error instanceof ApiError && error.expected)) {
+  if (
+    !isAbortError(error) &&
+    (!(error instanceof ApiError) || error.claimDetachedReport())
+  ) {
     const message = `Detached promise rejected [${reason}]`;
     if (fetchFailureContext(error)) {
       L.error(

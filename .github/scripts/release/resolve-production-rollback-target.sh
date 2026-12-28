@@ -183,6 +183,7 @@ readonly SESSION_CONVERSATION_RUNTIME_PATH=.github/rollback-floors/session-conve
 readonly WECHAT_WORKFLOWS_ONLY_PATH=.github/rollback-floors/wechat-workflows-only
 readonly CONNECTOR_RESOURCE_SPLIT_PATH=.github/rollback-floors/connector-resource-split
 readonly VERCEL_OAUTH_V2_API_PATH=.github/rollback-floors/vercel-oauth-v2-api
+readonly GMAIL_OAUTH_CLIENT_API_PATH=.github/rollback-floors/gmail-oauth-client-api
 readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-issuance
 readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
 readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
@@ -279,6 +280,16 @@ fi
 release_tags=$(git tag --points-at "$TARGET_COMMIT" | grep -E -- '-v[0-9]' || true)
 if [ -z "$release_tags" ]; then
   fail "Target commit has no release tags: ${TARGET_COMMIT}"
+fi
+
+# Draining HTTP-only Runners can still own Runs when the API rolls back.
+if ! runner_control_floor=$(git show origin/main:.github/rollback-floors/runner-http-control-api) ||
+  [[ ! "$runner_control_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$runner_control_floor" origin/main; then
+  fail "Invalid Runner HTTP control API rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$runner_control_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates HTTP control delivery to Runners: ${runner_control_floor}."
 fi
 
 # Web and Android rely on ordered For You reminders without an opt-in (#60110).
@@ -1331,6 +1342,17 @@ if ! git merge-base --is-ancestor "$vercel_oauth_v2_api_commit" "$TARGET_COMMIT"
   fail "Rollback target predates Vercel OAuth v2 support: ${vercel_oauth_v2_api_commit}."
 fi
 
+# Turning off remediation stops new user grants. Existing grants still need
+# their issuing client for refresh and must stay isolated from Gmail MCP.
+gmail_oauth_client_api_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$GMAIL_OAUTH_CLIENT_API_PATH" | sed -n '1p')
+if [[ ! "$gmail_oauth_client_api_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the Gmail OAuth client API rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$gmail_oauth_client_api_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates Gmail OAuth client binding: ${gmail_oauth_client_api_commit}."
+fi
+
 # Current CLI diagnostics require canonical targets for environment and URL
 # responses. Older APIs cannot serve that reader after an independent rollback.
 if ! connector_diagnostic_targets_commit=$(git show "origin/main:${CONNECTOR_DIAGNOSTIC_TARGETS_PATH}"); then
@@ -2116,6 +2138,15 @@ if ! git merge-base --is-ancestor "$retired_remote_storage_floor" "$runner_tag_c
 fi
 if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
+fi
+# During Runner-first rollback the serving API still sends batched invalidations.
+if ! batched_control_floor=$(git show "origin/main:.github/rollback-floors/runner-batched-control") ||
+  [[ ! "$batched_control_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$batched_control_floor" origin/main; then
+  fail "Invalid Runner batched control rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$batched_control_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates batched control: ${batched_control_floor}."
 fi
 runner_direct_debug_axiom_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
   origin/main -- "$RUNNER_DIRECT_DEBUG_AXIOM_PATH" | sed -n '1p')

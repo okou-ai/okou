@@ -334,6 +334,21 @@ test(
 );
 
 test(
+  "skips the WhatsApp completion when workspace membership ended during the run",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const task = await whatsappTask();
+    await task.assertTypingAndResult();
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [],
+    });
+    await task.completed();
+    await task.assertTypingStopped();
+    expect(task.sends).toStrictEqual([]);
+  },
+);
+
+test(
   "whatsapp-021 sends the approved completion template once when the WhatsApp window closes",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {

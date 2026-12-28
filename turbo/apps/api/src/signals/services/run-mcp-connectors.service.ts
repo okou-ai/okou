@@ -1,4 +1,9 @@
-import { workspaceMcpOnly, canForwardGmail } from "./google-workspace-access";
+import {
+  workspaceMcpService,
+  workspaceMcpOnly,
+  canForwardGmail,
+} from "./google-workspace-access";
+import { isOriginalGmailOAuthClient } from "./connector-oauth-request.service";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
@@ -17,7 +22,6 @@ import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import {
   allowedMcpTools,
-  isGmailConnector,
   needsGmailAttachmentCheck,
 } from "./connector-tool-policy";
 import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
@@ -97,6 +101,7 @@ function builtinMcpAccounts(scope$: Computed<Promise<RunMcpConnectorScope>>) {
         id: connectors.id,
         slug: connectors.connectorSlug,
         authMethod: connectors.authMethod,
+        oauthClientId: connectors.oauthClientId,
         automaticAuthType: connectors.automaticAuthType,
         storageVersion: connectors.storageVersion,
         needsReconnect: connectors.needsReconnect,
@@ -120,6 +125,12 @@ function builtinMcpAccounts(scope$: Computed<Promise<RunMcpConnectorScope>>) {
         ),
       );
     return rows.flatMap((row) => {
+      if (
+        row.slug === "gmail" &&
+        !isOriginalGmailOAuthClient(row.oauthClientId)
+      ) {
+        return [];
+      }
       return row.slug !== null && builtinAccounts.get(row.slug) === row.id
         ? [{ ...row, slug: row.slug }]
         : [];
@@ -160,21 +171,27 @@ function builtinMcpConnectors(
         ? [slug]
         : [];
     });
+    const googleFeatures = admitted.some(({ slug }) => {
+      return slug === "gmail" || workspaceMcpService(slug) !== undefined;
+    })
+      ? await get(features$)
+      : undefined;
     const remediation =
-      restricted.some(isGmailConnector) &&
-      workspaceMcpOnly(await get(features$));
+      googleFeatures !== undefined && workspaceMcpOnly(googleFeatures);
     const overrides = await readToolOverrides(
       get(db$),
       await get(scope$),
       restricted,
     );
-    const forwardFeatures =
-      remediation || restricted.includes("google-gmail-mcp")
-        ? await get(features$)
-        : undefined;
     // An admitted account whose connector left the catalog is omitted below,
     // as if it had never been authorized.
     return admitted.flatMap((row): McpRuntimeConnector[] => {
+      if (
+        workspaceMcpService(row.slug) &&
+        (!googleFeatures || !workspaceMcpOnly(googleFeatures, row.slug))
+      ) {
+        return [];
+      }
       const connector = getConnectorRuntimeConnector(snapshot, row.slug);
       const runtimeMethod = connector?.methods.get(row.authMethod);
       // Filter expected unavailable capabilities before resolving credentials.
@@ -210,7 +227,7 @@ function builtinMcpConnectors(
         }) === "available";
       return connector.services.map((mcp): McpRuntimeConnector => {
         const rules = overrides?.[row.slug]?.policies;
-        const forward = canForwardGmail(row.slug, mcp, forwardFeatures, rules);
+        const forward = canForwardGmail(row.slug, mcp, googleFeatures, rules);
         return {
           target: { kind: "builtin", connectorSlug: row.slug },
           server: mcp.id,

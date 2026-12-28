@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { RunnerControlRun } from "../external/runner-control";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import {
@@ -47,9 +48,8 @@ import {
 import { terminalChatEventPlan } from "./run-terminal-chat";
 import { RUN_CANCELLED_MESSAGE } from "./run-error-format.service";
 
-export interface CancelRunResult {
+export interface CancelRunResult extends RunnerControlRun {
   readonly apiStartTime: number;
-  readonly runId: string;
   readonly previousStatus: string;
   readonly userId: string;
   readonly orgId: string;
@@ -77,6 +77,17 @@ export interface CancelRunArgs {
 type LockedCancellationRun = ActiveTerminalRun &
   Pick<typeof activeAgentRuns.$inferSelect, "autonomyBudget">;
 
+/** Keep the locked process identity even when the same statement releases the slot. */
+function committedOwner(run: ActiveTerminalRun) {
+  return {
+    runId: run.runId,
+    runnerGroup: run.runnerGroup,
+    hostname: run.runnerHostname,
+    runnerId: run.runnerId,
+    heartbeatGeneration: run.runnerHeartbeatGeneration,
+  };
+}
+
 /** Build only result values; this helper has no capabilities. */
 function cancellationResult(
   run: CommittedCancellationRow,
@@ -87,12 +98,11 @@ function cancellationResult(
 ): CancelRunResult {
   return {
     apiStartTime,
-    runId: run.runId,
+    ...committedOwner(run),
     previousStatus: run.status,
     userId: run.userId,
     orgId: run.orgId,
     sandboxId: run.sandboxId,
-    runnerGroup: run.runnerGroup,
     chatThreadId: run.chatThreadId,
     cancellationRecoveryCompleted: run.cancellationRecoveryCompleted,
     runnerCancellationMode,
@@ -754,11 +764,9 @@ function publishBulkCancellations(
     }),
     completedAt,
   );
-  return runs.map(
-    ({ runId, orgId, userId, runnerGroup, startedAt, releasedOrgId }) => {
-      return { runId, orgId, userId, runnerGroup, startedAt, releasedOrgId };
-    },
-  );
+  return runs.map((run) => {
+    return { ...committedOwner(run), releasedOrgId: run.releasedOrgId };
+  });
 }
 
 // Ban behavior is deliberately separate from account-deletion stop behavior.
@@ -813,7 +821,7 @@ interface StaleRunTimeoutCandidate {
   readonly chatThreadId: string | null;
 }
 
-export interface StaleRunTimeoutResult {
+export interface StaleRunTimeoutResult extends RunnerControlRun {
   readonly terminalEvent: TerminalRunCallbackSnapshot["terminalEvent"];
   readonly previousStatus: "pending" | "running";
   readonly orgId: string;
@@ -886,7 +894,7 @@ function timeoutStatementResult(
       orgId: row.orgId,
       userId: row.userId,
       sandboxId: row.sandboxId,
-      runnerGroup: row.runnerGroup,
+      ...committedOwner(row),
       chatThreadId: row.chatThreadId,
       releasedSlots:
         row.releasedOrgId === null

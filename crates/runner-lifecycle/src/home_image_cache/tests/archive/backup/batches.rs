@@ -257,7 +257,9 @@ async fn another_process_owns_staging_but_unrelated_eviction_can_continue() {
     else {
         panic!("writer must initially be available");
     };
-    cache.probe_home_cache_pressure().await.unwrap();
+    let (result, events) = capture_current_thread_events(cache.probe_home_cache_pressure()).await;
+    result.unwrap();
+    assert!(find_captured_event(&events, STAGING_WARNING).is_none());
     assert!(entry(&cache).metadata().exists());
     assert!(!path.exists());
     grants.assert_calls(0);

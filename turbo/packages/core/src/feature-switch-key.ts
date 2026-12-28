@@ -7,25 +7,25 @@ export enum FeatureSwitchKey {
   DeveloperOnboarding = "developerOnboarding",
   SessionRestore = "sessionRestore",
   LocalCodingAgents = "localCodingAgents",
-  WorkspaceComputers = "workspaceComputers",
-  WorkspacePanelShortcut = "workspacePanelShortcut",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
   SmoothMailDraftExpansion = "smoothMailDraftExpansion",
   ComposerVoiceOnly = "composerVoiceOnly",
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
+  HostedSiteAccountSwitch = "hostedSiteAccountSwitch",
   ArtifactUploadFormat = "_artifactUploadFormat",
-  TemplateUsage = "_templateUsage",
   ImageModelGuidance = "imageModelGuidance",
   ImageGenerationNativeCopy = "imageGenerationNativeCopy",
   ComposerImageCategories = "composerImageCategories",
+  ChallengeTemplates = "challengeTemplates",
   HolidayTemplates = "holidayTemplates",
   NewYear = "newyear",
   ComposerWebsiteCategories = "composerWebsiteCategories",
   DesktopWebChat = "desktopWebChat",
   DesktopOnboarding = "desktopOnboarding",
   DesktopComputers = "desktopComputers",
+  RemoteAgentSessions = "remoteAgentSessions",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
@@ -39,31 +39,27 @@ export enum FeatureSwitchKey {
   Banking = "banking",
   Lab = "_lab",
   TestOauthConnector = "_testOauthConnector",
-  GmailMcpConnector = "_gmailMcpConnector",
   GmailFilterScope = "_gmailFilterScope",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
+  GoogleDriveOAuthRemediation = "_googleDriveOAuthRemediation",
+  GoogleSlidesOAuthRemediation = "_googleSlidesOAuthRemediation",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
-  MarkdownHtmlPreview = "markdownHtmlPreview",
   FeishuIntegration = "_feishuIntegration",
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",
   GeminiAntigravity = "_geminiAntigravity",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
-  ChatReplyModelAvatar = "chatReplyModelAvatar",
   HideChatReplyAvatar = "hideChatReplyAvatar",
   ChatExternalLinkCopy = "chatExternalLinkCopy",
   CollapseLongUserMessages = "collapseLongUserMessages",
   ChatReplyNameLine = "chatReplyNameLine",
-  UnarchiveIntegrationReplies = "unarchiveIntegrationReplies",
   CloudBrowserPanel = "cloudBrowserPanel",
   PresentationTemplatePage = "presentationTemplatePage",
-  PresentationColorSwatches = "presentationColorSwatches",
-  PresentationColorThemeSync = "presentationColorThemeSync",
+  PresentationColorThemes = "presentationColorThemes",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   ChatForms = "chatForms",
-  ProjectGitStatus = "projectGitStatus",
   ChatMediaQuote = "chatMediaQuote",
   ChatMediaGallery = "chatMediaGallery",
   ImagePanelThumbnails = "imagePanelThumbnails",
@@ -71,4 +67,22 @@ export enum FeatureSwitchKey {
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
+}
+
+// Use the same rollout for a service's OAuth entry point and its agent policy.
+// Graduate one service at a time by removing its cases from this mapping.
+export function googleRemediationSwitch(source?: string): FeatureSwitchKey {
+  switch (source) {
+    case "google-drive":
+    case "google-workspace-drive-mcp": {
+      return FeatureSwitchKey.GoogleDriveOAuthRemediation;
+    }
+    case "google-slides":
+    case "google-workspace-slides-mcp": {
+      return FeatureSwitchKey.GoogleSlidesOAuthRemediation;
+    }
+    default: {
+      return FeatureSwitchKey.GoogleOAuthRemediation;
+    }
+  }
 }

@@ -1,7 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.RenameDraft
-import ai.okou.android.normalizedRenameName
+import ai.okou.android.chat.trimJsWhitespace
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,13 +20,12 @@ internal sealed class ComputerEditor(val deviceId: String) {
             }
 
     class Rename(deviceId: String, name: String) : ComputerEditor(deviceId) {
-        val draft = RenameDraft(name)
+        val draft = RenameDraft(name, normalize = String::trimJsWhitespace)
         var selection = draft.input.selection
 
         fun finish(submitted: String, outcome: RemoteDeviceMutationResult) {
             if (
-                outcome == RemoteDeviceMutationResult.Succeeded &&
-                    normalizedRenameName(draft.input.text) != submitted
+                outcome == RemoteDeviceMutationResult.Succeeded && draft.normalizedName != submitted
             ) {
                 draft.receive(submitted, readOnly = true)
             } else {
@@ -36,6 +35,8 @@ internal sealed class ComputerEditor(val deviceId: String) {
     }
 
     class Sharing(deviceId: String, val currentUserId: String? = null) : ComputerEditor(deviceId) {
+        // Only an outstanding request needs its draft preserved until the response arrives.
+        var writeInFlight = false
         var draft by mutableStateOf<SharingDraft?>(null)
             private set
 
@@ -127,10 +128,15 @@ internal data class SharingForm(
     val mode: SharingAudienceMode,
     val selectedIds: Set<String>,
     val audience: RemoteDeviceSharingAudience,
-    val changed: Boolean,
-    val valid: Boolean,
-    val canSave: Boolean,
-)
+    val confirmed: RemoteDeviceSharingAudience,
+    private val enabled: Boolean,
+) {
+    val changed = audience != confirmed
+    val valid =
+        audience !is RemoteDeviceSharingAudience.Members ||
+            audience.userIds.size in 1..RemoteDeviceSharingMaxMembers
+    val canSave = enabled && changed && valid
+}
 
 internal fun visibleSharingMembers(
     members: List<WorkspaceMemberSummary>?,
@@ -159,7 +165,6 @@ internal fun sharingForm(
     enabled: Boolean,
 ): SharingForm {
     val active = draft ?: SharingDraft(confirmed)
-    val confirmedAudience = confirmed.effectiveSharingAudience(visibleMemberIds)
     val selectedIds =
         when (active.mode) {
             SharingAudienceMode.Members ->
@@ -173,17 +178,12 @@ internal fun sharingForm(
             SharingAudienceMode.Organization -> RemoteDeviceSharingAudience.Organization
             SharingAudienceMode.Members -> RemoteDeviceSharingAudience.Members(selectedIds.sorted())
         }
-    val changed = audience != confirmedAudience
-    val valid =
-        audience !is RemoteDeviceSharingAudience.Members ||
-            audience.userIds.size in 1..RemoteDeviceSharingMaxMembers
     return SharingForm(
         mode = active.mode,
         selectedIds = selectedIds,
         audience = audience,
-        changed = changed,
-        valid = valid,
-        canSave = enabled && changed && valid,
+        confirmed = confirmed.effectiveSharingAudience(visibleMemberIds),
+        enabled = enabled,
     )
 }
 

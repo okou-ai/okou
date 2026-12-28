@@ -57,6 +57,7 @@ export const connectorOauthStates = pgTable(
     orgId: text("org_id").notNull(),
     redirectUri: text("redirect_uri").notNull(),
     authorizationUrl: text("authorization_url"),
+    oauthClientId: text("oauth_client_id"),
     oauthRequestedScopes: text("oauth_requested_scopes"),
     codeVerifier: text("code_verifier"),
     oauthContext: text("oauth_context"),

@@ -14,7 +14,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   mockClerkSessionTransitioning,
   mockedClerk,
@@ -118,17 +118,10 @@ function getFavoriteMenuItem(name: string, menu: HTMLElement): HTMLElement {
 async function openMarkdownHtmlReport(
   source: string,
   options: {
-    enabled?: boolean;
     signedOut?: boolean;
     imageAvailable?: boolean;
   } = {},
 ) {
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled:
-        options.enabled === false ? [] : [FeatureSwitchKey.MarkdownHtmlPreview],
-    });
-  });
   context.mocks.http.get(HTML_REPORT_URL, () => {
     return HttpResponse.text(source);
   });
@@ -727,29 +720,16 @@ test.each([
   ).toBeInTheDocument();
 });
 
-test.each([false, true])(
-  "Standalone Markdown reports follow the HTML rollout switch enabled=%s",
-  async (enabled) => {
-    const source = "<div>Revenue card</div>";
-    const document = await openMarkdownHtmlReport(
-      `# Report\n\n\`\`\`html-preview\n${source}\n\`\`\``,
-      { enabled },
-    );
-    const content = enabled
-      ? document.findByTitle("HTML content")
-      : document.findByText(source);
-    await expect(content).resolves.toBeInTheDocument();
-  },
-);
-
-test("Signed-out readers keep HTML source during the gated rollout", async () => {
+test("Signed-out readers see HTML previews in shared Markdown reports", async () => {
   const source = "<div>Revenue card</div>";
   const document = await openMarkdownHtmlReport(
     `# Report\n\n\`\`\`html-preview\n${source}\n\`\`\``,
     { signedOut: true },
   );
-  await expect(document.findByText(source)).resolves.toBeInTheDocument();
-  expect(document.queryByTitle("HTML content")).not.toBeInTheDocument();
+  const frame = await document.findByTitle<HTMLIFrameElement>("HTML content");
+  await waitFor(() => {
+    return expect(frame.srcdoc).toContain("Revenue card");
+  });
 });
 
 test("Private HTML images use authorized bytes without leaking credentials or signed URLs into the frame", async () => {
@@ -801,42 +781,33 @@ test("An inaccessible HTML image preserves source and surrounding Markdown", asy
   ).toBeInTheDocument();
 });
 
-test.each([false, true])(
-  "App Markdown previews follow the HTML rollout switch enabled=%s",
-  async (enabled) => {
-    context.mocks.http.get(HTML_REPORT_URL, () => {
-      return HttpResponse.text(
-        "# Report\n\n```html-preview\n<div>Revenue card</div>\n```",
-      );
-    });
-    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-      return respond(200, {
-        enabled: enabled ? [FeatureSwitchKey.MarkdownHtmlPreview] : [],
-      });
-    });
-    mockAttachmentChat(context, {
-      chatEvents: [
-        {
-          id: "html-report-message",
-          role: "assistant",
-          content: `[Report](${HTML_REPORT_URL})`,
-          runId: ATTACHMENT_RUN_ID,
-          runEventId: "html-report-output",
-          sequenceNumber: 1,
-          createdAt: "2026-03-10T00:00:01Z",
-        },
-      ],
-      artifacts: [artifactFile("report.md", { contentType: "text/markdown" })],
-    });
-    await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
-    click(await findNamedLink("Report"));
-    const preview = within(await screen.findByTestId("artifact-sidebar"));
-    const content = enabled
-      ? preview.findByTitle("HTML content")
-      : preview.findByText("<div>Revenue card</div>");
-    await expect(content).resolves.toBeInTheDocument();
-  },
-);
+test("App Markdown previews render HTML blocks", async () => {
+  context.mocks.http.get(HTML_REPORT_URL, () => {
+    return HttpResponse.text(
+      "# Report\n\n```html-preview\n<div>Revenue card</div>\n```",
+    );
+  });
+  mockAttachmentChat(context, {
+    chatEvents: [
+      {
+        id: "html-report-message",
+        role: "assistant",
+        content: `[Report](${HTML_REPORT_URL})`,
+        runId: ATTACHMENT_RUN_ID,
+        runEventId: "html-report-output",
+        sequenceNumber: 1,
+        createdAt: "2026-03-10T00:00:01Z",
+      },
+    ],
+    artifacts: [artifactFile("report.md", { contentType: "text/markdown" })],
+  });
+  await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
+  click(await findNamedLink("Report"));
+  const preview = within(await screen.findByTestId("artifact-sidebar"));
+  await expect(
+    preview.findByTitle("HTML content"),
+  ).resolves.toBeInTheDocument();
+});
 
 test.each([
   {
@@ -1426,6 +1397,18 @@ test("shared-artifact-page-008 carries the reader's return address into the acco
     expect(changeAccount).toBeEnabled();
   });
   expect(mockedClerk.signOut).not.toHaveBeenCalled();
+  const reload = vi.spyOn(window.location, "reload");
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(
+      { id: "editor", fullName: "Jamie Chen" },
+      { id: "new", token: "new-token" },
+    );
+    clerk.organization({ activeOrg: { id: "editor-org", name: "Editorial" } });
+    clerk.stateChanged();
+  });
+  expect(reload).toHaveBeenCalledOnce();
+  expect(location.href).toBe(returnTo);
 });
 
 test("shared-artifact-page-010 displays the public audience alongside the image type", async () => {

@@ -44,6 +44,18 @@ actor AttachmentFileImporter {
     try Self.copyFile(source, temporaryDirectory: temporaryDirectory)
   }
 
+  func canUpload(_ file: ImportedAttachmentFile) -> Bool {
+    var url = file.url
+    guard url.isFileURL else { return false }
+    url.removeAllCachedResourceValues()
+    guard
+      let values = try? url.resourceValues(forKeys: [
+        .isRegularFileKey, .fileSizeKey, .isReadableKey
+      ])
+    else { return false }
+    return values.isRegularFile == true && values.isReadable == true && values.fileSize == file.size
+  }
+
   /// Materialize PhotoKit bytes only while the existing importer validates and retains its copy.
   func photo(_ data: Data, filename: String) throws -> ImportedAttachmentFile {
     try Task.checkCancellation()

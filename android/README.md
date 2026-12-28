@@ -1034,6 +1034,15 @@ bytecode verification across 100% of `.dex` classes (`cmd package compile -m ver
 with `dalvik.vm.dex2oat-flags=--abort-on-hard-verifier-error`), checking `artd`
 logcat proof that `dex2oat` verified `ai.okou.android` without `--input-vdex`
 fast-verify so R8 bytecode verification bugs fail even on unexecuted screens.
+If a read-only logcat dump exits with ADB status 255, the harness waits briefly
+for the same emulator and Android boot, then repeats that dump once. It pins
+subsequent commands to the verified transport. The repeated dump must contain
+all required evidence on its own. A crash of the app, a verifier rejection or
+VDEX reuse observed during the interrupted read still fails the check.
+Recovery never repeats installation, compilation or launch commands. The
+harness saves partial dumps in `release-smoke-logcat.log` so Retrace can
+recover crash stacks even if the next read fails.
+
 Both launches must reach the signed-out surface with the production Application.
 A third launch restores a controlled, persisted minimum-version decision on the
 same installed package (self-update preference for APK, `play-updates` DataStore
@@ -1076,8 +1085,10 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   Its canonical service uses the workspace's authorized API and signed transfer
   clients. The app caches previews after upload and refreshes lists after the
   server accepts a message.
-- `:feature:conversation` renders the timeline and schedules automatic mark-read
-  requests.
+- `:feature:conversation` renders the timeline, schedules automatic mark-read
+  requests and searches messages with the workspace API client. It supplies
+  highlights in the readable excerpt and the original range for navigation.
+  `:app` combines those hits with results from other features.
 - `:feature:chat-list` owns chat and project list requests and reconciles read
   receipts with unread indicators. The workspace supplies its API and signed transfer
   clients. History shares the list's read writer and the `:core:chat` archive download
@@ -1677,6 +1688,25 @@ API origins and builds without a key skip reporting.
 
 ### Crash reporting
 
+The Play and website builds strip the Sentry installation ID from both the
+user and device fields of crash and ANR reports before sending them. Reports
+retain the device model, OS, release, build and stack frames for diagnosis.
+They can include the main or worker thread role and an HTTP status from an API
+or signed transfer failure in the exception's cause chain. Exception messages,
+raw thread names and request details are stripped.
+
+Reports keep up to 12 recent app and Activity lifecycle transitions, low-memory
+warnings and ANR warnings. Only fixed states and warning types accompany their
+timestamps. Screen tracking, interaction breadcrumbs, automatic sessions and
+performance tracing are disabled. Reports also strip screen names restored
+from a previous launch, warning descriptions, IDs and arbitrary breadcrumb data.
+
+Sentry retries cached reports without running the send hook again. Both builds
+use a separate, stable cache directory so upgrades skip reports queued before
+these filters were in place. New offline reports still retry on later launches.
+The new cache starts without the old ANR marker, so the SDK may report the
+most recent ANR from Android's exit history once more after the upgrade.
+
 Provision the Android project `android` in the `okou` Sentry organization and
 set the repository variable `SENTRY_DSN_ANDROID` to its public DSN. The production
 `SENTRY_AUTH_TOKEN` must have mapping upload access to that project. The signed
@@ -1975,6 +2005,13 @@ Web changes, recreation and clearing. These are controlled service fixtures,
 not provider-live, production synchronization or distribution evidence.
 
 ## Foreground Chat Updates
+
+Automatic delivery recovery for existing chats, first messages and For You
+suggestions pauses in the background. Returning resumes ordinary backoff
+immediately. A server `Retry-After` deadline counts time spent in device
+sleep and still applies when a new connection resumes an in-memory send.
+Requests already in flight can settle in the background. Before replay, the
+composer checks access and the original request's replay window again.
 
 Run-failure titles and descriptions use exhaustive switches over the generated
 `KnownRunFailureReason` cases from the public contract. History keeps raw reason

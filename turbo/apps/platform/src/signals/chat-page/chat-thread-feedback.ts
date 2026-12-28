@@ -1,3 +1,4 @@
+import { inSelection } from "../../lib/desktop-menu.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import type { MediaQuote } from "../../lib/media-quote.ts";
@@ -25,7 +26,7 @@ import {
   eventDrivenChatThreads$,
   type ThreadMeta,
 } from "./chat-thread-event-sourcing.ts";
-import { onDomEventFn, onRef, resetSignal, withCleanup } from "../utils.ts";
+import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
 import type {
   ChatForwardTarget,
   ChatForwardContext,
@@ -493,13 +494,11 @@ function createSelectionState(threadId: string, artifactOnly = false) {
     set(pendingCopyCount$, (count) => {
       return count + 1;
     });
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    const copied = await withCleanup(writeToClipboard(selection.text), () => {
-      set(pendingCopyCount$, (count) => {
-        return count - 1;
-      });
-    });
+    const copied = await writeToClipboard(selection.text);
     signal.throwIfAborted();
+    set(pendingCopyCount$, (count) => {
+      return count - 1;
+    });
     if (copied) {
       if (get(internalSelection$) === selection) {
         set(close$);
@@ -726,13 +725,11 @@ function createToolbarRef({
   resetToolbarSignal$,
   copyPending$,
   close$,
-  copy$,
   start$,
 }: {
   resetToolbarSignal$: ReturnType<typeof resetSignal>;
   copyPending$: Computed<boolean>;
   close$: Command<void, []>;
-  copy$: Command<Promise<void>, [AbortSignal]>;
   start$: Command<void, []>;
 }) {
   return onRef(
@@ -753,7 +750,7 @@ function createToolbarRef({
       );
       el.ownerDocument.addEventListener(
         "keydown",
-        onDomEventFn(async (event: KeyboardEvent) => {
+        (event: KeyboardEvent) => {
           if (toolbarSignal.aborted) {
             return;
           }
@@ -773,26 +770,25 @@ function createToolbarRef({
           if (isEditableTarget(event.target)) {
             return;
           }
-          if (matchShortcut("c", event)) {
-            event.preventDefault();
-            await set(copy$, signal);
-            return;
-          }
           if (matchShortcut("q", event)) {
             event.preventDefault();
             set(start$);
             return;
           }
-          if (matchShortcut("f", event)) {
-            const forwardButton = el.querySelector<HTMLButtonElement>(
-              'button[aria-keyshortcuts="f"]',
-            );
-            if (forwardButton && !forwardButton.disabled) {
-              event.preventDefault();
-              forwardButton.click();
-            }
+          const shortcut = ["c", "f"].find((key) => {
+            return matchShortcut(key, event);
+          });
+          if (!shortcut) {
+            return;
           }
-        }),
+          const button = el.querySelector<HTMLButtonElement>(
+            `button[aria-keyshortcuts="${shortcut}"]`,
+          );
+          if (button && !button.disabled) {
+            event.preventDefault();
+            button.click();
+          }
+        },
         { signal: toolbarSignal },
       );
     }),
@@ -800,6 +796,9 @@ function createToolbarRef({
 }
 
 interface SelectionListenerSignals {
+  readonly copy$: ChatThreadFeedbackSignals["copy$"];
+  readonly start$: ChatThreadFeedbackSignals["start$"];
+  readonly startForward$?: ChatThreadFeedbackSignals["startForward$"];
   readonly selection$: Computed<CapturedFeedbackSelection | null>;
   readonly close$: Command<void, []>;
   readonly capture$: Command<void, [AbortSignal]>;
@@ -807,16 +806,77 @@ interface SelectionListenerSignals {
   readonly isProgrammaticScrollEvent$: Command<boolean, [EventTarget | null]>;
 }
 
-function createListenersRef({
+function createSelectionMenu({
+  copy$,
   selection$,
-  close$,
   capture$,
-  reconcileAfterScroll$,
-  isProgrammaticScrollEvent$,
+  start$,
+  startForward$,
 }: SelectionListenerSignals) {
+  return command(
+    async ({ get, set }, event: MouseEvent, signal: AbortSignal) => {
+      const show = window.okouDesktop?.contextMenu;
+      if (
+        !show ||
+        event.defaultPrevented ||
+        !inSelection(event) ||
+        (event.target instanceof Element &&
+          event.target.closest("input,textarea,[contenteditable=true]"))
+      ) {
+        return;
+      }
+      set(capture$, signal);
+      const passage = get(selection$);
+      if (!passage) {
+        return;
+      }
+      event.preventDefault();
+      const fork = passage.runId && startForward$;
+      const choice = await show([
+        "copySelection",
+        "-",
+        "quote",
+        ...(fork ? ["forkSelection"] : []),
+        ...(passage.text.trim().length <= 12 ? ["-", "lookup"] : []),
+      ]);
+      signal.throwIfAborted();
+      if (get(selection$) !== passage) {
+        return;
+      }
+      if (choice?.action === "quote") {
+        set(start$);
+      }
+      if (choice?.action === "copySelection") {
+        await set(copy$, signal);
+      }
+      if (choice?.action === "forkSelection" && fork) {
+        await set(fork, null, signal);
+      }
+    },
+  );
+}
+
+function listenForSelectionMenu(controls: SelectionListenerSignals) {
+  const menu$ = createSelectionMenu(controls);
+  return command(({ set }, doc: Document, signal: AbortSignal) => {
+    if (window.okouDesktop?.contextMenu) {
+      doc.addEventListener(
+        "contextmenu",
+        onDomEventFn((event: MouseEvent) => {
+          return set(menu$, event, signal);
+        }),
+        { signal },
+      );
+    }
+  });
+}
+
+function createListenersRef(controls: SelectionListenerSignals) {
+  const listen$ = listenForSelectionMenu(controls);
   return onRef(
     command(({ get, set }, el: HTMLElement, signal: AbortSignal) => {
       const doc = el.ownerDocument;
+      set(listen$, doc, signal);
       let mouseSelectionPointerId: number | null = null;
       let mouseSelectionChanged = false;
       let selectionInteractionInProgress = false;
@@ -855,8 +915,11 @@ function createListenersRef({
           // control which keeps the native selection alive — anything that
           // calls `preventDefault` on mousedown — is dismissed here rather
           // than waiting for a selection change that never arrives.
-          if (get(selection$) !== null && !selectionInteractionInProgress) {
-            set(close$);
+          if (
+            get(controls.selection$) !== null &&
+            !selectionInteractionInProgress
+          ) {
+            set(controls.close$);
           }
         },
         { capture: true, signal },
@@ -886,7 +949,7 @@ function createListenersRef({
           const selectionChanged = mouseSelectionChanged;
           resetMouseSelectionGesture();
           if (selectionChanged) {
-            set(capture$, signal);
+            set(controls.capture$, signal);
           }
         },
         { signal },
@@ -898,8 +961,8 @@ function createListenersRef({
           if (event.pointerId === mouseSelectionPointerId) {
             resetMouseSelectionGesture();
           }
-          if (get(selection$) !== null) {
-            set(capture$, signal);
+          if (get(controls.selection$) !== null) {
+            set(controls.capture$, signal);
           }
         },
         { capture: true, signal },
@@ -916,7 +979,7 @@ function createListenersRef({
           if (selectionInteractionInProgress) {
             return;
           }
-          set(capture$, signal);
+          set(controls.capture$, signal);
         },
         { signal },
       );
@@ -924,9 +987,9 @@ function createListenersRef({
         "scroll",
         (event) => {
           if (
-            get(selection$) === null ||
+            get(controls.selection$) === null ||
             isSelectionInteractionTarget(event.target) ||
-            set(isProgrammaticScrollEvent$, event.target)
+            set(controls.isProgrammaticScrollEvent$, event.target)
           ) {
             return;
           }
@@ -939,7 +1002,7 @@ function createListenersRef({
           animationFrame(
             () => {
               scrollReconciliationScheduled = false;
-              set(reconcileAfterScroll$);
+              set(controls.reconcileAfterScroll$);
             },
             { signal },
           );
@@ -968,7 +1031,12 @@ export function createChatThreadFeedbackSignals(
     forward,
   );
   return {
-    ...selectionControls(selection, start$, isProgrammaticScrollEvent$),
+    ...selectionControls(
+      selection,
+      start$,
+      isProgrammaticScrollEvent$,
+      startForward$,
+    ),
     forwardSelection$: forward.forwardSelection$,
     forwardTarget$: forward.forwardTarget$,
     forwardComposer$: forward.forwardComposer$,
@@ -981,15 +1049,18 @@ function selectionControls(
   selection: ReturnType<typeof createSelectionState>,
   start$: Command<void, []>,
   isProgrammaticScrollEvent$: Command<boolean, [EventTarget | null]>,
+  startForward$?: ChatThreadFeedbackSignals["startForward$"],
 ) {
   const setToolbarRef$ = createToolbarRef({
     resetToolbarSignal$: selection.resetToolbarSignal$,
     copyPending$: selection.copyPending$,
     close$: selection.close$,
-    copy$: selection.copy$,
     start$,
   });
   const setListenersRef$ = createListenersRef({
+    copy$: selection.copy$,
+    start$,
+    startForward$,
     selection$: selection.capturedSelection$,
     close$: selection.close$,
     capture$: selection.capture$,

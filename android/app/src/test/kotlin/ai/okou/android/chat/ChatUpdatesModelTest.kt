@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.ConversationEntrance as Entrance
 import ai.okou.android.chat.RealtimePhase as Phase
 import java.io.IOException
@@ -136,7 +137,16 @@ class ChatUpdatesModelTest {
                     }
                 }
             }
-        val owner = ChatUpdatesModel(service, backgroundScope, { true }, errors::add) { reads++ }
+        val owner =
+            ChatUpdatesModel(
+                service,
+                backgroundScope,
+                { true },
+                errors::add,
+                clock = testScheduler.timeSource,
+            ) {
+                reads++
+            }
         runStep { owner.foreground(true) }
         assertEquals(1, closed)
         assertEquals(Phase.Unavailable, owner.phase.value)
@@ -152,70 +162,113 @@ class ChatUpdatesModelTest {
         owner.close()
     }
 
-    @Test
-    fun refreshesOneVisibleRunAndCancelsItsRequestOnReplacement() {
-        val requests = mutableListOf<Pair<String, String>>()
-        val firstRunRefresh = CompletableDeferred<String>()
-        var firstRunCancelled = false
-        readSessionTest(
-            onSummarizeRunActivity = { threadId, runId ->
-                requests += threadId to runId
-                if (runId == "run-a" && requests.size == 2) {
-                    try {
-                        firstRunRefresh.await()
-                    } finally {
-                        firstRunCancelled = true
-                    }
-                } else {
-                    "Activity from $runId"
-                }
-            },
-        ) { visit ->
-            runStep { visit.showRunActivity("run-a") }
-            assertEquals(RunActivityText("run-a", "Activity from run-a"), visit.activityText.value)
-            visit.showRunActivity("run-a")
-            advanceTimeBy(14_999)
-            assertEquals(listOf(CHAT_PERSONAL to "run-a"), requests)
-            expectAfter(1) { assertEquals(2, requests.size) }
+    private class FailingRealtime(
+        private val scope: TestScope,
+        private val retryAfter: Long? = 9,
+        private val cleanup: suspend () -> Unit = {},
+    ) : RealtimeService {
+        val starts = mutableListOf<Long>()
+        val resyncs = mutableListOf<Long>()
+        val failures = mutableListOf<Exception>()
+        val owner =
+            ChatUpdatesModel(
+                this,
+                scope.backgroundScope,
+                { true },
+                failures::add,
+                clock = scope.testScheduler.timeSource,
+            ) {
+                if (it.resync) resyncs += scope.testScheduler.currentTime
+            }
 
-            runStep { visit.showRunActivity("run-b") }
-            assertTrue(firstRunCancelled)
-            firstRunRefresh.complete("Old run")
-            assertEquals(RunActivityText("run-b", "Activity from run-b"), visit.activityText.value)
-
-            visit.showRunActivity(null)
-            advanceTimeBy(30_000)
-            assertNull(visit.activityText.value)
-            assertEquals(listOf("run-a", "run-a", "run-b"), requests.map { it.second })
+        override suspend fun observeRealtime(
+            target: StateFlow<RunOutputTarget?>,
+            output: suspend (RunOutputTarget, RunOutputSignal) -> Unit,
+            observe: suspend (RealtimeSnapshot) -> Unit,
+        ): Nothing {
+            starts += scope.testScheduler.currentTime
+            try {
+                throw httpError(503, retryAfter = retryAfter)
+            } finally {
+                cleanup()
+            }
         }
     }
 
     @Test
-    fun requestsTheFollowupOnceForEachNewCompletedInputKey() {
-        val requests = mutableListOf<String>()
-        val firstKey = CompletableDeferred<ConversationFollowup?>()
-        readSessionTest(
-            onSuggestFollowup = { _, userEventId ->
-                requests += userEventId
-                if (userEventId == "input-a") firstKey.await()
-                else ConversationFollowup("Next after $userEventId", ConversationFollowupKind.Talk)
-            },
-        ) { visit ->
-            runStep { visit.showFollowup("input-a") }
-            runStep { visit.showFollowup("input-b") }
-            firstKey.complete(ConversationFollowup("Older key", ConversationFollowupKind.Talk))
-            runCurrent()
-            val conversationFollowup =
-                ConversationFollowup("Next after input-b", ConversationFollowupKind.Talk)
-            val current = ConversationFollowupResult("input-b", conversationFollowup)
-            assertEquals(current, visit.followup.value)
-
-            // A new message clears the key without discarding the resolved suggestion.
-            visit.showFollowup(null)
-            runStep { visit.showFollowup("input-b") }
-            assertEquals(current, visit.followup.value)
-            assertEquals(listOf("input-a", "input-b"), requests)
+    fun briefBackgroundResyncsImmediatelyAndKeepsTheForegroundRetrySchedule() = runTest {
+        val continuous = FailingRealtime(this)
+        val resumed = FailingRealtime(this)
+        runStep {
+            continuous.owner.foreground(true)
+            resumed.owner.foreground(true)
         }
+        advanceAndRun(1_000)
+        runStep { resumed.owner.foreground(false) }
+        advanceAndRun(1_000)
+        runStep { resumed.owner.foreground(true) }
+        assertEquals(listOf(0L, 2_000L), resumed.resyncs)
+        advanceAndRun(16_000)
+        assertEquals(listOf(0L, 9_000L, 18_000L), continuous.starts)
+        assertEquals(continuous.starts, resumed.starts)
+        continuous.owner.close()
+        resumed.owner.close()
+    }
+
+    @Test
+    fun returningDuringCleanupKeepsTheDeadlineButDoesNotPublishTheOldFailure() = runTest {
+        val cleanup = CompletableDeferred<Unit>()
+        val realtime = FailingRealtime(this) { withContext(NonCancellable) { cleanup.await() } }
+        runStep { realtime.owner.foreground(true) }
+        realtime.owner.foreground(false)
+        runStep { realtime.owner.foreground(true) }
+        runStep { cleanup.complete(Unit) }
+        expectAfter(8_999) { assertEquals(listOf(0L), realtime.starts) }
+        assertEquals(Phase.Connecting, realtime.owner.phase.value)
+        assertTrue(realtime.failures.isEmpty())
+        expectAfter(1) { assertEquals(listOf(0L, 9_000L), realtime.starts) }
+        realtime.owner.close()
+    }
+
+    @Test
+    fun expiredServerDelayOnlyReopensWhenTheWorkspaceReturns() = runTest {
+        val realtime = FailingRealtime(this)
+        runStep { realtime.owner.foreground(true) }
+        advanceAndRun(1_000)
+        runStep { realtime.owner.foreground(false) }
+        expectAfter(10_000) { assertEquals(listOf(0L), realtime.starts) }
+        runStep { realtime.owner.foreground(true) }
+        assertEquals(listOf(0L, 11_000L), realtime.resyncs)
+        expectAfter(9_000) { assertEquals(listOf(0L, 11_000L, 20_000L), realtime.starts) }
+        realtime.owner.close()
+    }
+
+    @Test
+    fun retiringAWaitingWorkspaceLeavesItsReplacementFreeToSubscribe() = runTest {
+        val previous = FailingRealtime(this)
+        runStep { previous.owner.foreground(true) }
+        advanceAndRun(1_000)
+        previous.owner.close()
+        val replacement = FailingRealtime(this)
+        runStep { replacement.owner.foreground(true) }
+        advanceAndRun(9_000)
+        assertEquals(listOf(0L), previous.starts)
+        assertEquals(listOf(1_000L, 10_000L), replacement.starts)
+        replacement.owner.close()
+    }
+
+    @Test
+    fun foregroundReturnResetsOrdinaryBackoffWithoutAServerDelay() = runTest {
+        val realtime = FailingRealtime(this, retryAfter = null)
+        runStep { realtime.owner.foreground(true) }
+        advanceAndRun(7_000)
+        runStep { realtime.owner.foreground(false) }
+        advanceAndRun(1_000)
+        runStep { realtime.owner.foreground(true) }
+        expectAfter(3_000) {
+            assertEquals(listOf(0L, 3_000L, 6_000L, 8_000L, 11_000L), realtime.starts)
+        }
+        realtime.owner.close()
     }
 
     @Test
@@ -314,57 +367,6 @@ class ChatUpdatesModelTest {
         val finish = checkNotNull(completed.arrivalsAfter(first, emptySet()))
         assertEquals(setOf(completion.key), finish.rows.keys)
         assertNull(completed.arrivalsAfter(completed, emptySet()))
-    }
-
-    private fun readSessionTest(
-        onSummarizeRunActivity: suspend (String, String) -> String = { _, _ ->
-            error("Unexpected activity summary")
-        },
-        onSuggestFollowup: suspend (String, String) -> ConversationFollowup? = { _, _ ->
-            error("Unexpected followup")
-        },
-        block: suspend TestScope.(ConversationReadSession) -> Unit,
-    ) = runTest {
-        val service =
-            object : ConversationHistoryService {
-                override suspend fun historySnapshot(threadId: String) = error("Unexpected read")
-
-                override suspend fun historyArchive(url: String) = error("Unexpected read")
-
-                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                    error("Unexpected read")
-
-                override suspend fun threadDetail(threadId: String) = error("Unexpected read")
-
-                override suspend fun markRead(threadId: String, throughEventId: String?) =
-                    error("Unexpected write")
-
-                override suspend fun summarizeRunActivity(threadId: String, runId: String) =
-                    onSummarizeRunActivity(threadId, runId)
-
-                override suspend fun suggestFollowup(threadId: String, userEventId: String) =
-                    onSuggestFollowup(threadId, userEventId)
-            }
-        val visit =
-            ConversationReadSession(
-                CHAT_PERSONAL,
-                service,
-                backgroundScope,
-                { true },
-                { null },
-                { throw it },
-                {},
-                { null },
-                markRead = { id, _ ->
-                    service.markRead(id)
-                    true
-                },
-            )
-        try {
-            block(visit)
-        } finally {
-            visit.close()
-        }
     }
 
     private fun motionFrame(

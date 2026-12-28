@@ -51,10 +51,13 @@ final class ComputerViewerTests: XCTestCase {
   }
 
   func testDirectoryRequiresLivePresenceOnlyForOwnedComputers() async throws {
-    XCTAssertNil(RemoteComputer(device(), excluding: host))
-    let owned = try XCTUnwrap(RemoteComputer(device(), excluding: nil))
-    let shared = try XCTUnwrap(RemoteComputer(device(shared: true), excluding: nil))
-    let old = try XCTUnwrap(RemoteComputer(device(v3: false), excluding: nil))
+    let local = try XCTUnwrap(RemoteComputer(device(), localHost: host))
+    let owned = try XCTUnwrap(RemoteComputer(device(), localHost: nil))
+    let shared = try XCTUnwrap(RemoteComputer(device(shared: true), localHost: nil))
+    let old = try XCTUnwrap(RemoteComputer(device(v3: false), localHost: nil))
+    XCTAssertFalse(local.reachable(nil))
+    XCTAssertFalse(local.supportsDesktop)
+    XCTAssertTrue(owned.supportsDesktop)
     XCTAssertFalse(owned.reachable(nil))
     XCTAssertFalse(
       owned.reachable(.init(id: "another", osVersion: "14", status: .online, lastSeenAt: "")))
@@ -65,7 +68,7 @@ final class ComputerViewerTests: XCTestCase {
     XCTAssertFalse(old.supportsDesktop)
     XCTAssertFalse(old.supportsTerminal)
     let url = try XCTUnwrap(URL(string: "https://example.test"))
-    for computer in [owned, shared] {
+    for computer in [local, owned, shared] {
       XCTAssertEqual(
         computer.terminalURL(platform: url)?.absoluteString,
         "https://example.test/computers?scope=remote-control&terminal=\(host)&sidebar=1")

@@ -708,18 +708,22 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         dialogText("Cancel").clickAndExpect { tag("computer-update-button").assertIsFocused() }
     }
 
+    private fun modelWithPendingRename(gate: CompletableDeferred<Unit>) =
+        buildModel(
+            StubDirectoryService(
+                renameHandler = { _, name ->
+                    gate.await()
+                    name
+                },
+            ),
+        )
+
     @Test
     @KeyboardInput
     fun cancellingWhileUpdateIsDisabledWaitsForTheButtonUnlessFocusMoves() {
         var enabled by mutableStateOf(true)
-        val sharing = CompletableDeferred<Unit>()
-        val model =
-            buildModel(
-                screenDirectoryService(
-                    listOf(ownedDevice()),
-                    setSharingHandler = { _, _ -> sharing.await() },
-                ),
-            )
+        val rename = CompletableDeferred<Unit>()
+        val model = modelWithPendingRename(rename)
         mountHub(computers = model, initialComputerId = "dev-owned", actionsEnabled = { enabled })
         val update = tag("computer-update-button")
         fun cancelWhileDisabled(disable: () -> Unit) {
@@ -736,15 +740,13 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         onIdle { enabled = true }
         update.assertIsEnabled().assertIsFocused()
 
-        // A sharing write disables Update but leaves Access available. Back can already have
+        // A rename disables Update but leaves Access available. Back can already have
         // focus when the dialog closes, so move from Access to Back explicitly.
-        completeOnExit(sharing) {
-            cancelWhileDisabled {
-                model.saveSharing("dev-owned", RemoteDeviceSharingAudience.Organization)
-            }
+        completeOnExit(rename) {
+            cancelWhileDisabled { model.renameDevice("dev-owned", "Office Mac") }
             tag("computer-agent-access-row").performScrollTo().focus().assertIsFocused()
             val back = desc("Back").assertIsNotFocused().focus().assertIsFocused()
-            sharing.signalAndAwait { update.assertIsEnabled().assertIsNotFocused() }
+            rename.signalAndAwait { update.assertIsEnabled().assertIsNotFocused() }
             back.assertIsFocused()
         }
     }
@@ -752,29 +754,23 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
     @Test
     @KeyboardInput
     fun cancellingUpdateRespectsFocusMovesWithinTheScrollingDetails() {
-        val sharing = CompletableDeferred<Unit>()
-        val model =
-            buildModel(
-                screenDirectoryService(
-                    listOf(ownedDevice()),
-                    setSharingHandler = { _, _ -> sharing.await() },
-                ),
-            )
+        val rename = CompletableDeferred<Unit>()
+        val model = modelWithPendingRename(rename)
         mountHub(computers = model, initialComputerId = "dev-owned")
         val update = tag("computer-update-button")
         val access = tag("computer-agent-access-row").performScrollTo().focus().assertIsFocused()
         // Open the dialog without moving keyboard focus away from Access.
         update.performSemanticsAction(SemanticsActions.OnClick)
         dialogText("Update").assertIsEnabled()
-        completeOnExit(sharing) {
-            onIdle { model.saveSharing("dev-owned", RemoteDeviceSharingAudience.Organization) }
+        completeOnExit(rename) {
+            onIdle { model.renameDevice("dev-owned", "Office Mac") }
             dialogText("Update").assertIsNotEnabled()
             dialogText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
             dialogText("Cancel").assertDoesNotExist()
             update.assertIsNotEnabled()
             access.assertIsFocused()
             val stop = tag("computer-stop-network").performScrollTo().focus().assertIsFocused()
-            sharing.signalAndAwait { update.assertIsEnabled() }
+            rename.signalAndAwait { update.assertIsEnabled() }
             stop.assertIsFocused()
         }
     }

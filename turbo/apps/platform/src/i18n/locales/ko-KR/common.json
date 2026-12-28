@@ -42,6 +42,7 @@
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
     "liveStatsUnavailable": "실시간 통계를 사용할 수 없습니다.",
+    "liveUpdatesPaused": "실시간 업데이트 일시 중지됨",
     "now": "현재",
     "peak": "최고 {{rate}}",
     "plan": {
@@ -140,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "이미 액세스 권한을 받으셨나요?",
       "backToBrand": "{{brandName}}(으)로 돌아가기",
       "continue": "계속",
       "description": "비공개이거나 더 이상 사용할 수 없을 수 있습니다.",
@@ -149,10 +151,15 @@
       "signedInAs": "{{email}} 계정으로 로그인됨",
       "signedInDescription": "존재하지 않거나 다른 계정 또는 조직에 공유되었을 수 있습니다.",
       "signIn": "로그인",
+      "signInAnotherAccount": "다른 계정으로 로그인",
       "signInFailed": "로그인 화면을 열 수 없습니다.",
       "switchAccount": "계정 전환",
-      "switchAccountFailed": "계정 전환 화면을 열 수 없습니다.",
+      "switchAccountFailed": "계정을 전환할 수 없습니다. 다시 시도해 주세요.",
+      "switchAction": "전환",
+      "switchingAccount": "계정 전환 중…",
       "title": "이 아티팩트를 볼 수 없습니다",
+      "tryAnotherAccount": "다른 계정으로 시도해 보세요",
+      "websiteAccessDenied": "계정으로는 이 사이트에 액세스할 수 없습니다.",
       "websiteAuthenticationDescription": "이 웹사이트에 접근할 수 있는 계정으로 로그인하세요.",
       "websiteAuthenticationSignedInDescription": "계속하여 현재 계정의 접근 권한을 확인하세요.",
       "websiteAuthenticationTitle": "이 웹사이트 접근 권한 확인",
@@ -203,6 +210,8 @@
       "loading": "아티팩트 로딩 중"
     },
     "customDomain": {
+      "activate": "도메인 활성화",
+      "active": "활성화된 도메인",
       "addressHint": "이 웹사이트를 공유할 때 사용할 전체 주소를 선택하세요.",
       "automaticHint": "DNS 제공업체에서 소유권 TXT와 웹사이트 CNAME을 확인하세요. HTTPS는 자동으로 설정됩니다. 그런 다음 여기로 돌아와 확인을 클릭하세요.",
       "backgroundHint": "이 창을 닫아도 백그라운드에서 확인이 계속됩니다.",
@@ -231,7 +240,6 @@
       "domain": "도메인",
       "findingProvider": "DNS 설정 방법을 확인하는 중…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS 준비 완료",
       "keepTxtValues": "같은 이름의 기존 TXT 값을 유지하세요. 각 값을 별도의 TXT 레코드로 추가하세요.",
       "manage": "{{hostname}} 관리",
       "manualHint": "DNS 설정에 레코드를 복사한 후 돌아와서 확인하세요.",
@@ -239,7 +247,6 @@
       "okouUrl": "Okou 주소",
       "openDns": "{{provider}} DNS 열기",
       "ownDomain": "소유한 도메인을 입력하세요",
-      "ready": "도메인 준비 완료",
       "recordName": "이름",
       "recordValue": "값",
       "remove": "제거",
@@ -247,11 +254,14 @@
       "removeHostname": "{{hostname}} 제거",
       "removeTitle": "맞춤 도메인을 제거할까요?",
       "removing": "이미 연결이 해제된 도메인입니다. ‘제거’를 클릭해 남은 설정을 삭제하세요.",
+      "saveAndActivate": "저장 및 활성화",
+      "saveToActivate": "인증이 완료되었습니다. 저장하면 활성화됩니다",
       "setUpDns": "DNS 레코드 설정",
       "setupStages": "도메인 설정 단계",
       "timedOut": "확인 시간 초과",
       "title": "맞춤 도메인",
       "verificationChecks": "도메인 확인 항목",
+      "verified": "인증 완료, 활성화 전",
       "verify": "확인",
       "verifyAgain": "다시 확인",
       "verifyFailed": "도메인을 확인할 수 없습니다. 다시 시도하세요.",
@@ -422,7 +432,6 @@
         "text": "텍스트",
         "video": "비디오"
       },
-      "slideTitle": "슬라이드 {{number}}",
       "unavailable": "{{kind}} 미리보기를 사용할 수 없습니다.",
       "videoLabel": "{{filename}} 비디오 미리보기"
     },
@@ -1571,8 +1580,13 @@
     },
     "capabilityHome": {
       "back": "모든 기능",
+      "build": {
+        "description": "컴퓨터에 있는 폴더에서 Okou와 함께 코딩하세요.",
+        "title": "개발"
+      },
       "capabilities": "Okou로 할 수 있는 일",
       "create": {
+        "challengeTemplates": "공모전 템플릿",
         "description": "아이디어를 바로 공유할 수 있는 결과물로 만드세요.",
         "documentFormats": "문서 · PDF · 스프레드시트",
         "title": "만들기"
@@ -1589,6 +1603,7 @@
           "traffic": "웹사이트 트래픽 비교"
         },
         "prompt": "{{task}}. 알고 싶은 내용을 확인한 다음 근거를 비교하고 주요 결과를 출처와 함께 요약해 주세요.",
+        "start": "조사 시작",
         "title": "조사하기"
       },
       "search": {
@@ -1695,6 +1710,7 @@
       "presentationFormat": {
         "html": "웹 슬라이드",
         "htmlDescription": "빠르고 유연한 웹 슬라이드 제작.",
+        "htmlOnlyHint": "이 템플릿은 웹 슬라이드만 지원합니다.",
         "pptx": "PowerPoint",
         "pptxDescription": "팀에서 편집하고 재사용하기 쉬운 PowerPoint 슬라이드입니다."
       },
@@ -2215,11 +2231,21 @@
       "gmailAttachments": "Gmail에서 첨부파일을 확인하거나 다운로드하세요.",
       "gmailRead": "액세스 검토",
       "gmailReadRequired": "이 이메일을 표시하려면 Google의 승인 요청을 확인하세요.",
+      "gmailSendStale": {
+        "failed": "이메일은 전송되지 않았어요. 초안을 새로고침하지 못했어요.",
+        "permission": "이메일은 전송되지 않았어요. 초안을 새로고침하려면 Google의 승인 요청을 확인하세요.",
+        "reason": "전송 확인이 만료되었거나 초안이 변경되었어요.",
+        "refreshed": "이메일은 전송되지 않았어요. 초안을 자동으로 새로고침했어요.",
+        "refreshing": "이메일은 전송되지 않았어요. 초안을 새로고침하는 중이에요…",
+        "retry": "다시 시도"
+      },
       "gmailTimeout": "Gmail 응답 시간이 초과되었습니다.",
       "gmailTrash": "휴지통으로 이동",
       "gmailTrashDescription": "Google에서 Gmail 임시보관 메일을 휴지통으로 이동하기 전에 각각 확인을 요청합니다. 선택한 다른 임시보관 메일은 삭제됩니다.",
       "gmailTrashed": "휴지통으로 이동됨",
+      "gmailTrashStale": "확인 시간이 만료되었거나 임시보관 메일이 변경되었어요. 새로고침 후 다시 확인해 주세요.",
       "gmailTrashUnknown": "Gmail에서 임시보관 메일이 휴지통으로 이동했는지 확인하세요. 다시 시도하지 마세요.",
+      "gmailTrashUnverified": "임시보관 메일을 확인할 수 없어요. Gmail에서 확인하거나 새로고침해 주세요.",
       "loadAttachments": "첨부파일 불러오기",
       "loadFailed": "임시보관 메일을 불러오지 못했습니다",
       "loadingDetails": "이메일 세부정보 로딩 중",
@@ -2273,6 +2299,7 @@
       "reconnecting": "다시 연결 중...",
       "reconnectProvider": "{{provider}} 다시 연결",
       "reconnectToAccess": "이메일 접근을 위해 {{provider}} 다시 연결: {{subject}}",
+      "refreshDraft": "임시보관 메일 새로고침",
       "refreshStatus": "상태 새로 고침",
       "reviewUnavailable": "이 워크스페이스에서는 이메일을 검토할 수 없습니다.",
       "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 Outlook을 확인하세요.",
@@ -2919,6 +2946,7 @@
       "categories": {
         "all": "전체",
         "booking": "예약",
+        "holiday": "홀리데이",
         "product": "제품 사이트",
         "services": "상담",
         "shop": "쇼핑"
@@ -3109,9 +3137,7 @@
     "busy": "모든 Okou 컴퓨터가 사용 중입니다",
     "buy": "동시 사용 한도 늘리기 · {{price}}/월",
     "capacityDescription": "Okou 컴퓨터는 클라우드에서 웹을 탐색하고 코드를 실행할 수 있습니다. 실행 중인 작업만 컴퓨터를 사용합니다. 작업이 끝나면 컴퓨터가 자동으로 반환됩니다.",
-    "cloud": "Okou 클라우드 컴퓨터",
     "connect": "기기 연결",
-    "description": "Okou는 클라우드에서 작업하거나 연결한 기기의 앱과 파일을 사용할 수 있습니다.",
     "deviceDescription": "기기를 연결하면 채팅에서 해당 기기의 앱과 파일을 사용할 수 있습니다.",
     "devices": "기기",
     "empty": "활성 채팅이 없습니다. 새 채팅에서 Okou에 작업을 맡겨 보세요.",
@@ -3127,14 +3153,12 @@
     "manageComputers": "컴퓨터 관리",
     "members": "사용량 보기",
     "mine": "내 기기",
-    "myHint": "연결된 기기에서 채팅을 시작해 로컬 앱과 파일을 사용하세요.",
     "noneShared": "나에게 공유된 기기가 없습니다",
     "okou": "Okou 컴퓨터",
     "one": "실행 중인 작업마다 Okou 컴퓨터 한 대가 필요합니다. 완료된 작업은 한도에 포함되지 않습니다.",
     "other": "다른 사람",
     "others": "다른 멤버",
     "plan": "Okou 컴퓨터 최대 {{slots}}대 동시 사용",
-    "privacy": "조직의 모든 구성원이 Okou Cloud Computer를 함께 사용하지만 사용자별 데이터는 완전히 분리됩니다. 클라우드 컴퓨터를 공유해도 다른 구성원은 내 데이터나 채팅 내용을 볼 수 없습니다.",
     "purchase": "워크스페이스에서 동시에 실행할 수 있는 작업을 늘립니다. 매월 청구됩니다.",
     "quantity_other": "{{count}} Okou 컴퓨터",
     "queued": "작업이 대기 중이며 컴퓨터가 비면 자동으로 시작됩니다.",
@@ -3144,15 +3168,9 @@
     "scopeHint": "최근 활성 채팅만 표시됩니다. 다른 작업이 컴퓨터를 사용하고 있을 수 있습니다.",
     "settings": "컴퓨터",
     "sharedPrivacy": "클라우드 컴퓨터는 공유되지만 채팅과 파일은 비공개로 유지됩니다.",
-    "team": "나에게 공유된 기기",
-    "teamHint": "소유자가 허용한 범위에서 공유받은 기기를 사용하세요.",
-    "title": "컴퓨터",
     "unlimited": "{{active}}대 사용 중 · 무제한",
-    "usage": "워크스페이스에서 {{active}} / {{limit}}대 사용 중",
-    "view": "클라우드 컴퓨터 및 기기 보기",
     "waitHint": "모든 클라우드 컴퓨터가 사용 중입니다. 여유가 생기면 새 작업이 자동으로 시작됩니다.",
-    "waiting": "Okou 컴퓨터 대기 중",
-    "working": "내 작업에 사용 중"
+    "waiting": "Okou 컴퓨터 대기 중"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 접근",
@@ -3223,6 +3241,7 @@
       "uninstalling": "제거 중..."
     },
     "authorizationWindow": {
+      "blocked": "인증 창을 열 수 없습니다. 이 사이트의 팝업을 허용한 후 다시 시도하세요.",
       "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
       "open": "{{connector}} 열기",
       "source": {
@@ -3632,6 +3651,8 @@
       "common": {
         "backToSettings": "설정으로 돌아가기",
         "checkingTitle": "계정 상태 확인 중...",
+        "confirmAccount": "본인 계정인가요?",
+        "confirmPhone": "본인 전화번호인가요?",
         "connectionFailed": "연결 실패",
         "invalidBotConnectLink": "이 연결 링크는 유효하지 않거나 만료되었습니다. {{provider}}로 돌아가 봇에게 메시지를 보내 새 링크를 받으세요.",
         "invalidLink": "유효하지 않은 링크",
@@ -4064,6 +4085,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "요청 실패"
+    },
+    "sessionChanged": {
+      "description": "현재 계정으로 계속하려면 이 페이지를 새로고침하세요.",
+      "refresh": "새로고침",
+      "title": "로그인 상태가 변경되었습니다"
     }
   },
   "ideation": {
@@ -4586,7 +4612,7 @@
         "copy": "Mac 또는 Linux 컴퓨터에 Okou를 설치하고 이 계정으로 로그인하면 로컬 파일로 작업할 수 있어요. 나중에 설정해도 됩니다.",
         "hint": "연결한 후 로컬 폴더로 프로젝트를 만들거나 @를 입력해 컴퓨터를 선택하세요.",
         "mention": "컴퓨터 멘션하기",
-        "project": "로컬 프로젝트 만들기",
+        "project": "폴더 선택",
         "registered": "{{name}} 기기가 계정에 등록되었습니다",
         "title": "컴퓨터 연결하기"
       },
@@ -5377,14 +5403,6 @@
       "title": "클라우드 컴퓨터 추가"
     },
     "redirecting": "리디렉션 중...",
-    "status": {
-      "availableNow": "현재 사용 가능"
-    },
-    "tiers": {
-      "free": "무료",
-      "pro": "프로",
-      "team": "팀"
-    },
     "upgrade": {
       "action": "{{plan}}으로 업그레이드",
       "features": {
@@ -5438,6 +5456,7 @@
     "other": "다른 기기",
     "pathRelay": "현재 경로 릴레이",
     "popout": "새 탭에서 열기",
+    "popoutWindow": "새 창에서 열기",
     "primaryDisplay": "기본",
     "privacy": "화면 가리기",
     "privacyBlack": "검은 화면",
@@ -6476,7 +6495,7 @@
     "chromeHint": "백그라운드에서 Chrome 사용",
     "connected": "연결됨",
     "connecting": "연결 중…",
-    "description": "Okou는 클라우드에서 작업을 실행합니다. 기기를 연결하면 Okou가 해당 기기의 앱과 파일을 사용할 수 있습니다.",
+    "description": "Okou가 이 Mac에 연결하고 앱을 사용하는 방법을 설정하세요.",
     "disabled": "사용 안 함",
     "disconnecting": "연결 해제 중…",
     "error": "연결 오류",
@@ -6489,7 +6508,6 @@
     "needsSetup": "설정 필요",
     "openDesktop": "원격 데스크톱 열기",
     "openTerminal": "터미널 열기",
-    "others": "내 다른 기기",
     "permissionHint": "화면 기록 및 손쉬운 사용 허용",
     "setUp": "설정",
     "setUpChrome": "Chrome 설정",
@@ -6567,11 +6585,8 @@
     "numbered": "터미널 {{number}}",
     "options": "터미널 옵션",
     "retry": "다시 연결",
-    "take": "제어권 가져오기",
     "title": "터미널",
-    "unavailable": "다른 터미널을 선택하거나 사용하지 않는 세션을 종료하세요.",
-    "visibility": "이 컴퓨터에 액세스할 수 있는 사람은 누구나 이 터미널의 내용을 볼 수 있습니다.",
-    "watching": "보기 전용"
+    "unavailable": "다른 터미널을 선택하거나 사용하지 않는 세션을 종료하세요."
   },
   "workflows": {
     "automations": {

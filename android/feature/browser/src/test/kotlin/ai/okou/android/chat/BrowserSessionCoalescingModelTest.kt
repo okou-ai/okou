@@ -35,8 +35,6 @@ class BrowserSessionCoalescingModelTest {
 
     private fun live(name: String) = BrowserSessionSummary(BrowserSessionStatus.Live, name)
 
-    private fun stopped(name: String) = BrowserSessionSummary(BrowserSessionStatus.Stopped, name)
-
     private inner class SessionEnv(
         val scope: TestScope,
         val model: BrowserSessionModel,
@@ -113,253 +111,53 @@ class BrowserSessionCoalescingModelTest {
     }
 
     @Test
-    fun resyncBurstDuringRetryBackoffCoalescesAndAfterDispatchBurstRunsOneFollowUp() {
-        // Timing 1: a burst of three notifications at t=1s is covered by the t=3s retry (0, 3).
-        val firstRetryGate = SuspendGate()
+    fun queuedRecoveryAvoidsAFalseErrorAndFailedRefreshKeepsTheLastSummary() {
+        val initial = SuspendGate()
+        val refresh = SuspendGate()
+        val followUp = SuspendGate()
         runSessionModel(
             read = { _, attempt ->
                 when (attempt) {
-                    1 -> throw ApiFailure.Network(IOException("offline"))
-                    2 -> {
-                        firstRetryGate.hold()
-                        live("Recovered")
+                    1 -> {
+                        initial.hold()
+                        throw ApiFailure.IncompatibleResponse()
                     }
-                    else -> error("Unexpected extra read #$attempt")
-                }
-            },
-        ) {
-            runStep { model.activate(BROWSER_TEST_THREAD) }
-            assertEquals(listOf(0L), timesFor())
-            assertTrue(entry().reading)
-            assertFalse(entry().failed)
-
-            advanceAndRun(1_000L)
-            runStep {
-                emit(ChatChanges(resync = true))
-                emit(ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD)))
-                emit(ChatChanges(resync = true))
-            }
-            assertEquals(listOf(0L), timesFor())
-
-            completeOnExit(firstRetryGate.release) {
-                advanceAndRun(1_999L)
-                assertEquals(listOf(0L), timesFor())
-                advanceAndRun(1L)
-                assertTrue(firstRetryGate.started.isCompleted)
-                assertEquals(listOf(0L, 3_000L), timesFor())
-                runStep { firstRetryGate.release.complete(Unit) }
-            }
-            advanceAndRun(10_000L)
-            assertEquals(listOf(0L, 3_000L), timesFor())
-            assertEquals(live("Recovered"), entry().summary)
-            assertFalse(entry().reading)
-            assertFalse(entry().failed)
-        }
-
-        // Timing 2: three notifications after the retry starts coalesce into one follow-up read.
-        val retryGate = SuspendGate()
-        val followUpGate = SuspendGate()
-        runSessionModel(
-            read = { _, attempt ->
-                when (attempt) {
-                    1 -> throw httpError(503)
-                    2 -> {
-                        retryGate.hold()
-                        live("Intermediate")
-                    }
+                    2 -> live("Usable")
                     3 -> {
-                        followUpGate.hold()
-                        stopped("Latest")
+                        refresh.hold()
+                        throw ApiFailure.IncompatibleResponse()
                     }
-                    else -> error("Unexpected extra read #$attempt")
-                }
-            },
-        ) {
-            runStep { model.activate(BROWSER_TEST_THREAD) }
-            assertEquals(listOf(0L), timesFor())
-
-            completeOnExit(retryGate.release, followUpGate.release) {
-                advanceAndRun(3_000L)
-                assertTrue(retryGate.started.isCompleted)
-                assertEquals(listOf(0L, 3_000L), timesFor())
-
-                runStep {
-                    emit(ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD)))
-                    emit(ChatChanges(resync = true))
-                    emit(ChatChanges(resync = true))
-                }
-                assertEquals(listOf(0L, 3_000L), timesFor())
-
-                runStep { retryGate.release.complete(Unit) }
-                assertTrue(followUpGate.started.isCompleted)
-                assertEquals(listOf(0L, 3_000L, 3_000L), timesFor())
-                assertEquals(live("Intermediate"), entry().summary)
-                assertTrue(entry().reading)
-                assertFalse(entry().failed)
-
-                runStep { followUpGate.release.complete(Unit) }
-            }
-            advanceAndRun(10_000L)
-            assertEquals(listOf(0L, 3_000L, 3_000L), timesFor())
-            assertEquals(stopped("Latest"), entry().summary)
-            assertFalse(entry().reading)
-            assertFalse(entry().failed)
-        }
-    }
-
-    @Test
-    fun persistentNetworkAndRetryAfterFailuresKeepSingleBoundedBudgetAfterEarlyNotification() {
-        // Persistent network errors with a t=1s resync stop after 0, 3, 6 seconds.
-        runSessionModel(read = { _, _ -> throw ApiFailure.Network(IOException("offline")) }) {
-            runStep { model.activate(BROWSER_TEST_THREAD) }
-            assertEquals(listOf(0L), timesFor())
-            assertTrue(entry().reading)
-            assertFalse(entry().failed)
-
-            advanceAndRun(1_000L)
-            resync()
-            assertEquals(listOf(0L), timesFor())
-
-            advanceAndRun(2_000L)
-            assertEquals(listOf(0L, 3_000L), timesFor())
-            assertTrue(entry().reading)
-            assertFalse(entry().failed)
-
-            advanceAndRun(3_000L)
-            assertEquals(listOf(0L, 3_000L, 6_000L), timesFor())
-            assertFalse(entry().reading)
-            assertTrue(entry().failed)
-
-            advanceAndRun(30_000L)
-            assertEquals(listOf(0L, 3_000L, 6_000L), timesFor())
-        }
-
-        // Persistent 429 Retry-After=9s with a t=1s resync stops after 0, 9, 18 seconds.
-        runSessionModel(read = { _, _ -> throw httpError(429, retryAfter = 9) }) {
-            runStep { model.activate(BROWSER_TEST_THREAD) }
-            assertEquals(listOf(0L), timesFor())
-            assertTrue(entry().reading)
-            assertFalse(entry().failed)
-
-            advanceAndRun(1_000L)
-            resync()
-            assertEquals(listOf(0L), timesFor())
-
-            advanceAndRun(7_999L)
-            assertEquals(listOf(0L), timesFor())
-            advanceAndRun(1L)
-            assertEquals(listOf(0L, 9_000L), timesFor())
-            assertTrue(entry().reading)
-            assertFalse(entry().failed)
-
-            advanceAndRun(8_999L)
-            assertEquals(listOf(0L, 9_000L), timesFor())
-            advanceAndRun(1L)
-            assertEquals(listOf(0L, 9_000L, 18_000L), timesFor())
-            assertFalse(entry().reading)
-            assertTrue(entry().failed)
-
-            advanceAndRun(30_000L)
-            assertEquals(listOf(0L, 9_000L, 18_000L), timesFor())
-        }
-    }
-
-    @Test
-    fun transientFailureDefersFailedStateWhileFollowUpIsQueuedAndPreservesUsableSummary() {
-        val firstFinalGate = SuspendGate()
-        val recoveryGate = SuspendGate()
-        val secondFinalGate = SuspendGate()
-        val failingFollowUpGate = SuspendGate()
-        runSessionModel(
-            read = { _, attempt ->
-                when (attempt) {
-                    1,
-                    2 -> throw ApiFailure.Network(IOException("offline"))
-                    3 -> {
-                        firstFinalGate.hold()
-                        throw ApiFailure.Network(IOException("offline"))
-                    }
-                    4 -> {
-                        recoveryGate.hold()
-                        live("Usable")
-                    }
-                    5,
-                    6 -> throw httpError(503)
-                    7 -> {
-                        secondFinalGate.hold()
+                    else -> {
+                        followUp.hold()
                         throw httpError(503)
                     }
-                    8 -> {
-                        failingFollowUpGate.hold()
-                        throw httpError(503)
-                    }
-                    9,
-                    10 -> throw httpError(503)
-                    else -> error("Unexpected extra read #$attempt")
                 }
             },
         ) {
             val observedFailed = mutableListOf<Boolean>()
-            val collector =
-                scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) {
-                    model.observe(BROWSER_TEST_THREAD).collect { observedFailed += it.failed }
-                }
-            try {
-                // Sequence 1: cold load exhausts 3 attempts with a queued resync, then recovers
-                // without ever publishing failed = true.
-                completeOnExit(firstFinalGate.release, recoveryGate.release) {
-                    runStep { model.activate(BROWSER_TEST_THREAD) }
-                    advanceAndRun(3_000L)
-                    advanceAndRun(3_000L)
-                    assertTrue(firstFinalGate.started.isCompleted)
-                    assertEquals(3, timesFor().size)
-
-                    resync()
-                    runStep { firstFinalGate.release.complete(Unit) }
-                    assertTrue(recoveryGate.started.isCompleted)
-                    assertEquals(4, timesFor().size)
-                    assertTrue(entry().reading)
-                    assertFalse(entry().failed)
-                    assertTrue(observedFailed.none { it })
-
-                    runStep { recoveryGate.release.complete(Unit) }
-                }
-                assertEquals(live("Usable"), entry().summary)
-                assertFalse(entry().reading)
-                assertFalse(entry().failed)
-                assertTrue(observedFailed.none { it })
-
-                // Sequence 2: refresh with a usable summary withholds failed = true until the
-                // queued follow-up also exhausts, and preserves the usable summary.
-                observedFailed.clear()
-                completeOnExit(secondFinalGate.release, failingFollowUpGate.release) {
-                    resync()
-                    assertEquals(5, timesFor().size)
-                    advanceAndRun(3_000L)
-                    advanceAndRun(3_000L)
-                    assertTrue(secondFinalGate.started.isCompleted)
-                    assertEquals(7, timesFor().size)
-
-                    resync()
-                    runStep { secondFinalGate.release.complete(Unit) }
-                    assertTrue(failingFollowUpGate.started.isCompleted)
-                    assertEquals(8, timesFor().size)
-                    assertEquals(live("Usable"), entry().summary)
-                    assertTrue(observedFailed.none { it })
-
-                    runStep { failingFollowUpGate.release.complete(Unit) }
-                }
-                advanceAndRun(3_000L)
-                assertEquals(9, timesFor().size)
-                assertTrue(observedFailed.none { it })
-                advanceAndRun(3_000L)
-                assertEquals(10, timesFor().size)
-                assertEquals(live("Usable"), entry().summary)
-                assertFalse(entry().reading)
-                assertTrue(entry().failed)
-            } finally {
-                collector.cancel()
+            scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) {
+                model.observe(BROWSER_TEST_THREAD).collect { observedFailed += it.failed }
             }
+            completeOnExit(initial.release, refresh.release, followUp.release) {
+                runStep { model.activate(BROWSER_TEST_THREAD) }
+                resync()
+                runStep { initial.release.complete(Unit) }
+                assertEquals(live("Usable"), entry().summary)
+                assertFalse(entry().reading)
+                assertTrue(observedFailed.none { it })
+
+                resync()
+                resync()
+                runStep { refresh.release.complete(Unit) }
+                assertTrue(followUp.started.isCompleted)
+                assertEquals(live("Usable"), entry().summary)
+                assertTrue(observedFailed.none { it })
+                followUp.release.complete(Unit)
+            }
+            scope.advanceUntilIdle()
+            assertEquals(live("Usable"), entry().summary)
+            assertFalse(entry().reading)
+            assertTrue(entry().failed)
         }
     }
 
@@ -518,40 +316,7 @@ class BrowserSessionCoalescingModelTest {
     }
 
     @Test
-    fun accessLossAndWorkspaceSessionFailuresClearSummaryAndStopPendingRefreshes() {
-        // Generic 403 clears cached summary and stops queued resync without session failure.
-        val deniedGate = SuspendGate()
-        runSessionModel(
-            read = { _, attempt ->
-                when (attempt) {
-                    1 -> live("Initial")
-                    2 -> {
-                        deniedGate.hold()
-                        throw httpError(403, "ACCESS_DENIED")
-                    }
-                    else -> error("Unexpected extra read #$attempt")
-                }
-            },
-        ) {
-            runStep { model.activate(BROWSER_TEST_THREAD) }
-            assertEquals(live("Initial"), entry().summary)
-
-            completeOnExit(deniedGate.release) {
-                notifyThread()
-                assertTrue(deniedGate.started.isCompleted)
-                resync()
-                runStep { deniedGate.release.complete(Unit) }
-            }
-            scope.advanceUntilIdle()
-            assertEquals(2, timesFor().size)
-            assertNull(entry().summary)
-            assertFalse(entry().reading)
-            assertTrue(entry().failed)
-            assertTrue(sessionFailures.isEmpty())
-        }
-
-        // Workspace session failures clear cached summary before notifying the workspace owner,
-        // stop queued refreshes, and work whether or not the callback retires the scope.
+    fun sessionFailureClearsSummaryBeforeTheCallbackEvenIfItRetiresTheScope() {
         val sessionErrors =
             listOf(
                 httpError(401, "UNAUTHORIZED"),

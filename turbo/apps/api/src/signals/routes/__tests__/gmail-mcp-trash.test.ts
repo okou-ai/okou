@@ -31,96 +31,85 @@ const slug = "google-gmail-mcp";
 const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
 const target = { kind: "builtin", connectorSlug: slug } as const;
 
-async function mailbox(enabled: boolean) {
+async function mailbox() {
   const actor = bdd.user();
   await connectors.updateFeatureSwitches(actor, {
-    _gmailMcpConnector: true,
-    _googleOAuthRemediation: enabled,
+    _googleOAuthRemediation: true,
   });
   const { connectionId } = await connectGmail(actor, { connectorSlug: slug });
   const { id: threadId } = await chats.createThread(actor, { model: null });
   return { actor, threadId, connectionId };
 }
 
-test.each([true, false])(
-  "matches Gmail trash defaults in discovery and Runner with remediation %s",
-  async (enabled) => {
-    const { actor, threadId, connectionId } = await mailbox(enabled);
-    const allowed = enabled
-      ? ["get_draft", "trash_message", "trash_thread"]
-      : ["get_draft"];
-    const detail = await accept(
-      catalog.permissions({
-        headers: as(actor),
-        params: { connectorSlug: slug },
-      }),
-      [200],
-    );
-    const defaults = detail.body.permissions.defaultPolicy.permissionOverrides;
-    expect(new Set(defaults?.allow)).toStrictEqual(new Set(allowed));
-    await runs.withThreadRun(
-      actor,
-      threadId,
-      async ({ headers, execution, runId }) => {
-        const list = await accept(mcp.list({ headers }), [200]);
-        expect(
-          list.body.connectors.find((entry) => {
-            return entry.slug === slug;
-          })?.toolPermissions?.allowed,
-        ).toStrictEqual(allowed);
-        expect(
-          execution.networkPolicies?.[slug]?.mcpTools?.[endpoint],
-        ).toStrictEqual(allowed);
-        const result = await accept(
-          mcp.tools({
-            headers,
-            body: {
-              action: "call",
-              slug,
-              connectionId,
-              toolName: "trash_thread",
-              arguments: { threadId: "t1" },
-            },
-          }),
-          [200],
-        );
-        expect(result.body).toMatchObject(
-          enabled ? { kind: "ready" } : { kind: "approval", source: "okou" },
-        );
-        if (!enabled) {
-          return;
-        }
-        await access.applyPermissions(actor, {
-          target,
-          mode: "patch",
-          grants: [{ permission: "trash_thread", action: "deny" }],
-        });
-        const sync = await accept(
-          runner.sync({
-            headers: {
-              authorization:
-                "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
-            },
-            params: { runId },
-            body: { targets: [{ ...target, sourceId: connectionId }] },
-          }),
-          [200],
-        );
-        expect(sync.body.results).toMatchObject([
-          {
-            state: "available",
-            networkPolicy: {
-              mcpTools: { [endpoint]: ["get_draft", "trash_message"] },
-            },
+test("matches Gmail trash defaults in discovery and Runner and honors member denials", async () => {
+  const { actor, threadId, connectionId } = await mailbox();
+  const allowed = ["get_draft", "trash_message", "trash_thread"];
+  const detail = await accept(
+    catalog.permissions({
+      headers: as(actor),
+      params: { connectorSlug: slug },
+    }),
+    [200],
+  );
+  const defaults = detail.body.permissions.defaultPolicy.permissionOverrides;
+  expect(new Set(defaults?.allow)).toStrictEqual(new Set(allowed));
+  await runs.withThreadRun(
+    actor,
+    threadId,
+    async ({ headers, execution, runId }) => {
+      const list = await accept(mcp.list({ headers }), [200]);
+      expect(
+        list.body.connectors.find((entry) => {
+          return entry.slug === slug;
+        })?.toolPermissions?.allowed,
+      ).toStrictEqual(allowed);
+      expect(
+        execution.networkPolicies?.[slug]?.mcpTools?.[endpoint],
+      ).toStrictEqual(allowed);
+      const result = await accept(
+        mcp.tools({
+          headers,
+          body: {
+            action: "call",
+            slug,
+            connectionId,
+            toolName: "trash_thread",
+            arguments: { threadId: "t1" },
           },
-        ]);
-      },
-    );
-  },
-);
+        }),
+        [200],
+      );
+      expect(result.body).toMatchObject({ kind: "ready" });
+      await access.applyPermissions(actor, {
+        target,
+        mode: "patch",
+        grants: [{ permission: "trash_thread", action: "deny" }],
+      });
+      const sync = await accept(
+        runner.sync({
+          headers: {
+            authorization:
+              "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
+          },
+          params: { runId },
+          body: { targets: [{ ...target, sourceId: connectionId }] },
+        }),
+        [200],
+      );
+      expect(sync.body.results).toMatchObject([
+        {
+          state: "available",
+          networkPolicy: {
+            mcpTools: { [endpoint]: ["get_draft", "trash_message"] },
+          },
+        },
+      ]);
+    },
+  );
+});
 
 test("switches Gmail tool accounts with the same Run token", async () => {
-  const { actor, threadId, connectionId } = await mailbox(true);
+  const { actor, threadId, connectionId } = await mailbox();
   await runs.withThreadRun(actor, threadId, async ({ headers, api }) => {
     const trash = (id: string) => {
       return mcp.tools({
@@ -157,7 +146,7 @@ test("switches Gmail tool accounts with the same Run token", async () => {
 test.each(["ALLOW_ONCE", "DENY_ONCE"])(
   "binds a Google trash decision of %s to one call",
   async (choice) => {
-    const { actor, threadId, connectionId } = await mailbox(true);
+    const { actor, threadId, connectionId } = await mailbox();
     await runs.withThreadRun(
       actor,
       threadId,

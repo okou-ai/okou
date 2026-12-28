@@ -1,4 +1,7 @@
-import { command } from "ccstate";
+import { timeout } from "signal-timers";
+import { authenticatedWebFile } from "../lib/message-url.ts";
+import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
+import { command, state } from "ccstate";
 import {
   getArtifactShareScope,
   isShareableArtifactReference,
@@ -10,6 +13,56 @@ import {
   artifactFavoriteScope,
   type ArtifactFavoriteSource,
 } from "./artifact-favorites.ts";
+
+const desktopShareRequest$ = state<{ url: string; signal: AbortSignal } | null>(
+  null,
+);
+
+function sameSharedFile(url: string, source: string) {
+  if (url === source) {
+    return true;
+  }
+  const file = authenticatedWebFile(url);
+  if (file) {
+    return file.id === authenticatedWebFile(source)?.id;
+  }
+  const ref = parseArtifactReference(url, location.origin);
+  return (
+    !!ref && ref.hash === parseArtifactReference(source, location.origin)?.hash
+  );
+}
+
+// A sidebar selection resolves its file asynchronously. Only that same
+// file can consume the request, while the originating chat is still mounted.
+export const showDesktopSharing$ = command(
+  ({ get, set }, url: string, signal: AbortSignal) => {
+    const sidebar = getArtifactShareScope("sidebar");
+    set(desktopShareRequest$, null);
+    for (const scope of [getArtifactShareScope("dialog"), sidebar]) {
+      const source = get(scope.view$)?.source;
+      if (source && sameSharedFile(url, source.url)) {
+        set(scope.session.show$);
+        return;
+      }
+    }
+    const request = { url, signal };
+    set(desktopShareRequest$, request);
+    const clear = () => {
+      if (get(desktopShareRequest$) === request) {
+        set(desktopShareRequest$, null);
+      }
+    };
+    signal.addEventListener("abort", clear, { once: true });
+    timeout(
+      () => {
+        signal.removeEventListener("abort", clear);
+        clear();
+      },
+      10_000,
+      { signal },
+    );
+  },
+);
 
 interface ArtifactPreviewSelection extends ArtifactShareSource {
   readonly shareAvailable?: boolean;
@@ -102,6 +155,19 @@ export const selectArtifactPreviewSessions$ = command(
       }
     } else if (currentShare) {
       set(sharing.select$, null, signal);
+    }
+    if (surface === "sidebar") {
+      const requested = get(desktopShareRequest$);
+      if (requested) {
+        set(desktopShareRequest$, null);
+        if (
+          shareable &&
+          !requested.signal.aborted &&
+          sameSharedFile(requested.url, source.url)
+        ) {
+          set(sharing.session.show$);
+        }
+      }
     }
   },
 );

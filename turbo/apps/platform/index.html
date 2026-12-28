@@ -46,11 +46,68 @@
             });
             window.location.replace(destination);
           },
-          requireForceUpgrade() {
-            if (controller.signal.aborted) {
+          async guardClerkSession(request, missingSession) {
+            try {
+              return await request;
+            } catch (error) {
+              const expired = missingSession(error);
+              if (!expired) {
+                throw error;
+              }
+              // Only this document can retire itself. The replacement session
+              // in another tab must remain signed in.
+              if (window._okou === this && this.beginRecovery(expired.prompt)) {
+                await this.recoverClerkSession(expired.userId, expired.orgId);
+              }
+              throw new DOMException(
+                "Session no longer available",
+                "AbortError",
+              );
+            }
+          },
+          async recoverClerkSession(userId, orgId) {
+            let client;
+            try {
+              client = await window.Clerk.client.reload();
+            } catch {
+              // A failed lookup cannot establish who owns the current URL.
+              if (window._okou === this) {
+                window.location.replace("/");
+              }
               return;
             }
-            // A mandated upgrade can arrive during a debounced write. Keep a
+            if (window._okou !== this) {
+              return;
+            }
+            const active = client.signedInSessions.find(
+              (session) =>
+                session.id === client.lastActiveSessionId &&
+                session.status === "active",
+            );
+            if (
+              active?.user?.id === userId &&
+              active.lastActiveOrganizationId === orgId
+            ) {
+              window.location.reload();
+            } else if (client.signedInSessions.length) {
+              window.location.replace("/");
+            } else {
+              const signIn = new URL("/sign-in", window.location.origin);
+              signIn.searchParams.set("redirect_url", window.location.href);
+              window.location.replace(signIn.href);
+            }
+          },
+          requireForceUpgrade() {
+            if (this.beginRecovery()) {
+              window.location.reload();
+            }
+          },
+          beginRecovery(sessionPrompt) {
+            const sessionChanged = Boolean(sessionPrompt);
+            if (controller.signal.aborted) {
+              return false;
+            }
+            // An upgrade or session change can arrive during a debounced write. Keep a
             // copyable plain-text fallback in this window until the user reloads.
             const desktopDrafts = window.okouDesktop
               ? Array.from(
@@ -59,15 +116,21 @@
                 ).filter(Boolean)
               : [];
             controller.abort(
-              new DOMException("Client upgrade required", "AbortError"),
+              new DOMException(
+                sessionChanged ? "Session changed" : "Client upgrade required",
+                "AbortError",
+              ),
             );
             let shouldAutoReload = false;
             try {
-              const key = "okou:force-upgrade-reload";
-              const version =
-                document
-                  .querySelector('meta[name="okou-app-version"]')
-                  ?.getAttribute("content") ?? "";
+              const key = sessionChanged
+                ? "okou:session-recovery-reload"
+                : "okou:force-upgrade-reload";
+              const version = sessionChanged
+                ? ""
+                : (document
+                    .querySelector('meta[name="okou-app-version"]')
+                    ?.getAttribute("content") ?? "");
               const raw = window.sessionStorage.getItem(key);
               const now = Date.now();
               let recentSameVersion = false;
@@ -96,8 +159,7 @@
               shouldAutoReload = false;
             }
             if (shouldAutoReload && desktopDrafts.length === 0) {
-              window.location.reload();
-              return;
+              return true;
             }
             const skeleton = document.getElementById("app-bootstrap-skeleton");
             if (skeleton) {
@@ -113,6 +175,13 @@
               if (brand && brandSlot) {
                 brandSlot.textContent = brand;
               }
+              if (sessionChanged) {
+                notice.querySelector("#app-force-upgrade-title").textContent =
+                  sessionPrompt.title;
+                notice.querySelector(
+                  "#app-force-upgrade-description",
+                ).textContent = sessionPrompt.description;
+              }
               notice.setAttribute("role", "dialog");
               notice.setAttribute("aria-modal", "true");
               notice.hidden = false;
@@ -122,6 +191,9 @@
                 "[data-force-upgrade-reload]",
               );
               if (reloadButton) {
+                if (sessionChanged) {
+                  reloadButton.textContent = sessionPrompt.refresh;
+                }
                 for (const text of desktopDrafts) {
                   const copy = document.createElement("textarea");
                   copy.readOnly = true;
@@ -141,6 +213,7 @@
                 );
               }
             }
+            return false;
           },
         };
       })();
@@ -776,7 +849,13 @@
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <div id="root" inert></div>
+    <!-- When visible, the rail takes the window controls out of the page's
+         top inset. Keep the sheet's top gutter available for window drags. -->
+    <div
+      id="root"
+      inert
+      class="mac-window:md:has-[[data-slot=nav-rail]]:[--sat:0px] mac-drag:before:absolute mac-drag:before:inset-x-0 mac-drag:before:top-0 mac-drag:before:h-[max(var(--sat),0.5rem)] mac-drag:before:[app-region:drag]"
+    ></div>
     <div
       id="app-bootstrap-skeleton"
       role="status"

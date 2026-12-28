@@ -762,7 +762,7 @@ function createComposerLifecycleRef({
       !get(hasUnsavedChanges$) &&
       get(signals.attachments$).length === 0 &&
       get(signals.voiceClipIds$).length === 0 &&
-      !get(voice.pendingAction$) &&
+      !get(voice.invocation$)?.active &&
       recording.status === "idle"
     );
   });
@@ -894,6 +894,9 @@ function createComposerPrimaryActionSignals(args: {
     const attachments = await get(draft.usableAttachments$);
     const sending = await get(eventSignals.sending$);
     const actions = sending ? runningActions : idleActions;
+    if (attachments === null) {
+      return actions.blocked;
+    }
     return attachments.length > 0
       ? actions.withAttachments
       : actions.withoutAttachments;
@@ -928,6 +931,7 @@ function joinAdditionalInfo(
 }
 
 interface SubmitCurrentInputOptions {
+  readonly inputState$: ComposerSubmissionSignals["inputState$"];
   readonly options: CreateComposerSignalsOptions;
   readonly workflowComposer: WorkflowComposerSignals;
   readonly voice: ComposerVoiceInputSignals;
@@ -936,6 +940,7 @@ interface SubmitCurrentInputOptions {
 }
 
 function createSubmitCurrentInput({
+  inputState$,
   options,
   workflowComposer,
   voice,
@@ -965,11 +970,8 @@ function createSubmitCurrentInput({
         signal,
       );
       signal.throwIfAborted();
-      if (
-        get(workflowComposer.feedback.items$).some((item) => {
-          return item.suggestionContext && !item.note.trim();
-        })
-      ) {
+      const input = get(inputState$);
+      if (input === "missingNote") {
         return false;
       }
       const visiblePrompt = submission.prompt.trim();
@@ -977,9 +979,8 @@ function createSubmitCurrentInput({
       const attachments = await get(draft.usableAttachments$);
       signal.throwIfAborted();
       if (
-        visiblePrompt.length === 0 &&
-        attachments.length === 0 &&
-        voiceClipIds.length === 0
+        attachments === null ||
+        (input === "withoutInput" && attachments.length === 0)
       ) {
         return false;
       }
@@ -998,11 +999,18 @@ function createSubmitCurrentInput({
         visualization,
         selection.imageSize,
       );
+      const presentationFormatLockedToHtml = await get(
+        create.presentationFormatLockedToHtml$,
+      );
+      signal.throwIfAborted();
+      const effectivePresentationFormat = presentationFormatLockedToHtml
+        ? null
+        : selection.format;
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
         composerAdditionalInfo,
-        selection.format
-          ? `User-selected presentation format: ${selection.format}`
+        effectivePresentationFormat
+          ? `User-selected presentation format: ${effectivePresentationFormat}`
           : undefined,
       );
       const editorDocument =
@@ -1013,7 +1021,7 @@ function createSubmitCurrentInput({
               ),
               additionalInfo,
               voiceClipIds,
-              selection.format,
+              effectivePresentationFormat,
               imageModel ? imageModelContextPart(imageModel) : undefined,
             )
           : submission.editorDocument;
@@ -1066,15 +1074,21 @@ function createComposerSubmissionSignals(
   },
 ) {
   const { state$: voiceState$, owner$ } = voice;
-  const invocation$ = state<{
-    readonly owner: ComposerVoiceInputOwner;
+  // Stop can overlap a submission. Finishing either must not release the other.
+  const pendingSubmission$ = state<{
+    readonly owner: ComposerVoiceInputOwner | null;
     readonly action: ComposerPrimaryAction;
   } | null>(null);
+  const pendingStop$ = state<{ owner: ComposerVoiceInputOwner | null } | null>(
+    null,
+  );
   const currentInvocation$ = computed((get) => {
-    const invocation = get(invocation$);
-    return invocation !== null && invocation.owner === get(owner$)
-      ? invocation.action
-      : null;
+    const owner = get(owner$);
+    if (get(pendingStop$)?.owner === owner) {
+      return "stop";
+    }
+    const submission = get(pendingSubmission$);
+    return submission?.owner === owner ? submission.action : null;
   });
   const primaryAction = createComposerPrimaryActionSignals({
     options,
@@ -1083,15 +1097,13 @@ function createComposerSubmissionSignals(
     voiceState$,
   });
   const submitInput$ = createSubmitCurrentInput({
+    inputState$: primaryAction.inputState$,
     options,
     workflowComposer,
     voice,
     create,
     taskChips,
   });
-  const pendingOwner$ = state<{ owner: ComposerVoiceInputOwner | null } | null>(
-    null,
-  );
   const submitCurrentInput$ = command(
     async (
       { get, set },
@@ -1100,14 +1112,14 @@ function createComposerSubmissionSignals(
       signal: AbortSignal,
     ) => {
       const owner = get(owner$);
-      if (get(pendingOwner$)?.owner === owner) {
+      if (get(pendingSubmission$)?.owner === owner) {
         return false;
       }
-      const pending = { owner };
-      set(pendingOwner$, pending);
+      const pending = { owner, action };
+      set(pendingSubmission$, pending);
       return await set(submitInput$, action, info, signal).finally(() => {
-        if (get(pendingOwner$) === pending) {
-          set(pendingOwner$, null);
+        if (get(pendingSubmission$) === pending) {
+          set(pendingSubmission$, null);
         }
       });
     },
@@ -1119,12 +1131,15 @@ function createComposerSubmissionSignals(
       signal: AbortSignal,
     ): Promise<boolean> => {
       signal.throwIfAborted();
-      const owner = get(owner$);
-      if (owner) {
-        set(invocation$, { owner, action });
-      }
       if (action === "stop") {
-        await set(options.cancelRun$, signal);
+        const pending = { owner: get(owner$) };
+        set(pendingStop$, pending);
+        await set(options.cancelRun$, signal).finally(() => {
+          if (get(pendingStop$) === pending) {
+            set(pendingStop$, null);
+          }
+        });
+        signal.throwIfAborted();
         return true;
       }
       // Start within the user gesture. Notification permission is optional

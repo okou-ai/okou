@@ -629,7 +629,6 @@ test("inline questions advance on pointer choices, retain corrections and send o
   await findEnabledButton("More options", card);
   expect(queryButton("Cancel request", card)).toBeNull();
   expect(card.closest("[data-chat-run-status-tail]")).toBeInTheDocument();
-  expect(view.queryByText("Action required")).toBeNull();
   expect(view.queryByText(message)).toBeNull();
   expect(view.getByText("1 / 3")).toBeInTheDocument();
   expect(queryButton("Next", card)).toBeDisabled();

@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.142.2](https://github.com/okou-ai/okou/compare/ios-v0.142.1...ios-v0.142.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **app:** keep optional client work from blocking uploads and chat actions ([#60715](https://github.com/okou-ai/okou/issues/60715)) ([7aca701](https://github.com/okou-ai/okou/commit/7aca70109cbb61012592d2d7ade2e8f866706d87))
+* **mobile:** align sharing and banking, retire shell cards and clarify gmail errors ([#60700](https://github.com/okou-ai/okou/issues/60700)) ([8c9b9c5](https://github.com/okou-ai/okou/commit/8c9b9c5ad4ea85758cc461d819cd4ccff9dfafbe))
+
+## [0.142.1](https://github.com/okou-ai/okou/compare/ios-v0.142.0...ios-v0.142.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ios:** verify uploads from batched main pushes ([#60646](https://github.com/okou-ai/okou/issues/60646)) ([bf02d42](https://github.com/okou-ai/okou/commit/bf02d42c3a5f6066b4e6aa96165c8f106c213b18))
+* **mobile:** keep mixed gallery photos and video posters aligned ([#60656](https://github.com/okou-ai/okou/issues/60656)) ([bbd3a01](https://github.com/okou-ai/okou/commit/bbd3a012e4b4db944efc4d575109cdf9726f27ba))
+
+## [0.142.0](https://github.com/okou-ai/okou/compare/ios-v0.141.2...ios-v0.142.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+## [0.141.2](https://github.com/okou-ai/okou/compare/ios-v0.141.1...ios-v0.141.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **chat:** restart attachment uploads on the last transfer attempt ([#60531](https://github.com/okou-ai/okou/issues/60531)) ([eb5e753](https://github.com/okou-ai/okou/commit/eb5e7537d7f121fb1ff7d5b85db4b487c24b6ee2)) [#60445](https://github.com/okou-ai/okou/issues/60445)
+* **ios:** show video buffering and keep the play button visible without a poster ([#60587](https://github.com/okou-ai/okou/issues/60587)) ([9e85e4c](https://github.com/okou-ai/okou/commit/9e85e4c79efff856c91a80a7ca42f6b4dccb2bdc))
+
+
+### Refactoring
+
+* remove markdown html preview feature switch ([#60592](https://github.com/okou-ai/okou/issues/60592)) ([bd29e06](https://github.com/okou-ai/okou/commit/bd29e06a95a07e232beb11d91da97ab305778fa1))
+
+## [0.141.1](https://github.com/okou-ai/okou/compare/ios-v0.141.0...ios-v0.141.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ios:** disable sentry app hang tracking ([#60512](https://github.com/okou-ai/okou/issues/60512)) ([5c3d7da](https://github.com/okou-ai/okou/commit/5c3d7da6424f488199d22da5445cdf83012e418e))
+
 ## [0.141.0](https://github.com/okou-ai/okou/compare/ios-v0.140.1...ios-v0.141.0) (2026-12-28)
 
 

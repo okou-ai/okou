@@ -179,6 +179,7 @@ interface BrowserMatchMediaMock {
 interface BrowserViewTransitionMock {
   /** Transition types of each started view transition, in start order. */
   readonly startedTypes: (readonly string[])[];
+  readonly rejectNextReady: (error: DOMException) => void;
 }
 
 interface BrowserVisibilityStateMock {
@@ -484,6 +485,30 @@ export function createTestMocks(getSignal: () => AbortSignal) {
         const original = defineWindowProperty(window, "isSecureContext", true);
         restoreOnAbort(getSignal(), () => {
           restoreWindowProperty(window, "isSecureContext", original);
+        });
+      },
+      fullscreen: (): void => {
+        const original = defineWindowProperty(
+          document,
+          "fullscreenElement",
+          null,
+        );
+        const request = defineWindowProperty(
+          HTMLElement.prototype,
+          "requestFullscreen",
+          function (this: HTMLElement) {
+            defineWindowProperty(document, "fullscreenElement", this);
+            document.dispatchEvent(new Event("fullscreenchange"));
+            return Promise.resolve();
+          },
+        );
+        restoreOnAbort(getSignal(), () => {
+          restoreWindowProperty(
+            HTMLElement.prototype,
+            "requestFullscreen",
+            request,
+          );
+          restoreWindowProperty(document, "fullscreenElement", original);
         });
       },
       fedCm: (options: BrowserFedCmOptions = {}): void => {
@@ -1111,16 +1136,29 @@ function createMockWindow(): MockWindow {
 // immediately because tests have no rendering steps to capture.
 function mockViewTransition(signal: AbortSignal): BrowserViewTransitionMock {
   const startedTypes: (readonly string[])[] = [];
+  let nextReadyError: DOMException | undefined;
   const startViewTransitionDescriptor = defineWindowProperty(
     document,
     "startViewTransition",
     (options: StartViewTransitionOptions): ViewTransition => {
       startedTypes.push([...(options.types ?? [])]);
-      const updateCallbackDone = Promise.resolve(options.update?.());
+      const updateCallbackDone = (async () => {
+        await options.update?.();
+      })();
+      // A failed update rejects all three promises. A skipped animation
+      // can reject ready even when the update and finished both succeed.
+      async function animation(error?: DOMException) {
+        await updateCallbackDone;
+        if (error) {
+          throw error;
+        }
+      }
+      const ready = animation(nextReadyError);
+      nextReadyError = undefined;
       return {
         updateCallbackDone,
-        ready: updateCallbackDone,
-        finished: updateCallbackDone,
+        ready,
+        finished: animation(),
       } as ViewTransition;
     },
   );
@@ -1145,7 +1183,12 @@ function mockViewTransition(signal: AbortSignal): BrowserViewTransitionMock {
       startViewTransitionDescriptor,
     );
   });
-  return { startedTypes };
+  return {
+    startedTypes,
+    rejectNextReady(error) {
+      nextReadyError = error;
+    },
+  };
 }
 
 function mockMatchMedia(

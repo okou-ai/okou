@@ -145,13 +145,18 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
             composerService = failingComposerService(onSend = { submissions += it }),
         ) { model, _ ->
             runCurrent()
-            val draft = (model.state.opening as OpeningWorkspace.Cached).draftComposer
+            val cached = model.state.opening as OpeningWorkspace.Cached
+            val draft = checkNotNull(model.state.workspaceModels()?.composer)
+            assertSame(cached.draftComposer, draft)
             val target = ComposerTarget()
             step { draft.open(target) }
             step { draft.edit(target, "Before verification") }
             open(verification)
             assertEquals(Stage.Unavailable, model.stage)
             val opened = model.state.opening as OpeningWorkspace.Authorized
+            val retrying = checkNotNull(model.state.workspaceModels())
+            assertSame(opened.composer, retrying.composer)
+            assertSame(opened.history, retrying.authorizedHistory)
             step { opened.composer.open(target) }
             step {
                 model.retry()
@@ -172,11 +177,13 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun firstSendConfirmedViaObserveInputEmitsMessageAcceptedOnlyForInteractiveSends() {
+    fun foregroundReturnConfirmsOnlyTheCurrentProcessFirstSend() {
         val journalDir = temporary.newFolder()
-        var currentDisposition: TextDisposition? = null
-        val service = failingComposerService(onObserve = { _, _ -> currentDisposition })
-        // Prior launch leaves an unconfirmed pending send in ComposerJournalStore before dying.
+        val observations = mutableListOf<String>()
+        val service = failingComposerService { _, eventId ->
+            observations += eventId
+            TextDisposition.Consumed
+        }
         check(composerService = service, journalDirectory = journalDir) { model, _ ->
             runCurrent()
             val target = ComposerTarget()
@@ -188,28 +195,33 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                     .pending
             assertNotNull(actual)
         }
-        // Cold launch replays and settles the persisted send without emitting messageAccepted;
-        // an interactive send in the new launch still emits messageAccepted via observeInput.
-        currentDisposition = TextDisposition.Consumed
+        // A new process restores drafts, not an earlier process's pending first input.
         check(composerService = service, journalDirectory = journalDir) { model, _ ->
             var acceptedSignals = 0
             val collector =
                 backgroundScope.launch(StandardTestDispatcher(testScheduler)) {
                     model.messageAccepted.collect { acceptedSignals++ }
                 }
-            runCurrent()
+            step { model.foregroundChanged(true) }
             advanceAndRun(4_000)
             val composer = model.readyWorkspace().composer
             val target = ComposerTarget()
             step { composer.open(target) }
             assertNull(composer.uiState.value.entry(target).pending)
+            assertTrue(observations.isEmpty())
             assertEquals(0, acceptedSignals)
             step {
                 composer.edit(target, "Interactive recovered message")
                 composer.send(target)
             }
+            step { model.foregroundChanged(false) }
+            advanceAndRun(4_000)
             assertEquals(0, acceptedSignals)
-            expectAfter(4_000) { assertEquals(1, acceptedSignals) }
+            val pending = checkNotNull(composer.uiState.value.entry(target).pending)
+            assertTrue(observations.isEmpty())
+            step { model.foregroundChanged(true) }
+            assertEquals(listOf(pending.eventId), observations)
+            assertEquals(1, acceptedSignals)
             collector.cancel()
         }
     }
@@ -285,7 +297,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     private val codexResetRequest =
-        ConversationWorkspaceRequest.Reset(
+        CodexResetRequest(
             "22222222-2222-4222-8222-222222222222",
             "33333333-3333-4333-8333-333333333333",
         )
@@ -350,12 +362,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
     private suspend fun CodexResetModel.readAccount(): CodexResetModel.Entry {
         activate(codexResetRequest)
-        return state
-            .first { snapshot ->
-                snapshot[codexResetRequest]?.phase?.let { it != CodexResetModel.Phase.Reading } ==
-                    true
-            }
-            .getValue(codexResetRequest)
+        return observe(codexResetRequest).first { it.phase != CodexResetModel.Phase.Reading }
     }
 
     private fun resetKey(call: RecordedRequest): String =
@@ -1470,6 +1477,10 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             runCurrent()
             val cached = model.state.opening as OpeningWorkspace.Cached
             val lease = checkNotNull(model.workspaceCache)
+            val display = checkNotNull(model.state.workspaceModels())
+            assertSame(cached.chats, display.cachedStartupChats)
+            assertSame(cached.history, display.history)
+            assertNull(display.authorizedHistory)
             assertEquals(chat.id, cached.chats.uiState.value.threads.single().id)
             assertEquals(unread.unreadAt, cached.chats.uiState.value.displayUnreadAt)
 
@@ -1484,6 +1495,11 @@ class SessionEntryModelTest : SessionModelTestFixture() {
 
             step { model.chooseWorkspace("org-b") }
             assertEquals("org-b", model.readyWorkspaceId)
+            val selected = checkNotNull(model.state.workspaceModels())
+            assertEquals("org-b", selected.identity.workspaceId)
+            assertSame(model.readyWorkspace().history, selected.authorizedHistory)
+            assertNotSame(display.history, selected.history)
+            assertNotSame(ready.composer, selected.composer)
             assertNotSame(ready.entries, model.readyWorkspace().entries)
             assertNotSame(ready.entries.realtime, model.readyWorkspace().entries.realtime)
             assertTrue(lease.retired)
@@ -1550,6 +1566,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             val lease = checkNotNull(model.workspaceCache)
             step { verification.completeExceptionally(httpError(403)) }
             val _ = model.assertRetired(Stage.AccessRemoved)
+            assertNull(model.state.workspaceModels())
             assertTrue(resources.single().closed)
             assertNull(model.workspaceCache)
             assertTrue(lease.retired)

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.24.12](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.11...runner-lifecycle-v0.24.12) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** preserve home handoffs and distinguish session backup failures ([#60486](https://github.com/okou-ai/okou/issues/60486)) ([0be1d78](https://github.com/okou-ai/okou/commit/0be1d7871fed80b2acc6614ad6fb8f8c8acb45f9))
+
+## [0.24.11](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.10...runner-lifecycle-v0.24.11) (2026-12-28)
+
+## [0.24.10](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.9...runner-lifecycle-v0.24.10) (2026-12-28)
+
 ## [0.24.9](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.8...runner-lifecycle-v0.24.9) (2026-12-28)
 
 ## [0.24.8](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.7...runner-lifecycle-v0.24.8) (2026-12-25)

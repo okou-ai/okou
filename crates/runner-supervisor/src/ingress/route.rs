@@ -2,9 +2,12 @@ use hyper::Uri;
 use runner_types::ids::RunId;
 use uuid::Uuid;
 
+use super::run_control::BatchRoute;
+
 pub(super) enum ControlRoute {
     Health,
     MemoryWarm,
+    Batch(BatchRoute),
     Dispatch(RunId),
     Activity(RunId),
     WssTicket(RunId),
@@ -28,6 +31,9 @@ impl IngressRoute {
             _ => {}
         }
         if let Some(rest) = path.strip_prefix("control/runs/") {
+            if let Some(batch) = BatchRoute::from_path(rest) {
+                return Some(Self::Control(ControlRoute::Batch(batch)));
+            }
             let (run, action) = rest.split_once('/')?;
             let run_id = canonical_uuid(run)?.into();
             let control = match action {
@@ -43,7 +49,7 @@ impl IngressRoute {
     }
 }
 
-fn canonical_uuid(segment: &str) -> Option<Uuid> {
+pub(super) fn canonical_uuid(segment: &str) -> Option<Uuid> {
     let id = segment.parse::<Uuid>().ok()?;
     (id.as_hyphenated().encode_lower(&mut Uuid::encode_buffer()) == segment).then_some(id)
 }
