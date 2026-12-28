@@ -44,4 +44,20 @@ final class DisplayCatalogTests: XCTestCase {
     XCTAssertEqual(catalog.epoch, 2)
     XCTAssertEqual(moved.size(flags: 57).0, 3840)
   }
+
+  func testCaptureRecoveryRenewsTheEpochWithoutSelectingADifferentDisplay() {
+    var catalog = DisplayCatalog()
+    _ = catalog.update([main, left], primary: main.id)
+    _ = catalog.update([main, left], primary: main.id, requested: 2)
+    let before = catalog.packet(flags: 41)
+    XCTAssertTrue(catalog.update([main, left], primary: main.id, restarting: true))
+    XCTAssertEqual(catalog.epoch, 3)
+    // Only the epoch changes. The viewer still owns the selection sequence.
+    XCTAssertEqual(catalog.packet(flags: 41).dropFirst(4), before.dropFirst(4))
+
+    XCTAssertTrue(catalog.update([main], primary: main.id, restarting: true))
+    XCTAssertEqual(catalog.epoch, 4)
+    XCTAssertNil(catalog.current)
+    XCTAssertEqual(catalog.active, 0)
+  }
 }

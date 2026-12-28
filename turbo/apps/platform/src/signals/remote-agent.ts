@@ -182,6 +182,42 @@ function createAgentPanel(location: "sidebar" | "standalone") {
 export const agentPanel = createAgentPanel("sidebar");
 export const standaloneAgent = createAgentPanel("standalone");
 
+// Detach and the final catalog can arrive in either order. A viewer can
+// also detach from a live session, so only its own ended entry confirms exit.
+function agentRequests(channel: ReturnType<typeof agentChannel>) {
+  let name: string | undefined;
+  let detached = false;
+  function confirmedExit(catalog: Catalog) {
+    return (
+      detached &&
+      catalog.sessions.some((s) => {
+        return s.name === name && s.state === "ended";
+      })
+    );
+  }
+  return {
+    get name() {
+      return name;
+    },
+    write(packet: Parameters<typeof channel.send>[0]) {
+      if ("name" in packet) {
+        name = packet.name;
+        detached = false;
+      }
+      return channel.send(packet);
+    },
+    finish(type: "detached" | "stopped" | "unavailable", catalog: Catalog) {
+      detached = type === "detached";
+      return type === "stopped" || confirmedExit(catalog)
+        ? "empty"
+        : "unavailable";
+    },
+    ended(catalog: Catalog, phase: Phase, selected: string | undefined) {
+      return phase === "unavailable" && !selected && confirmedExit(catalog);
+    },
+  };
+}
+
 function createAgentReader({
   session$,
   input,
@@ -205,19 +241,11 @@ function createAgentReader({
     ) => {
       const channel = agentChannel(stream);
       const latency = session.networkStats?.()?.rttMs;
-      // Stopped and unavailable replies have no name. Correlate them with
-      // the request on this stream, even if history changed in the meantime.
-      let sentName: string | undefined;
-      function write(packet: Parameters<typeof channel.send>[0]) {
-        if ("name" in packet) {
-          sentName = packet.name;
-        }
-        return channel.send(packet);
-      }
+      const requests = agentRequests(channel);
       // The viewer id is issued by the host and is valid only on this stream.
       let viewer: string | undefined;
       const controlledId = () => {
-        return get(phase$) === "ready" && sentName === get(session$)
+        return get(phase$) === "ready" && requests.name === get(session$)
           ? viewer
           : undefined;
       };
@@ -243,6 +271,8 @@ function createAgentReader({
               });
               if (get(phase$) === "connecting") {
                 set(attach$);
+              } else if (requests.ended(frame, get(phase$), get(session$))) {
+                set(phase$, "empty");
               }
               break;
             }
@@ -257,7 +287,7 @@ function createAgentReader({
               break;
             }
             case "snapshot": {
-              if (sentName !== frame.name) {
+              if (requests.name !== frame.name) {
                 break;
               }
               const runtime = await get(terminalRuntime$);
@@ -292,20 +322,17 @@ function createAgentReader({
                 break;
               }
               viewer = undefined;
-              if (sentName !== get(session$) && get(session$)) {
+              if (requests.name !== get(session$) && get(session$)) {
                 set(attach$);
                 break;
               }
-              set(
-                clearSelection$,
-                frame.type === "stopped" ? "empty" : "unavailable",
-              );
+              set(clearSelection$, requests.finish(frame.type, get(catalog$)));
               break;
             }
           }
         }
       }
-      await Promise.all([set(input.write$, write, signal), receive()]);
+      await Promise.all([set(input.write$, requests.write, signal), receive()]);
     },
   );
 }
