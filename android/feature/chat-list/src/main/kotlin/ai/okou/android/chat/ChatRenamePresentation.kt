@@ -135,6 +135,27 @@ class ProjectCreationEditor(
     val needsComputers: Boolean
         get() = browser != null || folder != null
 
+    internal fun submit(
+        name: String,
+        selection: ProjectFolder?,
+        computers: ProjectComputers?,
+        create: (String, ProjectFolder?) -> Unit,
+    ) {
+        val current = folder
+        if (
+            browser != null ||
+                revoked ||
+                field.normalizedName != name ||
+                !current.matchesBinding(selection?.connectionId, selection?.path)
+        )
+            return
+        if (current != null && (computers == null || computers.removed(current.connectionId))) {
+            revoked = true
+            return
+        }
+        if (field.submitProjectName() != null) create(name, current)
+    }
+
     internal fun selectFolder(choice: ProjectFolder?) {
         folder = choice
         revoked = false

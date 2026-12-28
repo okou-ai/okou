@@ -17,12 +17,10 @@ data class ProjectComputer(
 class ProjectComputers(
     val devices: List<ProjectComputer>?,
     val failed: Boolean,
-    val denied: Boolean,
     val retry: () -> Unit,
+    val removed: (String) -> Boolean = { id -> devices?.none { it.connectionId == id } == true },
     val list: suspend (String, String?) -> FolderRead,
-) {
-    fun removed(id: String): Boolean = denied || devices?.none { it.connectionId == id } == true
-}
+)
 
 sealed interface FolderRead {
     data class Listing(
