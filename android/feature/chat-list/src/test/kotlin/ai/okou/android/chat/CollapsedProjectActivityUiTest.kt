@@ -512,6 +512,12 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         compose.waitForIdle()
     }
 
+    private fun updateProjectFrame(update: () -> Unit) {
+        // Deliver state changes before advancing the single frame under test.
+        updateAndSettle(update)
+        nextFrameAndSettle()
+    }
+
     @Test
     @Config(
         qualifiers = "ar-rEG-ldrtl-w320dp-h800dp-mdpi",
@@ -555,8 +561,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                     assertFalse("Icon $i has already settled", frame[i].contentEquals(open[i]))
                 }
             }
-            compose.runOnIdle { animationScale.floatValue = 0f }
-            nextFrameAndSettle()
+            updateProjectFrame { animationScale.floatValue = 0f }
             assertTrue(open.contentDeepEquals(icons()))
             project.toggle(expand = false)
             assertTrue(closed.contentDeepEquals(icons()))
@@ -596,14 +601,12 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         assertTrue(hasBadge())
         assertMissing("Project chat")
         compose.runWithManualClock {
-            compose.runOnUiThread { indicators = running }
-            nextFrameAndSettle()
+            updateProjectFrame { indicators = running }
             advanceAndSettle(200)
             header.assert(stateDesc("Active 1"))
             unreadBadge.assertDoesNotExist()
 
-            compose.runOnUiThread { indicators = unread }
-            nextFrameAndSettle()
+            updateProjectFrame { indicators = unread }
             advanceAndSettle(200)
             unreadBadge.assertIsDisplayed()
             header.toggle(expand = true)
@@ -613,8 +616,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             assertFalse(hasBadge())
             text("Project chat").assertIsDisplayed()
 
-            compose.runOnUiThread { indicators = running }
-            nextFrameAndSettle()
+            updateProjectFrame { indicators = running }
             header.toggle(expand = false)
             advanceAndSettle(32)
             assertFalse(hasBadge())
@@ -623,8 +625,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
 
             header.toggle(expand = true)
             advanceAndSettle(1_000)
-            compose.runOnUiThread { indicators = EmptyIndicators }
-            nextFrameAndSettle()
+            updateProjectFrame { indicators = EmptyIndicators }
             header.toggle(expand = false)
             advanceAndSettle(160)
             assertFalse(hasBadge())
@@ -634,11 +635,10 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             header.assert(noStateDesc)
             assertMissing("Project chat")
 
-            compose.runOnUiThread {
+            updateProjectFrame {
                 animationScale.floatValue = 0f
                 indicators = unread
             }
-            nextFrameAndSettle()
             unreadBadge.assertIsDisplayed()
             header.assert(stateDesc("Unread 1"))
             header.toggle(expand = true)
