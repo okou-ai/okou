@@ -58,7 +58,7 @@ internal constructor(
 
     /** Only a superseded attempt known not to have run may return to the unsent choices. */
     internal fun recoverUnsent(): ConversationModelEdits {
-        val flight = checkNotNull(sending)
+        val flight = sending ?: return this
         val previous = flight.edit
         val replacement = pending.firstOrNull { it.replacesEffortOf(previous) }
         val switch = pending.firstOrNull()?.takeIf { it.isModelSwitch }
@@ -87,7 +87,7 @@ internal constructor(
         val next = remaining.firstOrNull()
         return ConversationModelEdits(
             inFlight =
-                if (waitingForHttp) ModelSubmission.Replayed
+                if (waitingForHttp) ModelSubmission.AwaitingResponse
                 else next?.let { ModelSubmission.Sending(it) },
             pending = if (waitingForHttp) remaining else remaining.drop(1),
             deferredEfforts = if (next?.isModelSwitch == true) deferredEfforts else emptyMap(),
@@ -107,8 +107,8 @@ internal sealed interface ModelSubmission {
         val retryEffort: Effort? = edit.effort,
     ) : ModelSubmission
 
-    /** The list has confirmed the edit. Only the HTTP call still owns the slot. */
-    data object Replayed : ModelSubmission
+    /** Replay confirmed or displaced the edit. Only the HTTP call still owns the slot. */
+    data object AwaitingResponse : ModelSubmission
 }
 
 /** A user choice. An omitted speed preserves the tier, including an existing Ultrafast. */

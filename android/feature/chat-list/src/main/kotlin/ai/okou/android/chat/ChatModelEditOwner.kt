@@ -130,21 +130,24 @@ internal class ChatModelEditOwner(
         if (queues.isEmpty()) return queues
         return queues.mapValues { (threadId, edits) ->
             val sending = edits.sending
+            if (sending == null && edits.pending.isEmpty()) return@mapValues edits
             val receipt = sending?.request?.serviceTierEventId
             val received = receipt in changes.replayedModelEvents
-            // A local switch establishes its own model. An effort or speed edit follows
-            // the list's selections even while the request is still awaiting its receipt.
-            val switchReceipt = receipt.takeIf { sending?.edit?.isModelSwitch == true }
-            if (!received && (edits.pending.isEmpty() || switchReceipt != null))
-                return@mapValues edits
+            // An explicit local switch owns its choices, including a recoverable effort.
+            if (!received && edits.hasPendingModelSwitch) return@mapValues edits
 
+            var active = sending?.edit.takeUnless { received }
             var pending = edits.pending
-            if (pending.firstOrNull()?.isModelSwitch == false) {
-                changes.forEachModelSelection(threadId, switchReceipt) {
-                    pending = pending.rebaseOn(it)
+            if (active != null || pending.firstOrNull()?.isModelSwitch == false) {
+                val switchReceipt = receipt.takeIf { sending?.edit?.isModelSwitch == true }
+                changes.forEachModelSelection(threadId, switchReceipt) { model ->
+                    // A departure also retires the current setting from display and retry.
+                    // Keep its HTTP slot until the actual outcome is known.
+                    active = active?.takeIf { it.appliesTo(model) }
+                    pending = pending.rebaseOn(model)
                 }
             }
-            if (sending != null && !received) edits.copy(pending = pending)
+            if (active != null) edits.copy(pending = pending)
             else edits.settle(pending.rebaseOnThread(threadId), waitingForHttp = true)
         }
     }

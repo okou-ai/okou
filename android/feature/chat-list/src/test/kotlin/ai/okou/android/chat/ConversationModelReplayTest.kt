@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalOptional.Present
 import ai.okou.android.api.generated.ChatArchive
@@ -160,6 +161,90 @@ internal class ConversationModelReplayTest : ChatListTestFixture() {
     @Test
     fun remoteRoundTripRetiresInterveningSettingsEvenWhenTheWriteIsRejected() =
         checkInterveningModel(separate = false, rejected = true)
+
+    @Test
+    fun aLateThrottleCannotRestoreFastAfterARemoteRoundTrip() =
+        refreshedModelTest(service) { _, model ->
+            service.listRead = { page(events(18, "a")) }
+            refreshList(model)
+            runStep { model.saveConversationModel(CHAT_PERSONAL, "a", null, true) }
+            model.saveConversationModel(CHAT_PERSONAL, "a", null, false)
+            assertEquals(Present(FAST), requests.single().codexServiceTier)
+            assertNull(model.displayedChat.serviceTier)
+
+            publish(model, events(20, "b") + events(22, "a"))
+            val shown = model.displayedChat
+            holdResponse = false
+            reject(response, ApiFailure.Http(429, null, null, 10L))
+            advanceAndRun(10_000L)
+
+            assertEquals(1, requests.size)
+            assertNull(shown.serviceTier)
+            assertEquals(shown, model.confirmedChat)
+            assertTrue(model.uiState.value.conversationModelEdits.isEmpty())
+        }
+
+    @Test
+    fun anExplicitReturnKeepsTheThrottledEffortAcrossRemoteSelections() =
+        refreshedModelTest(service) { _, model ->
+            service.listRead = { page(events(18, "a", low = true)) }
+            refreshList(model)
+            runStep { model.saveConversationModel(CHAT_PERSONAL, "a", Effort.HIGH, null) }
+            model.selectConversationModel(CHAT_PERSONAL, "b", Effort.entries)
+            model.selectConversationModel(CHAT_PERSONAL, "a", Effort.entries)
+
+            publish(model, events(20, "c") + events(22, "a"))
+            assertEquals("HIGH", model.displayedChat.modelSettings?.get("a")?.effort?.name)
+            holdResponse = false
+            reject(response, ApiFailure.Http(429, null, null, 10L))
+
+            assertEquals(listOf(Effort.HIGH, Effort.HIGH), requests.map { it.reasoningEffort })
+            assertEquals(Present(null), requests.last().codexServiceTier)
+            assertEquals("HIGH", model.confirmedChat.modelSettings?.get("a")?.effort?.name)
+            assertTrue(model.uiState.value.conversationModelEdits.isEmpty())
+        }
+
+    @Test
+    fun aDisplacedRequestCanStillSucceedBeforeTheNextChoiceIsSent() =
+        refreshedModelTest(service) { _, model ->
+            service.listRead = { page(events(18, "a")) }
+            refreshList(model)
+            runStep { model.saveConversationModel(CHAT_PERSONAL, "a", Effort.HIGH, null) }
+            publish(model, events(20, "b") + events(22, "a", low = true))
+            assertEquals("LOW", model.displayedChat.modelSettings?.get("a")?.effort?.name)
+
+            runStep { model.saveConversationModel(CHAT_PERSONAL, "a", null, true) }
+            assertEquals(PRIORITY, model.displayedChat.serviceTier)
+            assertEquals(1, requests.size)
+            runStep { response.complete(Unit) }
+
+            assertEquals(listOf(Effort.HIGH, null), requests.map { it.reasoningEffort })
+            assertEquals(Present(FAST), requests.last().codexServiceTier)
+            assertEquals("HIGH", model.confirmedChat.modelSettings?.get("a")?.effort?.name)
+            assertEquals(PRIORITY, model.confirmedChat.serviceTier)
+            assertTrue(model.uiState.value.conversationModelEdits.isEmpty())
+        }
+
+    @Test
+    fun aRemoteDepartureDuringBackoffRetiresTheEffortRetry() =
+        refreshedModelTest(service) { _, model ->
+            service.listRead = { page(events(18, "a")) }
+            refreshList(model)
+            runStep { model.saveConversationModel(CHAT_PERSONAL, "a", Effort.HIGH, null) }
+            holdResponse = false
+            reject(response, ApiFailure.Http(429, null, null, 10L))
+            assertEquals("HIGH", model.displayedChat.modelSettings?.get("a")?.effort?.name)
+
+            publish(model, events(20, "b"))
+            publish(model, events(22, "a", low = true))
+            val shown = model.displayedChat
+            advanceAndRun(10_000L)
+
+            assertEquals(1, requests.size)
+            assertEquals("LOW", shown.modelSettings?.get("a")?.effort?.name)
+            assertEquals(shown, model.confirmedChat)
+            assertTrue(model.uiState.value.conversationModelEdits.isEmpty())
+        }
 
     private fun checkEarlierSwitches(split: Boolean) =
         refreshedModelTest(service) { _, model ->
