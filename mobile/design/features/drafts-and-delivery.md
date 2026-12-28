@@ -96,9 +96,13 @@ available through slow uploads and reopening. The same limits apply to shares.
 | Android | `512 MiB` | `File exceeds 512 MiB` |
 | iOS | `512 MB` | `File too large (max 512 MB).` |
 
-Place a horizontally scrolling row above the composer with `8` gaps. Each chip
-has a `40 × 40` thumbnail or `file` icon, filename, status and `circle-x`
-removal. Show `Waiting to upload…`, `Uploading N%` or `Checking uploaded file…`.
+Place a horizontally scrolling row above the composer with `8` gaps. Scale
+chip width with text (`240sp` on Android, `240pt` at the default text size on
+iOS) and cap it at the available width. Each chip has a `40 × 40` thumbnail
+or `file` icon, filename, status and `circle-x` removal. During upload, overlay
+the thumbnail with a scrim and spinner. Show `Waiting to upload…`,
+`Uploading N%` or `Checking uploaded file…`.
+
 Recover temporary failures quietly. Never restart a cancelled, inaccessible,
 refused or already transferred file awaiting confirmation. Preserve other files
 and text. After failure show the reason in `Error` and a separate
@@ -113,9 +117,8 @@ items in selection order. A wholly invalid selection leaves the draft and any
 file being replaced untouched.
 
 Use `FloatingControl` chips with [control corners](../shared/foundations.md#spacing-shape-and-accessibility).
-Scale the `240sp` width with text up to available space. Overlay the thumbnail with a scrim and spinner
-during upload. Show `GIF` at bottom-start for uploaded animations only when
-clear of progress or errors.
+Show `GIF` at bottom-start for uploaded animations only when clear of
+progress or errors.
 
 - Open images, videos, PDFs and audio in their [viewers](media-viewers.md).
   Also preview supported text, Markdown, JSON, CSV, TSV and code files up to
@@ -134,9 +137,9 @@ clear of progress or errors.
 
 ### iOS files
 
-Use `240pt` chips without an animation badge. Require retry or removal of any
-failed file before sending. For a missing upload with a readable local copy,
-offer retry with `File unavailable. Retry to upload it again.` Otherwise show
+Omit the animation badge. Require retry or removal of any failed file before
+sending. For a missing upload with a readable local copy, offer retry with
+`File unavailable. Retry to upload it again.` Otherwise show
 `File unavailable. Remove it and choose it again.` with removal only.
 
 ## Send and queue
@@ -229,8 +232,9 @@ For queued triggers see [Automation Queue](conversation-tools.md#automation-queu
 - Share into an occupied Android draft. In the iOS Share Extension, compare
   dismissal during initial consent and upload, after an unconfirmed send
   and while retrying.
-- Try mixed file types, large text and an unreadable replacement. Check that
-  retry, removal and any skip confirmation affect only the intended items.
+- Check chip width with large text in a narrow window. Try mixed file types
+  and an unreadable replacement. Verify that retry, removal and any skip
+  confirmation affect only the intended items.
 - Type while sending and check the next draft after rejection or interruption.
 - Compare first-send recovery inside and outside a Project. Confirm that a
   status check never creates a duplicate.

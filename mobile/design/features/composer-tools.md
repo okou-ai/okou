@@ -150,9 +150,9 @@ workflows when Project access or skills are unavailable.
 
 Offer titled chats, artifacts from the user's visible chats across the workspace
 (including outside Projects), linked computers and connected-folder files and
-directories. Include shared and offline computers. Exclude phones and devices
-without connections. Disambiguate artifacts by source chat. Project names can
-label chats but are not results.
+directories. List linked Android phones as computers. Include shared and
+offline devices. Omit devices without a connection. Disambiguate artifacts
+by source chat. Project names can label chats but are not results.
 
 Insert one bound [inline reference](../shared/foundations.md#inline-references).
 A single arrow press crosses it and Backspace removes it as a unit. Allow a
@@ -194,5 +194,6 @@ a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
   dismissal and failed saves against the saved settings.
 - Compare a workflow and two same-name skills. Verify keyboard choice after
   the list changes and in a short window.
-- Check offline computers, revoked access and repeated profile names. Delete
-  one reference and verify neighboring text and bindings.
+- Compare a linked Android phone with an unlinked device. Check offline
+  computers, revoked access and repeated profile names. Delete one reference
+  and verify neighboring text and bindings.
