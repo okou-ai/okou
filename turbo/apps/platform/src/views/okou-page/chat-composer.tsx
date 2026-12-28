@@ -907,6 +907,23 @@ function findPresentationTemplateTheme(
   );
 }
 
+function resolvePresentationTemplateTheme(
+  item: PresentationTemplateItem,
+  savedThemeId: string | undefined,
+): PresentationTemplateTheme {
+  if (savedThemeId !== undefined) {
+    const saved = PRESENTATION_TEMPLATE_THEME_OPTIONS.find((theme) => {
+      return theme.id === savedThemeId;
+    });
+    if (saved !== undefined) {
+      return saved;
+    }
+  }
+  return findPresentationTemplateTheme(
+    defaultPresentationTemplateThemeId(item),
+  );
+}
+
 function presentationTemplateThemePreviewSwatches(
   theme: PresentationTemplateThemeOption,
 ): readonly { readonly color: string; readonly id: string }[] {
@@ -1832,15 +1849,14 @@ export function ComposerPresentationRecommendations({
 
 function PresentationColorSwatches({
   item,
+  theme,
   onPreview,
 }: {
   readonly item: PresentationTemplateItem;
+  readonly theme: PresentationTemplateThemeOption;
   readonly onPreview: () => void;
 }) {
   const { t } = useTranslation();
-  const theme = findPresentationTemplateTheme(
-    defaultPresentationTemplateThemeId(item),
-  );
   const label = t(($) => {
     return $.chat.taskChips.colorPlay;
   });
@@ -1864,6 +1880,65 @@ function PresentationColorSwatches({
           );
         })}
     </IconButton>
+  );
+}
+
+function ThemedPresentationTemplateCard({
+  item,
+  page,
+  showSwatches,
+  signals,
+  onPreview,
+  onSelect,
+}: {
+  readonly item: PresentationTemplateItem;
+  readonly page: boolean;
+  readonly showSwatches: boolean | undefined;
+  readonly signals: ComposerSignals;
+  readonly onPreview: () => void;
+  readonly onSelect: (value: GenerationTemplateRequest) => void;
+}) {
+  const themeIdBySlug = useGet(
+    signals.template.presentationTemplateThemeIdBySlug$,
+    {
+      equalityFn: (previous, next) => {
+        return previous[item.slug] === next[item.slug];
+      },
+    },
+  );
+  const selectedTheme = resolvePresentationTemplateTheme(
+    item,
+    themeIdBySlug[item.slug],
+  );
+  return (
+    <TemplateSuggestionCard
+      title={item.title}
+      page={page}
+      captionAction={
+        showSwatches ? (
+          <PresentationColorSwatches
+            item={item}
+            theme={selectedTheme}
+            onPreview={onPreview}
+          />
+        ) : undefined
+      }
+      previewTone={lightPresentationCovers.has(item.slug) ? "light" : "dark"}
+      onPreview={onPreview}
+      onSelect={() => {
+        onSelect(
+          toPresentationGenerationTemplate(
+            item,
+            presentationTemplateColorSystemId(selectedTheme.id),
+          ),
+        );
+      }}
+    >
+      <TemplateCoverImage
+        coverUrl={presentationTemplateCoverImage(item, selectedTheme)}
+        ambient
+      />
+    </TemplateSuggestionCard>
   );
 }
 
@@ -1944,7 +2019,6 @@ function PresentationRail({
           ratio: "aspect-video",
         })
       : items.map((item) => {
-          const showcase = ambientShowcase(item);
           const onPreview = () => {
             previewRecommendation({
               type: "presentation",
@@ -1956,19 +2030,25 @@ function PresentationRail({
               },
             });
           };
+          if (hasPresentationTemplateThemes(item)) {
+            return (
+              <ThemedPresentationTemplateCard
+                key={item.slug}
+                item={item}
+                page={page}
+                showSwatches={showSwatches}
+                signals={signals}
+                onPreview={onPreview}
+                onSelect={selection.onChange}
+              />
+            );
+          }
+          const showcase = ambientShowcase(item);
           return (
             <TemplateSuggestionCard
               key={item.slug}
               title={item.title}
               page={page}
-              captionAction={
-                showSwatches && hasPresentationTemplateThemes(item) ? (
-                  <PresentationColorSwatches
-                    item={item}
-                    onPreview={onPreview}
-                  />
-                ) : undefined
-              }
               previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
@@ -2181,8 +2261,9 @@ function presentationTemplatePreviewSelection(
       themeId: defaultPresentationTemplateThemeId(item),
     };
   }
-  const selectedTheme = findPresentationTemplateTheme(
-    themeIdBySlug[item.slug] ?? defaultPresentationTemplateThemeId(item),
+  const selectedTheme = resolvePresentationTemplateTheme(
+    item,
+    themeIdBySlug[item.slug],
   );
   return {
     index: Math.max(0, Math.floor(slideIndex)),

@@ -7,6 +7,7 @@ import {
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   act,
+  cleanup,
   fireEvent,
   screen,
   waitFor,
@@ -22,6 +23,7 @@ import userEvent from "@testing-library/user-event";
 import {
   captureTemplateSubmission,
   deck,
+  presentationPart,
   serveDeck,
 } from "./template-submission-fixtures.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -137,6 +139,12 @@ test("opening a template preview stops active hover clips and reopens with the s
   ).resolves.toHaveAttribute("aria-pressed", "true");
 });
 
+function swatchColors(button: HTMLElement): string[] {
+  return Array.from(button.querySelectorAll("span"), (dot) => {
+    return dot.style.backgroundColor;
+  });
+}
+
 test.each([false, true])(
   "color swatches open the existing preview without applying the template (template page: %s)",
   async (page) => {
@@ -152,17 +160,31 @@ test.each([false, true])(
     });
     const editor = await screen.findByLabelText("Message");
     click(await findAction("button", "Presentation"));
+    const card = await findAction("button", deck.title);
     const colors = await findAction("button", "Color Play · " + deck.title);
+    const otherCard = await findAction("button", "Numbered boardroom");
+    const otherColors = await findAction(
+      "button",
+      "Color Play · Numbered boardroom",
+    );
+    const initialSwatches = swatchColors(colors);
+    const otherInitialSwatches = swatchColors(otherColors);
+    const initialCover = card.querySelector("img")?.getAttribute("src");
+    const otherInitialCover = otherCard
+      .querySelector("img")
+      ?.getAttribute("src");
     expect(queryAction("button", "Color Play · Chalkboard")).toBeNull();
     colors.focus();
     await userEvent.keyboard("{Enter}");
     const preview = await screen.findByRole("dialog");
-    await findAction("button", "Deep dive", preview);
+    click(await findAction("button", "Deep dive", preview));
     await userEvent.keyboard("{Escape}");
     await waitFor(() => {
       expect(colors).toHaveFocus();
     });
     expect(editor).not.toHaveTextContent(deck.title);
+    expect(swatchColors(colors)).toStrictEqual(initialSwatches);
+    expect(card.querySelector("img")?.getAttribute("src")).toBe(initialCover);
 
     click(getAction("tab", "Color Play"));
     click(await findAction("button", "Color Play · " + deck.title));
@@ -172,6 +194,92 @@ test.each([false, true])(
     await waitFor(() => {
       expect(editor).toHaveTextContent(deck.title);
     });
+    const updatedCard = await findAction("button", deck.title);
+    const updatedColors = await findAction(
+      "button",
+      "Color Play · " + deck.title,
+    );
+    expect(swatchColors(updatedColors)).toStrictEqual([
+      "#38C7B4",
+      "#5A93A8",
+      "#1F4A52",
+    ]);
+    expect(updatedCard.querySelector("img")?.getAttribute("src")).toContain(
+      "-ocean-deep-",
+    );
+    expect(
+      swatchColors(
+        await findAction("button", "Color Play · Numbered boardroom"),
+      ),
+    ).toStrictEqual(otherInitialSwatches);
+    expect(
+      (await findAction("button", "Numbered boardroom"))
+        .querySelector("img")
+        ?.getAttribute("src"),
+    ).toBe(otherInitialCover);
+  },
+);
+
+test.each([false, true])(
+  "confirmed presentation color theme persists across reload and is reused by direct card selection (template page: %s)",
+  async (page) => {
+    serveDeck(context, "<section data-slide>Revenue</section>");
+    const featureSwitches = {
+      [FeatureSwitchKey.PresentationColorSwatches]: true,
+      [FeatureSwitchKey.PresentationTemplatePage]: page,
+    };
+    await setupPage({
+      context,
+      path: "/",
+      host: "app.okou.ai",
+      featureSwitches,
+    });
+    click(await findAction("button", "Presentation"));
+    click(await findAction("button", "Color Play · " + deck.title));
+    const preview = await screen.findByRole("dialog");
+    click(await findAction("button", "Deep dive", preview));
+    click(getAction("button", "Use this template", preview));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    cleanup();
+    const sent = captureTemplateSubmission(context);
+    await setupPage({
+      context,
+      path: "/",
+      host: "app.okou.ai",
+      featureSwitches,
+    });
+    const editor = await screen.findByLabelText("Message");
+    await fill(editor, "Build the annual review.");
+    click(await findAction("button", "Presentation"));
+    const restoredCard = await findAction("button", deck.title);
+    const restoredColors = await findAction(
+      "button",
+      "Color Play · " + deck.title,
+    );
+    expect(swatchColors(restoredColors)).toStrictEqual([
+      "#38C7B4",
+      "#5A93A8",
+      "#1F4A52",
+    ]);
+    expect(restoredCard.querySelector("img")?.getAttribute("src")).toContain(
+      "-ocean-deep-",
+    );
+    expect(editor).not.toHaveTextContent(deck.title);
+
+    click(
+      page
+        ? await findAction("button", "Use template " + deck.title)
+        : restoredCard,
+    );
+    await waitFor(() => {
+      expect(editor).toHaveTextContent(deck.title);
+    });
+    click(await findAction("button", "Send"));
+    const parts = (await sent.promise).userMessage?.parts;
+    expect(parts).toContainEqual(presentationPart("color-system:ocean-deep"));
   },
 );
 
