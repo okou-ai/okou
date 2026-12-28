@@ -131,11 +131,12 @@ private fun VoicePlayer(
     var seconds by remember(owner, index) { mutableStateOf(duration) }
     val recorded = remember(owner) { mutableStateMapOf<Int, Double>() }
     val recordedSeconds = recorded[index]
-    val active = playback != null && playback.isActive(owner) && interactive && enabled
+    val canPlay = interactive && enabled && onRetry == null
+    val active = canPlay && playback != null && playback.isActive(owner)
     fun stop() {
         playback?.stop(owner)
     }
-    DisposableEffect(owner, interactive, enabled) { onDispose { stop() } }
+    DisposableEffect(owner, canPlay) { onDispose { stop() } }
     val position = remember(owner, index) { mutableLongStateOf(0L) }
     var playing by remember(owner, index, active) { mutableStateOf(false) }
     var liveTime: ProgressStateWithTickInterval? = null

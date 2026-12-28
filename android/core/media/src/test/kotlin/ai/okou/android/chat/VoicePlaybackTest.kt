@@ -361,6 +361,41 @@ class VoicePlaybackTest {
     }
 
     @Test
+    fun uploadFailureStopsLocalPlaybackAndRetryDoesNotRestartIt() {
+        val local = temporary.newFile("draft.wav")
+        val playback = playback()
+        var uploadFailed by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalVoicePlayback provides playback) {
+                OkouTheme {
+                    VoiceDraftPlayer(
+                        fileId = null,
+                        localFile = local,
+                        durationSeconds = 5,
+                        enabled = true,
+                        onRetry = if (uploadFailed) ({ uploadFailed = false }) else null,
+                    )
+                }
+            }
+        }
+        play().performClick()
+        awaitPlaying(local.name)
+        compose.runOnIdle {
+            checkNotNull(players.current).seekTo(2_300L)
+            uploadFailed = true
+        }
+        val retry = desc(R.string.voice_retry).assertIsEnabled()
+        assertEquals(0, players.activeCount)
+        retry.performClick()
+        play().assertIsEnabled()
+        assertEquals(1, players.created.size)
+        play().performClick()
+        awaitPlaying(local.name)
+        compose.runOnIdle { assertEquals(2_300L, checkNotNull(players.current).currentPosition) }
+        assertTrue(resolved.isEmpty())
+    }
+
+    @Test
     fun compactRetryUsesTheUploadActionEvenWithoutPlaybackAccess() {
         var failed by mutableStateOf(false)
         var retries = 0
