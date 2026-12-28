@@ -8,7 +8,11 @@ import {
 import { openNodeExec } from "../exec";
 import { TestNode, encodeJson, type NodeHandlers } from "./test-node";
 import { nodeTunnelFetch, type NodeTunnelRequest } from "../http";
-import { NodeTunnelError, startTunnelSession } from "../session";
+import {
+  type NativeTunnelLink,
+  NodeTunnelError,
+  startTunnelSession,
+} from "../session";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const encoder = new TextEncoder();
@@ -40,13 +44,13 @@ function fakeNode(open?: NodeHandlers["open"], welcome: unknown = WELCOME) {
   });
 }
 
-function start(link: TestNode) {
+function start(link: NativeTunnelLink, signal = new AbortController().signal) {
   return startTunnelSession(link, {
     expectedEndpointId: "test-node",
     ticket: "ticket",
     client: { kind: "cli", version: "test" },
     expectedNodeId: NODE_ID,
-    signal: new AbortController().signal,
+    signal,
   });
 }
 
@@ -230,9 +234,57 @@ describe("node tunnel session", () => {
     });
   });
 
-  it("completes the handshake and exposes the welcome", async () => {
+  it.each(["abort", "failure"])(
+    "preserves the first outcome while opening the control stream (%s first)",
+    async (first) => {
+      const controller = new AbortController();
+      const failure = new Error("Control stream unavailable");
+      let failOpen!: (error: Error) => void;
+      const opening = new Promise<never>((_, reject) => {
+        failOpen = reject;
+      });
+      const node = fakeNode();
+      const pending = start(
+        {
+          closed: node.closed,
+          streamCount: 0,
+          open() {
+            return opening;
+          },
+          close(reason) {
+            node.close(reason);
+          },
+        },
+        controller.signal,
+      );
+      if (first === "failure") failOpen(failure);
+      controller.abort();
+      if (first === "abort") failOpen(failure);
+      await expect(pending).rejects.toBe(
+        first === "failure" ? failure : controller.signal.reason,
+      );
+      await expect(node.closed).resolves.toBe("aborted");
+    },
+  );
+
+  it("preserves the caller's cancellation while waiting for welcome", async () => {
+    const controller = new AbortController();
+    const reason = new DOMException("Deadline exceeded", "TimeoutError");
+    const link = new TestNode({
+      control() {
+        controller.abort(reason);
+      },
+    });
+    await expect(start(link, controller.signal)).rejects.toBe(reason);
+    await expect(link.closed).resolves.toBe("aborted");
+    expect(link.streamCount).toBe(0);
+  });
+
+  it("hands off the session after welcome", async () => {
     const link = fakeNode();
-    const session = await start(link);
+    const controller = new AbortController();
+    const session = await start(link, controller.signal);
+    controller.abort();
     expect(session.welcome.nodeId).toBe(NODE_ID);
     const hello = link.controls[0];
     expect(hello).toMatchObject({
@@ -241,6 +293,9 @@ describe("node tunnel session", () => {
       ticket: "ticket",
       client: { kind: "cli", version: "test" },
     });
+    await session.reauth("next");
+    expect(session.welcome.ticketExp).toBe(42);
+    session.close();
   });
 
   it("requires explicit file features before opening a stream", async () => {
