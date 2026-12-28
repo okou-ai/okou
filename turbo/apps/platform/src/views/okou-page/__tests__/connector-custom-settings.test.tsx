@@ -789,15 +789,15 @@ test("custom authorization remains retryable when neither window can be isolated
   });
   expect(first.closed).toBeTruthy();
   click(await findFastControl("button", "Open Harbor Records", dialog));
-  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-    "Failed to open authorization window",
-  );
+  await expect(
+    screen.findByText(/allow pop-ups for this site/i),
+  ).resolves.toBeInTheDocument();
   expect(second.closed).toBeTruthy();
   expect(second.location.href).toBe("about:blank");
   await expect(findFastControl("button", "Connect")).resolves.toBeEnabled();
 });
 
-test("custom-default-reconnect-006 closing the provider tab releases the first-account consent action", async () => {
+test("custom-default-reconnect-006 closing the provider tab after a blocked popup releases the first-account consent action", async () => {
   const service = providerSetup();
   mockCustomConnectorStory(context, [{ connector: service }]);
   mockSavedConnectorAccounts(context, () => {
@@ -823,7 +823,12 @@ test("custom-default-reconnect-006 closing the provider tab releases the first-a
   );
   await setupPage({ context, path: oauthPath });
   const pages = captureAuthorizationTabs();
+  vi.spyOn(window, "open").mockReturnValueOnce(null);
   await connect();
+  const dialog = await screen.findByRole("dialog", {
+    name: "Continue connecting Harbor Records",
+  });
+  click(await findFastControl("button", "Open Harbor Records", dialog));
   await waitFor(() => {
     return expect(intent.settled()).toBeTruthy();
   });

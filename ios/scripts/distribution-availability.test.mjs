@@ -197,37 +197,79 @@ test("TestFlight requires a currently valid build assigned to each supported gro
   );
 });
 
-test("bind the upload to the exact successful publisher step on the release source", () => {
+function publisher(head, overrides = {}) {
+  const run = {
+    id: 7,
+    head_branch: "main",
+    head_sha: head,
+    event: "push",
+    ...overrides.run,
+  };
+  const mapping = {
+    name: `ios-release-mapping-${sha}`,
+    expired: false,
+    workflow_run: { id: 7, head_branch: "main", head_sha: head },
+    ...overrides.mapping,
+  };
   const upload = {
     name: `Verified iOS ${version} (${build}) at ${sha}`,
     conclusion: "success",
+    ...overrides.upload,
   };
-  const read = (path) => {
-    if (path.startsWith("git/ref/")) return { object: { type: "commit", sha } };
-    if (path.includes("release-please"))
+  const job = {
+    name: "publish-ios-testflight",
+    head_sha: head,
+    steps: [upload],
+    ...overrides.job,
+  };
+  return (path) => {
+    const [route, query] = path.split("?");
+    const params = new URLSearchParams(query);
+    if (route === `git/ref/tags/ios-v${version}`)
+      return { object: { type: "commit", sha } };
+    if (route === "actions/workflows/release-please.yml/runs")
+      return { workflow_runs: params.get("head_sha") === head ? [run] : [] };
+    if (route === "actions/artifacts")
       return {
-        workflow_runs: [
-          { head_branch: "main", head_sha: sha, event: "push", id: 7 },
-        ],
+        artifacts:
+          head !== sha && params.get("name") === mapping.name ? [mapping] : [],
       };
-    return [
-      {
-        name: "publish-ios-testflight",
-        head_sha: sha,
-        steps: [upload],
-      },
-    ];
+    if (route === `actions/runs/${run.id}/jobs`) return [job];
+    assert.fail(path);
   };
+}
+
+test("verify a release at the push head without an archive mapping", () => {
+  assert.equal(releaseCommit(publisher(sha), version, build), sha);
+});
+
+test("a batched push verifies the upload at the tag and returns its source", () => {
+  const read = publisher("b".repeat(40));
   assert.equal(releaseCommit(read, version, build), sha);
-  assert.throws(
-    () => releaseCommit(read, version, "52"),
-    /No protected release/,
-  );
-  upload.conclusion = "skipped";
-  assert.throws(
-    () => releaseCommit(read, version, build),
-    /No protected release/,
-  );
+});
+
+test("a mapping cannot substitute for the matching main push and successful upload", () => {
+  const head = "b".repeat(40);
+  for (const change of [
+    { mapping: { name: `ios-release-mapping-${head}` } },
+    { mapping: { expired: true } },
+    { run: { id: 8 } },
+    { run: { head_sha: sha } },
+    { run: { head_branch: "feature" } },
+    { run: { event: "pull_request" } },
+    { job: { head_sha: sha } },
+    { job: { name: "build-archive" } },
+    { upload: { name: `Verified iOS 1.2.1 (${build}) at ${sha}` } },
+    { upload: { name: `Verified iOS ${version} (52) at ${sha}` } },
+    { upload: { name: `Verified iOS ${version} (${build}) at ${head}` } },
+    { upload: { conclusion: "skipped" } },
+  ]) {
+    assert.throws(
+      () => releaseCommit(publisher(head, change), version, build),
+      /No protected release/,
+      JSON.stringify(change),
+    );
+  }
 });
 
 test("PRs accept only fresh, scope-matched receipts from the latest main dispatch and exact attempt", async () => {

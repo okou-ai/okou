@@ -1586,6 +1586,10 @@
     },
     "capabilityHome": {
       "back": "All capabilities",
+      "build": {
+        "description": "Code with Okou in a folder on your computer.",
+        "title": "Build"
+      },
       "capabilities": "Explore Okou capabilities",
       "create": {
         "description": "From your first idea to something ready to share.",
@@ -1604,6 +1608,7 @@
           "traffic": "Compare website traffic"
         },
         "prompt": "{{task}}. Clarify what I want to learn, then compare the evidence and summarize key findings with sources.",
+        "start": "Start research",
         "title": "Research"
       },
       "search": {
@@ -2242,6 +2247,14 @@
       "gmailAttachments": "Open Gmail to check or download attachments.",
       "gmailRead": "Review access",
       "gmailReadRequired": "Google needs your approval to show this email.",
+      "gmailSendStale": {
+        "failed": "The email wasn’t sent and the draft couldn’t be refreshed.",
+        "permission": "Your email wasn’t sent. Google needs your permission to refresh the draft.",
+        "reason": "Your approval expired or the draft changed.",
+        "refreshed": "We refreshed the draft without sending it.",
+        "refreshing": "We’re refreshing the draft without sending it.",
+        "retry": "Try again"
+      },
       "gmailTimeout": "Gmail took too long to respond.",
       "gmailTrash": "Move to Trash",
       "gmailTrashDescription": "Google will ask before moving each Gmail draft to Trash. Other selected drafts will be deleted.",
@@ -3260,6 +3273,7 @@
       "uninstalling": "Uninstalling..."
     },
     "authorizationWindow": {
+      "blocked": "Couldn’t open the authorization window. Allow pop-ups for this site and try again.",
       "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
       "open": "Open {{connector}}",
       "source": {
@@ -4632,7 +4646,7 @@
         "copy": "Install Okou on your Mac or Linux computer and sign in with this account to work with local files. You can finish setup later.",
         "hint": "Once connected, create a project from a local folder or type @ to choose your computer.",
         "mention": "Mention your computer",
-        "project": "Create a local project",
+        "project": "Choose a folder",
         "registered": "{{name}} is linked to your account",
         "title": "Connect your computer"
       },

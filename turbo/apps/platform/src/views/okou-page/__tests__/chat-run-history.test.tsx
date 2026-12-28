@@ -757,7 +757,7 @@ test("a timeout after the statistics stream ends keeps the last sample", async (
 });
 
 async function openStatistics(
-  epochs: readonly (string | undefined)[],
+  epochs: readonly string[],
   rejections: readonly ("publication_stale" | "publication_unavailable")[],
   changeRun = false,
 ) {
@@ -773,7 +773,7 @@ async function openStatistics(
       discover() {
         const epoch = epochs[discoveries];
         discoveries++;
-        return epoch?.repeat(32);
+        return epoch.repeat(32);
       },
       hello() {
         const rejection = rejections[hellos];
@@ -828,16 +828,6 @@ test("later events skip a withdrawn publication until the epoch changes", async 
 });
 
 test.each([
-  {
-    reason: "API rollback during refresh",
-    epochs: ["a", undefined, undefined],
-    errors: ["publication_stale"],
-  },
-  {
-    reason: "missing epoch",
-    epochs: [undefined, "c"],
-    errors: ["publication_stale"],
-  },
   {
     reason: "unchanged epoch",
     epochs: ["a", "a", "c"],

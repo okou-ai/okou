@@ -28,3 +28,21 @@ export function openIsolatedWindow(
   popup.close();
   return { kind: "isolation-denied" };
 }
+
+/**
+ * Open inside the click, but deliver native failures to the operation waiting
+ * for that click. A failed navigation must not leave a blank tab behind.
+ */
+export async function openIsolatedWindowAt(url: string, features?: string) {
+  const opened = openIsolatedWindow(features);
+  if (opened.kind !== "opened") {
+    return { kind: "blocked" as const };
+  }
+  try {
+    opened.window.location.href = url;
+  } catch (error) {
+    opened.window.close();
+    throw error;
+  }
+  return opened;
+}

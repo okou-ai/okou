@@ -87,6 +87,7 @@ function createCard(surface: CapabilitySurface, card: CapabilityCard) {
 
 export function createCapabilityCards(surface: CapabilitySurface) {
   return {
+    build: createCard(surface, "build"),
     search: createCard(surface, "find_people"),
     research: createCard(surface, "research"),
     create: createCard(surface, "create"),

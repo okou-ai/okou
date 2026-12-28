@@ -14,6 +14,14 @@ if (
     computer = state;
     for (const listener of listeners) listener(state);
   });
+  ipcRenderer.on("chat:home", () => {
+    if (location.pathname === "/") return;
+    // Let the app router leave the current page without reloading the document.
+    history.pushState({}, "", "/");
+    window.dispatchEvent(
+      new PopStateEvent("popstate", { state: history.state }),
+    );
+  });
   window.addEventListener(
     "compositionstart",
     () => {

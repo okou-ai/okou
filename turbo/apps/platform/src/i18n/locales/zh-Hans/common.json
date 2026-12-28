@@ -1581,6 +1581,10 @@
     },
     "capabilityHome": {
       "back": "返回全部功能",
+      "build": {
+        "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
+        "title": "开发"
+      },
       "capabilities": "Okou 能做什么",
       "create": {
         "description": "把想法变成可分享的作品",
@@ -1599,6 +1603,7 @@
           "traffic": "对比网站流量"
         },
         "prompt": "{{task}}。先确认我想了解什么，再对比各方资料，归纳主要发现并注明来源。",
+        "start": "开始调研",
         "title": "研究"
       },
       "search": {
@@ -2226,6 +2231,14 @@
       "gmailAttachments": "请在 Gmail 中查看或下载附件。",
       "gmailRead": "查看授权请求",
       "gmailReadRequired": "Google 需要你的授权才能显示这封邮件。",
+      "gmailSendStale": {
+        "failed": "邮件未发送，草稿刷新失败。",
+        "permission": "邮件未发送，需要 Google 授权才能刷新草稿。",
+        "reason": "发送确认已过期或草稿已更改。",
+        "refreshed": "邮件未发送，草稿已自动刷新。",
+        "refreshing": "邮件未发送，正在刷新草稿…",
+        "retry": "重新刷新"
+      },
       "gmailTimeout": "Gmail 响应超时。",
       "gmailTrash": "移入回收站",
       "gmailTrashDescription": "Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。",
@@ -3238,6 +3251,7 @@
       "uninstalling": "正在卸载…"
     },
     "authorizationWindow": {
+      "blocked": "无法打开授权窗口。请允许此网站打开弹出式窗口，然后重试。",
       "description": "{{connector}} 会在新窗口打开，登录并完成授权即可。",
       "open": "打开 {{connector}}",
       "source": {
@@ -4608,7 +4622,7 @@
         "copy": "在 Mac 或 Linux 电脑上安装 Okou，用当前账号登录，就能处理本地文件。也可以稍后再设置。",
         "hint": "连接后，你可以用本地文件夹创建项目，或在输入框里输入 @ 选择电脑。",
         "mention": "提及你的电脑",
-        "project": "创建本地项目",
+        "project": "选择文件夹",
         "registered": "已将 {{name}} 关联到你的账号",
         "title": "连接你的电脑"
       },

@@ -3,6 +3,7 @@ package ai.okou.android.remotedevices
 import android.content.ContentResolver
 import android.content.Intent
 import android.content.UriPermission
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -203,6 +204,41 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
             File(context.cacheDir, "note.txt").writeText("he")
             assertArrayEquals("he".encodeToByteArray(), read.read())
             assertThrows(EOFException::class.java) { read.read() }
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun folderListingRejectsAnInterruptedNameCheckAndFiltersDuplicatesOnRetry() = runTest {
+        val directory = DocumentsContract.Document.MIME_TYPE_DIR
+        installProvider(
+            siblings = listOf("note.txt" to directory, "Work" to directory),
+            siblingParent = "sub",
+        )
+        val phone = PhoneFolders({ context }, "list-retry")
+        val path = "/${phone.addReadOnly(tree)}/Reports"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val session = checkNotNull(phone.session)
+            val normalCursor = childCursor
+            childCursor = { parent, columns ->
+                object : MatrixCursor(columns) {
+                    override fun onMove(oldPosition: Int, newPosition: Int): Boolean {
+                        // Fail only when revisiting the file named note.txt in the first row.
+                        if (parent == "sub" && oldPosition > 0 && newPosition == 0) return false
+                        return super.onMove(oldPosition, newPosition)
+                    }
+                }
+            }
+            assertEquals(500, session.transfer().open("list", path).status)
+
+            childCursor = normalCursor
+            val retry = session.transfer().open("list", path)
+            assertEquals(200, retry.status)
+            val folders = retry.body.getValue("directories").jsonArray
+            assertEquals("Work", folders.single().jsonPrimitive.content)
+            assertTrue(retry.body.getValue("truncated").jsonPrimitive.boolean)
         } finally {
             phone.deactivate()
         }

@@ -1581,6 +1581,10 @@
     },
     "capabilityHome": {
       "back": "모든 기능",
+      "build": {
+        "description": "컴퓨터에 있는 폴더에서 Okou와 함께 코딩하세요.",
+        "title": "개발"
+      },
       "capabilities": "Okou로 할 수 있는 일",
       "create": {
         "description": "아이디어를 바로 공유할 수 있는 결과물로 만드세요.",
@@ -1599,6 +1603,7 @@
           "traffic": "웹사이트 트래픽 비교"
         },
         "prompt": "{{task}}. 알고 싶은 내용을 확인한 다음 근거를 비교하고 주요 결과를 출처와 함께 요약해 주세요.",
+        "start": "조사 시작",
         "title": "조사하기"
       },
       "search": {
@@ -2226,6 +2231,14 @@
       "gmailAttachments": "Gmail에서 첨부파일을 확인하거나 다운로드하세요.",
       "gmailRead": "액세스 검토",
       "gmailReadRequired": "이 이메일을 표시하려면 Google의 승인 요청을 확인하세요.",
+      "gmailSendStale": {
+        "failed": "이메일은 전송되지 않았어요. 초안을 새로고침하지 못했어요.",
+        "permission": "이메일은 전송되지 않았어요. 초안을 새로고침하려면 Google의 승인 요청을 확인하세요.",
+        "reason": "전송 확인이 만료되었거나 초안이 변경되었어요.",
+        "refreshed": "이메일은 전송되지 않았어요. 초안을 자동으로 새로고침했어요.",
+        "refreshing": "이메일은 전송되지 않았어요. 초안을 새로고침하는 중이에요…",
+        "retry": "다시 시도"
+      },
       "gmailTimeout": "Gmail 응답 시간이 초과되었습니다.",
       "gmailTrash": "휴지통으로 이동",
       "gmailTrashDescription": "Google에서 Gmail 임시보관 메일을 휴지통으로 이동하기 전에 각각 확인을 요청합니다. 선택한 다른 임시보관 메일은 삭제됩니다.",
@@ -3238,6 +3251,7 @@
       "uninstalling": "제거 중..."
     },
     "authorizationWindow": {
+      "blocked": "인증 창을 열 수 없습니다. 이 사이트의 팝업을 허용한 후 다시 시도하세요.",
       "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
       "open": "{{connector}} 열기",
       "source": {
@@ -4608,7 +4622,7 @@
         "copy": "Mac 또는 Linux 컴퓨터에 Okou를 설치하고 이 계정으로 로그인하면 로컬 파일로 작업할 수 있어요. 나중에 설정해도 됩니다.",
         "hint": "연결한 후 로컬 폴더로 프로젝트를 만들거나 @를 입력해 컴퓨터를 선택하세요.",
         "mention": "컴퓨터 멘션하기",
-        "project": "로컬 프로젝트 만들기",
+        "project": "폴더 선택",
         "registered": "{{name}} 기기가 계정에 등록되었습니다",
         "title": "컴퓨터 연결하기"
       },

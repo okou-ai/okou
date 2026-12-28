@@ -331,23 +331,70 @@ async function finishWithComputer(computer: RemoteDeviceWireItem) {
   return composer;
 }
 
+function watchHomeCard(card: "research" | "build") {
+  const { events } = context.mocks.posthog();
+  return (...actions: string[]) => {
+    const impressions = events
+      .filter(({ name, properties }) => {
+        return name === "capability_card_shown" && properties?.card === card;
+      })
+      .map(({ properties }) => {
+        return properties;
+      });
+    const clicks = events.filter(({ name }) => {
+      return name === "capability_card_clicked";
+    });
+    expect(impressions).toStrictEqual(
+      actions.map(() => {
+        return { surface: "home", card, impression_id: expect.any(String) };
+      }),
+    );
+    expect(clicks).toMatchObject(
+      actions.map((action, index) => {
+        return { properties: { ...impressions[index], action } };
+      }),
+    );
+  };
+}
+
+test("developers can find people and explore topics from the Research card", async () => {
+  const expectClicks = watchHomeCard("research");
+  await finishWithComputer(directoryDevice("Studio Mac"));
+  const research = await screen.findByRole("region", { name: "Research" });
+  click(await findAction("button", "Find people", research));
+  await expect(
+    screen.findByText("Potential customers"),
+  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "All capabilities"));
+  const restored = await screen.findByRole("region", { name: "Research" });
+  click(await findAction("button", "Start research", restored));
+  await expect(
+    screen.findByText("Compare website traffic"),
+  ).resolves.toBeInTheDocument();
+  expectClicks("find_people", "explore");
+});
+
 test.each(computers())(
   "a local project lists $displayName in the computer picker",
   async (computer) => {
+    const expectClicks = watchHomeCard("build");
     await finishWithComputer(computer);
-    click(await findAction("button", "Create a local project"));
+    const build = await screen.findByRole("region", { name: "Build" });
+    click(await findAction("button", "Choose a folder", build));
     const dialog = await screen.findByRole("dialog", {
       name: "Choose computer",
     });
     await expect(
       within(dialog).findByText(computer.displayName),
     ).resolves.toBeInTheDocument();
+    expectClicks("local_project");
   },
 );
 
 test.each(computers())(
   "the computer shortcut shows $displayName in the mention menu",
   async (computer) => {
+    const expectClicks = watchHomeCard("build");
     const composer = await finishWithComputer(computer);
     click(await findAction("button", "Mention your computer"));
     expect(composer).toHaveTextContent("@");
@@ -355,10 +402,12 @@ test.each(computers())(
     await expect(
       within(menu).findByText(computer.displayName),
     ).resolves.toBeInTheDocument();
+    expectClicks("mention_computer");
   },
 );
 
 test("an older Skills draft resumes at computer setup and opens the mobile composer", async () => {
+  const expectClicks = watchHomeCard("build");
   newcomer();
   context.mocks.browser.matchMedia((q) => {
     return q === "(width < 640px)";
@@ -386,8 +435,10 @@ test("an older Skills draft resumes at computer setup and opens the mobile compo
   ).not.toBeInTheDocument();
   click(await findAction("button", "Continue"));
   await screen.findByRole("textbox", { name: "Message" });
-  click(await findAction("button", "Connect device"));
+  const build = await screen.findByRole("region", { name: "Build" });
+  click(await findAction("button", "Connect device", build));
   await screen.findByRole("dialog", { name: "Connect device" });
+  expectClicks("connect_device");
 });
 
 test("only linking a personal computer after skipping setup enables the shortcuts", async () => {
@@ -402,6 +453,16 @@ test("only linking a personal computer after skipping setup enables the shortcut
   click(await findAction("button", "Continue"));
   await screen.findByRole("heading", { name: "Connect your computer" });
   click(await findAction("button", "Continue"));
+  const cards = await screen.findByRole("group", {
+    name: "Explore Okou capabilities",
+  });
+  expect(
+    within(cards)
+      .getAllByRole("heading")
+      .map((heading) => {
+        return heading.textContent;
+      }),
+  ).toStrictEqual(["Build", "Research", "Create"]);
   await findAction("button", "Connect device");
   await waitFor(() => {
     expect(
@@ -410,9 +471,7 @@ test("only linking a personal computer after skipping setup enables the shortcut
   });
   serveDevices(directoryDevice("Linux workstation", "standalone"));
   context.mocks.ably.trigger("remoteDevicesChanged");
-  await expect(
-    findAction("button", "Create a local project"),
-  ).resolves.toBeVisible();
+  await expect(findAction("button", "Choose a folder")).resolves.toBeVisible();
   await expect(
     findAction("button", "Mention your computer"),
   ).resolves.toBeVisible();

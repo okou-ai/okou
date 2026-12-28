@@ -22,7 +22,8 @@ import type {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
-import { DeveloperComposerGuide } from "./developer-composer-guide.tsx";
+import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
+import { BuildActions } from "./build-actions.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
@@ -127,17 +128,17 @@ function useHomeSwap(signals: ComposerSignals): (change: HomeSwap) => void {
 const GREETING_ROW = "flex min-h-14 [view-transition-name:capability-greeting]";
 
 /**
- * Find people and Research open their Explore tray from anywhere on the card;
- * the Explore button along the bottom gives them the same anatomy as Create
- * and Workflow. It takes only the left column, so the drawing keeps the right
- * column's full height.
+ * Each card opens its suggestions from anywhere on its surface. The developer
+ * landing names both actions because Research also hosts Find people.
  */
 function ExploreCapabilityCard({
   signals,
   kind,
+  showPeople = false,
 }: {
   readonly signals: ComposerSignals;
   readonly kind: HomeExploreKind;
+  readonly showPeople?: boolean;
 }) {
   const { t } = useTranslation();
   const title = t(($) => {
@@ -166,7 +167,7 @@ function ExploreCapabilityCard({
         description={description}
         className="max-w-36"
       />
-      <div className={CHOICE_ROW}>
+      <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
         <Button
           variant="neutral"
           size="sm"
@@ -175,9 +176,24 @@ function ExploreCapabilityCard({
           }}
         >
           {t(($) => {
-            return $.chat.capabilityHome.explore;
+            return showPeople
+              ? $.chat.capabilityHome.research.start
+              : $.chat.capabilityHome.explore;
           })}
         </Button>
+        {showPeople && (
+          <Button
+            variant="neutral"
+            size="sm"
+            onClick={() => {
+              swap({ kind: "find-people" });
+            }}
+          >
+            {t(($) => {
+              return $.chat.capabilityHome.search.title;
+            })}
+          </Button>
+        )}
       </div>
     </section>
   );
@@ -288,6 +304,38 @@ function WorkflowCapabilityCard({
   );
 }
 
+function BuildCapabilityCard({
+  signals,
+}: {
+  readonly signals: ComposerSignals;
+}) {
+  const { t } = useTranslation();
+  const title = t(($) => {
+    return $.chat.capabilityHome.build.title;
+  });
+  const setCard = useSet(signals.taskChips.home.cards.build.ref$);
+  return (
+    <section
+      ref={setCard}
+      className={cn(
+        CAPABILITY_CARD,
+        "min-h-42 @2xl:col-span-9 @2xl:row-span-2",
+      )}
+      aria-label={title}
+    >
+      <CapabilityArt card="build" />
+      <CapabilityCopy
+        title={title}
+        description={t(($) => {
+          return $.chat.capabilityHome.build.description;
+        })}
+        className="max-w-80 @max-[580px]:max-w-40"
+      />
+      <BuildActions signals={signals} />
+    </section>
+  );
+}
+
 function CapabilityCards({
   signals,
   templatePages,
@@ -307,22 +355,34 @@ function CapabilityCards({
   );
   const swap = useHomeSwap(signals);
   const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
-  // Explore takes the top row in halves. Below it the row runs 5:4, which still
-  // fits Create's five choices on one line and gives Workflow the width its
-  // wide flow drawing needs.
+  // On the developer landing Build fills the left column and Research
+  // and Create share the right. Narrow layouts keep Build first.
+  const developer = useGet(developerGuideVisible$);
   return (
     <div
-      className="grid min-w-0 gap-3 @2xl:grid-cols-18"
+      className="@container/cards grid min-w-0 gap-3 @2xl:grid-cols-18"
       role="group"
       aria-label={t(($) => {
         return $.chat.capabilityHome.capabilities;
       })}
     >
-      <ExploreCapabilityCard signals={signals} kind="search" />
-      <ExploreCapabilityCard signals={signals} kind="research" />
+      {developer ? (
+        <BuildCapabilityCard signals={signals} />
+      ) : (
+        <ExploreCapabilityCard signals={signals} kind="search" />
+      )}
+      <ExploreCapabilityCard
+        signals={signals}
+        kind="research"
+        showPeople={developer}
+      />
       <section
         ref={setCreateCard}
-        className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-10")}
+        className={cn(
+          CAPABILITY_CARD,
+          "min-h-48",
+          developer ? "@2xl:col-span-9" : "@2xl:col-span-10",
+        )}
         aria-label={createTitle}
       >
         <CapabilityCardCover
@@ -348,6 +408,7 @@ function CapabilityCards({
             const button = (
               <Button
                 key={task}
+                className={developer ? "@2xl:px-2" : undefined}
                 variant="neutral"
                 size="sm"
                 onClick={() => {
@@ -376,7 +437,7 @@ function CapabilityCards({
           })}
         </div>
       </section>
-      <WorkflowCapabilityCard signals={signals} />
+      {!developer && <WorkflowCapabilityCard signals={signals} />}
     </div>
   );
 }
@@ -584,7 +645,6 @@ export function CapabilityHomePage({
       }
       footer={
         <ChatComposerFooter>
-          <DeveloperComposerGuide signals={signals} />
           <ChatComposer signals={signals} layout="home" />
         </ChatComposerFooter>
       }

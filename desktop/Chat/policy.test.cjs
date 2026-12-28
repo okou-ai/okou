@@ -4,8 +4,10 @@ const { test } = require("node:test");
 const {
   computerRequest,
   trustedFrame,
+  permissionRequestHandler,
   previewAPI,
   canNavigate,
+  commandWAction,
   acceptsIdentity,
   isNewVersion,
   canRefresh,
@@ -33,6 +35,29 @@ test("only the configured top frame can complete sign-in or refresh", () => {
     assert.equal(trustedFrame(event, sender, origin), false);
   }
 });
+test("only the chat main frame can copy links and it cannot read the clipboard", async () => {
+  const chat = {};
+  const handle = permissionRequestHandler(chat, origin);
+  const main = { isMainFrame: true, requestingUrl: origin + "/chats/123" };
+  const write = "clipboard-sanitized-write";
+  const request = (sender, permission, details) =>
+    new Promise((resolve) => handle(sender, permission, resolve, details));
+
+  assert.equal(await request(chat, write, main), true);
+  assert.equal(await request(chat, "clipboard-read", main), false);
+  assert.equal(await request({}, write, main), false);
+  assert.equal(
+    await request(chat, write, { ...main, isMainFrame: false }),
+    false,
+  );
+  assert.equal(
+    await request(chat, write, {
+      ...main,
+      requestingUrl: "https://clerk.okou.ai",
+    }),
+    false,
+  );
+});
 test("the Clerk origin is navigable only within the initial handoff", () => {
   const clerk = "https://clerk.okou.ai";
   assert.equal(canNavigate(clerk + "/transfer", origin, clerk), true);
@@ -42,6 +67,39 @@ test("the Clerk origin is navigable only within the initial handoff", () => {
     canNavigate("https://app.okou.ai@unrelated.test", origin, clerk),
     false,
   );
+});
+test("Command-W returns to home before a separate press closes chat", () => {
+  const input = { type: "keyDown", meta: true, key: "w" };
+  let url = origin + "/chats/123?panel=files#message";
+  const contents = { getURL: () => url };
+  assert.equal(commandWAction(input, contents, origin), "home");
+  url = origin + "/";
+  assert.equal(
+    commandWAction({ ...input, isAutoRepeat: true }, contents, origin),
+    "ignore",
+  );
+  assert.equal(commandWAction(input, contents, origin), "close");
+  url = origin + "/settings";
+  assert.equal(commandWAction(input, contents, origin), "home");
+});
+test("other shortcuts and the sign-in handoff keep their default behavior", () => {
+  const input = { type: "keyDown", meta: true, key: "w" };
+  const contents = { getURL: () => origin + "/chats/123" };
+  for (const change of [
+    { key: "q" },
+    { type: "keyUp" },
+    { meta: false },
+    { shift: true },
+    { alt: true },
+    { control: true },
+  ]) {
+    assert.equal(
+      commandWAction({ ...input, ...change }, contents, origin),
+      null,
+    );
+  }
+  const clerk = { getURL: () => "https://clerk.okou.ai/transfer" };
+  assert.equal(commandWAction(input, clerk, origin), null);
 });
 test("a different account or workspace cannot reuse this window", () => {
   const config = { userId: "u", orgId: "a" };

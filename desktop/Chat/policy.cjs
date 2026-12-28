@@ -19,6 +19,23 @@ function trustedFrame(event, contents, origin) {
   );
 }
 
+function permissionRequestHandler(contents, origin) {
+  return (wc, permission, callback, details) => {
+    const microphone =
+      permission === "media" &&
+      details.mediaTypes?.length === 1 &&
+      details.mediaTypes[0] === "audio";
+    callback(
+      wc === contents &&
+        details.isMainFrame &&
+        internal(details.requestingUrl, origin) &&
+        (microphone ||
+          permission === "notifications" ||
+          permission === "clipboard-sanitized-write"),
+    );
+  };
+}
+
 function acceptsIdentity(config, userId, orgId) {
   return (
     !!userId && !!orgId && config.userId === userId && config.orgId === orgId
@@ -30,6 +47,22 @@ function canNavigate(url, origin, signInOrigin) {
   return (
     internal(url, origin) || (!!signInOrigin && internal(url, signInOrigin))
   );
+}
+
+function commandWAction(input, contents, origin) {
+  if (
+    input.type !== "keyDown" ||
+    !input.meta ||
+    input.shift ||
+    input.control ||
+    input.alt ||
+    input.key.toLowerCase() !== "w"
+  )
+    return null;
+  const url = contents.getURL();
+  if (!internal(url, origin)) return null;
+  if (input.isAutoRepeat) return "ignore";
+  return new URL(url).pathname === "/" ? "close" : "home";
 }
 
 // Mirror ServiceOrigin.authorizePreview. The native owner only supplies a
@@ -95,9 +128,11 @@ module.exports = {
   secure,
   internal,
   trustedFrame,
+  permissionRequestHandler,
   acceptsIdentity,
   previewAPI,
   canNavigate,
+  commandWAction,
   canRefresh,
   isNewVersion,
 };

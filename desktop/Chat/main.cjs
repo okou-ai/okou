@@ -14,9 +14,11 @@ const {
   secure,
   internal,
   trustedFrame,
+  permissionRequestHandler,
   acceptsIdentity,
   previewAPI,
   canNavigate,
+  commandWAction,
   canRefresh,
   isNewVersion,
 } = require("./policy.cjs");
@@ -110,18 +112,7 @@ function configureNavigation(contents, origin, allowed) {
       ["media", "notifications"].includes(permission),
   );
   contents.session.setPermissionRequestHandler(
-    (wc, permission, callback, details) => {
-      const microphone =
-        permission === "media" &&
-        details.mediaTypes?.length === 1 &&
-        details.mediaTypes[0] === "audio";
-      callback(
-        wc === contents &&
-          details.isMainFrame &&
-          internal(details.requestingUrl, origin) &&
-          (microphone || permission === "notifications"),
-      );
-    },
+    permissionRequestHandler(contents, origin),
   );
 }
 
@@ -285,6 +276,14 @@ async function openChat(config, lines) {
 
   let ready = false;
   let wantsWindow = false;
+  contents.on("before-input-event", (event, input) => {
+    if (!ready || exiting) return;
+    const action = commandWAction(input, contents, origin);
+    if (!action) return;
+    event.preventDefault();
+    if (action === "home") contents.send("chat:home");
+    if (action === "close") win.close();
+  });
   const show = () => {
     if (!ready || !wantsWindow || exiting) return;
     wantsWindow = false;

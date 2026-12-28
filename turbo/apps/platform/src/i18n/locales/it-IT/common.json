@@ -1600,6 +1600,10 @@
     },
     "capabilityHome": {
       "back": "Tutte le funzionalità",
+      "build": {
+        "description": "Scrivi codice con Okou in una cartella del tuo computer.",
+        "title": "Sviluppa"
+      },
       "capabilities": "Cosa può fare Okou?",
       "create": {
         "description": "Dai forma alle tue idee e condividile.",
@@ -1618,6 +1622,7 @@
           "traffic": "Confrontare il traffico web"
         },
         "prompt": "{{task}}. Chiarisci cosa voglio sapere, confronta le prove e riassumi i risultati principali con le fonti.",
+        "start": "Avvia ricerca",
         "title": "Fai ricerche"
       },
       "search": {
@@ -2270,6 +2275,14 @@
       "gmailAttachments": "Apri Gmail per vedere o scaricare gli allegati.",
       "gmailRead": "Verifica accesso",
       "gmailReadRequired": "Google richiede la tua approvazione per mostrare questa email.",
+      "gmailSendStale": {
+        "failed": "L’email non è stata inviata. Non è stato possibile aggiornare la bozza.",
+        "permission": "L’email non è stata inviata. Google ha bisogno della tua autorizzazione per aggiornare la bozza.",
+        "reason": "La conferma di invio è scaduta o la bozza è cambiata.",
+        "refreshed": "L’email non è stata inviata. La bozza è stata aggiornata automaticamente.",
+        "refreshing": "L’email non è stata inviata. Aggiornamento della bozza in corso…",
+        "retry": "Riprova"
+      },
       "gmailTimeout": "Gmail ha impiegato troppo tempo a rispondere.",
       "gmailTrash": "Sposta nel cestino",
       "gmailTrashDescription": "Google chiederà conferma prima di spostare ogni bozza di Gmail nel cestino. Le altre bozze selezionate verranno eliminate.",
@@ -3302,6 +3315,7 @@
       "uninstalling": "Disinstallazione..."
     },
     "authorizationWindow": {
+      "blocked": "Impossibile aprire la finestra di autorizzazione. Consenti i popup per questo sito e riprova.",
       "description": "{{connector}} si apre in una nuova finestra. Accedi e autorizza l'accesso per completare.",
       "open": "Apri {{connector}}",
       "source": {
@@ -4681,7 +4695,7 @@
         "copy": "Installa Okou sul Mac o sul computer Linux e accedi con questo account per lavorare sui file locali. Puoi farlo anche più tardi.",
         "hint": "Dopo la connessione, crea un progetto da una cartella locale o digita @ per scegliere il computer.",
         "mention": "Menziona il tuo computer",
-        "project": "Crea un progetto locale",
+        "project": "Scegli una cartella",
         "registered": "{{name}} è collegato al tuo account",
         "title": "Collega il tuo computer"
       },

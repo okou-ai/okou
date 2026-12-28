@@ -57,6 +57,7 @@ interface AuthedClientOptions {
     signal?: AbortSignal,
   ) => Promise<RequestAuth>;
   readonly getTokenGuard?: () => () => void;
+  readonly acceptBootstrap?: (body: unknown) => boolean;
   readonly getVercelProtectionBypass: () => string | undefined;
   readonly resolvePath?: (
     path: string,
@@ -104,7 +105,10 @@ export function discardApiBootstrapResponse(
 function takeBootstrapResponse(
   method: string,
   requestUrl: string,
-  baseUrl: string,
+  {
+    baseUrl,
+    acceptBootstrap,
+  }: Pick<AuthedClientOptions, "baseUrl" | "acceptBootstrap">,
 ): {
   readonly status: 200 | 409;
   readonly body: unknown;
@@ -121,8 +125,11 @@ function takeBootstrapResponse(
 
   // Bootstrap can also carry the preferences initialization response (409).
   const body: unknown = JSON.parse(script.textContent ?? "");
-  const headers = new Headers({ "Content-Type": "application/json" });
   script.remove();
+  if (acceptBootstrap && !acceptBootstrap(body)) {
+    return null;
+  }
+  const headers = new Headers({ "Content-Type": "application/json" });
   return { status: script.dataset.status === "409" ? 409 : 200, body, headers };
 }
 
@@ -219,7 +226,7 @@ export function createAuthedContractClient<T extends ClientRouter>(
       let response: ApiFetcherResponse | null = takeBootstrapResponse(
         args.method,
         path,
-        options.baseUrl,
+        options,
       );
       if (!response) {
         const validateToken = options.getTokenGuard?.();

@@ -1600,6 +1600,10 @@
     },
     "capabilityHome": {
       "back": "Toutes les fonctionnalités",
+      "build": {
+        "description": "Codez avec Okou dans un dossier de votre ordinateur.",
+        "title": "Développer"
+      },
       "capabilities": "Que peut faire Okou ?",
       "create": {
         "description": "Transformez vos idées en créations prêtes à partager.",
@@ -1618,6 +1622,7 @@
           "traffic": "Comparer le trafic web"
         },
         "prompt": "{{task}}. Précise ce que je veux apprendre, puis compare les éléments et résume les principales conclusions avec leurs sources.",
+        "start": "Lancer la recherche",
         "title": "Analyser"
       },
       "search": {
@@ -2270,6 +2275,14 @@
       "gmailAttachments": "Ouvrez Gmail pour consulter ou télécharger les pièces jointes.",
       "gmailRead": "Vérifier l’accès",
       "gmailReadRequired": "Google a besoin de votre accord pour afficher cet e-mail.",
+      "gmailSendStale": {
+        "failed": "L’e-mail n’a pas été envoyé. Impossible d’actualiser le brouillon.",
+        "permission": "L’e-mail n’a pas été envoyé. Google a besoin de votre accord pour actualiser le brouillon.",
+        "reason": "Votre confirmation d’envoi a expiré ou le brouillon a changé.",
+        "refreshed": "L’e-mail n’a pas été envoyé. Le brouillon a été actualisé automatiquement.",
+        "refreshing": "L’e-mail n’a pas été envoyé. Actualisation du brouillon…",
+        "retry": "Réessayer"
+      },
       "gmailTimeout": "Gmail a mis trop de temps à répondre.",
       "gmailTrash": "Mettre à la corbeille",
       "gmailTrashDescription": "Google demandera confirmation avant de mettre chaque brouillon Gmail à la corbeille. Les autres brouillons sélectionnés seront supprimés.",
@@ -3302,6 +3315,7 @@
       "uninstalling": "Désinstallation..."
     },
     "authorizationWindow": {
+      "blocked": "Impossible d’ouvrir la fenêtre d’autorisation. Autorisez les fenêtres contextuelles sur ce site et réessayez.",
       "description": "{{connector}} s'ouvre dans une nouvelle fenêtre. Connectez-vous et autorisez l'accès pour terminer.",
       "open": "Ouvrir {{connector}}",
       "source": {
@@ -4681,7 +4695,7 @@
         "copy": "Installez Okou sur votre Mac ou ordinateur Linux et connectez-vous avec ce compte pour travailler sur vos fichiers locaux. Vous pouvez le faire plus tard.",
         "hint": "Une fois la connexion établie, créez un projet à partir d’un dossier local ou tapez @ pour choisir votre ordinateur.",
         "mention": "Mentionner votre ordinateur",
-        "project": "Créer un projet local",
+        "project": "Choisir un dossier",
         "registered": "{{name}} est associé à votre compte",
         "title": "Connectez votre ordinateur"
       },

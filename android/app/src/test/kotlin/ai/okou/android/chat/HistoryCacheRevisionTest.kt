@@ -9,6 +9,7 @@ import ai.okou.android.chat.HistoryPhase.Failed
 import ai.okou.android.chat.HistoryPhase.Loading
 import ai.okou.android.chat.HistoryPhase.Missing
 import ai.okou.android.chat.HistoryPhase.Ready
+import ai.okou.android.chat.TestHistoryService as Service
 import android.database.SQLException
 import androidx.sqlite.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver

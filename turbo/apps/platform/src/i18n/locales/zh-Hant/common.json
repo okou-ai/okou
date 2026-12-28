@@ -1581,6 +1581,10 @@
     },
     "capabilityHome": {
       "back": "返回所有功能",
+      "build": {
+        "description": "在電腦上選個資料夾，和 Okou 一起寫程式。",
+        "title": "開發"
+      },
       "capabilities": "Okou 能做什麼",
       "create": {
         "description": "把想法變成可以分享的作品",
@@ -1599,6 +1603,7 @@
           "traffic": "比較網站流量"
         },
         "prompt": "{{task}}。先確認我想瞭解什麼，再比對各方資料，整理主要發現並註明來源。",
+        "start": "開始研究",
         "title": "研究"
       },
       "search": {
@@ -2226,6 +2231,14 @@
       "gmailAttachments": "請在 Gmail 中查看或下載附件。",
       "gmailRead": "查看授權要求",
       "gmailReadRequired": "Google 需要你的授權才能顯示這封郵件。",
+      "gmailSendStale": {
+        "failed": "郵件尚未傳送，無法重新整理草稿。",
+        "permission": "郵件尚未傳送，需要 Google 授權才能重新整理草稿。",
+        "reason": "傳送確認已過期或草稿已變更。",
+        "refreshed": "郵件尚未傳送，草稿已自動重新整理。",
+        "refreshing": "郵件尚未傳送，正在重新整理草稿…",
+        "retry": "重試"
+      },
       "gmailTimeout": "Gmail 回應逾時。",
       "gmailTrash": "移至垃圾桶",
       "gmailTrashDescription": "每封 Gmail 草稿移至垃圾桶前，Google 都會要求確認。其他選取的草稿將被刪除。",
@@ -3238,6 +3251,7 @@
       "uninstalling": "正在解除安裝…"
     },
     "authorizationWindow": {
+      "blocked": "無法開啟授權視窗。請允許此網站開啟彈出式視窗，然後再試一次。",
       "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
       "open": "開啟 {{connector}}",
       "source": {
@@ -4608,7 +4622,7 @@
         "copy": "在 Mac 或 Linux 電腦上安裝 Okou，並用目前的帳號登入，即可處理本機檔案。也可以稍後再設定。",
         "hint": "連接後，你可以用本機資料夾建立專案，或輸入 @ 選擇電腦。",
         "mention": "提及你的電腦",
-        "project": "建立本機專案",
+        "project": "選擇資料夾",
         "registered": "{{name}} 已連結至你的帳號",
         "title": "連接你的電腦"
       },

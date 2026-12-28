@@ -13,24 +13,50 @@ function one(resources, description) {
   return resources[0];
 }
 
-// The release publisher records the verified build number and actual checkout
-// together. A tag alone cannot distinguish multiple uploads of one version.
+function releasePushes(read, head) {
+  const { workflow_runs: runs } = read(
+    `actions/workflows/release-please.yml/runs?branch=main&event=push&head_sha=${head}&per_page=100`,
+  );
+  return runs.filter(
+    (run) =>
+      run.head_branch === "main" &&
+      run.event === "push" &&
+      run.head_sha === head,
+  );
+}
+
+// A merge queue push can end after the release commit. The archive mapping
+// locates that push, but it is written before upload and cannot prove success.
+function publishingRuns(read, sha) {
+  const runs = releasePushes(read, sha);
+  if (runs.length) return runs;
+
+  const name = `ios-release-mapping-${sha}`;
+  const { artifacts } = read(`actions/artifacts?name=${name}&per_page=100`);
+  for (const artifact of artifacts) {
+    const source = artifact.workflow_run;
+    if (
+      artifact.name !== name ||
+      artifact.expired ||
+      source?.head_branch !== "main"
+    )
+      continue;
+    const run = releasePushes(read, source.head_sha).find(
+      (candidate) => candidate.id === source.id,
+    );
+    if (run) runs.push(run);
+  }
+  return runs;
+}
+
+// A tag alone cannot distinguish multiple uploads of one version.
 export function releaseCommit(read, version, build) {
   const tag = read(`git/ref/tags/ios-v${version}`).object;
   if (tag.type !== "commit" || !/^[0-9a-f]{40}$/u.test(tag.sha)) {
     throw new Error("Expected an iOS release tag pointing to a commit");
   }
-  const { workflow_runs: runs } = read(
-    `actions/workflows/release-please.yml/runs?branch=main&event=push&head_sha=${tag.sha}&per_page=100`,
-  );
   const marker = `Verified iOS ${version} (${build}) at ${tag.sha}`;
-  for (const run of runs) {
-    if (
-      run.head_branch !== "main" ||
-      run.event !== "push" ||
-      run.head_sha !== tag.sha
-    )
-      continue;
+  for (const run of publishingRuns(read, tag.sha)) {
     const jobs = read(
       `actions/runs/${run.id}/jobs?filter=all&per_page=100`,
       true,
@@ -39,7 +65,7 @@ export function releaseCommit(read, version, build) {
       jobs.some(
         (job) =>
           job.name === "publish-ios-testflight" &&
-          job.head_sha === tag.sha &&
+          job.head_sha === run.head_sha &&
           job.steps?.some(
             (step) => step.name === marker && step.conclusion === "success",
           ),
