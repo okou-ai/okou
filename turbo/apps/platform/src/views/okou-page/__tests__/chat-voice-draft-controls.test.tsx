@@ -1455,37 +1455,46 @@ async function transcribeInSplitChat(title: string) {
   return limit;
 }
 
-test("Back dismisses the side chat's voice upgrade after navigating to Workflows", async () => {
-  const limit = await transcribeInSplitChat(sideChat);
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
-  expect(location.pathname).toBe("/workflows");
-  expect(
-    within(await findVoiceChat(sideChat)).getByText("Transcribing"),
-  ).toBeVisible();
-  const destinationUrl = location.href;
-  limit.respond();
-  const chooser = await screen.findByRole("dialog", {
-    name: "Choose a plan",
-  });
-  await expect(
-    within(chooser).findByRole("article", { name: "Team plan" }),
-  ).resolves.toBeInTheDocument();
-  await waitFor(() => {
-    expect(new URLSearchParams(location.search).get("settings")).toBe(
-      "billing",
+test.each([nextChat, "Workflows"])(
+  "Back dismisses the side chat's voice upgrade after navigating to %s",
+  async (destination) => {
+    const limit = await transcribeInSplitChat(sideChat);
+    click(await findFastControl("link", destination));
+    if (destination === nextChat) {
+      await findEnabledButton("Voice input", await findVoiceChat(nextChat));
+    } else {
+      await screen.findByRole("heading", { name: "Workflows" });
+    }
+    expect(location.pathname).toBe(
+      destination === nextChat ? "/chats/" + nextThread.id : "/workflows",
     );
-  });
+    expect(
+      within(await findVoiceChat(sideChat)).getByText("Transcribing"),
+    ).toBeVisible();
+    const destinationUrl = location.href;
+    limit.respond();
+    const chooser = await screen.findByRole("dialog", {
+      name: "Choose a plan",
+    });
+    await expect(
+      within(chooser).findByRole("article", { name: "Team plan" }),
+    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      const params = new URLSearchParams(location.search);
+      expect(params.get("settings")).toBe("billing");
+      expect(params.get("billingView")).toBe("plans");
+    });
 
-  window.history.back();
-  await waitFor(() => {
-    expect(location.href).toBe(destinationUrl);
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-  await expect(
-    findEnabledButton("Transcribe", await findVoiceChat(sideChat)),
-  ).resolves.toBeEnabled();
-});
+    window.history.back();
+    await waitFor(() => {
+      expect(location.href).toBe(destinationUrl);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await expect(
+      findEnabledButton("Transcribe", await findVoiceChat(sideChat)),
+    ).resolves.toBeEnabled();
+  },
+);
 
 async function expectUninterruptedDraft(container: HTMLElement) {
   const editor = await within(container).findByRole("textbox", {
