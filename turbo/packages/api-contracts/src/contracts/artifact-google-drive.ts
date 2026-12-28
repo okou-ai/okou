@@ -1,5 +1,6 @@
-import { literal, object, string, uuid, enum as zEnum } from "zod";
+import { object, string, uuid, enum as zEnum } from "zod";
 import { authHeadersSchema, initContract } from "./base";
+import { googleDriveReconnectSchema } from "./artifact-google-drive-sync";
 import { apiErrorSchema } from "./errors";
 
 const c = initContract();
@@ -29,11 +30,7 @@ export const artifactGoogleDriveContract = c.router({
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema.extend({
-        recovery: object({
-          action: literal("reconnect"),
-          connectorSlug: literal("google-workspace-drive-mcp").optional(),
-          connectionId: uuid(),
-        }).optional(),
+        recovery: googleDriveReconnectSchema.optional(),
       }),
       404: apiErrorSchema,
       503: apiErrorSchema,
