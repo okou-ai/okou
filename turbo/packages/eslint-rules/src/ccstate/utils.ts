@@ -18,13 +18,14 @@ interface RuleDocs {
 
 const SIGNALS_HELPER_GUIDES: Readonly<Record<string, string>> = {
   "no-on-rejection": "onRejection",
-  "no-with-cleanup": "withCleanup",
   "no-settle": "settle",
   "no-single-all-settled": "settle",
   "no-best-effort": "settle",
 };
 
 const CUSTOM_RULE_GUIDES: Readonly<Record<string, string>> = {
+  "no-with-cleanup":
+    "https://github.com/okou-ai/okou/blob/main/docs/apps/withCleanup.md",
   "no-mutate-computed-input":
     "https://github.com/okou-ai/okou/blob/main/docs/app/platform-ccstate.md#signals-and-commands",
   "no-state-in-computed":

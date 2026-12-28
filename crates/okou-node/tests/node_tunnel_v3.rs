@@ -61,6 +61,16 @@ impl TestSigner {
         endpoint_id: Option<&str>,
         scopes: &[&str],
     ) -> String {
+        self.sign_expiring_ticket(node_id, endpoint_id, scopes, now_unix() + 300)
+    }
+
+    fn sign_expiring_ticket(
+        &self,
+        node_id: &str,
+        endpoint_id: Option<&str>,
+        scopes: &[&str],
+        exp: u64,
+    ) -> String {
         let header = json!({
             "alg": "EdDSA",
             "typ": TICKET_TYPE,
@@ -73,7 +83,7 @@ impl TestSigner {
             "owner": false,
             "scope": [if scopes == ["tcp"] { "svc:network" } else { "svc:control" }],
             "operations": scopes.iter().map(|s| s.trim_start_matches("svc:")).collect::<Vec<_>>(),
-            "exp": now_unix() + 300,
+            "exp": exp,
             "jti": uuid::Uuid::new_v4().to_string(),
         });
         if let Some(eid) = endpoint_id
@@ -3358,4 +3368,348 @@ async fn desktop_uses_ephemeral_identity_and_cleans_legacy_key_file() {
     assert!(!key.exists());
     let _ = second.kill().await;
     let _ = second.wait().await;
+}
+
+/// Only the ticket authority is a fixture. Use the released command surface
+/// and real signed loopback QUIC streams for every device operation.
+#[tokio::test]
+async fn outbound_dialer_uses_only_the_linked_device_and_closes_on_disconnect() {
+    use std::process::Stdio;
+    use tokio::process::Command;
+    ensure_crypto_provider();
+    let home = tempfile::tempdir().unwrap();
+    let host = tempfile::tempdir().unwrap();
+    let issuer = httpmock::MockServer::start_async().await;
+    let signer = TestSigner::new([48; 32], "dialer");
+    let identity = IrohIdentity::ephemeral();
+    let eid = identity.endpoint_id_hex();
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(host.path().into())),
+        node_id: Some("remote".into()),
+    });
+    ctx.update_state(|state| state.endpoint_id = Some(eid.clone()));
+    let endpoint = build_endpoint(
+        &identity,
+        &IrohEndpointConfig {
+            relay_urls: vec![],
+            relay_auth_token: None,
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    let shutdown = CancellationToken::new();
+    let server = spawn_server(endpoint.clone(), ctx, shutdown.clone());
+    let direct = endpoint_direct_addrs(&endpoint).await;
+    let expires_at = now_unix() + 300;
+    for (operation, scope) in [
+        ("connect", SCOPE_FS),
+        ("exec", SCOPE_EXEC),
+        ("fs", SCOPE_FS),
+        ("agent-pty", "svc:agent-pty"),
+        ("resources", "svc:resources"),
+    ] {
+        let ticket = signer.sign_node_ticket("remote", Some(&eid), &[scope]);
+        issuer
+            .mock_async(|when, then| {
+                when.method("POST")
+                    .path("/api/mcp/remote/ticket")
+                    .json_body_includes(
+                        json!({"permit":"control-test","operation":operation}).to_string(),
+                    );
+                then.status(200).json_body(json!({
+                "service":"control","ticket":ticket,"expiresAt":expires_at,
+                "target":{"nodeId":"remote","endpointId":eid,"directAddrs":direct,"relayUrls":[]}
+            }));
+            })
+            .await;
+    }
+    let cli = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_okou-node"));
+        cmd.args(args)
+            .env("HOME", home.path())
+            .env_remove("OKOU_TOKEN")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        cmd
+    };
+    let parse = |output: std::process::Output| {
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(!text.contains("control-test"));
+        assert!(!text.contains("verifier"));
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    let start = parse(
+        cli(&["connect", "mac", "--api-url", &issuer.base_url()])
+            .output()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(start["challenge"].as_str().unwrap().len(), 64);
+    let mut activate = cli(&["connect", "mac", "--authorize"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    activate
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"control-test")
+        .await
+        .unwrap();
+    let info = parse(activate.wait_with_output().await.unwrap());
+    assert_eq!(info["deviceId"], "remote");
+    assert_eq!(
+        parse(cli(&["connections"]).output().await.unwrap())["connections"],
+        json!([info])
+    );
+    let exec = parse(
+        cli(&["exec", "mac", "printf dialer-ok"])
+            .output()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(exec["stdout"], "dialer-ok");
+    let job = parse(
+        cli(&["exec", "mac", "sleep 60", "--background"])
+            .output()
+            .await
+            .unwrap(),
+    );
+    let job_id = job["id"].as_str().unwrap();
+    parse(cli(&["kill", "mac", job_id]).output().await.unwrap());
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let logs = parse(cli(&["logs", "mac", job_id]).output().await.unwrap());
+            if logs["running"] == false {
+                break logs;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(result["result"]["signal"].is_string(), "{result}");
+    let large = parse(
+        cli(&["exec", "mac", "head -c 1048577 /dev/zero | tr '\\000' a"])
+            .output()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(large["truncated"][0]["bytesSent"], 1024 * 1024);
+    assert!(large["truncated"][0]["path"].is_string());
+    let data = vec![125; 1024 * 1024];
+    let from = home.path().join("source");
+    let to = home.path().join("download");
+    let remote = host.path().join("file with spaces");
+    std::fs::write(&from, &data).unwrap();
+    parse(
+        cli(&[
+            "upload",
+            "mac",
+            from.to_str().unwrap(),
+            remote.to_str().unwrap(),
+        ])
+        .output()
+        .await
+        .unwrap(),
+    );
+    parse(
+        cli(&[
+            "download",
+            "mac",
+            remote.to_str().unwrap(),
+            to.to_str().unwrap(),
+        ])
+        .output()
+        .await
+        .unwrap(),
+    );
+    assert_eq!(std::fs::read(to).unwrap(), data);
+
+    std::fs::create_dir(host.path().join("notes")).unwrap();
+    let listing = parse(cli(&["fs", "mac", "list", "~"]).output().await.unwrap());
+    assert_eq!(listing["directories"][0]["name"], "notes");
+    let note = "~/notes/report #1.txt";
+    let text = "Test results ✓\n";
+    parse(
+        cli(&["fs", "mac", "write", note, text])
+            .output()
+            .await
+            .unwrap(),
+    );
+    let matches = parse(
+        cli(&["fs", "mac", "search", "~/notes", "report"])
+            .output()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(matches["items"][0]["path"], "report #1.txt");
+    let contents = parse(cli(&["fs", "mac", "read", note]).output().await.unwrap());
+    assert_eq!(contents["text"], text);
+
+    let terminal = parse(cli(&["terminal", "mac", "create"]).output().await.unwrap());
+    let id = terminal["id"].as_str().unwrap();
+    let mut viewer = cli(&["terminal", "mac", "attach", id])
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut frames = tokio::io::BufReader::new(viewer.stdout.take().unwrap()).lines();
+    let snapshot = tokio::time::timeout(Duration::from_secs(10), frames.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&snapshot).unwrap()["type"],
+        "snapshot"
+    );
+    assert_eq!(
+        parse(
+            cli(&["terminal", "mac", "send", id, "echo hello", "--enter"])
+                .output()
+                .await
+                .unwrap()
+        )["queued"],
+        true
+    );
+    assert_eq!(
+        parse(
+            cli(&["terminal", "mac", "close", id])
+                .output()
+                .await
+                .unwrap()
+        )["type"],
+        "ended"
+    );
+    let status = tokio::time::timeout(Duration::from_secs(10), viewer.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(status.success());
+    assert!(
+        !cli(&["pipe", "mac", "open", "127.0.0.1:8000"])
+            .output()
+            .await
+            .unwrap()
+            .status
+            .success()
+    );
+    parse(
+        cli(&["connect", "net", "--api-url", &issuer.base_url()])
+            .output()
+            .await
+            .unwrap(),
+    );
+    let issue = |request: Value, expiry: u64| {
+        let ticket = signer.sign_expiring_ticket("remote", Some(&eid), &["tcp"], expiry);
+        let endpoint = eid.clone();
+        let direct = direct.clone();
+        issuer.mock_async(move |when, then| {
+            when.method("POST")
+                .path("/api/mcp/remote/ticket")
+                .json_body_includes(request.to_string());
+            then.status(200).json_body(json!({
+                "service":"network","ticket":ticket,"expiresAt":expires_at,
+                "target":{"nodeId":"remote","endpointId":endpoint,"directAddrs":direct,"relayUrls":[]}
+            }));
+        })
+    };
+    issue(
+        json!({"permit":"network-test","operation":"connect"}),
+        expires_at,
+    )
+    .await;
+    let mut activate = cli(&["connect", "net", "--authorize"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    activate
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"network-test")
+        .await
+        .unwrap();
+    parse(activate.wait_with_output().await.unwrap());
+    // Reserve the port without listening yet so the first connection is refused.
+    let destination = tokio::net::TcpSocket::new_v4().unwrap();
+    destination.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    let renewed = issue(
+        json!({"permit":"network-test","operation":"tcp","renewEndpoint":eid}),
+        expires_at,
+    )
+    .await;
+    let first_expiry = now_unix() + 5;
+    issue(
+        json!({"permit":"network-test","operation":"tcp"}),
+        first_expiry,
+    )
+    .await;
+    let pipe = parse(
+        cli(&[
+            "pipe",
+            "net",
+            "open",
+            &destination.local_addr().unwrap().to_string(),
+        ])
+        .output()
+        .await
+        .unwrap(),
+    );
+    // Opening a new stream after the first ticket expires requires a real
+    // Reauth exchange on the original QUIC session.
+    tokio::time::sleep(Duration::from_secs(first_expiry.saturating_sub(now_unix()))).await;
+    renewed.assert_calls_async(1).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let port = u16::try_from(pipe["port"].as_u64().unwrap()).unwrap();
+        let mut early = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        assert_eq!(early.read(&mut [0]).await.unwrap(), 0);
+        let pipes = parse(cli(&["pipe", "net", "list"]).output().await.unwrap());
+        assert_eq!(pipes[0]["id"], pipe["id"]);
+        assert_eq!(pipes[0]["running"], true);
+        assert!(pipes[0]["lastConnectionError"].is_string());
+        // A new TCP client can use the same pipe after the service comes up.
+        let destination = destination.listen(8).unwrap();
+        let mut local = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        let (mut remote, _) = destination.accept().await.unwrap();
+        local.write_all(b"through").await.unwrap();
+        let mut bytes = [0; 7];
+        remote.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(&bytes, b"through");
+        remote.write_all(b"reverse").await.unwrap();
+        local.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(&bytes, b"reverse");
+    })
+    .await
+    .unwrap();
+    parse(
+        cli(&["pipe", "net", "close", pipe["id"].as_str().unwrap()])
+            .output()
+            .await
+            .unwrap(),
+    );
+    parse(cli(&["disconnect", "net"]).output().await.unwrap());
+    parse(cli(&["disconnect", "mac"]).output().await.unwrap());
+    assert!(
+        !cli(&["exec", "mac", "printf expired"])
+            .output()
+            .await
+            .unwrap()
+            .status
+            .success()
+    );
+    shutdown.cancel();
+    server.shutdown().await;
+    endpoint.close().await;
 }

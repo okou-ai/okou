@@ -231,7 +231,8 @@ final class ComposerDraftStore {
     },
     lifecycleTasks: LifecycleTasks? = nil, preservesFeedbackNotes: Bool = false
   ) {
-    self.lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
+    let lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
+    self.lifecycleTasks = lifecycleTasks
     self.syncSleep = syncSleep
     self.target = target
     self.preservesFeedbackNotes = preservesFeedbackNotes
@@ -249,8 +250,8 @@ final class ComposerDraftStore {
       ComposerVoiceInputStore(
         client: commands.voiceInput, storage: $0,
         capture: voiceCapture ?? NativeVoiceAudioCapture(), store: store,
-        allowsVoiceMessages: allowsVoiceMessages, featureSwitches: featureSwitches,
-        didRequireUpgrade: didFail)
+        lifecycleTasks: lifecycleTasks, allowsVoiceMessages: allowsVoiceMessages,
+        featureSwitches: featureSwitches, didRequireUpgrade: didFail)
     }
     self.voice = voice
     let attachments = AttachmentDraftStore(commands: commands, store: store, didFail: didFail)

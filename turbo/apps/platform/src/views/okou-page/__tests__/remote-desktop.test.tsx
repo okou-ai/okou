@@ -138,31 +138,35 @@ interface TerminalPeer {
   listBeforeDetach?: boolean;
   onList?: () => void;
 }
+function agentCatalog(secondState: "idle" | "ended") {
+  return {
+    type: "agents",
+    agents: ["codex", "claude"],
+    sessions: [
+      {
+        name: "one",
+        agent: "codex",
+        cwd: "~/code",
+        state: "blocked",
+        resumable: true,
+      },
+      {
+        name: "two",
+        agent: "claude",
+        cwd: "~/other",
+        state: secondState,
+        resumable: true,
+      },
+    ],
+  };
+}
+
 async function replyToAgent(
   request: { type: unknown },
   publish: (event: unknown) => Promise<void>,
 ) {
   if (request.type === "list") {
-    await publish({
-      type: "agents",
-      agents: ["codex", "claude"],
-      sessions: [
-        {
-          name: "one",
-          agent: "codex",
-          cwd: "~/code",
-          state: "blocked",
-          resumable: true,
-        },
-        {
-          name: "two",
-          agent: "claude",
-          cwd: "~/other",
-          state: "idle",
-          resumable: true,
-        },
-      ],
-    });
+    await publish(agentCatalog("idle"));
   } else if (
     (request.type === "attach" || request.type === "start") &&
     "name" in request
@@ -1981,7 +1985,44 @@ test.each([
   },
 );
 
-test("a shared agent stops remotely while its end confirmation is open", async () => {
+test.each(["catalog", "detach"])(
+  "exiting an agent offers a new session when %s arrives first",
+  async (first) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId, false, true);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+    arrangeDesktop({
+      ids: [],
+      requests: [],
+      agent: true,
+      onStream: stream.resolve,
+    });
+    await setupPage({
+      context,
+      path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=two`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    });
+    await findFastControl("tab", /Agent.*two/);
+    const publish = await stream.promise;
+    const catalog = agentCatalog("ended");
+    const detach = { type: "detached" };
+    await publish(first === "catalog" ? catalog : detach);
+    await publish(first === "catalog" ? detach : catalog);
+    click(await findFastControl("button", "New session"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/Session name/), {
+      target: { value: "next" },
+    });
+    click(within(dialog).getByText("Start session"));
+    await expect(
+      findFastControl("tab", /Agent.*next/),
+    ).resolves.toHaveAttribute("aria-selected", "true");
+  },
+);
+
+test("a shared agent detaches while its end confirmation is open", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, false, true);
   context.mocks.browser.secureContext();

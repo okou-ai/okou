@@ -15,7 +15,7 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import { resetSignal, waitLoopUntil, withAbortAfter } from "../utils.ts";
+import { resetSignal, waitLoopUntil } from "../utils.ts";
 import {
   createImageLoadSignals,
   type ImageLoadSignals,
@@ -203,17 +203,10 @@ async function finishFailedTransfer(
   file: File,
   failure: StorageUploadObservation,
   signal: AbortSignal,
-  cleanup?: Promise<{ status: number }>,
 ): Promise<StorageUploadObservation> {
   const retry = !failure.restarted && canRetryTransfer(failure);
-  if (!retry && !cleanup) {
-    return failure;
-  }
-  // Check local access during backoff and cleanup. Storage can expire an
-  // orphaned multipart session even when we cannot confirm its abort.
-  const [source, abort, backoff] = await Promise.allSettled([
+  const [source, backoff] = await Promise.allSettled([
     probeUploadSource(file),
-    cleanup,
     retry
       ? delay(IN_VITEST ? 0 : (failure.retry_after_ms ?? RESTART_DELAY_MS), {
           signal,
@@ -224,21 +217,10 @@ async function finishFailedTransfer(
   if (backoff.status === "rejected") {
     throw backoff.reason;
   }
-  const observed: StorageUploadObservation = {
+  return {
     ...failure,
     source_probe: source.status === "fulfilled" ? "readable" : "unavailable",
   };
-  if (abort.status === "rejected") {
-    return { ...observed, multipart_cleanup: "unconfirmed" };
-  }
-  if (abort.value) {
-    return {
-      ...observed,
-      multipart_cleanup:
-        abort.value.status === 404 ? "already_absent" : "aborted",
-    };
-  }
-  return observed;
 }
 
 async function uploadPart(
@@ -397,26 +379,7 @@ const uploadMultipart$ = command(
         return !canRetryTransfer(item);
       }) ?? failures[0];
     if (failure) {
-      const cleanup = withAbortAfter(
-        5000,
-        (cleanupSignal) => {
-          return accept(
-            client.abortMultipart({
-              body: {
-                id: prepared.id,
-                filename: prepared.filename,
-                uploadId: multipart.uploadId,
-              },
-              fetchOptions: { signal: cleanupSignal },
-            }),
-            [200, 404],
-            cleanupSignal,
-            { showErrorToast: false },
-          );
-        },
-        signal,
-      );
-      return await finishFailedTransfer(file, failure, signal, cleanup);
+      return await finishFailedTransfer(file, failure, signal);
     }
 
     const completed = await accept(
@@ -491,7 +454,9 @@ const uploadOnce$ = command(
     signal.throwIfAborted();
 
     if (failure) {
-      return await finishFailedTransfer(file, failure, signal);
+      return !restarted && canRetryTransfer(failure)
+        ? await finishFailedTransfer(file, failure, signal)
+        : failure;
     }
 
     if (

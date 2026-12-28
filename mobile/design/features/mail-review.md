@@ -1,6 +1,6 @@
 # Mail review
 
-Single email drafts and enabled mail batches open from conversation links into
+Single email drafts and mail batches open from conversation links into
 an action-confirmation review surface—the
 [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 on Android and the shared approval sheet on iOS—rather than a full-screen
@@ -10,9 +10,8 @@ content viewer.
 
 Both Android and iOS promote trusted single-draft and batch links to full-width
 [conversation resource cards](conversation-cards.md#conversation-resource-cards)
-(Android promotes standalone top-level paragraph links after checking batch
-capability; iOS promotes both standalone and inline prose links outside code
-spans, code blocks, and tables without a client batch-capability gate):
+(Android promotes standalone top-level paragraph links and iOS also promotes
+inline prose links outside code spans, code blocks, and tables):
 
 - **Single draft card:** Uses the shared summary card layout with a `16`-unit
   `mail` glyph in `OnSurfaceVariant` (no tile or provider mark) and a trailing
@@ -31,7 +30,7 @@ spans, code blocks, and tables without a client batch-capability gate):
   by ` · ` without `Bcc` fallback. When batch members are queued, Android shows
   `Queued to send` when all members are queued (or `N queued` when only some
   are queued), while iOS always shows `N queued` on batch cards and summaries.
-- **Refresh:** Refreshes mounted mail cards, open reviews, and batch capability
+- **Refresh:** Refreshes mounted mail cards and open reviews
   on foreground return and matching realtime updates while preserving known
   content.
 
@@ -40,20 +39,15 @@ spans, code blocks, and tables without a client batch-capability gate):
 - **Android:**
   - Keeps mail links inside prose, lists, quotes, and tables inline while
     opening the same native review on tap.
-  - **Batch capability:** While batch review availability is loading, shows the
-    `250ms` skeleton on standalone cards and waits before routing tapped
-    inline links. Falls back to an ordinary external link when batch review is
-    disabled or the batch is confirmed unavailable (without re-checking while
-    confirmed). A failed capability check shows a load failure and retries on
-    tap, review reopen, or foreground return. Find searches visible transcript
-    text (including inline links) and omits standalone action URLs.
+    Find searches visible transcript text (including inline links) and omits
+    standalone action URLs.
   - Shows batch delivery progress as `X of Y sent` (plus `N queued` and
-    `N bounced` when confirmed enabled). Unavailable or deleted single cards
+    `N bounced` when non-zero). Unavailable or deleted single cards
     stay visible without an open action or trailing chevron.
 - **iOS:**
   - Promotes both standalone and inline prose single-draft and batch links
     (outside code spans, code blocks, and tables, splitting surrounding prose
-    around the card and without a client batch-capability gate) into native
+    around the card) into native
     cards (`Loading email draft…` / `Loading emails…` while fetching;
     `View details to try again` or `Tap to try again` on load failure;
     `Email draft unavailable` / `Email batch unavailable` when absent).
@@ -190,13 +184,7 @@ affected single emails and batches.
     remaining-count `TextButton` (`Show less` to collapse). When every non-empty
     `To`/`Cc`/`Bcc` recipient bounced, show `All N recipients bounced`, a shared
     reason only if identical, and `Show addresses`.
-  - **Gate safety:** Only display bounce badges, counts, or failed addresses
-    once bounce reporting is confirmed enabled (retaining confirmation across
-    brief pauses while mail stays on screen, and re-confirming on fresh visits;
-    keeping sent email review usable if the check fails).
 - **iOS:**
-  - Displays bounce status directly whenever bounce metadata is returned on the
-    draft or batch summary (no separate client bounce-reporting gate check).
   - Highlights bounced batch rows in destructive red and renders a compact
     destructive status row inside single-draft and expanded batch details:
     `Bounced for <recipients>` for one bounced recipient, or
@@ -263,7 +251,7 @@ that stops being ready.
     or detail confirms the recipients and account access. A status change
     alone cannot restore selection. Unopened rows use the summary stream.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
-    running, a bulk outcome notice is shown, or a capability check failed.
+    running, a bulk outcome notice is shown, or the Gmail review check failed.
     Places a tonal destructive `Discard` (red label) before filled `Send` /
     `Send N` (enabled when `>= 1` ready draft is selected and idle). Both
     actions use the ready selection in batch order across pages and filters.
@@ -307,10 +295,11 @@ that stops being ready.
     and replace the Send preview with `Email draft unavailable`. Close the
     notice when review confirms the loss, detail access is denied, or the
     row becomes available again. Recovery leaves the row unselected and
-    preserves other selections. Re-verifies
-    batch-send availability before submitting (closing without sending if
-    disabled, showing a temporary notice if the check fails). Announces partial
-    outcomes politely (`sent`, `queued`, `already deleted`, `failed`,
+    preserves other selections. For selections that include Gmail, check
+    whether review is required before sending. If the check fails, close the
+    confirmation without sending, keep eligible drafts selected and show
+    `Couldn’t check whether Gmail review is required. Try again.` in the footer.
+    Announce partial outcomes politely (`sent`, `queued`, `already deleted`, `failed`,
     `couldn’t be confirmed`, `not sent`, `skipped`, rate-limit guidance),
     keeping failed/rate-limited/not-started drafts selected for retry while
     deselecting resolved or unconfirmed ones without triggering reload storms.
@@ -400,7 +389,7 @@ that stops being ready.
       omit `Save` and `Open with`.
     - Open supported attachments in the full-screen local viewer above the
       panel as they download. Use the shared viewers for
-      [images](media-viewers.md#image-viewer) (including `Image details`),
+      [images](media-viewers.md#image-viewer) and [Image details](artifacts.md#details),
       [PDFs](media-viewers.md#pdf-viewer), and
       [video and audio](media-viewers.md#video-and-audio-playback).
       Apply the individual preview limits for
@@ -485,8 +474,9 @@ that stops being ready.
   remaining-selection restoration, and decline leaving the draft editable) and
   progressive batch header streaming on both platforms.
 - On Android:
-  - Verify standalone and inline batch routing across enabled, disabled, failed,
-    and unavailable states, plus queued/bounced card and panel summaries.
+  - Verify standalone and inline batch routing and queued/bounced summaries.
+    Fail the Gmail review check and verify the footer message, preserved
+    selection and a fresh confirmation on retry.
   - Verify progressive batch summary streaming without eager full-draft loads
     for unopened rows, lazy detail load on row open with Back return, isolated
     row failures/unavailability, and clean stream cancellation on pause or

@@ -35,7 +35,6 @@ import {
   settle,
   waitLoopUntil,
   throwIfAbort,
-  withCleanup,
 } from "./utils.ts";
 import { logger } from "./log.ts";
 
@@ -220,39 +219,16 @@ async function subscribeChannel(
 ): Promise<void> {
   signal.throwIfAborted();
 
-  let cleanup: Promise<PromiseSettledResult<void>[]> | undefined;
-  const unsubscribeChannel = () => {
-    if (cleanup) {
-      return;
-    }
-    signal.removeEventListener("abort", unsubscribeChannel);
-    cleanup = Promise.allSettled([
-      Promise.resolve(channel.unsubscribe(topic, callback)),
-    ]);
-  };
-  signal.addEventListener("abort", unsubscribeChannel, { once: true });
-
-  // Subscribe can reject after registering its listener. The same owner
-  // releases it on setup failure, cancellation and normal loop completion.
-  const start = async () => {
-    await channel.subscribe(topic, callback, signal);
-    signal.throwIfAborted();
-    await run();
-  };
-
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-  await withCleanup(start(), async () => {
-    unsubscribeChannel();
-    const results = await cleanup;
-    const failure = results?.find((result) => {
-      return result.status === "rejected";
-    });
-    if (failure?.status === "rejected") {
-      throwIfAbort(failure.reason);
-      L.warn("realtime channel cleanup failed", failure.reason);
-    }
+  const unsubscribeOnAbort = onDomEventFn(() => {
+    return channel.unsubscribe(topic, callback);
   });
+  signal.addEventListener("abort", unsubscribeOnAbort, { once: true });
+  await channel.subscribe(topic, callback, signal);
   signal.throwIfAborted();
+  await run();
+  signal.throwIfAborted();
+  signal.removeEventListener("abort", unsubscribeOnAbort);
+  await channel.unsubscribe(topic, callback);
 }
 
 const runWithChannel$ = command(
@@ -633,10 +609,8 @@ function createSessionOutputSubscriptionChannel(
       // on them with a second, misleading invalid-state error.
       if (entry.channel.state !== "failed") {
         entry.detaching ??= entry.channel.detach();
-        // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-        await withCleanup(entry.detaching, () => {
-          entry.detaching = undefined;
-        });
+        await entry.detaching;
+        entry.detaching = undefined;
       }
       if (entry.callbacks.size === 0 && entries.get(name) === entry) {
         ably.channels.release(name);
@@ -737,27 +711,28 @@ function whenChannelAttached(
   }
   const deferred = createDeferredPromise<void>({ rejection: "owner" }, signal);
   const handleStateChange = (stateChange: ChannelStateChange): void => {
+    const attached = stateChange.current === "attached";
+    const failed =
+      stateChange.current === "failed" &&
+      !(waitForGrant && stateChange.reason?.code === CAPABILITY_DENIED);
+    if (!attached && !failed) {
+      return;
+    }
+    // The reader may have left while this shared channel was attaching.
+    channel.off(handleStateChange);
     if (deferred.settled()) {
       return;
     }
-    if (stateChange.current === "attached") {
+    if (attached) {
       deferred.resolve(undefined);
       return;
     }
-    if (
-      stateChange.current === "failed" &&
-      !(waitForGrant && stateChange.reason?.code === CAPABILITY_DENIED)
-    ) {
-      deferred.reject(
-        stateChange.reason ?? new Error("Realtime channel attach failed"),
-      );
-    }
+    deferred.reject(
+      stateChange.reason ?? new Error("Realtime channel attach failed"),
+    );
   };
   channel.on(handleStateChange);
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-  return withCleanup(deferred.promise, () => {
-    channel.off(handleStateChange);
-  });
+  return deferred.promise;
 }
 
 interface ConnectedRealtimeClient {
@@ -1140,7 +1115,7 @@ function setupForegroundPresence(
 // Route subscriptions can outlive their member during a workspace switch.
 // Bind them to the same owner as the connection, including startup waiters.
 const realtimeSession$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<RealtimeSession> => {
+  ({ get, set }, signal: AbortSignal): Promise<RealtimeSession> => {
     signal.throwIfAborted();
 
     const initialization = get(realtimeInitialization$);
@@ -1156,16 +1131,7 @@ const realtimeSession$ = command(
       return [...prev, pendingSubscription];
     });
 
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    const session = await withCleanup(pendingSubscription.promise, () => {
-      set(pendingAblySubscriptions$, (pending) => {
-        return pending.filter((entry) => {
-          return entry !== pendingSubscription;
-        });
-      });
-    });
-    signal.throwIfAborted();
-    return session;
+    return pendingSubscription.promise;
   },
 );
 

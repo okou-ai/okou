@@ -158,6 +158,33 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertEqual(try XCTUnwrap(combined), 617.088, accuracy: 0.0001)
   }
 
+  func testDiscardAllowsAnotherRecordingWhileTheServerClearsStagedAudio() async throws {
+    let service = VoiceComposerFixture()
+    let staged = expectation(description: "The first audio batch reached the server")
+    let gate = VoiceResponseGate(started: expectation(description: "Discard reached the server"))
+    service.state.value.withLock {
+      $0.staged = staged
+      $0.discardGate = gate
+    }
+    let session = try await mount(service, audio: true)
+    await session.voice.start()
+    session.capture.speak(seconds: 6)
+    await fulfillment(of: [staged], timeout: 4)
+    let discard = Task { await session.voice.discard() }
+    addTeardownBlock {
+      gate.release()
+      discard.cancel()
+      await discard.value
+    }
+    await fulfillment(of: [gate.started], timeout: 3)
+    try await waitForBusinessResult(watching: session.draft) { session.voice.phase == .idle }
+    await discard.value
+    await session.voice.start()
+    XCTAssertEqual(session.voice.phase, .recording)
+    gate.release()
+    await session.voice.discard()
+  }
+
   func testPrivateVoiceMessageAppearsAsAPlayableClipWithoutTranscription() async throws {
     let ready = expectation(description: "Player resolves the uploaded file")
     let service = VoiceComposerFixture(clipRead: ready)

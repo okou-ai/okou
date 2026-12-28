@@ -16,11 +16,17 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
     fun namingFormDisablesSaveWhenEmptyAndNeverShowsRequiredError() {
         assertForm("", expectedName = "", expectedCanSave = false)
         assertForm("   ", expectedName = "", expectedCanSave = false)
+        assertForm("\uFEFF", expectedName = "", expectedCanSave = false)
+        assertForm("\u001C", expectedName = "\u001C", expectedCanSave = true)
         assertForm("  Work  ", expectedName = "Work", expectedCanSave = true)
-        assertForm("a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT), expectedCanSave = true)
-        val input = "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1)
-        assertForm(input, expectedError = RenameFieldError.TooLong, expectedCanSave = false)
-        assertForm("  Work  ", confirmedDisplayName = "Work", expectedCanSave = false)
+        val limitName = "a".repeat(254) + "🚀"
+        assertForm("\uFEFF$limitName ", expectedName = limitName, expectedCanSave = true)
+        assertForm(
+            limitName + "x",
+            expectedError = RenameFieldError.TooLong,
+            expectedCanSave = false,
+        )
+        assertForm("  Work  ", confirmedDisplayName = "\uFEFFWork", expectedCanSave = false)
         assertForm("   ", confirmedDisplayName = "Work", expectedCanSave = false)
         assertForm("Work", enabled = false, expectedCanSave = false)
     }
@@ -33,13 +39,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         expectedError: RenameFieldError? = null,
         expectedCanSave: Boolean,
     ) {
-        val form =
-            connectorAccountNamingForm(
-                input,
-                confirmedDisplayName,
-                enabled,
-                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
-            )
+        val form = connectorAccountNamingForm(input, confirmedDisplayName, enabled)
         if (expectedName != null) assertEquals(expectedName, form.name)
         assertEquals(expectedError, form.error)
         assertEquals(expectedCanSave, form.canSave)
@@ -64,7 +64,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         assertEquals(TextRange(0), editor.focusedSelection)
         assertTrue(editor.draft.canAdopt())
 
-        editor.draft.input.setTextAndPlaceCursorAtEnd("  Work  ")
+        editor.draft.input.setTextAndPlaceCursorAtEnd("\uFEFF Work  ")
         editor.applyPreset("Work")
         assertEquals("", editor.draft.input.text.toString())
         assertEquals(TextRange(0), editor.focusedSelection)
@@ -123,6 +123,28 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun renameRejectsUnchangedAndInvalidInputAndTrimsBeforeSending() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val id = CONNECTOR_CALENDAR_PRIMARY
+            val limitName = "a".repeat(254) + "🚀"
+            assertFalse(model.rename(id, "\uFEFF"))
+            assertFalse(model.rename(id, "\uFEFF工作日历\u3000"))
+            assertFalse(model.rename(id, limitName + "x"))
+
+            model.openRename(id, "Account")
+            val editor = checkNotNull(model.renameEditor)
+            val raw = " \uFEFF$limitName\u00A0"
+            editor.draft.input.setTextAndPlaceCursorAtEnd(raw)
+            model.submitRename(editor, raw)
+            val saved = model.await { it.action?.result == ConnectorResult.Renamed }
+            assertEquals(limitName, saved.account(CONNECTOR_CALENDAR, id).displayName)
+            assertEquals(limitName, editor.submitted)
+            assertTrue(editor.matchesSubmitted)
+            assertEquals(TextRange(raw.length), editor.draft.input.selection)
+            assertEquals(1, fixture.renameRequests.get())
+        }
+
+    @Test
     fun builtinAddEmitsAddedAccountAndAllowsNamingEqualToIdentity() =
         withModel("gmail") { fixture, model ->
             model.startBrowserAuth(open = true)
@@ -139,7 +161,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             assertEquals("", editor.draft.input.text.toString())
 
             // Naming an unnamed account to its own identity still writes displayName.
-            model.submitRename(editor, "gmail@example.com")
+            model.submitRename(editor, "\uFEFFgmail@example.com ")
             val renamed = model.await { it.action?.result == ConnectorResult.Renamed }
             assertEquals(1, fixture.renameRequests.get())
             val actual = renamed.account("gmail", CONNECTOR_GMAIL_ACCOUNT).displayName

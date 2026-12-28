@@ -1,7 +1,4 @@
 import { openRouterKey$ } from "./openrouter-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import type { IntegrationHeartbeatConfig } from "@okouai/api-contracts/contracts/runners";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { deliverEmailChatAdmissionFailure$ } from "./internal-email-chat-run-callback.service";
@@ -152,7 +149,6 @@ interface TerminalChatEventBaseArgs {
   readonly threadMuted: boolean;
   readonly threadHidden: boolean;
   readonly inputContextType: TerminalChatRunInputContextType;
-  readonly unarchiveOnReply: boolean;
 }
 
 interface DuplicateTerminalCallback {
@@ -190,7 +186,7 @@ const finalizeTerminalChatEvent$ = command(
         touchedAt: args.touchedAt,
         terminalAt: args.touchedAt,
         orgId: args.orgId,
-        unarchive: args.activateThreadState && args.unarchiveOnReply,
+        unarchive: args.activateThreadState,
         markRead: args.activateThreadState && externalChannel,
         userId: args.userId,
       },
@@ -618,7 +614,6 @@ interface TerminalChatCallbackPreparationArgs {
   readonly run: ChatRunInfo;
   readonly chatThread: ChatThreadForRunRow;
   readonly inputContextType: TerminalChatRunInputContextType;
-  readonly unarchiveOnReply: boolean;
 }
 
 function terminalThreadEventScope(args: TerminalChatCallbackPreparationArgs) {
@@ -632,7 +627,6 @@ function terminalThreadEventScope(args: TerminalChatCallbackPreparationArgs) {
     threadMuted: args.chatThread.muted,
     threadHidden: args.chatThread.hidden,
     inputContextType: args.inputContextType,
-    unarchiveOnReply: args.unarchiveOnReply,
   };
 }
 
@@ -1102,8 +1096,7 @@ export const handleChatTerminalRun$ = command(
           return null;
         }
         const { run, chatThread, inputContextType, inputContextId } = context;
-        const externalChannel = isExternalDeliveryContextType(inputContextType);
-        if (externalChannel) {
+        if (isExternalDeliveryContextType(inputContextType)) {
           deliveryChannel = await set(
             loadChannelForChatEvent$,
             {
@@ -1119,27 +1112,11 @@ export const handleChatTerminalRun$ = command(
           );
           signal.throwIfAborted();
         }
-        // Resolve rollout before changing archive state.
-        const unarchiveOnReply =
-          !externalChannel ||
-          (chatThread.archived &&
-            !chatThread.muted &&
-            run.status !== "cancelled" &&
-            isFeatureEnabled(
-              FeatureSwitchKey.UnarchiveIntegrationReplies,
-              await set(
-                loadUserFeatureSwitchContext$,
-                chatThread.orgId,
-                chatThread.userId,
-                signal,
-              ),
-            ));
         const preparation = {
           runId,
           run,
           chatThread,
           inputContextType,
-          unarchiveOnReply,
         };
         const work = await (run.status === "completed"
           ? set(prepareCompletedTerminalChatCallbackWork$, preparation, signal)

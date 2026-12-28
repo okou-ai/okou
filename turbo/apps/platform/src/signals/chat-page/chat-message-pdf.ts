@@ -1,6 +1,6 @@
 import { saveAttachmentBlob$ } from "../attachment-lifetime.ts";
 import { chatThreadPdfFilenameContract } from "@okouai/api-contracts/client/chat-thread-pdf-filename";
-import { command } from "ccstate";
+import { command, computed, type Computed } from "ccstate";
 import type { Root } from "hast";
 import {
   hasHtmlPreviewNodes,
@@ -14,7 +14,7 @@ import { apiClient$ } from "../api-client.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { eventBodyPlan } from "./parse-body-blocks.ts";
-import { onRef, throwIfAbort } from "../utils.ts";
+import { createDeferredPromise, onRef } from "../utils.ts";
 import { hasMermaidNodes, mermaidRuntime$ } from "../mermaid-diagram.ts";
 import { cssTreeRuntime$ } from "../markdown-html-preview.ts";
 
@@ -48,8 +48,14 @@ interface MessagePdfInput {
   readonly trigger: HTMLElement;
 }
 
+export const defaultMessagePdfFilename = "okou-message.pdf";
+
+export const idlePdfFilename$ = computed((): string | undefined => {
+  return undefined;
+});
+
 interface MessagePdfDownload {
-  readonly filename: string;
+  readonly filename$: Computed<Promise<string | undefined>>;
   readonly ref: (element: HTMLAnchorElement | null) => (() => void) | undefined;
 }
 
@@ -59,7 +65,7 @@ const requestPdfFilename$ = command(
     threadId: string,
     eventIds: readonly string[],
     signal: AbortSignal,
-  ): Promise<string> => {
+  ): Promise<string | undefined> => {
     const name = await accept(
       get(apiClient$)(chatThreadPdfFilenameContract).generate({
         params: { threadId },
@@ -71,7 +77,7 @@ const requestPdfFilename$ = command(
       { showErrorToast: false },
     );
     signal.throwIfAborted();
-    return name.body ? `${name.body}.pdf` : "okou-message.pdf";
+    return name.body ? `${name.body}.pdf` : undefined;
   },
 );
 
@@ -144,33 +150,40 @@ export const generateMessagePdf$ = command(
     signal: AbortSignal,
   ): Promise<MessagePdfDownload> => {
     signal.throwIfAborted();
-    const filename = set(
-      requestPdfFilename$,
-      input.threadId,
-      input.eventIds,
+    // The name can settle before the link mounts. Let the link own its
+    // result, including a missing name or a failed suggestion.
+    const filename = createDeferredPromise<string | undefined>(
+      { rejection: "owner" },
       signal,
     );
-    const fileContent = set(generatePdfContent$, input, signal);
-    // Filename generation is optional. A failed render must never produce
-    // a download, and cancellation of either operation ends this click.
-    const [name, content] = await Promise.allSettled([filename, fileContent]);
+    // A menu export uses the name available when the bytes are ready.
+    // A later suggestion still updates the toolbar link for future downloads.
+    let suggestedName: string | undefined;
+    async function suggestName() {
+      suggestedName = await set(
+        requestPdfFilename$,
+        input.threadId,
+        input.eventIds,
+        signal,
+      );
+      return suggestedName;
+    }
+    filename.resolve(suggestName());
+    const blob = await set(generatePdfContent$, input, signal);
     signal.throwIfAborted();
-    if (content.status === "rejected") {
-      throw content.reason;
-    }
-    if (name.status === "rejected") {
-      throwIfAbort(name.reason);
-    }
-    const blob = content.value;
-    const resolvedFilename =
-      name.status === "fulfilled" ? name.value : "okou-message.pdf";
     if (input.downloadNow) {
-      set(saveAttachmentBlob$, blob, resolvedFilename);
+      set(
+        saveAttachmentBlob$,
+        blob,
+        suggestedName ?? defaultMessagePdfFilename,
+      );
     }
     const transferFocus =
       !input.downloadNow && document.activeElement === input.trigger;
     return {
-      filename: resolvedFilename,
+      filename$: computed(() => {
+        return filename.promise;
+      }),
       // Acquire the URL only when the download link commits. Each attachment
       // gets its own resource, including a React Strict Mode reattachment.
       ref: (element) => {

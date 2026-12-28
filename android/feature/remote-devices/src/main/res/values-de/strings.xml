@@ -87,6 +87,8 @@
     <string name="computers_policy_allow_30d">Für 30 Tage erlauben</string>
     <string name="computers_policy_active">Teilweiser Zugriff</string>
     <string name="computers_policy_blocked">Blockiert</string>
+    <string name="computers_policy_syncing">Gespeichert, wird synchronisiert…</string>
+    <string name="computers_policy_unconfirmed">Gespeichert, Zugriff unbestätigt</string>
     <string name="computers_policy_block">Zugriff blockieren</string>
     <string name="computers_policy_stop_network">Netzwerkzugriff stoppen</string>
     <string name="computers_sharing">Freigabe</string>
@@ -95,6 +97,7 @@
     <string name="computers_sharing_choose_members">Mitglieder auswählen</string>
     <string name="computers_sharing_no_members">Noch keine weiteren Workspace-Mitglieder.</string>
     <string name="computers_sharing_members_failed">Mitglieder konnten nicht geladen werden</string>
+    <string name="computers_sharing_members_refresh_failed">Aktualisierung fehlgeschlagen. Die zuletzt geladene Mitgliederliste wird angezeigt.</string>
     <string name="computers_sharing_loading_members">Mitglieder werden geladen</string>
     <string name="computers_rename">Computer umbenennen</string>
     <string name="computers_rename_label">Computername</string>

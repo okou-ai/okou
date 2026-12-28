@@ -159,6 +159,31 @@ test("A late copy leaves a newly selected passage available to fork", async () =
   expect(dialog).not.toHaveTextContent(passage);
 });
 
+test("Native copy dismisses the next selection after the previous keyboard copy outlives its toolbar", async () => {
+  const writing = context.mocks.deferred<string>();
+  const finish = context.mocks.deferred<void>();
+  vi.spyOn(navigator.clipboard, "writeText").mockImplementation((text) => {
+    writing.resolve(text);
+    return finish.promise;
+  });
+  await conversation();
+  await selectPassage(passage);
+  await userEvent.keyboard("c");
+  await expect(writing.promise).resolves.toBe(passage);
+  const quote = await findButton("Quote");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(quote).not.toBeInTheDocument();
+  });
+  finish.resolve();
+  await selectPassage(passage);
+  const nextQuote = await findButton("Quote");
+  fireEvent.copy(document);
+  await waitFor(() => {
+    expect(nextQuote).not.toBeInTheDocument();
+  });
+});
+
 test("chat-selection-actions-004 Fork carries the original passage after pointer release clears selection", async () => {
   await conversation();
   await releaseSelection("Fork");

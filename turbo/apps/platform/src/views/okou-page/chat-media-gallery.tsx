@@ -50,7 +50,7 @@ function ThumbnailImage({ src, strip }: { src: string; strip: boolean }) {
       loading="lazy"
       className={cn(
         "size-full",
-        strip ? "object-cover object-top" : "object-contain object-left",
+        strip ? "object-cover object-top" : "object-contain",
       )}
     />
   );
@@ -112,23 +112,26 @@ function GalleryImage({
   src,
   placeholder,
   crop,
+  mixed,
 }: {
   item: ChatMedia;
   selection: ChatMediaRow["selection"];
   src: string;
   placeholder?: string;
   crop: boolean;
+  mixed: boolean;
 }) {
   const setDisplay = useSet(selection.setDisplay$);
   const galleryImageClass = cn(
     "block size-full",
     item.layout === "image_list"
       ? "object-cover"
-      : item.layout === "image_grid"
+      : item.layout === "image_grid" || mixed
         ? "object-contain"
         : crop
           ? "object-cover object-top"
           : "object-contain object-left",
+    mixed && "bg-muted",
   );
   return (
     <>
@@ -410,16 +413,25 @@ function MediaPreviewLink({
   );
 }
 
+interface GalleryViewRow extends ChatMediaRow {
+  readonly strip?: ChatMedia["kind"] | "mixed";
+}
+
+interface GalleryFrameProps {
+  readonly item: ChatMedia;
+  readonly selection: ChatMediaRow["selection"];
+  readonly strip?: GalleryViewRow["strip"];
+}
+
 function MediaFrame({
   item,
   selection,
+  strip,
   src,
   thumbnail,
   poster,
   failed: unavailable,
-}: {
-  item: ChatMedia;
-  selection: ChatMediaRow["selection"];
+}: GalleryFrameProps & {
   src?: string;
   thumbnail?: string;
   poster?: string;
@@ -430,6 +442,9 @@ function MediaFrame({
   const last = useGet(selection.displays$).get(item.url);
   const display = last?.src === src ? last : undefined;
   const failed = unavailable || display?.status === "failed";
+  // Even if the poster is missing or the aspect ratios differ, keep the
+  // image link and its actions in the same frame as the video player.
+  const mixed = strip === "mixed";
   const { crop, style } = imageLayout(item, display, failed);
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
@@ -462,7 +477,7 @@ function MediaFrame({
             src={src}
           />
         }
-        style={item.layout ? undefined : style}
+        style={item.layout || mixed ? undefined : style}
       >
         {failed ? (
           <span className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
@@ -484,6 +499,7 @@ function MediaFrame({
               src={src}
               placeholder={placeholder}
               crop={crop && !item.layout}
+              mixed={mixed}
             />
           )
         )}
@@ -493,16 +509,12 @@ function MediaFrame({
 }
 
 function ArtifactFrame({
-  item,
-  selection,
   signals,
-  hasStrip,
-}: {
-  item: ChatMedia;
-  selection: ChatMediaRow["selection"];
+  ...frame
+}: GalleryFrameProps & {
   signals: ArtifactSignals;
-  hasStrip: boolean;
 }) {
+  const { item, strip } = frame;
   const source = useLoadable(signals.thumbnailSource$);
   const poster = useLastResolved(signals.previewImageUrl$);
   const src =
@@ -513,11 +525,10 @@ function ArtifactFrame({
       : undefined;
   return (
     <MediaFrame
-      item={item}
-      selection={selection}
+      {...frame}
       src={src}
       thumbnail={
-        hasStrip && item.kind === "image" && source.state === "hasData"
+        strip && item.kind === "image" && source.state === "hasData"
           ? attachmentThumbnailUrl(source.data, thumbnailSize)
           : undefined
       }
@@ -527,44 +538,26 @@ function ArtifactFrame({
   );
 }
 
-function GalleryFrame({
-  item,
-  selection,
-  hasStrip,
-}: {
-  item: ChatMedia;
-  selection: ChatMediaRow["selection"];
-  hasStrip: boolean;
-}) {
+function GalleryFrame(frame: GalleryFrameProps) {
+  const { item, strip } = frame;
   if (item.card) {
-    return (
-      <ArtifactFrame
-        item={item}
-        selection={selection}
-        signals={item.card.signals}
-        hasStrip={hasStrip}
-      />
-    );
+    return <ArtifactFrame {...frame} signals={item.card.signals} />;
   }
   const image = item.kind === "image";
   return (
     <MediaFrame
-      item={item}
-      selection={selection}
+      {...frame}
       src={image ? resized(item.url, frameSize(item)) : item.url}
-      thumbnail={
-        image && hasStrip ? resized(item.url, thumbnailSize) : undefined
-      }
+      thumbnail={image && strip ? resized(item.url, thumbnailSize) : undefined}
       poster={item.poster && resized(item.poster, { width: 800, height: 500 })}
     />
   );
 }
 
-function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
+function GallerySlides({ gallery }: { gallery: GalleryViewRow }) {
   const { items, selection, index } = gallery;
   const previousUrl = useGet(selection.previousUrl$);
   const drag = useGet(selection.drag$);
-  const multiple = items.length > 1;
   return (
     <>
       {items.map((media, position) => {
@@ -599,7 +592,7 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
               <GalleryFrame
                 item={media}
                 selection={selection}
-                hasStrip={multiple}
+                strip={gallery.strip}
               />
             ) : retained ? (
               <Thumbnail item={media} />
@@ -611,7 +604,7 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
   );
 }
 
-function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
+function GalleryViewport({ gallery }: { gallery: GalleryViewRow }) {
   const { items, selection, index } = gallery;
   const thumbnails = useGet(selection.thumbnailRatios$);
   const start = useSet(selection.startSwipe$);
@@ -630,10 +623,11 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
       : widest;
   }, 0);
   // Reserve the same landscape cover as native clients for legacy previews.
-  // Narrow the whole strip to the widest decoded photo without changing height.
+  // Measure all posters as they arrive, even before a streaming reply adds
+  // its first photo. A video-only strip keeps its original player width.
   const coverRatio = 16 / 9;
   const width =
-    !ratio && multiple
+    !ratio && multiple && gallery.strip !== "video"
       ? items.reduce((widest, media) => {
           return Math.max(widest, thumbnails.get(media.url) ?? coverRatio);
         }, minimumGalleryRatio)
@@ -734,11 +728,7 @@ function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
               )}
               style={{ aspectRatio }}
             >
-              <GalleryFrame
-                item={item}
-                selection={gallery.selection}
-                hasStrip={false}
-              />
+              <GalleryFrame item={item} selection={gallery.selection} />
             </div>
           );
           return list ? (
@@ -774,7 +764,15 @@ export function ChatMediaGalleryView({
       return item.url === selected;
     }),
   );
-  const row = { ...gallery, index };
+  const firstKind = items[0]?.kind;
+  const mixed = items.some((media) => {
+    return media.kind !== firstKind;
+  });
+  const row: GalleryViewRow = {
+    ...gallery,
+    index,
+    strip: mixed ? "mixed" : items.length > 1 ? firstKind : undefined,
+  };
   const select = useSet(selection.select$);
   const measureThumbnail = useSet(selection.measureThumbnail$);
   const { contextMenu } = useGalleryPreview();
@@ -803,7 +801,6 @@ export function ChatMediaGalleryView({
                       selected={index === position}
                       onLoadCapture={({ target }) => {
                         if (
-                          media.kind === "image" &&
                           !media.ratio &&
                           target instanceof HTMLImageElement &&
                           target.naturalWidth &&

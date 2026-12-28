@@ -47,7 +47,26 @@ export interface NodeAssignment {
   readonly heartbeatGeneration: number;
 }
 
-export type AgentAuthContext =
+/** The principal consumed by resource policies. Execution and credential
+ * lifetimes belong to the authenticating adapter. */
+export interface AgentIdentity {
+  readonly tokenType: "agent";
+  readonly userId: string;
+  readonly orgId: string;
+  readonly capabilities: readonly Capability[];
+}
+
+interface RemoteAgentCredential {
+  readonly tokenType: "remote-agent";
+  readonly userId: string;
+  readonly orgId: string;
+  readonly orgRole: ApiOrgRole;
+  readonly capabilities: readonly Capability[];
+  readonly browserSessionId: string;
+  readonly expiresAt: number;
+}
+
+export type RunAgentAuthContext =
   | {
       readonly tokenType: "agent";
       readonly userId: string;
@@ -55,6 +74,7 @@ export type AgentAuthContext =
       readonly orgRole?: ApiOrgRole;
       readonly runId: string;
       readonly chatThreadId?: string;
+      readonly browserSessionId?: string;
       readonly nodeAssignment?: NodeAssignment;
       readonly capabilities: readonly Capability[];
     }
@@ -81,7 +101,8 @@ export type AuthContext =
   | SessionAuthContext
   | PatAuthContext
   | SandboxAuthContext
-  | AgentAuthContext;
+  | RemoteAgentCredential
+  | RunAgentAuthContext;
 
 export type AuthTokenType = AuthContext["tokenType"];
 
@@ -107,11 +128,12 @@ export interface FirewallAuth extends RunIdentity {
   readonly scope: "firewall";
 }
 
-export interface AgentAuth {
+export interface RunAgentClaims {
   readonly userId: string;
   readonly runId: string;
   readonly orgId: string;
   readonly chatThreadId?: string;
+  readonly browserSessionId?: string;
   readonly nodeAssignment?: NodeAssignment;
   readonly capabilities: readonly Capability[];
 }

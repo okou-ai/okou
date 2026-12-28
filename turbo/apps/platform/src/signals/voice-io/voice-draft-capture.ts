@@ -5,7 +5,6 @@ import {
   Reason,
   resetSignal,
   settle,
-  withCleanup,
   waitForBrowserPaint,
 } from "../utils.ts";
 import {
@@ -47,22 +46,6 @@ interface VoiceDraftAcquisition {
   readonly finishing?: true;
 }
 
-function createCaptureCompletionCommand(
-  acquisition$: State<VoiceDraftAcquisition | null>,
-  resetAcquisition$: ReturnType<typeof resetSignal>,
-) {
-  return command(
-    ({ get, set }, pcm: VoiceDraftCapture["pcm"], signal: AbortSignal) => {
-      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-      return withCleanup(pcm.completed, () => {
-        if (get(acquisition$)?.signal === signal) {
-          set(resetAcquisition$);
-        }
-      });
-    },
-  );
-}
-
 function createAcquisitionReads(
   acquisition$: State<VoiceDraftAcquisition | null>,
 ) {
@@ -94,11 +77,6 @@ export function createVoiceDraftCaptureSignals() {
     set(resetAcquisition$);
     set(acquisition$, null);
   });
-
-  const ownCapture$ = createCaptureCompletionCommand(
-    acquisition$,
-    resetAcquisition$,
-  );
 
   const start$ = command(
     async (
@@ -138,11 +116,7 @@ export function createVoiceDraftCaptureSignals() {
             signal,
           );
           signal.throwIfAborted();
-          detach(
-            set(ownCapture$, pcm, signal),
-            Reason.Daemon,
-            "voice draft recording",
-          );
+          detach(pcm.completed, Reason.Daemon, "voice draft recording");
           const startedAt = now();
           // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
           const monitored = await settle(
@@ -194,23 +168,15 @@ export function createVoiceDraftCaptureSignals() {
     // Taking the resource makes repeated Stop events harmless, without another
     // boolean or Promise atom mirroring the command's execution.
     set(acquisition$, { ...acquisition, capture: null, finishing: true });
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    await withCleanup(
-      (async () => {
-        if (capture.monitor) {
-          await stopAudioActivityMonitorAndWait(capture.monitor);
-          signal.throwIfAborted();
-        }
-        await capture.pcm.finish(signal);
-        signal.throwIfAborted();
-      })(),
-      () => {
-        if (get(acquisition$)?.signal === acquisition.signal) {
-          set(resetAcquisition$);
-        }
-      },
-    );
+    if (capture.monitor) {
+      await stopAudioActivityMonitorAndWait(capture.monitor);
+      signal.throwIfAborted();
+    }
+    await capture.pcm.finish(signal);
     signal.throwIfAborted();
+    if (get(acquisition$)?.signal === acquisition.signal) {
+      set(resetAcquisition$);
+    }
     return true;
   });
 

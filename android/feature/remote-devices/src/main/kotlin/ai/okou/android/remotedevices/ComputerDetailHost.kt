@@ -146,7 +146,9 @@ fun ComputerDetailHost(
     val resumed = rememberDestinationResumed()
     SideEffect {
         if (resumed) {
-            detailAnnouncements.retain(listOfNotNull(state.directoryFailureRound))
+            detailAnnouncements.retain(
+                listOfNotNull(state.directoryFailureRound, state.orgMembersFailureRound),
+            )
         }
     }
 
@@ -179,7 +181,7 @@ fun ComputerDetailHost(
             modifier = modifier,
             enabled = actionsEnabled,
             status = phone.status,
-            policy = device?.controlPolicy(now),
+            policy = device?.displayedPolicy(now),
             onBack = { filesOpen = false },
             onAccess = {
                 filesOpen = false
@@ -284,6 +286,11 @@ fun ComputerDetailHost(
                             displayedState.directoryFailure != RemoteDeviceReadFailure.Unavailable
                     }
                     ?.let { PaneReadNotice(it, R.string.computers_refresh_failed) },
+                displayedState.orgMembersFailureRound
+                    ?.takeIf {
+                        editor is ComputerEditor.Sharing && displayedState.orgMembers != null
+                    }
+                    ?.let { PaneReadNotice(it, R.string.computers_sharing_members_refresh_failed) },
             )
         val feedbackErrors:
             @Composable
@@ -513,7 +520,9 @@ fun ComputerDetailHost(
                                 onFiles = { filesOpen = true },
                                 value =
                                     remoteDeviceControlPolicyLabel(
-                                        controlPolicy ?: RemoteDeviceControlPolicy.Ask,
+                                        device.savedPolicy
+                                            ?: controlPolicy
+                                            ?: RemoteDeviceControlPolicy.Ask,
                                         now,
                                         dates,
                                     ),
@@ -571,7 +580,8 @@ fun ComputerDetailHost(
                             device = device,
                             allowGrants = link.allowsGrants(device),
                             active =
-                                controlPolicy is RemoteDeviceControlPolicy.Allow ||
+                                device.savedPolicy != null ||
+                                    controlPolicy is RemoteDeviceControlPolicy.Allow ||
                                     controlPolicy is RemoteDeviceControlPolicy.Partial,
                             enabled = accessEnabled,
                             onChoose = { choice ->

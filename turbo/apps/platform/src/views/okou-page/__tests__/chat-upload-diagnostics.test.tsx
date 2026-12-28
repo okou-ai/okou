@@ -11,7 +11,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 const context = testContext();
 const filename = "private-recording.mp4",
   size = 5 * 1024 * 1024;
-function storage(host = "upload.example.org", abortFails = false) {
+function storage(host = "upload.example.org") {
   const record = {
     id: crypto.randomUUID(),
     filename,
@@ -19,26 +19,21 @@ function storage(host = "upload.example.org", abortFails = false) {
     size,
     url: "https://cdn.example.org/video",
   };
-  const endpoint = `https://${host}/confidential/private-object?X-Amz-Signature=private-signature`;
+  let session = 0;
   context.mocks.api(uploadsContract.prepare, ({ respond }) => {
+    const uploadId = "movie-" + ++session;
+    const endpoint = `https://${host}/confidential/private-object/${uploadId}?X-Amz-Signature=private-signature`;
     return respond(200, {
       ...record,
       multipart: {
-        uploadId: "movie",
+        uploadId,
         partSize: size,
         parts: [{ partNumber: 1, uploadUrl: endpoint }],
       },
     });
   });
-  context.mocks.api(uploadsContract.abortMultipart, ({ body, respond }) => {
-    if (abortFails) {
-      return respond(500, {
-        error: { code: "INTERNAL_ERROR", message: "Abort unavailable" },
-      });
-    }
-    return respond(200, { id: body.id });
-  });
-  context.mocks.api(uploadsContract.completeMultipart, ({ respond }) => {
+  context.mocks.api(uploadsContract.completeMultipart, ({ body, respond }) => {
+    expect(body.uploadId).toBe("movie-" + session);
     return respond(200, record);
   });
   const telemetry = context.mocks.sentry();
@@ -56,7 +51,7 @@ async function attach() {
     );
 }
 test("chat-upload-diagnostics-002 a video upload can recover on the last attempt after network and HTTP errors", async () => {
-  const telemetry = storage("upload.example.org", true);
+  const telemetry = storage();
   const retry = context.mocks.deferred<void>();
   const failures = [
     HttpResponse.error(),
@@ -70,14 +65,18 @@ test("chat-upload-diagnostics-002 a video upload can recover on the last attempt
     }),
     new HttpResponse(null, { status: 503 }),
   ];
-  context.mocks.http.put("https://upload.example.org/*", async () => {
-    const failure = failures.shift();
-    if (failure) {
-      return failure;
-    }
-    await retry.promise;
-    return new HttpResponse(null, { status: 200 });
-  });
+  context.mocks.http.put(
+    "https://upload.example.org/*",
+    async ({ request }) => {
+      const failure = failures.shift();
+      if (failure) {
+        return failure;
+      }
+      expect(new URL(request.url).pathname).toMatch(/movie-2$/);
+      await retry.promise;
+      return new HttpResponse(null, { status: 200 });
+    },
+  );
   await attach();
   await expect(
     screen.findByRole("progressbar", { name: "Loading " + filename }),
@@ -86,7 +85,6 @@ test("chat-upload-diagnostics-002 a video upload can recover on the last attempt
   const remove = await findAction("button", "Remove " + filename);
   expect(remove).toBeEnabled();
   expect(screen.queryByRole("progressbar")).toBeNull();
-  expect(screen.queryByText("Abort unavailable")).toBeNull();
   expect(
     telemetry.reports.filter((r) => {
       return r.type === "exception";
@@ -129,7 +127,6 @@ test("chat-upload-diagnostics-001 A storage outage leaves the named video failed
           attempt: 5,
           restarted: true,
           source_probe: "readable",
-          multipart_cleanup: "aborted",
           transfer_stage: expect.stringMatching(
             /^(no_progress_observed|progress_observed|body_sent)$/,
           ),

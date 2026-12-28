@@ -9,6 +9,7 @@ export interface DesktopComputer {
   readonly chromeAvailable: boolean;
   readonly chromeProfiles: number;
   readonly computersAvailable: boolean;
+  readonly supportsLocalTerminal?: boolean;
   readonly canCheckForUpdates: boolean;
   readonly busy: boolean;
   readonly access?: string;

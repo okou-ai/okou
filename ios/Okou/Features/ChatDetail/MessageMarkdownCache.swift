@@ -1,3 +1,4 @@
+import ChatData
 import ChatDomain
 import Foundation
 import Textual
@@ -196,6 +197,11 @@ private actor MarkdownWorker {
     }
     if tracksTimes { content = MessageTime.recognizingElements(in: content, source: text) }
     if !tracksVisuals { content.markdownSourcePosition = nil }
+    for (link, range) in content.runs[\.link] {
+      if let link, ChatComputerAuthorizationAction.isRetiredLink(link, webURL: baseURL) {
+        content[range].link = nil
+      }
+    }
     return content.repairingEmphasizedAutolinks()
   }
 }

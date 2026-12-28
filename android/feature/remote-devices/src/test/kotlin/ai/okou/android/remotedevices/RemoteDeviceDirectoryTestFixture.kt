@@ -146,7 +146,19 @@ internal open class RemoteDeviceDirectoryFixture {
         h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
     }
 
-    protected fun TestScope.loadMembers(h: Harness) = runStep { h.model.loadOrgMembers() }
+    protected suspend fun TestScope.resync(h: Harness) = runStep {
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true))
+    }
+
+    protected fun TestScope.openSharingPanel(
+        h: Harness,
+        device: RemoteDeviceItem,
+    ): ComputerEditor.Sharing {
+        val editor = ComputerEditor.Sharing(device.id)
+        h.model.select(device.id)
+        runStep { h.model.openEditor(editor) }
+        return editor
+    }
 
     protected fun TestScope.openComputerSetup(h: Harness) = runStep { h.model.openComputerSetup() }
 

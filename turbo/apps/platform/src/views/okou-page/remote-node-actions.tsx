@@ -18,17 +18,17 @@ export function getNodeCapabilities(
 ) {
   if (
     mac !== undefined &&
-    (!connection ||
-      !canOpenViewer(mac, connection.id) ||
-      !device?.supportsTunnelV3 ||
-      !device.serviceSessions)
+    (!device?.supportsTunnelV3 || !device.serviceSessions)
   ) {
     return { terminal: false, desktop: false };
   }
   return {
-    terminal: connection?.supportsTerminal,
+    terminal:
+      connection?.supportsTerminal &&
+      canOpenViewer(mac, "terminal", connection.id),
     desktop:
       connection?.supportsRemoteDesktop &&
+      canOpenViewer(mac, "desktop", connection.id) &&
       device &&
       (device.ownerAccess || deviceAccessAllowed(device, time, "desktop")),
   };

@@ -554,16 +554,16 @@ CASES = [
           let store: Owner
           var body: some View {
             ComputerAuthorizationCardContent(
-              decide: { decision in Task { await store.decide(decision) } },
+              onApprove: { Task { await store.approve() } },
               retry: { Task { await store.refresh() } })
             ChatActionCard {
               Text("Authorize")
             } actions: {
-              let _ = Task { await store.decide(.approve) } // violation
+              let _ = Task { await store.approve() } // violation
               Text("Actions")
             }
             UnregisteredView(decide: {
-              let _ = Task { await store.decide(.approve) } // violation
+              let _ = Task { await store.approve() } // violation
               Text("Content")
             })
           }
@@ -579,7 +579,7 @@ CASES = [
         struct Screen: View {
           var body: some View {
             ComputerAuthorizationCardContent(
-              decide: { decision in
+              onApprove: {
                 let command = Command { context in } // violation
               },
               retry: {})
@@ -594,7 +594,7 @@ CASES = [
         import CCState
         let read = Computed { get in
           ComputerAuthorizationCardContent(
-            decide: { _ in try? get(input) }, // violation
+            onApprove: { try? get(input) }, // violation
             retry: {})
         }
     """,

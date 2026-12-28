@@ -247,6 +247,30 @@ async function showEstimate(
   });
   return service;
 }
+test("an active run keeps its work timer without subscribing to disabled estimates", async () => {
+  const runId = crypto.randomUUID();
+  const start = new Date(now() - 10_000).toISOString();
+  createChatRunFixtures(context).installRunChat({
+    selectedModel: null,
+    chatEvents: [
+      input(runId, 1, "Create a website", start),
+      output(runId, 2, "Designing the header", start),
+    ],
+    activeRunIds: [runId],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.RunEstimate]: false },
+  });
+  await screen.findByText(/^Working for /u);
+  expect(
+    context.mocks.ably.hasSubscription(
+      `chatThreadEstimatesChanged:${RUN_THREAD_ID}`,
+    ),
+  ).toBeFalsy();
+});
 test.each(["notification", "channel recovery"])(
   "a late estimate appears on %s without another transcript update",
   async (reason) => {

@@ -9,10 +9,11 @@ import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
+import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.normalizedRenameName
+import ai.okou.android.renameForm
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,9 +98,8 @@ data class RemoteDeviceDirectoryUiState(
     val pendingDeleteDeviceIds: Set<String> = emptySet(),
     val orgMembers: List<WorkspaceMemberSummary>? = null,
     val orgMembersConfirmedAt: TimeMark? = null,
-    val orgMembersLoading: Boolean = false,
     val orgMembersStartedAt: TimeMark? = null,
-    val orgMembersFailed: Boolean = false,
+    val orgMembersFailureRound: Long? = null,
     val cloudUsage: CloudComputersUsage? = null,
     val cloudConfirmedAt: TimeMark? = null,
     val cloudRefreshing: Boolean = false,
@@ -129,6 +129,12 @@ data class RemoteDeviceDirectoryUiState(
 
     val hasUsableDirectory: Boolean
         get() = devices != null
+
+    val orgMembersLoading: Boolean
+        get() = orgMembersStartedAt != null
+
+    val orgMembersFailed: Boolean
+        get() = orgMembersFailureRound != null
 
     internal fun accessed(deviceId: String): RemoteDeviceDirectoryUiState {
         val rank = (recentAccess.values.maxOrNull() ?: 0) + 1
@@ -274,30 +280,38 @@ class RemoteDeviceDirectoryModel(
             isAccessDenied = Throwable::isAuthorizationLostFailure,
         )
 
-    private val orgMembersRead =
-        CoalescedRead<List<WorkspaceMemberSummary>>(
+    private val orgMembersRead: CoalescedRead<List<WorkspaceMemberSummary>> =
+        CoalescedRead(
             scope = viewModelScope,
-            canRead = authorized,
+            canRead = {
+                val current = editor
+                canLoad() &&
+                    current is ComputerEditor.Sharing &&
+                    current.availableFor(mutableState.value.deviceById(selectedDeviceId))
+            },
             onStart = {
                 val startedAt = markContentReadStart(snapshotClock)
                 mutableState.update {
                     it.copy(
-                        orgMembersLoading = true,
                         orgMembersStartedAt = it.orgMembersStartedAt ?: startedAt,
-                        orgMembersFailed = false,
+                        orgMembersFailureRound =
+                            if (it.orgMembers == null) null else it.orgMembersFailureRound,
                     )
                 }
             },
             read = { service.orgMembers() },
+            // A resync during the last failed attempt must not restart the retry budget.
+            rerunPendingOnFailure = false,
             onSuccess = { members ->
+                // An invalidated list can drop a valid selection during reconciliation.
+                if (orgMembersRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
                 mutableState.update {
                     it.copy(
                         orgMembers = members,
                         orgMembersConfirmedAt = confirmedAt,
-                        orgMembersLoading = false,
                         orgMembersStartedAt = null,
-                        orgMembersFailed = false,
+                        orgMembersFailureRound = null,
                     )
                 }
                 reconcileSharingEditor()
@@ -305,8 +319,7 @@ class RemoteDeviceDirectoryModel(
             onFailure = { _, denied -> onOrgMembersFailed(denied) },
             onFinish = {
                 mutableState.update {
-                    if (!it.orgMembersLoading && it.orgMembersStartedAt == null) it
-                    else it.copy(orgMembersLoading = false, orgMembersStartedAt = null)
+                    if (it.orgMembersLoading) it.copy(orgMembersStartedAt = null) else it
                 }
             },
             onSessionFailure = ::reportIfSessionFailure,
@@ -576,6 +589,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     override fun onCleared() {
+        retireEditor(clearMembers = true)
         viewer.close()
         for (entry in activeSessions.toList()) {
             entry.job.cancel()
@@ -584,13 +598,34 @@ class RemoteDeviceDirectoryModel(
     }
 
     internal fun openEditor(next: ComputerEditor) {
+        if (!canLoad() || folderPickerOnly || editor === next) return
         if (!next.availableFor(mutableState.value.deviceById(selectedDeviceId))) return
+        retireEditor()
         editor = next
-        if (next is ComputerEditor.Sharing) loadOrgMembers(force = true)
+        if (next is ComputerEditor.Sharing) {
+            if (!mutableState.value.orgMembersConfirmedAt.isFreshMemorySnapshot()) {
+                mutableState.update { it.copy(orgMembers = null, orgMembersConfirmedAt = null) }
+            }
+            orgMembersRead.join()
+        }
     }
 
     internal fun closeEditor(current: ComputerEditor) {
-        if (editor === current) editor = null
+        if (editor === current) retireEditor()
+    }
+
+    private fun retireEditor(clearMembers: Boolean = false) {
+        val sharing = editor is ComputerEditor.Sharing
+        editor = null
+        if (!sharing && !clearMembers) return
+        orgMembersRead.cancel()
+        mutableState.update {
+            it.copy(
+                orgMembers = if (clearMembers) null else it.orgMembers,
+                orgMembersConfirmedAt = if (clearMembers) null else it.orgMembersConfirmedAt,
+                orgMembersFailureRound = null,
+            )
+        }
     }
 
     fun openComputerSetup() {
@@ -635,9 +670,8 @@ class RemoteDeviceDirectoryModel(
         this.catalogOpen = open && catalogOpen
         this.catalogInScope = open && (catalogOpen || catalogInScope)
         if (!this.catalogOpen && mutableState.value.setup != null) dismissComputerSetup()
+        if (!open || folderPickerOnly) retireEditor()
         if (!open) {
-            editor = null
-            cancelOrgMembersRead()
             cancelActiveReads()
             mutableState.update { it.copy(detailFeedback = emptyList()) }
             recheckInteractiveSessions()
@@ -684,6 +718,7 @@ class RemoteDeviceDirectoryModel(
         }
         if (!wasActive) {
             directoryRead.refresh()
+            orgMembersRead.join()
             if (catalogOpen) {
                 cloudRead.refresh()
             }
@@ -695,7 +730,7 @@ class RemoteDeviceDirectoryModel(
         val changed = selectedRoute != deviceId
         selectedRoute = deviceId
         if (changed) {
-            editor = null
+            retireEditor()
             mutableState.update { state ->
                 if (state.detailFeedback.isEmpty()) state
                 else state.copy(detailFeedback = emptyList())
@@ -739,18 +774,6 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    fun loadOrgMembers(force: Boolean = false) {
-        val current = mutableState.value
-        if (
-            !force &&
-                current.orgMembers != null &&
-                current.orgMembersConfirmedAt.isFreshMemorySnapshot()
-        ) {
-            return
-        }
-        if (force) orgMembersRead.replace() else orgMembersRead.join()
-    }
-
     fun changePolicy(deviceId: String, choice: RemoteDevicePolicyChoice) {
         val state = mutableState.value
         val device = state.deviceById(deviceId)
@@ -791,8 +814,9 @@ class RemoteDeviceDirectoryModel(
             retryUnexecutedWrite(canWrite = ::canWrite) {
                 service.setServiceAccess(deviceId, device.primaryAccessTarget, choice)
             }
+            invalidateDirectory(savedPolicyDeviceId = deviceId)
             onDirectoryMutated()
-            refreshDirectoryAfterMutation()
+            refreshDirectoryAfterMutation(invalidate = false)
         }
     }
 
@@ -859,17 +883,20 @@ class RemoteDeviceDirectoryModel(
         rawName: String,
         onResult: (RemoteDeviceMutationResult) -> Unit = {},
     ) {
-        val trimmed = normalizedRenameName(rawName)
         val state = mutableState.value
         val device = state.deviceById(deviceId)
-        if (
-            !authorized() ||
-                trimmed.isEmpty() ||
-                trimmed.length > RemoteDeviceNameMaxLength ||
-                deviceId in state.pendingRenameDeviceIds ||
-                device == null ||
-                !device.canManage
-        ) {
+        val form =
+            renameForm(
+                rawName,
+                device?.displayName.orEmpty(),
+                enabled =
+                    authorized() &&
+                        device?.canManage == true &&
+                        deviceId !in state.pendingRenameDeviceIds,
+                maxLength = RemoteDeviceNameMaxLength,
+                normalize = String::trimJsWhitespace,
+            )
+        if (!form.canSave) {
             onResult(RemoteDeviceMutationResult.Cancelled)
             return
         }
@@ -888,7 +915,7 @@ class RemoteDeviceDirectoryModel(
         ) {
             val confirmedName =
                 retryUnexecutedWrite(canWrite = authorized) {
-                    service.renameDevice(deviceId, trimmed)
+                    service.renameDevice(deviceId, form.name)
                 }
             updateConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
             onDirectoryMutated()
@@ -947,6 +974,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun removeConfirmedDevice(deviceId: String) {
+        if (editor?.deviceId == deviceId) retireEditor(clearMembers = true)
         val removedHostIds =
             mutableState.value.deviceById(deviceId)?.connections.orEmpty().mapTo(mutableSetOf()) {
                 it.id
@@ -972,7 +1000,7 @@ class RemoteDeviceDirectoryModel(
             )
         }
         if (replaceRead) {
-            directoryRead.replace()
+            refreshDirectoryAfterMutation(invalidate = false)
         }
         recheckInteractiveSessions()
         onDirectoryMutated()
@@ -1035,6 +1063,7 @@ class RemoteDeviceDirectoryModel(
         if (invalidation.resync || invalidation.cloudUsage) {
             cloudRead.refresh()
         }
+        if (invalidation.resync) orgMembersRead.refresh()
     }
 
     private fun expireStaleSnapshotsOnEntry(enteringCatalog: Boolean) {
@@ -1051,8 +1080,6 @@ class RemoteDeviceDirectoryModel(
                 releases = if (keepDirectory) current.releases else null,
                 orgMembers = if (keepOrgMembers) current.orgMembers else null,
                 orgMembersConfirmedAt = if (keepOrgMembers) current.orgMembersConfirmedAt else null,
-                orgMembersStartedAt = if (keepOrgMembers) current.orgMembersStartedAt else null,
-                orgMembersFailed = if (keepOrgMembers) current.orgMembersFailed else false,
                 cloudUsage = if (keepCloud) current.cloudUsage else null,
                 cloudConfirmedAt = if (keepCloud) current.cloudConfirmedAt else null,
                 cloudFailed = if (keepCloud) current.cloudFailed else false,
@@ -1076,10 +1103,6 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun cancelOrgMembersRead() {
-        orgMembersRead.cancel()
-    }
-
     private fun cancelCloudRead() {
         cloudRead.cancel()
     }
@@ -1088,6 +1111,7 @@ class RemoteDeviceDirectoryModel(
         directoryRead.cancel()
         cloudRead.cancel()
         releasesRead.cancel()
+        orgMembersRead.cancel(keepScheduledRetry = true)
         clearPresenceProbes()
         mutableState.update {
             val cleaned =
@@ -1107,10 +1131,20 @@ class RemoteDeviceDirectoryModel(
         active.forEach { it.cancel() }
     }
 
-    private fun invalidateDirectory() {
+    private fun invalidateDirectory(savedPolicyDeviceId: String? = null) {
         directoryInvalidationVersion++
         checkedHosts = null
-        mutableState.update { it.copy(directoryConfirmedAt = null) }
+        mutableState.update { state ->
+            val devices =
+                if (savedPolicyDeviceId == null) state.devices
+                else
+                    state.devices?.map { device ->
+                        if (device.id == savedPolicyDeviceId)
+                            device.copy(savedPolicy = RemoteDeviceControlPolicy.Saved.Syncing)
+                        else device
+                    }
+            state.copy(devices = devices, directoryConfirmedAt = null)
+        }
     }
 
     private fun refreshDirectoryAfterMutation(invalidate: Boolean = true) {
@@ -1118,7 +1152,7 @@ class RemoteDeviceDirectoryModel(
             invalidateDirectory()
         }
         if (canLoad()) {
-            directoryRead.replace()
+            directoryRead.replace(keepScheduledRetry = true)
         }
     }
 
@@ -1137,12 +1171,21 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
+    private fun List<RemoteDeviceItem>.withSavedPolicyStatus(
+        status: RemoteDeviceControlPolicy.Saved,
+    ) = map {
+        if (it.savedPolicy == null) it else it.copy(savedPolicy = status)
+    }
+
     private fun markDirectoryRefreshStarted() {
         if (checkedHosts?.version == invalidationVersionAtReadStart) checkedHosts = null
         accessAtReadStart = mutableState.value.recentAccess.values.maxOrNull() ?: 0
         val startedAt = markContentReadStart(snapshotClock)
         mutableState.update {
             it.copy(
+                devices =
+                    if (it.directoryFailure == null) it.devices
+                    else it.devices?.withSavedPolicyStatus(RemoteDeviceControlPolicy.Saved.Syncing),
                 directoryRefreshing = true,
                 directoryStartedAt = it.directoryStartedAt ?: startedAt,
                 directoryFailure = if (it.devices == null) null else it.directoryFailure,
@@ -1185,15 +1228,19 @@ class RemoteDeviceDirectoryModel(
         checkedHosts = null
         if (denied) {
             directoryInvalidationVersion++
-            editor = null
-            orgMembersRead.cancel()
+            retireEditor(clearMembers = true)
             releasesRead.cancel()
             clearPresenceProbes()
         }
         val feedbackOrder = nextPaneFeedbackOrder()
         mutableState.update { current ->
             current.copy(
-                devices = if (denied) null else current.devices,
+                devices =
+                    if (denied) null
+                    else
+                        current.devices?.withSavedPolicyStatus(
+                            RemoteDeviceControlPolicy.Saved.Unconfirmed,
+                        ),
                 setup = if (denied) null else current.setup,
                 directoryConfirmedAt = if (denied) null else current.directoryConfirmedAt,
                 directoryRefreshing = false,
@@ -1204,11 +1251,6 @@ class RemoteDeviceDirectoryModel(
                     if (current.setup == null || denied) feedbackOrder else null,
                 presenceByHostId = if (denied) emptyMap() else current.presenceByHostId,
                 releases = if (denied) null else current.releases,
-                orgMembers = if (denied) null else current.orgMembers,
-                orgMembersConfirmedAt = if (denied) null else current.orgMembersConfirmedAt,
-                orgMembersLoading = if (denied) false else current.orgMembersLoading,
-                orgMembersStartedAt = if (denied) null else current.orgMembersStartedAt,
-                orgMembersFailed = if (denied) false else current.orgMembersFailed,
                 updatingDeviceVersions = if (denied) emptyMap() else current.updatingDeviceVersions,
             )
         }
@@ -1227,7 +1269,10 @@ class RemoteDeviceDirectoryModel(
         probedHostsThisVisit.retainAll(ownedHostIds)
         retainCheckedHosts(ownedHostIds)
         val byId = devices.associateBy { it.id }
-        editor = editor?.takeIf { it.availableFor(byId[it.deviceId]) }
+        val currentEditor = editor
+        if (currentEditor != null && !currentEditor.availableFor(byId[currentEditor.deviceId])) {
+            retireEditor(clearMembers = true)
+        }
         val confirmedAt = if (fresh) snapshotClock.markNow() else null
         mutableState.update { current ->
             val retainedUpdating =
@@ -1478,13 +1523,13 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun onOrgMembersFailed(denied: Boolean) {
+        val order = nextPaneFeedbackOrder()
         mutableState.update {
             it.copy(
                 orgMembers = if (denied) null else it.orgMembers,
                 orgMembersConfirmedAt = if (denied) null else it.orgMembersConfirmedAt,
-                orgMembersLoading = false,
                 orgMembersStartedAt = null,
-                orgMembersFailed = true,
+                orgMembersFailureRound = order,
             )
         }
         reconcileSharingEditor()
@@ -1541,11 +1586,10 @@ class RemoteDeviceDirectoryModel(
 
     private fun evictSnapshotsOnUnauthenticated() {
         directoryInvalidationVersion++
-        editor = null
+        retireEditor(clearMembers = true)
         directoryRead.cancel()
         cloudRead.cancel()
         releasesRead.cancel()
-        orgMembersRead.cancel()
         clearPresenceProbes()
         mutableState.update { current ->
             current.copy(
@@ -1559,11 +1603,6 @@ class RemoteDeviceDirectoryModel(
                 presenceByHostId = emptyMap(),
                 releases = null,
                 updatingDeviceVersions = emptyMap(),
-                orgMembers = null,
-                orgMembersConfirmedAt = null,
-                orgMembersLoading = false,
-                orgMembersStartedAt = null,
-                orgMembersFailed = false,
                 cloudUsage = null,
                 cloudConfirmedAt = null,
                 cloudRefreshing = false,

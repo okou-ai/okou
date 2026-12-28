@@ -51,7 +51,8 @@ test("Message PDF exports include numbered footnotes and their definitions", asy
 });
 
 test("Mac Export as PDF generates and saves the selected reply in one action", async () => {
-  const browser = pdfServices(context, "Launch-plan");
+  const rendering = context.mocks.deferred<void>();
+  const browser = pdfServices(context, "Launch-plan", rendering.promise);
   const answer = "Field launch checklist";
   const show = vi.fn<DesktopMenu>().mockResolvedValue(undefined);
   desktop(undefined, show);
@@ -59,6 +60,11 @@ test("Mac Export as PDF generates and saves the selected reply in one action", a
   const reply = await screen.findByText(answer);
   show.mockResolvedValueOnce({ action: "exportPDF" });
   fireEvent.contextMenu(reply);
+  await expect(
+    findAction("button", "Generating PDF…"),
+  ).resolves.toHaveAccessibleName("Generating PDF…");
+  expect(browser.downloads).toHaveLength(0);
+  rendering.resolve();
   await waitFor(() => {
     expect(browser.downloads).toHaveLength(1);
   });
@@ -67,9 +73,28 @@ test("Mac Export as PDF generates and saves the selected reply in one action", a
   expect((await readSavedPdf(saved!.blob!))[0]!.text).toContain(answer);
 });
 
-test("chat-message-pdf-001 Enter generates a focused native link that survives two downloads until navigation", async () => {
+test("Mac export saves once without waiting for a suggested PDF name", async () => {
   const naming = createDeferredPromise<string>(context.signal);
   const browser = pdfServices(context, naming.promise);
+  const show = vi.fn<DesktopMenu>().mockResolvedValue({ action: "exportPDF" });
+  desktop(undefined, show);
+  await conversation(context, {
+    chatEvents: [assistantRow("Northern camp dispatch")],
+  });
+  fireEvent.contextMenu(await screen.findByText("Northern camp dispatch"));
+  const link = await downloadLink();
+  expect(browser.downloads).toHaveLength(1);
+  expect(browser.downloads[0]?.filename).toBe("okou-message.pdf");
+  naming.resolve("Dispatch");
+  await waitFor(() => {
+    expect(link.download).toBe("Dispatch.pdf");
+  });
+  expect(browser.downloads).toHaveLength(1);
+});
+
+test("chat-message-pdf-001 Enter generates a focused native link that survives two downloads until navigation", async () => {
+  const rendering = context.mocks.deferred<void>();
+  const browser = pdfServices(context, "Launch-plan", rendering.promise);
   await conversation(context, {
     chatEvents: [assistantRow("Field launch checklist")],
   });
@@ -79,7 +104,7 @@ test("chat-message-pdf-001 Enter generates a focused native link that survives t
   await expect(
     findAction("button", "Generating PDF…"),
   ).resolves.toHaveAccessibleName("Generating PDF…");
-  naming.resolve("Launch-plan");
+  rendering.resolve();
   const link = await downloadLink();
   expect(link).toHaveFocus();
   expect(link.download).toBe("Launch-plan.pdf");
@@ -109,6 +134,34 @@ test("chat-message-pdf-001 Enter generates a focused native link that survives t
   expect(location.pathname).toBe("/artifacts");
   expect(browser.blobForUrl(url)).toBeNull();
 });
+test("a rendered PDF downloads while its suggested name is still pending", async () => {
+  const naming = createDeferredPromise<string>(context.signal);
+  const browser = pdfServices(context, naming.promise);
+  await conversation(context, {
+    chatEvents: [assistantRow("Northern camp dispatch")],
+  });
+  click(await findAction("button", "Generate PDF"));
+  const link = await downloadLink();
+  link.click();
+  expect(browser.downloads[0]?.filename).toBe("okou-message.pdf");
+  naming.resolve("Dispatch");
+  await waitFor(() => {
+    expect(link.download).toBe("Dispatch.pdf");
+  });
+  expect(link.href).toBe(browser.downloads[0]?.url);
+});
+
+test("a failed naming request leaves the local PDF available to download", async () => {
+  const browser = pdfServices(context, null);
+  await conversation(context, {
+    chatEvents: [assistantRow("Local notes")],
+  });
+  click(await findAction("button", "Generate PDF"));
+  const link = await downloadLink();
+  link.click();
+  expect(browser.downloads[0]?.filename).toBe("okou-message.pdf");
+});
+
 test("chat-message-pdf-002 an empty naming response preserves the exported message under the default name", async () => {
   const { link, pages } = await exportMessage(
     "Final dispatch to the northern camp",

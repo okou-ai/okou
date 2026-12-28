@@ -33,6 +33,9 @@ previews free of active links. Long press selects text.
   in-app (presenting `Unable to open chat` when unavailable). Keep
   remote-device approval and Gmail attachment picker/trigger links out of plain
   chat-jump routing.
+- **Legacy Desktop Shell links:** Keep these inert, including in tables.
+  On iOS show the original label or bare address as text. On Android a
+  standalone request shows `Action unavailable`. Neither opens a browser.
 - **External & provisional links:** External URLs and valid platform links
   without a native card use
   [External links](../shared/layout-and-navigation.md#external-links). During a
@@ -52,8 +55,8 @@ previews free of active links. Long press selects text.
   (`link` icon) and invalid or cross-chat elicitations (`circle-alert`) render
   read-only `Action unavailable`; ineligible or read-failed plan-upgrade cards
   (`coins`) render an interactive `Action unavailable` card that still opens the
-  `Workspace plan` sheet; malformed or cross-chat Cloud Browser and Shell
-  authorization URLs render as `Cloud Browser` / `Shell access` cards failing
+  `Workspace plan` sheet; malformed or cross-chat Cloud Browser
+  authorization URLs render as `Cloud Browser` cards failing
   validation (`Check request status`); and other unrecognized or cross-chat
   action URLs fall back to ordinary Markdown links without stripping surrounding
   punctuation or quote borders.
@@ -315,7 +318,7 @@ a timed grant expires or a denied policy reopens.
     connection, and unknown/failed presence checks keep ordinary rules.
   - Shows `Action unavailable` for missing devices, denied/unsupported scopes,
     mismatched connection vs. per-service vs. unified Mac policies, invalid
-    parameters, or retired legacy Desktop Shell / Computer Use links (kept
+    parameters, or retired Computer Use links (kept
     inert everywhere without opening a browser).
 - **iOS:**
   - Displays the `Remote device access` (`monitor`) summary card opening the
@@ -407,6 +410,11 @@ progress tracking, foreground/policy refresh, and explicit continuation.
 
 ## Personal banking access
 
+Where the banking card is available, start with no accounts checked when
+there is no active grant. Disable `Allow selected accounts` until the user
+selects at least one healthy account. Saving access leaves the chat unchanged.
+Only tapping `Continue` sends the follow-up for a matching active grant.
+
 - **Android:**
   - **Google Play billing/finance suppression:** In Google Play installs, keep
     valid bank access links inline, preserving label and destination and
@@ -424,15 +432,14 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     institution needs repair).
   - With accounts to manage, the card opens the approval sheet directly listing
     repair notices, healthy account checkmark rows, and the duration selector
-    (`1 hour`, `24 hours`, `7 days` default, `30 days`). New requests start
-    **unchecked**; `Change` prefills healthy accounts only while the current
-    grant is unexpired, keeping user edits across refreshes while dropping
+    (`1 hour`, `24 hours`, `7 days` default, `30 days`). `Change` prefills
+    healthy accounts only while the current grant is unexpired, keeping
+    user edits across refreshes while dropping
     removed accounts and leaving newly added accounts unchecked.
   - `Allow selected accounts` confirms active count and local expiry; `Revoke
     access` uses destructive confirmation and clears prefilled selections.
     Failed writes
-    keep drafts editable with no secondary re-read lock. After verified access,
-    `Continue` explicitly sends the follow-up (never auto-sent on approval).
+    keep drafts editable with no secondary re-read lock.
     When banking access changes or the chat resyncs, keep the summary visible.
     Disable `Continue` until the latest status confirms matching access.
     Disable `Revoke access` in the sheet and any open confirmation until the
@@ -448,13 +455,11 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     institution rows (`Repair` launches a fix session in Safari view),
     `Accounts` multi-select rows, `Duration` picker (`1 hour`, `24 hours`, `7
     days` default, `30 days`), and a `View on Web` link row.
-  - Pre-selects all healthy accounts on first open (or active grant accounts
-    when an active grant exists). When no healthy accounts exist, offers
-    `Connect bank account` opening Mastercard Data Connect in an in-app Safari
-    view. When selecting accounts, `Allow selected accounts` saves the grant
-    and automatically continues the chat (`"The chat will continue after you
-    allow access."`); when an active grant already matches, offers destructive
-    `Revoke` alongside `Continue chat`.
+  - Prefills only healthy accounts covered by an active grant. When no
+    healthy accounts exist, `Connect bank account` opens Mastercard Data
+    Connect in an in-app Safari view. Once matching access is confirmed,
+    the account list becomes read-only, the duration picker disappears,
+    and the sheet offers destructive `Revoke` alongside `Continue`.
 
 ## Cloud Browser input requests
 
@@ -753,10 +758,7 @@ and a primary filled `Choose file` button:
     and `Continue` when already approved without a recorded follow-up.
   - **iOS:** Uses `Cloud Browser` (`globe`) summary card opening the approval
     sheet with `Authorize` (and `Continue task` if approved awaiting
-    continuation, or `Done` once authorized). iOS also retains the sibling
-    `Shell access` (`terminal`) authorization card in the same sheet pattern
-    (`Allow for 1 hour` + destructive `Deny`, or destructive `Revoke access`
-    once approved).
+    continuation, or `Done` once authorized).
 - **Codex usage resets:** Display the linked Codex account's usage windows,
   renewal times, and remaining reset credits (omitting the account identity row
   when both name and email are unavailable rather than exposing a UUID;
@@ -823,6 +825,10 @@ and a primary filled `Choose file` button:
   sheet forms / saved-decision callback recovery, one-run Gmail attachments
   (`Allow once and continue` disappearing when approved on Web, returning one
   chat input), Cloud Browser authorization, and Codex usage reset idempotency.
+- Check that legacy Desktop Shell links stay inert beside usable links.
+  For banking, open a new request with healthy accounts, select one and
+  save. Verify that only the selected account is granted and the chat
+  continues only after tapping `Continue`.
 - Check that a long Gmail address wraps without obscuring the actions. With
   two adjacent requests, expand the subject list and dismiss the scope menu
   without answering. Verify each response matches the displayed scope and
@@ -886,14 +892,11 @@ and a primary filled `Choose file` button:
     chat` when unavailable), read-only `Permission request unavailable`
     (`shield-alert`) and `Action unavailable` (connector `link`, elicitation
     `circle-alert`) vs. interactive `Action unavailable` plan-upgrade (`coins`)
-    vs. `Cloud Browser` / `Shell access` (`Check request status`) card
-    fallbacks,
-    Cloud Browser session summary card + approval sheet (`Extend lease`,
-    `Open live view`, `Resume browser`, `Open on Web`), `Shell access` (`Allow
-    for 1 hour` / `Deny` / `Revoke access`) alongside `Cloud Browser`
-    (`Authorize`), `Banking access` card shipping without App Store suppression
-    with pre-selected healthy accounts and auto-continuation on `Allow selected
-    accounts`, Cloud Browser input blocking file-upload fields with the
+    vs. `Cloud Browser` (`Check request status`) card fallbacks,
+    Cloud Browser session summary card and approval sheet (`Extend lease`,
+    `Open live view`, `Resume browser`, `Open on Web`), `Cloud Browser`
+    (`Authorize`), `Banking access` availability on App Store builds,
+    Cloud Browser input blocking file-upload fields with the
     open-on-Web note, separated chat questions with `Skip` and `Clear
     selection`, formatted date/date-time text inputs, `Workspace plan` (`Compare
     plans on Web`), and Link Wallet (`Connect Link Wallet`, `Approve on Link`,

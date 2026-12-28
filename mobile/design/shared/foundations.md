@@ -138,8 +138,10 @@ tapped.
 
 | Surface                                                                                                                                                              | Override and rationale                                                                                                                                                                                              |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Compact actions](components.md#tool-directories-and-actions) (Android) | Use SemiBold Subheadline (`15sp`) for compact action buttons, including preview recovery. |
+| [Personal instructions](../features/settings.md#personal-instructions) (Android) | Editable Markdown headings use Bold `titleLarge` for H1 and Bold `titleMedium` for H2–H6 so heading markers stay legible within the input. |
 | [Saved workflow recaps](../features/conversation-cards.md#workflow-recaps)                                                                      | Step titles use `bodyMedium` Medium (`500`) to separate them from descriptions. Use `labelMedium` for summary, connector, and output labels.                                                                        |
-| [Status and Chats widget header](../features/home-screen.md#status-and-chats-widget) (Android)                                                  | `14sp` Bold busy summary and `12sp` muted clock time inside the compact single-line home-screen widget header.                                                                                                      |
+| [Status and Chats widget](../features/home-screen.md#status-and-chats-widget) | Android uses a `14sp` Bold summary, `12sp` muted clock and Bold unread titles. iOS uses SemiBold unread titles in compact rows. |
 | [Workspace avatar monogram](../features/workspace.md#workspace-identity-and-switching)                                                          | `SemiBold` (`600`), `0` tracking, sized at `44%` of diameter for wide glyphs and `50%` otherwise.                                                                                                                   |
 | [Custom connector](../features/custom-connectors.md#catalog-and-detail-presentation) & [credit member](../features/credits.md#member-balances) monograms | `Medium` (`500`), `0` tracking, sized at `45%` of circle diameter with a `10`-unit floor and matching line height. The decorative initial stays centered at all font scales. The surrounding row announces the name. |
 | [Markdown `<sup>`, `<sub>` and footnote references](../features/conversation-content.md#markdown-formatting)                                      | `75%` of surrounding text size with raised or lowered baseline.                                                                                                                                                     |
@@ -163,6 +165,8 @@ tapped.
   dot `8`, transcript media tile `200 × 180`, result card width cap `400` with
   `16:9` cover, readable single-column width `440`, reply action pitch `32`,
   empty-state mark circle `52` and text width cap `300`.
+- [Credit usage](../features/credits.md#credit-usage) uses a `40` account-sized
+  thread tile to align with member avatars. The entire row is the touch target.
 - **Row-owned selection & focus:** When a selection control belongs to a row,
   the entire row is one touch and accessibility target exposing one selection
   state. Communicate state with text, shape, or weight in addition to color.
@@ -189,6 +193,9 @@ tapped.
 - **iOS:**
   - Minimum standalone interactive touch target `44 × 44pt`; inline content
     actions `36pt` tall × `44pt` wide.
+  - Medium and large [Status widgets](../features/home-screen.md#status-and-chats-widget)
+    use a `36pt` circular New chat link and `36–52pt` full-width chat rows to
+    fit the system widget bounds.
   - One-line composer height `44pt`; grouped list row height `52pt`; screen
     page inset `24pt`.
   - Subtle floating elevation (`8%` black, radius `16`, y `6`) only on floating
@@ -324,6 +331,8 @@ workspace theme.
 
 | Control | Override and scope |
 | --- | --- |
+| [Android notifications](../features/notifications.md#notification-appearance) and [Quick Capture](../features/home-screen.md#quick-capture-bar-widget) | Use brand `#FFA500` for the system notification accent and widget mark even with Dynamic Color. |
+| [Status and Chats](../features/home-screen.md#status-and-chats-widget) | Android uses `Primary` for the solid unread dot and hollow working ring. iOS uses `Running` for both `9pt` dots, with a `15pt` translucent ring while working, and an ink New chat circle with page-colored glyph. |
 | [Manage chat](../features/inbox.md#manage-chat) | Quick-action tiles use `OnSurface` icons on `SurfaceContainerHigh` (`Error` for enabled Delete). |
 | [Saved workflow recap labels](../features/conversation-cards.md#workflow-recaps) | Connector tags use `OnSurfaceVariant` on `state-hover`; output tags use `OnSurface` text/checks on `state-selected`. |
 | [Queue count](../features/composer.md#queue-and-stop) | `OnSurface` neutral ink container with `Surface` numeral so the badge stays neutral across all workspace palettes. |
@@ -340,6 +349,7 @@ workspace theme.
 | [Selected conversation share messages](../features/sharing.md#conversation-sharing) | Row uses `state-selected` with ordinary foregrounds and a `PrimaryAction` circular mark with `OnPrimaryAction` check. |
 | [Model account headers & allowance meters](../features/models.md#subscriptions-and-limits) | Active and standby headers share `GroupedRow` (selection shown solely by trailing check/spinner); allowance meters use `OnSurface` fill, warning orange at `<= 25%` remaining, and `Error` red at limit (`<= 24` hours reset expiry also uses `Error` Medium). |
 | [For You `Send to` chip, brush texture & sending bar](../features/for-you.md#detail-deck-and-dock) | `Send to` chip keeps `FloatingControl` with `OnSurface` label when read-only; corner brush tints `PrimaryAction` at `12%` light / `8%` dark; `2`-unit sending foot bar uses `PrimaryAction`. |
+| [Session entry](../features/computers.md#session-entry) (Android) | `Desktop` uses `OnSurface` with a `Surface` label. `Terminal` uses `FloatingControl` with `OnSurface` text. |
 | [Remote Computers & Sessions highlights (iOS)](../features/remote-sessions.md#remote-desktop) | iOS uses `PrimaryAction` amber on Mini Map viewport frame, `Live usage` meters, Control Center selected controls, active pointer toggle, and armed/locked modifier labels. |
 | [App update preparing/downloading action](../platform/android/app-updates.md#action-and-progress-appearance) | `FloatingControl` fill with `OnSurface` label plus a `2dp` bottom `Running` progress bar on `SecondaryContainer`. |
 | [Workflow command badge](../features/workflows.md#catalog-and-detail) | Read-only command label uses `OnSurface` text on `SurfaceContainerHigh`. |

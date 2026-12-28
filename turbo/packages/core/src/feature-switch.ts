@@ -221,6 +221,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.RemoteAgentSessions]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Allow short-lived agent sessions to request and use device access outside Chat.",
+    enabled: false,
+  },
   [FeatureSwitchKey.OkouChromeExtension]: {
     maintainer: "lancy@okou.ai",
     description:
@@ -273,13 +279,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Open each chat reply with the agent's avatar and name inside the reading column, and pick messages to share from a checkbox column beside them.",
     enabled: false,
-  },
-  [FeatureSwitchKey.UnarchiveIntegrationReplies]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Bring archived chats back to the chat list when Okou replies through an integration. Muted chats stay archived.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.CloudBrowserPanel]: {
     maintainer: "tongx@okou.ai",

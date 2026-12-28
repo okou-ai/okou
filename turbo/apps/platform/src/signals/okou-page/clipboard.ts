@@ -2,13 +2,7 @@ import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { i18n } from "../../i18n/index.ts";
 import { CHAT_ATTACHMENT_HEADINGS } from "../../i18n/resources.ts";
-import {
-  isRecord,
-  jsonParseOr,
-  settle,
-  throwIfAbort,
-  withCleanup,
-} from "../utils.ts";
+import { isRecord, jsonParseOr, throwIfAbort } from "../utils.ts";
 
 const CHAT_MESSAGE_CLIPBOARD_ATTR = "data-okou-chat-message";
 
@@ -152,25 +146,7 @@ function executeLegacyCopyCommand(): boolean {
   return Reflect.apply(command, document, ["copy"]) === true;
 }
 
-async function runLegacyClipboardCopy(
-  prepare: () => void,
-  cleanup: () => void,
-): Promise<boolean> {
-  const execute = async (): Promise<boolean> => {
-    prepare();
-    const copied = executeLegacyCopyCommand();
-    await Promise.resolve();
-    return copied;
-  };
-  // eslint-disable-next-line ccstate/no-with-cleanup, ccstate/no-settle -- Legacy 20261022/20261029: existing withCleanup and settle only; do not add new usages.
-  const result = await withCleanup(settle(execute()), cleanup);
-  return result.ok ? result.value : false;
-}
-
-async function writeLegacyRichClipboard(
-  plainText: string,
-  html: string,
-): Promise<boolean> {
+function writeLegacyRichClipboard(plainText: string, html: string): boolean {
   const body = document.body;
   if (!body) {
     return false;
@@ -207,20 +183,13 @@ async function writeLegacyRichClipboard(
     copied = true;
   };
   document.addEventListener("copy", handleCopy, { once: true });
-  const commandSucceeded = await runLegacyClipboardCopy(
-    () => {
-      selection?.removeAllRanges();
-      selection?.addRange(copyRange);
-    },
-    () => {
-      document.removeEventListener("copy", handleCopy);
-      copyTarget.remove();
-      selection?.removeAllRanges();
-      for (const previousRange of previousRanges) {
-        selection?.addRange(previousRange);
-      }
-    },
-  );
+  const commandSucceeded = executeLegacyCopyCommand();
+  document.removeEventListener("copy", handleCopy);
+  copyTarget.remove();
+  selection?.removeAllRanges();
+  for (const previousRange of previousRanges) {
+    selection?.addRange(previousRange);
+  }
   return commandSucceeded && copied;
 }
 
@@ -248,7 +217,7 @@ export async function writeChatMessageToClipboard(
 
   const html = formatMessageHtml(payload);
   if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
-    return await writeLegacyRichClipboard(plainText, html);
+    return writeLegacyRichClipboard(plainText, html);
   }
   const baseItems: Record<string, Blob> = {
     "text/plain": new Blob([plainText], { type: "text/plain" }),

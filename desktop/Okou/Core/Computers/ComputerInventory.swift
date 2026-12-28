@@ -39,7 +39,7 @@ public final class ComputerInventory {
     desktopQualities[computer.id] = quality == .fullHD ? nil : quality
   }
 
-  public func start(_ client: ComputerClient, excluding host: String?) {
+  public func start(_ client: ComputerClient, localHost host: String?) {
     stop()
     if let host { localHost = host }
     self.client = client
@@ -96,7 +96,7 @@ public final class ComputerInventory {
         pending = false
         do {
           let accessAtStart = accessSequence
-          let devices = try await client.computers(excluding: localHost)
+          let devices = try await client.computers(localHost: localHost)
           guard !Task.isCancelled else { return }
           // The response can only supersede grants that preceded this request.
           recent = recent.filter { $0.value > accessAtStart }

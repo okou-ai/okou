@@ -11,7 +11,6 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { WorksPage } from "../../views/okou-page/works-page.tsx";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
-import { withCleanup } from "../utils.ts";
 import { initSlackOrg$, watchSlackConnection$ } from "../okou-page/slack.ts";
 import { watchDiscordConnection$ } from "../okou-page/discord.ts";
 import { ownDiscordApprovalRoute$ } from "../okou-page/discord-oauth-approval.ts";
@@ -91,22 +90,17 @@ export const setupWorksPage$ = command(
     set(initWorksRedirect$);
     set(initSlackOrg$);
 
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    await withCleanup(
-      Promise.all([
-        set(watchSlackConnection$, signal),
-        set(watchTeamsConnection$, signal),
-        set(watchDiscordConnection$, signal),
-        get(wechatStatus$),
-        set(watchGithubIntegration$, signal),
-        set(watchTelegramConnection$, signal),
-        set(watchWhatsappConnection$, signal),
-        set(watchEmailConnection$, signal),
-      ]),
-      async () => {
-        await set(hideAppSkeleton$, signal);
-      },
-    );
+    await Promise.all([
+      set(hideAppSkeleton$, signal),
+      set(watchSlackConnection$, signal),
+      set(watchTeamsConnection$, signal),
+      set(watchDiscordConnection$, signal),
+      get(wechatStatus$),
+      set(watchGithubIntegration$, signal),
+      set(watchTelegramConnection$, signal),
+      set(watchWhatsappConnection$, signal),
+      set(watchEmailConnection$, signal),
+    ]);
     signal.throwIfAborted();
   },
 );

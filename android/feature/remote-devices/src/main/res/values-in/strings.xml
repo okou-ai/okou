@@ -85,6 +85,8 @@
     <string name="computers_policy_allow_30d">Izinkan selama 30 hari</string>
     <string name="computers_policy_active">Akses sebagian</string>
     <string name="computers_policy_blocked">Diblokir</string>
+    <string name="computers_policy_syncing">Disimpan, menyinkronkan…</string>
+    <string name="computers_policy_unconfirmed">Disimpan, akses belum dikonfirmasi</string>
     <string name="computers_policy_block">Blokir akses</string>
     <string name="computers_policy_stop_network">Hentikan akses jaringan</string>
     <string name="computers_sharing">Berbagi</string>
@@ -93,6 +95,7 @@
     <string name="computers_sharing_choose_members">Pilih anggota</string>
     <string name="computers_sharing_no_members">Belum ada anggota workspace lain.</string>
     <string name="computers_sharing_members_failed">Tidak dapat memuat anggota</string>
+    <string name="computers_sharing_members_refresh_failed">Tidak dapat memuat ulang. Daftar anggota yang terakhir dimuat ditampilkan.</string>
     <string name="computers_sharing_loading_members">Memuat anggota</string>
     <string name="computers_rename">Ubah nama komputer</string>
     <string name="computers_rename_label">Nama komputer</string>
