@@ -11,6 +11,7 @@ import {
   type TerminalAction,
 } from "@okouai/core/node-tunnel/terminal";
 import { command, computed, state, type Computed, type Command } from "ccstate";
+import { animationFrame } from "signal-timers";
 import { uuid } from "zod";
 
 import {
@@ -162,7 +163,20 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
   const sessions = createTerminalSessions(sidebar);
   const { view$, sessionId$, terminalAction$, ensureSession$, resetView$ } =
     sessions;
-  const run$ = createTerminalReader(sessions, sidebar);
+  const screen$ = state<TerminalScreen | null>(null);
+  const retain$ = command(
+    ({ set }, screen: TerminalScreen, signal: AbortSignal) => {
+      set(screen$, screen);
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(screen$, null);
+        },
+        { once: true },
+      );
+    },
+  );
+  const run$ = createTerminalReader(sessions, retain$, sidebar);
   const resources = sidebar?.dashboard ?? createResourceMonitor("standalone");
   const connection = createTerminalStream(
     sidebar ? "terminal" : "standalone",
@@ -189,6 +203,17 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           id !== view.id
         ) {
           set(terminalAction$, { type: "attach", id });
+        } else if (view.control) {
+          // A retained tab missed viewport changes while hidden. Let the tab
+          // switch commit before measuring the same shell again.
+          animationFrame(
+            () => {
+              if (get(view$).id === view.id) {
+                get(screen$)?.resize();
+              }
+            },
+            { signal },
+          );
         }
       },
     ),
@@ -238,8 +263,11 @@ function shellRequests(channel: Channel, send: (packet: Request) => void) {
   };
 }
 
+type TerminalScreen = ReturnType<typeof createScreen>;
+
 function createTerminalReader(
   sessions: ReturnType<typeof createTerminalSessions>,
+  retain$: Command<void, [TerminalScreen, AbortSignal]>,
   sidebar?: TerminalNavigation,
 ) {
   const { view$, input, update$, select$, route$, sessionId$ } = sessions;
@@ -264,6 +292,7 @@ function createTerminalReader(
         },
         signal,
       );
+      set(retain$, screen, signal);
       async function snapshot(
         message: Extract<TerminalFrame, { type: "snapshot" }>,
       ) {

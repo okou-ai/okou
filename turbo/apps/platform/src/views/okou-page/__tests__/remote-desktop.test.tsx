@@ -24,6 +24,7 @@ import {
   within,
 } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { FitAddon } from "ghostty-web";
 import {
   click,
   queryAllByRoleFast,
@@ -31,6 +32,7 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import terminalStyles from "./terminal-stream-fixture.css?inline";
 
 // The headless DOM cannot mount Ghostty's WASM canvas. Keep session
 // discovery, snapshots, selection and stream framing real.
@@ -44,10 +46,14 @@ vi.mock("ghostty-web", () => {
     },
     Terminal: class {
       loadAddon() {}
+      private readonly canvas = document.createElement("canvas");
       private readonly keyboard = document.createElement("textarea");
+      constructor({ theme }: { theme: { background: string } }) {
+        this.canvas.style.backgroundColor = theme.background;
+      }
       open(element: HTMLElement) {
         this.keyboard.setAttribute("aria-label", "Terminal input");
-        element.append(this.keyboard);
+        element.append(this.canvas, this.keyboard);
       }
       onData(send: (value: string) => void) {
         this.keyboard.addEventListener("input", () => {
@@ -1998,6 +2004,50 @@ test("a shared agent stops remotely while its end confirmation is open", async (
   ]);
 });
 
+function installTerminalStyles() {
+  const sheet = document.createElement("style");
+  sheet.textContent = terminalStyles;
+  document.head.append(sheet);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      sheet.remove();
+    },
+    { once: true },
+  );
+}
+
+test.each(["agent", "terminal"])(
+  "the %s panel centers the unscaled canvas on a matching black background",
+  async (tab) => {
+    const connectionId = crypto.randomUUID();
+    const agent = tab === "agent";
+    mockDevice(connectionId, false, agent);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    arrangeDesktop({ ids: [crypto.randomUUID()], requests: [], agent });
+    await setupPage({
+      context,
+      path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    });
+    const keyboard = await screen.findByLabelText("Terminal input");
+    const surface = keyboard.parentElement!;
+    const canvas = surface.querySelector("canvas")!;
+    installTerminalStyles();
+
+    expect(surface).toHaveStyle({
+      display: "flex",
+      backgroundColor: "#000000",
+    });
+    expect(canvas).toHaveStyle({
+      backgroundColor: "#000000",
+      margin: "auto",
+      flex: "none",
+    });
+  },
+);
+
 test.each(["agent", "terminal"])(
   "reconnecting the %s panel resumes the selected session",
   async (tab) => {
@@ -2090,6 +2140,73 @@ test("a folded terminal starts only on first reveal and keeps its shell across f
     expect(selected).toBeVisible();
   });
   expect(requests).toStrictEqual([{ type: "create" }]);
+});
+
+test("returning to a retained shell fits the space that changed while its tab was hidden", async () => {
+  const connectionId = crypto.randomUUID();
+  const id = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [id], requests, onStream: stream.resolve });
+  const large = { cols: 168, rows: 55 };
+  const small = { cols: 86, rows: 53 };
+  const fit = vi
+    .spyOn(FitAddon.prototype, "proposeDimensions")
+    .mockReturnValue(large);
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
+  });
+  const keyboard = await screen.findByLabelText("Terminal input");
+  installTerminalStyles();
+  const viewport = keyboard.closest("[data-embedded]")!.parentElement!;
+  const scrollbar = () => {
+    return getComputedStyle(viewport).getPropertyValue("scrollbar-width");
+  };
+  const publish = await stream.promise;
+  await publish({ type: "control", control: true });
+  await screen.findByText("In control");
+  expect(scrollbar()).toBe("none");
+  await waitFor(() => {
+    expect(requests.at(-1)).toStrictEqual({ type: "resize", id, ...large });
+  });
+  await publish({ type: "size", ...large });
+  click(await findFastControl("tab", "Dashboard"));
+  await waitFor(() => {
+    expect(keyboard).not.toBeVisible();
+  });
+  fit.mockReturnValue(undefined);
+  fireEvent.resize(window);
+  fit.mockReturnValue(small);
+  click(await findFastControl("tab", "Build"));
+  await waitFor(() => {
+    expect(keyboard).toBeVisible();
+    expect(requests).toStrictEqual([
+      { type: "attach", id },
+      { type: "resize", id, ...large },
+      { type: "resize", id, ...small },
+    ]);
+  });
+  await publish({ type: "size", ...small });
+  // At the split breakpoint, the panel starts at zero width on window resize.
+  fit.mockReturnValue(undefined);
+  fireEvent.resize(window);
+  const split = { cols: 83, rows: 63 };
+  fit.mockReturnValue(split);
+  const panel = keyboard.closest('[data-sidebar-layout-owner="panel"]')!;
+  const end = new Event("transitionend", { bubbles: true });
+  Object.defineProperty(end, "propertyName", { value: "flex-basis" });
+  fireEvent(panel, end);
+  await waitFor(() => {
+    expect(requests.at(-1)).toStrictEqual({ type: "resize", id, ...split });
+  });
+  await publish({ type: "control", control: false });
+  await findFastControl("button", "Take control");
+  expect(scrollbar()).not.toBe("none");
+  expect(viewport).toHaveStyle({ overflow: "auto" });
 });
 
 test.each([true, false])(
