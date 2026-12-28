@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.3...runner-executor-v0.39.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** keep completion independent of telemetry and avoid replaying uncertain batches ([#60493](https://github.com/okou-ai/okou/issues/60493)) ([6325673](https://github.com/okou-ai/okou/commit/6325673c16abb1e680f9d6430c3e16b55a0547e0))
+
 ## [0.39.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.2...runner-executor-v0.39.3) (2026-12-28)
 
 
