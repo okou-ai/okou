@@ -62,6 +62,7 @@ async fn existing_run_registration_guards_supplied_work_without_http_history() {
                 device_rate_limits: &None,
             },
             tokio::time::Instant::now() + Duration::from_secs(5),
+            None,
             &ctx,
             ready,
         ),

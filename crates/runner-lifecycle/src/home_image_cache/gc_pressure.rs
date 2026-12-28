@@ -253,7 +253,9 @@ impl HomeImageCache {
             let mut unprotected = false;
             match &completed {
                 None | Some((_, Ok(_))) => {}
-                Some((_, Err(StageError::Failed))) if available < reserve => unprotected = true,
+                Some((_, Err(StageError::Failed { .. }))) if available < reserve => {
+                    unprotected = true
+                }
                 Some((_, Err(_))) => continue,
             }
             let policy = self.session_backup.as_deref().filter(|_| !dry_run);
