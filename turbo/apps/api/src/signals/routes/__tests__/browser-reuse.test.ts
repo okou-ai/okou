@@ -146,8 +146,8 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const headers = {
         authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
       };
-      // Discard the acknowledgement. Recovery can only use subsequent requests.
-      await api.lease({ headers, body: {} });
+      // Verify the server succeeded, then discard the reply before recovery.
+      await accept(api.lease({ headers, body: {} }), [200]);
 
       mockNow(START + 11 * MINUTE);
       const current = await accept(api.current({ headers }), [200]);
