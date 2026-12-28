@@ -9,6 +9,10 @@ import {
 import { delay, timeout } from "signal-timers";
 
 import {
+  recordClientTelemetry,
+  startClientTelemetryMeasurement,
+} from "../../../lib/client-telemetry.ts";
+import {
   claimBrowserFailure,
   ownsBrowserFailure,
   detachBrowser,
@@ -21,8 +25,10 @@ import {
 } from "../../utils.ts";
 import {
   createCdpClient,
+  readTermination,
   type CdpClient,
   type CdpEvent,
+  type Termination,
 } from "../cdp/client.ts";
 import {
   CdpFault,
@@ -71,6 +77,7 @@ import type { ViewerSignals } from "./model.ts";
 import type { BrowserConnection } from "../browser.ts";
 import type { ViewerIntent } from "./lifecycle.ts";
 import type {
+  CrashObservation,
   NavigationAction,
   NavigationReceipt,
   ViewerHistory,
@@ -120,6 +127,7 @@ interface Retirement {
 interface PageCrash {
   readonly owner: SelectionOwner;
   readonly intent: object;
+  readonly observation: CrashObservation;
 }
 interface CaptureChange {
   readonly settings: CaptureSettings;
@@ -3125,6 +3133,8 @@ function createProtocolEventDispatch(
     | "clientState$"
     | "closingTargets$"
     | "connected$"
+    | "connection"
+    | "crashed$"
     | "crashedSelection$"
     | "disposedState$"
     | "framePresented$"
@@ -3210,37 +3220,81 @@ function createProtocolEventDispatch(
   );
 }
 
+function crashError(crash: CrashObservation): ViewerError {
+  return {
+    kind: "target-crashed",
+    message: i18n.t(($) => {
+      return $.browserViewer.unavailable;
+    }),
+    crash,
+  };
+}
+
 function createCrashedEvent(
   context: ControllerContext<
-    "clientState$" | "crashedSelection$" | "model" | "selection"
+    | "clientState$"
+    | "connection"
+    | "crashed$"
+    | "crashedSelection$"
+    | "model"
+    | "selection"
   >,
-  links$: ControllerDependencies<"retireCurrent$">,
+  links$: ControllerDependencies<"retireCurrent$" | "selectedSession$">,
 ) {
-  const { model, selection, clientState$, crashedSelection$ } = context;
+  const { model, selection, clientState$, connection, crashedSelection$ } =
+    context;
+  const reported$ = state<string | null>(null);
+  const reportTermination$ = command(
+    ({ get, set }, id: string, termination: Termination | undefined) => {
+      if (!termination || get(reported$) === id) {
+        return;
+      }
+      set(reported$, id);
+      recordClientTelemetry(
+        startClientTelemetryMeasurement(),
+        {
+          event_name: "browser.target.termination",
+          crash_id: id,
+          ...termination,
+        },
+        "error",
+      );
+    },
+  );
   return command(({ get, set }, event: CdpEvent, source: CdpClient) => {
-    const owner = get(selection.owner$);
-    if (!owner) {
+    if (
+      event.method !== "Target.targetCrashed" &&
+      event.method !== "Inspector.targetCrashed"
+    ) {
       return;
     }
+    const client = get(clientState$);
     const sessions = get(selection.sessions$);
-    if (
-      event.method === "Target.targetCrashed" &&
-      event.sessionId === undefined &&
-      source === get(clientState$) &&
-      event.params.targetId === owner.targetId
-    ) {
-      // Target IDs do not identify a session incarnation. Ask the current
-      // Inspector to re-announce its own crash state; a healthy successor stays live.
-      const session = sessions.find((receipt) => {
-        return receipt.client === source;
-      });
-      if (session) {
-        source.notify("Inspector.enable", undefined, session.sessionId);
+    const control = sessions.find((receipt) => {
+      return receipt.client === client;
+    });
+    const owner = get(selection.owner$);
+    if (event.method === "Target.targetCrashed") {
+      if (event.sessionId !== undefined || source !== client) {
+        return;
+      }
+      // Inspector can arrive first and retire the session before this event.
+      const crash = get(context.crashed$);
+      if (crash && event.params.targetId === crash.owner.targetId) {
+        set(
+          reportTermination$,
+          crash.observation.id,
+          readTermination(event.params),
+        );
+      } else if (owner && control && event.params.targetId === owner.targetId) {
+        // Target IDs do not identify a session incarnation. Ask the current
+        // Inspector to re-announce its own crash state; a healthy successor stays live.
+        source.recheckCrash(control.sessionId, readTermination(event.params));
       }
       return;
     }
     if (
-      event.method !== "Inspector.targetCrashed" ||
+      !owner ||
       !sessions.some((receipt) => {
         return (
           receipt.client === source && receipt.sessionId === event.sessionId
@@ -3249,19 +3303,28 @@ function createCrashedEvent(
     ) {
       return;
     }
-    set(crashedSelection$, { owner, intent: get(model.intent$).selection });
+    // Either current Inspector can confirm the recheck on the control connection.
+    const termination = control?.client.takeTermination(control.sessionId);
+    const selected = get(get(links$).selectedSession$);
+    const observation: CrashObservation = {
+      id: crypto.randomUUID(),
+      instanceId: connection.instanceId,
+      primaryWindowId: connection.windowId,
+      established: !!selected && get(selected.readiness.established$),
+    };
+    set(crashedSelection$, {
+      owner,
+      intent: get(model.intent$).selection,
+      observation,
+    });
     // Crash is not detach evidence. Original input/capture receipts retain
     // their normal retirement fence, independently of this recovery observation.
     set(get(links$).retireCurrent$, "target-replaced", false, true);
     set(model.transition$, {
       type: "failed",
-      error: {
-        kind: "target-crashed",
-        message: i18n.t(($) => {
-          return $.browserViewer.unavailable;
-        }),
-      },
+      error: crashError(observation),
     });
+    set(reportTermination$, observation.id, termination);
   });
 }
 
@@ -3500,6 +3563,7 @@ function createEventsGraph(
     | "connected$"
     | "connectedState$"
     | "connection"
+    | "crashed$"
     | "crashedSelection$"
     | "directory$"
     | "disconnectingState$"
@@ -4274,14 +4338,15 @@ type NavigationContext = ControllerContext<
   | "crashed$"
   | "crashedSelection$"
   | "directory$"
+  | "model"
   | "resetReloadReceipt$"
   | "resetSelection$"
   | "selectionChanged$"
 >;
 
-function createCrashedPageReload(
+function createReloadRequest(
   context: NavigationContext,
-  links$: ControllerDependencies<"selectTab$" | "waitRetirement$">,
+  links$: ControllerDependencies<"waitRetirement$">,
 ) {
   const {
     crashed$,
@@ -4290,7 +4355,8 @@ function createCrashedPageReload(
     assertAvailable$,
     resetSelection$,
   } = context;
-  const reload$ = command(
+  const { crashReload } = context.model;
+  return command(
     async (
       { get, set },
       crash: PageCrash,
@@ -4299,6 +4365,19 @@ function createCrashedPageReload(
       // Preparation can be cancelled until Page.reload is sent.
       const signal = set(resetSelection$, receipt);
       const targetId = crash.owner.targetId;
+      const attempt = set(crashReload.begin$, crash.observation.id, targetId);
+      let waiting: AbortSignal | null = signal;
+      using _outcome = {
+        [Symbol.dispose]: () => {
+          if (waiting) {
+            set(
+              crashReload.finish$,
+              attempt,
+              waiting.aborted ? "aborted" : "error",
+            );
+          }
+        },
+      };
       const client = get(clientState$)!;
       const directory = get(directory$)!;
       const current = () => {
@@ -4358,6 +4437,7 @@ function createCrashedPageReload(
       current();
       // This is the user's explicit Reload, issued once. Reattachment alone
       // cannot revive a retained crashed renderer, and must not replay navigation.
+      waiting = receipt;
       const result = await client.exchange(
         "Page.reload",
         undefined,
@@ -4369,8 +4449,18 @@ function createCrashedPageReload(
       if (result instanceof CdpFault) {
         throw new NavigationFault(crash, result);
       }
+      // The viewer now owns the outcome, including any deferred reattachment.
+      waiting = null;
     },
   );
+}
+
+function createCrashedPageReload(
+  context: NavigationContext,
+  links$: ControllerDependencies<"selectTab$" | "waitRetirement$">,
+) {
+  const { assertAvailable$, crashed$, clientState$ } = context;
+  const reload$ = createReloadRequest(context, links$);
   return command(
     async ({ get, set }, signal: AbortSignal): Promise<NavigationReceipt> => {
       set(assertAvailable$, signal);
@@ -4728,15 +4818,11 @@ function createSelectionSettingsGraph(
       if (!get(available$)) {
         return "completed";
       }
-      if (get(context.crashed$)) {
+      const crash = get(context.crashed$);
+      if (crash) {
         set(model.transition$, {
           type: "failed",
-          error: {
-            kind: "target-crashed",
-            message: i18n.t(($) => {
-              return $.browserViewer.unavailable;
-            }),
-          },
+          error: crashError(crash.observation),
         });
         return "completed";
       }

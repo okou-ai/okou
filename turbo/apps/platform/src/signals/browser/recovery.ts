@@ -84,6 +84,7 @@ function reportFailure(result: RecoveryFailure, phase: RecoveryPhase) {
         ...(error.bridge ? { browser_bridge: { ...error.bridge } } : {}),
         ...(error.http ? { browser_http: { ...error.http } } : {}),
         ...(error.window ? { browser_window: { ...error.window } } : {}),
+        ...(error.crash ? { browser_crash: { ...error.crash } } : {}),
         ...(error.frame ? { browser_frame: { ...error.frame } } : {}),
       },
     }),
