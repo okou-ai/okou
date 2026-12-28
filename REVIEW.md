@@ -120,6 +120,14 @@ incidental copy drift codified as permanent design rules. Pure internal bug fixe
 that leave user-observable product UI and contracts unchanged should not edit
 `mobile/design/`.
 
+When consolidating [mobile design rules](mobile/design/README.md#authoring-rules),
+check existing behavior against the relevant Android and iOS implementations
+and tests, even in documentation-only PRs. Compare entry points and starting
+states that can change the outcome. Where applicable, check what users retain
+and which actions are available while waiting, after success or failure, and
+when the result is unknown. Distinguish checking status from retrying and
+verify which items a retry affects. Keep the scenario comparison in the review.
+
 For cleanup and consolidation, verify that rules, reusable examples, and shared
 contracts that still apply survive and that links and actual consumers follow
 the new location. Documentation removal alone does not justify retiring runtime
