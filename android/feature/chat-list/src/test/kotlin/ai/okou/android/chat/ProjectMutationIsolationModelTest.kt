@@ -16,17 +16,15 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
+private fun httpFail(code: Int, retryAfter: Long? = null): Nothing =
+    throw ApiFailure.Http(code, null, null, retryAfter)
+
+private fun TestScope.release(g: CompletableDeferred<Unit>) = runStep { g.complete(Unit) }
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
     private val projectB = "22222222-2222-4222-8222-222222222222"
     private val projectC = "33333333-3333-4333-8333-333333333333"
-
-    private fun httpFail(code: Int, retryAfter: Long? = null): Nothing =
-        throw ApiFailure.Http(code, null, null, retryAfter)
-
-    private fun ConfirmedChat.effortOf(model: String) = modelSettings?.get(model)?.effort?.name
-
-    private fun TestScope.release(g: CompletableDeferred<Unit>) = runStep { g.complete(Unit) }
 
     private inner class Env(
         val scope: TestScope,
@@ -71,7 +69,7 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         block: suspend Env.() -> Unit,
     ) = runTest { withRefreshedModel(wrapped) { Env(this, service, it).block() } }
 
-    private open inner class ProjectService : Service() {
+    private inner class ProjectService : Service() {
         private val names =
             linkedMapOf(CHAT_PROJECT to "Research", projectB to "Operations", projectC to "Archive")
         private val projectTail = mutableListOf<ProjectEventsEventsItem>()
@@ -447,6 +445,11 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         assertEquals("Planning", st().projects.single().name)
         assertTrue(list().deleteFeedback.isEmpty())
     }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal class ConversationModelEditTest : ChatListTestFixture() {
+    private fun ConfirmedChat.effortOf(model: String) = modelSettings?.get(model)?.effort?.name
 
     private fun modelEditTest(
         write: suspend (SetThreadModelRequest) -> Unit = {},
@@ -563,7 +566,7 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         val reject = gate()
         val personalWrites = mutableListOf<SetThreadModelRequest>()
         val service =
-            object : ProjectService() {
+            object : ChatListService by ProjectOrganizationService() {
                 override suspend fun setThreadModel(
                     threadId: String,
                     request: SetThreadModelRequest,
@@ -575,8 +578,8 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
                     }
                 }
             }
-        projectTest(service) {
-            fun chat(id: String) = st().confirmedThreads.single { it.id == id }
+        refreshedModelTest(service) { _, model ->
+            fun chat(id: String) = model.uiState.value.confirmedThreads.single { it.id == id }
             runStep { model.selectModel("rejected") }
             model.editModel("rejected", effort = Effort.HIGH)
             runStep { model.selectModel("accepted", CHAT_IN_PROJECT) }
@@ -588,9 +591,9 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
             assertNull(personalWrites.single().reasoningEffort)
             assertNull(chat(CHAT_PERSONAL).withModelEdits(model.edits).selectedModel)
             assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
-            assertEquals(setOf(CHAT_PERSONAL), st().conversationModelEdits.keys)
+            assertEquals(setOf(CHAT_PERSONAL), model.uiState.value.conversationModelEdits.keys)
             model.dismissSingleSaveFailure(R.string.chat_model_save_failed)
-            assertTrue(st().conversationModelEdits.isEmpty())
+            assertTrue(model.uiState.value.conversationModelEdits.isEmpty())
         }
     }
 
