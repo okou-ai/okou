@@ -9,6 +9,7 @@ import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
+import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
@@ -776,13 +777,25 @@ class RemoteDeviceDirectoryModel(
 
     fun changePolicy(deviceId: String, choice: RemoteDevicePolicyChoice) {
         val state = mutableState.value
-        val device = state.deviceById(deviceId)
-        if (deviceId in state.pendingPolicyDeviceIds || device?.services == null) return
-        fun canWrite() =
-            authorized() &&
-                (choice !is RemoteDevicePolicyChoice.Allow ||
-                    phone?.link?.value.allowsGrants(device))
-        if (!canWrite()) return
+        val target = state.deviceById(deviceId)?.primaryAccessTarget ?: return
+        fun isCurrent(): Boolean {
+            if (!authorized()) return false
+            val device = mutableState.value.deviceById(deviceId) ?: return false
+            val services = device.services ?: return false
+            if (choice == RemoteDevicePolicyChoice.StopNetwork) {
+                return services.any { it.service == RemoteDevicePolicyService.FORWARD }
+            }
+            if (device.primaryAccessTarget != target) return false
+            if (
+                device.resourcePolicy == null &&
+                    services.all { it.service == RemoteDevicePolicyService.FORWARD }
+            )
+                return false
+            return choice !is RemoteDevicePolicyChoice.Allow ||
+                (phone?.link?.value.allowsGrants(device) &&
+                    choice.duration in device.availableDurations)
+        }
+        if (deviceId in state.pendingPolicyDeviceIds || !isCurrent()) return
         launchDeviceMutation(
             updatePending = {
                 copy(pendingPolicyDeviceIds = pendingPolicyDeviceIds.withPending(deviceId, it))
@@ -808,11 +821,8 @@ class RemoteDeviceDirectoryModel(
                 kind
             },
         ) {
-            if (choice is RemoteDevicePolicyChoice.Allow) {
-                service.reverify()
-            }
-            retryUnexecutedWrite(canWrite = ::canWrite) {
-                service.setServiceAccess(deviceId, device.primaryAccessTarget, choice)
+            writeDevice(::isCurrent, reverify = choice is RemoteDevicePolicyChoice.Allow) {
+                service.setServiceAccess(deviceId, target, choice)
             }
             invalidateDirectory(savedPolicyDeviceId = deviceId)
             onDirectoryMutated()
@@ -837,10 +847,6 @@ class RemoteDeviceDirectoryModel(
             return
         }
 
-        fun requireCurrentChoice() {
-            if (!isCurrent()) throw CancellationException("Sharing choice changed")
-        }
-
         source.result = null
         launchDeviceMutation(
             updatePending = {
@@ -863,13 +869,10 @@ class RemoteDeviceDirectoryModel(
                 }
             },
         ) {
-            if (isSharingAudienceExpanded(form.confirmed, form.audience)) {
-                requireCurrentChoice()
-                service.reverify()
-            }
-            // Check only before dispatch. Closing the panel must not mask a write's failure.
-            retryUnexecutedWrite(canWrite = authorized) {
-                requireCurrentChoice()
+            writeDevice(
+                ::isCurrent,
+                reverify = isSharingAudienceExpanded(form.confirmed, form.audience),
+            ) {
                 service.setSharing(deviceId, form.audience)
             }
             updateConfirmedDevice(deviceId) { it.copy(sharing = form.audience) }
@@ -914,7 +917,9 @@ class RemoteDeviceDirectoryModel(
             },
         ) {
             val confirmedName =
-                retryUnexecutedWrite(canWrite = authorized) {
+                writeDevice(
+                    isCurrent = { mutableState.value.deviceById(deviceId)?.canManage == true },
+                ) {
                     service.renameDevice(deviceId, form.name)
                 }
             updateConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
@@ -924,14 +929,12 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun deleteDevice(deviceId: String, onResult: (RemoteDeviceMutationResult) -> Unit = {}) {
-        val state = mutableState.value
-        val device = state.deviceById(deviceId)
+        fun canDelete(): Boolean {
+            val device = mutableState.value.deviceById(deviceId) ?: return false
+            return device.canManage && phone?.link?.value.canManageRemotely(device)
+        }
         if (
-            !authorized() ||
-                deviceId in state.pendingDeleteDeviceIds ||
-                device == null ||
-                !device.canManage ||
-                !phone?.link?.value.canManageRemotely(device)
+            !authorized() || deviceId in mutableState.value.pendingDeleteDeviceIds || !canDelete()
         ) {
             onResult(RemoteDeviceMutationResult.Cancelled)
             return
@@ -954,7 +957,7 @@ class RemoteDeviceDirectoryModel(
                 }
             },
         ) {
-            retryUnexecutedWrite(canWrite = authorized) { service.deleteDevice(deviceId) }
+            writeDevice(::canDelete) { service.deleteDevice(deviceId) }
             removeConfirmedDevice(deviceId)
         }
     }
@@ -1007,19 +1010,14 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun requestRemoteUpdate(deviceId: String) {
-        if (!authorized()) return
-        val state = mutableState.value
-        val device = state.deviceById(deviceId)
-        val software = device?.software
-        if (
-            deviceId in state.updateInFlightDeviceIds ||
-                device == null ||
-                software == null ||
-                !device.canManage ||
-                !software.supportsRemoteUpdate
-        ) {
-            return
-        }
+        if (!authorized() || deviceId in mutableState.value.updateInFlightDeviceIds) return
+        fun updatableSoftware() =
+            mutableState.value
+                .deviceById(deviceId)
+                ?.takeIf { it.canManage }
+                ?.software
+                ?.takeIf { it.supportsRemoteUpdate }
+        val software = updatableSoftware() ?: return
         launchDeviceMutation(
             updatePending = {
                 copy(updateInFlightDeviceIds = updateInFlightDeviceIds.withPending(deviceId, it))
@@ -1043,7 +1041,7 @@ class RemoteDeviceDirectoryModel(
                 kind
             },
         ) {
-            retryUnexecutedWrite(canWrite = authorized) {
+            writeDevice(isCurrent = { updatableSoftware() == software }) {
                 service.updateDevice(deviceId, software.version)
             }
             mutableState.update { current ->
@@ -1533,6 +1531,25 @@ class RemoteDeviceDirectoryModel(
             )
         }
         reconcileSharingEditor()
+    }
+
+    private suspend fun <T> writeDevice(
+        isCurrent: () -> Boolean,
+        reverify: Boolean = false,
+        write: suspend () -> T,
+    ): T {
+        fun requireCurrentChoice() {
+            if (!isCurrent()) throw CancellationException("Computer action no longer available")
+        }
+        if (reverify) {
+            requireCurrentChoice()
+            service.reverify()
+        }
+        // The retry owner check also runs after failures. Only check the choice before dispatch.
+        return retryUnexecutedWrite(canWrite = authorized) {
+            requireCurrentChoice()
+            write()
+        }
     }
 
     private fun launchDeviceMutation(

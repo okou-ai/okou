@@ -1082,6 +1082,41 @@ class AndroidNodeHostControllerTest {
     }
 
     @Test
+    fun remoteDeleteCannotRetryAfterTheDeviceBecomesThisPhone() = runTest {
+        withPhone { phone, _, _ ->
+            val device =
+                RemoteDeviceItem("host-1", "Pixel", accessAllowed = false, isAndroidHost = true)
+            val service = RemoteDeviceDirectoryFixture.FakeService()
+            service.listDevicesHandler = { listOf(device) }
+            service.deleteHandler = { throw httpError(429, retryAfter = 9) }
+            val model =
+                RemoteDeviceDirectoryModel(
+                    service,
+                    { true },
+                    snapshotClock = testScheduler.timeSource,
+                    phone = phone,
+                ) {
+                    throw it
+                }
+            try {
+                runStep { model.setOpen(true) }
+                var result: RemoteDeviceMutationResult? = null
+                runStep { model.deleteDevice(device.id) { result = it } }
+                assertEquals(listOf(device.id), service.deleteCalls)
+                runStep { phone.start(null) }
+                assertEquals(device.id, phone.link.value.linkedId)
+                advanceTimeBy(9_000)
+                runCurrent()
+                assertEquals(listOf(device.id), service.deleteCalls)
+                assertEquals(RemoteDeviceMutationResult.Cancelled, result)
+                assertTrue(model.uiState.value.pendingDeleteDeviceIds.isEmpty())
+            } finally {
+                model.viewModelScope.cancel()
+            }
+        }
+    }
+
+    @Test
     fun confirmedRemoteRemovalRetiresTheSessionPendingStartsAndUnlinkRetries() = runTest {
         withPhone { phone, api, engine ->
             val service = RemoteDeviceDirectoryFixture.FakeService()
