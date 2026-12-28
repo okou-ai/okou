@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.60.3](https://github.com/okou-ai/okou/compare/desktop-v1.60.2...desktop-v1.60.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** verify macos node previews from the user applications folder ([#60644](https://github.com/okou-ai/okou/issues/60644)) ([d13d16b](https://github.com/okou-ai/okou/commit/d13d16b0a083950a2bd205be521c48fe9f7a8860))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.60.2](https://github.com/okou-ai/okou/compare/desktop-v1.60.1...desktop-v1.60.2) (2026-12-28)
 
 ### Release Dependencies
