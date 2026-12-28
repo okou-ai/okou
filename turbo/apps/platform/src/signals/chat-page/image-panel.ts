@@ -1,8 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  featureSwitches$,
-  imagePanelThumbnails$,
-} from "../external/feature-switch.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
@@ -29,7 +26,7 @@ export const imageLocation$ = computed((get) => {
     : null;
 });
 
-type ImageLocation = NonNullable<ReturnType<typeof imageLocation$.read>>;
+export type ImageLocation = NonNullable<ReturnType<typeof imageLocation$.read>>;
 
 const readGalleryCandidates$ = command(
   async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
@@ -101,9 +98,13 @@ const readGallery$ = command(
     );
     signal.throwIfAborted();
     // Unavailable siblings must not block an independently resolved image.
-    return entries.flatMap((entry) => {
+    const ids = [...candidates.keys()];
+    return entries.flatMap((entry, index) => {
       if (entry.status === "rejected") {
         throwIfAbort(entry.reason);
+        if (ids[index] === location.imageId) {
+          throw entry.reason;
+        }
         return [];
       }
       return entry.value ? [entry.value] : [];
@@ -112,30 +113,35 @@ const readGallery$ = command(
 );
 
 type Gallery = Awaited<ReturnType<typeof readGallery$.write>>;
-const gallery$ = state<Gallery | undefined>(undefined);
-export const imagePanel$ = computed((get) => {
-  const location = get(imageLocation$);
-  if (!location) {
-    return null;
-  }
-  const images = get(gallery$);
+const gallery$ = state<Promise<Gallery> | null>(null);
+export const imageGallery$ = computed((get) => {
+  return get(gallery$);
+});
+export const imageFullscreen$ = computed((get) => {
+  return get(fullscreen$);
+});
+export function selectGalleryEntry(
+  images: Gallery | null | undefined,
+  imageId: string,
+  showThumbnails: boolean,
+) {
   const index =
     images?.findIndex(({ id }) => {
-      return id === location.imageId;
+      return id === imageId;
     }) ?? -1;
   return {
-    threadId: location.threadId,
-    loading: images === undefined,
     current: images?.[index]?.ref,
     thumbnails:
-      images && images.length > 1 && index >= 0 && get(imagePanelThumbnails$)
+      images && images.length > 1 && index >= 0 && showThumbnails
         ? { images, index }
         : undefined,
     previous: images?.[index - 1]?.id,
     next: index < 0 ? undefined : images?.[index + 1]?.id,
-    fullscreen: get(fullscreen$),
   };
-});
+}
+export type ImageGalleryThumbnails = NonNullable<
+  ReturnType<typeof selectGalleryEntry>["thumbnails"]
+>;
 
 interface ImageSession {
   readonly signal: AbortSignal;
@@ -146,8 +152,15 @@ export const readImageOwner$ = command(({ get }) => {
   return get(imageSession$)?.signal;
 });
 export const selectGalleryImage$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    const ref = get(imagePanel$)?.current;
+  async ({ get, set }, signal: AbortSignal) => {
+    const request = get(gallery$);
+    const images = request ? await request : null;
+    signal.throwIfAborted();
+    const location = get(imageLocation$);
+    const ref =
+      location && images
+        ? selectGalleryEntry(images, location.imageId, false).current
+        : undefined;
     const owner = set(resetImage$, signal);
     set(imageSession$, ref ? { signal: owner } : null);
     set(imagePanelCanvas.reset$);
@@ -175,16 +188,15 @@ export const setupImagePanel$ = command(
     signal.addEventListener(
       "abort",
       () => {
-        set(gallery$, undefined);
+        set(gallery$, null);
         set(imageSession$, null);
         set(fullscreen$, false);
       },
       { once: true },
     );
-    const gallery = await set(readGallery$, location, signal);
-    signal.throwIfAborted();
-    set(gallery$, gallery);
-    set(selectGalleryImage$, signal);
+    const request = set(readGallery$, location, signal);
+    set(gallery$, request);
+    await set(selectGalleryImage$, signal);
   },
 );
 
@@ -194,18 +206,10 @@ export const toggleImageFullscreen$ = command(({ set }) => {
     return !active;
   });
 });
-export const navigateGallery$ = command(
-  ({ get, set }, target: "previous" | "next" | number) => {
-    const panel = get(imagePanel$);
-    const id =
-      typeof target === "number"
-        ? panel?.thumbnails?.images[target]?.id
-        : panel?.[target];
-    if (id && id !== get(imageLocation$)?.imageId) {
-      const next = new URLSearchParams(get(panelSearchParams$));
-      next.set("pnl_imageId", id);
-      set(replacePanelParams$, next);
-    }
-  },
-);
-export type ImagePanelState = NonNullable<ReturnType<typeof imagePanel$.read>>;
+export const navigateGallery$ = command(({ get, set }, imageId: string) => {
+  if (imageId && imageId !== get(imageLocation$)?.imageId) {
+    const next = new URLSearchParams(get(panelSearchParams$));
+    next.set("pnl_imageId", imageId);
+    set(replacePanelParams$, next);
+  }
+});

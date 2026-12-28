@@ -21,7 +21,12 @@ import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
 import { ImagePanel } from "./image-panel.tsx";
-import { imagePanel$ } from "../../signals/chat-page/image-panel.ts";
+import {
+  imageFullscreen$,
+  imageGallery$,
+  imageLocation$,
+  selectGalleryEntry,
+} from "../../signals/chat-page/image-panel.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
@@ -448,18 +453,19 @@ function imageDialogPanel(
 }
 
 function useGalleryPanel(dialog: boolean) {
-  const image = useGet(imagePanel$);
+  const location = useGet(imageLocation$);
+  const fullscreen = useGet(imageFullscreen$);
+  const gallery = useLoadable(imageGallery$);
   const close = useClosePanel(closeWorkspacePanel$);
-  if (image) {
-    const content = <ImagePanel panel={image} />;
+  if (location) {
+    const current =
+      gallery.state === "hasData"
+        ? selectGalleryEntry(gallery.data, location.imageId, false).current
+        : undefined;
+    const content = <ImagePanel location={location} />;
     return dialog
-      ? imageDialogPanel(
-          content,
-          image.current?.filename,
-          image.fullscreen,
-          close,
-        )
-      : { open: true, fullscreen: image.fullscreen, content };
+      ? imageDialogPanel(content, current?.filename, fullscreen, close)
+      : { open: true, fullscreen, content };
   }
   return undefined;
 }

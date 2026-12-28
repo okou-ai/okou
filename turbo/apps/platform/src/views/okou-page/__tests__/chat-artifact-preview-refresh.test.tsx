@@ -37,7 +37,7 @@ async function setupPublication(
     "site" | "cover" | "reference" | "snapshot" | "deployment" | "subpage",
   resolveUrl: (version: number) => string | Promise<string> = previewUrl,
   extraContent = "",
-  beforeDetail?: () => Promise<void>,
+  onDetailRequest?: () => void,
 ) {
   let version = 1;
   const home = "https://release-report.okou.app/";
@@ -103,8 +103,8 @@ async function setupPublication(
       },
     ],
   });
-  mockMessageArtifactDetails(context, async () => {
-    await beforeDetail?.();
+  mockMessageArtifactDetails(context, () => {
+    onDetailRequest?.();
     return artifactRun({
       artifactId: ARTIFACT_ID,
       filename: FILENAME,
@@ -114,10 +114,11 @@ async function setupPublication(
     }).files;
   });
   context.mocks.api(hostContract.sitePreview, async ({ params, respond }) => {
-    const resolvedVersion = params.publicSlug.startsWith("dpl-") ? 1 : version;
+    const isDeployment = params.publicSlug.startsWith("dpl-");
+    const resolvedVersion = isDeployment ? 1 : version;
     return respond(200, {
       url: await resolveUrl(resolvedVersion),
-      artifactId: ARTIFACT_ID,
+      ...(isDeployment ? {} : { artifactId: ARTIFACT_ID }),
       ...(source === "cover"
         ? {
             previewImageUrl: `https://cdn.okou.io/artifacts/reports/previews/cover-v${resolvedVersion}.png`,
@@ -337,8 +338,9 @@ test("A publication arriving while the initial card preview is in flight still r
 });
 
 test("An unrelated publication leaves an unopened website card on its current cover without reading detail metadata", async () => {
+  let detailRequests = 0;
   const { catalog } = await setupPublication("cover", previewUrl, "", () => {
-    throw new Error("Unopened card must not resolve message artifact detail");
+    detailRequests += 1;
   });
   const card = await screen.findByTestId("attachment-preview-html");
   await waitFor(() => {
@@ -354,6 +356,7 @@ test("An unrelated publication leaves an unopened website card on its current co
   });
   await within(resources).findByText(other.title);
   expect(card.querySelector("img")?.src).toContain("cover-v1.png");
+  expect(detailRequests).toBe(0);
 });
 
 test("A late v1 preview response preserves the published v2 sidebar", async () => {

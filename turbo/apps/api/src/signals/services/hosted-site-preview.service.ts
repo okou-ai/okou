@@ -117,7 +117,13 @@ const readableHostedSite$ = command(
         return null;
       }
     }
-    return { kind: "publication" as const, row, policy, expected };
+    return {
+      kind: "publication" as const,
+      row,
+      policy,
+      expected,
+      immutableDeployment: deploymentId !== undefined,
+    };
   },
 );
 
@@ -205,7 +211,8 @@ export const resolveHostedSitePreview$ = command(
             signal,
           );
     const artifactId =
-      policy.visibility !== "public" || row.site.userId === args.userId
+      !source.immutableDeployment &&
+      (policy.visibility !== "public" || row.site.userId === args.userId)
         ? (row.directArtifactId ?? row.presentationArtifactId ?? undefined)
         : undefined;
     return {

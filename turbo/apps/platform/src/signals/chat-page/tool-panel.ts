@@ -73,6 +73,9 @@ export const openToolArtifact$ = command(({ get, set }, artifactId: string) => {
     }),
   );
 });
+export const clearToolPanel$ = command(({ set }) => {
+  set(runtime$, null);
+});
 export const setupToolPanel$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const location = get(toolLocation$);
@@ -81,15 +84,6 @@ export const setupToolPanel$ = command(
     }
     const owner = createToolPanel(location.threadId, location.attachmentId);
     set(runtime$, owner);
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(runtime$) === owner) {
-          set(runtime$, null);
-        }
-      },
-      { once: true },
-    );
     const { panel, threadId, headerAutomations } = owner;
     const params = get(panelSearchParams$);
     const { kind } = location;

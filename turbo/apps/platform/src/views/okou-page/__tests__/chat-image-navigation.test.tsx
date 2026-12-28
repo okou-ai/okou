@@ -140,6 +140,27 @@ test("a missing gallery stays unavailable after one catch-up", async () => {
   expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
 });
 
+test("a failed gallery catch-up settles to unavailable instead of staying busy", async () => {
+  context.mocks.http.get("*" + chatThreadEventsContract.rows.path, () => {
+    return HttpResponse.json(
+      { error: "Internal error", message: "Database unavailable" },
+      { status: 500 },
+    );
+  });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  const path =
+    "/artifacts?pnl_type=image&pnl_threadId=" +
+    ATTACHMENT_THREAD_ID +
+    "&pnl_groupId=missing&pnl_imageId=file%3Aquay.png";
+  await setupPage({ context, path });
+  const message = await screen.findByText(
+    "This artifact is no longer available.",
+  );
+  expect(message.closest("aside")).toHaveAttribute("aria-busy", "false");
+});
+
 test("the selected upload reopens on the artifact library from a fresh runtime without loading the source chat", async () => {
   twoImageChat();
   const first = await openFirstPhoto();

@@ -417,6 +417,14 @@ describe("sandbox hosted previews", () => {
 
     const ownerFirst = await accept(preview(owner), [200]);
     const ownerRepeat = await accept(preview(owner), [200]);
+    const ownerDeployment = await accept(
+      hostApi().sitePreview({
+        headers: signIn(owner),
+        params: { publicSlug: `dpl-${prepared.deploymentId}` },
+        query: { hostname: `dpl-${prepared.deploymentId}.okou.app` },
+      }),
+      [200],
+    );
     const outsiderPublic = await accept(preview(outsider), [200]);
     const accessApi = setupApp({ context, routes: artifactAccessRoutes })(
       artifactAccessContract,
@@ -436,6 +444,7 @@ describe("sandbox hosted previews", () => {
     expect(ownerFirst.body.url).toMatch(/^https:\/\/pv-/u);
     expect(ownerFirst.body.expiresAt).not.toBeNull();
     expect(ownerFirst.body.artifactId).toBeTruthy();
+    expect(ownerDeployment.body.artifactId).toBeUndefined();
     expect(cover).toContain(`/${env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")}/`);
     expect(ownerRepeat.body).toStrictEqual(ownerFirst.body);
     expect(outsiderPublic.body).toStrictEqual({

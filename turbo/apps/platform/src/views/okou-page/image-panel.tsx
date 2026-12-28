@@ -6,14 +6,19 @@ import {
   ScrollBar,
   ToggleButton,
 } from "@okouai/ui";
-import { useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { imagePanelThumbnails$ } from "../../signals/external/feature-switch.ts";
 import {
+  imageFullscreen$,
+  imageGallery$,
   imagePanelCanvas,
   navigateGallery$,
   readImageOwner$,
+  selectGalleryEntry,
   toggleImageFullscreen$,
-  type ImagePanelState,
+  type ImageGalleryThumbnails,
+  type ImageLocation,
 } from "../../signals/chat-page/image-panel.ts";
 import { closeWorkspacePanel$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
@@ -21,13 +26,22 @@ import { ArtifactSidebarContent } from "./artifact-sidebar.tsx";
 import { SCROLL_FADE_X_WHEN_OVERFLOWING } from "./scroll-fade.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 
-export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
+export function ImagePanel({ location }: { readonly location: ImageLocation }) {
   const { t } = useTranslation();
   const close = useClosePanel(closeWorkspacePanel$);
   const toggle = useSet(toggleImageFullscreen$);
   const move = useSet(navigateGallery$);
-  const { current, loading, previous, next, thumbnails, threadId, fullscreen } =
-    panel;
+  const fullscreen = useGet(imageFullscreen$);
+  const showThumbnails = useGet(imagePanelThumbnails$);
+  const gallery = useLoadable(imageGallery$);
+  const loading =
+    gallery.state === "loading" ||
+    (gallery.state === "hasData" && gallery.data === null);
+  const { current, thumbnails, previous, next } = selectGalleryEntry(
+    gallery.state === "hasData" ? gallery.data : null,
+    location.imageId,
+    showThumbnails,
+  );
   const detail = useLoadable(current?.artifactReads.item$ ?? emptyPreviewItem$);
   if (!current) {
     return (
@@ -51,7 +65,7 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
   return (
     <ArtifactSidebarContent
       artifactRef={current}
-      threadId={threadId}
+      threadId={location.threadId}
       item={detail.state === "hasData" ? detail.data : undefined}
       actionsPending={detail.state === "loading"}
       readOwner$={readImageOwner$}
@@ -64,12 +78,12 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
         keyboardOnly: Boolean(thumbnails),
         onPrevious: previous
           ? () => {
-              move("previous");
+              move(previous);
             }
           : undefined,
         onNext: next
           ? () => {
-              move("next");
+              move(next);
             }
           : undefined,
       }}
@@ -79,9 +93,11 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
   );
 }
 
-type Thumbnails = NonNullable<ImagePanelState["thumbnails"]>;
-
-function ThumbnailImage({ image }: { image: Thumbnails["images"][number] }) {
+function ThumbnailImage({
+  image,
+}: {
+  image: ImageGalleryThumbnails["images"][number];
+}) {
   const source = useLoadable(image.ref.thumbnailUrl$);
   return source.state === "hasData" ? (
     <img
@@ -101,7 +117,7 @@ function revealThumbnail(element: HTMLButtonElement | null) {
   element?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-function ImageThumbnails({ images, index }: Thumbnails) {
+function ImageThumbnails({ images, index }: ImageGalleryThumbnails) {
   const move = useSet(navigateGallery$);
   return (
     <ScrollArea.Root className="group relative shrink-0 bg-muted/30 px-4 pb-2">
@@ -133,7 +149,7 @@ function ImageThumbnails({ images, index }: Thumbnails) {
                 tabIndex={selected ? 0 : -1}
                 aria-label={`${position + 1} / ${images.length} · ${image.ref.filename}`}
                 onClick={() => {
-                  move(position);
+                  move(image.id);
                 }}
                 onKeyDown={(event) => {
                   if (
@@ -152,14 +168,15 @@ function ImageThumbnails({ images, index }: Thumbnails) {
                       : event.key === "ArrowRight"
                         ? 1
                         : 0;
+                  const target = images[position + offset];
                   const next =
                     event.currentTarget.parentElement?.children[
                       position + offset
                     ];
-                  if (offset && next instanceof HTMLButtonElement) {
+                  if (offset && target && next instanceof HTMLButtonElement) {
                     event.preventDefault();
                     next.focus({ preventScroll: true });
-                    move(position + offset);
+                    move(target.id);
                   }
                 }}
                 className={cn(

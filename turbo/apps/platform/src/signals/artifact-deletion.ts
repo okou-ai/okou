@@ -23,7 +23,12 @@ import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-page/chat-thread-pane-state.ts";
-import { imagePanel$, readImageOwner$ } from "./chat-page/image-panel.ts";
+import {
+  imageGallery$,
+  imageLocation$,
+  readImageOwner$,
+  selectGalleryEntry,
+} from "./chat-page/image-panel.ts";
 import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
 import { toolPanel$ } from "./chat-page/tool-panel.ts";
 import {
@@ -60,16 +65,15 @@ export const readOwnedFavorite$ = command(
   },
 );
 
-const selectedAttachment$ = computed((get) => {
-  const image = get(imagePanel$);
-  if (image) {
-    return image.current?.artifactReads;
-  }
-  return get(toolPanel$)?.panel.attachment?.reads;
-});
-
 export const ownedAttachment$ = computed(async (get) => {
-  const attachment = get(selectedAttachment$);
+  const location = get(imageLocation$);
+  const gallery = location ? get(imageGallery$) : null;
+  const attachment = location
+    ? gallery
+      ? selectGalleryEntry(await gallery, location.imageId, false).current
+          ?.artifactReads
+      : undefined
+    : get(toolPanel$)?.panel.attachment?.reads;
   if (!attachment) {
     return null;
   }

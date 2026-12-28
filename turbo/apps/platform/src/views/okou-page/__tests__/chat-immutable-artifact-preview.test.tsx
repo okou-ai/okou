@@ -109,7 +109,9 @@ async function setupPublication(
   });
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
     if (params.artifactId === ARTIFACT_ID && oldDetailUnavailable) {
-      return respond(503, { error: { message: "Artifact detail unavailable" } });
+      return respond(503, {
+        error: { message: "Artifact detail unavailable" },
+      });
     }
     return params.artifactId === ARTIFACT_ID
       ? respond(
