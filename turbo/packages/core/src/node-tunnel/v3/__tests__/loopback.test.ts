@@ -24,6 +24,7 @@ function installBridge() {
     static OPEN = 1;
     static control: Socket;
     static data: Socket;
+    static onStream?: () => void;
     replyToDial = true;
     tickets: unknown[] = [];
     readyState = 1;
@@ -65,7 +66,8 @@ function installBridge() {
         }
         if ("session" in message && message.session === ready.session) {
           Socket.data = this;
-          this.receive(JSON.stringify({ key, id }));
+          if (Socket.onStream) Socket.onStream();
+          else this.receive(JSON.stringify({ key, id }));
         }
       }
     }
@@ -126,6 +128,28 @@ it.each([
     expect(Socket.control.tickets).toEqual(["fresh"]);
     expect(broken.tickets).toEqual(["test"]);
     link.close("done");
+  },
+);
+
+it.each(["bridge", "caller"])(
+  "distinguishes the %s closing the link before a stream acknowledgement",
+  async (source) => {
+    const { Socket, grant } = installBridge();
+    using probe = await probeBridge();
+    const link = await probe.dial(grant);
+    Socket.onStream = () => {
+      if (source === "bridge") Socket.control.onerror?.();
+      else link.close("cancelled");
+    };
+    const opened = link.open();
+    if (source === "bridge") {
+      await expect(opened).rejects.toBeInstanceOf(LocalBridgeResponseError);
+    } else {
+      await expect(opened).rejects.toMatchObject({ name: "AbortError" });
+    }
+    expect(link.streamCount).toBe(0);
+    expect(Socket.control.readyState).toBe(3);
+    expect(Socket.data.readyState).toBe(3);
   },
 );
 

@@ -231,12 +231,21 @@ function localLink(
   const { session, key } = ready;
   let sample = ready.network;
   let sampling = false;
-  const { closed: lifetime } = control;
+  // A pending stream handshake must distinguish losing the bridge from
+  // the caller closing the link. Only the latter is a cancellation.
+  const link = new AbortController();
+  const { signal: lifetime } = link;
   let streams = 0;
   return {
     closed: new Promise((resolve) => {
       control.onClose(() => {
-        resolve(control.disconnected ? "Bridge disconnected" : "Bridge closed");
+        const reason = control.disconnected
+          ? "Bridge disconnected"
+          : "Bridge closed";
+        if (!lifetime.aborted) {
+          link.abort(new LocalBridgeResponseError("internal", reason));
+        }
+        resolve(reason);
       });
     }),
     // Return the latest complete sample and refresh only while the UI asks.
@@ -258,7 +267,10 @@ function localLink(
         pathRelay: sample.pathRelay ?? undefined,
       };
     },
-    close: control.close,
+    close() {
+      link.abort();
+      control.close();
+    },
     get streamCount() {
       return streams;
     },
@@ -266,6 +278,7 @@ function localLink(
       streams++;
       const ws = await socket(lifetime).catch((error: unknown) => {
         streams--;
+        lifetime.throwIfAborted();
         throw error;
       });
       ws.onClose(() => {
