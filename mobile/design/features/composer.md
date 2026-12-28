@@ -389,9 +389,9 @@ deletion behavior.
   `Send to <Pending name>` (`folder-plus`) with trailing chevron.
   - Tapping opens the shared single-choice panel titled `Send to`
     (`Outside projects`, `New project`, then active Projects in order). `New project`
-    opens the [Inbox project form](inbox.md#project-management) with the same optional
+    opens the [Project form](projects.md#project-form) with the optional
     computer folder picker. Keep the name bounded at `256` UTF-16 code units
-    during editing. Apply the Inbox name limit after trimming. Show
+    during editing. Apply the Project name limit after trimming. Show
     `The project will be created when you send your first message.`
     Confirm with `Use this name` or, with a folder, `Use this project`.
     Save the selection with the local draft. Reopening restores both fields,
