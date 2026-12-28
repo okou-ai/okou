@@ -83,11 +83,11 @@ Show the model mark before the mic in the open editor, with a warning when
 unavailable. On short Android windows keep it in the capsule at widths of at
 least `480dp` and move it into Add to chat as `Model` at narrower widths.
 
-- **Android** opens `Model settings`. Choosing from `Chat models` returns to
-  the form. Save each change immediately without blocking Send. Preserve
-  compatible speed tiers. Display an inherited `Ultrafast` with neither
-  `Standard` nor `Fast` checked so either can be chosen explicitly. Hide the
-  mark until the draft and defaults are known. Keep known choices disabled
+- **Android** opens `Model settings`. Save changes immediately without blocking
+  Send. When only `Thinking effort` changes, keep the current speed if the
+  model still supports it. If an existing chat uses `Ultrafast`, show it in
+  the `Speed` row when available and leave both `Standard` and `Fast` unchecked.
+  Hide the mark until the draft and defaults are known. Keep known choices disabled
   during first send or list sync. If no catalog loads, disable `Model` with
   `Couldn’t load`. Revert only the affected change and show one Snackbar,
   `Couldn’t save the model change for this chat.` or, taking precedence for
@@ -190,7 +190,8 @@ a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
 - Pick between same-name templates in a quote and check cancellation and a
   changed insertion position.
 - Check chart-only choices, clearing and retry with large text.
-- Change models, dismiss the sheet and check failed saves against saved settings.
+- Compare the speed after changing effort and after switching models. Check
+  dismissal and failed saves against the saved settings.
 - Compare a workflow and two same-name skills. Verify keyboard choice after
   the list changes and in a short window.
 - Check offline computers, revoked access and repeated profile names. Delete

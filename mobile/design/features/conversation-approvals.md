@@ -343,7 +343,7 @@ and active camera or picker sessions.
 
 ## Codex usage resets
 
-Use the [subscription reset confirmation](models.md#subscriptions-and-limits)
+Use the [subscription reset confirmation](models.md#usage-resets)
 for a linked account or [failed turn](conversation.md#failed-replies-and-recovery).
 Show the account, usage windows, renewal times and remaining resets. Omit
 identity when neither name nor email is available. Explain ineligibility for
