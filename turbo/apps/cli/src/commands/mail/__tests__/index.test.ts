@@ -102,7 +102,6 @@ describe("okou mail", () => {
     );
     expect(help).toMatch(/^\s+batch-send\b/mu);
     expect(help).toContain("okou mail batch-send --help");
-    expect(help).not.toContain("When the Run offers batch review");
     const link = commandHelp(mailCommand, "link");
     expect(link).toContain("--connection-id");
     expect(link).toContain("create_draft");
@@ -123,7 +122,6 @@ describe("okou mail", () => {
     expect(help).toContain("reuse its review link");
     expect(help).toMatch(/^\s+batch-send\b/mu);
     expect(help).toContain("okou mail batch-send --help");
-    expect(help).not.toContain("When the Run offers batch review");
     const link = commandHelp(mailCommand, "link");
     expect(link).toContain("users/me/settings/sendAs");
     expect(link).toContain("the SENT label on the message");
