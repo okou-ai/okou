@@ -69,7 +69,7 @@ const KNOWN_FAILURE_LOG_POLICY = Object.freeze({
   guest_home_filesystem_full: "retain",
   guest_memory_oom_killed: "retain",
   sandbox_dns_readiness_failed: "retain",
-  unsupported_model: "retain",
+  unsupported_model: "suppress-caller-owned",
   provider_model_restricted: "retain",
   // An opaque Codex 400 can still indicate an integration defect.
   provider_bad_request: "retain",
