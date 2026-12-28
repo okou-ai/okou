@@ -1,6 +1,8 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
-import { expect, test } from "vitest";
-import { waitFor } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import type { DesktopMenu } from "../../../lib/desktop-menu.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
+import { waitFor, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -46,6 +48,23 @@ test("Message PDF exports include numbered footnotes and their definitions", asy
     .replace(/\s/gu, "");
   expect(text).toContain("Thesample1isready.");
   expect(text).toContain("Verifiedsampledefinition.");
+});
+
+test("Mac Export as PDF generates and saves the selected reply in one action", async () => {
+  const browser = pdfServices(context, "Launch-plan");
+  const answer = "Field launch checklist";
+  const show = vi.fn<DesktopMenu>().mockResolvedValue(undefined);
+  desktop(undefined, show);
+  await conversation(context, { chatEvents: [assistantRow(answer)] });
+  const reply = await screen.findByText(answer);
+  show.mockResolvedValueOnce({ action: "exportPDF" });
+  fireEvent.contextMenu(reply);
+  await waitFor(() => {
+    expect(browser.downloads).toHaveLength(1);
+  });
+  const [saved] = browser.downloads;
+  expect(saved?.filename).toBe("Launch-plan.pdf");
+  expect((await readSavedPdf(saved!.blob!))[0]!.text).toContain(answer);
 });
 
 test("chat-message-pdf-001 Enter generates a focused native link that survives two downloads until navigation", async () => {

@@ -1,3 +1,4 @@
+import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
@@ -40,7 +41,10 @@ import { isCreateTask, useTemplatePages } from "./create-template-page.tsx";
 import { CapabilityHomeContent } from "./capability-home-page.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { RunEstimateChip } from "./run-estimate-chip.tsx";
-import { MessagePdfAction } from "./message-pdf-action.tsx";
+import {
+  ExportMessagePdfClick,
+  MessagePdfAction,
+} from "./message-pdf-action.tsx";
 import { VisualizationPreferencesChip } from "./visualization-preferences-chip.tsx";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { Toolbar } from "@base-ui/react/toolbar";
@@ -271,7 +275,11 @@ import {
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
-import type { ChatClipboardAttachment } from "../../signals/okou-page/clipboard.ts";
+import {
+  desktopMessageClipboard,
+  type ChatClipboardAttachment,
+  type ChatClipboardPayload,
+} from "../../signals/okou-page/clipboard.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type {
   HeaderAutomationSignals,
@@ -376,7 +384,7 @@ import {
   changeThreadEmoji$,
   openRenameChatThreadDialogForThreadId$,
 } from "../../signals/chat-page/chat-thread-rename.ts";
-import { ChatComposer } from "./chat-composer.tsx";
+import { ChatComposer, composerMessage } from "./chat-composer.tsx";
 import { ComposerCapabilityTray } from "./composer-capability-tray.tsx";
 import { RAIL_ITEM_ENTER, railItemEnterDelay } from "./composer-rail.tsx";
 import {
@@ -6487,6 +6495,7 @@ function UserMessageContent({
         const kind = image ? "image" : "video";
         media.push(
           <MessageMediaPreview
+            threadId={threadId}
             key={fileId}
             kind={kind}
             signals={signals}
@@ -6721,6 +6730,58 @@ function UserMessageDelivery({ eventId }: { eventId: string }) {
   );
 }
 
+function messagePayload(
+  document: NonNullable<EnrichedChatEvent["userMessageRenderDocument"]>,
+): ChatClipboardPayload {
+  const [answer] = document.parts;
+  if (document.parts.length === 1 && answer?.type === "ai_question_answer") {
+    return { text: answerText(answer), attachments: [] };
+  }
+  const userMessage = document.document;
+  return {
+    text: messageDocumentToPrompt(userMessage) ?? "",
+    attachments: clipboardAttachmentsFromUserMessage(userMessage),
+    userMessage,
+  };
+}
+
+function useUserMessageMenu(
+  thread: ChatPanelSignals,
+  renderDocument: EnrichedChatEvent["userMessageRenderDocument"],
+) {
+  const viewSignal = useViewSignal();
+  const paste = useSet(thread.composer.draft.pasteMessage$);
+  return (click: ReactMouseEvent) => {
+    if (
+      !renderDocument ||
+      !(click.target instanceof Element) ||
+      !click.target.closest(
+        '[data-slot="chat-user-message"],[data-slot="chat-user-message-attachments"]',
+      ) ||
+      click.target.closest("a,button,input,textarea,[contenteditable=true]")
+    ) {
+      return;
+    }
+    desktopMenu(
+      click,
+      [
+        {
+          copyMessage: (choice) => {
+            return choice.deliver?.(
+              desktopMessageClipboard(messagePayload(renderDocument)),
+            );
+          },
+          reuse: () => {
+            const content = composerMessage(messagePayload(renderDocument));
+            return paste({ ...content, append: true }, viewSignal);
+          },
+        },
+      ],
+      viewSignal,
+    );
+  };
+}
+
 function PagedUserMessage({
   event,
   thread,
@@ -6735,6 +6796,7 @@ function PagedUserMessage({
   const renderDocument = event.userMessageRenderDocument;
   const viewSignal = useViewSignal();
   const openPreview = useOpenAttachmentPreview();
+  const menu = useUserMessageMenu(thread, renderDocument);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
   const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
@@ -6756,12 +6818,14 @@ function PagedUserMessage({
   const nonContentRenderPart = userMessageAnnotationRenderPart(renderDocument);
   const annotationPart =
     nonContentRenderPart?.type === "source" ? nonContentRenderPart : undefined;
+  const showCopy = canCopy && sharingPhase === "idle";
   const pulled = stackedOnPrevious && !collapseForSharing;
   return (
     <div
       id={inputPromptRunAnchor(inputEvent)}
       ref={turnOnRef}
       data-role="user"
+      onContextMenu={showCopy ? menu : undefined}
       data-chat-scroll-anchor-event-id={event.id}
       data-turn-created-at={event.createdAt}
       data-chat-user-message-stacked={pulled || undefined}
@@ -6815,26 +6879,10 @@ function PagedUserMessage({
                   still pulled up by the height this row holds. */}
               {collapseForSharing ? null : (
                 <UserMessageActions
-                  showCopy={canCopy && sharingPhase === "idle"}
+                  showCopy={showCopy}
                   onCopy={() => {
-                    const [answer] = renderDocument.parts;
-                    if (
-                      renderDocument.parts.length === 1 &&
-                      answer?.type === "ai_question_answer"
-                    ) {
-                      return copyEvent(
-                        { text: answerText(answer), attachments: [] },
-                        viewSignal,
-                      );
-                    }
-                    const userMessage = renderDocument.document;
                     return copyEvent(
-                      {
-                        text: messageDocumentToPrompt(userMessage) ?? "",
-                        attachments:
-                          clipboardAttachmentsFromUserMessage(userMessage),
-                        userMessage,
-                      },
+                      messagePayload(renderDocument),
                       viewSignal,
                     );
                   }}
@@ -6916,11 +6964,7 @@ function RunWorkSectionActions({
   return (
     <PagedGroupActions
       group={group}
-      content={main
-        .map((event) => {
-          return event.content;
-        })
-        .join("\n\n")}
+      content={replyText(group, main)}
       thread={thread}
       shareEvents={main}
       estimateAction={
@@ -7032,6 +7076,82 @@ function PagedAssistantGroup(props: PagedAssistantGroupProps) {
   );
 }
 
+function replyText(group: ChatEventGroup, main?: readonly EnrichedChatEvent[]) {
+  if (main) {
+    return main
+      .map((event) => {
+        return event.content;
+      })
+      .join("\n\n");
+  }
+  return group.events
+    .filter((event) => {
+      return isChatEventContentTextType(event.eventType);
+    })
+    .map((event) => {
+      return event.content;
+    })
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function useReplyMenu(group: ChatEventGroup, section?: RunWorkSectionControl) {
+  const menuSignal = useViewSignal();
+  return (event: ReactMouseEvent) => {
+    if (
+      !window.okouDesktop?.contextMenu ||
+      !(event.target instanceof Element) ||
+      !event.target.closest("[data-chat-selection-source]") ||
+      event.target.closest(
+        "a,button,img,input,textarea,[contenteditable=true],[data-chat-run-work-history-list]",
+      )
+    ) {
+      return;
+    }
+    // Keep streaming, sharing and permission states in sync with the toolbar.
+    const groupElement = event.currentTarget;
+    function action(name: string) {
+      const button = groupElement.querySelector<HTMLElement>(
+        '[data-desktop-action="' + name + '"]:not(:disabled)',
+      );
+      if (!button) {
+        return;
+      }
+      return () => {
+        if (!button.isConnected) {
+          return;
+        }
+        if (name === "exportPDF" && button instanceof HTMLButtonElement) {
+          button.dispatchEvent(new ExportMessagePdfClick());
+        } else {
+          button.click();
+        }
+      };
+    }
+    desktopMenu(
+      event,
+      [
+        {
+          copyReply: action("copyReply")
+            ? (choice) => {
+                const main = section
+                  ? group.events.slice(0, section.resultCount)
+                  : undefined;
+                return choice.deliver?.(replyText(group, main));
+              }
+            : undefined,
+          forkReply: action("forkReply"),
+        },
+        {
+          exportPDF: action("exportPDF"),
+          shareReply: action("shareReply"),
+        },
+      ],
+      menuSignal,
+    );
+  };
+}
+
 function AssistantGroupLayout({
   group,
   thread,
@@ -7045,6 +7165,7 @@ function AssistantGroupLayout({
   finalEvent: EnrichedChatEvent | undefined;
   children: ReactNode;
 }) {
+  const menu = useReplyMenu(group, runWorkSection);
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
@@ -7076,6 +7197,7 @@ function AssistantGroupLayout({
   return (
     <div
       id={groupElementId}
+      onContextMenu={menu}
       ref={turnOnRef}
       data-role="assistant"
       data-chat-run-id={runId}
@@ -7123,15 +7245,7 @@ function AssistantGroupLayout({
       {!runWorkSection && !statusTail ? (
         <PagedGroupActions
           group={group}
-          content={group.events
-            .filter((event) => {
-              return isChatEventContentTextType(event.eventType);
-            })
-            .map((m) => {
-              return m.content;
-            })
-            .filter(Boolean)
-            .join("\n\n")}
+          content={replyText(group)}
           thread={thread}
           shareEvents={group.events}
         />
@@ -7566,6 +7680,7 @@ function PagedGroupPrimaryActions({
                     size="icon-xs"
                     iconSize="sm"
                     onClick={onClick}
+                    data-desktop-action="copyReply"
                     className="text-muted-foreground/60"
                     aria-label={t(($) => {
                       return $.chat.actions.copyMessage;
@@ -7600,6 +7715,7 @@ function PagedGroupPrimaryActions({
               return $.chat.fork.fromHere;
             })}
             onClick={onFork}
+            data-desktop-action="forkReply"
           >
             <Split />
           </Button>

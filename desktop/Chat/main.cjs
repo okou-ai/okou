@@ -7,6 +7,7 @@ const {
   Menu,
   shell,
 } = require("electron");
+const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
 const readline = require("node:readline");
 const {
@@ -284,6 +285,7 @@ async function openChat(config, lines) {
   );
 
   let ready = false;
+  installContextMenu(win, origin, () => ready && !exiting, require("electron"));
   let wantsWindow = false;
   const show = () => {
     if (!ready || !wantsWindow || exiting) return;

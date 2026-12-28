@@ -1,3 +1,27 @@
+import { desktop } from "./desktop-chat-test-helpers.ts";
+import {
+  artifactReferencesContract,
+  artifactReferencePath,
+} from "@okouai/api-contracts/contracts/artifact-references";
+import type { DesktopMenu } from "../../../lib/desktop-menu.ts";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import {
+  completedConversation,
+  selectPassage,
+  feedbackItems,
+} from "./chat-capability-test-helpers.ts";
+import { chatListThread } from "./chat-list-test-helpers.ts";
+import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
+import {
+  ATTACHMENT_THREAD_ID,
+  ATTACHMENT_RUN_ID,
+  mockMessageArtifactDetails,
+  artifactFile,
+  mockAttachmentChat,
+  findNamedLink,
+} from "./chat-attachment-test-helpers.ts";
+import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -8,7 +32,7 @@ import type {
   DesktopComputerBridge,
 } from "../../../lib/desktop-chat.ts";
 import { deviceId } from "./remote-device-approval-test-helpers.ts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within, fireEvent } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -20,6 +44,7 @@ import {
   createChatRunFixtures,
   findButton,
   findEnabledButton,
+  RUN_THREAD_ID,
   RUN_PATH,
   sendText,
 } from "./chat-run-test-fixtures.ts";
@@ -33,35 +58,6 @@ import {
 } from "./switcher-directory-fixture.ts";
 
 const context = testContext();
-
-function desktop(computer?: DesktopComputerBridge) {
-  const checks = new Set<() => Promise<boolean>>();
-  const bridge = {
-    ...(computer ? { computer } : {}),
-    verify: vi.fn<NonNullable<Window["okouDesktop"]>["verify"]>(() => {
-      return Promise.resolve(true);
-    }),
-    failed: vi.fn<() => void>(),
-    manageAccount: vi.fn<() => void>(),
-    onRefreshCheck: (check: () => Promise<boolean>) => {
-      checks.add(check);
-      return () => {
-        checks.delete(check);
-      };
-    },
-  } satisfies NonNullable<Window["okouDesktop"]>;
-  vi.stubGlobal("okouDesktop", bridge);
-  return {
-    ...bridge,
-    canRefresh() {
-      const [check] = checks;
-      if (checks.size !== 1 || !check) {
-        throw new Error("Expected a single mounted composer");
-      }
-      return check();
-    },
-  };
-}
 
 test("the Mac window verifies the owner and directs workspace changes to Desktop", async () => {
   const bridge = desktop();
@@ -398,4 +394,265 @@ test("Mac sidebar links wait for confirmation before opening a native terminal",
   expect(open).not.toHaveBeenCalled();
   click(button);
   expect(open).toHaveBeenCalledExactlyOnceWith("terminal", deviceId);
+});
+
+const answer = "The launch plan is ready.";
+
+async function menuConversation() {
+  const show = vi.fn<DesktopMenu>().mockResolvedValue(undefined);
+  desktop(undefined, show);
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: completedConversation(answer),
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const reply = await screen.findByText(answer);
+  return { reply, show };
+}
+
+test("Mac context menu targets the selected passage before the whole reply and preserves the draft", async () => {
+  const { reply, show } = await menuConversation();
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this outline");
+  fireEvent.contextMenu(reply);
+  expect(show).toHaveBeenCalledWith(
+    ["copyReply", "forkReply", "-", "exportPDF", "shareReply"],
+    undefined,
+  );
+  await selectPassage("launch");
+  show.mockResolvedValueOnce({ action: "quote" });
+  fireEvent.contextMenu(reply, { clientX: 32, clientY: 30 });
+  expect(show).toHaveBeenLastCalledWith([
+    "copySelection",
+    "-",
+    "quote",
+    "forkSelection",
+    "-",
+    "lookup",
+  ]);
+  await screen.findByRole("textbox", { name: "Ask or comment on this quote" });
+  expect(feedbackItems()[0]).toHaveTextContent("launch");
+  expect(editor).toHaveTextContent("Keep this outline");
+  expect(show).toHaveBeenCalledTimes(2);
+});
+
+test("Mac reuse appends a sent message without sending or replacing the current draft", async () => {
+  const { show } = await menuConversation();
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep my draft");
+  show.mockResolvedValueOnce({ action: "reuse" });
+  fireEvent.contextMenu(await screen.findByText("Prepare the first response"));
+  expect(show).toHaveBeenCalledWith(["copyMessage", "reuse"], undefined);
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(
+      /Keep my draft\s*Prepare the first response/,
+    );
+  });
+  await expect(findEnabledButton("Send")).resolves.toBeEnabled();
+  fireEvent.contextMenu(editor);
+  expect(show).toHaveBeenCalledTimes(1);
+});
+
+test("Mac sidebar context actions pin the targeted chat while the current composer stays put", async () => {
+  const show = vi
+    .fn<DesktopMenu>()
+    .mockResolvedValueOnce({ action: "pin" })
+    .mockResolvedValue(undefined);
+  desktop(undefined, show);
+  const other = chatListThread(14, "Another project");
+  mockSidebarThreadStory(context, [other]);
+  await setupPage({ context, path: "/" });
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this outline");
+  fireEvent.contextMenu(await screen.findByText("Another project"));
+  expect(show).toHaveBeenCalledWith(
+    [
+      "side",
+      "-",
+      "pin",
+      "markUnread",
+      "mute",
+      "-",
+      "fork",
+      "rename",
+      "move",
+      "-",
+      "archive",
+      "delete",
+    ],
+    undefined,
+  );
+  await waitFor(() => {
+    fireEvent.contextMenu(screen.getByText("Another project"));
+    expect(show).toHaveBeenLastCalledWith(
+      expect.arrayContaining(["unpin"]),
+      undefined,
+    );
+  });
+  expect(editor).toHaveTextContent("Keep this outline");
+});
+
+test("Mac preview saves the authorized original, ignores its margin and never offers sharing for an upload", async () => {
+  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  const show = vi
+    .fn<DesktopMenu>()
+    .mockResolvedValue({ action: "saveImage", deliver });
+  desktop(undefined, show);
+  const fileId = "quay.png";
+  mockAttachmentChat(context, {
+    chatEvents: [
+      {
+        id: crypto.randomUUID(),
+        role: "user",
+        content: "Inspect the quay",
+        createdAt: "2026-03-10T01:00:00Z",
+        fileParts: [
+          {
+            type: "file",
+            filenameSnapshot: fileId,
+            fileId,
+            contentType: "image/png",
+          },
+        ],
+      },
+    ],
+  });
+  const downloadUrl = "https://media.example.test/original.png";
+  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+    return respond(200, {
+      url: "https://media.example.test/inline.png",
+      downloadUrl,
+      expiresAt: "2099-01-01T00:00:00Z",
+      publicUrl: null,
+    });
+  });
+  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  click(await findNamedLink("Preview quay.png"));
+  const viewer = await screen.findByTestId("artifact-sidebar");
+  fireEvent.contextMenu(
+    await within(viewer).findByTestId("zoomable-image-canvas"),
+  );
+  expect(show).not.toHaveBeenCalled();
+  fireEvent.contextMenu(
+    await within(viewer).findByTestId("artifact-sidebar-body-image"),
+  );
+  expect(show).toHaveBeenCalledWith(
+    ["copyImage", "saveImage", "openFile", "reveal"],
+    expect.objectContaining({ name: fileId }),
+  );
+  await waitFor(() => {
+    expect(deliver).toHaveBeenCalledWith(downloadUrl);
+  });
+});
+
+test("Mac code menus preserve indentation and do not leak into the reply menu", async () => {
+  const code = "function read() {\n  return true;\n}";
+  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  const show = vi
+    .fn<DesktopMenu>()
+    .mockResolvedValue({ action: "copyCode", deliver });
+  desktop(undefined, show);
+  const fence = "```";
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: completedConversation(
+      [fence + "typescript", code, fence].join("\n"),
+    ),
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const body = await waitFor(() => {
+    const el = document.querySelector("pre code");
+    if (!el) {
+      throw new Error("Expected the code block");
+    }
+    return el;
+  });
+  fireEvent.contextMenu(body);
+  expect(show).toHaveBeenCalledTimes(1);
+  expect(show).toHaveBeenCalledWith(["copyCode", "saveCode"], undefined);
+  await waitFor(() => {
+    expect(deliver).toHaveBeenCalledWith(code + "\n");
+  });
+});
+
+test("Mac file sharing opens the existing private access picker without creating a public link", async () => {
+  const show = vi.fn<DesktopMenu>().mockResolvedValue({ action: "shareFile" });
+  desktop(undefined, show);
+  const fileId = "ba81e000-c558-46d5-a15c-a8fcb50fed25";
+  const artifactId = "5fd5e4ad-7030-48f2-a35d-b4cbf65b2d14";
+  const path = artifactReferencePath(fileId, "Chart.png");
+  mockAttachmentChat(context, {
+    chatEvents: [
+      {
+        role: "assistant",
+        content: "Review the [chart](" + path + ").",
+        runId: ATTACHMENT_RUN_ID,
+        runEventId: "chart-upload",
+        sequenceNumber: 1,
+        createdAt: "2026-03-10T00:00:01Z",
+      },
+    ],
+  });
+  mockMessageArtifactDetails(context, (url) => {
+    return [
+      artifactFile("Chart.png", {
+        url,
+        artifactId,
+        id: fileId,
+        contentType: "image/png",
+      }),
+    ];
+  });
+  const original = "https://media.example.test/authorized-chart.png";
+  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+    return respond(200, {
+      url: original,
+      downloadUrl: original,
+      expiresAt: "2099-01-01T00:00:00Z",
+      artifactId,
+      filename: "Chart.png",
+      contentType: "image/png",
+      target: { kind: "file", id: fileId },
+    });
+  });
+  context.mocks.api(artifactAccessContract.getVisibility, ({ respond }) => {
+    return respond(200, {
+      artifactId,
+      kind: "file",
+      visibility: "private",
+      ownerUrl: "https://app.okou.ai" + path,
+      shareUrl: null,
+      shortUrl: null,
+      organization: { id: "org_test", name: "Acme" },
+    });
+  });
+  context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
+    return respond(200, { shares: [], invitations: [] });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+  });
+  fireEvent.contextMenu(await findNamedLink("chart"));
+  expect(show).toHaveBeenCalledWith(
+    expect.arrayContaining(["shareFile", "preview", "saveImage"]),
+    expect.objectContaining({ key: path, name: path.split("/").at(-1) }),
+  );
+  await expect(
+    screen.findByRole("combobox", { name: "Who can access" }),
+  ).resolves.toHaveTextContent("Invited people");
+});
+
+test("Mac Copy Message uses the same structured payload as the composer", async () => {
+  const { show } = await menuConversation();
+  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  show.mockResolvedValueOnce({ action: "copyMessage", deliver });
+  fireEvent.contextMenu(await screen.findByText("Prepare the first response"));
+  await waitFor(() => {
+    expect(deliver).toHaveBeenCalledWith({
+      text: "Prepare the first response",
+      html: expect.stringContaining("userMessage"),
+    });
+  });
 });

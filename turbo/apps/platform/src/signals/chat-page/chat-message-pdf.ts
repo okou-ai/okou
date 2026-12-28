@@ -1,3 +1,4 @@
+import { saveAttachmentBlob$ } from "../attachment-lifetime.ts";
 import { chatThreadPdfFilenameContract } from "@okouai/api-contracts/client/chat-thread-pdf-filename";
 import { command } from "ccstate";
 import type { Root } from "hast";
@@ -39,6 +40,7 @@ export const messagePdfActionRef$ = onRef(
 );
 
 interface MessagePdfInput {
+  readonly downloadNow?: boolean;
   readonly threadId: string;
   readonly eventIds: readonly string[];
   readonly contents: readonly string[];
@@ -134,7 +136,7 @@ const generatePdfContent$ = command(
   },
 );
 
-/** Generate bytes only; the user downloads them with a second, native click. */
+/** The toolbar prepares a reusable download link. A Mac menu export also saves immediately. */
 export const generateMessagePdf$ = command(
   async (
     { set },
@@ -160,9 +162,15 @@ export const generateMessagePdf$ = command(
       throwIfAbort(name.reason);
     }
     const blob = content.value;
-    const transferFocus = document.activeElement === input.trigger;
+    const resolvedFilename =
+      name.status === "fulfilled" ? name.value : "okou-message.pdf";
+    if (input.downloadNow) {
+      set(saveAttachmentBlob$, blob, resolvedFilename);
+    }
+    const transferFocus =
+      !input.downloadNow && document.activeElement === input.trigger;
     return {
-      filename: name.status === "fulfilled" ? name.value : "okou-message.pdf",
+      filename: resolvedFilename,
       // Acquire the URL only when the download link commits. Each attachment
       // gets its own resource, including a React Strict Mode reattachment.
       ref: (element) => {

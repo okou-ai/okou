@@ -292,7 +292,7 @@ def stage_chat(app, identifier):
             shutil.copyfile(Path(tmp) / license_name, resources / license_name)
     (resources / "default_app.asar").unlink()
     (resources / "app").mkdir()
-    for name in ("package.json", "main.cjs", "preload.cjs", "policy.cjs"):
+    for name in ("package.json", "main.cjs", "preload.cjs", "policy.cjs", "context-menu.cjs"):
         shutil.copyfile(ROOT / "Chat" / name, resources / "app" / name)
     shutil.copyfile(ROOT / "Resources/icon.icns", resources / "electron.icns")
     for bundle in [chat, *(chat / "Contents/Frameworks").glob("*.app")]:

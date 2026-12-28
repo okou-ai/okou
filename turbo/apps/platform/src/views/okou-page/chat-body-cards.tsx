@@ -1,3 +1,4 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import { GmailTriggerCard } from "./gmail-trigger-card.tsx";
 import { RemoteBatchContent } from "../permission-allow/remote-batch-content.tsx";
 import { GmailAttachmentCard } from "./gmail-attachment-card.tsx";
@@ -90,6 +91,9 @@ import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
 import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 
 type ChatImagePreviewLinkProps = {
+  threadId: string;
+  attachment: boolean;
+  preview: () => unknown;
   alt: string;
   ariaLabel: string;
   load: ImageLoadSignals;
@@ -121,6 +125,9 @@ const CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS = cn(
 );
 
 function ChatImagePreviewLink({
+  threadId,
+  attachment,
+  preview,
   alt,
   ariaLabel,
   load,
@@ -129,6 +136,7 @@ function ChatImagePreviewLink({
   thumbnailSource$,
   url,
 }: ChatImagePreviewLinkProps) {
+  const menu = useDesktopFileMenu();
   const imageStatus = useGet(load.status$);
   const markLoaded = useSet(load.loaded$);
   const markFailed = useSet(load.failed$);
@@ -159,6 +167,18 @@ function ChatImagePreviewLink({
     <a
       data-markdown-ui
       href={resourceUrl ?? imageUrl}
+      onContextMenu={(event) => {
+        if (!showPlaceholder) {
+          menu(event, {
+            url,
+            filename: alt,
+            image: true,
+            preview,
+            threadId,
+            shareAvailable: !attachment,
+          });
+        }
+      }}
       onClick={openPreview}
       className={cn(
         "group/image-preview inline-grid self-start grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] align-top overflow-hidden",
@@ -398,6 +418,8 @@ function renderMarkdownActionCard(
 
 /** The image/video card owns loading and presentation. Its caller owns the click. */
 export function MessageMediaPreview({
+  threadId,
+  preview,
   kind,
   signals,
   filename,
@@ -407,6 +429,8 @@ export function MessageMediaPreview({
   kind: "image" | "video";
   signals: ArtifactSignals;
   filename: string;
+  threadId: string;
+  preview?: () => unknown;
   attachment?: boolean;
   onPreview: () => void;
 }) {
@@ -420,6 +444,9 @@ export function MessageMediaPreview({
   if (kind === "image") {
     return (
       <ChatImagePreviewLink
+        preview={preview ?? onPreview}
+        threadId={threadId}
+        attachment={attachment}
         alt={filename}
         ariaLabel={ariaLabel}
         onPreview={onPreview}
@@ -463,12 +490,27 @@ function ArtifactCardView({
       Reason.DomCallback,
     );
   };
+  const menu = useDesktopFileMenu();
+  const preview = () => {
+    return openArtifact(
+      {
+        kind: "artifact",
+        eventId,
+        threadId,
+        signals,
+        imagePreviewMode: "sidebar",
+      },
+      viewSignal,
+    );
+  };
   const display = useLastResolved(signals.descriptor$) ?? signals;
   const previewSupported =
     useLastResolved(signals.previewSupported$) ?? signals.previewSupported;
   if (display.kind === "image" || display.kind === "video") {
     return (
       <MessageMediaPreview
+        preview={preview}
+        threadId={threadId}
         kind={display.kind}
         signals={signals}
         filename={display.filename}
@@ -477,19 +519,32 @@ function ArtifactCardView({
     );
   }
   return (
-    <AttachmentPreview
-      preview={signals}
-      threadId={threadId}
-      attachment={{
-        filename: display.kind === "html" && label ? label : display.filename,
-        url: signals.url,
-        contentType:
-          display.contentType ?? contentTypeForBodyPreviewKind(display.kind),
+    <span
+      className="contents"
+      onContextMenu={(event) => {
+        menu(event, {
+          url: signals.url,
+          filename: display.filename,
+          threadId,
+          preview: previewSupported ? preview : undefined,
+          shareAvailable: previewSupported,
+        });
       }}
-      onPreviewFile={openPreview}
-      previewSupported={previewSupported}
-      text$={isTextPreviewKind(display.kind) ? signals.text$ : undefined}
-    />
+    >
+      <AttachmentPreview
+        preview={signals}
+        threadId={threadId}
+        attachment={{
+          filename: display.kind === "html" && label ? label : display.filename,
+          url: signals.url,
+          contentType:
+            display.contentType ?? contentTypeForBodyPreviewKind(display.kind),
+        }}
+        onPreviewFile={openPreview}
+        previewSupported={previewSupported}
+        text$={isTextPreviewKind(display.kind) ? signals.text$ : undefined}
+      />
+    </span>
   );
 }
 

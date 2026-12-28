@@ -76,6 +76,7 @@ export type ZoomableImageControls = {
 };
 
 type ZoomableArtifactImageCanvasProps = {
+  onContextMenu?: React.MouseEventHandler;
   alt: string;
   canvasTestId?: string;
   children?: (controls: ZoomableImageControls) => ReactNode;
@@ -94,6 +95,7 @@ type ZoomableArtifactImageCanvasProps = {
 
 export function ZoomableArtifactImageCanvas({
   alt,
+  onContextMenu,
   canvasTestId = "zoomable-image-canvas",
   children,
   className,
@@ -166,6 +168,7 @@ export function ZoomableArtifactImageCanvas({
 
         return (
           <div
+            onContextMenu={onContextMenu}
             className={cn(
               "relative h-full min-h-0 w-full flex-1 overflow-hidden bg-muted/30",
               className,

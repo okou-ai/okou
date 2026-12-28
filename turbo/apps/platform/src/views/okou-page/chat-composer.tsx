@@ -119,7 +119,10 @@ import {
 } from "../../signals/external/user-models.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import type { RestorableAttachment } from "../../signals/okou-page/chat-draft.ts";
-import { readChatMessageFromClipboard } from "../../signals/okou-page/clipboard.ts";
+import {
+  readChatMessageFromClipboard,
+  type ChatClipboardPayload,
+} from "../../signals/okou-page/clipboard.ts";
 import type {
   ComposerPendingEvent,
   ComposerPrimaryAction,
@@ -3002,15 +3005,23 @@ function chatClipboardPayload(event: ComposerPasteEvent) {
   if (!payload) {
     return;
   }
+  const message = composerMessage(payload);
+  if (
+    !message.userMessage &&
+    message.attachments.length === 0 &&
+    !shouldUseUserMessage(payload.userMessage)
+  ) {
+    return;
+  }
+  event.preventDefault();
+  return message;
+}
+
+export function composerMessage(payload: ChatClipboardPayload) {
   const userMessage = shouldUseUserMessage(payload.userMessage)
     ? payload.userMessage
     : undefined;
   const persistedAttachments = toRestorableAttachments(payload.attachments);
-  if (!userMessage && persistedAttachments.length === 0) {
-    return;
-  }
-
-  event.preventDefault();
   const hasInsertableUserMessagePart = userMessage?.parts.some((part) => {
     return (
       part.type === "text" ||

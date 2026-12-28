@@ -62,6 +62,7 @@ export function MessageShareMenu({
                     : "text-muted-foreground/60"
                 }
                 aria-label={copied ? copiedLabel : label}
+                data-desktop-action="shareReply"
                 data-testid="chat-message-share"
               >
                 {copied ? <Check /> : <Share2 />}

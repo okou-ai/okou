@@ -1,3 +1,4 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import type { CSSProperties, ReactNode } from "react";
 import { MediaQuoteButton } from "./media-quote-button.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -294,21 +295,35 @@ function MediaPreviewLink({
   );
   const previewEnabled = useGet(imagePreviewModeEnabled$);
   const showActions = previewEnabled && item.kind === "image" && ready;
-  const openPreview = (imagePreviewMode?: ImagePreviewMode) => {
+  const menu = useDesktopFileMenu();
+  const preview = async (imagePreviewMode?: ImagePreviewMode) => {
     if (item.card) {
-      detach(
-        open({ ...item.card, imagePreviewMode }, signal),
-        Reason.DomCallback,
-      );
+      await open({ ...item.card, imagePreviewMode }, signal);
     } else if (item.kind === "image") {
-      detach(
-        openImage({ ...galleryImageInput(item), imagePreviewMode }, signal),
-        Reason.DomCallback,
-      );
+      await openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
     }
+  };
+  const openPreview = (mode?: ImagePreviewMode) => {
+    detach(preview(mode), Reason.DomCallback);
   };
   const link = (
     <a
+      onContextMenu={(event) => {
+        if (ready) {
+          menu(event, {
+            url: item.url,
+            filename:
+              item.card?.signals.filename ??
+              attachmentFilenameFromUrl(item.url),
+            threadId: item.threadId,
+            image: item.kind === "image",
+            preview: () => {
+              return preview("sidebar");
+            },
+            shareAvailable: !!item.card,
+          });
+        }
+      }}
       href={item.url}
       target="_blank"
       rel="noopener noreferrer"

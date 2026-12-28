@@ -238,6 +238,10 @@ export async function writeToClipboard(text: string): Promise<boolean> {
   }
 }
 
+export function desktopMessageClipboard(payload: ChatClipboardPayload) {
+  return { text: formatPlainText(payload), html: formatMessageHtml(payload) };
+}
+
 export async function writeChatMessageToClipboard(
   payload: ChatClipboardPayload,
 ): Promise<boolean> {

@@ -1,3 +1,4 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -489,11 +490,15 @@ function TextBody({
 }
 
 interface ImageProps {
+  threadId?: string;
+  shareAvailable?: boolean;
   imageCanvasSignals: ZoomableImageCanvasSignals;
   imageNavigation?: ArtifactImageNavigationActions;
 }
 
 function ImageBody({
+  threadId,
+  shareAvailable,
   surface,
   filename,
   imageCanvasSignals,
@@ -503,6 +508,7 @@ function ImageBody({
   src,
   recovery,
 }: PreviewProps & ImageProps & { src: string | null; recovery: ReactNode }) {
+  const menu = useDesktopFileMenu();
   const dialog = surface === "dialog";
   const prefix = `artifact-${surface}`;
   return (
@@ -518,6 +524,17 @@ function ImageBody({
             <Spinner surface={surface} image="loading" />
           ) : (
             <ZoomableArtifactImageCanvas
+              onContextMenu={(event) => {
+                if (event.target instanceof HTMLImageElement) {
+                  menu(event, {
+                    url,
+                    filename,
+                    image: true,
+                    threadId,
+                    shareAvailable,
+                  });
+                }
+              }}
               key={
                 dialog ? src : `${fullscreen ? "fullscreen" : "sidebar"}:${url}`
               }

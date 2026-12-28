@@ -1,3 +1,7 @@
+import { useSet } from "ccstate-react";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { saveAttachmentBlob$ } from "../../signals/attachment-lifetime.ts";
+import { desktopMenu } from "../okou-page/desktop-menu.ts";
 import type { ComponentPropsWithoutRef } from "react";
 import { MarkdownHorizontalScroll } from "./markdown-horizontal-scroll.tsx";
 
@@ -14,12 +18,66 @@ import { MarkdownHorizontalScroll } from "./markdown-horizontal-scroll.tsx";
  * scrolls nor clips the button: it keeps the block's corner while the code
  * scrolls, and `pre:hover` still reveals it.
  */
+function codeExtension(language: string) {
+  const extensions: Record<string, string> = {
+    typescript: "ts",
+    javascript: "js",
+    python: "py",
+    rust: "rs",
+    bash: "sh",
+    shell: "sh",
+    ruby: "rb",
+    csharp: "cs",
+    markdown: "md",
+    yaml: "yaml",
+    plaintext: "txt",
+  };
+  return extensions[language] ?? (language || "txt");
+}
+
 export function MarkdownCodeBlock({
   children,
   ...props
 }: ComponentPropsWithoutRef<"pre">) {
+  const signal = useViewSignal();
+  const save = useSet(saveAttachmentBlob$);
   return (
-    <pre {...props}>
+    <pre
+      {...props}
+      onContextMenu={(event) => {
+        props.onContextMenu?.(event);
+        const button =
+          event.currentTarget.querySelector<HTMLButtonElement>(
+            "button[data-code]",
+          );
+        const code = button?.dataset.code;
+        if (!button || !code) {
+          return;
+        }
+        const language =
+          event.currentTarget
+            .querySelector("code")
+            ?.className.match(/\blanguage-([a-z0-9]+)\b/i)?.[1]
+            ?.toLowerCase() ?? "";
+        desktopMenu(
+          event,
+          [
+            {
+              copyCode: (choice) => {
+                return choice.deliver?.(code);
+              },
+              saveCode: () => {
+                save(
+                  new Blob([code], { type: "text/plain" }),
+                  "code." + codeExtension(language),
+                );
+              },
+            },
+          ],
+          signal,
+        );
+      }}
+    >
       <MarkdownHorizontalScroll
         phrasing
         className="relative rounded-[inherit]"

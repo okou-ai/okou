@@ -1,0 +1,169 @@
+"use strict";
+
+// PR runner only. Exercise the actual packaged preload and menu code with a
+// local fixture, without a workspace, account, server or real attachment.
+const assert = require("node:assert/strict");
+const { readFileSync, mkdtempSync } = require("node:fs");
+const { once } = require("node:events");
+const path = require("node:path");
+const electron = require("electron");
+const { app, BrowserWindow, Menu, nativeImage, clipboard } = electron;
+const bundle = path.resolve(process.argv.at(-1));
+const { installContextMenu } = require(path.join(bundle, "context-menu.cjs"));
+const origin = "https://chat.example.test";
+const page = `<!doctype html><style>body{margin:0}img{width:180px;transform-origin:0 0}</style>
+<img src="/thumb.png" draggable="false">
+<script>
+const image = document.querySelector("img");
+image.addEventListener("contextmenu", async e=>{
+  e.preventDefault();
+  const choice=await window.okouDesktop.contextMenu(["copyImage","saveImage","reveal"],{key:"original",name:"chart.png"});
+  if(!choice) return;
+  const original=location.origin+"/chart.png";
+  const data=choice.action==="copyImage" ? new Uint8Array(await (await fetch(original)).arrayBuffer()) : original;
+  window.finish(await choice.deliver(data));
+});
+</script>`;
+
+async function run() {
+  await app.whenReady();
+  const win = new BrowserWindow({
+    width: 800,
+    height: 600,
+    webPreferences: {
+      preload: path.join(bundle, "preload.cjs"),
+      additionalArguments: ["--okou-origin=" + origin],
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      devTools: false,
+      partition: "chat-menu-test",
+    },
+  });
+  const wc = win.webContents;
+  const pixels = Buffer.alloc(1600 * 1440 * 4, 255);
+  pixels.fill(64, 0, 3);
+  const original = nativeImage.createFromBitmap(pixels, {
+    width: 1600,
+    height: 1440,
+  });
+  const png = original.toPNG();
+  wc.session.protocol.handle("https", (request) => {
+    if (request.url === origin + "/")
+      return new Response(page, { headers: { "Content-Type": "text/html" } });
+    return new Response(
+      request.url.endsWith("/thumb.png")
+        ? original.resize({ width: 180 }).toPNG()
+        : png,
+      { headers: { "Content-Type": "image/png" } },
+    );
+  });
+  let choose;
+  let popupCount = 0;
+  const testMenu = {
+    buildFromTemplate(template) {
+      const native = Menu.buildFromTemplate(template);
+      return {
+        popup(options) {
+          popupCount++;
+          if (choose) {
+            // Activate native menu items deterministically without an OS-wide
+            // input grant. The last gesture opens the actual system popup.
+            const item = native.items.find((item) => item.label === choose);
+            assert.ok(item, choose);
+            item.click();
+            options.callback();
+            return;
+          }
+          assert(native.items.some((item) => item.label === "Show in Finder"));
+          native.once("menu-will-show", () => {
+            console.log("Native image menu opened with Finder after save");
+            setImmediate(() => native.closePopup(win));
+          });
+          native.popup({
+            ...options,
+            callback: () => setImmediate(() => app.exit(0)),
+          });
+        },
+      };
+    },
+  };
+  installContextMenu(win, origin, () => true, {
+    app,
+    clipboard,
+    Menu: testMenu,
+    ipcMain: electron.ipcMain,
+    ClipboardItem: electron.ClipboardItem,
+    dialog: electron.dialog,
+  });
+  await wc.loadURL(origin);
+  win.focus();
+  const js = (source) => wc.executeJavaScript(source);
+  await js(
+    "image.decode().then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))",
+  );
+  function click(x, ctrl = false) {
+    const pos = {
+      x,
+      y: 90,
+      button: ctrl ? "left" : "right",
+      clickCount: 1,
+      modifiers: ctrl ? ["control"] : [],
+    };
+    wc.sendInputEvent({ ...pos, type: "mouseDown" });
+    wc.sendInputEvent({ ...pos, type: "mouseUp" });
+  }
+  await js('image.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true}))');
+  click(650);
+  await once(wc, "context-menu");
+  assert.equal(popupCount, 0);
+  const output = path.join(
+    mkdtempSync(path.join(app.getPath("temp"), "okou-test-")),
+    "chart.png",
+  );
+  wc.session.on("will-download", (_, item) => {
+    assert.ok(item.getSaveDialogOptions().defaultPath.endsWith("chart.png"));
+    item.setSavePath(output);
+  });
+  for (const zoom of [false, true]) {
+    if (zoom)
+      await js(
+        'image.style.transform="translate(-40px,-35px) scale(2)"; new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))',
+      );
+    const ctrl = zoom && process.platform === "darwin";
+    console.log(
+      ctrl
+        ? "Control-click on zoomed and panned image"
+        : "Right-click on image",
+    );
+    choose = "Copy Image";
+    await js("window.result=new Promise(r=>window.finish=r);true");
+    click(110, ctrl);
+    assert.equal(await js("window.result"), true);
+    const [copied] = await clipboard.read();
+    assert.deepEqual(copied.types, ["image/png"]);
+    const bytes = await (await copied.getType("image/png")).arrayBuffer();
+    const pasted = nativeImage.createFromBuffer(Buffer.from(bytes));
+    assert.deepEqual(pasted.getSize(), original.getSize());
+    assert(pasted.toBitmap().equals(original.toBitmap()));
+    choose = "Save Image As…";
+    const download = once(wc.session, "will-download");
+    click(110, ctrl);
+    const [, item] = await download;
+    const [, state] = await once(item, "done");
+    assert.equal(state, "completed");
+    assert(readFileSync(output).equals(png));
+    console.log("Clipboard pixels and saved bytes match the full original");
+  }
+  choose = undefined;
+  click(110);
+}
+app.enableSandbox();
+setTimeout(() => {
+  console.error("Context menu check timed out");
+  app.exit(1);
+}, 20000);
+run().catch((error) => {
+  console.error(error);
+  app.exit(1);
+});
