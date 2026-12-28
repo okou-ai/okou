@@ -65,6 +65,7 @@ fn fallback_home_lock_policy_reads_live_predecessor() {
     let handoff_context = FinalizingHandoffContext {
         predecessor,
         deadline: Instant::now(),
+        completed_predecessor_run_id: None,
         reuse_key: "thread:finalizing-owner".into(),
         source_run_id: predecessor_run_id,
     };
@@ -119,6 +120,7 @@ fn released_handoff_context() -> FinalizingHandoffContext {
     FinalizingHandoffContext {
         predecessor,
         deadline: Instant::now(),
+        completed_predecessor_run_id: None,
         reuse_key: "thread:finalizing-owner".into(),
         source_run_id: predecessor_run_id,
     }
@@ -178,15 +180,22 @@ async fn released_predecessor_selects_fresh_capacity_without_double_ownership() 
 }
 
 #[tokio::test]
-async fn pending_handoff_falls_back_at_the_earlier_of_intake_and_grace() {
-    assert_pending_fallback(Duration::from_secs(30), Duration::from_millis(600)).await;
-    assert_pending_fallback(Duration::from_millis(80), Duration::from_millis(80)).await;
-    assert_pending_fallback(Duration::ZERO, Duration::ZERO).await;
+async fn pending_handoff_honors_intake_and_limits_unconfirmed_producers() {
+    let source = RunId::new_v4();
+    assert_pending_fallback(source, None, 30_000, 600).await;
+    assert_pending_fallback(source, Some(RunId::new_v4()), 30_000, 600).await;
+    assert_pending_fallback(source, None, 80, 80).await;
+    assert_pending_fallback(source, Some(source), 2_000, 2_000).await;
+    assert_pending_fallback(source, Some(source), 0, 0).await;
 }
 
-async fn assert_pending_fallback(intake: Duration, expected: Duration) {
+async fn assert_pending_fallback(
+    predecessor_run_id: RunId,
+    completed_predecessor_run_id: Option<RunId>,
+    intake_ms: u64,
+    expected_ms: u64,
+) {
     let active_runs = ActiveRuns::new(Arc::new(Notify::new()));
-    let predecessor_run_id = RunId::new_v4();
     let guard = active_runs.register(
         predecessor_run_id,
         Some("thread:finalizing-owner".into()),
@@ -216,7 +225,8 @@ async fn assert_pending_fallback(intake: Duration, expected: Duration) {
     let start = tokio::time::Instant::now();
     let mut handoff_context = FinalizingHandoffContext {
         predecessor,
-        deadline: (start + intake).into_std(),
+        deadline: (start + Duration::from_millis(intake_ms)).into_std(),
+        completed_predecessor_run_id,
         reuse_key: "thread:finalizing-owner".into(),
         source_run_id: predecessor_run_id,
     };
@@ -245,6 +255,7 @@ async fn assert_pending_fallback(intake: Duration, expected: Duration) {
     let elapsed = start.elapsed();
     tokio::time::resume();
     // Tokio rounds timer deadlines up to the next millisecond.
+    let expected = Duration::from_millis(expected_ms);
     assert!(
         (expected..=expected + Duration::from_millis(1)).contains(&elapsed),
         "{elapsed:?}"
@@ -278,6 +289,7 @@ async fn cancelled_successor_does_not_reserve_fallback_capacity() {
     let mut handoff_context = FinalizingHandoffContext {
         predecessor,
         deadline: Instant::now() + Duration::from_secs(60),
+        completed_predecessor_run_id: Some(predecessor_run_id),
         reuse_key: "thread:finalizing-owner".into(),
         source_run_id: predecessor_run_id,
     };

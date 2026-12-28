@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::fs::File;
+use std::io::ErrorKind;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -11,18 +12,19 @@ use nix::fcntl::Flock;
 use runner_host::lock::{TryLock, try_acquire_or_busy};
 use runner_provider::{SessionBackupWriter, SessionGrantError, SessionPutError, SessionUpload};
 use runner_storage::session_archive::{
-    MAX_EXTRACTED_SESSION_BYTES, ScratchDir, SessionArchiveError, pack_extracted_session_archive,
+    MAX_EXTRACTED_SESSION_BYTES, ScratchDir, SessionArchiveError, SessionExtractionError,
+    create_scratch_dir, extract_ext4_session_files, pack_extracted_session_archive,
 };
 use runner_types::ids::RunId;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::archive::{HomeArchiveError, extract_pinned_session};
 use super::fs::{PinnedImage, remove_home_cache_path_if_exists};
 use super::gc::GcCandidate;
 use super::metadata::{HomeCacheMetadata, MetadataReader};
 use super::{GIB, HomeImageCache};
+use crate::error::LifecycleError;
 
 const BACKOFF: Duration = Duration::from_secs(60);
 const BACKUP_BUDGET: Duration = Duration::from_secs(45);
@@ -99,9 +101,41 @@ pub(super) struct StagedSession {
 
 #[derive(Debug, PartialEq)]
 pub(super) enum StageError {
-    Failed,
+    Failed { step: &'static str, kind: ErrorKind },
     Busy,
     Skipped,
+}
+
+impl StageError {
+    fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> Self {
+        move |error| Self::Failed {
+            step,
+            kind: error.kind(),
+        }
+    }
+
+    fn local(step: &'static str, error: LifecycleError) -> Self {
+        let kind = match error {
+            LifecycleError::Io(error) => error.kind(),
+            _ => ErrorKind::Other,
+        };
+        Self::Failed { step, kind }
+    }
+}
+
+impl From<SessionExtractionError> for StageError {
+    fn from(failure: SessionExtractionError) -> Self {
+        let kind = match failure.source {
+            SessionArchiveError::StagingFull => return Self::Busy,
+            SessionArchiveError::Io(error) => error.kind(),
+            SessionArchiveError::Invalid(_) => ErrorKind::InvalidData,
+            SessionArchiveError::LimitExceeded(_) => ErrorKind::FileTooLarge,
+        };
+        Self::Failed {
+            step: failure.step,
+            kind,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -167,11 +201,15 @@ impl BackupJob {
         if let Some(gate) = &cache.backup_staged_test_gate {
             gate.enter_and_wait().await;
         }
-        if let Err(reason) = &result {
-            if *reason == StageError::Failed {
-                policy.failed(self.producer);
-            }
-            tracing::warn!(?reason, "home cache session staging skipped");
+        if let Err(StageError::Failed { step, kind }) = &result {
+            policy.failed(self.producer);
+            tracing::warn!(
+                reason = "Failed",
+                cache_key = self.key,
+                step,
+                error_kind = ?kind,
+                "home cache session staging skipped"
+            );
         }
         result
     }
@@ -198,14 +236,14 @@ impl BackupJob {
         } else {
             let lock = try_acquire_or_busy(cache.inner.lock_dir.join("home-session-backup.lock"))
                 .await
-                .map_err(|_| StageError::Failed)?;
+                .map_err(|error| StageError::local("lock_scratch", error.into()))?;
             let TryLock::Acquired(lock) = lock else {
                 return Err(StageError::Busy);
             };
             // No live snapshot in any process can still use this namespace.
             remove_home_cache_path_if_exists(&root)
                 .await
-                .map_err(|_| StageError::Failed)?;
+                .map_err(StageError::io("clean_scratch"))?;
             let owner = Arc::new(lock);
             *staging = Arc::downgrade(&owner);
             owner
@@ -217,19 +255,30 @@ impl BackupJob {
             .min(MAX_EXTRACTED_SESSION_BYTES)
             * 4
             + GIB;
-        if !cache
+        let stats = cache
             .fs_stats()
             .await
-            .is_ok_and(|s| s.available_bytes >= scratch)
-        {
-            return Err(StageError::Failed);
+            .map_err(|error| StageError::local("measure_space", error))?;
+        if stats.available_bytes < scratch {
+            return Err(StageError::Failed {
+                step: "reserve_scratch",
+                kind: ErrorKind::StorageFull,
+            });
         }
         let image = cache
             .entry_paths(&self.key)
             .image(&self.metadata.image_generation)
             .ok_or(StageError::Skipped)?;
-        let pin = PinnedImage::open_for_backup(&image, self.metadata.current_image.len)
-            .map_err(|_| StageError::Failed)?;
+        let pin = PinnedImage::open_for_backup(&image, self.metadata.current_image.len).map_err(
+            |error| match error {
+                LifecycleError::Io(e) if e.kind() == ErrorKind::NotFound => StageError::Skipped,
+                LifecycleError::Internal(_) => StageError::Failed {
+                    step: "open_image",
+                    kind: ErrorKind::InvalidData,
+                },
+                error => StageError::local("open_image", error),
+            },
+        )?;
         if pin.identity() != self.metadata.current_image {
             return Err(StageError::Skipped);
         }
@@ -246,12 +295,21 @@ impl BackupJob {
                 runner_host::host_file::DirMode::Private,
                 "session backup scratch",
             )
-            .map_err(|_| StageError::Failed)?;
-            let (dir, bytes) = extract_pinned_session(pin, &image, &source, &root, available)
-                .map_err(|error| match error {
-                    HomeArchiveError::Archive(SessionArchiveError::StagingFull) => StageError::Busy,
-                    _ => StageError::Failed,
-                })?;
+            .map_err(StageError::io("prepare_scratch"))?;
+            let dir = create_scratch_dir(&root, ".session-export-")
+                .map_err(StageError::io("create_scratch"))?;
+            let file = pin
+                .clone_file_for_observation()
+                .map_err(StageError::io("clone_image"))?;
+            let extracted = extract_ext4_session_files(file, &source, dir.path(), available);
+            // Checkout can move the image and start changing it while we read.
+            // A revoked copy is neither a backup failure nor a reason to back off.
+            pin.validate_path(&image).map_err(|error| match error {
+                LifecycleError::Io(e) if e.kind() == ErrorKind::NotFound => StageError::Skipped,
+                LifecycleError::Internal(_) => StageError::Skipped,
+                error => StageError::local("recheck_image", error),
+            })?;
+            let bytes = extracted?;
             let capacity = slots
                 .try_acquire_many_owned(bytes.div_ceil(SLOT_BYTES) as u32)
                 .map_err(|_| StageError::Busy)?;
@@ -264,7 +322,10 @@ impl BackupJob {
             })
         })
         .await
-        .map_err(|_| StageError::Failed)?
+        .map_err(|_| StageError::Failed {
+            step: "extract_task",
+            kind: ErrorKind::Other,
+        })?
     }
 
     // No Home lookup after eviction. The API checks the exact producer on

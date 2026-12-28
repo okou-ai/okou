@@ -58,6 +58,12 @@ actual free space, and time to recover headroom. Track staging skips separately
 from transfer failures. Alert on `evicted home session backup was not confirmed`
 and `home cache pressure eviction without a confirmed session backup`.
 
+For `home cache session staging skipped`, group failures by the hashed
+`cache_key`, extraction `step` and `error_kind`. A scratch lock held by
+another collector, occupied snapshot slots and concurrent checkout do
+not emit this warning. An ordinary failure keeps the Home for a later
+attempt after the 60-second producer backoff.
+
 Count only `result=Committed` as a confirmed backup. `Obsolete` means the
 API confirmed that the Thread disappeared or the producer changed. It ends
 publication without an alert. Investigate `PackFailed`, `GrantFailed`,

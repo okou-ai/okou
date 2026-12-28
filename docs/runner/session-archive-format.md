@@ -208,7 +208,10 @@ Homes awaiting a snapshot and keeps scanning for Homes that need no backup.
 If the owner is busy or the selected files exceed the remaining slots,
 GC leaves the Home in place and continues to smaller candidates. It checks
 the combined database and WAL size before copying either file. A temporary
-capacity shortage never counts as a failed extraction.
+capacity shortage never counts as a failed extraction. If checkout moves
+the pinned image or changes its identity during extraction, GC discards
+the private copy without warning or backing off.
+
 Ordinary extraction failure retains the Home with a
 60-second backoff for up to 128 recent producers per process. A failed
 extraction below the reserve or an urgent foreground allocation can allow

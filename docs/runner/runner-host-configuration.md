@@ -183,6 +183,14 @@ Running handoffs remain bound to the exact successor and cannot enter ordinary
 idle inventory. Cancelled or rejected transfers retain their full resource lease
 through destruction. This policy also applies after an activated blank completes its
 first run; the initial tenant-free blank preparation still skips reclamation.
+
+Before host finalization starts, a direct successor waits up to 600 ms for
+its local predecessor, bounded by the dispatch deadline. If the API's
+`completedPredecessorRunId` matches that exact predecessor, the Guest has
+already reported completion. The successor can then wait until the original
+dispatch deadline for host cleanup to start. Cancellation still interrupts
+the wait. This hint grants no Home or Sandbox access.
+
 The handoff acceptance grace remains 1.5 seconds, starting from the later of
 predecessor finalization and successor wait initiation so late demand gets an
 acceptance window. An already accepted handoff does not expire at that boundary.

@@ -4,7 +4,7 @@
 //! This module owns the selection policy before activation and returns its owned resource.
 //!
 //! A one-shot physical handoff races predecessor publication and cancellation.
-//! The short wait for finalization and the provider's acceptance grace have separate deadlines.
+//! The wait for finalization and the provider's acceptance grace have separate deadlines.
 //! Accepted delivery wins a deadline race, while cancellation recovers delivered candidates.
 //! Fallback rechecks source-bound and compatible idle resources around pressure selection and
 //! waits on idle-pool revisions and budget availability without spending a retiring lease twice.
@@ -45,8 +45,7 @@ use runner_lifecycle::status::StatusTracker;
 use runner_provider::RunCancellationRegistration;
 use runner_types::ids::RunId;
 
-// The Guest can report completion before host cleanup starts. Pending also
-// covers active execution, so don't spend the full dispatch lifetime here.
+// Without API terminal evidence Pending can still mean active execution.
 const PENDING_HANDOFF_GRACE: Duration = Duration::from_millis(600);
 
 /// Grace for an in-progress predecessor to accept a successor's handoff request.
@@ -58,6 +57,7 @@ pub const FINALIZING_HANDOFF_ACCEPTANCE_GRACE: Duration = Duration::from_millis(
 pub struct FinalizingHandoffContext {
     pub predecessor: ActiveRunReuseProof,
     pub deadline: Instant,
+    pub completed_predecessor_run_id: Option<RunId>,
     pub reuse_key: String,
     pub source_run_id: RunId,
 }
@@ -417,12 +417,23 @@ async fn wait_for_finalizing_resource(
                 FinalizingHandoffReason::HandoffAcceptanceDeadline,
                 FinalizingHandoffOutcome::NotAcceptedBeforeDeadline,
             ),
-            ActiveRunReuseState::Pending => (
-                tokio::time::Instant::from_std(handoff_context.deadline)
-                    .min(wait_started_at + PENDING_HANDOFF_GRACE),
-                FinalizingHandoffReason::PreFinalizationDeadline,
-                FinalizingHandoffOutcome::PreFinalizationDeadline,
-            ),
+            ActiveRunReuseState::Pending => {
+                // A Guest can report completion while still flushing its final output.
+                // Wait for that exact producer, at most until the original intake deadline.
+                let intake = tokio::time::Instant::from_std(handoff_context.deadline);
+                let deadline = if handoff_context.completed_predecessor_run_id
+                    == Some(handoff_context.source_run_id)
+                {
+                    intake
+                } else {
+                    intake.min(wait_started_at + PENDING_HANDOFF_GRACE)
+                };
+                (
+                    deadline,
+                    FinalizingHandoffReason::PreFinalizationDeadline,
+                    FinalizingHandoffOutcome::PreFinalizationDeadline,
+                )
+            }
             ActiveRunReuseState::ExactSandboxPublished
             | ActiveRunReuseState::ExactSandboxHandedOff
             | ActiveRunReuseState::NoExactSandbox

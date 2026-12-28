@@ -1366,6 +1366,7 @@ describe("Direct Runner dispatch", () => {
         firstExecution.sandboxToken,
       );
       expect(firstDispatch.encoding).toBe("gzip");
+      expect(firstDispatch.envelope.completedPredecessorRunId).toBeUndefined();
       expect(firstExecution.isFirstRun).toBeTruthy();
       expect(firstExecution.prompt).toContain(firstPrompt);
       expect(cancellationStates[0]).toMatchObject({
@@ -1401,6 +1402,9 @@ describe("Direct Runner dispatch", () => {
         secondExecution.sandboxToken,
       );
       expect(secondDispatch.encoding).toBe("gzip");
+      expect(secondDispatch.envelope.completedPredecessorRunId).toBe(
+        firstExecution.runId,
+      );
       expect(secondExecution.isFirstRun).toBeFalsy();
       expect(secondExecution.prompt).toContain(followUpPrompt);
       expect(cancellationStates[1]).toMatchObject({

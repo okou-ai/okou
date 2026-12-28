@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 mod batches;
 
+const STAGING_WARNING: &str = "home cache session staging skipped";
 const THREAD: &str = "thread:41ccddda-2c9d-401c-98a8-333a83bbc5ef";
 const COLLECTOR: &str = "b503a0ca-0b2c-44cb-b545-b42950b45cdf";
 const ROUTE: &str = "/api/runners/session-backups";
@@ -247,7 +248,8 @@ async fn takeover_uses_collector_generation_and_exact_cold_producer_for_conditio
 }
 
 #[tokio::test]
-async fn backup_never_repairs_image_permissions_outside_the_entry_lock() {
+async fn invalid_image_permissions_are_not_repaired_and_collection_resumes_after_backoff() {
+    use raw_http_test_support::clock::advance_timer_phase;
     use std::os::unix::fs::PermissionsExt;
 
     let fixture = Fixture::new().await;
@@ -261,12 +263,65 @@ async fn backup_never_repairs_image_permissions_outside_the_entry_lock() {
     let image = entry(&cache).image(&producer.to_string()).unwrap();
     fs::set_permissions(&image, fs::Permissions::from_mode(0o400)).unwrap();
     space(&cache, 65);
-    cache.probe_home_cache_pressure().await.unwrap();
+    let (result, events) = capture_current_thread_events(cache.probe_home_cache_pressure()).await;
+    result.unwrap();
+    let warning = find_captured_event(&events, STAGING_WARNING).unwrap();
+    assert_eq!(warning.level, tracing::Level::WARN);
+    assert_eq!(warning.fields["step"], "open_image");
+    assert_eq!(warning.fields["error_kind"], "InvalidData");
     assert_eq!(
-        fs::metadata(image).unwrap().permissions().mode() & 0o777,
+        fs::metadata(&image).unwrap().permissions().mode() & 0o777,
         0o400
     );
+    fs::set_permissions(&image, fs::Permissions::from_mode(0o600)).unwrap();
+    advance_timer_phase(std::time::Duration::from_secs(30)).await;
+    let (result, events) = capture_current_thread_events(cache.probe_home_cache_pressure()).await;
+    result.unwrap();
+    assert!(find_captured_event(&events, STAGING_WARNING).is_none());
+    assert!(image.exists());
     grants.assert_calls(0);
+    advance_timer_phase(std::time::Duration::from_secs(31)).await;
+    collect_and_check_delivery(&cache, "Committed", false).await;
+    grants.assert_calls(1);
+}
+
+#[tokio::test]
+async fn missing_native_file_is_attributed_without_leaking_the_session_or_losing_the_home() {
+    let fixture = Fixture::new().await;
+    let producer = promote_session_image(&fixture, THREAD, 0, EXT4_SIZE, |_| {}).await;
+    let server = MockServer::start();
+    let cache = collector(&fixture.cache, server.base_url());
+    space(&cache, 65);
+    let (result, events) = capture_current_thread_events(cache.probe_home_cache_pressure()).await;
+    result.unwrap();
+    let warning = find_captured_event(&events, STAGING_WARNING).unwrap();
+    assert_eq!(warning.fields["step"], "open_session");
+    assert_eq!(warning.fields["error_kind"], "InvalidData");
+    assert_eq!(
+        warning.fields["cache_key"],
+        cache.scoped_cache_key(PROFILE, THREAD, EXT4_SIZE)
+    );
+    assert!(
+        warning
+            .fields
+            .values()
+            .all(|v| !v.contains(CLAUDE_ID) && !v.contains(THREAD))
+    );
+    assert_eq!(
+        fs::read_dir(cache.home_image_cache_dir().join(".session-backup"))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert!(entry(&cache).image(&producer.to_string()).unwrap().exists());
+    let lease = cache
+        .prepare_with_policy(
+            prepare_req(THREAD, EXT4_SIZE),
+            HomeImagePreparePolicy::TryCacheWithoutLockWait,
+            None,
+        )
+        .await;
+    assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
 }
 
 #[tokio::test]
@@ -609,8 +664,12 @@ async fn checkout_wins_while_export_holds_a_pinned_descriptor() {
     };
     let moved = fixture.dir.path().join("active.ext4");
     fs::rename(path, &moved).unwrap();
-    gate.release();
-    worker.await.unwrap().unwrap();
+    let (_, events) = capture_current_thread_events(async {
+        gate.release();
+        worker.await.unwrap().unwrap();
+    })
+    .await;
+    assert!(find_captured_event(&events, STAGING_WARNING).is_none());
     fixture.cache.drain_pressure_reclamation().await;
     assert!(moved.exists());
     grants.assert_calls(0);
