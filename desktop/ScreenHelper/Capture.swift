@@ -6,7 +6,7 @@ import Foundation
 import ScreenCaptureKit
 import VideoToolbox
 
-// The signed helper only talks to its parent on stdin/stdout. It never asks
+// The signed helper only talks to its parent over stdio. It never asks
 // for privacy permissions or opens a listener.
 @main
 enum ScreenHelper {
@@ -16,14 +16,22 @@ enum ScreenHelper {
       let app = URL(fileURLWithPath: CommandLine.arguments[0])
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .resolvingSymlinksInPath()
-      guard let identifier = Bundle(url: app)?.bundleIdentifier else { exit(1) }
-      if operation == "--register-host" {
-        _ = LSRegisterURL(app as CFURL, true)
+      guard let identifier = Bundle(url: app)?.bundleIdentifier else {
+        FileHandle.standardError.write(Data("Cannot read the host bundle identifier\n".utf8))
+        exit(1)
       }
+      let status: OSStatus? =
+        operation == "--register-host" ? LSRegisterURL(app as CFURL, true) : nil
       // Registration can return success for a temporary location that
       // Launch Services will not resolve when Privacy & Security needs it.
       let registered = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
-      guard registered?.resolvingSymlinksInPath().path == app.path else { exit(1) }
+      guard registered?.resolvingSymlinksInPath().path == app.path else {
+        let reason = registered == nil ? "found no app" : "resolved a different app"
+        let detail = status.map { " (LSRegisterURL status \($0))" } ?? ""
+        let message = "Launch Services \(reason) for the host bundle ID\(detail)\n"
+        FileHandle.standardError.write(Data(message.utf8))
+        exit(1)
+      }
       return
     }
     if operation == "--watch-permissions" {
