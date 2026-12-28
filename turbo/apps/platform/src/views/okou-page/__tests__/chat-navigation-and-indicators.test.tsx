@@ -6,16 +6,24 @@ import {
   chatThreadPinOrderContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
+import { mockClerkSessionTransitioning } from "../../../__tests__/mock-auth.ts";
 import {
   click,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { ApiError } from "../../../lib/api-error.ts";
+import { setupSentryLogger } from "../../../lib/sentry.ts";
 import { changeChatIndicators } from "../../../mocks/mock-helpers.ts";
 import {
   testContext,
@@ -451,6 +459,7 @@ function feeds() {
   return {
     thread,
     witness,
+    user: pageOptions.auth.user,
     start: () => {
       return setupPage({
         context,
@@ -707,6 +716,141 @@ test("message-port-033 Unread and read-cursor updates leave the transcript alone
   ).resolves.toBeInTheDocument();
   expect(screen.getByText("Train arrived")).toBeInTheDocument();
   expect(batches).toStrictEqual([[notes.id, flagged.id].sort()]);
+});
+
+async function finishBuild(beforeDenial?: () => Promise<void>) {
+  const { thread, witness, start, user } = feeds();
+  const credentials: (string | null)[] = [];
+  let running = true;
+  context.mocks.api(
+    chatThreadsContract.indicators,
+    async ({ request, respond }) => {
+      if (running) {
+        return respond(200, {
+          threads: { [thread.id]: "unread", [witness.id]: "active" },
+          unreadAt: { [thread.id]: thread.updatedAt },
+        });
+      }
+      const credential = request.headers.get("authorization");
+      credentials.push(credential);
+      if (credential === "Bearer renewed") {
+        return respond(200, { threads: {}, unreadAt: {} });
+      }
+      await beforeDenial?.();
+      return respond(401, {
+        error: { code: "UNAUTHORIZED", message: "Not authenticated" },
+      });
+    },
+  );
+  await start();
+  const review = () => {
+    return threadLinkByTitle(thread.title!);
+  };
+  const build = () => {
+    return threadLinkByTitle(witness.title!);
+  };
+  await waitFor(() => {
+    expect(review()).toHaveAccessibleName("Release review Unread");
+    expect(build()).toHaveAccessibleName("Build in progress Running");
+  });
+  running = false;
+  const markRead = async () => {
+    context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
+      threadId: thread.id,
+      lastReadAt: thread.updatedAt,
+    });
+    await waitFor(() => {
+      expect(review()).toHaveAccessibleName("Release review");
+    });
+  };
+  const renew = () => {
+    context.mocks.clerk().user(user, { token: "renewed" });
+  };
+  return { build, credentials, markRead, review, thread, renew };
+}
+
+test("an unmarked 401 pauses queued and new indicator pushes until the credential changes", async () => {
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const { build, credentials, markRead, review, thread, renew } =
+    await finishBuild(async () => {
+      if (!started.settled()) {
+        started.resolve();
+        await release.promise;
+      }
+    });
+  notify();
+  await started.promise;
+  try {
+    await markRead();
+  } finally {
+    release.resolve();
+  }
+  await waitFor(() => {
+    expect(reports).toMatchObject([{ error: { status: 401 } }]);
+  });
+  act(() => {
+    context.mocks.clerk().stateChanged();
+  });
+  notify();
+  context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
+    threadId: thread.id,
+    lastReadAt: null,
+  });
+  await waitFor(() => {
+    expect(review()).toHaveAccessibleName("Release review Unread");
+  });
+  expect(build()).toHaveAccessibleName("Build in progress Running");
+  renew();
+  act(() => {
+    context.mocks.clerk().stateChanged();
+  });
+  await waitFor(() => {
+    expect(build()).toHaveAccessibleName("Build in progress");
+  });
+  expect(credentials).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+});
+
+test("a read cursor received while Clerk has no session catches up in the restored workspace", async () => {
+  const { build, credentials, markRead, renew } = await finishBuild();
+  act(() => {
+    mockClerkSessionTransitioning(true);
+  });
+  try {
+    await markRead();
+    renew();
+  } finally {
+    act(() => {
+      mockClerkSessionTransitioning(false);
+    });
+  }
+  await waitFor(() => {
+    expect(build()).toHaveAccessibleName("Build in progress");
+  });
+  expect(credentials).toStrictEqual(["Bearer renewed"]);
+});
+
+test("a workspace switch retires the previous workspace's denied indicator refresh", async () => {
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  const { credentials, renew } = await finishBuild();
+  notify();
+  await waitFor(() => {
+    expect(reports).toMatchObject([{ error: { status: 401 } }]);
+  });
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.organization({
+      activeOrg: { id: "org_next", name: "Next workspace" },
+      memberships: [{ id: "org_next" }],
+    });
+    renew();
+    clerk.stateChanged();
+  });
+  await screen.findByLabelText("Next workspace");
+  expect(credentials).toStrictEqual(["Bearer test-token"]);
 });
 
 test("read-cursor bursts share the indicator refresh throttle and clear unread immediately", async () => {

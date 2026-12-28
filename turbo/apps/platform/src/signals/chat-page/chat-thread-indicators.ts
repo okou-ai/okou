@@ -11,7 +11,7 @@ import {
   clerk$,
   clerkResourceVersion$,
 } from "../auth.ts";
-
+import { waitForClerkSession } from "../clerk-token.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, resetSignal, throttleCommand } from "../utils.ts";
 import {
@@ -43,6 +43,7 @@ const initialIndicators$ = computed(async (get) => {
 const refreshedIndicators$ = state<Indicators | null>(null);
 
 const resetIndicatorRecovery$ = resetSignal();
+const suspendedIndicatorOwner$ = state<string | null>(null);
 
 export const setupChatThreadIndicators$ = command(({ set }) => {
   set(resetIndicatorRecovery$);
@@ -73,16 +74,27 @@ const refreshChatThreadIndicators$ = command(
     signal.throwIfAborted();
     const clerk = await get(clerk$);
     signal.throwIfAborted();
-    if (authenticatedSessionKey(clerk) !== owner) {
+    if (clerk.session === undefined) {
+      await waitForClerkSession(clerk, signal);
+      signal.throwIfAborted();
+    }
+    // A trailing push can be queued before the leading request is denied.
+    if (
+      authenticatedSessionKey(clerk) !== owner ||
+      get(suspendedIndicatorOwner$) === owner
+    ) {
       return;
     }
     set(resetIndicatorRecovery$);
 
-    // Clerk also emits for profile edits. Keep the last good indicators
-    // until the token changes or a newer push supersedes this recovery.
-    const waitForRenewal = () => {
+    // An ordinary denial cannot force a token refresh. Keep the last good
+    // indicators and ignore pushes until Clerk supplies a new credential.
+    const waitForRenewal = (suspend: boolean) => {
       const previous = clerk.session?.lastActiveToken?.getRawString();
       const pending = set(resetIndicatorRecovery$, signal);
+      if (suspend) {
+        set(suspendedIndicatorOwner$, owner);
+      }
       const unsubscribe = clerk.addListener(
         () => {
           if (
@@ -102,11 +114,20 @@ const refreshChatThreadIndicators$ = command(
             return;
           }
           set(resetIndicatorRecovery$);
-          set(scheduleIndicatorsRefresh$, "recovery", signal);
+          if (source === "push") {
+            set(scheduleIndicatorsRefresh$, "recovery", signal);
+          }
         },
         { skipInitialEmit: true },
       );
-      pending.addEventListener("abort", unsubscribe, { once: true });
+      pending.addEventListener(
+        "abort",
+        () => {
+          unsubscribe();
+          set(suspendedIndicatorOwner$, null);
+        },
+        { once: true },
+      );
     };
 
     const marks = get(optimisticReadMarks$);
@@ -118,12 +139,12 @@ const refreshChatThreadIndicators$ = command(
       signal,
       {
         onUnauthorized(response) {
+          const suspend = !sessionTokenExpired(response);
           if (
-            source === "push" &&
-            sessionTokenExpired(response) &&
+            (source === "push" || suspend) &&
             authenticatedSessionKey(clerk) === owner
           ) {
-            waitForRenewal();
+            waitForRenewal(suspend);
           }
         },
       },
@@ -155,7 +176,7 @@ const scheduleIndicatorsRefresh$ = command(
   ({ get, set }, source: RefreshSource, signal: AbortSignal): void => {
     signal.throwIfAborted();
     const owner = get(authenticatedSessionKey$);
-    if (!owner) {
+    if (!owner || get(suspendedIndicatorOwner$) === owner) {
       return;
     }
     detach(
