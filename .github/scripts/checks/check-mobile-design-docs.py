@@ -81,7 +81,7 @@ PLUMBING_PATTERNS = (
     (
         "raw HTTP protocol verb",
         re.compile(
-            r"`(?:GET|POST|PUT|PATCH|DELETE)`"
+            r"(?<=`)(?:GET|POST|PUT|PATCH|DELETE)(?=`)"
             r"|\b(?:PUT|PATCH)\b"
             r"|\b(?:HTTP|sends?\s+(?:a|an))\s+(?:GET|POST|DELETE)\b"
         ),

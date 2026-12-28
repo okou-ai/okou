@@ -176,8 +176,8 @@ letter spacing (`OkouType.kt`):
 | Title              | 28      | `headlineMedium`                                 | Entry and new-chat welcome titles                                                     |
 | Title 2            | 22      | `titleLarge`                                     | Compact dialog, entry, and welcome titles                                             |
 | Title 3            | 20      | `okouTitle3` (extra)                             | Subject card or detail titles                                                         |
-| Headline           | 17      | `titleMedium` (SemiBold)                         | `TopAppBar` and sheet titles, workspace name, empty-state titles                      |
-| Body               | 17      | `bodyLarge`                                      | Replies, list titles (composer/user messages use `userMessageBody` `16/24sp` for inline references) |
+| Headline           | 17      | `titleMedium` (SemiBold)                         | `TopAppBar` and sheet titles, workspace name                                          |
+| Body               | 17      | `bodyLarge` (Normal / Medium)                    | Replies, list titles (Normal); empty-state and unread Inbox titles (Medium); composer/user messages use `userMessageBody` `16/24sp` for inline references |
 | Callout            | 16      | `okouCallout` (extra)                            | Transcript card titles                                                                |
 | Subheadline        | 15      | `bodyMedium`; `titleSmall` / `labelLarge` Medium | Supporting copy, feedback; section headers, buttons, chips, menus                     |
 | Footnote           | 13      | `bodySmall`                                      | Metadata, timestamps, status lines, section notes                                     |

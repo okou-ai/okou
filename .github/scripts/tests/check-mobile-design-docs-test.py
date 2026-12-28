@@ -453,7 +453,7 @@ class DesignDocsAuditTest(unittest.TestCase):
                 "mobile/design/features/f.md": (
                     "# Feature\n\n"
                     "Compare `updatedAt` and threadId before checking that neither sends a PUT.\n"
-                    "Avoid `POST` and HTTP GET or PATCH requests.\n"
+                    "Avoid `POST`, `PUT`, and HTTP GET or PATCH requests.\n"
                     "Compare examples in the Chat catalog and Debug Catalog.\n"
                     "Ordinary prose words like put, patch, get, delete, and `.patch` stay allowed.\n"
                 ),
@@ -469,7 +469,7 @@ class DesignDocsAuditTest(unittest.TestCase):
             "raw API/wire JSON field `updatedAt`",
             "raw API/wire JSON field `threadId`",
             "raw HTTP protocol verb `PUT`",
-            "raw HTTP protocol verb ``POST``",
+            "raw HTTP protocol verb `POST`",
             "raw HTTP protocol verb `HTTP GET`",
             "raw HTTP protocol verb `PATCH`",
             "Debug Catalog reference `Chat catalog`",
@@ -482,7 +482,7 @@ class DesignDocsAuditTest(unittest.TestCase):
         self.assertNotIn("mobile/design/shared/components.md", joined)
         self.assertNotIn("mobile/design/features/developer-options.md", joined)
         self.assertNotIn("Ordinary prose words", joined)
-        self.assertEqual(10, len(errors), errors)
+        self.assertEqual(11, len(errors), errors)
 
     def test_main_accepts_explicit_root(self):
         root = self.make_repo(
