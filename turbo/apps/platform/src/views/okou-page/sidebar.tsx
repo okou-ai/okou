@@ -1,5 +1,3 @@
-import { thisMac$ } from "../../signals/desktop-computer.ts";
-import { MacRailStatus } from "./this-mac.tsx";
 import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
@@ -127,7 +125,6 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 
 function useManageNavItems() {
   const separate = useGet(workspaceComputers$);
-  const mac = useGet(thisMac$);
   const { t } = useTranslation();
 
   const manageLabel = (id: ManageNavId): string => {
@@ -139,7 +136,7 @@ function useManageNavItems() {
       }
       case "computers": {
         return t(($) => {
-          return separate && !mac ? $.computers.devices : $.computers.title;
+          return separate ? $.computers.devices : $.computers.title;
         });
       }
       case "connectors": {
@@ -419,7 +416,6 @@ function LabeledNavRailFrame({
         <LabeledFooterRailLinks />
       </nav>
       <div className="flex w-full shrink-0 flex-col items-center gap-2 px-1.5 pt-1">
-        <MacRailStatus />
         {accountMenu}
       </div>
     </aside>

@@ -1,5 +1,5 @@
 import { thisMac$ } from "../../signals/desktop-computer.ts";
-import { MacViewerPrompt } from "./this-mac.tsx";
+import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { ComputersDirectory } from "./computers-directory.tsx";
 
 import {
