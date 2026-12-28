@@ -1207,9 +1207,32 @@ test.each([
   },
 );
 
-test("A delivery in the previous session cannot start a list read in a new empty feed", async () => {
+test("A delivery in the previous session cannot hide the new session's first suggestion", async () => {
   const user = { id: "feed-owner", fullName: "Feed owner" };
-  summary(null);
+  const previous = proposal("Review the old schedule");
+  const current = proposal("Confirm the new itinerary");
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let items: SuggestionCard[] = [];
+  context.mocks.api(feedContract.summary, async ({ request, respond }) => {
+    if (
+      request.headers.get("authorization") === "Bearer second" &&
+      !release.settled()
+    ) {
+      started.resolve();
+      await release.promise;
+    }
+    const firstItem = items[0] ?? null;
+    return respond(200, {
+      firstItem,
+      unreadCount: items.length,
+      hasUnread: items.length > 0,
+    });
+  });
+  context.mocks.api(feedContract.list, ({ respond }) => {
+    return respond(200, { items });
+  });
+
   await setupPage({
     context,
     path: "/",
@@ -1221,25 +1244,10 @@ test("A delivery in the previous session cannot start a list read in a new empty
       context.mocks.ably.hasSubscription("agentSuggestionsChanged"),
     ).toBeTruthy();
   });
-  const firstItem = proposal("Review the old schedule");
-  context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, { firstItem, unreadCount: 1, hasUnread: true });
-  });
+  items = [previous];
   context.mocks.ably.trigger("agentSuggestionsChanged");
   await within(row).findByText("Unread");
 
-  const started = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  let lists = 0;
-  context.mocks.api(feedContract.list, ({ respond }) => {
-    lists++;
-    return respond(200, { items: [] });
-  });
-  context.mocks.api(feedContract.summary, async ({ respond }) => {
-    started.resolve();
-    await release.promise;
-    return respond(200, { firstItem: null, unreadCount: 0, hasUnread: false });
-  });
   const clerk = context.mocks.clerk();
   try {
     act(() => {
@@ -1247,13 +1255,15 @@ test("A delivery in the previous session cannot start a list read in a new empty
       clerk.stateChanged();
     });
     await started.promise;
-    click(await findFastControl("link", /For you/));
+    const link = await findFastControl("link", /For you/);
+    click(link);
     await screen.findByLabelText("Loading suggestions");
+    items = [current];
   } finally {
     release.resolve();
   }
-  await screen.findByText("All caught up");
-  expect(lists).toBe(0);
+  await screen.findByText("1 to go");
+  await expect(activeCard(current)).resolves.toBeInTheDocument();
 });
 
 test("After a live update clears the badge, an empty For you opens without a loading card", async () => {
