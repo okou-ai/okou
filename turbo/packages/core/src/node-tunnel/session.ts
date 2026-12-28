@@ -252,20 +252,12 @@ export interface NativeTunnelLink {
   open(): Promise<StreamChannel>;
 }
 
-interface TunnelSessionOptions {
-  readonly ticket: string;
-  readonly client: NodeTunnelClientInfo;
-  readonly expectedNodeId: string;
-  readonly expectedEndpointId: string;
-  readonly relayRegions?: Readonly<Record<string, string>>;
-  readonly signal: AbortSignal;
-}
-
 class TunnelSessionImpl implements NodeTunnelSession {
   welcome!: NodeTunnelWelcome;
   readonly networkStats?: NodeTunnelSession["networkStats"];
   private computerRelay?: string;
 
+  private abortOpen?: (error: Error) => void;
   private pending?: PendingControl;
   private draining = false;
   private closeReason: string | null = null;
@@ -331,24 +323,30 @@ class TunnelSessionImpl implements NodeTunnelSession {
   }
 
   async handshake(
-    options: TunnelSessionOptions,
-    cancelled: Promise<never>,
+    ticket: string,
+    client: NodeTunnelClientInfo,
+    expectedNodeId: string,
+    expectedEndpointId: string,
+    signal: AbortSignal,
   ): Promise<void> {
-    const { ticket, client, expectedNodeId, expectedEndpointId, signal } =
-      options;
-    this.control = await Promise.race([this.link.open(), cancelled]);
+    // Closing the link can also reject open(). Keep the first failure.
+    const opening = this.link.open();
+    const cancelled = new Promise<never>((_, reject) => {
+      this.abortOpen = reject;
+    });
+    this.control = await Promise.race([opening, cancelled]);
+    this.abortOpen = undefined;
     signal.throwIfAborted();
     void this.receiveControl().catch(() => {
       this.close("Control stream closed", "abort");
     });
-    const reply = this.request({
+    const message = await this.request({
       type: "hello",
       ...(this.networkStats ? { watchRelay: true } : {}),
       versions: [IROH_CONTROL_VERSION, IROH_CONTROL_VERSION],
       ticket,
       client,
     });
-    const message = await Promise.race([reply, cancelled]);
     if (message.type === "error") throw controlError(message);
     const welcome =
       message.type === "welcome"
@@ -431,12 +429,18 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.welcome = { ...this.welcome, ticketExp: message.ticketExp };
   }
 
-  close(reason = "closed by client", mode?: "normal" | "abort"): void {
+  close(
+    reason = "closed by client",
+    mode?: "normal" | "abort",
+    error?: Error,
+  ): void {
     if (this.closeReason !== null) return;
     this.closeReason = reason;
+    if (error) this.abortOpen?.(error);
+    this.abortOpen = undefined;
     const pending = this.pending;
     this.pending = undefined;
-    pending?.reject(new NodeTunnelError("internal", reason));
+    pending?.reject(error ?? new NodeTunnelError("internal", reason));
     this.link.close(reason, pending ? "abort" : mode);
   }
 
@@ -462,25 +466,32 @@ class TunnelSessionImpl implements NodeTunnelSession {
 
 export async function startTunnelSession(
   link: NativeTunnelLink,
-  options: TunnelSessionOptions,
+  options: {
+    readonly ticket: string;
+    readonly client: NodeTunnelClientInfo;
+    readonly expectedNodeId: string;
+    readonly expectedEndpointId: string;
+    readonly relayRegions?: Readonly<Record<string, string>>;
+    readonly signal: AbortSignal;
+  },
 ): Promise<NodeTunnelSession> {
   const session = new TunnelSessionImpl(
     link,
     new Map(Object.entries(options.relayRegions ?? {})),
   );
-  let cancel!: (reason: unknown) => void;
-  const cancelled = new Promise<never>((_, reject) => {
-    cancel = reject;
-  });
   const onAbort = () => {
-    // Settle the active wait before close rejects it with a transport error.
-    cancel(options.signal.reason);
-    session.close("aborted", "abort");
+    session.close("aborted", "abort", options.signal.reason);
   };
   options.signal.addEventListener("abort", onAbort, { once: true });
   try {
     options.signal.throwIfAborted();
-    await session.handshake(options, cancelled);
+    await session.handshake(
+      options.ticket,
+      options.client,
+      options.expectedNodeId,
+      options.expectedEndpointId,
+      options.signal,
+    );
     options.signal.throwIfAborted();
     return session;
   } catch (error) {

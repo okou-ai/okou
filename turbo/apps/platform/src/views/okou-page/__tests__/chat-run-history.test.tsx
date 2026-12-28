@@ -596,16 +596,6 @@ test.each(["close", "navigate"])(
   },
 );
 
-function speedSample(value: number) {
-  return {
-    liveRates: {
-      tps: Array.from({ length: 30 }, () => {
-        return value;
-      }),
-    },
-  };
-}
-
 test("dismissing statistics during the handshake releases the tunnel and allows a clean reopen", async () => {
   const sentry = context.mocks.sentry();
   initSentry();
@@ -632,6 +622,16 @@ test("dismissing statistics during the handshake releases the tunnel and allows 
   expect(node.activeConnections()).toBe(1);
   expect(sentry.reports).toStrictEqual([]);
 });
+
+function speedSample(value: number) {
+  return {
+    liveRates: {
+      tps: Array.from({ length: 30 }, () => {
+        return value;
+      }),
+    },
+  };
+}
 
 test("a new run never displays the previous run's speed with a stale Thread publisher", async () => {
   const first = crypto.randomUUID();

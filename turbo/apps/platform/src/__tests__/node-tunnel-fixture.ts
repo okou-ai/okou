@@ -333,13 +333,13 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     return Promise.resolve({ link });
   });
   return {
+    activeConnections() {
+      return active.size;
+    },
     withholdNextWelcome() {
       const hello = context.mocks.deferred<void>();
       withholdWelcome = hello.resolve;
       return hello.promise;
-    },
-    activeConnections() {
-      return active.size;
     },
     crash() {
       for (const node of active) {
