@@ -548,14 +548,10 @@ test("sidebar-controls-010 A finished chat opens from cache while badges refresh
       hasMore: false,
     });
   });
-  try {
-    click(threadLinkByTitle("Release review"));
-    await expect(
-      screen.findByText("Review the release"),
-    ).resolves.toBeInTheDocument();
-  } finally {
-    remote.resolve();
-  }
+  click(threadLinkByTitle("Release review"));
+  await expect(
+    screen.findByText("Review the release"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("sidebar-controls-012 A burst received during an unsuccessful leading refresh still exposes the latest unread chat", async () => {
