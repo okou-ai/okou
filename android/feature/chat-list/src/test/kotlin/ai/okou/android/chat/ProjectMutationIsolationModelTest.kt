@@ -519,19 +519,29 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
 
     @Test
     fun delayedHttpReceiptKeepsTheNewerCanonicalModel() {
-        val acknowledge = gate()
-        modelEditTest({ acknowledge.await() }) { service, model ->
-            runStep { model.selectModel("first-model") }
-            service.listRead = { page(confirmedEvents(service.requests.single(), seq = 18)) }
-            refreshList(model)
-            val reads = service.reads
-            assertEquals("other-client-model", model.confirmedChat.selectedModel)
+        fun checkReceipt(timeout: Boolean, queueMatchingSwitch: Boolean = false) {
+            val response = gate()
+            modelEditTest({ response.await() }) { service, model ->
+                runStep { model.selectModel("first-model") }
+                if (queueMatchingSwitch) model.selectModel("other-client-model")
+                service.listRead = { page(confirmedEvents(service.requests.single(), seq = 18)) }
+                refreshList(model)
+                val reads = service.reads
+                assertEquals("other-client-model", model.confirmedChat.selectedModel)
 
-            release(acknowledge)
-            assertNull(model.edits)
-            assertEquals("other-client-model", model.displayedChat.selectedModel)
-            assertEquals(reads, service.reads)
+                if (timeout) reject(response, ApiFailure.Network(SocketTimeoutException()))
+                else release(response)
+
+                assertEquals(listOf("first-model"), service.models)
+                assertNull(model.edits)
+                assertEquals("other-client-model", model.displayedChat.selectedModel)
+                assertEquals(reads, service.reads)
+            }
         }
+
+        checkReceipt(timeout = false)
+        checkReceipt(timeout = true)
+        checkReceipt(timeout = true, queueMatchingSwitch = true)
     }
 
     @Test

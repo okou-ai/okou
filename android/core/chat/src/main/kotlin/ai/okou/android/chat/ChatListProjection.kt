@@ -227,6 +227,10 @@ class ChatListProjection {
             unobservedModelEvents.add(lastEventId)
         }
 
+        /** Replay of the final event can confirm the write while HTTP is still in flight. */
+        val awaitingEvent: Boolean
+            get() = lastEventId in unobservedModelEvents
+
         fun acknowledge(): Boolean {
             // A refresh can replay and compact the event before the HTTP response arrives.
             if (!unobservedModelEvents.remove(lastEventId)) return false

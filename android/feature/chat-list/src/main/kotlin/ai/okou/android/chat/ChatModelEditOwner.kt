@@ -86,25 +86,26 @@ internal class ChatModelEditOwner(
             }
             val hasMore =
                 projection.beginModelWrite(threadId, edit.request).use { write ->
-                    when (val outcome = sendConversationModelEdit(threadId, edit)) {
-                        is CoalescedWriteAttempt.Confirmed ->
-                            finishConversationModelWrite(threadId, write, failure = null)
-                        CoalescedWriteAttempt.Superseded ->
-                            dropSupersededConversationModelEdit(threadId, edit, coalesceTail = true)
-                        is CoalescedWriteAttempt.Rejected,
-                        is CoalescedWriteAttempt.Unresolved -> {
-                            if (outcome is CoalescedWriteAttempt.Unresolved)
-                                hasUnresolvedWrite = true
-                            finishConversationModelWrite(
-                                threadId,
-                                write,
-                                failure =
-                                    if (hasUnresolvedWrite) R.string.chat_model_save_unconfirmed
-                                    else R.string.chat_model_save_failed,
-                            )
+                    val failure =
+                        when (sendConversationModelEdit(threadId, edit)) {
+                            is CoalescedWriteAttempt.Confirmed -> null
+                            CoalescedWriteAttempt.Superseded ->
+                                return@use dropSupersededConversationModelEdit(
+                                    threadId,
+                                    edit,
+                                    coalesceTail = true,
+                                )
+                            is CoalescedWriteAttempt.Unresolved ->
+                                if (write.awaitingEvent) {
+                                    hasUnresolvedWrite = true
+                                    R.string.chat_model_save_unconfirmed
+                                } else null
+                            is CoalescedWriteAttempt.Rejected ->
+                                if (hasUnresolvedWrite) R.string.chat_model_save_unconfirmed
+                                else R.string.chat_model_save_failed
+                            null -> return
                         }
-                        null -> false
-                    }
+                    finishConversationModelWrite(threadId, write, failure)
                 }
             if (!hasMore) return
         }
