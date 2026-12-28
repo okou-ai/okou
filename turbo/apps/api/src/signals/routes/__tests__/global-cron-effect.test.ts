@@ -152,7 +152,10 @@ import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { MINUTE, PROVIDER_URL, START } from "./helpers/browser-fixture";
-import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
+import {
+  createBrowserInvalidationFixture,
+  recordBrowserInvalidations,
+} from "./helpers/browser-invalidation-fixture";
 import { createCatalogPublicationFixture } from "./helpers/catalog-publication-fixture";
 import {
   createChatEventSnapshotFixture,
@@ -5226,11 +5229,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
 describe("browser window reconciliation", () => {
   const context = testContext();
-  const { fixtures, activeInstance, invalidation, invalidations } =
+  const { fixtures, activeInstance, activeWindow, invalidations } =
     createBrowserInvalidationFixture(context);
   beforeEach(() => {
     mockNow(START);
   });
+
   it(
     "bounds live probe concurrency and sweep budget, isolates due invalidation from shared socket failures, and recovers on subsequent sweeps",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -5242,11 +5246,17 @@ describe("browser window reconciliation", () => {
       });
       const cron = cronApp(cronBrowserReconcileContract);
 
-      const firstOwner = await fixtures.fixture(fixtures.profileProvider());
+      const { batches, browserInvalidationReply } =
+        recordBrowserInvalidations();
+      const firstOwner = await fixtures.fixture(fixtures.profileProvider(), {
+        browserInvalidationReply,
+      });
       const expiredChat = await firstOwner.start();
       const keptChat = await firstOwner.start();
       mockNow(START);
-      const firstInstance = activeInstance(await fixtures.open(expiredChat));
+      const { instanceId: firstInstance, primaryWindowId } = activeWindow(
+        await fixtures.open(expiredChat),
+      );
       expect(activeInstance(await fixtures.open(keptChat))).toBe(firstInstance);
 
       const secondOwner = await fixtures.fixture(fixtures.profileProvider());
@@ -5262,7 +5272,14 @@ describe("browser window reconciliation", () => {
       }
       const liveWindowB = openedLiveB.window.primaryWindowId;
 
-      const thirdOwner = await fixtures.fixture(fixtures.profileProvider());
+      const thirdRunner = recordBrowserInvalidations(() => {
+        return thirdRunner.batches.length === 1
+          ? new HttpResponse(null, { status: 409 })
+          : HttpResponse.json({ unresolvedRunIds: [] });
+      });
+      const thirdOwner = await fixtures.fixture(fixtures.profileProvider(), {
+        browserInvalidationReply: thirdRunner.browserInvalidationReply,
+      });
       const thirdChat = await thirdOwner.start();
       mockNow(START + 2);
       const thirdInstance = activeInstance(await fixtures.open(thirdChat));
@@ -5433,9 +5450,9 @@ describe("browser window reconciliation", () => {
         thirdInstance,
       );
 
-      const invalidationsBeforeClose: ReturnType<typeof invalidations>[] = [];
+      const invalidationsBeforeClose: (typeof batches)[] = [];
       firstOwner.provider.native.beforeCloseWindowReply = () => {
-        invalidationsBeforeClose.push(invalidations());
+        invalidationsBeforeClose.push([...batches]);
       };
 
       let liveSocket: Pick<WebSocket, "close"> | undefined;
@@ -5486,22 +5503,14 @@ describe("browser window reconciliation", () => {
         stopped: 0,
         errors: 1,
       });
-      expect(invalidationsBeforeClose).toStrictEqual([
-        [
-          invalidation(
-            firstOwner.owned.runnerGroup,
-            expiredChat.runId,
-            firstInstance,
-          ),
-        ],
-      ]);
-      expect(invalidations()).toStrictEqual([
-        invalidation(
-          firstOwner.owned.runnerGroup,
-          expiredChat.runId,
-          firstInstance,
-        ),
-      ]);
+      const expiredNotice = {
+        runIds: [expiredChat.runId],
+        instanceId: firstInstance,
+        primaryWindowId,
+      };
+      expect(invalidationsBeforeClose).toStrictEqual([[expiredNotice]]);
+      expect(batches).toStrictEqual([expiredNotice]);
+      expect(invalidations()).toStrictEqual([]);
       expect((await viewAs(firstOwner, expiredChat)).status).toBe("suspended");
       expect(activeInstance(await viewAs(firstOwner, keptChat))).toBe(
         firstInstance,
@@ -5547,6 +5556,25 @@ describe("browser window reconciliation", () => {
       expect(activeInstance(await viewAs(thirdOwner, thirdChat))).toBe(
         thirdInstance,
       );
+
+      // Sweep 5: a failed provider-gone notice is counted even when the
+      // subsequent stop successfully notifies the same instance.
+      for (const id of thirdOwner.provider.sessionIds) {
+        thirdOwner.provider.sessionIds.delete(id);
+        thirdOwner.provider.stoppedSessionIds.add(id);
+      }
+      thirdOwner.provider.native.targets.clear();
+      const gone = await accept(
+        cron.reconcile({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+      expect(gone.body).toMatchObject({ errors: 1, stopped: 1 });
+      const notice = { runIds: [thirdChat.runId], instanceId: thirdInstance };
+      expect(thirdRunner.batches).toStrictEqual([notice, notice]);
+      expect(invalidations()).toStrictEqual([]);
+      expect((await viewAs(thirdOwner, thirdChat)).status).toBe("suspended");
     },
   );
 });
