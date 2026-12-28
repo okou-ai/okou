@@ -150,6 +150,13 @@ private fun controlsTest(
 private fun RunControlsModel.stopRuns(vararg runs: String = arrayOf(HISTORY_RUN)) =
     stop(CHAT_PERSONAL, runs.toList())
 
+private fun TestScope.refreshHistory(history: ConversationHistoryModel) {
+    val before = checkNotNull(history.state.confirmation).revision
+    runStep { history.invalidate(CHAT_PERSONAL) }
+    assertEquals(HistoryPhase.Ready, history.state.phase)
+    assertTrue(checkNotNull(history.state.confirmation).revision > before)
+}
+
 private suspend fun Window.acceptStop(): RunControlIntent {
     val revision = checkNotNull(history.state.confirmation).revision
     controls.stopRuns()
@@ -226,7 +233,7 @@ internal class RunControlStateTest {
             )
         withControls { f ->
             f.service.rows = replacement
-            f.history.refreshReady()
+            refreshHistory(f.history)
             assertEquals(SecondRun, f.history.state.transcript?.activeRunId)
             runStep { f.controls.stopRuns() }
             assertTrue(f.sent.isEmpty())
@@ -542,8 +549,7 @@ internal class RunControlHistoryTest {
             assertEquals(Phase.Unknown, f.state.phases[stop.id])
             f.service.failRows = false
             runStep { f.controls.retry(stop.id) }
-            f.history.refreshReady()
-            assertEquals(HistoryPhase.Ready, f.history.state.phase)
+            refreshHistory(f.history)
             assertEquals(1, f.sent.size)
         }
 
@@ -589,8 +595,7 @@ internal class RunControlHistoryTest {
         f.service.withHeldRead { gate ->
             f.controls.check(CHAT_PERSONAL)
             gate.started.await()
-            f.history.refreshReady()
-            assertEquals(HistoryPhase.Ready, f.history.state.phase)
+            refreshHistory(f.history)
             assertEquals(Phase.Checking, f.state.phases[stop.id])
             val actual = f.history.state.transcript!!.messages.single().blocks.single().text
             assertEquals("Keep all input", actual)
