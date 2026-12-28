@@ -1578,6 +1578,10 @@
     },
     "capabilityHome": {
       "back": "Semua kemampuan",
+      "build": {
+        "description": "Kerjakan kode di folder lokal.",
+        "title": "Kembangkan"
+      },
       "capabilities": "Apa yang bisa dilakukan Okou?",
       "create": {
         "description": "Wujudkan ide Anda dalam karya yang siap dibagikan.",

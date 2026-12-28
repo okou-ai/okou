@@ -1578,6 +1578,10 @@
     },
     "capabilityHome": {
       "back": "すべての機能",
+      "build": {
+        "description": "ローカルフォルダのコードを編集します。",
+        "title": "開発"
+      },
       "capabilities": "Okou でできること",
       "create": {
         "description": "アイデアを形にして、そのまま共有できます。",

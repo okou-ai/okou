@@ -1583,6 +1583,10 @@
     },
     "capabilityHome": {
       "back": "All capabilities",
+      "build": {
+        "description": "Work on code in a local folder.",
+        "title": "Build"
+      },
       "capabilities": "Explore Okou capabilities",
       "create": {
         "description": "From your first idea to something ready to share.",

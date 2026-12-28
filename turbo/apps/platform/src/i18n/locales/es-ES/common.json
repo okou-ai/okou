@@ -1597,6 +1597,10 @@
     },
     "capabilityHome": {
       "back": "Todas las funciones",
+      "build": {
+        "description": "Trabaja con el código de una carpeta local.",
+        "title": "Desarrollar"
+      },
       "capabilities": "¿Qué puede hacer Okou?",
       "create": {
         "description": "Convierte tu idea en algo que puedas compartir.",

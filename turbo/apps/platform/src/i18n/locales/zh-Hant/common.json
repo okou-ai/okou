@@ -1578,6 +1578,10 @@
     },
     "capabilityHome": {
       "back": "返回所有功能",
+      "build": {
+        "description": "在本機資料夾中編寫和修改程式碼。",
+        "title": "開發"
+      },
       "capabilities": "Okou 能做什麼",
       "create": {
         "description": "把想法變成可以分享的作品",

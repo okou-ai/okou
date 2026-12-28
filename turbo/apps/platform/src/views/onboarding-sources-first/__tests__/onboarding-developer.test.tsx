@@ -335,7 +335,8 @@ test.each(computers())(
   "a local project lists $displayName in the computer picker",
   async (computer) => {
     await finishWithComputer(computer);
-    click(await findAction("button", "Create a local project"));
+    const build = await screen.findByRole("region", { name: "Build" });
+    click(await findAction("button", "Create a local project", build));
     const dialog = await screen.findByRole("dialog", {
       name: "Choose computer",
     });
@@ -386,7 +387,8 @@ test("an older Skills draft resumes at computer setup and opens the mobile compo
   ).not.toBeInTheDocument();
   click(await findAction("button", "Continue"));
   await screen.findByRole("textbox", { name: "Message" });
-  click(await findAction("button", "Connect device"));
+  const build = await screen.findByRole("region", { name: "Build" });
+  click(await findAction("button", "Connect device", build));
   await screen.findByRole("dialog", { name: "Connect device" });
 });
 
@@ -402,6 +404,16 @@ test("only linking a personal computer after skipping setup enables the shortcut
   click(await findAction("button", "Continue"));
   await screen.findByRole("heading", { name: "Connect your computer" });
   click(await findAction("button", "Continue"));
+  const cards = await screen.findByRole("group", {
+    name: "Explore Okou capabilities",
+  });
+  expect(
+    within(cards)
+      .getAllByRole("heading")
+      .map((heading) => {
+        return heading.textContent;
+      }),
+  ).toStrictEqual(["Build", "Research", "Create"]);
   await findAction("button", "Connect device");
   await waitFor(() => {
     expect(

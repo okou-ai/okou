@@ -1583,6 +1583,10 @@
     },
     "capabilityHome": {
       "back": "Alle Funktionen",
+      "build": {
+        "description": "Bearbeite Code in einem lokalen Ordner.",
+        "title": "Entwickeln"
+      },
       "capabilities": "Was kann Okou?",
       "create": {
         "description": "Mach aus deiner Idee etwas zum Teilen.",

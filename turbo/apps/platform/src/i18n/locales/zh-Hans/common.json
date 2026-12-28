@@ -1578,6 +1578,10 @@
     },
     "capabilityHome": {
       "back": "返回全部功能",
+      "build": {
+        "description": "在本地文件夹中编写和修改代码。",
+        "title": "开发"
+      },
       "capabilities": "Okou 能做什么",
       "create": {
         "description": "把想法变成可分享的作品",

@@ -1578,6 +1578,10 @@
     },
     "capabilityHome": {
       "back": "모든 기능",
+      "build": {
+        "description": "로컬 폴더의 코드를 편집하세요.",
+        "title": "개발"
+      },
       "capabilities": "Okou로 할 수 있는 일",
       "create": {
         "description": "아이디어를 바로 공유할 수 있는 결과물로 만드세요.",
