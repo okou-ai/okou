@@ -12,10 +12,6 @@ import org.junit.Assert.assertEquals
 
 internal fun parseJsonObject(raw: String) = Json.parseToJsonElement(raw).jsonObject
 
-internal fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
-
-internal fun RecordedRequest.jsonBody(): JsonObject = parseJsonObject(body.clone().readUtf8())
-
 internal fun FixtureHttpsServer.openSession(
     authorizationScope: String = "",
 ): Pair<WorkspaceIdentity, CanonicalWorkspaceSession> =
@@ -72,26 +68,10 @@ internal fun RecordedRequest.rowEvent(
 }
 
 /** Only the external HTTP boundary is substituted; native owners/codec/cache/transport are real. */
-class ChatListApiFixture : Closeable {
+class ChatListApiFixture : MockApiCommands(), Closeable {
     private val transport = FixtureHttpsServer()
     val server = transport.server
     @Volatile var beforeResponse: () -> Unit = {}
-    @Volatile var commandResponse: (RecordedRequest) -> MockResponse? = { null }
-
-    internal fun interceptCommand(handler: (RecordedRequest) -> MockResponse?) {
-        val previous = commandResponse
-        commandResponse = { request -> handler(request) ?: previous(request) }
-    }
-
-    internal fun interceptCommandPath(
-        path: String,
-        method: String? = null,
-        handler: (RecordedRequest) -> MockResponse?,
-    ) = interceptCommand { request ->
-        if (request.requestUrl?.encodedPath == path && (method == null || request.method == method))
-            handler(request)
-        else null
-    }
 
     @Volatile var beforeHistoryResponse: (RecordedRequest) -> Unit = {}
     @Volatile var historyThreadIds = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
