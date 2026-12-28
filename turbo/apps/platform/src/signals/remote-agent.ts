@@ -15,7 +15,10 @@ import {
 import { panelRouteParams$, replacePanelParams$ } from "./route.ts";
 
 type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
-type Dialog = "new" | "end" | null;
+interface Dialog {
+  readonly kind: "new" | "end";
+  readonly container: HTMLElement | undefined;
+}
 type Action = Exclude<AgentAction, { type: "list" }>;
 
 const session$ = computed((get) => {
@@ -36,7 +39,7 @@ const select$ = command(({ get, set }, name: string | undefined) => {
 
 const catalog$ = state<AgentCatalog>({ sessions: [], agents: [] });
 const phase$ = state<Phase>("connecting");
-const dialog$ = state<Dialog>(null);
+const dialog$ = state<Dialog | null>(null);
 const input = createTerminalInput<AgentAction>();
 
 const resetView$ = command(({ set }, phase: StreamPhase) => {
@@ -81,7 +84,7 @@ const clearSelection$ = command(
   ({ get, set }, phase: "empty" | "unavailable") => {
     set(phase$, phase);
     set(select$, undefined);
-    if (get(dialog$) === "end") {
+    if (get(dialog$)?.kind === "end") {
       set(dialog$, null);
     }
   },
@@ -233,8 +236,14 @@ export const agentPanel = Object.freeze({
       }
     },
   ),
-  showDialog$: command(({ set }, next: Dialog) => {
-    set(dialog$, next);
+  showDialog$: command(({ set }, kind: Dialog["kind"] | null) => {
+    const panel = document.fullscreenElement;
+    set(
+      dialog$,
+      kind
+        ? { kind, container: panel instanceof HTMLElement ? panel : undefined }
+        : null,
+    );
   }),
   action$,
 });

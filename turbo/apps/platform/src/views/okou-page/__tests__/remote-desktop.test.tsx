@@ -1682,6 +1682,7 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   mockDevice(connectionId, false, true);
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.fullscreen();
   const requests: unknown[] = [];
   arrangeDesktop({ ids: [], requests, agent: true });
   await setupPage({
@@ -1694,12 +1695,15 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   expect(tab).not.toHaveAttribute("aria-haspopup");
   expect(requests).toStrictEqual([]);
   click(tab);
-  await screen.findByText("Codex");
+  const active = await findFastControl("tab", /Agent.*one/);
   expect(screen.queryByText("Take control")).toBeNull();
   expect(requests).toContainEqual({ type: "attach", name: "one" });
-  click(await findFastControl("tab", /^Agent/));
+  click(active);
+  const current = await findFastControl("menuitem", /one/);
+  expect(current).toHaveAttribute("title", "Codex · ~/code");
+  expect(current).toHaveTextContent("Needs input");
   click(await findFastControl("menuitem", /two/));
-  await screen.findByText("Claude Code");
+  await findFastControl("tab", /Agent.*two/);
   expect(requests).toStrictEqual([
     { type: "list" },
     { type: "attach", name: "one" },
@@ -1710,11 +1714,16 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   );
   click(await findFastControl("tab", "Dashboard"));
   click(await findFastControl("tab", "Agent"));
-  await screen.findByText("Claude Code");
+  const restored = await findFastControl("tab", /Agent.*two/);
   expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
-  click(await findFastControl("tab", /^Agent/));
-  click(await findFastControl("menuitem", "New session"));
-  const dialog = await screen.findByRole("dialog");
+  const panel = screen.getByRole("region", { name: "Build Mac" });
+  click(await findFastControl("button", "Toggle full screen", panel));
+  click(restored);
+  const create = await findFastControl("menuitem", "New session", panel);
+  expect(document.fullscreenElement).toContainElement(create);
+  click(create);
+  const dialog = await within(panel).findByRole("dialog");
+  expect(document.fullscreenElement).toContainElement(dialog);
   fireEvent.change(within(dialog).getByLabelText(/Session name/), {
     target: { value: "bug-fix" },
   });
@@ -1745,7 +1754,7 @@ test("an expired Agent link does not attach the keyboard to a different live ses
   expect(requests).toStrictEqual([{ type: "list" }]);
   click(await findFastControl("tab", /^Agent/));
   click(await findFastControl("menuitem", /two/));
-  await screen.findByText("Claude Code");
+  await findFastControl("tab", /Agent.*two/);
   navigatePanel(
     `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=missing`,
   );
@@ -1788,12 +1797,12 @@ test("an unnamed Agent link disarms the old keyboard until the default session a
     path: path + "&pnl_agentSession=two",
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
-  await screen.findByText("Claude Code");
+  await findFastControl("tab", /Agent.*two/);
   const keyboard = screen.getByLabelText("Terminal input");
   navigatePanel(path);
   fireEvent.input(keyboard, { target: { value: "stale" } });
   release.resolve();
-  await screen.findByText("Codex");
+  await findFastControl("tab", /Agent.*one/);
   expect(new URLSearchParams(location.search).get("pnl_agentSession")).toBe(
     "one",
   );
@@ -1856,7 +1865,7 @@ test("a session that becomes live can be opened from the Agent menu at the same 
     findFastControl("menuitem", /Ended sessions/),
   ).resolves.toHaveTextContent("300");
   click(await findFastControl("menuitem", /branch/));
-  await screen.findByText("Claude Code");
+  await findFastControl("tab", /Agent.*branch/);
   expect(requests).toStrictEqual([
     { type: "list" },
     { type: "attach", name: "branch" },
@@ -1965,11 +1974,13 @@ test("a shared agent stops remotely while its end confirmation is open", async (
     path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=two`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
-  await screen.findByText("Claude Code");
+  const active = await findFastControl("tab", /Agent.*two/);
   const publish = await stream.promise;
+  click(active);
+  const current = await findFastControl("menuitem", /two/);
+  expect(current).toHaveTextContent("Idle");
   await publish({ type: "agentStatus", name: "two", state: "blocked" });
-  await screen.findByText("Needs input");
-  click(await findFastControl("tab", /^Agent/));
+  await within(current).findByText("Needs input");
   click(await findFastControl("menuitem", "End session"));
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("Stop two");
