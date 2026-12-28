@@ -50,14 +50,14 @@ internal class WorkspaceHubActions(private val state: WorkspaceState) {
         val preservedTarget = state.target
         val hadArtifactSource = state.navigation.artifacts?.sourceId != null
         platform.cancelNotificationRouting()
-        state.actions.closeResources()
+        state.conversationActions.closeResources()
         if (hadArtifactSource) {
             state.linkPosition = null
             clearArtifactSelection()
         }
         chrome.restoreSearchFocus = true
         platform.focus.clearFocus()
-        state.actions.clearConversationReturnFocus()
+        state.conversationActions.clearConversationReturnFocus()
         state.artifactVisit.search.reset()
         resetDirectories()
         chrome.focusSearch = true
@@ -369,7 +369,7 @@ internal class WorkspaceHubActions(private val state: WorkspaceState) {
 
     fun openSearchArtifact(searchResultId: String, visit: ArtifactPreviewVisit? = null) {
         platform.cancelNotificationRouting()
-        state.actions.closeResources()
+        state.conversationActions.closeResources()
         val artifactPage = state.artifactPage
         removeReplacedArtifactPreview(searchResultId)
         clearDetails(retain = HubDetailKind.Artifact)

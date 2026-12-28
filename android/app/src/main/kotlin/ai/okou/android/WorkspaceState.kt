@@ -466,9 +466,10 @@ internal class WorkspaceState(
 
     val actions = WorkspaceNavigationActions(this)
     val hubActions = WorkspaceHubActions(this)
+    val conversationActions = WorkspaceConversationActions(this)
 
     private val openComposerAttachmentCallback: (ChatAttachmentReference) -> Unit = { attachment ->
-        actions.openChatArtifact(attachment.attachmentPreviewId(), null)
+        conversationActions.openChatArtifact(attachment.attachmentPreviewId(), null)
     }
 
     val openComposerAttachment: ((ChatAttachmentReference) -> Unit)?

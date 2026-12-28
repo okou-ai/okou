@@ -551,6 +551,7 @@ internal fun WorkspaceNavigationEffects(
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
+    val conversationActions = state.conversationActions
     val hub = state.hub
     val chats = models.chats
     val listOwner = models.listOwner
@@ -677,7 +678,7 @@ internal fun WorkspaceNavigationEffects(
                         history.transcript == null)
             }
             if (findHost.visit === findVisit) {
-                if (findVisible) actions.closeFind() else findHost.visit = null
+                if (findVisible) conversationActions.closeFind() else findHost.visit = null
             }
         }
     }
@@ -687,7 +688,7 @@ internal fun WorkspaceNavigationEffects(
             forYou.takeOpenChat(requestedChat)
             val destination = models.threadsState.value.visibleChat(requestedChat)
             if (destination != null) {
-                actions.openChat(destination)
+                conversationActions.openChat(destination)
                 state.navigation = state.navigation.copy(forYouReturnThread = destination.id)
             } else {
                 forYou.chatUnavailable()
@@ -747,7 +748,7 @@ internal fun WorkspaceNavigationEffects(
                 if (state.activeChatId == resolved.chat.id) {
                     actionCards?.onConversationReopened(resolved.chat.id)
                 }
-                actions.openChat(resolved.chat, refreshIfSame = true)
+                conversationActions.openChat(resolved.chat, refreshIfSame = true)
                 afterOpen(consumed)
             }
             ThreadResolution.Missing,
@@ -877,7 +878,7 @@ internal fun WorkspaceNavigationEffects(
                     artifacts?.showArtifactVisit(null)
                 }
             }
-        actions.clearConversationLinks()
+        conversationActions.clearConversationLinks()
         composer?.closeDraftPreview(restoreFocus = false)
         platform.focus.clearFocus()
         platform.keyboard?.hide()
@@ -922,7 +923,7 @@ internal fun WorkspaceNavigationEffects(
             if (hub.artifactSource != null) {
                 if (thread != null) models.history?.open(thread)
                 else if (selection.missingFromReadyList) {
-                    actions.returnFromArtifactSource(chatUnavailable = true)
+                    conversationActions.returnFromArtifactSource(chatUnavailable = true)
                 }
             } else if (pending != null && state.navigation.target == target) {
                 chrome.conversations.open(pending.key)
@@ -945,9 +946,9 @@ internal fun WorkspaceNavigationEffects(
                     )
                 ) {
                     MissingChatFallback.ReturnFromArtifactSource ->
-                        actions.returnFromArtifactSource(chatUnavailable = true)
+                        conversationActions.returnFromArtifactSource(chatUnavailable = true)
                     MissingChatFallback.ReturnFromUnavailableLink ->
-                        actions.returnFromUnavailableLink(checkNotNull(linkedFrom))
+                        conversationActions.returnFromUnavailableLink(checkNotNull(linkedFrom))
                     MissingChatFallback.ReturnToWorkflows -> actions.returnToWorkflows()
                     MissingChatFallback.ReturnToForYou ->
                         state.navigation =
@@ -956,7 +957,7 @@ internal fun WorkspaceNavigationEffects(
                                 forYouReturnThread = null,
                             )
                     MissingChatFallback.ReturnToListWithError -> {
-                        actions.returnToList()
+                        conversationActions.returnToList()
                         chrome.listNavigationErrors.add(
                             ListNavigationError(
                                 state.navigation.search.isOpen,
@@ -993,7 +994,7 @@ internal fun WorkspaceNavigationEffects(
             if (provisionalChat != null) {
                 if (session.createdId != null && live.createdThreadId == session.createdId) {
                     chrome.conversations.handOffComposer(draftKey, session.createdId)
-                    actions.openChat(
+                    conversationActions.openChat(
                         provisionalChat,
                         keepAttachmentVisit =
                             chatArtifacts?.previewVisit?.threadId == provisionalId ||
@@ -1016,8 +1017,8 @@ internal fun WorkspaceNavigationEffects(
         if (hub.workspaceActive && session.conversationMissing) {
             if (state.navigation.chatAutomations) {
                 state.navigation.chatResourcesId?.let { workflows?.forgetChatAutomations(it) }
-                actions.closeResources()
-            } else if (inlineArtifactLink != null) actions.closeResources()
+                conversationActions.closeResources()
+            } else if (inlineArtifactLink != null) conversationActions.closeResources()
             else if (draftPreviewVisit != null) composer?.closeDraftPreview(restoreFocus = false)
         }
     }
@@ -1098,6 +1099,7 @@ internal fun rememberWorkspaceBackNavigation(
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
+    val conversationActions = state.conversationActions
     val hubActions = state.hubActions
     val hub = state.hub
     val navigation = state.navigation
@@ -1327,13 +1329,13 @@ internal fun rememberWorkspaceBackNavigation(
             when (detailPage) {
                 is WorkspaceDetailPage.FullCode -> actions::closeCodeReader
                 is WorkspaceDetailPage.InlineArtifact -> ({
-                        actions.closeResources(returnToCard = true)
+                        conversationActions.closeResources(returnToCard = true)
                     })
                 is WorkspaceDetailPage.DraftPreview -> ({
                         composer?.closeDraftPreview(restoreFocus = true)
                     })
                 is WorkspaceDetailPage.Resources -> ({
-                        actions.closeResources(returnToActions = true)
+                        conversationActions.closeResources(returnToActions = true)
                     })
                 is WorkspaceDetailPage.Find -> if (!searchOwnsFallbackBack) backAction else null
                 is WorkspaceDetailPage.Main -> if (!searchOwnsFallbackBack) backAction else null

@@ -96,14 +96,25 @@ internal class WorkspaceNavigationTransitionsTest {
     }
 
     @Test
-    fun pushLinkReturnCapsAtLimitAndReportsRetiredEntries() {
-        val e = (1..4).map { linkReturn("chat-$it") }
-        val first = pushLinkReturn(emptyList(), 0, e[0], 2)
-        assertEquals(LinkReturnPushResult(listOf(e[0]), emptyList(), 1), first)
-        val second = pushLinkReturn(first.kept, first.nextDepth, e[1], 2)
-        assertEquals(LinkReturnPushResult(listOf(e[0], e[1]), emptyList(), 2), second)
-        val third = pushLinkReturn(second.kept, second.nextDepth, e[2], 2)
-        assertEquals(LinkReturnPushResult(listOf(e[1], e[2]), listOf(e[0]), 3), third)
+    fun backAfterLinkEvictionRestoresOnlyRetainedChatsAndResetsDepth() {
+        val a = linkReturn("chat-a")
+        val b = linkReturn("chat-b")
+        val c = linkReturn("chat-c")
+        val first = pushLinkReturn(emptyList(), 0, a, 2)
+        assertEquals(LinkReturnPushResult(listOf(a), emptyList(), 1), first)
+        val second = pushLinkReturn(first.kept, first.nextDepth, b, 2)
+        assertEquals(LinkReturnPushResult(listOf(a, b), emptyList(), 2), second)
+        val third = pushLinkReturn(second.kept, second.nextDepth, c, 2)
+        assertEquals(LinkReturnPushResult(listOf(b, c), listOf(a), 3), third)
+
+        val current = WorkspaceNavigation(target = Target.Chat("chat-d"))
+        val previous = popLinkReturn(third.kept, third.nextDepth, current)
+        assertEquals(c.navigation, previous.nextNavigation)
+        assertEquals(2, previous.nextDepth)
+        val last = popLinkReturn(previous.remaining, previous.nextDepth, previous.nextNavigation)
+        assertEquals(b.navigation, last.nextNavigation)
+        assertTrue(last.remaining.isEmpty())
+        assertEquals(0, last.nextDepth)
     }
 
     @Test
