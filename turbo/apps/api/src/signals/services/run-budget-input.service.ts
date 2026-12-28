@@ -20,7 +20,10 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { runTimeBudgetEventIdForRun } from "./assistant-event-id";
-import { publishActiveInputToRunnerGroup$ } from "../external/realtime";
+import {
+  requireRunnerControl,
+  type RunnerControlRun,
+} from "../external/runner-control";
 import {
   appendCanonicalChatEventsSql,
   chatEventCommandResultSchema,
@@ -176,6 +179,9 @@ export const steerRunsLowOnCredits$ = command(
     const candidates = await db
       .select({
         runId: activeAgentRuns.runId,
+        hostname: activeAgentRuns.runnerHostname,
+        runnerId: activeAgentRuns.runnerId,
+        heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
         chatThreadId: chatThreads.id,
         runnerGroup: activeAgentRuns.runnerGroup,
       })
@@ -192,6 +198,7 @@ export const steerRunsLowOnCredits$ = command(
         ),
       );
     signal.throwIfAborted();
+    const insertedRuns: RunnerControlRun[] = [];
     for (const candidate of candidates) {
       const inserted = await set(
         persistRunBudgetInput$,
@@ -204,13 +211,15 @@ export const steerRunsLowOnCredits$ = command(
       );
       signal.throwIfAborted();
       if (inserted && candidate.runnerGroup) {
-        await set(
-          publishActiveInputToRunnerGroup$,
-          candidate.runnerGroup,
-          candidate.runId,
-        );
-        signal.throwIfAborted();
+        insertedRuns.push(candidate);
       }
+    }
+    if (insertedRuns.length > 0) {
+      await requireRunnerControl(
+        insertedRuns,
+        { path: "runs/active-input" },
+        signal,
+      );
     }
   },
 );

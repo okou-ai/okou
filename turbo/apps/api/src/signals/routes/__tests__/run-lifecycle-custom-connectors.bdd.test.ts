@@ -245,29 +245,6 @@ function stateOf(authorizationUrl: string): string {
   return state;
 }
 
-function acceptAblyBatchPublish() {
-  context.mocks.ably.batchPublish.mockImplementation((spec) => {
-    const entries = Array.isArray(spec) ? spec : [spec];
-    const results = entries.flatMap((entry) => {
-      const channels: readonly unknown[] = Array.isArray(entry.channels)
-        ? entry.channels
-        : [entry.channels];
-      return channels.map((channel) => {
-        return {
-          channel: String(channel),
-          messageId: randomUUID(),
-          serials: [null],
-        };
-      });
-    });
-    return Promise.resolve({
-      successCount: results.length,
-      failureCount: 0,
-      results,
-    });
-  });
-}
-
 function mockCloudflareConnectorOAuth(
   options: {
     readonly accountId?: string;
@@ -389,7 +366,6 @@ function prepareRunEnvironment(
   runs.acceptStorageDownloads();
   runs.acceptTelemetryIngest();
   chatCallbacks.disableVapid();
-  acceptAblyBatchPublish();
   mockOptionalEnv("OPENROUTER_API_KEY", undefined);
   if (options.nativeClaude || options.proSubscription) {
     mockClaudeCodeTokenEndpoint();
@@ -431,7 +407,6 @@ function prepareRunEnvironment(
       mockOptionalEnv("RUNNER_DEFAULT_GROUP", resolvedRunnerGroup);
     }
     context.mocks.ably.publish.mockResolvedValue(undefined);
-    acceptAblyBatchPublish();
     const result = await settleIncludingAbort(async () => {
       const activeRuns = trackedRuns.filter((tracked) => {
         return !tracked.done;
@@ -1519,7 +1494,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       const kms = useSecretKmsProbe();
       const envSetup = prepareRunEnvironment({ nativeClaude: true });
       const { actor } = envSetup;
-      const runnerGroup = await envSetup.awaitBootstrap();
+      await envSetup.awaitBootstrap();
 
       await accept(
         userModelPreferenceApi.update({
@@ -1844,9 +1819,9 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       });
 
       // Update prefix & header while runtime wake-up notification fails.
-      context.mocks.ably.batchPublish.mockClear();
-      context.mocks.ably.batchPublish.mockRejectedValueOnce(
-        new Error("Ably wakeup publish failed"),
+      context.mocks.runnerControl.mockClear();
+      context.mocks.runnerControl.mockReturnValueOnce(
+        new HttpResponse(null, { status: 409 }),
       );
       await accept(
         customConnectorByIdApi.update({
@@ -1890,13 +1865,14 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         [200],
       );
 
-      expect(context.mocks.ably.batchPublish).toHaveBeenCalledWith(
-        expect.objectContaining({
-          channels: [`runner-group:${runnerGroup}`],
-          messages: expect.arrayContaining([
-            expect.objectContaining({ name: "connector-runtime-sync" }),
-          ]),
-        }),
+      expect(context.mocks.runnerControl).toHaveBeenCalledWith(
+        "connector-runtime/wake",
+        {
+          runIds: [started.runId],
+          targets: [
+            { kind: "custom", customConnectorId: customCreated.body.id },
+          ],
+        },
       );
       const authAfterFailedWakeup = await accept(
         firewallAuthApi.firewallAuth({
@@ -3042,7 +3018,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       });
 
       // Reconnecting with new variable values publishes no runtime notification.
-      context.mocks.ably.batchPublish.mockClear();
+      context.mocks.runnerControl.mockClear();
       await accept(
         customConnectorValuesApi.set({
           headers: signIn(actor),
@@ -3062,7 +3038,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         }),
         [200],
       );
-      expect(context.mocks.ably.batchPublish).not.toHaveBeenCalled();
+      expect(context.mocks.runnerControl).not.toHaveBeenCalled();
 
       const resynced = await accept(
         runnerSyncApi.sync({

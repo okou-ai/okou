@@ -6,6 +6,10 @@ import {
   RUNNER_JOB_TERMINAL_GRACE_MS,
   runnersCancellationContract,
 } from "@okouai/api-contracts/contracts/runners";
+import {
+  runnerBrowserInvalidateSchema,
+  runnerCancelSchema,
+} from "@okouai/api-contracts/contracts/runner-control";
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
 import { Webhook } from "svix";
@@ -33,7 +37,6 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { publicRunOwner } from "./helpers/public-run-owner";
-import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -179,27 +182,32 @@ async function scene(tier: "pro" | "team" = "pro") {
 
 type Scene = Awaited<ReturnType<typeof scene>>;
 
-function expectBrowserInvalidations(
-  owned: Scene,
-  ...executions: RunnerExecutionInput[]
-) {
-  const events = publishedChannelMessages(
-    context.mocks,
-    "browser-authority-invalidated",
-  );
-  expect(events).toHaveLength(executions.length);
-  if (executions.length > 0) {
-    expect(events).toStrictEqual(
-      expect.arrayContaining(
-        executions.map(({ runId }) => {
-          return {
-            channel: `runner-group:${owned.runnerGroup}`,
-            payload: { runId, instanceId: null },
-          };
-        }),
-      ),
-    );
+function expectRevocations(...executions: RunnerExecutionInput[]) {
+  const calls = context.mocks.runnerControl.mock.calls;
+  const browsers = calls.filter(([action]) => {
+    return action === "browser/invalidate";
+  });
+  const cancellations = calls.filter(([action]) => {
+    return action === "cancel";
+  });
+  if (executions.length === 0) {
+    expect(browsers).toStrictEqual([]);
+    expect(cancellations).toStrictEqual([]);
+    return;
   }
+  const runIds = executions
+    .map(({ runId }) => {
+      return runId;
+    })
+    .sort();
+  expect(browsers).toHaveLength(1);
+  expect(cancellations).toHaveLength(1);
+  const browser = runnerBrowserInvalidateSchema.parse(browsers[0]?.[1]);
+  const cancel = runnerCancelSchema.parse(cancellations[0]?.[1]);
+  expect(browser.instanceId).toBeNull();
+  expect(browser.runIds.sort()).toStrictEqual(runIds);
+  expect(cancel.mode).toBe("hard");
+  expect(cancel.runIds.sort()).toStrictEqual(runIds);
 }
 
 async function readMode(owned: Scene, execution: RunnerExecutionInput) {
@@ -353,7 +361,7 @@ async function clerkDelivery() {
 }
 
 test(
-  "runner-cancellation-004 keeps the Runner's cooperative cancellation after the realtime notice fails",
+  "runner-cancellation-004 keeps the Runner's cooperative cancellation after both HTTP attempts fail",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const actor = bdd.user();
@@ -363,19 +371,10 @@ test(
       present(execution, null),
     );
 
-    let realtimeFailed = false;
-    context.mocks.ably.publish.mockImplementation((event, payload) => {
-      if (event === "cancel" && !realtimeFailed) {
-        expect(payload).toStrictEqual({
-          runId: execution.runId,
-          mode: "cooperative",
-        });
-        realtimeFailed = true;
-        return Promise.reject(
-          new Error("Realtime provider is temporarily unavailable"),
-        );
-      }
-      return Promise.resolve(undefined);
+    context.mocks.runnerControl.mockImplementation((action) => {
+      return action === "cancel"
+        ? new HttpResponse(null, { status: 503 })
+        : undefined;
     });
     createRouteMocks(context).clerk.session(
       actor.userId,
@@ -399,7 +398,14 @@ test(
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
       present(execution, "cooperative"),
     );
-    expect(realtimeFailed).toBeTruthy();
+    const notice = [
+      "cancel",
+      { runIds: [execution.runId], mode: "cooperative" },
+    ];
+    expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+      notice,
+      notice,
+    ]);
     await acknowledge(execution);
   },
 );
@@ -416,7 +422,7 @@ test(
     await expect(deliver("user.banned", { id: actor.userId })).resolves.toBe(
       "OK",
     );
-    expectBrowserInvalidations(owned, execution);
+    expectRevocations(execution);
 
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
       present(execution, "hard"),
@@ -610,10 +616,10 @@ test(
     const owned = await scene();
     const execution = await owned.launch(actor);
     const deliver = await clerkDelivery();
-    context.mocks.ably.publish.mockImplementation((topic) => {
-      return topic === "browser-authority-invalidated"
-        ? Promise.reject(new Error("Realtime provider is unavailable"))
-        : Promise.resolve(undefined);
+    context.mocks.runnerControl.mockImplementation((action) => {
+      return action === "browser/invalidate"
+        ? new HttpResponse(null, { status: 409 })
+        : undefined;
     });
     await expect(
       deliver("organizationMembership.deleted", {
@@ -621,7 +627,7 @@ test(
         public_user_data: { user_id: actor.userId },
       }),
     ).resolves.toBe("OK");
-    expectBrowserInvalidations(owned, execution);
+    expectRevocations(execution);
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
       present(execution, "hard"),
     );
@@ -639,7 +645,7 @@ test(
     const other = await owned.launch(alternate);
     const deliver = await clerkDelivery();
     await deliver("user.deleted", { id: actor.userId });
-    expectBrowserInvalidations(owned, first, other);
+    expectRevocations(first, other);
     await expect(readMode(owned, first)).resolves.toStrictEqual(gone(first));
     await expect(readMode(owned, other)).resolves.toStrictEqual(gone(other));
     await deliver("user.deleted", { id: actor.userId });
@@ -661,7 +667,7 @@ test(
     const other = await owned.launch(foreign);
     const deliver = await clerkDelivery();
     await deliver("user.deleted", { id: target.userId });
-    expectBrowserInvalidations(owned);
+    expectRevocations();
     await expect(readMode(owned, first)).resolves.toStrictEqual(
       present(first, null),
     );
@@ -684,7 +690,7 @@ test(
     const deliver = await clerkDelivery();
     await deliver("organization.deleted", { id: actor.orgId });
     expect(changes).toMatchObject([{ method: "POST" }, { method: "DELETE" }]);
-    expectBrowserInvalidations(owned, first, second);
+    expectRevocations(first, second);
     await expect(readMode(owned, first)).resolves.toStrictEqual(gone(first));
     await expect(readMode(owned, second)).resolves.toStrictEqual(gone(second));
     await deliver("organization.deleted", { id: actor.orgId });
@@ -729,7 +735,7 @@ test(
     await expect(deliver("user.deleted", { id: admin.userId })).resolves.toBe(
       "OK",
     );
-    expectBrowserInvalidations(owned, adminRun);
+    expectRevocations(adminRun);
 
     expect(changes).toStrictEqual([]);
     await expect(runs.readBillingStatus(peer)).resolves.toMatchObject({
@@ -769,7 +775,7 @@ test(
     owned.captureBillingCleanup(target);
     const deliver = await clerkDelivery();
     await deliver("organization.deleted", { id: target.orgId });
-    expectBrowserInvalidations(owned);
+    expectRevocations();
     await expect(readMode(owned, first)).resolves.toStrictEqual(
       present(first, null),
     );

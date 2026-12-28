@@ -351,6 +351,7 @@ function createDirectRunnerHarness(group: string) {
     const expectedAuth = officialRunnerHeaders().authorization;
 
     if (options.mountHandler !== false) {
+      context.registerRunnerControl(hostname, runnerId, heartbeatGeneration);
       server.use(
         http.post(
           `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,

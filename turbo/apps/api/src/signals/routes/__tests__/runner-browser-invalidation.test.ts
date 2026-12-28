@@ -30,14 +30,8 @@ import {
 } from "./helpers/browser-invalidation-fixture";
 
 const context = testContext();
-const {
-  fixtures,
-  topic,
-  activeInstance,
-  activeWindow,
-  invalidation,
-  invalidations,
-} = createBrowserInvalidationFixture(context);
+const { fixtures, activeInstance, activeWindow } =
+  createBrowserInvalidationFixture(context);
 const bdd = createBddApi(context);
 const runs = createRunsApi(context);
 const chats = createChatFilesBddApi(context);
@@ -114,7 +108,6 @@ test(
     for (const sent of batches) {
       expect(sent.runIds).toHaveLength(2);
     }
-    expect(invalidations()).toStrictEqual([]);
   },
 );
 
@@ -164,7 +157,6 @@ test(
       { runIds: [sibling.runId], instanceId },
     ]);
     expect(batches[0]?.runIds).toHaveLength(2);
-    expect(invalidations()).toStrictEqual([]);
     expect((await fixtures.view(sibling)).status).toBe("suspended");
   },
 );
@@ -196,7 +188,6 @@ test(
       },
     ]);
     expect(batches[1]?.runIds).toHaveLength(2);
-    expect(invalidations()).toStrictEqual([]);
   },
 );
 
@@ -238,7 +229,6 @@ test(
     await pending;
     const notice = { runIds: [chat.runId], instanceId, primaryWindowId };
     expect(batches).toStrictEqual([notice, notice, notice]);
-    expect(invalidations()).toStrictEqual([]);
     expect(replacement.instanceId).toBe(instanceId);
     expect(replacement.primaryWindowId).not.toBe(primaryWindowId);
     expect(activeWindow(await fixtures.view(chat)).primaryWindowId).toBe(
@@ -259,10 +249,16 @@ test(
     const sibling = await start();
     const instanceId = activeInstance(await fixtures.open(first));
     expect(activeInstance(await fixtures.open(sibling))).toBe(instanceId);
-    context.mocks.ably.publish.mockImplementation((name) => {
-      return name === topic
-        ? Promise.reject(new Error("Realtime provider is unavailable"))
-        : Promise.resolve(undefined);
+    const browserStarted = createDeferredPromise<void>(context.signal);
+    context.mocks.runnerControl.mockImplementation(async (action) => {
+      if (action === "cancel") {
+        await browserStarted.promise;
+      }
+      if (action === "browser/invalidate") {
+        browserStarted.resolve();
+        return new HttpResponse(null, { status: 409 });
+      }
+      return undefined;
     });
 
     const deleted = await chats.requestDeleteThread(
@@ -272,9 +268,17 @@ test(
     );
 
     expect(deleted.status).toBe(204);
-    expect(invalidations()).toStrictEqual([
-      invalidation(owned.runnerGroup, first.runId, null),
-    ]);
+    expect(context.mocks.runnerControl).toHaveBeenCalledWith(
+      "browser/invalidate",
+      {
+        runIds: [first.runId],
+        instanceId: null,
+      },
+    );
+    expect(context.mocks.runnerControl).toHaveBeenCalledWith("cancel", {
+      runIds: [first.runId],
+      mode: "hard",
+    });
     expect(activeInstance(await fixtures.view(sibling))).toBe(instanceId);
   },
 );
@@ -326,6 +330,6 @@ test(
     expect(sent.body.threadId).toBe(threadId);
 
     expect(deleted.status).toBe(204);
-    expect(invalidations()).toStrictEqual([]);
+    expect(context.mocks.runnerControl).not.toHaveBeenCalled();
   },
 );

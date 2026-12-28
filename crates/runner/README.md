@@ -11,9 +11,10 @@ and `runner start --help`.
 ## Execution transports
 
 Official remote Runners receive complete execution publications through direct
-HTTP dispatch. Browser reconciliation and restart send HTTP invalidations to
-the assigned Runner process. Chat deletion, membership revocation, cancellation,
-active input and connector sync hints still use the Ably group receiver.
+HTTP dispatch. The API sends cancellation, active input, Browser invalidation
+and connector sync requests to the assigned process over HTTP. Keep the Ably
+group receiver and its token issuer available for older API builds and rollback.
+Local execution, Runner output and client realtime are unchanged.
 
 Remote execution requires an official Runner configuration. Independent
 `runner start --local` submissions use the local filesystem queue, acceptance
@@ -163,12 +164,30 @@ requires no retry. Cancellation and sync can finish later. Invalid batches
 fail before any effect. A 409 indicates a generation mismatch and a 503
 indicates unavailable admission.
 
-Browser retirement sends the exact instance and primary window before release,
-including on closing retries. Whole-instance stops omit the window. The API
-groups identical scopes per process within one operation, sends up to two
-batches concurrently and allows one retry within a two-second HTTP budget.
-Residual failures count toward reconciliation errors without preventing
-provider cleanup. Persistent failure can leave a binding until reopen or teardown.
+The API groups identical parameters per process within one operation. Each
+action sends up to two batches concurrently. First attempts take priority
+over a single retry within the same two-second HTTP budget. A changed
+generation never redirects work to a new owner. Inspect the API's
+`Runner control delivery incomplete` warnings for residual failures.
+HTTP admission does not confirm execution.
+
+- Cancellation uses the owner captured at the committed transition, even when
+  it released the active slot. The Runner still checks cancellation every 30 s.
+  Chat deletion and access revocation independently invalidate Browser bindings
+  with a null instance. A slow cancellation cannot hold up that request.
+- Input notifications carry only Run IDs. Startup, steering follow-up and the
+  existing minute job recover missed wakes. The job revisits unrevoked prompts
+  and Run-specific reminders, including those outside the time warning window.
+  Each minute it starts with a different pair of batches so slow owners cannot
+  repeatedly block the same recipients. A reader can decline to steer the
+  queue head even after repeated wakes.
+- Connector wakes carry only the targets selected for that user or workspace.
+  The registered sync worker performs the refresh. Persistent delivery failure
+  can leave its view stale.
+- Browser retirement sends the exact instance and primary window before release,
+  including on closing retries. Whole-instance stops omit the window. Residual
+  failures count toward reconciliation errors without preventing provider
+  cleanup. A binding may persist until reopen or teardown.
 
 Before switching a publisher, verify route support on all running and draining
 owners. Health alone cannot establish route support. Runner-first rollback

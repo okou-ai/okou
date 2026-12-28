@@ -304,6 +304,7 @@ function createRunnerRegistry(group: string) {
     const dispatches: CapturedDispatch[] = [];
     const expectedAuth = officialRunnerHeaders().authorization;
 
+    context.registerRunnerControl(hostname, runnerId, heartbeatGeneration);
     server.use(
       http.post(
         `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,

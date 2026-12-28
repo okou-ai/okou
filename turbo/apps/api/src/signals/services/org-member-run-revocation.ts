@@ -29,6 +29,8 @@ function memberActiveRunScope(scope: MemberScope) {
 function memberTerminalRuns(scope: MemberScope) {
   return sql`SELECT ${activeAgentRuns.runId} AS id, ${activeAgentRuns.orgId},
       ${activeAgentRuns.userId}, ${activeAgentRuns.runnerGroup},
+      ${activeAgentRuns.runnerHostname}, ${activeAgentRuns.runnerId},
+      ${activeAgentRuns.runnerHeartbeatGeneration},
       ${activeAgentRuns.modelProviderId}, ${activeAgentRuns.startedAt}
     FROM ${activeAgentRuns}
     WHERE ${memberActiveRunScope(scope)}
@@ -218,6 +220,9 @@ export function memberRunRevocationSql(
     SELECT member_terminal_runs.id AS "runId",
       member_terminal_runs.org_id AS "orgId",
       member_terminal_runs.runner_group AS "runnerGroup",
+      member_terminal_runs.runner_hostname AS "hostname",
+      member_terminal_runs.runner_id AS "runnerId",
+      member_terminal_runs.runner_heartbeat_generation AS "heartbeatGeneration",
       member_released_slots.org_id AS "releasedOrgId"
     FROM member_terminal_runs
     LEFT JOIN member_released_slots

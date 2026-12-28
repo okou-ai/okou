@@ -434,11 +434,14 @@ test("the Auto estimate tail leaves a short prompt's title for completion", asyn
   ]);
 });
 
-test("a failed cancellation publication fails the request without rolling back the cancellation", async () => {
+test("a rejected Runner cancellation fails the request without rolling back the cancellation", async () => {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Cancel this run" });
-  const publications = captureAblyPublications(context, { reject: true });
+  context.mocks.runnerControl.mockClear();
+  context.mocks.runnerControl.mockReturnValueOnce(
+    new HttpResponse(null, { status: 409 }),
+  );
   const response = await workerHost().request(`/api/runs/${run.runId}/cancel`, {
     method: "POST",
     headers: { authorization: "Bearer clerk-session" },
@@ -447,11 +450,9 @@ test("a failed cancellation publication fails the request without rolling back t
   await expect(response.json()).resolves.toStrictEqual({
     error: "Internal server error",
   });
-  expect(
-    publications.filter(({ name }) => {
-      return name === "cancel";
-    }),
-  ).toHaveLength(1);
+  expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+    ["cancel", { runIds: [run.runId], mode: "cooperative" }],
+  ]);
   await expect(
     member.readRunOutcome(run.threadId, run.runId),
   ).resolves.toMatchObject({ status: "cancelled" });

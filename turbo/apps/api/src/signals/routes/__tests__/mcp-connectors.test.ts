@@ -141,16 +141,6 @@ function signInRunActor(actor: ApiTestUser) {
   return RUN_SESSION_HEADERS;
 }
 
-function acceptRunAblyBatchPublish(): void {
-  server.use(
-    http.post("https://rest.ably.io/messages", () => {
-      return HttpResponse.json([{ channel: "ok", messageId: randomUUID() }], {
-        status: 201,
-      });
-    }),
-  );
-}
-
 function oauthStateFromUrl(authorizationUrl: string): string {
   const state = new URL(authorizationUrl).searchParams.get("state");
   if (!state) {
@@ -245,7 +235,6 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
   runsApi.acceptStorageDownloads();
   runsApi.acceptTelemetryIngest();
   chatCallbacks.disableVapid();
-  acceptRunAblyBatchPublish();
   mockOptionalEnv("OPENROUTER_API_KEY", undefined);
 
   const trackedRuns: TrackedMcpRun[] = [];
@@ -282,7 +271,6 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
       mockOptionalEnv("RUNNER_DEFAULT_GROUP", resolvedRunnerGroup);
     }
     context.mocks.ably.publish.mockResolvedValue(undefined);
-    acceptRunAblyBatchPublish();
     const result = await settleIncludingAbort(async () => {
       await Promise.allSettled([runnerGroupPromise, orgCreatedPromise]);
       const activeRuns = trackedRuns.filter((tracked) => {

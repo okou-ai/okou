@@ -10,13 +10,7 @@ import type {
   S3Client as RealS3Client,
   S3ClientConfig,
 } from "@aws-sdk/client-s3";
-import type {
-  BatchPublishFailureResult,
-  BatchPublishSpec,
-  BatchPublishSuccessResult,
-  BatchResult,
-  ClientOptions,
-} from "ably";
+import type { ClientOptions } from "ably";
 import { ws } from "msw";
 import type StripeSDK from "stripe";
 import { vi, type Mock } from "vitest";
@@ -46,11 +40,10 @@ type AsyncMock = Mock<(...args: unknown[]) => Promise<unknown>>;
 type WebPushSend = (
   ...args: Parameters<typeof import("web-push").sendNotification>
 ) => Promise<unknown>;
-type AblyBatchPublish = (
-  spec: BatchPublishSpec,
-) => Promise<
-  BatchResult<BatchPublishSuccessResult | BatchPublishFailureResult>
->;
+type RunnerControlReply = (
+  action: string,
+  body: unknown,
+) => Response | undefined | Promise<Response | undefined>;
 type BooleanMock = Mock<(...args: unknown[]) => boolean>;
 type SignalTimerDelayOptions = { readonly signal?: AbortSignal };
 type SignalTimerDelayMock = Mock<
@@ -157,10 +150,9 @@ export interface ApiTestMocks {
     /** Own the gap after body consumption, before the caller resumes. */
     readonly observeText: (observe: (text: string) => void) => () => void;
   };
+  readonly runnerControl: Mock<RunnerControlReply>;
   readonly ably: {
     readonly channelGet: Mock<(channelName: string) => void>;
-    readonly batchPublish: Mock<AblyBatchPublish>;
-    readonly useRealBatchPublish: Mock<() => boolean>;
     readonly useRealPublish: Mock<() => boolean>;
     readonly publish: AsyncMock;
     readonly presenceGet: AsyncMock;
@@ -588,10 +580,9 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
         spy.mockRestore();
       };
     },
+    runnerControl: vi.fn<RunnerControlReply>(),
     ably: {
       channelGet: vi.fn<(channelName: string) => void>(),
-      batchPublish: vi.fn<AblyBatchPublish>(),
-      useRealBatchPublish: vi.fn<() => boolean>(),
       useRealPublish: vi.fn<() => boolean>(),
       publish: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       presenceGet: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1324,28 +1315,6 @@ vi.mock("ably", async (importOriginal) => {
 
     constructor(private readonly options: ClientOptions) {}
 
-    readonly batchPublish: AblyBatchPublish = async (spec) => {
-      const mocked = apiTestMocks.ably.batchPublish(spec);
-      if (apiTestMocks.ably.useRealBatchPublish()) {
-        return await new actual.Rest(this.options).batchPublish(spec);
-      }
-      if (mocked !== undefined) {
-        return await mocked;
-      }
-      return {
-        successCount: spec.channels.length,
-        failureCount: 0,
-        results: spec.channels.map((channel) => {
-          return {
-            channel,
-            messageId: "test-batch",
-            serials: spec.messages.map(() => {
-              return null;
-            }),
-          };
-        }),
-      };
-    };
     readonly channels = {
       get: (channelName: string) => {
         apiTestMocks.ably.channelGet(channelName);
@@ -1689,8 +1658,7 @@ export function resetApiTestMocks(): void {
   apiTestMocks.dns.resolve4.mockReset();
   apiTestMocks.dns.resolve6.mockReset();
   apiTestMocks.ably.channelGet.mockReset();
-  apiTestMocks.ably.batchPublish.mockReset();
-  apiTestMocks.ably.useRealBatchPublish.mockReset();
+  apiTestMocks.runnerControl.mockReset();
   apiTestMocks.ably.useRealPublish.mockReset();
   apiTestMocks.ably.useRealPublish.mockReturnValue(false);
   apiTestMocks.ably.publish.mockReset();
