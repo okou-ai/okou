@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.288.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.1...runner-rs-v0.288.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **api:** batch runner control over http and recover missed input notifications ([#60645](https://github.com/okou-ai/okou/issues/60645)) ([e35ed72](https://github.com/okou-ai/okou/commit/e35ed72590e2ba7f28e344c4ad361edd9005e8d5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.0...runner-rs-v0.288.1) (2026-12-28)
 
 ### Release Dependencies

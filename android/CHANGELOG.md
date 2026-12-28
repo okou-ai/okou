@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.227.0](https://github.com/okou-ai/okou/compare/android-v0.226.2...android-v0.227.0) (2026-12-28)
+
+
+### Features
+
+* **android:** control mac privacy screens and change quality without reconnecting ([#60675](https://github.com/okou-ai/okou/issues/60675)) ([474fd42](https://github.com/okou-ai/okou/commit/474fd42d88f654c5dc2f1b63f73ddd9561e528c9))
+* connect mcp agents to approved devices and connector apis ([#60711](https://github.com/okou-ai/okou/issues/60711)) ([1db3620](https://github.com/okou-ai/okou/commit/1db3620bb67fb2f8c3689cdef587913e809c7d80))
+
+
+### Bug Fixes
+
+* **android:** match api whitespace and unicode limits for computer and account names ([#60701](https://github.com/okou-ai/okou/issues/60701)) ([a3e25ee](https://github.com/okou-ai/okou/commit/a3e25ee1855314f2b837041baa5fccf08eaa2562))
+* **android:** match the mouse text selection menu to the active theme ([#60643](https://github.com/okou-ai/okou/issues/60643)) ([011dd81](https://github.com/okou-ai/okou/commit/011dd81d79290fbdf51f946e5549c79369c5c298))
+* **android:** pause automatic message delivery retries in the background ([#60619](https://github.com/okou-ai/okou/issues/60619)) ([b275f93](https://github.com/okou-ai/okou/commit/b275f93fc7cbc9510a385d2280d37ea3933e2813))
+* **android:** preserve computer directory retry timing after writes ([#60699](https://github.com/okou-ai/okou/issues/60699)) ([e788323](https://github.com/okou-ai/okou/commit/e788323d992fcff8256d08c4b45290bb03e98395))
+* **android:** recover sharing member reads while the panel is open ([#60704](https://github.com/okou-ai/okou/issues/60704)) ([0eb31e5](https://github.com/okou-ai/okou/commit/0eb31e52bdaacffca3844b31faacfb3486eab6ad))
+* **app:** keep optional client work from blocking uploads and chat actions ([#60715](https://github.com/okou-ai/okou/issues/60715)) ([7aca701](https://github.com/okou-ai/okou/commit/7aca70109cbb61012592d2d7ade2e8f866706d87))
+* **mobile:** align sharing and banking, retire shell cards and clarify gmail errors ([#60700](https://github.com/okou-ai/okou/issues/60700)) ([8c9b9c5](https://github.com/okou-ai/okou/commit/8c9b9c5ad4ea85758cc461d819cd4ccff9dfafbe))
+
+
+### Refactoring
+
+* **android:** separate artifact catalog mapping from chat cache storage ([#60696](https://github.com/okou-ai/okou/issues/60696)) ([066d353](https://github.com/okou-ai/okou/commit/066d353135f3e7ae3a3daeb6d6709a0f18d0c136))
+* **android:** unify workspace search and directory detail navigation ([#60697](https://github.com/okou-ai/okou/issues/60697)) ([68e685b](https://github.com/okou-ai/okou/commit/68e685b94d8766d20df3cbfd35a51373009dd17a))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.226.2](https://github.com/okou-ai/okou/compare/android-v0.226.1...android-v0.226.2) (2026-12-28)
 
 

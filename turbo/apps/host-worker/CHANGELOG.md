@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.13.9](https://github.com/okou-ai/okou/compare/host-worker-v1.13.8...host-worker-v1.13.9) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ui:** raise muted text contrast and expand coarse-pointer button hit targets ([#60695](https://github.com/okou-ai/okou/issues/60695)) ([4e8f007](https://github.com/okou-ai/okou/commit/4e8f007cde990765ae4fbcc8fdef5913cdc8280e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.0
+    * @okouai/core bumped to 8.1050.0
+    * @okouai/ui bumped to 1.38.20
+
 ## [1.13.8](https://github.com/okou-ai/okou/compare/host-worker-v1.13.7...host-worker-v1.13.8) (2026-12-28)
 
 
