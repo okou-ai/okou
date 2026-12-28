@@ -93,6 +93,7 @@
     <string name="computers_sharing_choose_members">選擇成員</string>
     <string name="computers_sharing_no_members">工作區中尚無其他成員。</string>
     <string name="computers_sharing_members_failed">無法載入成員</string>
+    <string name="computers_sharing_members_refresh_failed">無法重新整理，目前顯示上次載入的成員清單。</string>
     <string name="computers_sharing_loading_members">正在載入成員</string>
     <string name="computers_rename">重新命名電腦</string>
     <string name="computers_rename_label">電腦名稱</string>

@@ -100,6 +100,7 @@
     <string name="computers_sharing_choose_members">Choose members</string>
     <string name="computers_sharing_no_members">No other workspace members yet.</string>
     <string name="computers_sharing_members_failed">Couldn’t load members</string>
+    <string name="computers_sharing_members_refresh_failed">Couldn’t refresh. Showing the last loaded members.</string>
     <string name="computers_sharing_loading_members">Loading members</string>
     <string name="computers_rename">Rename computer</string>
     <string name="computers_rename_label">Computer name</string>

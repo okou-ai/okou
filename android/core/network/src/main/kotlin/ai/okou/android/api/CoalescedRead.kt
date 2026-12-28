@@ -76,10 +76,12 @@ class CoalescedRead<T : Any>(
         start()
     }
 
-    fun cancel() {
+    /** A temporary pause can keep the existing delay. Eligibility is checked again when it ends. */
+    fun cancel(keepScheduledRetry: Boolean = false) {
         val retiring = job
         pending = false
         if (retiring == null) return
+        if (keepScheduledRetry && retryWait === retiring) return
         retiring.cancel()
         finish(retiring)
     }

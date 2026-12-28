@@ -97,6 +97,7 @@
     <string name="computers_sharing_choose_members">Scegli membri</string>
     <string name="computers_sharing_no_members">Non ci sono ancora altri membri nel workspace.</string>
     <string name="computers_sharing_members_failed">Impossibile caricare i membri</string>
+    <string name="computers_sharing_members_refresh_failed">Impossibile aggiornare. Viene mostrato l’ultimo elenco dei membri caricato.</string>
     <string name="computers_sharing_loading_members">Caricamento membri</string>
     <string name="computers_rename">Rinomina computer</string>
     <string name="computers_rename_label">Nome computer</string>

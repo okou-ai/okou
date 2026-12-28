@@ -478,8 +478,14 @@ iOS, outdated computers surface the Help card message
   - **Sharing panel:** Mixed form sheet with one grouped card of check rows for
     `Only me`, `Workspace`, and `Selected members` (expanding a multi-select
     leading-control `Checkbox` list of other workspace members loaded on open
-    with a `250ms`-delayed skeleton, or showing `Couldn’t load members`
-    on read failure). Enable `Save` only when the audience changed and is valid
+    with a `250ms`-delayed skeleton). While the panel is open, refresh members
+    on foreground return and realtime resync. Follow the
+    [shared read rules](../shared/state-and-feedback.md#content-reads) and
+    keep valid selections. Show `Couldn’t load members` when no list is
+    available. If a refresh fails, keep the last list, including an empty
+    list, and show `Couldn’t refresh. Showing the last loaded members.` in
+    the panel’s floating feedback bar.
+    Enable `Save` only when the audience changed and is valid
     (at least one member selected for `Selected members`). Trigger
     reverification only when expanding the audience (`Only me` → members/org,
     members → org, or adding new members), never when narrowing. Before
@@ -490,7 +496,7 @@ iOS, outdated computers surface the Help card message
     the save. Keep the sheet and its edits on save failure and display the error
     (`Couldn’t save sharing changes. Your changes are kept.` or
     `Still closing previous access. Try again shortly.`) inline in the `Error`
-    status row `8dp` above the actions; restore focus to the `Sharing` row on
+    status row `8dp` above the actions. Restore focus to the `Sharing` row on
     dismiss or save.
   - **Rename dialog:** A Material dialog titled `Rename computer` with a
     single-line outlined text field (`1..120` trimmed characters) using shared
@@ -555,6 +561,11 @@ iOS, outdated computers surface the Help card message
   after moving focus to Back and verify that Back keeps focus. With sharing
   still saving, move from `Computer access` to `Stop network access` within
   the detail page. Check that focus stays on the latter when the save finishes.
+- On Android, leave Sharing open after a member load failure. Verify recovery
+  on foreground return and on resync. Fail a refresh with a member selected
+  and check that the selection stays visible and the single notice clears on
+  success or dismissal. Background the app, close Sharing or lose access
+  during a retry delay and verify no request runs while ineligible.
 - On Android, check empty, populated and unavailable folder states on a narrow
   screen with large text. Retry a failed list read. Cancel at the picker and at
   confirmation. Rename a shared folder without losing permission, return and

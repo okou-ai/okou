@@ -95,6 +95,7 @@
     <string name="computers_sharing_choose_members">सदस्य चुनें</string>
     <string name="computers_sharing_no_members">अभी तक कोई अन्य वर्कस्पेस सदस्य नहीं है।</string>
     <string name="computers_sharing_members_failed">सदस्य लोड नहीं हो सके</string>
+    <string name="computers_sharing_members_refresh_failed">रीफ़्रेश नहीं हो सका। पिछली बार लोड की गई सदस्यों की सूची दिखाई जा रही है।</string>
     <string name="computers_sharing_loading_members">सदस्य लोड हो रहे हैं</string>
     <string name="computers_rename">कंप्यूटर का नाम बदलें</string>
     <string name="computers_rename_label">कंप्यूटर का नाम</string>

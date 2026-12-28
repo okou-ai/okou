@@ -10,7 +10,6 @@ import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Failed
 import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Succeeded
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Organization
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Private
-import java.io.IOException
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
@@ -459,37 +458,25 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     }
 
     @Test
-    fun loadOrgMembersCachesSuccessAndRecoversAfterFailure() = runHarness { h ->
+    fun sharingReopensWithCachedMembersAndClearsThemOnAccessLoss() = runHarness { h ->
+        val device = ownedDevice()
+        openWith(h, device)
         val workspaceMemberSummary =
             WorkspaceMemberSummary("u-1", "alice@okou.ai", "Alice", "Chen", "", isAdmin = true)
         val members = listOf(workspaceMemberSummary)
-        h.service.orgMembersHandler = { throw IOException("offline") }
-        loadMembers(h)
-        assertTrue(h.ui.orgMembersFailed)
-        assertNull(h.ui.orgMembers)
-
         h.service.orgMembersHandler = { members }
-        loadMembers(h)
-        assertFalse(h.ui.orgMembersFailed)
+        val first = openSharingPanel(h, device)
+        h.model.closeEditor(first)
+
+        val refresh = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        h.service.orgMembersHandler = { refresh.await() }
+        openSharingPanel(h, device)
+        assertTrue(h.ui.orgMembersLoading)
         assertEquals(members, h.ui.orgMembers)
-        val callsAfterLoad = h.service.orgMemberCalls
 
-        // Cached -> subsequent call without force is a no-op
-        loadMembers(h)
-        assertEquals(callsAfterLoad, h.service.orgMemberCalls)
-
-        // Forced reload refreshes cached members and clears cache on access loss
-        val refreshed =
-            members +
-                WorkspaceMemberSummary("u-2", "bob@okou.ai", "Bob", "Lin", "", isAdmin = false)
-        h.service.orgMembersHandler = { refreshed }
-        runStep { h.model.loadOrgMembers(force = true) }
-        assertEquals(callsAfterLoad + 1, h.service.orgMemberCalls)
-        assertEquals(refreshed, h.ui.orgMembers)
-
-        h.service.orgMembersHandler = { throw httpError(403, message = "Forbidden") }
-        runStep { h.model.loadOrgMembers(force = true) }
+        runStep { refresh.completeExceptionally(httpError(403)) }
         assertNull(h.ui.orgMembers)
+        assertNull(h.ui.orgMembersConfirmedAt)
         assertTrue(h.ui.orgMembersFailed)
     }
 

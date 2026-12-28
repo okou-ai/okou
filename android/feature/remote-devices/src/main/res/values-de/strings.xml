@@ -95,6 +95,7 @@
     <string name="computers_sharing_choose_members">Mitglieder auswählen</string>
     <string name="computers_sharing_no_members">Noch keine weiteren Workspace-Mitglieder.</string>
     <string name="computers_sharing_members_failed">Mitglieder konnten nicht geladen werden</string>
+    <string name="computers_sharing_members_refresh_failed">Aktualisierung fehlgeschlagen. Die zuletzt geladene Mitgliederliste wird angezeigt.</string>
     <string name="computers_sharing_loading_members">Mitglieder werden geladen</string>
     <string name="computers_rename">Computer umbenennen</string>
     <string name="computers_rename_label">Computername</string>
