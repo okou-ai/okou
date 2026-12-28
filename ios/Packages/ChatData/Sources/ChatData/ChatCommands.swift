@@ -26,7 +26,7 @@ public actor ChatCommands {
   public nonisolated let permissions: ChatPermissions
   public nonisolated let batchPermissions: ChatBatchPermissions
   let client: APIClient
-  /// Approval cards (mail drafts, shell access) call the API directly with this client.
+  /// Approval cards such as mail drafts and Cloud Browser use this client directly.
   public nonisolated var approvalClient: APIClient { client }
   public nonisolated let connectorActions: ChatConnectorService
   private let sync: ChatSync

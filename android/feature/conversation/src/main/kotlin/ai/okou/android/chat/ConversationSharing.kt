@@ -81,7 +81,7 @@ data class ConversationShareState(
     val rows: List<ConversationMessage> = emptyList(),
     val selected: Set<String> = emptySet(),
     val panel: ConversationSharePanel? = null,
-    val audience: ConversationShareVisibilityAudience = ConversationShareVisibilityAudience.PRIVATE,
+    val audience: ConversationShareVisibilityAudience = ConversationShareVisibilityAudience.PUBLIC,
     val progress: ConversationShareProgress? = ConversationShareProgress.Preparing,
     val problem: ConversationShareProblem? = null,
     val link: ConversationShareLink? = null,

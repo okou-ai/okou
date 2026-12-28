@@ -204,8 +204,8 @@ class ConversationSharingTest {
                 assertAllTrue(unavailable.selected.isEmpty(), unavailable.rows.isEmpty())
             }
             assertAllFalse(unavailable.canCreate, unavailable.canSelectAudience)
-            visit.selectAudience(ShareAudience.PUBLIC)
-            assertEquals(ShareAudience.PRIVATE, visit.state.value.audience)
+            visit.selectAudience(ShareAudience.PRIVATE)
+            assertEquals(ShareAudience.PUBLIC, visit.state.value.audience)
             assertEquals(problem, visit.state.value.problem)
         }
         assertLocked(transcript(question), Problem.ChangedSelection, expectClearedSelection = false)
@@ -251,13 +251,15 @@ class ConversationSharingTest {
         assertEquals(emptyList<CreateConversationShareRequest>(), service.attempts)
         visit.create()
         assertEquals(ConversationSharePanel.Link, visit.settled().panel)
-        assertEquals(listOf(reply.id), service.attempts.single().eventIds)
+        val created = service.attempts.single()
+        assertEquals(listOf(reply.id), created.eventIds)
+        assertEquals(CreateConversationShareRequestAudience.PUBLIC, created.audience)
     }
 
     @Test
     fun aLostCreateReceiptIsReadBackAndAccessUsesTheSameLink() = runTest {
         val service = ShareService().apply { loseResponse = true }
-        val (visit, created) = createSharedLink(service)
+        val (visit, created) = createPrivateLink(service)
         val attempt = service.attempts.single()
         assertEquals(CreateConversationShareRequestAudience.PRIVATE, attempt.audience)
         assertEquals(attempt.id, created.id)
@@ -281,6 +283,7 @@ class ConversationSharingTest {
         visit.prepare()
         val _ = visit.settled()
         visit.toggle(prompt.id)
+        visit.selectAudience(ShareAudience.PRIVATE)
         visit.create()
         val unconfirmed = visit.settled()
         assertEquals(Problem.Unconfirmed, unconfirmed.problem)
@@ -311,7 +314,7 @@ class ConversationSharingTest {
     @Test
     fun unknownAccessSaveKeepsTheEditAndTheNextSaveChecksCurrentAccess() = runTest {
         val service = ShareService().apply { loseAccessResponse = true }
-        val (visit, created) = createSharedLink(service)
+        val (visit, created) = createPrivateLink(service)
         val id = created.id
         visit.manageAccess()
         visit.selectAudience(ShareAudience.PUBLIC)
@@ -348,7 +351,7 @@ class ConversationSharingTest {
     @Test
     fun anExternalAccessChangeRequiresAnotherSaveToApplyTheDraft() = runTest {
         val service = ShareService()
-        val (visit, created) = createSharedLink(service)
+        val (visit, created) = createPrivateLink(service)
         assertEquals(ShareAudience.PRIVATE, created.audience)
         visit.manageAccess()
         visit.selectAudience(ShareAudience.PUBLIC)
@@ -383,7 +386,7 @@ class ConversationSharingTest {
     @Test
     fun failedAccessChecksKeepTheConfirmedLinkAndDraftWithoutWriting() = runTest {
         val service = ShareService()
-        val (visit, initial) = createSharedLink(service)
+        val (visit, initial) = createPrivateLink(service)
         visit.manageAccess()
         visit.selectAudience(ShareAudience.ORGANIZATION)
         for (status in listOf(429, 500)) {
@@ -402,7 +405,7 @@ class ConversationSharingTest {
     @Test
     fun rejectedAccessSaveKeepsTheLinkButAConflictRequiresRecheckingIt() = runTest {
         val service = ShareService().apply { accessError = 400 }
-        val (visit, initial) = createSharedLink(service)
+        val (visit, initial) = createPrivateLink(service)
         visit.manageAccess()
         visit.selectAudience(ShareAudience.ORGANIZATION)
         visit.saveAccess()
@@ -423,7 +426,7 @@ class ConversationSharingTest {
     fun rejectedRetryRestoresTheRecheckedAudienceAndKeepsTheDraft() = runTest {
         for (status in listOf(400, 429)) {
             val service = ShareService().apply { accessError = 500 }
-            val (visit, initial) = createSharedLink(service)
+            val (visit, initial) = createPrivateLink(service)
             visit.manageAccess()
             visit.selectAudience(ShareAudience.ORGANIZATION)
             visit.saveAccess()
@@ -454,7 +457,7 @@ class ConversationSharingTest {
         history: () -> HistoryTranscript?,
     ) = ShareVisit(CHAT_PERSONAL, service, this, history, { true }, {}, {}, replyId = replyId)
 
-    private suspend fun TestScope.createSharedLink(
+    private suspend fun TestScope.createPrivateLink(
         service: ShareService,
     ): Pair<ShareVisit, ConversationShareLink> {
         val history = transcript(message(1, HistoryRole.User))
@@ -462,6 +465,7 @@ class ConversationSharingTest {
         visit.prepare()
         val _ = visit.settled()
         visit.toggleAll()
+        visit.selectAudience(ShareAudience.PRIVATE)
         visit.create()
         return visit to checkNotNull(visit.settled().link)
     }

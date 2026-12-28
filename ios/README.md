@@ -65,8 +65,8 @@ or from the row below Connectors in Add to chat. Type `@` in the chat composer
 to mention a computer. Separate
 setup/settings destinations open in Safari and refresh on return. An answer can be
 copied, shared as text, or shared as a workspace or public link to that exchange;
-artifact publishing remains on the web. Mail drafts and Desktop Shell authorizations
-render as native cards that send, discard, allow, deny or revoke after confirmation.
+artifact publishing remains on the web. Native cards support reviewing mail drafts
+and authorizing Cloud Browser access for the current chat.
 Generated results retain inline link labels and show native cards for Markdown image
 embeds. Images support enlarged system viewing and navigation within their transcript
 group. Video/audio use system playback; PDF and supported Office files use Quick Look.

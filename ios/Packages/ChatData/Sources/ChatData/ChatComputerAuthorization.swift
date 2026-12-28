@@ -3,13 +3,17 @@ import Foundation
 
 /// A portable access link, bound to the conversation that presents it.
 public struct ChatComputerAuthorizationAction: Hashable, Sendable {
-  public enum Kind: String, Hashable, Sendable { case browser, shell }
-  public let kind: Kind
   public let identifier: String
   public let originalURL: URL
   public let threadID: String
   public let callbackPrompt: String?
   public let isValid: Bool
+
+  /// Historical requests in transcripts must not open in the browser as ordinary links.
+  public static func isRetiredLink(_ url: URL, webURL: URL) -> Bool {
+    url.path.hasPrefix("/computer-use/shell/authorize/")
+      && ChatPermissionAction.trustedPlatformURL(url.absoluteString, webURL: webURL) != nil
+  }
 
   public static func parse(_ value: String, webURL: URL, threadID: String) -> Self? {
     guard let url = URL(string: value, relativeTo: webURL)?.absoluteURL,
@@ -23,19 +27,8 @@ public struct ChatComputerAuthorizationAction: Hashable, Sendable {
       parts.user == nil, parts.password == nil
     else { return nil }
     let path = parts.path.split(separator: "/", omittingEmptySubsequences: false)
-    let kind: Kind
-    let identifier: String
-    if path.count == 4, path[1] == "browser", path[2] == "authorize" {
-      kind = .browser
-      identifier = String(path[3])
-    } else if path.count == 5, path[1] == "computer-use", path[2] == "shell",
-      path[3] == "authorize"
-    {
-      kind = .shell
-      identifier = String(path[4]).lowercased()
-    } else {
-      return nil
-    }
+    guard path.count == 4, path[1] == "browser", path[2] == "authorize" else { return nil }
+    let identifier = String(path[3])
     var decoded = parts
     decoded.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(
       of: "+", with: "%20")
@@ -47,28 +40,25 @@ public struct ChatComputerAuthorizationAction: Hashable, Sendable {
       || (prompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         && callbackThread?.lowercased() == threadID.lowercased())
     let validIdentifier =
-      kind == .shell
-      ? UUID(uuidString: identifier) != nil
-      : identifier.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
+      identifier.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
     return Self(
-      kind: kind, identifier: identifier, originalURL: url, threadID: threadID,
+      identifier: identifier, originalURL: url, threadID: threadID,
       callbackPrompt: prompt,
       isValid: validIdentifier && validCallback && parts.fragment == nil
         && UUID(uuidString: threadID) != nil && Set(query.map(\.name)).count == query.count)
   }
 }
 
-/// Confirmed server state shared by the browser and shell access controls, not a local grant.
+/// Cloud Browser authorization for one conversation.
 public struct ChatComputerAuthorizationRequest: Equatable, Sendable {
-  public let id: String
-  public let status: ChatShellAuthorization.Status
-  public let expiresAt: Date
-  public let computerName: String?
-  public let reason: String?
-  public let approvalBlockedReason: String?
+  public enum Status: Sendable { case pending, approved, expired }
 
-  public func effectiveStatus(at date: Date) -> ChatShellAuthorization.Status {
-    (status == .pending || status == .approved) && expiresAt <= date ? .expired : status
+  public let id: String
+  public let status: Status
+  public let expiresAt: Date
+
+  public func effectiveStatus(at date: Date) -> Status {
+    expiresAt <= date ? .expired : status
   }
 }
 
@@ -85,41 +75,20 @@ extension APIClient {
     -> ChatComputerAuthorizationRequest
   {
     guard action.isValid else { throw APIClientError.invalidURL }
-    let value: ChatComputerAuthorizationRequest
-    let threadID: String?
-    switch action.kind {
-    case .browser:
-      let result: BrowserAuthorizationResponse = try await request(
-        "/api/browser/authorization-requests/\(action.identifier)")
-      threadID = result.chatThreadId
-      value = ChatComputerAuthorizationRequest(
-        id: result.id, status: result.completedAt == nil ? .pending : .approved,
-        expiresAt: result.expiresAt, computerName: nil, reason: nil,
-        approvalBlockedReason: nil)
-    case .shell:
-      let result = try await shellAuthorization(id: action.identifier)
-      threadID = result.chatThreadId
-      value = ChatComputerAuthorizationRequest(
-        id: result.id, status: result.status,
-        expiresAt: result.status == .approved
-          ? (result.grantExpiresAt ?? .distantPast) : result.requestExpiresAt,
-        computerName: result.computerName, reason: result.reason,
-        approvalBlockedReason: result.approvalBlockedReason)
-    }
-    guard threadID?.lowercased() == action.threadID.lowercased(), UUID(uuidString: value.id) != nil
+    let result: BrowserAuthorizationResponse = try await request(
+      "/api/browser/authorization-requests/\(action.identifier)")
+    guard result.chatThreadId.lowercased() == action.threadID.lowercased(),
+      UUID(uuidString: result.id) != nil
     else { throw ChatError.invalidContract("This authorization belongs to a different chat.") }
-    return value
+    return ChatComputerAuthorizationRequest(
+      id: result.id, status: result.completedAt == nil ? .pending : .approved,
+      expiresAt: result.expiresAt)
   }
 
   public func applyComputerAuthorization(_ action: ChatComputerAuthorizationAction) async throws {
     guard action.isValid else { throw APIClientError.invalidURL }
-    switch action.kind {
-    case .browser:
-      try await data(
-        "/api/browser/authorization-requests/\(action.identifier)/apply", method: "POST",
-        body: Data("{}".utf8))
-    case .shell:
-      _ = try await approveShellAuthorization(id: action.identifier)
-    }
+    try await data(
+      "/api/browser/authorization-requests/\(action.identifier)/apply", method: "POST",
+      body: Data("{}".utf8))
   }
 }
