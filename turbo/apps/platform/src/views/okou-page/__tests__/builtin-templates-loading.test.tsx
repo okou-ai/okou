@@ -50,8 +50,8 @@ test("built-in template shelves load on demand with two-row skeletons and stay r
   expect(countSkeletons(documentShelf)).toBe(7);
 
   click(await within(types).findByText("Website"));
-  const websiteShelf = await screen.findByRole("group", {
-    name: "Website templates",
+  const websiteShelf = await screen.findByRole("region", {
+    name: "Website examples",
   });
   expect(websiteShelf).toHaveAttribute("aria-busy", "true");
   expect(countSkeletons(websiteShelf)).toBe(8);
