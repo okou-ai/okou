@@ -15,6 +15,7 @@ const {
   secure,
   internal,
   trustedFrame,
+  permissionRequestHandler,
   acceptsIdentity,
   previewAPI,
   canNavigate,
@@ -111,18 +112,7 @@ function configureNavigation(contents, origin, allowed) {
       ["media", "notifications"].includes(permission),
   );
   contents.session.setPermissionRequestHandler(
-    (wc, permission, callback, details) => {
-      const microphone =
-        permission === "media" &&
-        details.mediaTypes?.length === 1 &&
-        details.mediaTypes[0] === "audio";
-      callback(
-        wc === contents &&
-          details.isMainFrame &&
-          internal(details.requestingUrl, origin) &&
-          (microphone || permission === "notifications"),
-      );
-    },
+    permissionRequestHandler(contents, origin),
   );
 }
 

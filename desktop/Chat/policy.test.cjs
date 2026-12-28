@@ -4,6 +4,7 @@ const { test } = require("node:test");
 const {
   computerRequest,
   trustedFrame,
+  permissionRequestHandler,
   previewAPI,
   canNavigate,
   acceptsIdentity,
@@ -32,6 +33,29 @@ test("only the configured top frame can complete sign-in or refresh", () => {
     mainFrame.url = url;
     assert.equal(trustedFrame(event, sender, origin), false);
   }
+});
+test("only the chat main frame can copy links and it cannot read the clipboard", async () => {
+  const chat = {};
+  const handle = permissionRequestHandler(chat, origin);
+  const main = { isMainFrame: true, requestingUrl: origin + "/chats/123" };
+  const write = "clipboard-sanitized-write";
+  const request = (sender, permission, details) =>
+    new Promise((resolve) => handle(sender, permission, resolve, details));
+
+  assert.equal(await request(chat, write, main), true);
+  assert.equal(await request(chat, "clipboard-read", main), false);
+  assert.equal(await request({}, write, main), false);
+  assert.equal(
+    await request(chat, write, { ...main, isMainFrame: false }),
+    false,
+  );
+  assert.equal(
+    await request(chat, write, {
+      ...main,
+      requestingUrl: "https://clerk.okou.ai",
+    }),
+    false,
+  );
 });
 test("the Clerk origin is navigable only within the initial handoff", () => {
   const clerk = "https://clerk.okou.ai";
