@@ -296,6 +296,40 @@ function ImagePreviewActions({
   );
 }
 
+function useGalleryPreview() {
+  const open = useSet(openMarkdownArtifact$);
+  const openImage = useSet(openAttachmentLightbox$);
+  const signal = useGet(pageSignal$);
+  const menu = useDesktopFileMenu();
+  const preview = async (
+    item: ChatMedia,
+    imagePreviewMode?: ImagePreviewMode,
+  ) => {
+    if (item.card) {
+      await open({ ...item.card, imagePreviewMode }, signal);
+    } else if (item.kind === "image") {
+      await openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
+    }
+  };
+  return {
+    preview,
+    contextMenu(event: React.MouseEvent, item: ChatMedia) {
+      menu(event, {
+        url: item.url,
+        filename:
+          item.card?.signals.filename ?? attachmentFilenameFromUrl(item.url),
+        threadId: item.threadId,
+        label: item.label,
+        image: item.kind === "image",
+        preview: () => {
+          return preview(item, "sidebar");
+        },
+        shareAvailable: !!item.card,
+      });
+    },
+  };
+}
+
 function MediaPreviewLink({
   item,
   ready,
@@ -310,9 +344,7 @@ function MediaPreviewLink({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const open = useSet(openMarkdownArtifact$);
-  const openImage = useSet(openAttachmentLightbox$);
-  const signal = useGet(pageSignal$);
+  const { preview, contextMenu } = useGalleryPreview();
   const label = t(
     ($) => {
       return $.chat.attachments.previewFile;
@@ -322,33 +354,14 @@ function MediaPreviewLink({
     },
   );
   const showActions = item.kind === "image" && ready;
-  const menu = useDesktopFileMenu();
-  const preview = async (imagePreviewMode?: ImagePreviewMode) => {
-    if (item.card) {
-      await open({ ...item.card, imagePreviewMode }, signal);
-    } else if (item.kind === "image") {
-      await openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
-    }
-  };
   const openPreview = (mode?: ImagePreviewMode) => {
-    detach(preview(mode), Reason.DomCallback);
+    detach(preview(item, mode), Reason.DomCallback);
   };
   const link = (
     <a
       onContextMenu={(event) => {
         if (ready) {
-          menu(event, {
-            url: item.url,
-            filename:
-              item.card?.signals.filename ??
-              attachmentFilenameFromUrl(item.url),
-            threadId: item.threadId,
-            image: item.kind === "image",
-            preview: () => {
-              return preview("sidebar");
-            },
-            shareAvailable: !!item.card,
-          });
+          contextMenu(event, item);
         }
       }}
       href={item.url}
@@ -764,6 +777,7 @@ export function ChatMediaGalleryView({
   const row = { ...gallery, index };
   const select = useSet(selection.select$);
   const measureThumbnail = useSet(selection.measureThumbnail$);
+  const { contextMenu } = useGalleryPreview();
   if (items[0]?.layout) {
     return <ImageCollection gallery={gallery} />;
   }
@@ -782,6 +796,9 @@ export function ChatMediaGalleryView({
                   return (
                     <ToggleButton
                       key={media.url}
+                      onContextMenu={(event) => {
+                        contextMenu(event, media);
+                      }}
                       aria-label={`${position + 1} / ${items.length} · ${media.label}`}
                       selected={index === position}
                       onLoadCapture={({ target }) => {

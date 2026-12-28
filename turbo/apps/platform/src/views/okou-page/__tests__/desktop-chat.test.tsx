@@ -665,3 +665,24 @@ test("Mac Copy Message uses the same structured payload as the composer", async 
     });
   });
 });
+
+test("Mac reply sharing asks for an audience before any link is created", async () => {
+  const { reply, show } = await menuConversation();
+  show.mockResolvedValueOnce({ action: "shareReply" });
+  fireEvent.contextMenu(reply);
+  const menu = await screen.findByRole("menu");
+  expect(within(menu).getByText("Organization")).toBeVisible();
+});
+
+test("Mac Fork from Here keeps the original draft behind the fork dialog", async () => {
+  const { reply, show } = await menuConversation();
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this draft");
+  show.mockResolvedValueOnce({ action: "forkReply" });
+  fireEvent.contextMenu(reply);
+  const dialog = await screen.findByRole("dialog");
+  await expect(
+    within(dialog).findByRole("textbox", { name: "Message" }),
+  ).resolves.toBeVisible();
+  expect(editor).toHaveTextContent("Keep this draft");
+});

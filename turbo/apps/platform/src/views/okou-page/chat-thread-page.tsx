@@ -6472,6 +6472,7 @@ function UserMessageContent({
   onOpenMedia: (
     entry: Extract<UserMessageRenderPart, { type: "file" }>,
     kind: "image" | "video",
+    imagePreviewMode?: "sidebar",
   ) => void;
   document: UserMessageRenderDocument;
   /** Sits directly left of the bubble, for example the pending spinner. */
@@ -6501,6 +6502,9 @@ function UserMessageContent({
             signals={signals}
             filename={filename}
             attachment
+            preview={() => {
+              onOpenMedia(entry, kind, "sidebar");
+            }}
             onPreview={() => {
               onOpenMedia(entry, kind);
             }}
@@ -6856,7 +6860,7 @@ function PagedUserMessage({
                 folding={thread.userMessageFolding}
                 threadId={thread.threadId}
                 document={renderDocument}
-                onOpenMedia={({ part, signals }, kind) => {
+                onOpenMedia={({ part, signals }, kind, imagePreviewMode) => {
                   const input = {
                     threadId: thread.threadId,
                     filename: part.filenameSnapshot,
@@ -6867,7 +6871,12 @@ function PagedUserMessage({
                   };
                   openPreview(
                     kind === "image"
-                      ? { ...input, kind, sourceEventId: event.id }
+                      ? {
+                          ...input,
+                          kind,
+                          sourceEventId: event.id,
+                          imagePreviewMode,
+                        }
                       : { ...input, kind },
                   );
                 }}

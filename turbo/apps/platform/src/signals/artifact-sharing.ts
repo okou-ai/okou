@@ -1,4 +1,3 @@
-import { timeout } from "signal-timers";
 import {
   audienceOf,
   createAudienceChange,
@@ -258,22 +257,7 @@ function createAudienceSignals(
   };
 }
 
-function sameSharedFile(url: string, source: string) {
-  if (url === source) {
-    return true;
-  }
-  const file = authenticatedWebFile(url);
-  if (file) {
-    return file.id === authenticatedWebFile(source)?.id;
-  }
-  const ref = parseArtifactReference(url, location.origin);
-  return (
-    !!ref && ref.hash === parseArtifactReference(source, location.origin)?.hash
-  );
-}
-
 function createArtifactShareScope() {
-  const requested$ = state<{ url: string; signal: AbortSignal } | null>(null);
   const selection$ = state<{
     readonly source: ArtifactShareSource;
     readonly signal: AbortSignal;
@@ -323,7 +307,7 @@ function createArtifactShareScope() {
   const resetSession$ = resetSignal();
   const select$ = command(
     (
-      { get, set },
+      { set },
       source: ArtifactShareSource | null,
       parentSignal: AbortSignal,
     ) => {
@@ -333,16 +317,6 @@ function createArtifactShareScope() {
         return;
       }
       set(selection$, { source, signal });
-      const requested = get(requested$);
-      if (requested) {
-        set(requested$, null);
-        if (
-          !requested.signal.aborted &&
-          sameSharedFile(requested.url, source.url)
-        ) {
-          set(show$);
-        }
-      }
       signal.addEventListener(
         "abort",
         () => {
@@ -359,7 +333,6 @@ function createArtifactShareScope() {
   return {
     view$,
     session,
-    requested$,
     select$,
   };
 }
@@ -378,35 +351,3 @@ const shareScopes = Object.freeze({
 export function getArtifactShareScope(surface: keyof typeof shareScopes) {
   return shareScopes[surface];
 }
-
-// A sidebar selection resolves its file asynchronously. Only that same
-// file can consume the request, while the originating chat is still mounted.
-export const showDesktopSharing$ = command(
-  ({ get, set }, url: string, signal: AbortSignal) => {
-    const sidebar = getArtifactShareScope("sidebar");
-    set(sidebar.requested$, null);
-    for (const scope of [getArtifactShareScope("dialog"), sidebar]) {
-      const source = get(scope.view$)?.source;
-      if (source && sameSharedFile(url, source.url)) {
-        set(scope.session.show$);
-        return;
-      }
-    }
-    const request = { url, signal };
-    set(sidebar.requested$, request);
-    const clear = () => {
-      if (get(sidebar.requested$) === request) {
-        set(sidebar.requested$, null);
-      }
-    };
-    signal.addEventListener("abort", clear, { once: true });
-    timeout(
-      () => {
-        signal.removeEventListener("abort", clear);
-        clear();
-      },
-      10_000,
-      { signal },
-    );
-  },
-);

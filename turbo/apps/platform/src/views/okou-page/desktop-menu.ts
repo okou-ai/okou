@@ -1,12 +1,10 @@
+import { showDesktopSharing$ } from "../../signals/artifact-preview-sessions.ts";
 import { useSet } from "ccstate-react";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { MouseEvent } from "react";
 import { inSelection, type DesktopMenuChoice } from "../../lib/desktop-menu.ts";
 import { downloadAttachment$ } from "../../signals/attachment-download.ts";
-import {
-  showDesktopSharing$,
-  isShareableArtifactReference,
-} from "../../signals/artifact-sharing.ts";
+import { isShareableArtifactReference } from "../../signals/artifact-sharing.ts";
 import { quoteMedia$ } from "../../signals/chat-page/chat-thread-feedback.ts";
 import { isSafeMediaUrl } from "../../lib/media-url.ts";
 import { useChatMediaQuoteEnabled } from "./media-quote-button.tsx";
@@ -61,6 +59,7 @@ export function desktopMenu(
 interface FileTarget {
   url: string;
   filename: string;
+  label?: string;
   image?: boolean;
   threadId?: string;
   preview?: () => unknown;
@@ -83,7 +82,7 @@ export function useDesktopFileMenu() {
         ? () => {
             return quote(
               threadId,
-              { kind: "image", url, label: filename },
+              { kind: "image", url, label: target.label || filename },
               undefined,
               signal,
             );

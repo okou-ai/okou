@@ -1,3 +1,4 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import {
   cn,
@@ -73,7 +74,11 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
       imagePosition={
         thumbnails && `${thumbnails.index + 1} / ${thumbnails.images.length}`
       }
-      imageThumbnails={thumbnails && <ImageThumbnails {...thumbnails} />}
+      imageThumbnails={
+        thumbnails && (
+          <ImageThumbnails {...thumbnails} threadId={location.threadId} />
+        )
+      }
       imageNavigation={{
         keyboardOnly: Boolean(thumbnails),
         onPrevious: previous
@@ -117,7 +122,12 @@ function revealThumbnail(element: HTMLButtonElement | null) {
   element?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-function ImageThumbnails({ images, index }: ImageGalleryThumbnails) {
+function ImageThumbnails({
+  images,
+  index,
+  threadId,
+}: ImageGalleryThumbnails & { threadId: string }) {
+  const menu = useDesktopFileMenu();
   const move = useSet(navigateGallery$);
   return (
     <ScrollArea.Root className="group relative shrink-0 bg-muted/30 px-4 pb-2">
@@ -144,6 +154,21 @@ function ImageThumbnails({ images, index }: ImageGalleryThumbnails) {
             return (
               <ToggleButton
                 key={image.id}
+                onContextMenu={(event) => {
+                  const { url, filename, shareAvailable } = image.ref;
+                  menu(event, {
+                    url,
+                    filename,
+                    threadId,
+                    shareAvailable,
+                    image: true,
+                    preview: selected
+                      ? undefined
+                      : () => {
+                          move(image.id);
+                        },
+                  });
+                }}
                 ref={selected ? revealThumbnail : undefined}
                 selected={selected}
                 tabIndex={selected ? 0 : -1}
