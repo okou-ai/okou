@@ -309,8 +309,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "tongx@okou.ai",
     description:
       "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
-    enabled: false,
-    enabledUserHashes: ["4b458f22"],
+    enabled: true,
   },
   [FeatureSwitchKey.PresentationColorSwatches]: {
     maintainer: "bingjie@okou.ai",

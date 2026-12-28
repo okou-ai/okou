@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { sendComposerMessage } from "./chat-composer-template-gallery-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
@@ -12,8 +13,14 @@ import {
   findFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 const context = testContext();
-async function home() {
-  await setupPage({ context, path: "/" });
+async function home(
+  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
+) {
+  await setupPage({
+    context,
+    path: "/",
+    ...(featureSwitches ? { featureSwitches } : {}),
+  });
   await screen.findByRole("region", { name: "Find people" });
   return findComposerEditor();
 }
@@ -186,7 +193,9 @@ test("capability-home-page-006 Leaving Presentation for Find people sends the ed
 });
 test("capability-home-page-008 Switching type within an open tray keeps the draft and only card-to-tray changes start a home transition", async () => {
   const transitions = context.mocks.browser.viewTransition();
-  const editor = await home();
+  const editor = await home({
+    [FeatureSwitchKey.PresentationTemplatePage]: false,
+  });
   await fill(editor, "Keep my launch brief.");
   const prior = transitions.startedTypes.length;
   await cover("Create");
@@ -301,21 +310,25 @@ test("capability-home-page-012 An advanced workflow recommendation adds Morning 
     screen.findByText("Email replies", { exact: true }),
   ).resolves.toBeVisible();
 });
-async function applyPresentation() {
+async function applyPresentation(useAction = true) {
   await cover("Create");
   const tray = await screen.findByRole("tabpanel", { name: "Presentation" });
   const select = await findFastControl(
     "button",
-    /^(?:Select template )?Sunburst playroom$/,
+    useAction
+      ? "Use template Sunburst playroom"
+      : /^(?:Select template )?Sunburst playroom$/,
     tray,
   );
   click(select);
 }
 test("capability-home-page-011 Discovery and Presentation alternate while the greeting, selected template and draft persist", async () => {
-  const editor = await home();
+  const editor = await home({
+    [FeatureSwitchKey.PresentationTemplatePage]: false,
+  });
   await fill(editor, "Keep my launch brief.");
   await screen.findByTestId("chat-greeting");
-  await applyPresentation();
+  await applyPresentation(false);
   await waitFor(() => {
     expect(
       editor.querySelector("[data-composer-inline-template]"),

@@ -74,6 +74,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
     [FeatureSwitchKey.WorkspaceComputers, "released"],
     [FeatureSwitchKey.ProjectGitStatus, "released"],
+    [FeatureSwitchKey.PresentationTemplatePage, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
