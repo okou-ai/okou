@@ -254,6 +254,49 @@ test("platform-feed-events-013 the localized pause timestamp and destination des
   expect(link).toHaveTextContent("Daily work summary");
   expect(link).toHaveAttribute("href", pathTo(item));
   expect(card).not.toHaveTextContent(item.content.workspaceId);
+  expect(card).toHaveTextContent("Stopped after 3 failed runs in a row.");
+  expect(card).not.toHaveTextContent("Last error:");
+});
+
+test("paused automation shows the concise last failure reason and hides unknown reasons", async () => {
+  const item: AutomationDisabledEvent = {
+    ...pausedEvent(),
+    content: {
+      ...pausedEvent().content,
+      automationDescription: "Summarize workspace updates every morning",
+      lastFailureReason: "execution_timeout",
+      recoveryScheduled: false,
+    },
+  };
+  await showEvent(item);
+  const card = await screen.findByRole("article", {
+    name: "Automation paused",
+  });
+  expect(card).toHaveTextContent(
+    "Stopped after 3 failed runs in a row. Last error: Time limit reached",
+  );
+  const link = await findFastControl("link", "View automation", card);
+  expect(link).toHaveTextContent("Daily work summary");
+  expect(link).toHaveTextContent("Summarize workspace updates every morning");
+  expect(card).not.toHaveTextContent(
+    "An automatic recovery attempt was scheduled.",
+  );
+});
+
+test("paused automation omits last error copy when the failure reason is unknown", async () => {
+  const item: AutomationDisabledEvent = {
+    ...pausedEvent(),
+    content: {
+      ...pausedEvent().content,
+      lastFailureReason: "unknown",
+    },
+  };
+  await showEvent(item);
+  const card = await screen.findByRole("article", {
+    name: "Automation paused",
+  });
+  expect(card).toHaveTextContent("Stopped after 3 failed runs in a row.");
+  expect(card).not.toHaveTextContent("Last error:");
 });
 
 test("platform-feed-events-011 the system-managed automation is enabled and read-only", async () => {

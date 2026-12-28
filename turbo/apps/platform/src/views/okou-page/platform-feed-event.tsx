@@ -2,9 +2,15 @@ import type {
   AutomationDisabledEvent,
   PurchasedCreditExpiryEvent,
 } from "@okouai/api-contracts/contracts/feed";
+import {
+  normalizeRunFailureReason,
+  type KnownRunFailureReason,
+  type RunFailureReasonToken,
+} from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { CircleCheck } from "lucide-react";
+import { ArrowUpRight, CircleCheck } from "lucide-react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button } from "@okouai/ui";
 import {
@@ -22,6 +28,177 @@ import { ForYouCardHeading } from "./for-you-card-heading.tsx";
 
 const CREDIT_DETAIL_ROW =
   "grid gap-1 py-4 @min-[24rem]/suggestion:py-5 @min-[24rem]/suggestion:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] @min-[24rem]/suggestion:items-baseline @min-[24rem]/suggestion:gap-4";
+
+const AUTOMATION_OBJECT_ROW =
+  "relative mt-5 flex items-center justify-between gap-3 rounded-surface-compact bg-card px-4 py-3 text-left shadow-[0_1px_2px_rgb(37_33_33/0.04)] transition-[background-color,box-shadow] duration-150 ease-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-border after:transition-[border-color] after:duration-150 after:ease-surface hover:bg-card hover:shadow-surface hover:after:border-control-border active:bg-state-pressed-overlay";
+
+type FailureLabelFormatter = (t: TFunction<"common">) => string;
+
+const PAUSED_FAILURE_LABELS = Object.freeze({
+  execution_timeout: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.timeoutTitle;
+    });
+  },
+  session_history_limit: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.sessionHistoryTitle;
+    });
+  },
+  guest_root_filesystem_full: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.filesystemFullTitle;
+    });
+  },
+  guest_home_filesystem_full: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.filesystemFullTitle;
+    });
+  },
+  insufficient_credits: (t) => {
+    return t(($) => {
+      return $.chat.billing.outOfCredits;
+    });
+  },
+  provider_insufficient_credits: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.providerBalanceTitle;
+    });
+  },
+  invalid_api_key: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.invalidApiKeyTitle;
+    });
+  },
+  invalid_credentials: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.invalidCredentialsTitle;
+    });
+  },
+  terms_acceptance_required: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.termsTitle;
+    });
+  },
+  account_verification_required: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.accountVerificationTitle;
+    });
+  },
+  google_account_verification_required: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.googleAccountVerificationTitle;
+    });
+  },
+  context_window_exceeded: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.contextWindowTitle;
+    });
+  },
+  input_too_large: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.inputTooLargeTitle;
+    });
+  },
+  provider_image_too_large: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.inputTooLargeTitle;
+    });
+  },
+  output_token_limit: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.outputLimitTitle;
+    });
+  },
+  provider_rate_limited: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.providerRateLimitedTitle;
+    });
+  },
+  provider_overloaded: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.capacityTitle;
+    });
+  },
+  provider_stream_timeout: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.providerStreamTimeoutTitle;
+    });
+  },
+  provider_request_timeout: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.providerStreamTimeoutTitle;
+    });
+  },
+  provider_queue_timeout: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.providerQueueTimeoutTitle;
+    });
+  },
+  codex_access_program_unavailable: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.accessProgramTitle;
+    });
+  },
+  provider_server_error: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.providerServerErrorTitle;
+    });
+  },
+  provider_bad_request: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.providerBadRequestTitle;
+    });
+  },
+  response_connection_lost: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.connectionLostTitle;
+    });
+  },
+  safety_policy_refusal: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.safetyTitle;
+    });
+  },
+  reconnect_required: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.reconnectTitle;
+    });
+  },
+  unsupported_model: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.unavailableTitle;
+    });
+  },
+  provider_model_restricted: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.unavailableTitle;
+    });
+  },
+  usage_limit: (t) => {
+    return t(($) => {
+      return $.chat.errors.recovery.usageFallbackTitle;
+    });
+  },
+  unknown: null,
+  finalization_failed: null,
+  heartbeat_failed: null,
+  provider_stream_error: null,
+  firewall_auth_failed: null,
+  guest_memory_oom_killed: null,
+  sandbox_dns_readiness_failed: null,
+} satisfies Record<KnownRunFailureReason, FailureLabelFormatter | null>);
+
+function resolvePausedFailureLabel(
+  reason: RunFailureReasonToken | undefined,
+  t: TFunction<"common">,
+): string | null {
+  if (!reason) {
+    return null;
+  }
+  const formatter = PAUSED_FAILURE_LABELS[normalizeRunFailureReason(reason)];
+  return formatter ? formatter(t) : null;
+}
 
 export function PlatformFeedEvent({
   entry,
@@ -74,30 +251,15 @@ export function PlatformFeedEvent({
               content={content}
             />
           </ForYouCardBody>
-          <footer className="flex shrink-0 items-center justify-between gap-3 pt-5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="default"
-                disabled={busy}
-                pending={activation.state === "loading"}
-                onClick={() => {
-                  detach(
-                    enable(content.automationId, signal),
-                    Reason.DomCallback,
-                  );
-                }}
-              >
-                {t(($) => {
-                  return $.feedEvents.automationDisabled.enable;
-                })}
-              </Button>
-              <Button variant="quiet" {...dismissProps}>
-                {t(($) => {
-                  return $.chat.agentSuggestions.dismiss;
-                })}
-              </Button>
-            </div>
-          </footer>
+          <PausedAutomationFooter
+            disabledAt={content.disabledAt}
+            busy={busy}
+            enabling={activation.state === "loading"}
+            dismissProps={dismissProps}
+            onEnable={() => {
+              detach(enable(content.automationId, signal), Reason.DomCallback);
+            }}
+          />
         </>
       )}
       {!busy &&
@@ -190,7 +352,7 @@ function PausedAutomationDetails({
   readonly content: AutomationDisabledEvent["content"];
 }) {
   const { t } = useTranslation();
-  const dateTimeFormat = useLastResolved(displayZonedDateTimeFormat$);
+  const failureReason = resolvePausedFailureLabel(content.lastFailureReason, t);
   return (
     <>
       <ForYouCardHeading
@@ -199,65 +361,131 @@ function PausedAutomationDetails({
         title={t(($) => {
           return $.feedEvents.automationDisabled.title;
         })}
-        description={content.automationDescription ?? undefined}
         source={
-          <Link
-            pathname={ROUTES.workflowDetailAutomations}
-            options={{
-              pathParams: { workflowId: content.workflowId },
-              searchParams: new URLSearchParams({
-                automationId: content.automationId,
-                workspaceId: content.workspaceId,
-              }),
-            }}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-block max-w-full truncate rounded-md text-sm text-muted-foreground underline decoration-border underline-offset-4 hover:bg-state-hover hover:text-foreground"
-            aria-label={t(($) => {
-              return $.feedEvents.automationDisabled.viewAutomation;
+          <span className="text-[13px] text-muted-foreground">
+            {t(($) => {
+              return $.feedEvents.automationDisabled.systemSource;
             })}
-          >
-            {content.automationName}
-          </Link>
+          </span>
         }
       />
-      <div className="mt-5 mb-6 space-y-3 rounded-surface-compact bg-muted p-4">
-        <p className="text-sm text-muted-foreground">
+      <p className="mt-2 text-sm leading-6 text-pretty text-muted-foreground">
+        {t(
+          ($) => {
+            return $.feedEvents.automationDisabled.reason;
+          },
+          { count: content.consecutiveFailures },
+        )}
+        {failureReason ? (
+          <>
+            {" "}
+            <span className="font-medium text-foreground">
+              {t(
+                ($) => {
+                  return $.feedEvents.automationDisabled.lastError;
+                },
+                { reason: failureReason },
+              )}
+            </span>
+          </>
+        ) : null}
+      </p>
+      <Link
+        pathname={ROUTES.workflowDetailAutomations}
+        options={{
+          pathParams: { workflowId: content.workflowId },
+          searchParams: new URLSearchParams({
+            automationId: content.automationId,
+            workspaceId: content.workspaceId,
+          }),
+        }}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={AUTOMATION_OBJECT_ROW}
+        aria-label={t(($) => {
+          return $.feedEvents.automationDisabled.viewAutomation;
+        })}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium leading-5 text-foreground">
+            {content.automationName}
+          </span>
+          {content.automationDescription ? (
+            <span className="mt-0.5 block truncate text-[13px] leading-5 text-muted-foreground">
+              {content.automationDescription}
+            </span>
+          ) : null}
+        </span>
+        <ArrowUpRight
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+      </Link>
+      {content.recoveryScheduled ? (
+        <p className="mt-3 text-xs leading-5 text-muted-foreground">
           {t(($) => {
-            return $.feedEvents.automationDisabled.systemSource;
+            return $.feedEvents.automationDisabled.recoveryScheduled;
           })}
         </p>
-        <p className="text-base leading-6 text-foreground">
+      ) : null}
+    </>
+  );
+}
+
+function PausedAutomationFooter({
+  disabledAt,
+  busy,
+  enabling,
+  dismissProps,
+  onEnable,
+}: {
+  readonly disabledAt: string;
+  readonly busy: boolean;
+  readonly enabling: boolean;
+  readonly dismissProps: {
+    readonly disabled: boolean;
+    readonly pending: boolean;
+    readonly onClick: () => void;
+  };
+  readonly onEnable: () => void;
+}) {
+  const { t } = useTranslation();
+  const dateTimeFormat = useLastResolved(displayZonedDateTimeFormat$);
+  return (
+    <footer className="mt-5 flex shrink-0 flex-wrap items-center justify-between gap-3">
+      {dateTimeFormat ? (
+        <time
+          dateTime={disabledAt}
+          className="text-[13px] tabular-nums text-muted-foreground"
+        >
           {t(
             ($) => {
-              return $.feedEvents.automationDisabled.reason;
+              return $.feedEvents.automationDisabled.disabledAt;
             },
-            { count: content.consecutiveFailures },
+            {
+              time: dateTimeFormat.format(new Date(disabledAt)),
+            },
           )}
-        </p>
-        {content.recoveryScheduled && (
-          <p className="text-sm leading-6 text-muted-foreground">
-            {t(($) => {
-              return $.feedEvents.automationDisabled.recoveryScheduled;
-            })}
-          </p>
-        )}
-        {dateTimeFormat ? (
-          <time
-            dateTime={content.disabledAt}
-            className="block text-sm text-muted-foreground"
-          >
-            {t(
-              ($) => {
-                return $.feedEvents.automationDisabled.disabledAt;
-              },
-              {
-                time: dateTimeFormat.format(new Date(content.disabledAt)),
-              },
-            )}
-          </time>
-        ) : null}
+        </time>
+      ) : null}
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        <Button variant="quiet" size="sm" {...dismissProps}>
+          {t(($) => {
+            return $.chat.agentSuggestions.dismiss;
+          })}
+        </Button>
+        <Button
+          variant="default"
+          size="sm"
+          disabled={busy}
+          pending={enabling}
+          onClick={onEnable}
+        >
+          {t(($) => {
+            return $.feedEvents.automationDisabled.enable;
+          })}
+        </Button>
       </div>
-    </>
+    </footer>
   );
 }

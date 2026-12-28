@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { chatThreadMuteContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
+import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -116,7 +117,7 @@ async function triggerAndFailManualRun(args: {
   readonly actor: ApiTestUser;
   readonly automationId: string;
   readonly error?: string;
-  readonly failureReason?: "insufficient_credits";
+  readonly failureReason?: RunFailureReasonToken;
   readonly onBeforeComplete?: (chatThreadId: string) => Promise<void>;
   readonly redeliverCompletion?: boolean;
 }) {
@@ -696,6 +697,61 @@ describe("recurring automation auto-disable platform feed events", () => {
         );
         expect(events.body.items).toHaveLength(expectedCount);
       }
+    },
+  );
+
+  it(
+    "automation-disabled-feed-events-005 enriches paused automation events with the latest failed run reason",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(new Date(FIXED_TIME_ISO));
+      const owner = await setupFeedOwner();
+      const workflowId = await workflowsBdd.createWorkflow(owner, {
+        name: `failure-reason-${randomUUID().slice(0, 8)}`,
+        visibility: "private",
+      });
+      const automation = await accept(
+        automationsApi.create({
+          headers: asUser(owner),
+          params: { workflowId },
+          body: {
+            kind: "schedule",
+            schedule: {
+              type: "cron",
+              cronExpression: "* * * * *",
+              timezone: "UTC",
+            },
+          },
+        }),
+        [201],
+      );
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await triggerAndFailManualRun({
+          actor: owner,
+          automationId: automation.body.id,
+        });
+      }
+      await triggerAndFailManualRun({
+        actor: owner,
+        automationId: automation.body.id,
+        failureReason: "execution_timeout",
+      });
+
+      const events = await accept(
+        feedApi.list({ headers: asUser(owner), query: { type: "event" } }),
+        [200],
+      );
+      expect(events.body.items).toHaveLength(1);
+      const item = events.body.items[0];
+      if (
+        !item ||
+        item.type !== "event" ||
+        item.content.eventType !== "automation-disabled"
+      ) {
+        throw new Error("Expected automation-disabled event");
+      }
+      expect(item.content.lastFailureReason).toBe("execution_timeout");
     },
   );
 });

@@ -14,6 +14,7 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { composerDraftSchema } from "../validators/chat-threads";
 import { apiErrorSchema } from "./errors";
+import { runFailureReasonTokenSchema } from "./run-failure-reasons";
 
 export {
   SUGGESTION_RETENTION_MS,
@@ -202,6 +203,7 @@ const automationDisabledEventSchema = platformEventBaseSchema.extend({
     workspaceId: string().min(1),
     automationName: string().min(1).max(200),
     automationDescription: string().min(1).max(1024).optional(),
+    lastFailureReason: runFailureReasonTokenSchema.optional(),
     disabledAt: iso.datetime(),
     consecutiveFailures: number().int().positive(),
     recoveryScheduled: boolean(),

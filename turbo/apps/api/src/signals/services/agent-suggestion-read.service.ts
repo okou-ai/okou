@@ -28,6 +28,12 @@ import {
   sql,
 } from "drizzle-orm";
 import { memberReflections } from "@okouai/db/schema/proactive-schedule";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
+import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
+import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { reflectionEnabled } from "./proactive-reflection";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import {
@@ -151,6 +157,54 @@ const feedAutomationDescriptions$ = command(
   },
 );
 
+/** Resolve the latest failed run's reason token for paused automations owned by the member. */
+const feedAutomationLastFailureReasons$ = command(
+  async (
+    { get },
+    owner: Owner,
+    automationIds: readonly string[],
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
+    if (auth.tokenType !== "session" || automationIds.length === 0) {
+      return new Map<string, RunFailureReasonToken>();
+    }
+    const rows = await get(db$)
+      .select({
+        automationId: workflowAutomations.id,
+        eventType: chatEvents.eventType,
+        failureReason: chatEvents.failureReason,
+      })
+      .from(workflowAutomations)
+      .innerJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.runId, workflowAutomations.lastRunId),
+          eq(chatEvents.orgId, owner.orgId),
+          eq(chatEvents.userId, owner.userId),
+          chatEventTerminalPredicate(chatEvents.eventType),
+        ),
+      )
+      .where(
+        and(
+          eq(workflowAutomations.orgId, owner.orgId),
+          eq(workflowAutomations.ownerUserId, owner.userId),
+          inArray(workflowAutomations.id, automationIds),
+        ),
+      );
+    signal.throwIfAborted();
+    return new Map(
+      rows.flatMap(({ automationId, eventType, failureReason }) => {
+        return eventType === "run.failed" &&
+          failureReason !== null &&
+          failureReason !== "unknown"
+          ? ([[automationId, failureReason]] as const)
+          : [];
+      }),
+    );
+  },
+);
+
 // Native caches replay the displayed snapshot after storage expiry. Project in
 // this response owner before signing; the route transform stays idempotent.
 // Remove this pre-sign projection with the native transforms in #53163.
@@ -235,16 +289,37 @@ export const readActiveFeedCards$ = command(
       );
       return { ...item, state: cardState(item.state) };
     });
-    const descriptions = await set(
-      feedAutomationDescriptions$,
-      items.flatMap((item) => {
-        return item.type === "event" &&
-          item.content.eventType === "automation-disabled"
-          ? [item.content.workflowId]
-          : [];
-      }),
-      signal,
-    );
+    const pausedEvents = items.flatMap((item) => {
+      return item.type === "event" &&
+        item.content.eventType === "automation-disabled"
+        ? [item.content]
+        : [];
+    });
+    const [descriptions, failureReasons] = await Promise.all([
+      set(
+        feedAutomationDescriptions$,
+        [
+          ...new Set(
+            pausedEvents.map((content) => {
+              return content.workflowId;
+            }),
+          ),
+        ],
+        signal,
+      ),
+      set(
+        feedAutomationLastFailureReasons$,
+        owner,
+        [
+          ...new Set(
+            pausedEvents.map((content) => {
+              return content.automationId;
+            }),
+          ),
+        ],
+        signal,
+      ),
+    ]);
     signal.throwIfAborted();
     const cards = items.map((item) => {
       if (
@@ -254,10 +329,15 @@ export const readActiveFeedCards$ = command(
         return item;
       }
       const description = descriptions.get(item.content.workflowId)?.trim();
-      return description
+      const lastFailureReason = failureReasons.get(item.content.automationId);
+      return description || lastFailureReason
         ? {
             ...item,
-            content: { ...item.content, automationDescription: description },
+            content: {
+              ...item.content,
+              ...(description ? { automationDescription: description } : {}),
+              ...(lastFailureReason ? { lastFailureReason } : {}),
+            },
           }
         : item;
     });

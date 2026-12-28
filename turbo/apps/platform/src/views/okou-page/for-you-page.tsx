@@ -85,13 +85,10 @@ function SuggestionSendStatus({
   ) : null;
 }
 
-function isCreditReminder(
+function isCompactPlatformEvent(
   card: ForYouDeck["cards"][number] | ForYouDeck["settled"][number] | undefined,
 ) {
-  return (
-    card?.kind === "event" &&
-    card.entry.item.content.eventType === "purchased-credit-expiry"
-  );
+  return card?.kind === "event";
 }
 
 function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
@@ -101,8 +98,8 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
   const count = deck.remainingIds?.length;
   const complete = count === 0 && cards.length === 0;
   const foreground = cards[0];
-  // Keep the last reminder content-sized through its exit animation.
-  const compact = isCreditReminder(foreground ?? settled.at(-1));
+  // Keep platform event cards content-sized through their exit animation.
+  const compact = isCompactPlatformEvent(foreground ?? settled.at(-1));
   const displayed = [...(foreground ? [foreground] : []), ...settled];
   return (
     <div className={cn(STACK_FRAME, compact && "before:hidden")}>
@@ -134,7 +131,7 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
               outcome
                 ? cn(
                     "pointer-events-none inset-0 z-5 motion-safe:animate-card-fly-out motion-reduce:invisible",
-                    isCreditReminder(card) && "bottom-auto",
+                    isCompactPlatformEvent(card) && "bottom-auto",
                     // The last card keeps its layout footprint while it
                     // flies away, so completion does not move its origin.
                     complete && entry === settled.at(-1)?.entry
