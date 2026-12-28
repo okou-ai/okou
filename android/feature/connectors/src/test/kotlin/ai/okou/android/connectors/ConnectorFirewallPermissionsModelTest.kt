@@ -143,6 +143,29 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
     }
 
     @Test
+    fun cardReceiptReplacesBothPermissionReadsBeforeTheirOldRepliesArrive() {
+        val changes = MutableSharedFlow<Invalidation>()
+        withCalPerms(invalidations = changes) { fixture, model ->
+            val captured = CountDownLatch(2)
+            withLatch({ release ->
+                fixture.onPermissionReadReply = { captured.signalAndAwait { release.await() } }
+            }) {
+                model.showPermissions()
+                captured.awaitReady()
+                fixture.onPermissionReadReply = null
+                val tool = "find_time"
+                fixture.firewallCatalogNamesForSlug = { listOf(CAL_READ, tool) }
+                fixture.grant(tool, "allow")
+                changes.emit(Invalidation.CardApplied("calendar"))
+                val updated = model.await {
+                    it.permissions.data?.supports(tool) == true && it.policy(tool) == Policy.Allow
+                }
+                assertTrue(updated.canEditPermissions)
+            }
+        }
+    }
+
+    @Test
     fun remoteResetRemovesPersonalToolsAndKeepsEditsToOtherPermissions() {
         val changes = MutableSharedFlow<Invalidation>()
         val tool = "find_time"
