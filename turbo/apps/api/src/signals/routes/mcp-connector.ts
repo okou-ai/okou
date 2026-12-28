@@ -1,0 +1,722 @@
+import { randomUUID } from "node:crypto";
+import { mcpConnectContract } from "@okouai/api-contracts/contracts/mcp-connect";
+import {
+  extractFirewallTemplateReferences,
+  type FirewallApi,
+  type Firewall,
+} from "@okouai/connectors/firewall-types";
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import { matchFirewallRequestDecision } from "@okouai/connectors/firewall-rule-matcher";
+import { contentBundleKey } from "@okouai/core/content-bundle";
+import { CONNECTOR_PERMISSION_PATHS } from "@okouai/core/integration-routes";
+import { connectors } from "@okouai/db/runtime/connector";
+import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
+import { command, computed } from "ccstate";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { infer as Infer } from "zod";
+import { env } from "../../lib/env";
+import { badRequestMessage, providerUnavailable } from "../../lib/error";
+import { nowDate } from "../../lib/time";
+import { organizationAuthContext$ } from "../auth/auth-context";
+import { authRoute } from "../auth/auth-route";
+import { bodyResultOf } from "../context/request";
+import { db$ } from "../external/db";
+import { signPresignedGetUrl$ } from "../external/s3";
+import type { RouteEntry } from "../route-entry";
+import { resolveTemplates } from "../services/agent-webhook-firewall-auth.service";
+import {
+  builtinConnectorCredentialRuntimeValueRef,
+  loadBuiltinConnectorCredentialConnection$,
+  loadBuiltinConnectorCredentialValues$,
+  refreshBuiltinConnectorCredentialAccess$,
+  type BuiltinConnectorCredentialConnection,
+} from "../services/builtin-connector-credential-runtime.service";
+import {
+  readConnectorRuntimeAuthSelection$,
+  type ConnectorRuntimeAuthSelection,
+} from "../services/connector-catalog-slug-source.service";
+import { builtinConnectorSearch$ } from "../services/connector-data.service";
+import { readActiveNetworkPolicyRefreshes$ } from "../services/connector-network-policy-refresh.service";
+import { connectorPermissionGrantOwner } from "../services/connector-permissions-sql";
+import {
+  connectedSkillBundle,
+  connectedSkillSlugs,
+} from "../services/connector-skill.service";
+import { runnerCredentialsAllowed } from "../services/connector-tool-route";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { blocksLegacyFileRoute } from "../services/google-workspace-access";
+import { memberConnectorAccountAllowedSql } from "../services/member-connector-account-access";
+import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fetch.service";
+import {
+  readBoundedResponseText,
+  safeSync,
+  safeUrlParse,
+  settle,
+} from "../utils";
+
+const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
+const skills$ = connectedSkillSlugs(organizationAuthContext$);
+const searchBody$ = bodyResultOf(mcpConnectContract.search);
+const skill$ = connectedSkillBundle(
+  organizationAuthContext$,
+  computed(async (get) => {
+    const body = await get(searchBody$);
+    return { slug: body.ok ? body.data.query : "" };
+  }),
+);
+function setupUrl(slug: string, id?: string) {
+  return new URL(
+    `/connectors/${slug}/${id ? `reconnect/${id}` : "connect"}`,
+    env("APP_URL"),
+  ).href;
+}
+const search$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const parsed = await get(searchBody$);
+  signal.throwIfAborted();
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  const { query, limit } = parsed.data;
+  const { userId, orgId } = get(organizationAuthContext$);
+  const result = await set(builtinConnectorSearch$, {
+    keyword: query,
+    limit: limit ?? 8,
+    custom: [],
+    features: await get(features$),
+    skillSlugs: await get(skills$),
+  });
+  signal.throwIfAborted();
+  const slugs = result.connectors.map((c) => {
+    return c.slug;
+  });
+  const accounts = await get(db$)
+    .select({
+      slug: connectors.connectorSlug,
+      id: connectors.id,
+      email: connectors.externalEmail,
+      username: connectors.externalUsername,
+      needsReconnect: connectors.needsReconnect,
+    })
+    .from(connectors)
+    .where(
+      and(
+        eq(connectors.userId, userId),
+        eq(connectors.orgId, orgId),
+        inArray(connectors.connectorSlug, slugs),
+        memberConnectorAccountAllowedSql(),
+      ),
+    );
+  signal.throwIfAborted();
+  const bundle = accounts.some((a) => {
+    return a.slug === query && !a.needsReconnect;
+  })
+    ? await get(skill$)
+    : undefined;
+  const skill = bundle
+    ? {
+        ...bundle,
+        downloadUrl: await set(signPresignedGetUrl$, {
+          bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+          key: contentBundleKey(bundle.sha256),
+          publicEndpoint: true,
+          expiresInSeconds: 60,
+          responseCacheControl: "private, no-store",
+        }),
+      }
+    : undefined;
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: {
+      total: result.total,
+      connectors: result.connectors.map(
+        ({ slug, label, description, skillAvailable }) => {
+          const matches = accounts.filter((a) => {
+            return a.slug === slug;
+          });
+          const connected = matches.some((a) => {
+            return !a.needsReconnect;
+          });
+          return {
+            slug,
+            label,
+            description,
+            connected,
+            accounts: matches.map(({ id, username, email, needsReconnect }) => {
+              return {
+                id,
+                username,
+                email,
+                needsReconnect,
+                ...(needsReconnect
+                  ? { authorizationUrl: setupUrl(slug, id) }
+                  : {}),
+              };
+            }),
+            authorizationUrl: setupUrl(slug),
+            skillAvailable: skillAvailable && connected,
+            ...(slug === query && skill ? { skill } : {}),
+          };
+        },
+      ),
+    },
+  };
+});
+
+type Input = Infer<typeof mcpConnectContract.request.body>;
+function denied(reason: string, authorizationUrl?: string) {
+  return {
+    status: 403 as const,
+    body: { error: { code: "FORBIDDEN", message: reason }, authorizationUrl },
+  };
+}
+function target(input: Input, firewall: Firewall) {
+  // The only authority for a destination is a fixed, published HTTPS API.
+  const bases = firewall.apis.flatMap((api) => {
+    const base = safeUrlParse(api.base);
+    return base &&
+      !api.hostPolicy &&
+      !/[{}*$]/u.test(api.base) &&
+      base.protocol === "https:" &&
+      !base.port &&
+      !base.username &&
+      !base.password
+      ? [base]
+      : [];
+  });
+  const origins = new Set(
+    bases.map((base) => {
+      return base.origin;
+    }),
+  );
+  const raw =
+    input.url.startsWith("/") &&
+    !input.url.startsWith("//") &&
+    origins.size === 1
+      ? bases[0]?.origin + input.url
+      : input.url;
+  const url = safeUrlParse(raw);
+  if (
+    !url ||
+    !origins.has(url.origin) ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.href !== raw
+  ) {
+    return;
+  }
+  return url;
+}
+
+function permissionError(
+  owner: { userId: string; orgId: string; target: { connectorSlug: string } },
+  permissions: readonly string[],
+  rules: readonly { permission: string; action: string }[],
+) {
+  if (
+    !permissions.length ||
+    permissions.length > 20 ||
+    rules.some((rule) => {
+      return rule.action === "deny" && permissions.includes(rule.permission);
+    })
+  ) {
+    return denied("Endpoint is not approved for this connector");
+  }
+  const link = new URL(CONNECTOR_PERMISSION_PATHS.batch, env("APP_URL"));
+  link.searchParams.set("userId", owner.userId);
+  link.searchParams.set("orgId", owner.orgId);
+  link.searchParams.set(
+    "items",
+    JSON.stringify(
+      permissions.map((permission) => {
+        return { connectorSlug: owner.target.connectorSlug, permission };
+      }),
+    ),
+  );
+  link.searchParams.set("action", "allow");
+  return denied("User approval required", link.href);
+}
+
+const check$ = command(
+  async (
+    { get, set },
+    args: {
+      input: Input;
+      snapshot: ConnectorRuntimeAuthSelection;
+      firewall: Firewall;
+      url: URL;
+      connection: BuiltinConnectorCredentialConnection;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { userId, orgId } = get(organizationAuthContext$);
+    const { input, snapshot, firewall, url, connection } = args;
+    const connectorSlug = input.connector;
+    const owner = {
+      userId,
+      orgId,
+      target: { kind: "builtin" as const, connectorSlug },
+    };
+    const db = get(db$);
+    const [current] = await db
+      .select({ id: connectors.id })
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.userId, userId),
+          eq(connectors.orgId, orgId),
+          eq(connectors.connectorSlug, connectorSlug),
+          eq(connectors.id, connection.connectorId),
+          eq(connectors.needsReconnect, false),
+          eq(sql`${connectors.updatedAt}::text`, connection.stateRevision),
+          memberConnectorAccountAllowedSql(),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!current) {
+      return {
+        error: denied(
+          "Account access is unavailable",
+          new URL("/connectors", env("APP_URL")).href,
+        ),
+      };
+    }
+    const rules = await db
+      .select({
+        permission: connectorPermissionGrants.permission,
+        action: connectorPermissionGrants.action,
+        expiresAt: connectorPermissionGrants.expiresAt,
+      })
+      .from(connectorPermissionGrants)
+      .where(connectorPermissionGrantOwner(owner));
+    signal.throwIfAborted();
+    const [currentPolicy] = await set(readActiveNetworkPolicyRefreshes$, {
+      connectorSlugs: [connectorSlug],
+      snapshot,
+      memberRules: rules.map((rule) => {
+        return { ...rule, connectorSlug };
+      }),
+    });
+    signal.throwIfAborted();
+    if (!currentPolicy) {
+      return { error: denied("No HTTP policy is available") };
+    }
+    const policy = currentPolicy.networkPolicy;
+    const decision = matchFirewallRequestDecision(
+      [firewall],
+      input.method,
+      url.href,
+      { [firewall.name]: policy },
+      { status: "present", value: connectorSlug },
+    );
+    // The catalog models ungranted write permissions as default-denied.
+    // Only a user can change those. An explicit refusal stays final.
+    if (decision.kind === "block" && decision.reason === "permission_denied") {
+      return { error: permissionError(owner, decision.permissions, rules) };
+    }
+    if (decision.kind !== "allow" || !decision.permission) {
+      return { error: denied("Endpoint is not approved for this connector") };
+    }
+    const api = firewall.apis.find((item) => {
+      return item.base === decision.base;
+    });
+    if (
+      !api ||
+      safeUrlParse(api.base)?.origin !== url.origin ||
+      api.hostPolicy ||
+      api.auth.base ||
+      api.auth.awsSigv4 ||
+      api.auth.query ||
+      !runnerCredentialsAllowed(snapshot, connectorSlug, {
+        base: api.base,
+        routingVariables: {},
+      }) ||
+      (connectorSlug === "google-drive" &&
+        blocksLegacyFileRoute(await get(features$), {
+          connectorSlug,
+          base: api.base,
+        }))
+    ) {
+      return {
+        error: denied("This endpoint requires a different connector transport"),
+      };
+    }
+    return { api };
+  },
+);
+
+const headers$ = command(
+  async (
+    { get, set },
+    connection: BuiltinConnectorCredentialConnection,
+    api: FirewallApi,
+    signal: AbortSignal,
+  ) => {
+    const references = extractFirewallTemplateReferences([api]);
+    if (!references.secrets.length || references.vars.length) {
+      return;
+    }
+    const bindings = new Map<string, string>();
+    for (const key of references.secrets) {
+      const ref = builtinConnectorCredentialRuntimeValueRef(connection, key);
+      if (!ref) {
+        return;
+      }
+      bindings.set(key, ref);
+    }
+    const values = await set(
+      loadBuiltinConnectorCredentialValues$,
+      {
+        connection,
+        featureSwitchContext: await get(features$),
+        valueRefs: [...bindings.values()],
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    const secrets: Record<string, string> = {};
+    for (const [key, ref] of bindings) {
+      const value = values.get(ref);
+      if (!value) {
+        return;
+      }
+      secrets[key] = value;
+    }
+    const resolved = resolveTemplates({
+      authHeaders: api.auth.headers ?? {},
+      secrets,
+      vars: {},
+    });
+    return {
+      headers: resolved.headers,
+      redact: [...Object.values(secrets), ...Object.values(resolved.headers)],
+    };
+  },
+);
+
+function clientHeaders(input: Input) {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(input.headers ?? {})) {
+    if (
+      !/^(?:accept|content-type|if-match|if-none-match|notion-version|x-github-api-version|idempotency-key)$/iu.test(
+        name,
+      ) ||
+      !/^[\x20-\x7e]*$/u.test(value)
+    ) {
+      return;
+    }
+    headers.set(name, value);
+  }
+  if (input.body !== undefined) {
+    if (input.method === "GET" || input.method === "HEAD") {
+      return;
+    }
+    if (!headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+  }
+  return headers;
+}
+
+async function send(
+  input: Input,
+  url: URL,
+  headers: Headers,
+  redact: readonly string[],
+  signal: AbortSignal,
+) {
+  const body =
+    input.body === undefined || typeof input.body === "string"
+      ? input.body
+      : JSON.stringify(input.body);
+  if (body !== undefined && Buffer.byteLength(body) > 1024 * 1024) {
+    return badRequestMessage("Request exceeds 1 MiB");
+  }
+  const response = await fetch(url, {
+    method: input.method,
+    body,
+    headers,
+    signal,
+    redirect: "manual",
+    credentials: "omit",
+  });
+  const result = await readBoundedResponseText(response, 1024 * 1024, signal);
+  if (result.kind !== "text") {
+    return providerUnavailable(
+      "Response exceeded 1 MiB. Check the result before retrying.",
+    );
+  }
+  const payload = safeSync(() => {
+    return JSON.parse(result.text) as unknown;
+  });
+  const serialized = "ok" in payload ? JSON.stringify(payload.ok) : result.text;
+  if (
+    redact.some((secret) => {
+      return (
+        secret &&
+        (serialized.includes(secret) ||
+          result.text.includes(secret) ||
+          result.text.includes(encodeURIComponent(secret)))
+      );
+    })
+  ) {
+    return denied("Provider echoed protected credentials");
+  }
+  return {
+    status: 200 as const,
+    body: {
+      status: response.status,
+      body: "ok" in payload ? payload.ok : result.text,
+    },
+  };
+}
+
+function accountReviewUrl(slug: string, id: string) {
+  const url = new URL(
+    `/connectors/accounts/${id}/member-approval`,
+    env("APP_URL"),
+  );
+  url.searchParams.set("kind", "builtin");
+  url.searchParams.set("connectorSlug", slug);
+  url.searchParams.set("requestId", randomUUID());
+  return url.href;
+}
+
+const selectAccount$ = command(
+  async (
+    { get, set },
+    input: Input,
+    snapshot: ConnectorRuntimeAuthSelection,
+    signal: AbortSignal,
+  ) => {
+    const { userId, orgId } = get(organizationAuthContext$);
+    const connectorSlug = input.connector;
+    const accounts = await get(db$)
+      .select({
+        id: connectors.id,
+        allowed: memberConnectorAccountAllowedSql(),
+        eligible: connectors.chatAccessAllowed,
+      })
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.userId, userId),
+          eq(connectors.orgId, orgId),
+          eq(connectors.connectorSlug, connectorSlug),
+          input.account ? eq(connectors.id, input.account) : undefined,
+        ),
+      )
+      .limit(2);
+    signal.throwIfAborted();
+    const [account] = accounts;
+    if (!account) {
+      return denied(
+        "Connect or authorize the selected account",
+        setupUrl(connectorSlug),
+      );
+    }
+    if (accounts.length !== 1) {
+      return badRequestMessage("Select one account ID from connector_search");
+    }
+    if (!account.allowed) {
+      return denied(
+        "Account access is unavailable",
+        account.eligible
+          ? accountReviewUrl(connectorSlug, account.id)
+          : undefined,
+      );
+    }
+    const selection = {
+      userId,
+      orgId,
+      connectorSlug,
+      connectorId: account.id,
+      snapshot,
+    };
+    const loaded = await set(
+      loadBuiltinConnectorCredentialConnection$,
+      selection,
+    );
+    signal.throwIfAborted();
+    const reconnect = denied(
+      "Reconnect this account",
+      setupUrl(connectorSlug, account.id),
+    );
+    if (loaded.kind !== "ok" || loaded.connection.needsReconnect) {
+      return reconnect;
+    }
+    return { selection, reconnect, connection: loaded.connection };
+  },
+);
+
+function resolveDestination(
+  input: Input,
+  snapshot: ConnectorRuntimeAuthSelection,
+) {
+  const connectorSlug = input.connector;
+  const catalog = snapshot.serverFirewalls;
+  const firewall = catalog.getRuntimeFirewall(connectorSlug);
+  if (
+    !firewall ||
+    catalog.isMcp(connectorSlug) ||
+    isGmailConnector(connectorSlug) ||
+    catalog.getExecutionMetadata(connectorSlug)?.billable !== false
+  ) {
+    return denied("This connector does not offer a direct HTTP API");
+  }
+  const url = target(input, firewall);
+  if (!url) {
+    return badRequestMessage(
+      "Use a canonical HTTPS URL from the selected connector or an unambiguous absolute path",
+    );
+  }
+  return { firewall, url };
+}
+
+const requestBody$ = bodyResultOf(mcpConnectContract.request);
+const request$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const parsed = await get(requestBody$);
+  signal.throwIfAborted();
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  const input = parsed.data;
+  const { userId, orgId } = get(organizationAuthContext$);
+  const connectorSlug = input.connector;
+  const headers = clientHeaders(input);
+  if (!headers) {
+    return badRequestMessage(
+      "Use safe content headers and omit credentials. GET and HEAD take no body.",
+    );
+  }
+  const snapshot = await set(
+    readConnectorRuntimeAuthSelection$,
+    {
+      connectorSlugs: [connectorSlug],
+      firewallConnectorSlugs: [connectorSlug],
+    },
+    signal,
+  );
+  const destination = resolveDestination(input, snapshot);
+  if ("status" in destination) {
+    return destination;
+  }
+  const { firewall, url } = destination;
+  const account = await set(selectAccount$, input, snapshot, signal);
+  if ("status" in account) {
+    return account;
+  }
+  const { selection, reconnect } = account;
+  let connection = account.connection;
+  const initial = await set(
+    check$,
+    { input, snapshot, firewall, url, connection },
+    signal,
+  );
+  if (initial.error) {
+    return initial.error;
+  }
+  const publicDestination = await settle(
+    validateObservedPublicDestination(url, signal),
+    signal,
+  );
+  if (!publicDestination.ok) {
+    return denied("The provider destination is unavailable");
+  }
+  if (
+    connection.tokenExpiresAt &&
+    connection.tokenExpiresAt.getTime() <= nowDate().getTime() + 60_000
+  ) {
+    const [runtimeEnvironmentName] = extractFirewallTemplateReferences([
+      initial.api,
+    ]).secrets;
+    if (!runtimeEnvironmentName) {
+      return reconnect;
+    }
+    const refreshed = await set(
+      refreshBuiltinConnectorCredentialAccess$,
+      {
+        connection,
+        orgId,
+        userId,
+        runtimeEnvironmentName,
+        featureSwitchContext: await get(features$),
+        persist: { markNeedsReconnectOnFailure: true },
+      },
+      signal,
+    );
+    if (refreshed.kind !== "ok") {
+      return reconnect;
+    }
+    const updated = await set(
+      loadBuiltinConnectorCredentialConnection$,
+      selection,
+    );
+    signal.throwIfAborted();
+    if (
+      updated.kind !== "ok" ||
+      updated.connection.externalId !== connection.externalId
+    ) {
+      return reconnect;
+    }
+    connection = updated.connection;
+  }
+  const material = await set(headers$, connection, initial.api, signal);
+  if (!material) {
+    return reconnect;
+  }
+  const final = await set(
+    check$,
+    { input, snapshot, firewall, url, connection },
+    signal,
+  );
+  signal.throwIfAborted();
+  if (final.error) {
+    return final.error;
+  }
+  for (const [name, value] of Object.entries(material.headers)) {
+    headers.set(name, value);
+  }
+  const sent = await settle(
+    send(
+      input,
+      url,
+      headers,
+      material.redact,
+      AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    ),
+    signal,
+  );
+  return sent.ok
+    ? sent.value
+    : providerUnavailable(
+        "The provider did not return a usable response. Check the outcome before retrying.",
+      );
+});
+
+export const mcpConnectorRoutes: readonly RouteEntry[] = [
+  {
+    route: mcpConnectContract.search,
+    handler: authRoute(
+      {
+        accept: ["oauth"],
+        requireOrganization: true,
+        oauthScope: "okou:connector:read",
+      },
+      search$,
+    ),
+  },
+  {
+    route: mcpConnectContract.request,
+    handler: authRoute(
+      {
+        accept: ["oauth"],
+        requireOrganization: true,
+        oauthScope: "okou:connector:request",
+      },
+      request$,
+    ),
+  },
+];

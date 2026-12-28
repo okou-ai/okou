@@ -27,7 +27,7 @@ const RESOURCE = "https://api.mcp.example.test/mcp";
 const METADATA_URL =
   "https://api.mcp.example.test/.well-known/oauth-protected-resource/mcp";
 const DEFAULT_SCOPES =
-  "openid email profile user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel offline_access";
+  "openid email profile user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel okou:remote:read okou:remote:connect okou:connector:read okou:connector:request offline_access";
 const FULL_GRANT =
   "user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel";
 const LEGACY_VERSION = "2025-11-25";

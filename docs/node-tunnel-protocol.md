@@ -124,7 +124,7 @@ The host verifies the signature, issuer, host, endpoint, subject, registration
 generation, sharing membership, session ID, operation and expiry. It consumes
 the ID once on that QUIC session. The 45-second window applies to opening
 the stream. It does not limit an established session. A stream grant cannot
-open or renew a tunnel. A connection ticket alone cannot open a shell or screen.
+open or renew a tunnel. A browser connection ticket alone cannot open a shell or screen.
 
 ## Computer service sessions
 
@@ -145,10 +145,34 @@ routes or relay credentials. Thread clients repeat the original Sandbox dial
 request and check the Thread, Run and endpoint before sending
 `reauth` on the existing connection.
 
-| Service       | Operations                                                                            | Example stream header                                                   |
-| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome` | `{"target":"svc:control","operation":"fs"}`                             |
-| `svc:network` | `tcp`                                                                                 | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+| Service       | Operations                                                                                                           | Example stream header                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome`, `agent-pty`, `agent-sessions` | `{"target":"svc:control","operation":"fs"}`                             |
+| `svc:network` | `tcp`                                                                                                                | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+
+An external Agent starts with a local verifier and sends its SHA-256
+challenge to `remote_connect`. MCP returns an opaque permit bound to the
+challenge, OAuth principal, organization, client, device, endpoint, service
+and access version. Its deadline is the earliest of OAuth expiry, service
+grant expiry and one hour after issue. The permit cannot authenticate
+ordinary API calls. See the [dialer guide](../crates/okou-node/README.md#connect-from-an-mcp-client).
+
+The dialer presents `permit`, `verifier` and `operation` to
+`POST /api/mcp/remote/ticket`. A renewal also supplies `renewEndpoint`.
+Each exchange checks membership, feature availability, the current device
+grant and the pinned access version. Each ticket carries a single operation,
+a fixed access deadline and an expiry of at most five minutes (90 seconds
+for Chrome). The dialer sends `reauth` on the active connection. It stops
+on renewal failure and never replays a stream.
+
+Hosts advertising `node.agent-pty.v1` and `node.terminal.v1` accept
+`agent-pty` and, with `node.agent.v1`, `agent-sessions` for non-owner CLI
+Control tickets. The first uses a separate pool of up to 16 Agent PTYs.
+The second opens the local coding Agent protocol. Neither grants the human
+`terminal` or `desktop` operation. On either protocol, an input with
+`ack: true` requests an `inputQueued` frame with an `accepted` boolean.
+It confirms queue admission only. Agent session snapshots include `bytes`,
+the decoded byte count of the initial screen before live frames.
 
 Both sides use the existing framing and operation payloads. The Node checks
 the signed operation before dispatch. The browser and an agent have different

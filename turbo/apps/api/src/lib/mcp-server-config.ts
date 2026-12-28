@@ -12,6 +12,10 @@ export const MCP_DEFAULT_SCOPES = [
   "okou:chat:send",
   "okou:chat:manage",
   "okou:run:cancel",
+  "okou:remote:read",
+  "okou:remote:connect",
+  "okou:connector:read",
+  "okou:connector:request",
   "offline_access",
 ] as const;
 

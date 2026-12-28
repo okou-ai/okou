@@ -1,3 +1,4 @@
+mod dialer;
 mod setup;
 use okou_node::terminal::{print_chat_hint, tr};
 use setup::command;
@@ -28,7 +29,7 @@ use okou_node::service::{InstallOptions, install_user_service, service_file};
 #[command(
     name = "okou-node",
     version = NODE_VERSION,
-    about = "Okou device host daemon for Linux and macOS (remote execution, directories, and TCP forwarding)"
+    about = "Okou device host and outbound Agent client for Linux and macOS"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -37,6 +38,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    #[command(flatten)]
+    Dialer(dialer::Command),
     #[cfg(all(target_os = "macos", bundled_node_app))]
     #[command(hide = true)]
     PrepareApp,
@@ -89,14 +92,28 @@ enum Command {
         #[command(subcommand)]
         command: IrohCommand,
     },
-    /// Run the resident node as a child of Okou Desktop (NDJSON control on stdin)
+    /// Run agent-desktop on a connected device, or serve Okou Desktop
     Desktop {
+        #[arg(
+            required_unless_present = "app_version",
+            conflicts_with = "app_version"
+        )]
+        device: Option<String>,
+        /// Isolated agent-desktop session on the remote device
+        #[arg(long, requires = "device", conflicts_with = "app_version")]
+        session: Option<String>,
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            requires = "device"
+        )]
+        args: Vec<String>,
         /// Okou API base URL used to fetch node ticket public keys
         #[arg(long)]
         api_url: Option<String>,
         /// Okou Desktop version reported by `/v1/meta`
         #[arg(long)]
-        app_version: String,
+        app_version: Option<String>,
         /// Optional Desktop installation ID for Tunnel v3 registration proofs
         #[arg(long)]
         installation_id: Option<String>,
@@ -218,6 +235,7 @@ fn init_tracing(quiet: bool) {
 
 async fn dispatch(command: Command) -> Result<ExitCode, String> {
     match command {
+        Command::Dialer(remote) => return dialer::run(remote).await,
         Command::ApplyUpdate { generation } => okou_node::update::apply(Some(generation))
             .await
             .map_err(|e| e.to_string()),
@@ -250,6 +268,15 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
         }
         Command::Iroh { command } => okou_node::node::iroh::cli::run(command).await,
         Command::Desktop {
+            device: Some(name),
+            args,
+            session,
+            ..
+        } => return dialer::desktop(name, session, args).await,
+        Command::Desktop {
+            device: None,
+            session: _,
+            args: _,
             api_url,
             app_version,
             installation_id,
@@ -259,7 +286,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             okou_node::node::control::run_desktop_node(
                 okou_node::node::control::NodeCommandOptions {
                     api_url,
-                    app_version,
+                    app_version: app_version.ok_or("Missing --app-version")?,
                     home: home_dir().unwrap_or_else(|_| PathBuf::from("/")),
                     installation_id,
                     dev_node_id,
