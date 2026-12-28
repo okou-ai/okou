@@ -238,6 +238,8 @@ class RemoteDeviceDirectoryModel(
                 invalidationVersionAtReadStart = directoryInvalidationVersion
                 service.listDevices()
             },
+            // An early check failure can still hand off to a resync. Exhaustion ends the burst.
+            rerunPendingOnFailure = { remaining -> remaining > 0 },
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
             onFinish = {
@@ -257,6 +259,7 @@ class RemoteDeviceDirectoryModel(
             canRead = { canLoad() && catalogOpen },
             onStart = ::markCloudRefreshStarted,
             read = { service.cloudComputersUsage() },
+            rerunPendingOnFailure = { remaining -> remaining > 0 },
             onSuccess = ::onCloudUsageLoaded,
             onFailure = { _, denied -> onCloudUsageFailed(denied) },
             onFinish = {
@@ -272,7 +275,7 @@ class RemoteDeviceDirectoryModel(
     private val releasesRead =
         CoalescedRead<RemoteDeviceReleasesInfo>(
             scope = viewModelScope,
-            canRead = ::canLoad,
+            canRead = { canLoad() && !folderPickerOnly },
             read = { service.releases() },
             onSuccess = { releases -> mutableState.update { it.copy(releases = releases) } },
             onFailure = { _, _ -> },
@@ -301,7 +304,7 @@ class RemoteDeviceDirectoryModel(
             },
             read = { service.orgMembers() },
             // A resync during the last failed attempt must not restart the retry budget.
-            rerunPendingOnFailure = false,
+            rerunPendingOnFailure = { false },
             onSuccess = { members ->
                 // An invalidated list can drop a valid selection during reconciliation.
                 if (orgMembersRead.pending) return@CoalescedRead
@@ -664,8 +667,6 @@ class RemoteDeviceDirectoryModel(
         if (open && !folderPickerOnly && authorized()) phone?.prepare()
         val wasOpen = this.open
         val wasCatalogOpen = this.catalogOpen
-        val wasActive = wasOpen && foreground
-        val wasCatalogActive = wasActive && wasCatalogOpen
         this.open = open
         this.catalogOpen = open && catalogOpen
         this.catalogInScope = open && (catalogOpen || catalogInScope)
@@ -683,20 +684,14 @@ class RemoteDeviceDirectoryModel(
             expireStaleCloudSnapshotOnEntry()
         }
         recheckInteractiveSessions()
-        val nowActive = this.open && foreground
-        val nowCatalogActive = nowActive && this.catalogOpen
-        if (!nowActive) {
-            cancelActiveReads()
-            return
-        }
-        if (!wasActive) directoryRead.refresh()
-        if (!folderPickerOnly && (!wasActive || leavingPicker)) refreshReleasesIfNeeded()
-        if (wasCatalogActive && !nowCatalogActive) {
-            cancelCloudRead()
-        }
-        if (nowCatalogActive && !wasCatalogActive) {
+        if (!this.catalogOpen) cloudRead.cancel()
+        if (folderPickerOnly) releasesRead.cancel()
+        if (!foreground) return
+        if (!wasOpen) directoryRead.refresh()
+        if (!wasOpen || leavingPicker) refreshReleasesIfNeeded()
+        if (this.catalogOpen && !wasCatalogOpen) {
             cloudRead.refresh()
-            if (wasActive) {
+            if (wasOpen) {
                 refreshOwnedHostPresences(
                     mutableState.value.devices.orEmpty(),
                     skipHostIds = activeCheckedHostIds(),
@@ -708,22 +703,16 @@ class RemoteDeviceDirectoryModel(
     fun foregroundChanged(resumed: Boolean) {
         if (resumed) phone?.checkSession()
         if (foreground == resumed) return
-        val wasActive = open && foreground
         foregroundFlow.value = resumed
-        val nowActive = open && foreground
-        if (!nowActive) {
-            cancelActiveReads()
+        if (!open || !resumed) {
+            cancelActiveReads(keepScheduledRetry = open)
             recheckInteractiveSessions()
             return
         }
-        if (!wasActive) {
-            directoryRead.refresh()
-            orgMembersRead.join()
-            if (catalogOpen) {
-                cloudRead.refresh()
-            }
-            if (!folderPickerOnly) refreshReleasesIfNeeded()
-        }
+        directoryRead.join()
+        orgMembersRead.join()
+        cloudRead.join()
+        refreshReleasesIfNeeded()
     }
 
     fun select(deviceId: String?) {
@@ -982,7 +971,8 @@ class RemoteDeviceDirectoryModel(
         val invalidated = mutableState.value.directoryConfirmedAt == null
         val replaceRead = canLoad() && directoryRead.running && invalidated
         if (!replaceRead) {
-            directoryRead.cancel()
+            // A paused visit will refresh on return. Its scheduled read already follows the delete.
+            directoryRead.cancel(keepScheduledRetry = !foreground)
         }
         removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
         probedHostsThisVisit -= removedHostIds
@@ -992,8 +982,6 @@ class RemoteDeviceDirectoryModel(
                 devices = current.devices?.filterNot { it.id == deviceId },
                 directoryConfirmedAt =
                     current.directoryConfirmedAt?.let { snapshotClock.markNow() },
-                directoryRefreshing = if (replaceRead) current.directoryRefreshing else false,
-                directoryStartedAt = if (replaceRead) current.directoryStartedAt else null,
                 presenceByHostId = current.presenceByHostId - removedHostIds,
                 updatingDeviceVersions = current.updatingDeviceVersions - deviceId,
                 detailFeedback = current.detailFeedback.filterNot { it.value.deviceId == deviceId },
@@ -1103,15 +1091,11 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun cancelCloudRead() {
-        cloudRead.cancel()
-    }
-
-    private fun cancelActiveReads() {
-        directoryRead.cancel()
-        cloudRead.cancel()
-        releasesRead.cancel()
-        orgMembersRead.cancel(keepScheduledRetry = true)
+    private fun cancelActiveReads(keepScheduledRetry: Boolean = false) {
+        directoryRead.cancel(keepScheduledRetry)
+        cloudRead.cancel(keepScheduledRetry)
+        releasesRead.cancel(keepScheduledRetry)
+        orgMembersRead.cancel(keepScheduledRetry)
         clearPresenceProbes()
         mutableState.update {
             val cleaned =
