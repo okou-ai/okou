@@ -40,36 +40,27 @@ internal data class ConversationModelEdit(
                 request.reasoningEffort == null &&
                 request.codexServiceTier is CanonicalOptional.Present
 
-    fun sameDimensionAs(other: ConversationModelEdit): Boolean =
-        when {
-            isModelSwitch -> other.isModelSwitch
-            !sameConversationModel(request.model, other.request.model) -> false
-            isEffortEdit -> other.isEffortEdit
-            isTierEdit -> other.isTierEdit
-            else -> false
-        }
+    fun replacesEffortOf(queued: ConversationModelEdit): Boolean =
+        isEffortEdit &&
+            queued.request.reasoningEffort != null &&
+            sameConversationModel(request.model, queued.request.model)
 
-    fun mergeSameDimension(next: ConversationModelEdit): ConversationModelEdit? {
-        if (!sameDimensionAs(next)) return null
-        if (next.isModelSwitch || next.isTierEdit) return next
-        return ConversationModelEdit(
+    fun setsTierFor(model: String?): Boolean =
+        request.codexServiceTier is CanonicalOptional.Present &&
+            sameConversationModel(request.model, model)
+
+    fun replacesTierOf(queued: ConversationModelEdit): Boolean =
+        queued.isTierEdit && setsTierFor(queued.request.model)
+
+    fun withEffortFrom(next: ConversationModelEdit): ConversationModelEdit =
+        copy(
             request =
-                SetThreadModelRequest(
-                    model = next.request.model,
-                    reasoningEffort = next.request.reasoningEffort,
-                    codexServiceTier =
-                        if (next.request.codexServiceTier is CanonicalOptional.Present) {
-                            next.request.codexServiceTier
-                        } else request.codexServiceTier,
-                    eventId = next.request.eventId,
-                    serviceTierEventId = next.request.serviceTierEventId,
-                ),
-            expectedModel = expectedModel,
+                if (next.request.codexServiceTier is CanonicalOptional.Present) next.request
+                else next.request.copy(codexServiceTier = request.codexServiceTier),
         )
-    }
 
     fun isSupersededBy(tail: List<ConversationModelEdit>): Boolean = tail.any {
-        it.isModelSwitch || sameDimensionAs(it)
+        it.isModelSwitch || (!isModelSwitch && it.replacesEffortOf(this)) || it.replacesTierOf(this)
     }
 
     fun matchesConfirmed(chat: ConfirmedChat): Boolean {
@@ -100,10 +91,10 @@ internal fun List<ConversationModelEdit>.enqueue(
     if (isEmpty()) return listOf(edit)
     val inFlight = first()
     val tail = drop(1)
-    val switch = tail.firstOrNull { it.isModelSwitch }
     if (edit.isModelSwitch) {
         // Carry only unsent efforts until the latest switch settles. Never carry a speed change
         // or replay the in-flight request, whose outcome is still unknown.
+        val switch = tail.firstOrNull { it.isModelSwitch }
         val efforts = (switch ?: inFlight).deferredEfforts.toMutableMap()
         for (queued in tail) {
             val effort = queued.request.reasoningEffort ?: continue
@@ -114,22 +105,16 @@ internal fun List<ConversationModelEdit>.enqueue(
         val request = edit.request.copy(reasoningEffort = effort)
         return listOf(inFlight, edit.copy(request = request, deferredEfforts = efforts))
     }
-    // Replace a restored effort before dispatch instead of sending two choices for the same model.
-    if (
-        switch?.request?.reasoningEffort != null &&
-            edit.request.reasoningEffort != null &&
-            switch.request.model == edit.request.model
-    ) {
-        val request = switch.request.copy(reasoningEffort = edit.request.reasoningEffort)
-        return map { if (it === switch) switch.copy(request = request) else it }
-    }
-    val existingIndex = tail.indexOfLast { it.sameDimensionAs(edit) }
-    if (existingIndex < 0) return this + edit
-    val merged = checkNotNull(tail[existingIndex].mergeSameDimension(edit))
-    return buildList(size) {
+    // Replace effort in place, including on a return switch. A later speed choice still wins
+    // unless the new effort explicitly resets it because the route no longer offers Fast.
+    val previous = tail.firstOrNull { edit.replacesEffortOf(it) }
+    return buildList(size + 1) {
         add(inFlight)
-        tail.forEachIndexed { index, queued -> if (index != existingIndex) add(queued) }
-        add(merged)
+        for (queued in tail) {
+            if (edit.replacesTierOf(queued)) continue
+            add(if (queued === previous) queued.withEffortFrom(edit) else queued)
+        }
+        if (previous == null) add(edit)
     }
 }
 
@@ -137,11 +122,9 @@ internal fun List<ConversationModelEdit>.coalesceSupersededInFlight(
     edit: ConversationModelEdit,
 ): List<ConversationModelEdit> {
     val tail = drop(1)
-    if (tail.any { it.isModelSwitch }) return tail
-    val replacementIndex = tail.indexOfFirst { edit.sameDimensionAs(it) }
-    if (replacementIndex < 0) return tail
-    val merged = checkNotNull(edit.mergeSameDimension(tail[replacementIndex]))
-    return tail.mapIndexed { index, queued -> if (index == replacementIndex) merged else queued }
+    // Only carry the unexecuted write's speed if no newer choice has set it.
+    if (tail.any { it.isModelSwitch || it.setsTierFor(edit.request.model) }) return tail
+    return tail.map { if (it.replacesEffortOf(edit)) edit.withEffortFrom(it) else it }
 }
 
 internal fun List<ConversationModelEdit>.rebaseOn(

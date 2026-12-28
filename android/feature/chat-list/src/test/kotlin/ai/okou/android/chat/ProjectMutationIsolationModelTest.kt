@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.CanonicalOptional.Absent
 import ai.okou.android.api.generated.CanonicalOptional.Present
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier.PRIORITY
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind.*
 import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier as Tier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort as Effort
@@ -733,6 +734,72 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
             assertEquals("LOW", model.confirmedChat.effortOf("a"))
             assertNull(model.edits)
         }
+
+    @Test
+    fun anEffortThatResetsSpeedSupersedesFastQueuedAfterReturning() =
+        withQueuedMedium { service, model, high ->
+            model.selectModel("b")
+            model.selectModel("a")
+            model.editModel("a", fast = true)
+            assertEquals(PRIORITY, model.displayedChat.serviceTier)
+
+            // The refreshed route no longer offers Fast.
+            model.editModel("a", Effort.LOW, fast = false)
+            assertNull(model.displayedChat.serviceTier)
+            assertEquals("LOW", model.displayedChat.effortOf("a"))
+
+            release(high)
+            assertEquals(listOf("a", "a"), service.models)
+            assertEquals(Effort.LOW, service.requests.last().reasoningEffort)
+            assertEquals(Present(null), service.requests.last().codexServiceTier)
+            assertNull(model.confirmedChat.serviceTier)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+
+    @Test
+    fun anEffortWithoutSpeedKeepsFastQueuedAfterReturning() =
+        withQueuedMedium { service, model, high ->
+            model.selectModel("b")
+            model.selectModel("a")
+            model.editModel("a", fast = true)
+            model.editModel("a", Effort.LOW)
+            assertEquals(PRIORITY, model.displayedChat.serviceTier)
+
+            release(high)
+            assertEquals(listOf("a", "a", "a"), service.models)
+            assertEquals(Effort.LOW, service.requests[1].reasoningEffort)
+            assertEquals(Present(null), service.requests[1].codexServiceTier)
+            assertEquals(Present(Tier.FAST), service.requests.last().codexServiceTier)
+            assertEquals(PRIORITY, model.confirmedChat.serviceTier)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+
+    @Test
+    fun aThrottledEffortDoesNotResetSpeedChosenAfterIt() {
+        modelEditTest({ request ->
+            if (request.reasoningEffort == Effort.HIGH) httpFail(429, 10L)
+        }) { service, model ->
+            runStep { model.selectModel("a") }
+            service.requests.clear()
+            runStep { model.editModel("a", Effort.HIGH, fast = false) }
+
+            // Fast became available while High was waiting to retry.
+            model.editModel("a", fast = true)
+            runStep { model.editModel("a", Effort.LOW) }
+
+            assertEquals(
+                listOf(Effort.HIGH, null, Effort.LOW),
+                service.requests.map { it.reasoningEffort },
+            )
+            assertEquals(Present(Tier.FAST), service.requests[1].codexServiceTier)
+            assertEquals(Absent, service.requests.last().codexServiceTier)
+            assertEquals(PRIORITY, model.confirmedChat.serviceTier)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+    }
 
     @Test
     fun settlingOnAnotherModelDiscardsTheQueuedEffortAndSpeed() =
