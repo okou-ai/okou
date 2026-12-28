@@ -209,7 +209,9 @@ function Sparkler() {
   );
 }
 
-const PEEK_MOTION = "duration-900 ease-[cubic-bezier(0.4,0,0.3,1)]";
+// A bare duration would animate every property when motion is reduced.
+const PEEK_MOTION =
+  "motion-safe:duration-900 motion-safe:ease-[cubic-bezier(0.4,0,0.3,1)]";
 
 /**
  * What the studio holds: folded away at rest, shown while the pill is wide.
