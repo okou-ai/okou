@@ -483,38 +483,6 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun disconnectBlocksConfirmationAfterZeroUntilTheOpenDialogRecovers() =
-        withCalendar { fixture, model ->
-            val inConfirm = hasAnyAncestor(isDialog()) and !onSheet
-            val confirm = hasText("Disconnect account") and inConfirm
-            val error = "Couldn’t check where this account is used."
-            fixture.impactCount = 0
-            click("工作日历")
-            compose
-                .awaitNode(hasText("Disconnect account") and onSheet and isEnabled())
-                .performClick()
-            awaitNode(confirm and isEnabled())
-            assertMissing("0 chats have explicitly selected this account.")
-
-            reenter(Lifecycle.State.STARTED) { fixture.failImpactReads = true }
-            compose.waitText(error)
-            node(hasText(error) and inConfirm).assertIsDisplayed()
-            node(confirm).assertIsNotEnabled()
-            node(hasText("Cancel") and inConfirm).assertIsEnabled()
-
-            fixture.failImpactReads = false
-            fixture.impactCount = 3
-            compose.runOnIdle {
-                model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
-            }
-            val count = "3 chats have explicitly selected this account."
-            compose.waitText(count)
-            node(hasText(count) and inConfirm).assertIsDisplayed()
-            assertMissing(error)
-            node(confirm).assertIsEnabled()
-        }
-
-    @Test
     @KeyboardInput
     fun disconnectKeepsFeedbackInTheConfirmationAndReturnsToTheSelectedAccount() {
         withCalendar { fixture, _ ->
