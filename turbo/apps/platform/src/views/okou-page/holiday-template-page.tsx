@@ -155,7 +155,7 @@ function HolidayRide() {
   return (
     <span
       aria-hidden
-      className="pointer-events-none relative -mt-3 block aspect-[360/255] h-14 shrink-0"
+      className="pointer-events-none relative -mt-2 block aspect-[360/255] h-11 shrink-0 @2xl:-mt-3 @2xl:h-14"
     >
       <img
         alt=""
@@ -209,6 +209,58 @@ function Sparkler() {
   );
 }
 
+const PEEK_CARDS = [
+  { id: "C29", className: "-rotate-6" },
+  { id: "C41", className: "rotate-3 delay-75" },
+  { id: "C26", className: "-rotate-3 delay-150" },
+] as const;
+
+/** What the studio holds: folded away at rest, shown while the pill is wide. */
+function HolidayPeek() {
+  const { t } = useTranslation();
+  return (
+    <span
+      aria-hidden
+      className="-ml-3 hidden max-w-0 self-stretch overflow-hidden duration-300 ease-out group-hover/holiday:max-w-80 group-focus-visible/holiday:max-w-80 motion-safe:transition-[max-width] @2xl:flex"
+    >
+      <span className="flex w-max items-center gap-2.5 pl-1.5">
+        <span className="font-normal text-on-filled/80">
+          {"· "}
+          {t(($) => {
+            return $.chat.holidayTemplates.summary;
+          })}
+        </span>
+        <span className="flex -space-x-3 pr-1">
+          {PEEK_CARDS.map(({ id, className }) => {
+            return (
+              <img
+                key={id}
+                alt=""
+                className={cn(
+                  "h-10 w-8 max-w-none translate-y-10 select-none rounded-sm shadow-surface duration-300 ease-out group-hover/holiday:translate-y-1.5 group-focus-visible/holiday:translate-y-1.5 motion-safe:transition-transform",
+                  className,
+                )}
+                src={platformStaticAssetUrl(
+                  `views/okou-page/assets/holiday-entry-peek-f83ab10b7ade/${id}.webp`,
+                )}
+              />
+            );
+          })}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+const ENTRY_SHAPE =
+  "h-10 gap-3 rounded-full px-2.5 @2xl:h-12 @2xl:pl-6 @2xl:pr-2";
+const ENTRY_TITLE = "hidden font-semibold tracking-tight @2xl:inline";
+
+/**
+ * Beside the greeting, the narrow home has room for the goose alone. The wide
+ * pill grows to the left over the greeting's line, so its resting size is held
+ * by an invisible copy and nothing around it moves.
+ */
 export function HolidayTemplateEntry({
   signals,
   mode,
@@ -222,38 +274,66 @@ export function HolidayTemplateEntry({
   );
   const rideRef = useSet(holidayRideRef$);
   return (
-    <Button
-      ref={rideRef}
-      type="button"
-      variant="quiet"
-      size="lg"
-      aria-label={title}
-      className="group/holiday relative isolate h-12 max-w-full shrink-0 touch-manipulation gap-3 rounded-full pl-6 pr-2 text-on-filled hover:bg-transparent hover:text-on-filled active:bg-transparent"
-      onClick={() => {
-        openHolidayTemplates();
-      }}
-    >
+    <div className="relative z-10 shrink-0">
       <span
         aria-hidden
-        className="absolute inset-0 -z-10 overflow-hidden rounded-full bg-[#0c2444] dark:ring-1 dark:ring-on-filled/15"
+        className={cn("invisible flex items-center text-sm", ENTRY_SHAPE)}
       >
-        <img
-          alt=""
-          data-ride-ground
-          className="h-full w-auto max-w-none select-none [transform:translateX(-33.3333%)]"
-          src={rideAsset("night.webp")}
+        <span className={ENTRY_TITLE}>{title}</span>
+        <span className="aspect-[360/255] h-11 shrink-0 @2xl:h-14" />
+        <span className="hidden size-8 shrink-0 @2xl:block" />
+      </span>
+      <Button
+        ref={rideRef}
+        type="button"
+        variant="quiet"
+        size="lg"
+        aria-label={title}
+        className={cn(
+          "group/holiday absolute right-0 top-0 isolate touch-manipulation text-on-filled hover:bg-transparent hover:text-on-filled active:bg-transparent",
+          ENTRY_SHAPE,
+        )}
+        onClick={() => {
+          openHolidayTemplates();
+        }}
+      >
+        {/* A long greeting fades out under the wide pill instead of being cut. */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -inset-y-3 -left-12 right-6 -z-20 bg-linear-to-r from-transparent to-background to-[48px] opacity-0 group-hover/holiday:opacity-100 group-focus-visible/holiday:opacity-100 @max-2xl:hidden"
         />
-        <canvas className="absolute inset-0 size-full" />
-      </span>
-      <span className="truncate font-semibold tracking-tight">{title}</span>
-      <HolidayRide />
-      <span
-        aria-hidden
-        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-on-filled/15 transition-colors group-hover/holiday:bg-on-filled group-hover/holiday:text-[#0c2444]"
-      >
-        <ArrowRight />
-      </span>
-    </Button>
+        <span
+          aria-hidden
+          className="absolute inset-0 -z-10 overflow-hidden rounded-full bg-[#0c2444] dark:ring-1 dark:ring-on-filled/15"
+        >
+          <span
+            data-ride-ground
+            className="flex h-full w-max [transform:translateX(-33.3333%)]"
+          >
+            {["left", "middle", "right"].map((part) => {
+              return (
+                <img
+                  key={part}
+                  alt=""
+                  className="-mr-px h-full w-auto max-w-none select-none"
+                  src={rideAsset("night.webp")}
+                />
+              );
+            })}
+          </span>
+          <canvas className="absolute inset-0 size-full" />
+        </span>
+        <span className={ENTRY_TITLE}>{title}</span>
+        <HolidayPeek />
+        <HolidayRide />
+        <span
+          aria-hidden
+          className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-on-filled/15 transition-colors group-hover/holiday:bg-on-filled group-hover/holiday:text-[#0c2444] @2xl:flex"
+        >
+          <ArrowRight />
+        </span>
+      </Button>
+    </div>
   );
 }
 

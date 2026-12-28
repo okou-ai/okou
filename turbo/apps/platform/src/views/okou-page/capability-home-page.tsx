@@ -437,11 +437,11 @@ function CapabilityHomeOverview({
         holidayEntry && <div className="flex">{holidayEntry}</div>
       ) : (
         // The holiday entry shares the greeting's line, so it takes no height
-        // of its own. Where the cards stack, the line has no room for both.
-        <div className="flex min-w-0 flex-col items-start gap-4 @2xl:flex-row @2xl:items-center">
+        // of its own.
+        <div className="flex min-w-0 items-center gap-4">
           {/* A waiting suggestion speaks in the greeting's own line, so
               showing it never pushes the cards or the composer down. */}
-          <div className={cn(GREETING_ROW, "min-w-0 items-center @2xl:flex-1")}>
+          <div className={cn(GREETING_ROW, "min-w-0 flex-1 items-center")}>
             {heading}
           </div>
           {holidayEntry}

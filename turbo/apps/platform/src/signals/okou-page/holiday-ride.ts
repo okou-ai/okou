@@ -3,7 +3,7 @@ import { animationFrame } from "signal-timers";
 import { onRef } from "../utils.ts";
 
 const STRIDE_MS = 570;
-const GROUND_MS = 11_500;
+const GROUND_MS = 34_500;
 const INTRO_STRIDES = 3;
 const MAX_SPARKS = 220;
 const SPARK_COLORS = ["#ffb84d", "#ffd98a", "#fff6d8"] as const;
@@ -48,7 +48,7 @@ function createWalk(root: HTMLElement, signal: AbortSignal) {
       return pausedAnimation(part, STRIDE[part.dataset.ride!]!, STRIDE_MS);
     },
   );
-  // The strip repeats its scene three times; one third is a seamless loop.
+  // The ground lays the same strip three times; one third is a seamless loop.
   const ground = [
     ...root.querySelectorAll<HTMLElement>("[data-ride-ground]"),
   ].map((strip) => {
@@ -119,7 +119,12 @@ function createSparks(canvas: HTMLCanvasElement, signal: AbortSignal) {
     const elapsed = Math.min((time - (previous ?? time)) / 1000, 0.04);
     previous = time;
     const { clientWidth, clientHeight } = canvas;
-    context.clearRect(0, 0, clientWidth, clientHeight);
+    // Setting the size also clears the canvas. The pill grows to the left, so
+    // sparks are measured from its right edge, which stays put.
+    const ratio = Math.min(window.devicePixelRatio, 3);
+    canvas.width = clientWidth * ratio;
+    canvas.height = clientHeight * ratio;
+    context.setTransform(ratio, 0, 0, ratio, clientWidth * ratio, 0);
     const snow = clientHeight - 9;
     sparks = sparks.filter((spark) => {
       spark.life -= elapsed;
@@ -153,12 +158,6 @@ function createSparks(canvas: HTMLCanvasElement, signal: AbortSignal) {
   return (event: PointerEvent, count: number, power: number) => {
     const box = canvas.getBoundingClientRect();
     if (sparks.length === 0) {
-      // Setting the size clears the canvas, so it only follows the pill
-      // between bursts.
-      const ratio = Math.min(window.devicePixelRatio, 3);
-      canvas.width = box.width * ratio;
-      canvas.height = box.height * ratio;
-      context?.setTransform(ratio, 0, 0, ratio, 0, 0);
       animationFrame(draw, { signal });
     }
     for (let index = 0; index < count; index++) {
@@ -166,7 +165,7 @@ function createSparks(canvas: HTMLCanvasElement, signal: AbortSignal) {
       const speed = power * (0.35 + Math.random() * 0.65);
       const span = 0.45 + Math.random() * 0.5;
       sparks.push({
-        x: event.clientX - box.left,
+        x: event.clientX - box.right,
         y: event.clientY - box.top,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed - power * 0.25,
