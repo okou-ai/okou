@@ -41,6 +41,7 @@
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
+    "liveStatsUnavailable": "लाइव आँकड़े उपलब्ध नहीं हैं।",
     "now": "अभी",
     "peak": "अधिकतम {{rate}}",
     "plan": {

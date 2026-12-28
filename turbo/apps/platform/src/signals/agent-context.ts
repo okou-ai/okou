@@ -8,23 +8,33 @@ import {
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { threadNodeContract } from "@okouai/api-contracts/client/node-tunnel";
 
-import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
+import { tryConnectBrowserSession } from "@okouai/tunnel-wasm";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import pLimit from "p-limit";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
+import { logger } from "./log.ts";
 import { pureBrowserIrohDialer$ } from "./node-tunnel-transport.ts";
 import { detach, Reason, resetSignal, throttleCommand } from "./utils.ts";
 
+const L = logger("RunDiagnostics");
 const CONNECTION_THROTTLE_MS = 1500;
 const MAX_FRAME_LENGTH = 128 * 1024;
 
 function createAgentTarget(threadId: string, runId: string, activity: boolean) {
   const frame$ = state<LiveRunDiagnostics | undefined>(undefined);
+  const timedOut$ = state(false);
   return {
     threadId,
     runId,
     activity,
+    timedOut$: computed((get) => {
+      return get(timedOut$);
+    }),
+    onDialTimeout$: command(({ set }) => {
+      set(timedOut$, true);
+      L.error("QUIC connection timed out while opening live Run diagnostics");
+    }),
     frame$: computed((get) => {
       return get(frame$);
     }),
@@ -79,20 +89,27 @@ const connect$ = command(
       return;
     }
     const client = { kind: "web" as const, version: __OKOU_APP_VERSION__ };
-    const session = (
-      await connectNodeTunnelV3({
-        connect: issued,
-        client,
-        signal,
-        pureBrowserDialer: get(pureBrowserIrohDialer$),
-      })
-    ).session;
+    const session = await tryConnectBrowserSession({
+      connect: issued,
+      client,
+      signal,
+      pureBrowserDialer: get(pureBrowserIrohDialer$),
+    });
+    if (signal.aborted) {
+      if (session !== "timed-out") {
+        session.close("Run diagnostics stopped");
+      }
+      signal.throwIfAborted();
+    }
+    if (session === "timed-out") {
+      set(target.onDialTimeout$);
+      return;
+    }
     const close = () => {
       return session.close("Run diagnostics stopped");
     };
     signal.addEventListener("abort", close, { once: true });
     const consume = async () => {
-      signal.throwIfAborted();
       const stream = await session.openStream("svc:agent:context", { signal });
       const request = activity
         ? Uint8Array.of(RUN_ACTIVITY_REQUEST, HARNESS_VERSION_REQUEST)
@@ -157,6 +174,10 @@ export function createAgentStream(
     const target = get(target$);
     return target && get(target.frame$);
   });
+  const timedOut$ = computed((get) => {
+    const target = get(target$);
+    return target !== null && get(target.timedOut$);
+  });
 
   const scheduled$ = throttleCommand(
     connect$,
@@ -196,7 +217,7 @@ export function createAgentStream(
   const sync$ = command(({ get, set }, owner: AbortSignal) => {
     owner.throwIfAborted();
     const target = get(target$);
-    if (target === get(current$)) {
+    if (target === get(current$) || get(timedOut$)) {
       return;
     }
     set(current$, null);
@@ -240,5 +261,5 @@ export function createAgentStream(
     set(openRun$, open ? get(liveRunId$) : null);
     get(onSync$)?.();
   });
-  return { frame$, syncRows$, subscribe$, openChange$ };
+  return { frame$, timedOut$, syncRows$, subscribe$, openChange$ };
 }

@@ -41,6 +41,7 @@
     "averageRate": "Durchschnittliche Geschwindigkeit",
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
+    "liveStatsUnavailable": "Live-Statistiken sind nicht verfügbar.",
     "now": "Jetzt",
     "peak": "Spitze {{rate}}",
     "plan": {

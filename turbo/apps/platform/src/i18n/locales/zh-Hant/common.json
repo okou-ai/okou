@@ -41,6 +41,7 @@
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗時",
     "calls": "工具呼叫",
+    "liveStatsUnavailable": "即時統計資料暫時無法使用。",
     "now": "現在",
     "peak": "峰值 {{rate}}",
     "plan": {
