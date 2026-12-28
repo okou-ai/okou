@@ -208,8 +208,10 @@ list during [refresh](../shared/state-and-feedback.md#refresh-priority).
 
 ## List writes and Undo
 
-Reflect archive, pin, reorder, mute, read, move and Project changes immediately.
+Reflect chat archive, pin, reorder, mute, read and move actions immediately.
 Prevent duplicate actions and restore unconfirmed changes on failure.
+For group actions, follow [Organize Projects](projects.md#organize-projects).
+
 `Delete chat?` requires destructive `Delete`. Explain that running tasks stop
 immediately, linked automations pause and deletion cannot be undone. Return
 to the list if the deleted chat was open.

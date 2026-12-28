@@ -1,8 +1,7 @@
 # Projects
 
 A Project groups chats within a workspace. [Inbox](inbox.md#chat-and-project-rows)
-owns the rows, disclosure and filters. Use the Project menu to start a chat in
-an active Project or to manage the group. A chat keeps its messages, drafts,
+owns the rows, disclosure and filters. A chat keeps its messages, drafts,
 running tasks and global pin order when it moves.
 
 ## Project form
@@ -11,8 +10,8 @@ running tasks and global pin order when it moves.
 `Create and move` use one [mixed form](../shared/components.md#mixed-form-sheets).
 Show `Project name` and an optional `Computer folder` row in an adaptive panel
 on Android or an inset grouped sheet on iOS. Anyone who can create a Project
-can open the form without computer access. The [composer](composer.md#project-target)
-also uses this form when deferring creation until the first message.
+can open the form without computer access. The Android [composer](composer.md#project-target)
+also uses this form to defer creation until the first message.
 
 Require a name of 1–120 characters after trimming surrounding whitespace.
 Keep the entered name when changing or clearing a folder. If the name is blank,
@@ -56,21 +55,24 @@ access. Disable offline computers. Browsing leaves
 ## Move to project
 
 Choose `Move to project` from [chat management](inbox.md#manage-chat).
-List active Projects in order. Include `New project` and, for a chat already
-in a Project, `Remove from project`. Creating and moving succeed together.
-Offer the same safe retry as the [Project form](#project-form).
+Mark the current Project with a check when listed. Include `New project` and,
+for a chat already in a Project, `Remove from project`. Creating and moving
+succeed together. Offer the same safe retry as the [Project form](#project-form).
 
-- **Android** uses a nested picker with a check beside the current Project.
-  Show `Search projects` above the list when there are more than eight Projects.
+- **Android** uses a nested picker listing active Projects in order.
+  Show `Search projects` above the list for more than eight active Projects.
   Group creation and removal separately. Moving into a collapsed Project
   brings its header into view and restores keyboard focus there.
-- **iOS** uses a modal picker with `Search projects`, `folder-plus` for creation
-  and `folder-minus` for removal.
+- **iOS** lists workspace Projects, including archived ones, in a modal picker.
+  Use `Search projects` to filter by name. Disable the current Project.
+  Use `folder-plus` for creation and `folder-minus` for removal.
 
 ## Organize Projects
 
-Apply [list changes](inbox.md#list-writes-and-undo) in place. Keep the group
-and its children together when the order changes.
+Keep a group and its children together when its position changes. For archive,
+restore and deletion, Android updates the list immediately and reverses the
+list change on failure. On iOS, disable the Project header while saving and
+update the list on success.
 
 - **Rename** uses the same name rules as creation. On Android, `Rename project`
   opens a single-field dialog. Done submits and shows `Saving…`. Keep edits
@@ -82,13 +84,18 @@ and its children together when the order changes.
   archived Projects even if empty, along with all their chats. For an active
   Project show only its independently archived chats. Archive and restore keep
   membership, individual archive and pin states, drafts, runs, order and
-  expansion. A new unmuted unread task restores an archived Project.
+  expansion. A new unread reply in an unmuted chat restores the Project.
+  After restoration, only unread activity since the last archive counts
+  toward `Unread`.
 - **Delete** asks `Delete project?` and explains `Your chats will be kept and
-  moved out of this project.` On confirmation remove the group and move its
-  chats and unsent new-chat drafts to `Outside projects`. While deletion is
-  pending, hide `Move to project` for those chats and keep other Projects
-  editable. Restore the group on failure (`Couldn’t delete the project.` on
-  Android).
+  moved out of this project.` Keep the chats and any unsent new-chat draft.
+  Other Projects remain editable.
+  - **Android** hides `Move to project` for affected chats during deletion.
+    If the open draft targets this Project, switch it to `Outside projects`
+    immediately, keeping its text and selection. If deletion fails, show
+    `Couldn’t delete the project.` and leave the draft outside the restored
+    Project.
+  - **iOS** clears the matching draft’s Project only after deletion succeeds.
 
 ## Verification
 
@@ -97,9 +104,9 @@ and its children together when the order changes.
   retry and no selectable stale folder.
 - Choose, change and clear a folder. Check the binding warning, Back, access
   loss and keyboard reachability in a short window with large text.
-- Create and move once, then move to a collapsed Project and back out. Check
-  focus, drafts and pin order.
+- Check active and archived destinations. Create and move once, then move to
+  a collapsed Project and back out. Check focus, drafts and pin order.
 - Reorder, archive and restore a group with independently archived children.
   Check each filter and the empty group.
-- Delete a Project with an active chat and an unsent draft. Both survive
-  outside the group, and a failed deletion restores the group.
+- Delete a Project with a chat and an unsent draft. Check that both survive
+  and verify the draft’s destination after success and failure.
