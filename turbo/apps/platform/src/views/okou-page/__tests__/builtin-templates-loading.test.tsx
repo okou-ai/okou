@@ -274,7 +274,10 @@ test("Christmas Studio keeps local designs available while retrying the catalog"
   await setupPage({
     context: app,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.HolidayTemplates]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.HolidayTemplates]: true,
+      [FeatureSwitchKey.NewYear]: false,
+    },
   });
   click(await findAction("button", "Christmas Studio"));
   const studio = await screen.findByRole("region", {
