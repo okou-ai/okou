@@ -4604,7 +4604,7 @@
         "copy": "Instal Okou di Mac atau komputer Linux dan masuk dengan akun ini untuk mengerjakan file lokal. Anda bisa melakukannya nanti.",
         "hint": "Setelah terhubung, buat proyek dari folder lokal atau ketik @ untuk memilih komputer Anda.",
         "mention": "Sebut komputer Anda",
-        "project": "Buat proyek lokal",
+        "project": "Pilih folder",
         "registered": "{{name}} tertaut ke akun Anda",
         "title": "Hubungkan komputer Anda"
       },

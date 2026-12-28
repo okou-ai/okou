@@ -351,7 +351,7 @@ test.each(computers())(
   async (computer) => {
     await finishWithComputer(computer);
     const build = await screen.findByRole("region", { name: "Build" });
-    click(await findAction("button", "Create a local project", build));
+    click(await findAction("button", "Choose a folder", build));
     const dialog = await screen.findByRole("dialog", {
       name: "Choose computer",
     });
@@ -437,9 +437,7 @@ test("only linking a personal computer after skipping setup enables the shortcut
   });
   serveDevices(directoryDevice("Linux workstation", "standalone"));
   context.mocks.ably.trigger("remoteDevicesChanged");
-  await expect(
-    findAction("button", "Create a local project"),
-  ).resolves.toBeVisible();
+  await expect(findAction("button", "Choose a folder")).resolves.toBeVisible();
   await expect(
     findAction("button", "Mention your computer"),
   ).resolves.toBeVisible();

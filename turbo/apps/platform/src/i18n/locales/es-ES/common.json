@@ -4677,7 +4677,7 @@
         "copy": "Instala Okou en tu Mac o equipo Linux e inicia sesión con esta cuenta para trabajar con archivos locales. Puedes hacerlo más tarde.",
         "hint": "Una vez conectado, crea un proyecto desde una carpeta local o escribe @ para elegir tu ordenador.",
         "mention": "Mencionar tu ordenador",
-        "project": "Crear un proyecto local",
+        "project": "Elegir una carpeta",
         "registered": "{{name}} está vinculado a tu cuenta",
         "title": "Conecta tu ordenador"
       },

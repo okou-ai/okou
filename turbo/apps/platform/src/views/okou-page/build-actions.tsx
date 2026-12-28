@@ -1,6 +1,6 @@
 import { Button } from "@okouai/ui";
 import { useLastResolved, useSet } from "ccstate-react";
-import { AtSign, FolderPlus } from "lucide-react";
+import { AtSign, Folder } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
@@ -33,7 +33,7 @@ export function BuildActions({
               activate(signals, "local_project");
             }}
           >
-            <FolderPlus aria-hidden />
+            <Folder aria-hidden />
             {t(($) => {
               return $.onboarding.sourcesFirst.computer.project;
             })}

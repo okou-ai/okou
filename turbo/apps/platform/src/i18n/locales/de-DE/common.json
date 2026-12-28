@@ -4628,7 +4628,7 @@
         "copy": "Installiere Okou auf deinem Mac oder Linux-Rechner und melde dich mit diesem Konto an, um lokale Dateien zu bearbeiten. Das geht auch später.",
         "hint": "Nach dem Verbinden kannst du aus einem lokalen Ordner ein Projekt erstellen oder mit @ deinen Computer auswählen.",
         "mention": "Computer erwähnen",
-        "project": "Lokales Projekt erstellen",
+        "project": "Ordner auswählen",
         "registered": "{{name}} ist mit deinem Konto verknüpft",
         "title": "Verbinde deinen Computer"
       },
