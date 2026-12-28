@@ -12,6 +12,7 @@ import {
 } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
@@ -831,6 +832,68 @@ async function openGitReview(
   });
   return panel;
 }
+
+test.each(["Retry", "device notification", "both"])(
+  "Git recovers from a failed initial connection via %s without reopening the panel",
+  async (recovery) => {
+    showProjectRows();
+    installDesktopDevice();
+    const local = {
+      ...project("Website"),
+      connectionId: CONNECTION_ID,
+      path: HOME + "/dev/site",
+    };
+    mockTunnelNode(context, {
+      nodeId: CONNECTION_ID,
+      fs() {
+        return {
+          status: 200,
+          body: { branch: "main", oid: "abcd1234", files: [] },
+        };
+      },
+    });
+    const retryStarted = context.mocks.deferred<void>();
+    const allowConnection = context.mocks.deferred<void>();
+    let requests = 0;
+    context.mocks.http.post(
+      "*" + nodeTunnelContract.connectV3.path,
+      async () => {
+        requests++;
+        if (requests === 1) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: "INTERNAL_SERVER_ERROR",
+                message: "Connection failed",
+              },
+            },
+            { status: 500 },
+          );
+        }
+        retryStarted.resolve();
+        await allowConnection.promise;
+        return undefined;
+      },
+    );
+    await projectEditor(context, [local], {
+      featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
+      path: "/artifacts?pnl_type=local&pnl_projectId=" + local.id,
+    });
+    await screen.findByText("Computer unavailable");
+    if (recovery !== "Retry") {
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    }
+    if (recovery === "both") {
+      await retryStarted.promise;
+    }
+    if (recovery !== "device notification") {
+      click(await findFastControl("button", "Retry"));
+    }
+    allowConnection.resolve();
+    await expect(screen.findByText("No changes")).resolves.toBeInTheDocument();
+    expect(requests).toBe(2);
+  },
+);
 
 test("a clean repository before the first commit explains where changes will appear", async () => {
   await openGitReview({

@@ -1,5 +1,6 @@
 import { panelSearchParams$, syncRoutePanel$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
+import pLimit from "p-limit";
 import { animationFrame } from "signal-timers";
 import { array, number, object, string, type infer as Infer } from "zod";
 import type { Project } from "@okouai/api-contracts/validators/projects";
@@ -130,10 +131,11 @@ function createLocalPanelSignals(folder: Folder) {
   });
 
   // Only the connection belongs to the panel. A new lease invalidates both reads.
-  const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const acquire$ = command(async ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
     const current = get(connection$);
     if (current && typeof current !== "string") {
-      return false;
+      return;
     }
     const acquired = await set(
       tryAcquireDedicatedControl$,
@@ -146,7 +148,7 @@ function createLocalPanelSignals(folder: Folder) {
         connection$,
         isHostUnsupported(acquired.error) ? "unsupported" : "offline",
       );
-      return false;
+      return;
     }
     const { lease } = acquired;
     const disconnected = () => {
@@ -155,7 +157,7 @@ function createLocalPanelSignals(folder: Folder) {
     };
     if (lease.signal.aborted) {
       disconnected();
-      return false;
+      return;
     }
     lease.signal.addEventListener("abort", disconnected, {
       once: true,
@@ -165,6 +167,21 @@ function createLocalPanelSignals(folder: Folder) {
       session: lease.session,
       ensureFresh: lease.ensureFresh,
     });
+  });
+  // Setup, Retry and a host notification can overlap. Recheck the lease
+  // after each attempt so a successful one is shared by the whole panel.
+  const attempts = pLimit(1);
+  const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
+    await attempts(() => {
+      return set(acquire$, signal);
+    }).finally(() => {
+      // A rejected ticket request has no tunnel outcome. End initial loading
+      // without swallowing the error or writing after the panel closes.
+      if (!signal.aborted && get(connection$) === null) {
+        set(connection$, "offline");
+      }
+    });
+    signal.throwIfAborted();
     return false;
   });
   const refresh$ = command(({ set }) => {
@@ -204,6 +221,20 @@ const panelSignals$ = computed((get) => {
   const folder = get(panelFolder$);
   return folder ? createLocalPanelSignals(folder) : null;
 });
+export const retryGitPanel$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const panel = get(panelSignals$);
+    if (panel) {
+      // Refresh a failed status read on a live lease. If the lease is gone,
+      // acquiring its replacement will trigger the read instead.
+      set(panel.refresh$);
+      await set(panel.connect$, signal);
+      signal.throwIfAborted();
+      await get(panel.status$);
+    }
+  },
+);
 export const gitPanelStatus$ = computed((get) => {
   const panel = get(panelSignals$);
   return panel ? get(panel.status$) : null;
@@ -346,8 +377,6 @@ export const setupGitPanel$ = command(
       },
       { once: true },
     );
-    await set(panel.connect$, signal);
-    signal.throwIfAborted();
     set(
       setAblyLoop$,
       {
@@ -357,6 +386,7 @@ export const setupGitPanel$ = command(
       },
       signal,
     );
+    await set(panel.connect$, signal);
   },
 );
 

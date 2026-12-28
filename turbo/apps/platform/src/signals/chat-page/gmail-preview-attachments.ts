@@ -4,7 +4,7 @@ import type {
   MailAttachment,
   ReviewedAttachmentFile,
 } from "@okouai/api-contracts/contracts/mail";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
@@ -17,7 +17,7 @@ import {
   createTextPreviewComputedFromBlob,
   type TextPreviewComputed,
 } from "../text-preview.ts";
-import { resetSignal } from "../utils.ts";
+import { onRef, resetSignal } from "../utils.ts";
 
 interface Request {
   readonly messageId: string;
@@ -58,6 +58,30 @@ function connectionPrompt(
 }
 
 type Prompt = NonNullable<ReturnType<typeof connectionPrompt>>;
+
+function createPreview(file: ReviewedAttachmentFile, blob: Blob): Preview {
+  return {
+    attachment: { ...file, contentType: blob.type, size: blob.size },
+    text$: createTextPreviewComputedFromBlob(blob),
+    url: URL.createObjectURL(blob),
+  };
+}
+
+// Preview URLs belong to the mounted message, whose key survives OAuth
+// completion for the same message but changes when Gmail replaces the draft.
+function createPreviewRef(release$: Command<void, []>) {
+  return onRef(
+    command(({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(release$);
+        },
+        { once: true },
+      );
+    }),
+  );
+}
 
 export function createGmailPreviewAttachments(mailDraftId: string) {
   const params = { mailDraftId };
@@ -113,6 +137,9 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
   });
 
   const release$ = command(({ get, set }) => {
+    if (!get(selected$)) {
+      return;
+    }
     set(resetLoad$);
     set(selected$, null);
     set(consent$, null);
@@ -158,15 +185,7 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
       } else if ("attachments" in result) {
         set(files$, result.attachments);
       } else if (request.file) {
-        const preview = {
-          attachment: {
-            ...request.file,
-            contentType: result.type,
-            size: result.size,
-          },
-          text$: createTextPreviewComputedFromBlob(result),
-          url: URL.createObjectURL(result),
-        };
+        const preview = createPreview(request.file, result);
         set(previews$, [...get(previews$), preview]);
       }
       return "done";
@@ -175,17 +194,18 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
 
   return {
     release$,
-    prompt$: computed((get) => {
-      return get(consent$);
-    }),
-    selectedFile$: computed((get) => {
-      return get(selected$)?.file;
-    }),
-    files$: computed((get) => {
-      return get(files$);
-    }),
-    previews$: computed((get) => {
-      return get(previews$);
+    previewRef$: createPreviewRef(release$),
+    selection$: computed((get) => {
+      const selection = get(selected$);
+      return (
+        selection && {
+          messageId: selection.messageId,
+          selectedFile: selection.file,
+          prompt: get(consent$),
+          files: get(files$),
+          previews: get(previews$),
+        }
+      );
     }),
     load$,
   };

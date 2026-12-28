@@ -2757,7 +2757,7 @@ function VoiceDraftFooter({
   children: ReactNode;
 }) {
   const capture = useGet(signals.voice.capture$);
-  const pendingAction = useGet(signals.voice.pendingAction$);
+  const invocation = useGet(signals.voice.invocation$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const [sendOperation, sendRecording] = useLoadableSet(
     signals.submission.sendRecording$,
@@ -2789,7 +2789,8 @@ function VoiceDraftFooter({
         recordingAvailable={recordingAvailable}
         voiceMessage={voiceMessage}
         textActionFailed={
-          operation.state === "hasError" && pendingAction === "transcribing"
+          operation.state === "hasError" &&
+          invocation?.action === "transcribing"
         }
         onDiscard={() => {
           detach(runVoice("discard", signal), Reason.DomCallback);
@@ -2807,7 +2808,11 @@ function VoiceDraftFooter({
       phase={
         status === "sending"
           ? "sending"
-          : voiceDraftLivePhase(status, capture !== null, pendingAction)
+          : voiceDraftLivePhase(
+              status,
+              capture !== null,
+              invocation?.active ? invocation.action : null,
+            )
       }
       startedAt={capture?.startedAt ?? null}
       recordedDurationMs={recordedDurationMs}

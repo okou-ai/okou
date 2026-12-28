@@ -1309,18 +1309,26 @@ function GmailPreviewAttachments({
 }) {
   const { t } = useTranslation();
   const page = useViewSignal();
-  const listed = useGet(signals.files$);
-  const selectedFile = useGet(signals.selectedFile$);
-  const previews = useGet(signals.previews$);
+  const previewRef = useSet(signals.previewRef$);
+  const selection = useGet(signals.selection$);
+  // The previous message's ref is released at commit, after this render.
+  const current = selection?.messageId === messageId ? selection : null;
+  const listed = current?.files;
+  const selectedFile = current?.selectedFile;
+  const previews = current?.previews;
   const [operation, load] = useLoadableSet(signals.load$);
   const busy = operation.state === "loading";
-  const prompt = useGet(signals.prompt$);
+  const prompt = current?.prompt;
   const failed =
     operation.state === "hasError" ||
     (operation.state === "hasData" && operation.data === "failed");
   if (listed?.length === 0) {
     return (
-      <div role="status" className="text-sm text-muted-foreground">
+      <div
+        ref={previewRef}
+        role="status"
+        className="text-sm text-muted-foreground"
+      >
         {t(($) => {
           return $.chat.mail.noAttachments;
         })}
@@ -1329,13 +1337,16 @@ function GmailPreviewAttachments({
   }
   const files = listed ?? initialFiles;
   return (
-    <div className="grid gap-2 border-t border-border/60 pt-3 text-sm">
+    <div
+      ref={previewRef}
+      className="grid gap-2 border-t border-border/60 pt-3 text-sm"
+    >
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {files?.map((file) => {
           const { filename, partId } = file;
           const key =
             partId === undefined ? "name:" + filename : "part:" + partId;
-          const preview = previews.find(({ attachment }) => {
+          const preview = previews?.find(({ attachment }) => {
             return sameAttachment(file, attachment);
           });
           if (preview) {
