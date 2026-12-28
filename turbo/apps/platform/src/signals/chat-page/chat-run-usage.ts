@@ -9,10 +9,9 @@ import type {
   ChatThreadRunEstimate,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreadEstimatesChangedEvent } from "@okouai/api-contracts/validators/realtime";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
+import { runEstimateEnabled$ } from "../external/feature-switch.ts";
 import { logger } from "../log.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { onDomEventFn } from "../utils.ts";
@@ -68,11 +67,7 @@ function createRunUsageSignals(
     })?.usage;
   });
   const estimate$ = computed(async (get) => {
-    if (get(isTerminated$)) {
-      return undefined;
-    }
-    const features = await get(featureSwitches$);
-    if (features[FeatureSwitchKey.RunEstimate] !== true) {
+    if (get(isTerminated$) || !get(runEstimateEnabled$)) {
       return undefined;
     }
     get(estimateRevision$);
@@ -154,6 +149,11 @@ export function createChatRunUsageSignals({
     activeRunId$,
     watchEstimate$,
   );
+  const subscribeEstimates$ = command(({ get, set }, signal: AbortSignal) => {
+    if (get(runEstimateEnabled$)) {
+      set(estimates.subscribe$, signal);
+    }
+  });
   const internalUsageRevision$ = state(0);
   const usageRevision$ = computed((get) => {
     return get(internalUsageRevision$);
@@ -208,6 +208,6 @@ export function createChatRunUsageSignals({
     visibleRunUsageSignals$,
     syncVisibleRuns$,
     reloadUsage$,
-    subscribeEstimates$: estimates.subscribe$,
+    subscribeEstimates$,
   };
 }

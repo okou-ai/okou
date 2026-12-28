@@ -248,12 +248,14 @@ public actor VoiceDraftSession {
     encoder = nil
   }
 
-  public func discardStaging(recordingID id: UUID) async {
-    guard record?.id == id else { return }
+  /// The composer owns the discard request across recording session replacements.
+  public func discardStaging(recordingID id: UUID) -> Task<Void, Never>? {
+    guard record?.id == id else { return nil }
     let needsCleanup = staging != nil || (encoder?.offset ?? 0) > 0
     stop()
-    if needsCleanup && record?.uploadedClipID == nil {
-      // The worker's expiration alarm covers interrupted cleanup.
+    guard needsCleanup, record?.uploadedClipID == nil else { return nil }
+    // The worker expires staged packets if cleanup is interrupted.
+    return Task { [client] in
       _ = try? await client.uploadPackets(id: id, offset: 0, packets: [], discard: true)
     }
   }
@@ -319,14 +321,12 @@ public actor VoiceDraftSession {
     return id
   }
 
-  public func discard() async throws {
-    if let id = record?.id {
-      await discardStaging(recordingID: id)
-      guard record?.id == id else { throw VoiceDraftError.changed }
-    }
+  public func discard() throws -> Task<Void, Never>? {
     try storage.remove()
+    let cleanup = record.flatMap { discardStaging(recordingID: $0.id) }
     record = nil
     sampleCount = 0
+    return cleanup
   }
 
   private func save(_ value: Record) throws {

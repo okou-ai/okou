@@ -1,7 +1,4 @@
-import {
-  markForkLanding$,
-  takeForkLanding$,
-} from "../chat-page/chat-thread-fork.ts";
+import { takeForkLanding$ } from "../chat-page/chat-thread-fork.ts";
 import { setupAmbientClips$ } from "./website-motion-preview.ts";
 import { claimDeveloperGuide$ } from "../onboarding/onboarding-computer.ts";
 import { resetProjectUi$ } from "../projects/project-ui.ts";
@@ -45,7 +42,7 @@ export const setupHomeChatPage$ = command(
       setPwaComposeRequested$,
       developer || isPwaComposeRequested(get(searchParams$)),
     );
-    set(setWorkspaceComposerContext$, { workspaceDraft });
+    set(setWorkspaceComposerContext$, { workspaceDraft }, landing);
     set(get(workspaceChatComposerSignals$).setup$, signal);
     set(setTalkDraft$, workspaceDraft.draft);
     set(startChatGreetingVisit$);
@@ -67,12 +64,7 @@ export const setupHomeChatPage$ = command(
     const params = get(searchParams$);
     const prompt = params.get("prompt");
     if (!prompt) {
-      await Promise.all([
-        set(workspaceDraft.load$, signal),
-        landing
-          ? set(markForkLanding$, landing, workspaceDraft.draft, signal)
-          : undefined,
-      ]);
+      await set(workspaceDraft.load$, signal);
     }
     if (prompt) {
       const targetDraft = workspaceDraft.draft;
