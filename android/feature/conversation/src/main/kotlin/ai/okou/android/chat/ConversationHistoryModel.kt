@@ -223,6 +223,10 @@ class ConversationHistoryModel(
     private var job: Job? = null
     private var foregroundDetail: HistoryReadRequest? = null
     private var visit: ConversationReadSession? = null
+    private var resourcesVisible = false
+    private val historyVisible: Boolean
+        get() = visit != null || resourcesVisible
+
     private val readQueues = mutableMapOf<String, AutomaticReadQueue>()
     // The history owner's authorization scopes each chat's last result to this workspace.
     private val followups = LinkedHashMap<String, ConversationFollowupResult>(16, 0.75f, true)
@@ -377,6 +381,7 @@ class ConversationHistoryModel(
         detailRead.cancel()
         visit?.close()
         visit = null
+        resourcesVisible = false
         output.visible(false)
         val restored = recent.remove(thread.id)?.copy(thread = thread)
         confirmed
@@ -450,10 +455,20 @@ class ConversationHistoryModel(
         if (visit === value) {
             visit = null
             output.visible(false)
-            if (mutable.value.consecutiveReadFailures > 0) {
-                // The next visit refreshes once, subject to the original retry deadline.
-                cancelHistoryRead(keepRetry = true)
-            }
+            pauseRetryIfHidden()
+        }
+    }
+
+    /** The Resources page refreshes history without marking messages read or streaming output. */
+    fun setResourcesVisible(threadId: String, visible: Boolean) {
+        if (threadId != mutable.value.thread?.id) return
+        resourcesVisible = visible
+        if (visible) invalidate(threadId) else pauseRetryIfHidden()
+    }
+
+    private fun pauseRetryIfHidden() {
+        if (!historyVisible && mutable.value.consecutiveReadFailures > 0) {
+            cancelHistoryRead(keepRetry = true)
         }
     }
 
@@ -482,7 +497,7 @@ class ConversationHistoryModel(
     private fun refreshHistory(liveVisit: ConversationReadSession? = null) {
         val state = mutable.value
         val thread = state.thread ?: return
-        if (retired || !authorized() || scheduledRetry != null && visit == null) return
+        if (retired || !authorized() || scheduledRetry != null && !historyVisible) return
         if (job?.isActive == true) {
             // A failed request may still be observing a warm commit. A retry takes it over.
             if (state.phase != HistoryPhase.Failed && state.readRound != null) return
@@ -724,7 +739,7 @@ class ConversationHistoryModel(
             if (retry != null) {
                 delay(-retry.deadline.elapsedNow())
                 requireCurrentRead(ticket, attempt)
-                if (visit == null) throw CancellationException("Conversation visit ended")
+                if (!historyVisible) throw CancellationException("Conversation history hidden")
                 scheduledRetry = null
             }
             // Every attempt covers all updates received before dispatch, including during backoff.
@@ -743,7 +758,7 @@ class ConversationHistoryModel(
                 val index = retry?.nextIndex ?: 0
                 val retryDelay = chatReadRetryDelayMillis(error, index) ?: throw error
                 val after = error.retryAfterSeconds()
-                // A server delay still applies when the response arrives after the visit ends.
+                // Preserve server delays outside visits, but only retry continuously in a visit.
                 if (visit == null && retryAfterDelayMillis(after) == null) throw error
                 val failures = ((retry?.failures ?: 0) + 1).coerceAtMost(continuousRetryDelays.size)
                 scheduledRetry =
@@ -929,7 +944,7 @@ class ConversationHistoryModel(
         val selected = mutable.value.thread ?: return
         if (retired || !authorized() || threadId != null && threadId != selected.id) return
         if (threadId == null) resyncRevision++
-        if (scheduledRetry != null) return
+        if (scheduledRetry != null) return refreshHistory()
         pendingCatchUp?.let {
             // An ordinary catch-up takes precedence over live animation in either order.
             if (!live) it.liveVisit = null

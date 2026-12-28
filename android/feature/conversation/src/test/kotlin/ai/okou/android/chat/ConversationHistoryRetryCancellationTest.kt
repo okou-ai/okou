@@ -221,6 +221,44 @@ class ConversationHistoryRetryCancellationTest {
     }
 
     @Test
+    fun resourcesResumeHistoryAtTheDeadlineWithoutOpeningAConversationVisit() = runTest {
+        for (late in listOf(false, true)) {
+            val release = if (late) CompletableDeferred<Unit>() else null
+            withRateLimitedHistory(firstResponse = release) { model, visit, reads ->
+                model.endVisit(visit)
+                model.setResourcesVisible(CHAT_PERSONAL, true)
+                release?.complete(Unit)
+                advanceTimeBy(if (late) 8_000L else 7_000L)
+                assertEquals(listOf(0L), reads)
+                runCurrent()
+                assertEquals(listOf(0L, if (late) 9_000L else 8_000L), reads)
+                assertNull(model.readSessionFor(CHAT_PERSONAL))
+                assertEquals(37L, model.uiState.value.confirmation?.cursor?.seqId)
+                model.setResourcesVisible(CHAT_PERSONAL, false)
+            }
+        }
+    }
+
+    @Test
+    fun pausingResourcesDefersHistoryUntilTheNextForegroundRequest() = runTest {
+        withRateLimitedHistory { model, visit, reads ->
+            model.setResourcesVisible(CHAT_PERSONAL, true)
+            model.endVisit(visit)
+            advanceTimeBy(1_000)
+            model.setResourcesVisible(CHAT_PERSONAL, false)
+            model.invalidate(CHAT_PERSONAL)
+            advanceTimeBy(7_000)
+            assertEquals(listOf(0L), reads)
+
+            model.setResourcesVisible(CHAT_PERSONAL, true)
+            runCurrent()
+            assertEquals(listOf(0L, 9_000L), reads)
+            assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
+            model.setResourcesVisible(CHAT_PERSONAL, false)
+        }
+    }
+
+    @Test
     fun returningAfterLateLimitTakesOverTheWarmObserverWithOneRead() = runTest {
         val release = CompletableDeferred<Unit>()
         val warming = CompletableDeferred<Set<String>>()
