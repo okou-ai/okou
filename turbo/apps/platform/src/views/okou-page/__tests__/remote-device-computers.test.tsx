@@ -1111,6 +1111,80 @@ function openChromeReference() {
   );
 }
 
+async function startProfileDiscovery(phase: "handshake" | "read") {
+  const { reports } = context.mocks.sentry();
+  initSentry();
+  const node = mockTunnelNode(context, {
+    nodeId: deviceId,
+    chromeProfiles() {
+      return [
+        { profileId: "11223300-0000-4000-8000-000000000001", name: "Work" },
+      ];
+    },
+    fs: () => {
+      throw new Error("Unexpected filesystem access");
+    },
+  });
+  const pending =
+    phase === "handshake"
+      ? node.withholdNextWelcome()
+      : node.withholdNextProfileList();
+  await openChromeReference();
+  click(await screen.findByText("Chrome profiles"));
+  await pending;
+  expect(node.activeConnections()).toBe(1);
+  return { node, reports };
+}
+
+test.each([
+  ["navigation", "handshake"],
+  ["navigation", "read"],
+  ["reload", "handshake"],
+  ["reload", "read"],
+] as const)(
+  "route %s releases Chrome profile discovery during a pending %s",
+  async (action, phase) => {
+    const { node, reports } = await startProfileDiscovery(phase);
+    if (action === "navigation") {
+      click(await findFastControl("link", "Artifacts"));
+      await screen.findByRole("searchbox", { name: "Search artifacts" });
+      click(await findFastControl("link", "Okou"));
+    } else {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }
+    await waitFor(() => {
+      expect(node.activeConnections()).toBe(0);
+    });
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    click(await findFastControl("button", "Build Mac", editor));
+    click(await screen.findByText("Chrome profiles"));
+    await screen.findByText("112233");
+    expect(node.activeConnections()).toBe(0);
+    expect(reports).toStrictEqual([]);
+  },
+);
+
+test.each(["handshake", "read"] as const)(
+  "a peer disconnect during Chrome profile %s is reported on the active page",
+  async (phase) => {
+    const { node, reports } = await startProfileDiscovery(phase);
+    node.crash();
+    await screen.findByText(
+      "Connect a Chrome profile in Okou Desktop and try again.",
+    );
+    expect(node.activeConnections()).toBe(0);
+    expect(reports).toMatchObject([
+      {
+        type: "exception",
+        error:
+          phase === "handshake"
+            ? { code: "handshake_closed" }
+            : { message: "Node offline" },
+      },
+    ]);
+  },
+);
+
 test("Chrome profile discovery can be retried after connecting a profile", async () => {
   let available = false;
   mockTunnelNode(context, {
