@@ -28,6 +28,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
@@ -524,6 +525,99 @@ describe("run-lifecycle-chat-events.bdd", () => {
           expect(outputs[0]?.id).toBe(expectedFirstId);
           expect(outputs[0]?.content).toBe(firstText);
           expect(outputs[1]?.content).toBe(secondText);
+        });
+      },
+    );
+
+    it(
+      "persists JSONB-incompatible assistant output once across batches and replay",
+      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      async () => {
+        const actor = await prepareNativeClaudeActor();
+        const owner = publicRunOwner(context, actor);
+        await owner.run(async () => {
+          const { runId, threadId } = await sendChatRun(actor, {
+            prompt: "Show the output in order",
+            model: "claude-fable-5-1",
+          });
+          const { sandboxToken } = await owner.executionInput(runId);
+          const headers = { authorization: `Bearer ${sandboxToken}` };
+          const assistant = (sequenceNumber: number, text: string) => {
+            return {
+              type: "assistant",
+              sequenceNumber,
+              message: { content: [{ type: "text", text }] },
+            };
+          };
+          const send = (
+            events: Parameters<
+              typeof webhookEventsClient.send
+            >[0]["body"]["events"],
+          ) => {
+            return accept(
+              webhookEventsClient.send({ headers, body: { runId, events } }),
+              [200],
+            );
+          };
+          const literal = "中文 🧑‍🚀 e\u0301 \\u0000 \\ud800";
+          await send([{ ...assistant(2, literal), runEventId: "part\uFFFD" }]);
+          const batch = [
+            assistant(7, "left\0middle\0right"),
+            {
+              type: "item.completed",
+              sequenceNumber: 20,
+              item: {
+                type: "agent_message",
+                id: "part\0",
+                text: "a\ud800b\udc00c 🚀",
+              },
+            },
+            { ...assistant(45, "after"), runEventId: "part␀" },
+          ];
+          const receipt = await send(batch);
+          expect(receipt.body).toStrictEqual({
+            received: 3,
+            firstSequence: 7,
+            lastSequence: 45,
+          });
+          await send(batch);
+          await send([
+            { ...assistant(55, "duplicate ID"), runEventId: "part\0" },
+            { ...assistant(56, "\0"), runEventId: "part\ud800" },
+          ]);
+          const completed = await accept(
+            webhookCompleteClient.complete({
+              headers,
+              body: {
+                runId,
+                exitCode: 0,
+                lastEventSequence: 56,
+                completion: {},
+              },
+            }),
+            [200],
+          );
+
+          expect(completed.body.status).toBe("completed");
+          const outputs = eventBackedContents(
+            await listThreadEvents(actor, threadId),
+            runId,
+          );
+          expect(
+            outputs.map(({ sequenceNumber, content }) => {
+              return [sequenceNumber, content];
+            }),
+          ).toStrictEqual([
+            [2, literal],
+            [7, "left␀middle␀right"],
+            [20, "a\uFFFDb\uFFFDc 🚀"],
+            [45, "after"],
+            [56, "␀"],
+          ]);
+          expect(outputs[2]?.id).toBe(
+            expectedAssistantEventId(runId, "part\0"),
+          );
+          expect(outputs[3]?.id).toBe(expectedAssistantEventId(runId, "part␀"));
         });
       },
     );
