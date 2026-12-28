@@ -46,6 +46,13 @@ The `convert.test.ts` command test checks transport, not visual fidelity.
   radii from the original other axis before clamping each to half its own
   dimension. Each pair must have identical native geometry; all four stay native.
 
+`svg-text-path.html` exercises the retained picture path. Convert the fixture
+and render the PPTX with `okou presentation screenshot`. Both arcs must show
+“Water” in white and “cycle” in gold. LibreOffice used to omit the gold word
+on the upper, stroked arc. Check that the lower, unstroked control is unchanged.
+The two labels remain vector content, so `--verify` should still report both
+as missing from native text.
+
 Native conversion is deliberately bounded. Paint servers, filters, masks,
 clipping, composited group or fill/stroke opacity, markers, dashes, even-odd fills, nested
 viewports, nonuniform stroke transforms and complex text use the same explicit
