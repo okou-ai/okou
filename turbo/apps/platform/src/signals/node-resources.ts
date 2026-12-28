@@ -1,7 +1,7 @@
 import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
 import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
 import { openResourceStream } from "@okouai/core/node-tunnel/resources";
-import { readNodeSubscription } from "@okouai/core/node-tunnel/subscription";
+import { createNodeSubscription } from "@okouai/core/node-tunnel/subscription";
 import { command, computed, state, type State } from "ccstate";
 import { number, object, string, type infer as Infer } from "zod";
 
@@ -93,7 +93,10 @@ const readResources$ = command(
     const { session, release } = control.lease;
     const consume = async () => {
       signal.throwIfAborted();
-      const stream = await openResourceStream(session, signal);
+      const subscription = createNodeSubscription("svc:resources", signal);
+      const stream = await subscription.open(
+        openResourceStream(session, signal),
+      );
       signal.throwIfAborted();
       if (stream instanceof LocalBridgeResponseError) {
         return stopAfterBridgeFailure(stream);
@@ -102,8 +105,7 @@ const readResources$ = command(
         return true;
       }
       let traffic: readonly Traffic[] = [];
-      const chunks = readNodeSubscription(stream, "svc:resources", signal);
-      for await (const value of samples(chunks)) {
+      for await (const value of samples(subscription.read(stream))) {
         signal.throwIfAborted();
         const at = monotonicNow();
         if (traffic.length === 0) {

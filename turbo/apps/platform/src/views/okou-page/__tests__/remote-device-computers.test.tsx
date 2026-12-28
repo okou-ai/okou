@@ -178,42 +178,50 @@ test.each(["control dial", "resource stream opening"])(
   },
 );
 
-test("a lost resource stream reports once and recovers on the next subscription", async () => {
-  const { reports } = context.mocks.sentry();
-  initSentry();
-  let subscriptions = 0;
-  const node = mockResourceDevice(false, () => {
-    subscriptions++;
-    return false;
-  });
-  mockResourceHost();
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
-  click(await findFastControl("link", /Build Mac.*Online/));
-  const details = within(
-    await screen.findByRole("region", { name: "Build Mac" }),
-  );
-  await details.findByRole("meter", { name: "CPU" });
-  node.crash();
-  await waitFor(() => {
-    expect(subscriptions).toBe(2);
-  });
-  await expect(
-    details.findByRole("meter", { name: "CPU" }),
-  ).resolves.toHaveAttribute("aria-valuenow", "17");
-  expect(node.activeConnections()).toBe(1);
-  expect(reports).toMatchObject([
-    {
-      type: "exception",
-      error: {
-        diagnostics: {
-          service: "svc:resources",
-          phase: "streaming",
-          owner_closed: false,
+test.each(["opening", "streaming"])(
+  "a lost resource stream during %s reports once and recovers on the next subscription",
+  async (phase) => {
+    const { reports } = context.mocks.sentry();
+    initSentry();
+    let subscriptions = 0;
+    const node = mockResourceDevice(false, () => {
+      subscriptions++;
+      if (phase === "opening" && subscriptions === 1) {
+        node.crash();
+      }
+      return false;
+    });
+    mockResourceHost();
+    await setupPage({ context, path: "/connectors?scope=remote-control" });
+    click(await findFastControl("link", /Build Mac.*Online/));
+    const details = within(
+      await screen.findByRole("region", { name: "Build Mac" }),
+    );
+    if (phase === "streaming") {
+      await details.findByRole("meter", { name: "CPU" });
+      node.crash();
+    }
+    await waitFor(() => {
+      expect(subscriptions).toBe(2);
+    });
+    await expect(
+      details.findByRole("meter", { name: "CPU" }),
+    ).resolves.toHaveAttribute("aria-valuenow", "17");
+    expect(node.activeConnections()).toBe(1);
+    expect(reports).toMatchObject([
+      {
+        type: "exception",
+        error: {
+          diagnostics: {
+            service: "svc:resources",
+            phase,
+            owner_closed: false,
+          },
         },
       },
-    },
-  ]);
-});
+    ]);
+  },
+);
 
 test("owners can inspect live resources with all agent permissions denied", async () => {
   const user = userEvent.setup();

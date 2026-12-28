@@ -1,38 +1,58 @@
-type SubscriptionService = "svc:agent:context" | "svc:resources";
+import { NodeTunnelError } from "./session";
 
-export class NodeSubscriptionReadError extends Error {
+type SubscriptionService = "svc:agent:context" | "svc:resources";
+type SubscriptionPhase = "opening" | "first_chunk" | "streaming";
+
+export class NodeSubscriptionError extends Error {
   constructor(
     readonly diagnostics: {
       service: SubscriptionService;
-      phase: "first_chunk" | "streaming";
+      phase: SubscriptionPhase;
       owner_closed: boolean;
     },
     cause: unknown,
   ) {
-    super("Node subscription read failed", { cause });
+    super("Node subscription failed", { cause });
     this.name = diagnostics.owner_closed
       ? "AbortError"
-      : "NodeSubscriptionReadError";
+      : "NodeSubscriptionError";
   }
 }
 
-// A stream can reject with a string when its owner closes the connection
-// mid-read. Keep parsing outside this boundary so invalid frames stay distinct.
-export async function* readNodeSubscription(
-  body: ReadableStream<Uint8Array>,
+// The same transport read can fail while waiting for OPEN, the HTTP response
+// head or a body chunk. Keep protocol refusals and frame parsing distinct.
+export function createNodeSubscription(
   service: SubscriptionService,
   signal: AbortSignal,
 ) {
-  let phase: "first_chunk" | "streaming" = "first_chunk";
-  try {
-    for await (const chunk of body) {
-      yield chunk;
-      phase = "streaming";
+  function failure(phase: SubscriptionPhase, cause: unknown) {
+    if (cause instanceof NodeTunnelError) {
+      return cause;
     }
-  } catch (cause) {
-    throw new NodeSubscriptionReadError(
+    return new NodeSubscriptionError(
       { service, phase, owner_closed: signal.aborted },
       cause,
     );
   }
+
+  return {
+    async open<T>(opening: Promise<T>) {
+      try {
+        return await opening;
+      } catch (cause) {
+        throw failure("opening", cause);
+      }
+    },
+    async *read(body: ReadableStream<Uint8Array>) {
+      let phase: SubscriptionPhase = "first_chunk";
+      try {
+        for await (const chunk of body) {
+          yield chunk;
+          phase = "streaming";
+        }
+      } catch (cause) {
+        throw failure(phase, cause);
+      }
+    },
+  };
 }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { readNodeSubscription } from "../subscription";
+import { createNodeSubscription } from "../subscription";
 
 it.each([false, true])(
   "classifies a first read rejected by WASM with owner closed = %s",
@@ -14,9 +14,10 @@ it.each([false, true])(
         controller.error(cause);
       },
     });
-    const chunks = readNodeSubscription(body, "svc:resources", owner.signal);
+    const subscription = createNodeSubscription("svc:resources", owner.signal);
+    const chunks = subscription.read(body);
     await expect(chunks.next()).rejects.toMatchObject({
-      name: closed ? "AbortError" : "NodeSubscriptionReadError",
+      name: closed ? "AbortError" : "NodeSubscriptionError",
       diagnostics: {
         service: "svc:resources",
         phase: "first_chunk",

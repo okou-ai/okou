@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/react";
 import type { BrowserOptions } from "@sentry/react";
 import { match } from "path-to-regexp";
-import { NodeSubscriptionReadError } from "@okouai/core/node-tunnel/subscription";
+import { NodeSubscriptionError } from "@okouai/core/node-tunnel/subscription";
 
 import { setLogErrorHandler } from "../signals/log.ts";
 import { ROUTES } from "../signals/route-paths.ts";
@@ -110,7 +110,7 @@ function createPlatformSentryOptions(): BrowserOptions {
       if (failure) {
         event.contexts = { ...event.contexts, fetch_failure: { ...failure } };
       }
-      if (error instanceof NodeSubscriptionReadError) {
+      if (error instanceof NodeSubscriptionError) {
         event.contexts = {
           ...event.contexts,
           node_subscription: { ...error.diagnostics },

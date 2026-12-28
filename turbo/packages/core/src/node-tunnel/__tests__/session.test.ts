@@ -13,6 +13,7 @@ import {
   NodeTunnelError,
   startTunnelSession,
 } from "../session";
+import { createNodeSubscription } from "../subscription";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const encoder = new TextEncoder();
@@ -502,6 +503,33 @@ describe("node tunnel session", () => {
     await expect(session.openStream("svc:fs")).rejects.toMatchObject({
       code: "refused",
     });
+  });
+
+  it("distinguishes a lost diagnostics OPEN reply from a node refusal", async () => {
+    const service = "svc:agent:context";
+    let attempts = 0;
+    const link = fakeNode(
+      (stream) => {
+        attempts++;
+        if (attempts === 1) {
+          stream.reset();
+          return;
+        }
+        return stream.sendHeader({ type: "error", code: "refused" });
+      },
+      { ...WELCOME, kind: "sandbox", services: [service] },
+    );
+    const session = await start(link);
+    const { signal } = new AbortController();
+    const subscription = createNodeSubscription(service, signal);
+    const open = () => {
+      return subscription.open(session.openStream(service, { signal }));
+    };
+    await expect(open()).rejects.toMatchObject({
+      diagnostics: { service, phase: "opening", owner_closed: false },
+    });
+    await expect(open()).rejects.toMatchObject({ code: "refused" });
+    session.close();
   });
 
   it("refuses new streams after GOAWAY", async () => {

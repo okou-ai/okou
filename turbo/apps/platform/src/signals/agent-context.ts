@@ -9,7 +9,7 @@ import {
 import { threadNodeContract } from "@okouai/api-contracts/client/node-tunnel";
 
 import { tryConnectBrowserSession } from "@okouai/tunnel-wasm";
-import { readNodeSubscription } from "@okouai/core/node-tunnel/subscription";
+import { createNodeSubscription } from "@okouai/core/node-tunnel/subscription";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import pLimit from "p-limit";
 import { accept } from "../lib/accept.ts";
@@ -116,7 +116,12 @@ const connect$ = command(
     signal.addEventListener("abort", close, { once: true });
     let ended = false;
     const consume = async () => {
-      const stream = await session.openStream("svc:agent:context", { signal });
+      const service = "svc:agent:context";
+      const subscription = createNodeSubscription(service, signal);
+      const stream = await subscription.open(
+        session.openStream(service, { signal }),
+      );
+      signal.throwIfAborted();
       const request = activity
         ? Uint8Array.of(RUN_ACTIVITY_REQUEST, HARNESS_VERSION_REQUEST)
         : Uint8Array.of(HARNESS_VERSION_REQUEST);
@@ -124,14 +129,9 @@ const connect$ = command(
       await writer.write(request).finally(() => {
         writer.releaseLock();
       });
-      const chunks = readNodeSubscription(
-        stream.readable,
-        "svc:agent:context",
-        signal,
-      );
       const decoder = new TextDecoder();
       let pending = "";
-      for await (const value of chunks) {
+      for await (const value of subscription.read(stream.readable)) {
         signal.throwIfAborted();
         const lines = (pending + decoder.decode(value, { stream: true })).split(
           "\n",
