@@ -55,10 +55,11 @@ function createAgentTarget(threadId: string, runId: string, activity: boolean) {
 }
 
 type AgentTarget = ReturnType<typeof createAgentTarget>;
+type DialMode = "demand" | "refresh";
 
 function createContextDial(threadId: string, runId: string) {
   const rejected$ = state<string | undefined>(undefined);
-  return command(async ({ get, set }, signal: AbortSignal) => {
+  return command(async ({ get, set }, mode: DialMode, signal: AbortSignal) => {
     const response = await accept(
       get(apiClient$)(threadNodeContract).connectV3({
         query: { service: "sandbox" },
@@ -77,12 +78,17 @@ function createContextDial(threadId: string, runId: string) {
     if (target.nodeId !== threadId || target.runId !== runId) {
       return;
     }
-    // A new ticket can still point at the publication the Node just rejected.
+    // Older APIs omit the epoch. Allow new demand but never refresh blindly.
+    // Remove this distinction once those APIs neither serve traffic nor
+    // remain production rollback targets (#60498).
     const publication =
       target.publicationEpoch &&
       `${target.endpointId}:${target.publicationEpoch}`;
-    const rejected = get(rejected$);
-    if (rejected && (!publication || publication === rejected)) {
+    if (!publication && mode === "refresh") {
+      return;
+    }
+    // A new ticket can still point at the publication the Node just rejected.
+    if (publication && publication === get(rejected$)) {
       return;
     }
     const result = await tryConnectBrowserSession({
@@ -104,9 +110,9 @@ function createContextDial(threadId: string, runId: string) {
 }
 
 const connect$ = command(
-  async ({ set }, target: AgentTarget, signal: AbortSignal) => {
+  async ({ set }, target: AgentTarget, mode: DialMode, signal: AbortSignal) => {
     const { activity, receiveFrame$ } = target;
-    const session = await set(target.dial$, signal);
+    const session = await set(target.dial$, mode, signal);
     if (!session || session === "publication_stale") {
       return session;
     }
@@ -221,10 +227,10 @@ export function createAgentStream(
       // Let a cancelled stream release its throttle slot before reopening it.
       await get(streamSlot$)(async () => {
         signal.throwIfAborted();
-        const result = await set(scheduled$, target, signal);
+        const result = await set(scheduled$, target, "demand", signal);
         signal.throwIfAborted();
         if (result === "publication_stale" && get(target$) === target) {
-          await set(scheduled$, target, signal);
+          await set(scheduled$, target, "refresh", signal);
         }
       }).finally(() => {
         if (!signal.aborted) {

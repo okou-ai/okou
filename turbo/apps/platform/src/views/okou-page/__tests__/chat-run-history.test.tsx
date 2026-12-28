@@ -826,28 +826,28 @@ test("later events skip a withdrawn publication until the epoch changes", async 
 
 test.each([
   {
-    reason: "refresh without an epoch",
-    epochs: ["a", undefined],
+    reason: "API rollback during refresh",
+    epochs: ["a", undefined, undefined],
     errors: ["publication_stale"],
   },
   {
     reason: "missing epoch",
-    epochs: [undefined],
+    epochs: [undefined, "c"],
     errors: ["publication_stale"],
   },
   {
     reason: "unchanged epoch",
-    epochs: ["a", "a"],
+    epochs: ["a", "a", "c"],
     errors: ["publication_stale"],
   },
   {
     reason: "different Run",
-    epochs: ["a", "b"],
+    epochs: ["a", "b", "c"],
     errors: ["publication_stale"],
   },
   {
     reason: "second change",
-    epochs: ["a", "b"],
+    epochs: ["a", "b", "c"],
     errors: ["publication_stale", "publication_stale"],
   },
 ] as const)(
@@ -855,13 +855,13 @@ test.each([
   async ({ reason, epochs, errors }) => {
     const network = context.mocks.browser.networkState(true);
     const { panel, traffic } = await openStatistics(
-      [...epochs, "c"],
+      epochs,
       errors,
       reason === "different Run",
     );
     await waitFor(() => {
       expect(traffic()).toStrictEqual({
-        discoveries: epochs.length,
+        discoveries: epochs.length - 1,
         hellos: errors.length,
         active: 0,
       });
@@ -871,7 +871,7 @@ test.each([
     network.changeTo(true);
     await panel.findByText("12.0 t/s");
     expect(traffic()).toStrictEqual({
-      discoveries: epochs.length + 1,
+      discoveries: epochs.length,
       hellos: errors.length + 1,
       active: 1,
     });

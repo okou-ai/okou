@@ -1132,8 +1132,9 @@ Browser discovery includes the ticket's epoch in `target.publicationEpoch`
 discovery once under the same Run throttle. It only dials a changed endpoint
 or epoch for the same Thread and Run. On `publication_unavailable` or a
 second rejection, Web waits for the next demand event. It skips the last
-rejected publication while the view stays open. A server without epoch
-metadata still supports an initial dial. Web never retries a generic
+rejected publication while the view stays open. If an older API omits the
+epoch, Web skips the automatic retry. A later demand event can still start
+a connection with a new grant from that API. Web never retries a generic
 `policy_denied` from an older Node based on its message.
 
 The publisher sends newline-delimited JSON snapshots. When available,
