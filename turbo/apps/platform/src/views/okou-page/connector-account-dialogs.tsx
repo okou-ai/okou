@@ -2,12 +2,14 @@ import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { googleCalendarRecoveryTarget$ } from "../../signals/workflows-page/google-calendar-recovery.ts";
 import {
   accountMutationIntent,
   builtinAccountConnectDialog$,
   builtinAccountManager$,
   closeBuiltinAccountConnectDialog$,
   closeBuiltinAccountManager$,
+  connectorAccountDialogsOpen$,
   openBuiltinAccountConnectDialog$,
   openBuiltinConnectorScopeReview$,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
@@ -22,6 +24,8 @@ import {
 } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
 import { ConnectModal } from "./components/settings/add-connection-dialog.tsx";
 import { ConnectorAccountManagerDialog } from "./components/settings/connector-account-manager-dialog.tsx";
+import { ConnectorAccountNameDialog } from "./components/settings/connector-account-name-dialog.tsx";
+import { CustomAccountDialogs } from "./components/settings/custom-connectors-panel.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { ScopeReviewModal } from "./components/settings/scope-review-modal.tsx";
 import {
@@ -167,12 +171,20 @@ function BuiltinScopeReviewDialog() {
   );
 }
 
-export function BuiltinConnectorAccountDialogs() {
+export function ConnectorAccountDialogs() {
+  const open = useGet(connectorAccountDialogsOpen$);
+  // Workflow recovery owns its own reconnect-only account dialog.
+  const recovery = useGet(googleCalendarRecoveryTarget$);
+  if (!open || recovery) {
+    return null;
+  }
   return (
     <>
       <BuiltinAccountConnectDialog />
       <BuiltinAccountManagerDialog />
       <BuiltinScopeReviewDialog />
+      <CustomAccountDialogs />
+      <ConnectorAccountNameDialog />
     </>
   );
 }

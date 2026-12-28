@@ -10,7 +10,6 @@ import { ConnectorsPage } from "../../views/okou-page/connectors-page.tsx";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
-import { resetConnectorAccountDialogs$ } from "../okou-page/settings/connector-account-dialogs.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 import { openLinkedCustomConnector$ } from "../okou-page/settings/custom-connectors.ts";
 
@@ -29,7 +28,6 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
 export const setupConnectorsPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     set(subscribeBuiltinConnectorChanges$, signal);
-    set(resetConnectorAccountDialogs$);
     const customInitialization = set(openLinkedCustomConnector$, signal);
     set(showConnectors$, signal);
     set(

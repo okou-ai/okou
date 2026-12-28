@@ -2,7 +2,10 @@ import { NodeActions } from "./remote-node-actions.tsx";
 import { ServicePermissionButton } from "./remote-service-permissions.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 
-import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
+import type {
+  RemoteDeviceConnection,
+  RemoteDirectoryDevice,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { Button } from "@okouai/ui";
 import { useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
@@ -23,15 +26,18 @@ import {
 
 export function NodeShortcut({
   device,
+  connection: paired = device.connections[0],
+  compact = false,
   threadId,
   time,
 }: {
   readonly device: RemoteDirectoryDevice;
+  readonly connection?: RemoteDeviceConnection;
+  readonly compact?: boolean;
   readonly threadId?: string;
   readonly time: number;
 }) {
   const open = useSet(openThreadRemote$);
-  const paired = device.connections[0];
   const host = useDeviceHost(paired);
   const row = useDeviceRow(device, time);
   const offline = host?.status === "offline";
@@ -60,18 +66,23 @@ export function NodeShortcut({
       </button>
     );
   }
+  const actionable = offline || canOpenBrowserPanel(device, paired);
+  const identity = (
+    <DeviceListIdentity
+      device={device}
+      connection={paired}
+      compact={compact}
+      row={row}
+      host={host}
+      renderName={actionable ? renderName : undefined}
+    />
+  );
+  if (compact) {
+    return identity;
+  }
   return (
     <div className="-mx-2 flex min-w-0 items-center gap-1 rounded-lg px-2 hover:bg-state-hover">
-      <DeviceListIdentity
-        device={device}
-        row={row}
-        host={host}
-        renderName={
-          offline || canOpenBrowserPanel(device, paired)
-            ? renderName
-            : undefined
-        }
-      />
+      {identity}
       <div className="flex gap-1 empty:hidden @lg:grid @lg:w-15 @lg:shrink-0 @lg:grid-cols-2 @lg:empty:grid">
         {!offline && (
           <NodeActions device={device} connection={paired} time={time}>

@@ -1,5 +1,5 @@
 import type { RunActivity as ActivityData } from "@okouai/api-contracts/validators/run-diagnostics";
-import { useGet, useLastResolved } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Circle,
@@ -12,22 +12,31 @@ import {
 } from "lucide-react";
 import {
   cn,
+  IconButton,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
   TooltipProvider,
 } from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import {
+  openBuiltinAccountManager$,
+  openCustomAccountManager$,
+} from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { LiveUpdatesPaused, Subagents } from "./agent-context.tsx";
-import { ComputerIdentity } from "./computer-identity.tsx";
+import { now } from "../../lib/time.ts";
+import { NodeShortcut } from "./composer-remote-devices.tsx";
 
 type Props = { readonly thread: ChatPanelSignals };
 
 export function RunActivity({ thread }: Props) {
   const run = useLastResolved(thread.agentActivity.current$);
-  return run ? <ActivityPanel key={run.runId} run={run} /> : null;
+  return run ? (
+    <ActivityPanel key={run.runId} run={run} threadId={thread.threadId} />
+  ) : null;
 }
 
 type Activity = NonNullable<
@@ -37,18 +46,39 @@ type ActivityConnector = Awaited<
   ReturnType<Activity["connectors$"]["read"]>
 >[number];
 
-function ConnectorLogo({ connector }: { connector: ActivityConnector }) {
-  const { label } = connector;
+function ConnectorButton({ kind, connector }: ActivityConnector) {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const openBuiltin = useSet(openBuiltinAccountManager$);
+  const openCustom = useSet(openCustomAccountManager$);
+  const label = kind === "custom" ? connector.displayName : connector.label;
   return (
     <li>
       <Tooltip>
         <TooltipTrigger
-          render={<span role="img" aria-label={label} />}
-          className="flex size-7 items-center justify-center overflow-hidden rounded-full border border-surface-border bg-background"
+          render={
+            <IconButton
+              aria-label={t(
+                ($) => {
+                  return $.connectors.accounts.managerTitle;
+                },
+                { connector: label },
+              )}
+              aria-haspopup="dialog"
+              className="size-7 overflow-hidden rounded-full border border-surface-border bg-background"
+              onClick={() => {
+                if (kind === "custom") {
+                  openCustom(connector, signal);
+                } else {
+                  openBuiltin(connector, signal);
+                }
+              }}
+            />
+          }
         >
-          {connector.customId ? (
+          {kind === "custom" ? (
             <CustomConnectorIcon
-              id={connector.customId}
+              id={connector.id}
               displayName={label}
               iconDataUrl={connector.iconDataUrl}
               size={connector.iconDataUrl ? 18 : 28}
@@ -63,13 +93,20 @@ function ConnectorLogo({ connector }: { connector: ActivityConnector }) {
   );
 }
 
-function ActivityPanel({ run }: { readonly run: Activity }) {
+function ActivityPanel({
+  run,
+  threadId,
+}: {
+  readonly run: Activity;
+  readonly threadId: string;
+}) {
   const { t } = useTranslation();
   const tasks = useGet(run.panel$)?.tasks ?? [];
   const agents = useGet(run.subagents$) ?? [];
   const devices = useLastResolved(run.devices$) ?? [];
   const connectors = useLastResolved(run.connectors$) ?? [];
   const paused = useGet(run.paused$);
+  const time = now();
   if (!(
     paused ||
     tasks.length ||
@@ -114,7 +151,7 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
                 <ul className="flex flex-wrap gap-1.5">
                   {connectors.map((connector) => {
                     return (
-                      <ConnectorLogo key={connector.id} connector={connector} />
+                      <ConnectorButton key={connector.id} {...connector} />
                     );
                   })}
                 </ul>
@@ -129,11 +166,17 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
                   return $.agentContext.activity.computers;
                 })}
               </h3>
-              <ul className="grid gap-2">
-                {devices.map((computer) => {
+              <ul className="-my-1.5 grid grid-cols-1 gap-0.5">
+                {devices.map(({ device, connection }) => {
                   return (
-                    <li key={computer.connectionId}>
-                      <ComputerIdentity computer={computer} />
+                    <li key={connection.id}>
+                      <NodeShortcut
+                        compact
+                        device={device}
+                        connection={connection}
+                        threadId={threadId}
+                        time={time}
+                      />
                     </li>
                   );
                 })}
