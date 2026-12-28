@@ -1700,6 +1700,7 @@
       "presentationFormat": {
         "html": "Web slides",
         "htmlDescription": "Fast, flexible web slides.",
+        "htmlOnlyHint": "This template only supports Web slides.",
         "pptx": "PowerPoint",
         "pptxDescription": "Native slides your team can edit and reuse."
       },

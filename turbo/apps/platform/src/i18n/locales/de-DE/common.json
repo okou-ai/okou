@@ -1700,6 +1700,7 @@
       "presentationFormat": {
         "html": "Web-Folien",
         "htmlDescription": "Webfolien schnell und flexibel erstellen.",
+        "htmlOnlyHint": "Diese Vorlage unterstützt nur Web-Folien.",
         "pptx": "PowerPoint",
         "pptxDescription": "Native Folien, die Ihr Team bearbeiten und wiederverwenden kann."
       },

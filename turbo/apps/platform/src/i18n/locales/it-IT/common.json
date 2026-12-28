@@ -1714,6 +1714,7 @@
       "presentationFormat": {
         "html": "Diapositive web",
         "htmlDescription": "Crea slide con rapidità e flessibilità.",
+        "htmlOnlyHint": "Questo modello supporta solo Diapositive web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Diapositive native che il team può modificare e riutilizzare."
       },

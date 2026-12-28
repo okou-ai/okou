@@ -1714,6 +1714,7 @@
       "presentationFormat": {
         "html": "Diapositivas web",
         "htmlDescription": "Crea diapositivas con rapidez y flexibilidad.",
+        "htmlOnlyHint": "Esta plantilla solo admite Diapositivas web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Diapositivas nativas que tu equipo puede editar y reutilizar."
       },

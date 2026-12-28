@@ -1695,6 +1695,7 @@
       "presentationFormat": {
         "html": "웹 슬라이드",
         "htmlDescription": "빠르고 유연한 웹 슬라이드 제작.",
+        "htmlOnlyHint": "이 템플릿은 웹 슬라이드만 지원합니다.",
         "pptx": "PowerPoint",
         "pptxDescription": "팀에서 편집하고 재사용하기 쉬운 PowerPoint 슬라이드입니다."
       },

@@ -592,7 +592,16 @@ async function convert(options: Options): Promise<void> {
     );
   }
   console.log();
-  console.log("Deliver it to the user:");
+  console.log(
+    "Verify the converted deck visually before delivery (--verify checks editable text only):",
+  );
+  console.log(
+    chalk.cyan(
+      `  okou presentation screenshot --input ${out} --out <preview-dir>`,
+    ),
+  );
+  console.log();
+  console.log("After visual verification passes, deliver it to the user:");
   console.log(chalk.cyan(`  okou web upload-file -f ${out}`));
 }
 
@@ -646,6 +655,11 @@ Examples:
   Hosted deck:         okou presentation convert --input https://example.com/deck
   Machine-readable:    okou presentation convert --input deck.html --json
   Deck behind a login: okou browser use && okou presentation convert \\
-                         --session okou-browser --input https://example.com/deck`,
+                         --session okou-browser --input https://example.com/deck
+
+Verification:
+  - Do not rely on CLI conversion alone. --verify checks editable-text coverage only (visualComparison: "not-performed").
+  - Run with --verify --json, inspect verify/unsupported/layout diagnostics, then render slides with \`okou presentation screenshot --input <out.pptx> --out <preview-dir>\` and visually compare every page against the source HTML.
+  - Fix layout, font, clipping, or visual fidelity issues and re-verify before uploading; report unresolved limitations or failures instead of delivering an unverified deck.`,
   )
   .action(withErrorHandler(convert));

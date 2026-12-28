@@ -993,11 +993,18 @@ function createSubmitCurrentInput({
         visualization,
         selection.imageSize,
       );
+      const presentationFormatLockedToHtml = await get(
+        create.presentationFormatLockedToHtml$,
+      );
+      signal.throwIfAborted();
+      const effectivePresentationFormat = presentationFormatLockedToHtml
+        ? null
+        : selection.format;
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
         composerAdditionalInfo,
-        selection.format
-          ? `User-selected presentation format: ${selection.format}`
+        effectivePresentationFormat
+          ? `User-selected presentation format: ${effectivePresentationFormat}`
           : undefined,
       );
       const editorDocument =
@@ -1008,7 +1015,7 @@ function createSubmitCurrentInput({
               ),
               additionalInfo,
               voiceClipIds,
-              selection.format,
+              effectivePresentationFormat,
               imageModel ? imageModelContextPart(imageModel) : undefined,
             )
           : submission.editorDocument;
