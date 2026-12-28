@@ -142,8 +142,11 @@ importers:
         specifier: ^0.1.6
         version: 0.1.7(@axiomhq/js@2.0.0)
       '@clerk/backend':
-        specifier: ^3.13.1
-        version: 3.13.1(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+        specifier: 3.27.0
+        version: 3.27.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@clerk/mcp-tools':
+        specifier: 1.2.1
+        version: 1.2.1(@clerk/backend@3.27.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(@modelcontextprotocol/server@2.3.1)(@opentelemetry/api@1.9.1)(hono@4.13.27)(pg@8.23.1)
       '@hono/node-server':
         specifier: ^2.1.6
         version: 2.1.6(hono@4.13.27)
@@ -2041,6 +2044,10 @@ packages:
     resolution: {integrity: sha512-iFsPemW1862vnciPC8qpherSG4M4/vnwCNGzZ9waZtco+h5UIDP8qXBruAbo/JYA3Z3DpSaFjhoakelONWku7Q==}
     engines: {node: '>=20.9.0'}
 
+  '@clerk/backend@3.27.0':
+    resolution: {integrity: sha512-pmhVVP9EsAOL1rlRU4xR0XSL1BJczxGAJIqv8c+C9fRz7TYzCndGUMSSE/Zg7i2QOA24ExJbEJUiOjILdUL2EQ==}
+    engines: {node: '>=20.9.0'}
+
   '@clerk/cli-darwin-arm64@3.0.1':
     resolution: {integrity: sha512-dU1dG9PMhUceehmrwju8NLbgwkY57xkzxmWtb8U7vSXQawEaD045espn4EB5TjlfjO+u1oXziuCouDTNpXkAjw==}
     cpu: [arm64]
@@ -2088,6 +2095,53 @@ packages:
   '@clerk/localizations@4.27.0':
     resolution: {integrity: sha512-v7EWKBvzPqXGaJKqu5bdfVW/Jg+CVckgLjU7c0mXt0xLzQMmChooUO2j/CElv9y1IRglSyiZnkrctOQV/nbbHw==}
     engines: {node: '>=20.9.0'}
+
+  '@clerk/mcp-tools@1.2.1':
+    resolution: {integrity: sha512-IAqQ4G7J7FID67o1FDvRBs3OWgD52HD4dKE8DfquAHCMD/RbFcqU8IJE/jtBDkicHoNYfLocX9M7blT4idG9eQ==}
+    peerDependencies:
+      '@clerk/backend': ^3.19.0
+      '@clerk/express': ^2.1.70
+      '@clerk/nextjs': ^7.9.5
+      '@modelcontextprotocol/node': ^2.1.2
+      '@modelcontextprotocol/sdk': ^1.32.0
+      '@modelcontextprotocol/server': ^2.3.0
+      '@opentelemetry/api': ^1.9.0
+      better-sqlite3: ^8.7.0
+      express: ^5.0.0
+      hono: ^4.0.0 || ^5.0.0
+      mcp-handler: ^2.0.0
+      next: ^15.2.8 || ^15.3.8 || ^15.4.10 || ^15.5.9 || ^15.6.0-0 || ^16.0.10 || ^16.1.0-0
+      pg: ^8.11.0
+      redis: ^4.0.0
+    peerDependenciesMeta:
+      '@clerk/backend':
+        optional: true
+      '@clerk/express':
+        optional: true
+      '@clerk/nextjs':
+        optional: true
+      '@modelcontextprotocol/node':
+        optional: true
+      '@modelcontextprotocol/sdk':
+        optional: true
+      '@modelcontextprotocol/server':
+        optional: true
+      '@opentelemetry/api':
+        optional: true
+      better-sqlite3:
+        optional: true
+      express:
+        optional: true
+      hono:
+        optional: true
+      mcp-handler:
+        optional: true
+      next:
+        optional: true
+      pg:
+        optional: true
+      redis:
+        optional: true
 
   '@clerk/react@6.19.6':
     resolution: {integrity: sha512-8poLpDuISc7KQlhuZaifsdKrnjIHH7WEyL5rm3NCMlEK0gLbcgwoDqCqktr0N0NoB2bWRYAiFGEjmzhKyMN7kA==}
@@ -8788,6 +8842,7 @@ packages:
 
   rpc-websockets@9.3.9:
     resolution: {integrity: sha512-2iQDaTB4g5fDB2ihrTFSJSibCEuxaRi1q7qTW7ZO9/M5/TC+ToHA4D9/ffNLEbAoHNNrcdeP05oATNk44SKZXA==}
+    deprecated: This version is deprecated. Please upgrade to rpc-websockets@10.
 
   run-async@4.0.6:
     resolution: {integrity: sha512-IoDlSLTs3Yq593mb3ZoKWKXMNu3UpObxhgA/Xuid5p4bbfi2jdY1Hj0m1K+0/tEuQTxIGMhQDqGjKb7RuxGpAQ==}
@@ -10238,6 +10293,14 @@ snapshots:
       - react
       - react-dom
 
+  '@clerk/backend@3.27.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)':
+    dependencies:
+      '@clerk/shared': 4.49.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      standardwebhooks: 1.1.1
+    transitivePeerDependencies:
+      - react
+      - react-dom
+
   '@clerk/cli-darwin-arm64@3.0.1':
     optional: true
 
@@ -10268,6 +10331,16 @@ snapshots:
     transitivePeerDependencies:
       - react
       - react-dom
+
+  '@clerk/mcp-tools@1.2.1(@clerk/backend@3.27.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(@modelcontextprotocol/server@2.3.1)(@opentelemetry/api@1.9.1)(hono@4.13.27)(pg@8.23.1)':
+    dependencies:
+      zod: 4.6.7
+    optionalDependencies:
+      '@clerk/backend': 3.27.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@modelcontextprotocol/server': 2.3.1
+      '@opentelemetry/api': 1.9.1
+      hono: 4.13.27
+      pg: 8.23.1
 
   '@clerk/react@6.19.6(react-dom@19.2.6(react@19.2.6))(react@19.2.6)':
     dependencies:

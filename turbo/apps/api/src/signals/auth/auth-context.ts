@@ -23,7 +23,11 @@ import {
   verifyOkouToken,
 } from "./tokens";
 import { clerkSessionAuth$, clerkSessionTokenExpired$ } from "./clerk-session";
-import { mcpServerConfig } from "../../lib/mcp-server-config";
+import {
+  clerkMcpEnabled,
+  DEBUG_MCP_RESOURCE,
+  mcpServerConfig,
+} from "../../lib/mcp-server-config";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 import { AgentAuthContext, AuthContext, CliAuth } from "../../types/auth";
 import {
@@ -34,6 +38,8 @@ import {
 import {
   authorization$,
   cookie$,
+  clerkMcpGrant$,
+  mcpToolAuth$,
   route$,
   setResHeader$,
 } from "../context/hono";
@@ -287,20 +293,26 @@ const sandboxTokenAuth$ = command(
   },
 );
 
+async function legacyDebugGrant(authorization: string | undefined) {
+  const bearer = authorization?.match(/^Bearer +([^\s,]+)$/iu)?.[1];
+  if (!bearer || !isClerkOAuthAccessToken(bearer)) {
+    return undefined;
+  }
+  return await verifyClerkOAuthAccessToken(bearer, {
+    resource: DEBUG_MCP_RESOURCE,
+    requireResourceBinding: true,
+  });
+}
+
 const debugMcpAuth$ = command(
   async (
     { get, set },
     signal: AbortSignal,
   ): Promise<AuthContext | AuthErrorResponse | null> => {
     set(setResHeader$, "Cache-Control", "no-store");
-    const bearer = get(authorization$)?.match(/^Bearer +([^\s,]+)$/iu)?.[1];
-    if (!bearer || !isClerkOAuthAccessToken(bearer)) {
-      return null;
-    }
-    const principal = await verifyClerkOAuthAccessToken(bearer, {
-      resource: "https://debug.okou.ai/mcp",
-      requireResourceBinding: true,
-    });
+    const principal = clerkMcpEnabled()
+      ? get(clerkMcpGrant$)?.principal
+      : await legacyDebugGrant(get(authorization$));
     signal.throwIfAborted();
     if (!principal || !isStaffOrg(principal.orgId)) {
       return null;
@@ -456,6 +468,21 @@ function sandboxTokenAuthError(
   };
 }
 
+const requestAuth$ = command(
+  async ({ get, set }, options: AuthOptions, signal: AbortSignal) => {
+    if (options.debugMcpOAuth) {
+      return await set(debugMcpAuth$, signal);
+    }
+    // Only the internal MCP tool app can supply this identity. Leave scope
+    // checks to oauthAccessAllowed, just as for a verified HTTP grant.
+    const toolAuth = get(mcpToolAuth$);
+    if (toolAuth) {
+      return options.oauthScope && !options.orgAdminOAuth ? toolAuth : null;
+    }
+    return await set(resolvedAuthContext$, options, signal);
+  },
+);
+
 export const requiredAuthContext$ = command(
   async (
     { get, set },
@@ -463,12 +490,7 @@ export const requiredAuthContext$ = command(
     signal: AbortSignal,
   ): Promise<AuthContext | AuthErrorResponse> => {
     const authHeader = get(authorization$);
-    const resolved = await settle(
-      options.debugMcpOAuth
-        ? set(debugMcpAuth$, signal)
-        : set(resolvedAuthContext$, options, signal),
-      signal,
-    );
+    const resolved = await settle(set(requestAuth$, options, signal), signal);
     if (!resolved.ok) {
       if (resolved.error instanceof ClerkOAuthVerificationUnavailableError) {
         set(setResHeader$, "Cache-Control", "no-store");

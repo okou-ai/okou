@@ -31,11 +31,12 @@ import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import { command, computed } from "ccstate";
 import { createAppWithRoutes } from "../../app-factory-core";
 import {
+  clerkMcpEnabled,
   MCP_DEFAULT_SCOPES,
   mcpServerConfig,
 } from "../../lib/mcp-server-config";
 import { PREVIEW_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
-import { request$ } from "../context/hono";
+import { clerkMcpGrant$, request$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
 import {
   organizationAuthContext$,
@@ -43,7 +44,10 @@ import {
   setAuthContext$,
 } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { verifyClerkOAuthAccessToken } from "../external/clerk";
+import {
+  verifyClerkOAuthAccessToken,
+  clerkMcpMetadata,
+} from "../external/clerk";
 import { serveMcpRequest } from "../external/mcp-server";
 import { createOAuthChatRealtimeToken$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
@@ -320,23 +324,24 @@ const metadata$ = computed(() => {
     return unavailable();
   }
   return Response.json(
-    {
-      resource: config.resource,
-      authorization_servers: [config.issuer],
-      scopes_supported: [...MCP_DEFAULT_SCOPES],
-      bearer_methods_supported: ["header"],
-      resource_name: "Okou MCP",
-    },
+    clerkMcpEnabled()
+      ? clerkMcpMetadata(config.resource, config.issuer, MCP_DEFAULT_SCOPES)
+      : {
+          resource: config.resource,
+          authorization_servers: [config.issuer],
+          scopes_supported: [...MCP_DEFAULT_SCOPES],
+          bearer_methods_supported: ["header"],
+          resource_name: "Okou MCP",
+        },
     { headers: { "Cache-Control": "no-store" } },
   );
 });
 
-const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const config = mcpServerConfig();
-  if (!config) {
-    return unavailable();
-  }
-  const original = get(request$).raw;
+async function legacyMcpGrant(
+  original: Request,
+  config: { resource: string; metadataUrl: string },
+  signal: AbortSignal,
+) {
   const authorization = original.headers.get("authorization");
   if (!authorization) {
     return challenge(config.metadataUrl);
@@ -355,7 +360,25 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!verified.value) {
     return challenge(config.metadataUrl, "invalid_token");
   }
-  const principal = verified.value;
+  return { principal: verified.value, authorization };
+}
+
+const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const config = mcpServerConfig();
+  if (!config) {
+    return unavailable();
+  }
+  const original = get(request$).raw;
+  const grant = clerkMcpEnabled()
+    ? get(clerkMcpGrant$)
+    : await legacyMcpGrant(original, config, signal);
+  if (!grant) {
+    return Response.json({ error: "access_denied" }, { status: 403 });
+  }
+  if (grant instanceof Response) {
+    return grant;
+  }
+  const { principal } = grant;
   const membership = await settle(
     set(
       getMemberRoleAndUpdateCache$,
@@ -369,15 +392,21 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unavailable();
   }
   if (membership.value.kind !== "member") {
-    return challenge(config.metadataUrl, "invalid_token");
+    return "authInfo" in grant
+      ? Response.json({ error: "access_denied" }, { status: 403 })
+      : challenge(config.metadataUrl, "invalid_token");
   }
+  const orgRole = membership.value.role;
   return await serveMcpRequest(
     new Request(original, { signal }),
     {
       scopes: principal.scopes,
+      authInfo: "authInfo" in grant ? grant.authInfo : undefined,
       requestWebApi: async (webRequest, operationSignal) => {
         const headers = new Headers(webRequest.headers);
-        headers.set("Authorization", authorization);
+        if ("authorization" in grant) {
+          headers.set("Authorization", grant.authorization);
+        }
         for (const name of [PREVIEW_BYPASS_HEADER, "cookie"]) {
           const value = original.headers.get(name);
           if (value) {
@@ -388,6 +417,10 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
         // validation and ownership.
         const app = createAppWithRoutes({
           routes: toolRoutes,
+          mcpToolAuth:
+            "authInfo" in grant
+              ? { tokenType: "oauth", ...principal, orgRole }
+              : undefined,
           signal: operationSignal,
         });
         return await app.fetch(new Request(webRequest, { headers }));
