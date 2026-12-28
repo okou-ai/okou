@@ -432,6 +432,7 @@ impl Backend for Native<'_> {
         tokio::task::spawn_blocking(move || {
             page.read(&path, &cache, |cached, listing| {
                 scan(&path, &root, &page, cached, listing)
+                    .map(|stamp| stamp.map(super::ListingKey::Stamp))
             })
         })
         .await

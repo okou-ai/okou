@@ -760,16 +760,25 @@ ownership.
   comes from the scan, without a stat per child. Use each returned path verbatim, including for same-named
   Android mounts. On native hosts each page requires both read and search
   (execute) permission on the directory so the returned paths work with `stat`.
-  - `limit` defaults to 100 and accepts 1 through 200. Pass an opaque
+  - `limit` defaults to 100 and accepts 1 through 200. Pass the opaque
     `nextCursor` as `cursor` with the same path on the next request. A
-    malformed cursor returns `400`. A change to names or entry types, or
-    using another path, returns `409`. Restart at the first page in that case.
-    Changing a file's size or modification time alone does not restart paging.
-  - Every page checks live access. A host can reuse a sorted window for up
-    to 15 seconds after checking the local directory identity and change
-    times. Metadata in that window reflects the scan. Use `stat` for current
-    details. Storage without a reliable change stamp requires a fresh scan.
-    Reaching the window limit resumes after the last key in another window.
+    malformed cursor returns `400`. Every page checks live access. Revoked
+    access returns `403`. Omit `cursor` to start a fresh scan.
+  - A host can reuse a sorted window for up to 15 seconds after checking
+    the local directory identity and change times. Native directories without
+    a reliable change stamp and the Android virtual root rescan on each page.
+    Metadata reflects the scan. Use `stat` for current details.
+  - For Android folders without a reliable change stamp, `nextCursor`
+    automatically continues the same snapshot within a window. It can omit
+    new entries and show deleted entries, previous names or previous types.
+    The snapshot lasts up to 15 seconds from the scan. Reading a page does
+    not extend its lifetime. Expiry, eviction, replacement or a different
+    directory identity returns `409 stale_cursor`.
+  - At a window boundary the host rescans the full directory before resuming
+    after the last key. A different path or a change to names or entry types
+    detected on any rescan returns `409 stale_cursor`. Restart without a
+    cursor in that case. Changes to file size or modification time alone
+    do not invalidate the cursor.
   - `nextCursor: null` ends pagination. Only `incomplete: false` on a
     finished scan means all entries were returned. A scan can omit
     unrepresentable or ambiguous names. Native hosts also omit paths that
