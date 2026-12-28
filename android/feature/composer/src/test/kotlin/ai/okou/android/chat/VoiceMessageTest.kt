@@ -299,6 +299,12 @@ class VoiceMessageTest {
     }
 
     @Test
+    fun resolvedPlaybackKeepsTheRecordedDuration() = withService { service ->
+        val signed = enqueueFileUrl(durationSeconds = 308.544)
+        assertEquals(VoicePlaybackSource(signed, 308.544), service.resolve(first))
+    }
+
+    @Test
     fun resolveAndVoiceQuotaRetryTransientFailuresWhileTranscriptionDoesNot() =
         withService { service ->
             enqueue(httpStatusResponse(503, "0"))
@@ -400,10 +406,11 @@ class VoiceMessageTest {
 
     private fun oneSecondWav() = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
 
-    private fun MockWebServer.enqueueFileUrl(): HttpUrl =
+    private fun MockWebServer.enqueueFileUrl(durationSeconds: Double? = null): HttpUrl =
         url("/audio").also {
+            val timing = durationSeconds?.let { ""","voiceDurationSeconds":$it""" }.orEmpty()
             enqueue(
-                """{"url":"$it","downloadUrl":"$it","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                """{"url":"$it","downloadUrl":"$it","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null$timing}"""
                     .toJsonResponse(),
             )
         }
