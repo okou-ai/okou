@@ -16,7 +16,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
-import { mockClerkSessionTransitioning } from "../../../__tests__/mock-auth.ts";
+import {
+  mockClerkSessionTransitioning,
+  mockedClerk,
+} from "../../../__tests__/mock-auth.ts";
 import {
   click,
   queryAllByRoleFast,
@@ -813,24 +816,62 @@ test("an unmarked 401 pauses queued and new indicator pushes until the credentia
   expect(credentials).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
 });
 
-test("a read cursor received while Clerk has no session catches up in the restored workspace", async () => {
-  const { build, credentials, markRead, renew } = await finishBuild();
-  act(() => {
-    mockClerkSessionTransitioning(true);
+test("a late 401 cannot suspend credentials renewed while the indicator request was in flight", async () => {
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const { build, credentials, renew } = await finishBuild(async () => {
+    started.resolve();
+    await release.promise;
   });
-  try {
-    await markRead();
+  notify();
+  await started.promise;
+  act(() => {
     renew();
-  } finally {
-    act(() => {
-      mockClerkSessionTransitioning(false);
-    });
-  }
+    context.mocks.clerk().stateChanged();
+  });
+  release.resolve();
+  await waitFor(() => {
+    expect(reports).toMatchObject([{ error: { status: 401 } }]);
+  });
+  expect(credentials).toStrictEqual(["Bearer test-token"]);
+  notify();
   await waitFor(() => {
     expect(build()).toHaveAccessibleName("Build in progress");
   });
-  expect(credentials).toStrictEqual(["Bearer renewed"]);
+  expect(credentials).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
 });
+
+test.each(["session", "token"])(
+  "a read cursor received while Clerk has no %s catches up in the restored workspace",
+  async (missing) => {
+    const { build, credentials, markRead, renew } = await finishBuild();
+    if (missing === "session") {
+      act(() => {
+        mockClerkSessionTransitioning(true);
+      });
+    } else {
+      mockedClerk.sessionGetToken.mockResolvedValueOnce(null);
+    }
+    try {
+      await markRead();
+      renew();
+    } finally {
+      act(() => {
+        if (missing === "session") {
+          mockClerkSessionTransitioning(false);
+        } else {
+          context.mocks.clerk().stateChanged();
+        }
+      });
+    }
+    await waitFor(() => {
+      expect(build()).toHaveAccessibleName("Build in progress");
+    });
+    expect(credentials).toStrictEqual(["Bearer renewed"]);
+  },
+);
 
 test("a workspace switch retires the previous workspace's denied indicator refresh", async () => {
   const { reports } = context.mocks.sentry();
