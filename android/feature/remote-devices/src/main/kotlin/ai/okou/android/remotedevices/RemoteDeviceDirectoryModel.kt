@@ -972,7 +972,7 @@ class RemoteDeviceDirectoryModel(
             )
         }
         if (replaceRead) {
-            directoryRead.replace()
+            refreshDirectoryAfterMutation(invalidate = false)
         }
         recheckInteractiveSessions()
         onDirectoryMutated()
@@ -1118,7 +1118,7 @@ class RemoteDeviceDirectoryModel(
             invalidateDirectory()
         }
         if (canLoad()) {
-            directoryRead.replace()
+            directoryRead.replace(keepScheduledRetry = true)
         }
     }
 
