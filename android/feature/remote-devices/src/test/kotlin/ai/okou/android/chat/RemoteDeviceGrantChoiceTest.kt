@@ -1,0 +1,198 @@
+package ai.okou.android.chat
+
+import ai.okou.android.SuspendGate
+import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.remotedevices.runStep
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
+    @Test
+    fun retainedAlwaysTapCannotOverrideOneHourEvenWhenBothAreAvailable() = runFixture { fixture ->
+        val card = noFollowupService()
+        fixture.setExecPolicy()
+        fixture.activate(card)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
+        val old = fixture.state(card).choice
+        fixture.model.selectDuration(card, RemoteDeviceDuration.HOUR_1)
+        val verification = SuspendGate()
+        fixture.reverify = verification::hold
+        runStep { fixture.model.allow(old) }
+        assertFalse(verification.started.isCompleted)
+        assertTrue(fixture.state(card).canAllow)
+
+        fixture.allow(card)
+        assertTrue(verification.started.isCompleted)
+        assertFalse(fixture.state(card).canAllow)
+        runStep { verification.release.complete(Unit) }
+        assertEquals(listOf(RemoteDeviceDuration.HOUR_1), fixture.grantDurations)
+        assertEquals(Status.Allowed, fixture.status(card))
+    }
+
+    @Test
+    fun withdrawnDurationRequiresAValidNewChoiceAndConfirmation() = runFixture { fixture ->
+        val card = noFollowupService()
+        fixture.setExecPolicy()
+        fixture.activate(card)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
+        val verification = fixture.startApproval(card)
+        val device =
+            RemoteDeviceDirectoryEntry(
+                card.deviceId,
+                "Build",
+                false,
+                accessDurations = listOf("1h"),
+            )
+        fixture.readDirectory = {
+            directorySnapshot(device.copy(services = fixture.servicePolicies))
+        }
+        fixture.emitDirectoryChange()
+        runStep { verification.release.complete(Unit) }
+        assertNoWrites(fixture)
+        assertEquals(2, fixture.directoryReads)
+        assertEquals(0, fixture.directoryChangedCallbacks)
+        assertEquals(Status.Ready, fixture.status(card))
+        assertFalse(fixture.state(card).canAllow)
+        assertTrue(fixture.state(card).canSelectDuration)
+
+        fixture.model.selectDuration(card, RemoteDeviceDuration.HOUR_1)
+        fixture.allow(card)
+        assertEquals(listOf(RemoteDeviceDuration.HOUR_1), fixture.grantDurations)
+        assertEquals(Status.Allowed, fixture.status(card))
+    }
+
+    @Test
+    fun connectionAndUnifiedMacChoicesCannotReplaceEachOther() = runFixture { fixture ->
+        fixture.activate(request)
+        val connection = fixture.state(request).choice
+        fixture.enableUnified()
+        fixture.emitDirectoryChange()
+        runStep { fixture.model.allow(connection) }
+        assertNoWrites(fixture)
+
+        val verification = fixture.startApproval(request)
+        fixture.setDirectory()
+        fixture.emitDirectoryChange()
+        runStep { verification.release.complete(Unit) }
+        assertNoWrites(fixture)
+        assertTrue(fixture.state(request).canAllow)
+    }
+
+    @Test
+    fun batchRejectsAClearedSelectionButKeepsAValidChoiceAcrossRefresh() = runFixture { fixture ->
+        val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
+        fixture.setExecPolicy()
+        fixture.activate(batch)
+        fixture.model.selectDuration(batch, RemoteDeviceDuration.ALWAYS)
+        val first = fixture.startApproval(batch)
+        fixture.model.clearChosenDuration(batch)
+        runStep { first.release.complete(Unit) }
+        assertNoWrites(fixture)
+        assertTrue(fixture.state(batch).canAllow)
+
+        fixture.model.selectDuration(batch, RemoteDeviceDuration.HOURS_24)
+        val second = fixture.startApproval(batch)
+        fixture.emitDirectoryChange()
+        runStep { second.release.complete(Unit) }
+        assertEquals(listOf(RemoteDeviceDuration.HOURS_24), fixture.grantDurations)
+        assertEquals(FollowupState.Sent, fixture.followup(batch))
+    }
+
+    @Test
+    fun batchRechecksCommonDurationsWhenAPreviouslyGrantedPermissionExpires() =
+        runFixture { fixture ->
+            val first = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
+            val item = checkNotNull(first.batch).items.single()
+            val batch =
+                first.copy(batch = RemoteBatch("[]", listOf(item, item.copy(deviceId = "other"))))
+            val pending =
+                RemoteDeviceDirectoryEntry(
+                    request.deviceId,
+                    "Build",
+                    accessAllowed = false,
+                    services = listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK)),
+                    accessDurations = listOf("1h", "always"),
+                )
+            val expiry = (fixture.clock.now() + 1.seconds).toString()
+            val granted =
+                pending.copy(
+                    id = "other",
+                    services =
+                        listOf(
+                            servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW, expiry),
+                        ),
+                    accessDurations = listOf("1h"),
+                )
+            fixture.readDirectory = { directorySnapshot(pending, granted) }
+            fixture.activate(batch)
+            fixture.model.selectDuration(batch, RemoteDeviceDuration.ALWAYS)
+            assertEquals(RemoteDeviceDuration.ALWAYS, fixture.state(batch).choice.duration)
+            val verification = fixture.startApproval(batch)
+            fixture.advance(1.seconds)
+            runStep { verification.release.complete(Unit) }
+            assertNoWrites(fixture)
+            assertEquals(listOf(RemoteDeviceDuration.HOUR_1), fixture.state(batch).durations)
+            assertEquals(Status.Ready, fixture.status(batch))
+            assertEquals(1, fixture.directoryReads)
+        }
+
+    @Test
+    fun offlinePresenceStopsAnUnsentConnectionGrant() = runFixture { fixture ->
+        val device =
+            RemoteDeviceDirectoryEntry(
+                request.deviceId,
+                "Build",
+                false,
+                ownedDesktopHostIds = listOf("host"),
+            )
+        val presence = CompletableDeferred<RemoteDeviceHostLiveState>()
+        fixture.readDirectory = { directorySnapshot(device) }
+        fixture.readPresence = { presence.await() }
+        fixture.activate(request)
+        val verification = fixture.startApproval(request)
+        runStep { presence.complete(RemoteDeviceHostLiveState.Offline) }
+        runStep { verification.release.complete(Unit) }
+        assertNoWrites(fixture)
+        assertEquals(setOf(request.deviceId), fixture.state(request).offlineDeviceIds)
+    }
+
+    @Test
+    fun externalGrantDoesNotTurnAStaleApprovalIntoAContinuation() = runFixture { fixture ->
+        fixture.activate(request)
+        val choice = fixture.state(request).choice
+        val verification = fixture.startApproval(request)
+        fixture.setDirectory(granted = true)
+        fixture.emitDirectoryChange()
+        runStep { verification.release.complete(Unit) }
+        runStep { fixture.model.allow(choice) }
+        assertNoWrites(fixture)
+        assertTrue(fixture.state(request).canContinue)
+        fixture.continueAccess(request)
+        assertEquals(request.actionId, fixture.sends.single().clientEventId)
+    }
+
+    @Test
+    fun receiptDuringVerificationSettlesWithoutDispatch() = runFixture { fixture ->
+        fixture.activate(request)
+        val verification = fixture.startApproval(request)
+        fixture.recordHistory(delivery = FollowupDelivery.Revoked)
+        runStep { verification.release.complete(Unit) }
+        assertNoWrites(fixture)
+        assertEquals(FollowupState.Revoked, fixture.followup(request))
+    }
+
+    private fun Fixture.startApproval(card: RemoteDeviceRequest): SuspendGate {
+        val gate = SuspendGate()
+        reverify = gate::hold
+        allow(card)
+        assertTrue(gate.started.isCompleted)
+        assertEquals(Status.Approving, status(card))
+        return gate
+    }
+}

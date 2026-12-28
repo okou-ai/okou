@@ -91,7 +91,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             runStep { reopened.activate(request) }
             val actualFollowup = reopened.currentState(request, fixture.clock.now()).followup
             assertEquals(Followup.Sent, actualFollowup)
-            runStep { reopened.allow(request) }
+            runStep { reopened.allow(reopened.currentState(request).choice) }
             assertEachCount(1, fixture.grants.size, fixture.sends.size)
         }
 
@@ -466,15 +466,61 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             },
         ) { server, service ->
             val connectionResult = runCatching {
-                service.approveRemoteConnection(request.threadId, request.deviceId)
+                service.approveRemoteConnection(request.threadId, request.deviceId) {}
             }
             assertEquals("cancelled", connectionResult.exceptionOrNull()?.message)
             val serviceResult = runCatching {
-                service.approveRemoteDeviceService(request.deviceId, Target.EXEC, request.threadId)
+                service.approveRemoteDeviceService(
+                    request.deviceId,
+                    Target.EXEC,
+                    request.threadId,
+                ) {}
             }
             assertEquals("cancelled", serviceResult.exceptionOrNull()?.message)
             assertEquals(2, reverifyCalls)
             assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun everyApprovalChecksTheChoiceAfterObtainingTheToken() = runTest {
+        var current = true
+        withMockApiTransport(
+            tokens = {
+                current = false
+                "test-token"
+            },
+        ) { server, transport ->
+            val api = CanonicalRemoteDeviceActionService(transport) { current = true }
+            fun requireCurrent() {
+                if (!current) throw CancellationException("Choice changed")
+            }
+            val batch = batchRequest(serviceRequest(DeviceService.CONTROL))
+            repeat(3) { server.enqueue(MockResponse().setResponseCode(403)) }
+            val connection = runCatching {
+                api.approveRemoteConnection(request.threadId, request.deviceId, ::requireCurrent)
+            }
+            val single = runCatching {
+                api.approveRemoteDeviceService(
+                    request.deviceId,
+                    Target.EXEC,
+                    request.threadId,
+                    requireCurrent = ::requireCurrent,
+                )
+            }
+            val multiple = runCatching {
+                api.approveRemoteDeviceService(
+                    request.deviceId,
+                    Target.CONTROL,
+                    request.threadId,
+                    batch = batch,
+                    requireCurrent = ::requireCurrent,
+                )
+            }
+            assertEquals(0, server.requestCount)
+            for (result in listOf(connection, single, multiple)) {
+                assertTrue(result.exceptionOrNull() is CancellationException)
+            }
         }
     }
 
@@ -535,7 +581,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
                     """{"id":"$deviceId","displayName":"Build Mac","accessAllowed":true,"accessExpiresAt":"$expiry"}""",
                 ),
         ) { server, api ->
-            val device = api.approveRemoteConnection(threadId, deviceId)
+            val device = api.approveRemoteConnection(threadId, deviceId) {}
             assertEquals(ApprovedRemoteDevice(deviceId, "Build Mac", true, expiry), device)
             val path = "/api/chat-threads/$threadId/remote-connection-approval"
             val body = server.assertAuthorizedJson("POST", path)
@@ -570,7 +616,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         ) { server, api ->
             val servicePath = "/api/remote-devices/$deviceId/service-access"
             for ((target, wireValue) in targets) {
-                api.approveRemoteDeviceService(deviceId, target, threadId)
+                api.approveRemoteDeviceService(deviceId, target, threadId) {}
                 val body = server.assertAuthorizedJson("PUT", servicePath)
                 assertEquals(setOf("service", "action", "threadId"), body.keys)
                 assertEquals(wireValue, body.str("service"))
@@ -579,12 +625,18 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             }
 
             for (duration in durations) {
-                api.approveRemoteDeviceService(deviceId, Target.EXEC, threadId, duration)
+                api.approveRemoteDeviceService(deviceId, Target.EXEC, threadId, duration) {}
                 val singleBody = server.assertAuthorizedJson("PUT", servicePath)
                 if (duration == RemoteDeviceDuration.HOUR_1) assertNull(singleBody["expiresIn"])
                 else assertEquals(duration.wireValue, singleBody.str("expiresIn"))
 
-                api.approveRemoteDeviceService(deviceId, Target.CONTROL, threadId, duration, batch)
+                api.approveRemoteDeviceService(
+                    deviceId,
+                    Target.CONTROL,
+                    threadId,
+                    duration,
+                    batch,
+                ) {}
                 val batchBody =
                     server.assertAuthorizedJson("POST", "/api/remote-devices/batch-approval")
                 assertEquals(duration.wireValue, batchBody.str("expiresIn"))
@@ -894,25 +946,24 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             val card = noFollowupService()
 
             fixture.activate(card)
-            assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).selectedDuration)
+            assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
 
             fixture.model.selectDuration(card, RemoteDeviceDuration.HOURS_24)
-            assertEquals(RemoteDeviceDuration.HOURS_24, fixture.state(card).selectedDuration)
+            assertEquals(RemoteDeviceDuration.HOURS_24, fixture.state(card).choice.duration)
 
             fixture.model.deactivate(card)
             fixture.activate(card)
-            assertEquals(RemoteDeviceDuration.HOURS_24, fixture.state(card).selectedDuration)
+            assertEquals(RemoteDeviceDuration.HOURS_24, fixture.state(card).choice.duration)
 
             fixture.model.clearChosenDuration(card)
-            assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).selectedDuration)
+            assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
 
             fixture.model.selectDuration(card, RemoteDeviceDuration.DAYS_7)
-            assertEquals(RemoteDeviceDuration.DAYS_7, fixture.state(card).selectedDuration)
-            fixture.model.allow(card, RemoteDeviceDuration.DAYS_7)
-            fixture.run()
+            assertEquals(RemoteDeviceDuration.DAYS_7, fixture.state(card).choice.duration)
+            fixture.allow(card)
             assertEquals(Status.Allowed, fixture.status(card))
             assertFalse(fixture.state(card).canContinue)
-            assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).selectedDuration)
+            assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
         }
 
     @Test
@@ -941,7 +992,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
 
         fixture.activate(card)
         fixture.model.selectDuration(card, RemoteDeviceDuration.HOURS_24)
-        assertEquals(RemoteDeviceDuration.HOURS_24, fixture.state(card).selectedDuration)
+        assertEquals(RemoteDeviceDuration.HOURS_24, fixture.state(card).choice.duration)
 
         // Grant externally, fail follow-up, then revoke -> duration resets to default 1h.
         fixture.setExecPolicy(RemoteWireAction.ALLOW)
@@ -951,12 +1002,12 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
 
         fixture.beforeSend = { throw networkError() }
         fixture.continueAccess(card)
-        assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).selectedDuration)
+        assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
 
         fixture.setExecPolicy()
         fixture.emitDirectoryChange()
         assertEquals(Status.Ready, fixture.status(card))
-        assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).selectedDuration)
+        assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
     }
 
     @Test
@@ -1173,8 +1224,10 @@ internal abstract class RemoteDeviceActionFixture {
         private val receipts = MutableStateFlow<Map<Pair<String, String>, Delivery>>(emptyMap())
         val grants = mutableListOf<Pair<String, String>>()
         val serviceGrants = mutableListOf<Triple<String, Target, String>>()
+        val grantDurations = mutableListOf<RemoteDeviceDuration>()
         val sends = mutableListOf<RecordedFollowupSend>()
         val refreshedChats = mutableListOf<String>()
+        var reverify: suspend () -> Unit = {}
         var beforeGrant: suspend () -> Unit = {}
         var beforeServiceGrant: suspend (Target) -> Unit = {}
         var beforeSend: suspend () -> Unit = {}
@@ -1250,7 +1303,7 @@ internal abstract class RemoteDeviceActionFixture {
         }
 
         fun allow(vararg requests: RemoteDeviceRequest) {
-            requests.forEach(model::allow)
+            requests.forEach { model.allow(state(it).choice) }
             run()
         }
 
@@ -1336,7 +1389,10 @@ internal abstract class RemoteDeviceActionFixture {
         override suspend fun approveRemoteConnection(
             threadId: String,
             deviceId: String,
+            requireCurrent: () -> Unit,
         ): ApprovedRemoteDevice {
+            reverify()
+            requireCurrent()
             grants += threadId to deviceId
             beforeGrant()
             grantConfirmed = true
@@ -1350,7 +1406,11 @@ internal abstract class RemoteDeviceActionFixture {
             threadId: String,
             duration: RemoteDeviceDuration,
             batch: ai.okou.android.chat.RemoteDeviceRequest?,
+            requireCurrent: () -> Unit,
         ) {
+            reverify()
+            requireCurrent()
+            grantDurations += duration
             serviceGrants += Triple(deviceId, target, threadId)
             beforeServiceGrant(target)
             val expiresAt = (clock.now() + 1.hours).toString()

@@ -415,7 +415,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.enableUnified()
             fixture.failPost204DirectoryRead()
             fixture.activate(request)
-            fixture.model.allow(request)
+            fixture.model.allow(fixture.state(request).choice)
             fixture.advance(60_000)
 
             val failed = fixture.state(request)

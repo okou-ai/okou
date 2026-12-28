@@ -94,14 +94,20 @@ class RemoteDeviceActionModel(
         Sending,
     }
 
+    data class GrantChoice(
+        val request: RemoteDeviceRequest,
+        val target: RemoteDeviceAccessTarget?,
+        val duration: RemoteDeviceDuration,
+    )
+
     data class CardState(
         val status: Status,
         val directoryStatus: DirectoryStatus,
         val deviceName: String?,
         val unifiedAccess: Boolean,
         val available: Boolean,
+        val choice: GrantChoice,
         val durations: List<RemoteDeviceDuration> = emptyList(),
-        val selectedDuration: RemoteDeviceDuration = RemoteDeviceDuration.HOUR_1,
         val names: Map<String, String> = emptyMap(),
         val granted: Set<RemoteBatchItem> = emptySet(),
         val offlineDeviceIds: Set<String> = emptySet(),
@@ -116,12 +122,15 @@ class RemoteDeviceActionModel(
                     (status.canRequestGrant || status == Status.Allowed) &&
                     directoryStatus == DirectoryStatus.Failed
 
-        val canAllow: Boolean
+        val canSelectDuration: Boolean
             get() =
                 available &&
                     followup == FollowupState.Idle &&
                     status.canRequestGrant &&
                     directoryStatus == DirectoryStatus.Ready
+
+        val canAllow: Boolean
+            get() = canSelectDuration && choice.duration in durations
 
         val canCancel: Boolean
             get() = followup == FollowupState.Idle && status.canRequestGrant && hasLoadedDirectory
@@ -418,7 +427,7 @@ class RemoteDeviceActionModel(
 
     fun selectDuration(request: RemoteDeviceRequest, duration: RemoteDeviceDuration) {
         val current = currentState(request, advanceClock())
-        if (!current.canAllow || duration !in current.durations) return
+        if (!current.canSelectDuration || duration !in current.durations) return
         updateEntry(request) { it.copy(chosenDuration = duration) }
     }
 
@@ -436,18 +445,26 @@ class RemoteDeviceActionModel(
         }
     }
 
-    fun allow(
-        request: RemoteDeviceRequest,
-        duration: RemoteDeviceDuration = RemoteDeviceDuration.HOUR_1,
-    ) {
-        val current = currentState(request, advanceClock())
-        if (current.status == Status.Allowed) {
-            continueAccess(request)
-            return
+    private fun isCurrent(choice: GrantChoice, submitting: Boolean): Boolean {
+        val request = choice.request
+        val snapshot = mutable.value
+        val entry = snapshot.entryFor(request) ?: return false
+        if (submitting && entry.approval != ApprovalState.Submitting) return false
+        val recorded = continuation.recorded(request.threadId, request.actionId)
+        val now = maxOf(snapshot.evaluatedAt, clock.now())
+        val card = project(request, snapshot, recorded, now, ignoreSubmitting = submitting).state
+        return card.canAllow && card.choice == choice
+    }
+
+    fun allow(choice: GrantChoice) {
+        advanceClock()
+        if (!isCurrent(choice, submitting = false)) return
+        val (request, target, duration) = choice
+        fun requireCurrent() {
+            if (!isCurrent(choice, submitting = true)) {
+                throw CancellationException("Computer approval no longer available")
+            }
         }
-        if (!current.canAllow || duration !in current.durations) return
-        val device = mutable.value.devices[request.deviceId] ?: return
-        val target = device.approvalTarget(request.service)
         retained.launchExclusive(
             key = request.key,
             onStarted = { updateEntry(request) { it.copy(approval = ApprovalState.Submitting) } },
@@ -462,6 +479,7 @@ class RemoteDeviceActionModel(
                         request.threadId,
                         duration,
                         request.takeIf { it.batch != null },
+                        ::requireCurrent,
                     )
                     onDirectoryChanged()
                     val freshDevices = refreshDirectoryNow()
@@ -473,7 +491,11 @@ class RemoteDeviceActionModel(
                     return@launchExclusive
                 }
                 val confirmed =
-                    remoteDevices.approveRemoteConnection(request.threadId, request.deviceId)
+                    remoteDevices.approveRemoteConnection(
+                        request.threadId,
+                        request.deviceId,
+                        ::requireCurrent,
+                    )
                 if (confirmed.id != request.deviceId || !confirmed.accessAllowed) {
                     throw ApiFailure.IncompatibleResponse()
                 }
@@ -662,6 +684,7 @@ class RemoteDeviceActionModel(
         snapshot: Snapshot,
         recorded: FollowupDelivery?,
         now: Instant,
+        ignoreSubmitting: Boolean = false,
     ): Projection {
         val device = snapshot.devices[request.deviceId]
         val existing = snapshot.entries[request.key]
@@ -699,13 +722,15 @@ class RemoteDeviceActionModel(
         val unifiedAccess =
             !conflicting && request.service == null && device?.isUnifiedAccess() == true
         val approval = existing?.approval ?: ApprovalState.Idle
+        // A dispatch check needs the underlying grant and receipt even while Allow is disabled.
+        val submitting = approval == ApprovalState.Submitting && !ignoreSubmitting
         val rawFollowup = existing?.followup ?: FollowupState.Idle
         val reconciledFollowup =
             if (request.callbackPrompt != null) rawFollowup.reconcile(recorded) else rawFollowup
         val effectiveFollowup =
             when {
                 conflicting || approval == ApprovalState.Unavailable -> FollowupState.Idle
-                approval == ApprovalState.Submitting -> FollowupState.Idle
+                submitting -> FollowupState.Idle
                 reconciledFollowup == FollowupState.Sending || reconciledFollowup.isReceipt ->
                     reconciledFollowup
                 approval == ApprovalState.Cancelled -> FollowupState.Idle
@@ -715,7 +740,7 @@ class RemoteDeviceActionModel(
         val status =
             when {
                 conflicting || approval == ApprovalState.Unavailable -> Status.Unavailable
-                approval == ApprovalState.Submitting -> Status.Approving
+                submitting -> Status.Approving
                 effectiveFollowup == FollowupState.Sending || effectiveFollowup.isReceipt ->
                     Status.Allowed
                 approval == ApprovalState.Cancelled -> Status.Cancelled
@@ -749,10 +774,14 @@ class RemoteDeviceActionModel(
                 unifiedAccess = unifiedAccess,
                 available = available && durations.isNotEmpty() && offlineDeviceIds.isEmpty(),
                 offlineDeviceIds = offlineDeviceIds,
+                choice =
+                    GrantChoice(
+                        request,
+                        device?.approvalTarget(request.service),
+                        if (conflicting) RemoteDeviceDuration.HOUR_1
+                        else existing?.chosenDuration ?: RemoteDeviceDuration.HOUR_1,
+                    ),
                 durations = durations,
-                selectedDuration =
-                    if (conflicting) RemoteDeviceDuration.HOUR_1
-                    else existing?.chosenDuration ?: RemoteDeviceDuration.HOUR_1,
                 granted = granted,
                 names =
                     items
