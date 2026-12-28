@@ -1993,6 +1993,19 @@ test("a shared agent stops remotely while its end confirmation is open", async (
   ]);
 });
 
+function installTerminalStyles() {
+  const sheet = document.createElement("style");
+  sheet.textContent = terminalStyles;
+  document.head.append(sheet);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      sheet.remove();
+    },
+    { once: true },
+  );
+}
+
 test.each(["agent", "terminal"])(
   "the %s panel centers the unscaled canvas on a matching black background",
   async (tab) => {
@@ -2010,16 +2023,7 @@ test.each(["agent", "terminal"])(
     const keyboard = await screen.findByLabelText("Terminal input");
     const surface = keyboard.parentElement!;
     const canvas = surface.querySelector("canvas")!;
-    const sheet = document.createElement("style");
-    sheet.textContent = terminalStyles;
-    document.head.append(sheet);
-    context.signal.addEventListener(
-      "abort",
-      () => {
-        sheet.remove();
-      },
-      { once: true },
-    );
+    installTerminalStyles();
 
     expect(surface).toHaveStyle({
       display: "flex",
@@ -2137,7 +2141,7 @@ test("returning to a retained shell fits the space that changed while its tab wa
   const requests: unknown[] = [];
   arrangeDesktop({ ids: [id], requests, onStream: stream.resolve });
   const large = { cols: 168, rows: 55 };
-  const small = { cols: 85, rows: 53 };
+  const small = { cols: 86, rows: 53 };
   const fit = vi
     .spyOn(FitAddon.prototype, "proposeDimensions")
     .mockReturnValue(large);
@@ -2146,8 +2150,15 @@ test("returning to a retained shell fits the space that changed while its tab wa
     path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
   });
   const keyboard = await screen.findByLabelText("Terminal input");
+  installTerminalStyles();
+  const viewport = keyboard.closest("[data-embedded]")!.parentElement!;
+  const scrollbar = () => {
+    return getComputedStyle(viewport).getPropertyValue("scrollbar-width");
+  };
   const publish = await stream.promise;
   await publish({ type: "control", control: true });
+  await screen.findByText("In control");
+  expect(scrollbar()).toBe("none");
   await waitFor(() => {
     expect(requests.at(-1)).toStrictEqual({ type: "resize", id, ...large });
   });
@@ -2168,6 +2179,10 @@ test("returning to a retained shell fits the space that changed while its tab wa
       { type: "resize", id, ...small },
     ]);
   });
+  await publish({ type: "control", control: false });
+  await findFastControl("button", "Take control");
+  expect(scrollbar()).not.toBe("none");
+  expect(viewport).toHaveStyle({ overflow: "auto" });
 });
 
 test.each([true, false])(
