@@ -323,7 +323,7 @@ class ImageViewerAnimatedTest {
     }
 
     @Test
-    fun adjacentAnimatedPageStaysStaticThenPlaysWhenActiveWithoutCacheCollision() =
+    fun adjacentAnimatedPageCachesTheFirstFrameAndPlaysOnlyWhileActive() =
         withRecordedDecodes { recorder ->
             val active = mutableStateOf(false)
             val cacheKey = "adjacent-animated-gif"
@@ -337,6 +337,8 @@ class ImageViewerAnimatedTest {
             recorder.awaitFrameZeroCached(cacheKey, "Adjacent GIF should cache only frame zero")
             applyAndIdle { active.value = true }
             recorder.awaitPlaying("Expected animated playback when page becomes active")
+            applyAndIdle { active.value = false }
+            assertFalse(recorder.animatables.any { it.isRunning })
             assertEquals(1, recorder.viewerProbes.get())
             assertEquals(0, recorder.decoderProbes.get())
         }

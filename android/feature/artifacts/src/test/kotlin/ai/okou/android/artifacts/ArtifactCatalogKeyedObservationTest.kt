@@ -1288,10 +1288,12 @@ class ArtifactCatalogKeyedObservationTest {
         withKeyedCatalog(
             fileSource = { chatA },
             routes = { _, path ->
-                when (path) {
-                    "/api/artifacts/catalog/$siteId" ->
+                when {
+                    path.startsWith("/artifact-bytes/") ->
+                        MockResponse().setBody(path.substringAfterLast('/'))
+                    path == "/api/artifacts/catalog/$siteId" ->
                         websiteDetail(siteId, "Site One", "site-one", chatA)
-                    "/api/artifacts/catalog/$slidesId" ->
+                    path == "/api/artifacts/catalog/$slidesId" ->
                         websiteDetail(
                             slidesId,
                             "Slides Two",
@@ -1315,11 +1317,13 @@ class ArtifactCatalogKeyedObservationTest {
 
             // Inspect retained entries synchronously, before the dispatched reload can finish.
             model.select("doc-1", sourceChatId = chatA)
-            assertNotNull(preview("doc-1").textContent())
+            assertEquals("doc-1", preview("doc-1").textContent())
+            assertEquals("doc-2", preview("doc-2").textContent())
             selectText("doc-4", chatA)
+            assertEquals("doc-1", preview("doc-1").textContent())
             model.select("doc-2", sourceChatId = chatA)
             assertNull(preview("doc-2").textContent())
-            model.awaitContent<ArtifactContent.Text>("doc-2")
+            assertEquals("doc-2", model.awaitContent<ArtifactContent.Text>("doc-2").textContent())
 
             setUnavailable(chatA)
             assertEditorEvicted(siteEditor, siteSrc)

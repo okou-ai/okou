@@ -148,12 +148,13 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
 
     @Test
     fun archiveFilterSurvivesCopyAndFindInANestedMarkdownDocument() {
+        val guide = "# Setup\n\n- Step one\n- Step two"
         val zipFile =
             writeFile(
                 "bundle.zip",
                 textZip(
                     "README.md" to "# Root readme",
-                    "src/auth/Guide.md" to "# Steps\n\n- Step one\n- Step two",
+                    "src/auth/Guide.md" to guide,
                     "src/ui/Theme.kt" to "val palette = 1",
                 ),
             )
@@ -168,13 +169,16 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         waitText("1 / 3")
         tag("artifact_zip_entry_0").assertDoesNotExist()
         tag("artifact_zip_entry_1").assertDisplayedAndClick()
-        waitText("Steps")
+        waitText("Setup")
         openPopupItem("Copy content").performClick()
-        compose.waitUntil(5_000) { clipboardText() == "# Steps\n\n- Step one\n- Step two" }
+        compose.waitUntil(5_000) { clipboardText() == guide }
         openFindAndSearch("step")
-        waitText("1 / 3")
+        waitText("1 / 2")
+        tag("artifact_find_next").assertDisplayedAndClick()
+        waitText("2 / 2")
         pressBack()
         waitTag("artifact_image_toolbar", 5_000)
+        text("Setup").assertIsDisplayed()
         compose.runWithManualClock {
             pressBack()
             compose.mainClock.advanceTimeUntil(1_000) { hasAny(hasTestTag("artifact_zip_summary")) }

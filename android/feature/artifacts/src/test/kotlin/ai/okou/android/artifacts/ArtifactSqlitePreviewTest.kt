@@ -443,12 +443,13 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         compose.tag("artifact_sqlite_empty_filter").assertIsDisplayed()
         closeFind()
         compose.awaitTag("artifact_sqlite_table_toolbar")
-        scoreHeader.performClick()
-        compose.waitUntilRowOrder("Cara", "Dan", "Ada", "Bob")
-        scoreHeader.assertStateRes(R.string.artifact_table_not_sorted)
+        compose.waitUntilRowOrder("Cara", "Ada", "Bob", "Dan")
         compose.tag("artifact_sqlite_copy_button").performClick()
         val expected = "owner\tscore\nCara\t10\nDan\tNULL\nAda\t2\nBob\t-5"
         compose.waitUntil(5_000) { compose.clipboardText() == expected }
+        scoreHeader.performClick()
+        compose.waitUntilRowOrder("Cara", "Dan", "Ada", "Bob")
+        scoreHeader.assertStateRes(R.string.artifact_table_not_sorted)
     }
 
     @Test
