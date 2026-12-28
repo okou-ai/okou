@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.runWithManualClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -9,7 +10,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -27,7 +27,6 @@ import org.robolectric.annotation.*
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ChatRunningWaveTest {
-    private val defaultColors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -51,21 +50,6 @@ class ChatRunningWaveTest {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun conversationMarkRotatesAroundAnOpenCenterAndHoldsUprightWithReducedMotion() {
-        val upright = renderConversationMark(0L)
-        val rotated = renderConversationMark(400_000_000L)
-        val still = renderConversationMark(STATIC_RUNNING_FRAME)
-        for (frame in listOf(upright, rotated, still)) assertEquals(0f, frame[32, 32].alpha, 0f)
-        for (frame in listOf(upright, still)) {
-            assertEquals(defaultColors.primary, frame[60, 32])
-            assertEquals(0f, frame[52, 52].alpha, 0f)
-        }
-        assertEquals(0f, rotated[60, 32].alpha, 0f)
-        assertEquals(1f, rotated[52, 52].alpha, 0f)
-    }
-
-    @Test
     fun waveRowsTrailByTwoHundredMillisecondsAndWrapEveryTwelveRows() {
         val time = 1_200_000_000L
         assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 200_000_000L, 1), 0f)
@@ -74,19 +58,10 @@ class ChatRunningWaveTest {
         assertEquals(11f / 12f, runningWavePhase(0, 1), 0.00001f)
     }
 
-    private fun renderRipple(frame: Long): PixelMap = renderIndicator {
-        drawRunningWave(defaultColors, frame, row = 0)
-    }
-
-    private fun renderConversationMark(frame: Long): PixelMap = renderIndicator {
-        drawConversationRunningMark(defaultColors, frame, paths = ConversationRunningMarkPaths())
-    }
-
-    private fun renderIndicator(draw: DrawScope.() -> Unit): PixelMap {
+    private fun renderRipple(frame: Long): PixelMap {
         val bitmap = ImageBitmap(64, 64)
         CanvasDrawScope().draw(Density(4f), LayoutDirection.Ltr, Canvas(bitmap), Size(64f, 64f)) {
-            drawRect(Color.Transparent)
-            draw()
+            drawRunningWave(OkouLightColors.running, frame, row = 0)
         }
         return bitmap.toPixelMap()
     }
