@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { mockNow, now, withNowScopeForTest } from "../../../lib/time";
 import type { UserMessageInputPart } from "@okouai/api-contracts/contracts/chat-threads";
 import { mcpSendChatMessageOutputSchema } from "@okouai/api-contracts/contracts/mcp-chat-tools";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -27,9 +29,11 @@ import {
   createBddIntegrationApi,
   mockSlackIdentityLookup,
 } from "./helpers/api-bdd-integrations";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import {
   OPENROUTER_URL,
+  type OpenRouterVoiceRequest,
   openRouterTextRequest,
   openRouterTextResponse,
 } from "./helpers/openrouter";
@@ -699,44 +703,62 @@ describe("auxiliary generation outcomes", () => {
     };
   }
 
-  async function paidClip(cachedTokens: number) {
+  function paidResult({
+    transcript = "Send the report.",
+    finish = "stop",
+    cachedTokens = 0,
+    outputTokens = 24,
+  } = {}) {
+    return HttpResponse.json({
+      choices: [
+        {
+          finish_reason: finish,
+          message: { content: JSON.stringify({ transcript }) },
+        },
+      ],
+      usage: {
+        prompt_tokens: 120,
+        prompt_tokens_details: {
+          audio_tokens: 95,
+          cached_tokens: cachedTokens,
+        },
+        completion_tokens: outputTokens,
+        completion_tokens_details: { reasoning_tokens: 5 },
+      },
+    });
+  }
+
+  async function paidClip(
+    respond: (attempt: number) => Response | Promise<Response> = () => {
+      return paidResult();
+    },
+  ) {
     const fixture = createChatEventsFixture(context);
     const member = await createBuiltInChatMember(fixture);
     const upload = privateUploader(fixture, member);
-    const clip = await upload(
-      "note.wav",
-      "audio/wav",
-      Buffer.from("RIFF-test-recording"),
-    );
+    // FFmpeg anullsrc at 16 kHz mono. Writing WebM to pipe:1 without -t
+    // leaves duration absent, as with a streaming recorder.
+    const recording = async (filename: string, mime: string) => {
+      return upload(
+        filename,
+        mime,
+        await readFile(
+          new URL("./fixtures/voice/" + filename, import.meta.url),
+        ),
+      );
+    };
+    const clip = await recording("silence-2s.wav", "audio/wav");
     const client = setupApp({ context, routes: transcribeRoutes })(
       transcribeContract,
     );
-    const requests: unknown[] = [];
+    const requests: OpenRouterVoiceRequest[] = [];
     server.use(
       http.post(OPENROUTER_URL, async ({ request }) => {
-        requests.push(await request.json());
-        return HttpResponse.json({
-          choices: [
-            {
-              finish_reason: "stop",
-              message: {
-                content: JSON.stringify({ transcript: "Send the report." }),
-              },
-            },
-          ],
-          usage: {
-            prompt_tokens: 120,
-            prompt_tokens_details: {
-              audio_tokens: 95,
-              cached_tokens: cachedTokens,
-            },
-            completion_tokens: 24,
-            completion_tokens_details: { reasoning_tokens: 5 },
-          },
-        });
+        requests.push((await request.json()) as OpenRouterVoiceRequest);
+        return await respond(requests.length);
       }),
     );
-    const transcribe = () => {
+    const transcribe = (fileIds = [clip.id], operationId?: string) => {
       createRouteMocks(context).clerk.session(
         member.actor.userId,
         member.actor.orgId,
@@ -744,24 +766,38 @@ describe("auxiliary generation outcomes", () => {
       );
       return client.transcribe({
         headers: { authorization: "Bearer clerk-session" },
-        body: { model: VOICE_TRANSCRIPTION_MODEL, fileIds: [clip.id] },
+        body: { model: VOICE_TRANSCRIPTION_MODEL, fileIds, operationId },
       });
     };
-    return { transcribe, requests, clip };
+    const billing = createRunsApi(context);
+    const credits = async () => {
+      const personal = await billing.readUsagePackCredits(member.actor);
+      const shared = await billing.readBillingStatus(member.actor);
+      return personal.totalCredits + shared.credits;
+    };
+    return { transcribe, requests, clip, credits, recording };
   }
 
   it("retains a paid operation for reconciliation when a partial cache hit has no audio split", async () => {
-    const { transcribe, requests } = await paidClip(30);
+    const { transcribe, requests, credits } = await paidClip(() => {
+      return paidResult({ cachedTokens: 30 });
+    });
+    const before = await credits();
     await accept(transcribe(), [503]);
     await accept(transcribe(), [409]);
     expect(requests).toHaveLength(1);
+    await expect(credits()).resolves.toBe(before);
   });
 
   it("transcribes a paid private clip once and replays the checkpoint for the same operation", async () => {
-    const { transcribe, requests, clip } = await paidClip(0);
+    const { transcribe, requests, clip, credits } = await paidClip();
+    const before = await credits();
     const first = await accept(transcribe(), [200]);
     expect(first.body).toStrictEqual({ transcript: "Send the report." });
     expect((await accept(transcribe(), [200])).body).toStrictEqual(first.body);
+    // Each of the audio, text and output categories rounds up to one credit.
+    await expect(credits()).resolves.toBe(before - 3);
+    expect(requests[0]?.max_tokens).toBeLessThanOrEqual(1024);
     expect(requests).toMatchObject([
       {
         model: VOICE_TRANSCRIPTION_MODEL,
@@ -783,6 +819,163 @@ describe("auxiliary generation outcomes", () => {
         },
       },
     ]);
+  });
+
+  it("budgets compressed and streaming clips in playback order, including repeats", async () => {
+    const transcript = "你好。 Hello! مرحباً. नमस्ते। ".repeat(120);
+    const { transcribe, recording, requests } = await paidClip((attempt) => {
+      return attempt === 1
+        ? paidResult({ transcript: "" })
+        : paidResult({ transcript, outputTokens: 4200 });
+    });
+    const short = await recording("stream-2s.webm", "audio/webm");
+    const flac = await recording("silence-180s.flac", "audio/flac");
+    const stream = await recording("stream-180s.webm", "audio/webm");
+    expect((await accept(transcribe([short.id]), [200])).body.transcript).toBe(
+      "",
+    );
+    const mixed = [flac, stream, flac];
+    for (const clips of [[flac], [stream], mixed]) {
+      const result = await accept(
+        transcribe(
+          clips.map((clip) => {
+            return clip.id;
+          }),
+        ),
+        [200],
+      );
+      expect(result.body.transcript).toBe(transcript);
+    }
+    const budgets = requests.map((request) => {
+      return request.max_tokens;
+    });
+    expect(budgets[0]).toBeLessThanOrEqual(1024);
+    expect(budgets[1]).toBeGreaterThanOrEqual(4200);
+    expect(budgets[2]).toBeGreaterThanOrEqual(4200);
+    expect(budgets[2]).toBeLessThan(12_000);
+    expect(budgets[3]).toBeGreaterThan(budgets[1]! + budgets[2]!);
+    expect(requests[3]?.messages[1].content).toMatchObject(
+      mixed.map((clip) => {
+        return { input_audio: { data: clip.base64 } };
+      }),
+    );
+    const longRecording = Array.from({ length: 32 }, () => {
+      return flac.id;
+    });
+    await accept(transcribe(longRecording), [200]);
+    expect(requests[4]?.max_tokens).toBe(65_536);
+  });
+
+  it.each([
+    ["a length finish with valid JSON", { finish: "length" }],
+    ["runaway text despite stop", { transcript: "abc".repeat(65_520) }],
+    ["excess completion usage despite stop", { outputTokens: 65_520 }],
+  ] as const)(
+    "retains %s without delivering, charging or replaying",
+    async (_, result) => {
+      const { transcribe, requests, credits } = await paidClip(() => {
+        return paidResult(result);
+      });
+      const before = await credits();
+      await accept(transcribe(), [503]);
+      await accept(transcribe(), [409]);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.max_tokens).toBeLessThanOrEqual(1024);
+      await expect(credits()).resolves.toBe(before);
+    },
+  );
+
+  it("holds a timed-out short transcription for reconciliation", async () => {
+    const deadline = new AbortController();
+    const { transcribe, requests, credits } = await paidClip(() => {
+      deadline.abort(new DOMException("Provider timed out", "TimeoutError"));
+      return paidResult();
+    });
+    const before = await credits();
+    await withNowScopeForTest(
+      () => {
+        return accept(transcribe(), [503]);
+      },
+      {
+        value: undefined,
+        startDeadline(milliseconds) {
+          expect(milliseconds).toBeLessThanOrEqual(45_000);
+          return deadline.signal;
+        },
+      },
+    );
+    await accept(transcribe(), [409]);
+    expect(requests).toHaveLength(1);
+    await expect(credits()).resolves.toBe(before);
+  });
+
+  it("does not resend a paid request while its result is unknown", async () => {
+    const started = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    const { transcribe, credits, requests } = await paidClip(async () => {
+      started.resolve();
+      await release.promise;
+      return paidResult();
+    });
+    const before = await credits();
+    const first = transcribe();
+    await started.promise;
+    const concurrent = await transcribe();
+    release.resolve();
+    const completed = await accept(first, [200]);
+    expect(concurrent.status).toBe(409);
+    expect((await accept(transcribe(), [200])).body).toStrictEqual(
+      completed.body,
+    );
+    expect(requests).toHaveLength(1);
+    await expect(credits()).resolves.toBe(before - 3);
+  });
+
+  it("holds an unsettled checkpoint past the usage key lifetime without replaying the model", async () => {
+    const { transcribe, requests, credits } = await paidClip(() => {
+      // Advance the billing clock after the provider has received the claim.
+      mockNow(now() + 5 * 86_400_000);
+      return paidResult();
+    });
+    const before = await credits();
+    await withNowScopeForTest(async () => {
+      await accept(transcribe(), [409]);
+      await accept(transcribe(), [409]);
+    });
+    await expect(credits()).resolves.toBe(before);
+    // Restoring the clock puts the checkpoint back inside the safe window.
+    const recovered = await accept(transcribe(), [200]);
+    expect(recovered.body.transcript).toBe("Send the report.");
+    await withNowScopeForTest(async () => {
+      mockNow(now() + 5 * 86_400_000);
+      expect((await accept(transcribe(), [200])).body).toStrictEqual(
+        recovered.body,
+      );
+    });
+    await expect(credits()).resolves.toBe(before - 3);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("allows an explicit retry after a rate limit and settles only the completed attempt", async () => {
+    const { transcribe, requests, credits, clip } = await paidClip(
+      (attempt) => {
+        return attempt === 1
+          ? new HttpResponse(null, { status: 429 })
+          : paidResult();
+      },
+    );
+    const operation = randomUUID();
+    const request = () => {
+      return transcribe([clip.id], operation);
+    };
+    const before = await credits();
+    await accept(request(), [503]);
+    await expect(credits()).resolves.toBe(before);
+    const completed = await accept(request(), [200]);
+    expect((await accept(request(), [200])).body).toStrictEqual(completed.body);
+    await accept(transcribe([clip.id, clip.id], operation), [409]);
+    expect(requests).toHaveLength(2);
+    await expect(credits()).resolves.toBe(before - 3);
   });
 
   async function requestAttachmentTitle(
