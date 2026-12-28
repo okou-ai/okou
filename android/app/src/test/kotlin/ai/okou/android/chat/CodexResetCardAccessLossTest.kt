@@ -1,7 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.httpStatusResponse
+import ai.okou.android.settings.CodexResetModel
+import ai.okou.android.settings.CodexResetModel.Phase
 import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.toJsonResponse
 import androidx.compose.ui.test.assertIsDisplayed
@@ -264,7 +265,7 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
         }
 
     private fun modelEntry(): CodexResetModel.Entry? =
-        activeResetModel.get()?.state?.value?.get(resetRequest)
+        activeResetModel.get()?.currentEntry(resetRequest)
 
     private fun assertMissingIdentity(identity: String) {
         node(hasText(identity, substring = true)).assertDoesNotExist()

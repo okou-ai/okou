@@ -297,7 +297,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     private val codexResetRequest =
-        ConversationWorkspaceRequest.Reset(
+        CodexResetRequest(
             "22222222-2222-4222-8222-222222222222",
             "33333333-3333-4333-8333-333333333333",
         )
@@ -362,12 +362,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
     private suspend fun CodexResetModel.readAccount(): CodexResetModel.Entry {
         activate(codexResetRequest)
-        return state
-            .first { snapshot ->
-                snapshot[codexResetRequest]?.phase?.let { it != CodexResetModel.Phase.Reading } ==
-                    true
-            }
-            .getValue(codexResetRequest)
+        return observe(codexResetRequest).first { it.phase != CodexResetModel.Phase.Reading }
     }
 
     private fun resetKey(call: RecordedRequest): String =

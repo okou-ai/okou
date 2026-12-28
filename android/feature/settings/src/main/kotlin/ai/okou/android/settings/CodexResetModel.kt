@@ -1,26 +1,25 @@
-package ai.okou.android.chat
+package ai.okou.android.settings
 
+import ai.okou.android.CardTracker
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.targetUnavailable
-import ai.okou.android.chat.ConversationWorkspaceRequest.Reset as ResetRequest
-import ai.okou.android.settings.ModelAccountSubscription as SubscriptionItem
-import ai.okou.android.settings.ModelAccountType
-import ai.okou.android.settings.SubscriptionResetOutcome
-import ai.okou.android.settings.SubscriptionResetResult
-import ai.okou.android.settings.availableResetCredits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 
+data class CodexResetRequest(val accountId: String, val idempotencyKey: String)
+
 interface CodexResetService {
-    suspend fun subscription(accountId: String): SubscriptionItem
+    suspend fun subscription(accountId: String): ModelAccountSubscription
 
     suspend fun resetSubscription(
         accountId: String,
@@ -28,13 +27,12 @@ interface CodexResetService {
     ): SubscriptionResetResult
 }
 
-class CodexResetModel
-internal constructor(
+class CodexResetModel(
     private val service: CodexResetService,
     private val onFailure: (ApiFailure) -> Unit,
     private val scope: CoroutineScope,
 ) {
-    internal enum class Phase {
+    enum class Phase {
         Reading,
         Ready,
         ReadFailed,
@@ -44,65 +42,63 @@ internal constructor(
         Unavailable,
     }
 
-    internal data class Entry(
+    data class Entry(
         val phase: Phase = Phase.Reading,
-        val account: SubscriptionItem? = null,
+        val account: ModelAccountSubscription? = null,
         val outcome: SubscriptionResetOutcome? = null,
         val retryingApply: Boolean = false,
         val removed: Boolean = false,
-    )
+    ) {
+        val eligibleAccount: ModelAccountSubscription?
+            get() = account?.takeIf { it.isCodex && it.availableResetCredits() != null }
 
-    private val mutable = MutableStateFlow<Map<ResetRequest, Entry>>(emptyMap())
-    private val cards = ConversationCardTracker<ResetRequest>(scope)
-    private val reads = mutableMapOf<ResetRequest, CoalescedRead<SubscriptionItem>>()
-    internal val state = mutable.asStateFlow()
-
-    internal fun onChatChanges(changes: ChatChanges) {
-        if (changes.resync || changes.runModels) {
-            for (request in cards.visibleKeys) refresh(request)
-        }
+        fun canConfirm(reviewed: ModelAccountSubscription): Boolean =
+            phase == Phase.Ready && eligibleAccount?.matchesReviewedAccount(reviewed) == true
     }
 
-    internal fun currentEntry(request: ResetRequest): Entry = mutable.value[request] ?: Entry()
+    private val mutable = MutableStateFlow<Map<CodexResetRequest, Entry>>(emptyMap())
+    private val cards = CardTracker<CodexResetRequest>(scope)
+    private val reads = mutableMapOf<CodexResetRequest, CoalescedRead<ModelAccountSubscription>>()
+    internal val state = mutable.asStateFlow()
 
-    internal fun observe(request: ResetRequest): Flow<Entry> =
-        mutable.observeEntry(request, Entry())
+    fun refreshVisible() {
+        for (request in cards.visibleKeys) refresh(request)
+    }
 
-    internal fun activate(request: ResetRequest) {
+    fun currentEntry(request: CodexResetRequest): Entry = mutable.value[request] ?: Entry()
+
+    fun observe(request: CodexResetRequest): Flow<Entry> =
+        state.map { it[request] ?: Entry() }.distinctUntilChanged()
+
+    fun activate(request: CodexResetRequest) {
         if (!cards.activate(request)) return
         refresh(request)
     }
 
-    internal fun deactivate(request: ResetRequest) {
+    fun deactivate(request: CodexResetRequest) {
         if (!cards.deactivate(request)) return
         cancelRead(request)
         pruneInactive(request)
     }
 
-    internal fun reset(request: ResetRequest, reviewed: SubscriptionItem) {
+    fun reset(request: CodexResetRequest, reviewed: ModelAccountSubscription) {
         val entry = mutable.value[request] ?: return
-        if (
-            isReading(request) ||
-                entry.phase != Phase.Ready ||
-                entry.account?.canReset() != true ||
-                !entry.account.matchesReviewedAccount(reviewed)
-        )
-            return
+        if (isReading(request) || !entry.canConfirm(reviewed)) return
         submitReset(request, entry, retrying = false)
     }
 
-    internal fun retryReset(request: ResetRequest) {
+    fun retryReset(request: CodexResetRequest) {
         val entry = mutable.value[request] ?: return
         if (entry.phase == Phase.RetryApply) submitReset(request, entry, retrying = true)
     }
 
-    private fun isReading(request: ResetRequest): Boolean = reads[request]?.running == true
+    private fun isReading(request: CodexResetRequest): Boolean = reads[request]?.running == true
 
-    private fun cancelRead(request: ResetRequest) {
+    private fun cancelRead(request: CodexResetRequest) {
         reads.remove(request)?.cancel()
     }
 
-    private fun canRead(request: ResetRequest): Boolean {
+    private fun canRead(request: CodexResetRequest): Boolean {
         if (!cards.isVisible(request) || cards.hasJob(request)) return false
         val current = mutable.value[request] ?: return true
         return when (current.phase) {
@@ -116,7 +112,7 @@ internal constructor(
         }
     }
 
-    private fun refresh(request: ResetRequest) {
+    private fun refresh(request: CodexResetRequest) {
         if (cards.hasJob(request)) {
             cards.requestPending(request)
             return
@@ -127,8 +123,8 @@ internal constructor(
         if (!slot.running && reads[request] === slot) reads.remove(request)
     }
 
-    private fun createRead(request: ResetRequest): CoalescedRead<SubscriptionItem> {
-        lateinit var slot: CoalescedRead<SubscriptionItem>
+    private fun createRead(request: CodexResetRequest): CoalescedRead<ModelAccountSubscription> {
+        lateinit var slot: CoalescedRead<ModelAccountSubscription>
         slot =
             CoalescedRead(
                 scope = scope,
@@ -167,7 +163,7 @@ internal constructor(
         return slot
     }
 
-    private fun applyReadSuccess(request: ResetRequest, account: SubscriptionItem) {
+    private fun applyReadSuccess(request: CodexResetRequest, account: ModelAccountSubscription) {
         if (account.id != request.accountId) {
             clearAccessLost(request, removed = true)
             return
@@ -180,7 +176,7 @@ internal constructor(
         }
     }
 
-    private fun clearAccessLost(request: ResetRequest, removed: Boolean) {
+    private fun clearAccessLost(request: CodexResetRequest, removed: Boolean) {
         val current = mutable.value[request]
         if (current?.phase == Phase.ResetDone) {
             put(request, current.copy(account = null, removed = removed))
@@ -189,13 +185,13 @@ internal constructor(
         }
     }
 
-    private fun failTransientRead(request: ResetRequest) {
+    private fun failTransientRead(request: CodexResetRequest) {
         val current = mutable.value[request]
         if (current?.phase == Phase.ResetDone || current?.phase == Phase.Unavailable) return
         put(request, (current ?: Entry(Phase.Reading)).copy(phase = Phase.ReadFailed))
     }
 
-    private fun restoreInterruptedReading(request: ResetRequest) {
+    private fun restoreInterruptedReading(request: CodexResetRequest) {
         mutable.update { entries ->
             val latest = entries[request] ?: return@update entries
             if (latest.phase != Phase.Reading) entries
@@ -205,7 +201,7 @@ internal constructor(
         }
     }
 
-    private fun submitReset(request: ResetRequest, entry: Entry, retrying: Boolean) {
+    private fun submitReset(request: CodexResetRequest, entry: Entry, retrying: Boolean) {
         val submission = entry.copy(phase = Phase.Applying, retryingApply = retrying)
         cards.launchExclusive(
             key = request,
@@ -249,12 +245,12 @@ internal constructor(
         }
     }
 
-    private fun put(request: ResetRequest, entry: Entry) {
+    private fun put(request: CodexResetRequest, entry: Entry) {
         cards.markActive(request)
         mutable.update { it + (request to entry) }
     }
 
-    private fun pruneInactive(request: ResetRequest) {
+    private fun pruneInactive(request: CodexResetRequest) {
         val entries = mutable.value
         val entry = entries[request] ?: return
         if (
@@ -280,9 +276,7 @@ internal constructor(
     }
 }
 
-internal fun SubscriptionItem.canReset(): Boolean = isCodex && availableResetCredits() != null
-
-internal val SubscriptionItem.isCodex: Boolean
+val ModelAccountSubscription.isCodex: Boolean
     get() = type == ModelAccountType.CODEX_OAUTH_TOKEN
 
 private fun ApiFailure.isConfirmedRemoval(): Boolean =
