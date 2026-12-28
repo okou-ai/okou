@@ -14,7 +14,7 @@ import {
 const buttonVariants = cva(
   [
     buttonBaseClassName,
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap ring-offset-background transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+    "relative inline-flex items-center justify-center gap-2 whitespace-nowrap ring-offset-background transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   ],
   {
     variants: {
@@ -51,15 +51,22 @@ const buttonVariants = cva(
         true: "aria-expanded:bg-state-hover aria-expanded:text-foreground",
       },
       size: {
-        xs: "h-7 px-2.5",
-        sm: "h-8 px-3",
-        default: "h-9 px-4",
-        lg: "h-10 px-6",
-        "icon-2xs": "h-6 w-6",
-        "icon-xs": "h-7 w-7",
-        "icon-sm": "h-8 w-8",
-        icon: "h-9 w-9",
-        "icon-lg": "h-10 w-10",
+        // Coarse-pointer hit targets expand via ::before to reach 44px without
+        // altering fine-pointer layout or colliding with ::after overlays.
+        xs: "h-7 px-2.5 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2",
+        sm: "h-8 px-3 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1.5",
+        default:
+          "h-9 px-4 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1",
+        lg: "h-10 px-6 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-0.5",
+        "icon-2xs":
+          "h-6 w-6 pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5",
+        "icon-xs":
+          "h-7 w-7 pointer-coarse:before:absolute pointer-coarse:before:-inset-2",
+        "icon-sm":
+          "h-8 w-8 pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5",
+        icon: "h-9 w-9 pointer-coarse:before:absolute pointer-coarse:before:-inset-1",
+        "icon-lg":
+          "h-10 w-10 pointer-coarse:before:absolute pointer-coarse:before:-inset-0.5",
       },
       // Icon buttons across the app draw 16px, 18px, or 20px glyphs. The base
       // `[&_svg]:size-4` covers 16px; the other two need an explicit opt-in so

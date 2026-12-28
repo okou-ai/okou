@@ -74,7 +74,7 @@ export function ChatActionCardDetails({
             aria-label={t(($) => {
               return $.authorization.permissionBatch.details;
             })}
-            className="relative -my-0.5 shrink-0 [&_svg]:size-3.5 pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5"
+            className="-my-0.5 shrink-0 [&_svg]:size-3.5"
           />
         }
       >

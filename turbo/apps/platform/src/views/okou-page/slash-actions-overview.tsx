@@ -360,12 +360,12 @@ function SlashEntryRow({
       <span className="min-w-0 flex-1 truncate">
         {label}{" "}
         {/* The space keeps the two apart in the row's accessible name. */}
-        <span className="ml-0.5 text-muted-foreground/50">{count}</span>
+        <span className="ml-0.5 text-muted-foreground">{count}</span>
       </span>
       <ChevronRight
         size={16}
         // Points at the second level, which opens on the left at the end edge.
-        className="shrink-0 text-muted-foreground/50 group-data-[side=end]/slash-panel:-scale-x-100"
+        className="shrink-0 text-muted-foreground group-data-[side=end]/slash-panel:-scale-x-100"
         aria-hidden
       />
     </button>

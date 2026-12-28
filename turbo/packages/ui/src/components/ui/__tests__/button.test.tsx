@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { Button, buttonVariants } from "../button";
+import { IconButton } from "../icon-button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "../dialog";
 import {
   DropdownMenu,
@@ -303,5 +304,39 @@ describe("Button", () => {
       ).toBeNull();
       expect(trigger).toHaveFocus();
     });
+  });
+
+  it("expands compact buttons and IconButton on coarse pointers via ::before", () => {
+    render(
+      <>
+        <Button size="icon-2xs" aria-label="Compact icon">
+          x
+        </Button>
+        <Button size="xs">Compact label</Button>
+        <IconButton aria-label="Standalone icon">i</IconButton>
+      </>,
+    );
+
+    const icon2xs = screen.getByRole("button", { name: "Compact icon" });
+    expect(icon2xs).toHaveClass(
+      "relative",
+      "pointer-coarse:before:absolute",
+      "pointer-coarse:before:-inset-2.5",
+    );
+
+    const compactLabel = screen.getByRole("button", { name: "Compact label" });
+    expect(compactLabel).toHaveClass(
+      "relative",
+      "pointer-coarse:before:absolute",
+      "pointer-coarse:before:inset-x-0",
+      "pointer-coarse:before:-inset-y-2",
+    );
+
+    const standalone = screen.getByRole("button", { name: "Standalone icon" });
+    expect(standalone).toHaveClass(
+      "relative",
+      "pointer-coarse:before:absolute",
+      "pointer-coarse:before:-inset-1",
+    );
   });
 });
