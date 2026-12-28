@@ -30,6 +30,7 @@ import {
 import type { ArtifactReferenceRecord } from "./artifact-reference.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
 import { siteArtifactIdentityPredicate } from "./hosted-site-artifact.service";
+import { videoPosterUrls$ } from "./video-poster.service";
 import { resolveFileUrl$ } from "./private-artifact-storage.service";
 import {
   googleDriveArtifactStatusFields,
@@ -514,6 +515,13 @@ const fileMessageDetail$ = command(
         signal,
       ));
     const contentType = file.contentType || inferMimetype(file.filename);
+    const previewImageUrl =
+      activeCatalog?.thumbnail?.url ??
+      (contentType.startsWith("video/") && !activeCatalog
+        ? (
+            await set(videoPosterUrls$, { ...owner, ids: [file.id] }, signal)
+          ).get(file.id)
+        : null);
     const presentationInspection = file.filename.toLowerCase().endsWith(".pptx")
       ? await set(
           inspectStoredPresentation$,
@@ -533,7 +541,7 @@ const fileMessageDetail$ = command(
         url: stableUrl,
         filename: file.filename,
         contentType,
-        previewImageUrl: activeCatalog?.thumbnail?.url ?? null,
+        previewImageUrl,
       }),
       owner: {
         publicationId: file.id,

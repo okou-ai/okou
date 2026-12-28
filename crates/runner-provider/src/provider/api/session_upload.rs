@@ -3,14 +3,15 @@
 
 use std::time::Duration;
 
+use api_contracts::generated::constants::runners::SESSION_BACKUP_OBSOLETE;
 use base64::Engine;
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{
-    ApiClient, ProviderError, ProviderResult, RunId, RunnerProcessIdentity, SessionBackupReader,
-    routes,
+    ApiClient, ApiErrorEnvelope, ProviderError, ProviderResult, RunId, RunnerProcessIdentity,
+    SessionBackupReader, read_api_error, routes,
 };
 
 pub struct SessionBackupWriter {
@@ -49,22 +50,31 @@ impl SessionBackupReader {
 
 pub enum SessionUpload {
     Exists,
+    Obsolete,
     Conditional(ConditionalPut),
+}
+
+/// Only bounded causes cross the transport boundary. Responses may contain signed URLs.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SessionGrantError {
+    Transport,
+    Http(u16),
+    InvalidGrant,
 }
 
 /// A signed capability is single-use and never formatted for logs.
 pub struct ConditionalPut(Box<RequestBuilder>);
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum SessionPutResult {
-    Committed,
-    Conflict,
-    Uncertain,
-    Failed,
+pub enum SessionPutError {
+    Transport,
+    Http(u16),
+    /// The object may already be committed. Only a fresh grant permits retry.
+    Uncertain(Option<u16>),
 }
 
 impl ConditionalPut {
-    pub async fn put(self, file: tokio::fs::File) -> SessionPutResult {
+    pub async fn put(self, file: tokio::fs::File) -> Result<(), SessionPutError> {
         match self
             .0
             .body(file)
@@ -72,22 +82,21 @@ impl ConditionalPut {
             .send()
             .await
         {
-            Ok(response) if response.status() == StatusCode::OK => SessionPutResult::Committed,
-            Ok(response) if response.status() == StatusCode::PRECONDITION_FAILED => {
-                SessionPutResult::Conflict
-            }
+            Ok(response) if response.status() == StatusCode::OK => Ok(()),
             Ok(response)
                 if matches!(
                     response.status(),
                     StatusCode::REQUEST_TIMEOUT | StatusCode::GATEWAY_TIMEOUT
                 ) =>
             {
-                SessionPutResult::Uncertain
+                Err(SessionPutError::Uncertain(Some(response.status().as_u16())))
             }
-            Ok(_) => SessionPutResult::Failed,
-            Err(error) if error.is_timeout() => SessionPutResult::Uncertain,
-            Err(error) if error.is_builder() || error.is_connect() => SessionPutResult::Failed,
-            Err(_) => SessionPutResult::Uncertain,
+            Ok(response) => Err(SessionPutError::Http(response.status().as_u16())),
+            Err(error) if error.is_timeout() => Err(SessionPutError::Uncertain(None)),
+            Err(error) if error.is_builder() || error.is_connect() => {
+                Err(SessionPutError::Transport)
+            }
+            Err(_) => Err(SessionPutError::Uncertain(None)),
         }
     }
 }
@@ -119,7 +128,7 @@ impl SessionBackupWriter {
         producer: RunId,
         bytes: u64,
         sha256: &str,
-    ) -> Option<SessionUpload> {
+    ) -> Result<SessionUpload, SessionGrantError> {
         let response = self
             .api
             .http
@@ -133,20 +142,36 @@ impl SessionBackupWriter {
             .timeout(Duration::from_secs(2))
             .send("authorize session backup")
             .await
-            .ok()?;
-        if response.status() != StatusCode::OK {
-            return None;
+            .map_err(|_| SessionGrantError::Transport)?;
+        let status = response.status();
+        if status == StatusCode::NOT_FOUND {
+            let (_, body) = read_api_error(response).await;
+            if body.complete
+                && serde_json::from_str::<ApiErrorEnvelope>(&body.text)
+                    .is_ok_and(|reply| reply.error.code == SESSION_BACKUP_OBSOLETE)
+            {
+                return Ok(SessionUpload::Obsolete);
+            }
+            return Err(SessionGrantError::Http(status.as_u16()));
         }
-        let Grant::Upload { url, headers } = response.json().await.ok()? else {
-            return Some(SessionUpload::Exists);
+        if status != StatusCode::OK {
+            return Err(SessionGrantError::Http(status.as_u16()));
+        }
+        let Grant::Upload { url, headers } = response
+            .json()
+            .await
+            .map_err(|_| SessionGrantError::InvalidGrant)?
+        else {
+            return Ok(SessionUpload::Exists);
         };
-        let checksum = base64::engine::general_purpose::STANDARD.encode(hex::decode(sha256).ok()?);
+        let checksum = base64::engine::general_purpose::STANDARD
+            .encode(hex::decode(sha256).map_err(|_| SessionGrantError::InvalidGrant)?);
         if headers.content_type != "application/zstd"
             || headers.content_length != bytes.to_string()
             || headers.x_amz_meta_source_run_id != producer.to_string()
             || headers.x_amz_checksum_sha256 != checksum
         {
-            return None;
+            return Err(SessionGrantError::InvalidGrant);
         }
         let put = self
             .object
@@ -158,8 +183,8 @@ impl SessionBackupWriter {
         let put = match (headers.if_none_match, headers.if_match) {
             (Some(tag), None) if tag == "*" => put.header("if-none-match", tag),
             (None, Some(tag)) if super::strong_session_etag(&tag) => put.header("if-match", tag),
-            _ => return None,
+            _ => return Err(SessionGrantError::InvalidGrant),
         };
-        Some(SessionUpload::Conditional(ConditionalPut(Box::new(put))))
+        Ok(SessionUpload::Conditional(ConditionalPut(Box::new(put))))
     }
 }

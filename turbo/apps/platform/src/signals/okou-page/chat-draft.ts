@@ -678,6 +678,7 @@ export function createRestoredAttachment(
               thumbnailSize: COMPOSER_THUMBNAIL_SIZE,
               resolvedToken: {
                 token: resolved.body.url,
+                previewImageUrl: resolved.body.previewImageUrl,
                 expiresAt: resolved.body.expiresAt,
                 publicUrl: resolved.body.publicUrl,
               },

@@ -62,6 +62,7 @@ import {
   SESSION_HISTORY_ENCODING_ZSTD,
 } from "../contracts/runners";
 import { RUNNER_HEARTBEAT_GENERATION_HEADER } from "../contracts/runner-primitives";
+import { SESSION_BACKUP_OBSOLETE } from "../contracts/runner-session-backups";
 import {
   STORAGE_MANIFEST_MAX_FILES,
   STORAGE_MANIFEST_MAX_PATH_BYTES,
@@ -517,6 +518,14 @@ export const rustConstantBindings = [
     value: rustString(CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE),
     rustDoc: [
       "API error code returned when connector runtime synchronization targets a terminal run.",
+    ],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "SESSION_BACKUP_OBSOLETE",
+    value: rustString(SESSION_BACKUP_OBSOLETE),
+    rustDoc: [
+      "Upload-only 404 for a deleted Thread or a superseded source Run.",
     ],
   },
   {

@@ -357,17 +357,15 @@ internal fun WorkspaceScaffoldHost(
     val htmlPreviewDensity = LocalDensity.current
     val htmlPreviewInk = MaterialTheme.colorScheme.onSurface
     val markdownHtmlPreview =
-        if (models.htmlPreviewEnabled) {
-            remember(
-                models.renderContext,
-                models.actionOrgId,
-                models.actionUserId,
-                htmlPreviewDensity,
-                htmlPreviewInk,
-            ) {
-                MarkdownHtmlPreviewHost { startChatWebView(models.renderContext) }
-            }
-        } else null
+        remember(
+            models.renderContext,
+            models.actionOrgId,
+            models.actionUserId,
+            htmlPreviewDensity,
+            htmlPreviewInk,
+        ) {
+            MarkdownHtmlPreviewHost { startChatWebView(models.renderContext) }
+        }
     val replyMarkdownCache = rememberReplyMarkdownCache(models.history)
     val workflowRecapConnectorNames =
         remember(models.connectors?.uiState) {

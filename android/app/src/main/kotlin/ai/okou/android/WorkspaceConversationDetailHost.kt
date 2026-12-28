@@ -841,7 +841,6 @@ internal fun WorkspaceConversationSubpageHost(
             Box(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
                 ConversationFind(
                     visit,
-                    htmlPreviewEnabled = models.htmlPreviewEnabled,
                     chatFormsEnabled = models.chatFormsEnabled,
                     artifactParser = WorkspaceArtifactParser,
                     externalActions = WorkspaceExternalActions(),
@@ -1462,7 +1461,6 @@ private fun WorkspaceConversationTranscriptHost(
                         } else null,
                     remoteAccessVerified = frame.workspaceReady,
                     debugRunLinksEnabled = models.debugRunLinksEnabled,
-                    htmlPreviewEnabled = models.htmlPreviewEnabled,
                     chatFormsEnabled = models.chatFormsEnabled,
                     showReplyAvatars = models.showReplyAvatars,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,

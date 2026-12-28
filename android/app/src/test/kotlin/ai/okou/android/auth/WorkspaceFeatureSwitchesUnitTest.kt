@@ -27,14 +27,14 @@ class WorkspaceFeatureSwitchesUnitTest {
             val first = async { switches.read() }
             val second = async { switches.read() }
             expectCurrent { assertEquals(1, reads.get()) }
-            switches.applyEffective(mapOf("markdownHtmlPreview" to true))
+            switches.applyEffective(mapOf("chatForms" to true))
             gate.complete(Unit)
 
-            val merged = setOf("_debug", "markdownHtmlPreview")
+            val merged = setOf("_debug", "chatForms")
             assertEquals(merged, first.await())
             assertEquals(merged, second.await())
             assertEquals(merged, switches.snapshot.value.full)
-            assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
+            assertEquals(true, switches.snapshot.value["chatForms"])
             switches.markDisabled("_debug")
             assertEquals(false, switches.snapshot.value["_debug"])
 
@@ -91,35 +91,35 @@ class WorkspaceFeatureSwitchesUnitTest {
             when (calls.incrementAndGet()) {
                 1 -> {
                     requestGate.hold()
-                    setOf("markdownHtmlPreview", "usageSubscriptionTokens", "futureFeature")
+                    setOf("chatForms", "usageSubscriptionTokens", "futureFeature")
                 }
-                2 -> setOf("markdownHtmlPreview")
+                2 -> setOf("chatForms")
                 else -> {
                     thirdGate.hold()
-                    setOf("markdownHtmlPreview")
+                    setOf("chatForms")
                 }
             }
         }) { switches ->
             switches.applyEffective(mapOf("_debug" to true))
             assertEquals(true, switches.snapshot.value["_debug"])
-            assertNull(switches.snapshot.value["markdownHtmlPreview"])
+            assertNull(switches.snapshot.value["chatForms"])
 
             val stale = async { switches.read() }
             requestGate.started.await()
-            switches.applyEffective(mapOf("markdownHtmlPreview" to false))
+            switches.applyEffective(mapOf("chatForms" to false))
             switches.markDisabled("usageSubscriptionTokens")
             requestGate.release.complete(Unit)
 
             val resolved = stale.await()
-            assertFalse("markdownHtmlPreview" in resolved)
+            assertFalse("chatForms" in resolved)
             assertFalse("usageSubscriptionTokens" in resolved)
             assertTrue("futureFeature" in resolved)
-            assertEquals(false, switches.snapshot.value["markdownHtmlPreview"])
+            assertEquals(false, switches.snapshot.value["chatForms"])
             assertEquals(false, switches.snapshot.value["usageSubscriptionTokens"])
             assertEquals(true, switches.snapshot.value["futureFeature"])
 
-            assertEquals(setOf("markdownHtmlPreview"), switches.read())
-            assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
+            assertEquals(setOf("chatForms"), switches.read())
+            assertEquals(true, switches.snapshot.value["chatForms"])
             assertEquals(false, switches.snapshot.value["futureFeature"])
             assertEquals(false, switches.snapshot.value["_debug"])
 
@@ -129,10 +129,10 @@ class WorkspaceFeatureSwitchesUnitTest {
             assertEquals(true, switches.snapshot.value["_debug"])
             val later = async { switches.read() }
             thirdGate.started.await()
-            switches.markDisabled("markdownHtmlPreview")
+            switches.markDisabled("chatForms")
             thirdGate.release.signalAndAwait { assertEquals(emptySet<String>(), later.await()) }
             assertEquals(false, switches.snapshot.value["_debug"])
-            assertEquals(false, switches.snapshot.value["markdownHtmlPreview"])
+            assertEquals(false, switches.snapshot.value["chatForms"])
         }
     }
 
@@ -146,11 +146,11 @@ class WorkspaceFeatureSwitchesUnitTest {
                 1 ->
                     withContext(NonCancellable) {
                         firstGate.hold()
-                        setOf("_debug", "markdownHtmlPreview")
+                        setOf("_debug", "chatForms")
                     }
                 else -> {
                     secondGate.hold()
-                    setOf("markdownHtmlPreview", "futureFeature")
+                    setOf("chatForms", "futureFeature")
                 }
             }
         }) { switches ->
@@ -161,11 +161,11 @@ class WorkspaceFeatureSwitchesUnitTest {
 
                 val replacement = async { switches.read() }
                 secondGate.started.await()
-                switches.markDisabled("markdownHtmlPreview")
+                switches.markDisabled("chatForms")
                 runStep { firstGate.release.complete(Unit) }
 
                 assertNull(switches.snapshot.value.full)
-                assertEquals(false, switches.snapshot.value["markdownHtmlPreview"])
+                assertEquals(false, switches.snapshot.value["chatForms"])
 
                 secondGate.release.complete(Unit)
                 assertEquals(setOf("futureFeature"), replacement.await())

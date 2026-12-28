@@ -4,7 +4,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   composerVoiceOnly$,
   featureSwitches$,
-  presentationColorThemeSync$,
+  presentationColorThemes$,
 } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
@@ -1883,14 +1883,12 @@ function PresentationColorSwatches({
 function ThemedPresentationTemplateCard({
   item,
   page,
-  showSwatches,
   signals,
   onPreview,
   onSelect,
 }: {
   readonly item: PresentationTemplateItem;
   readonly page: boolean;
-  readonly showSwatches: boolean | undefined;
   readonly signals: ComposerSignals;
   readonly onPreview: () => void;
   readonly onSelect: (value: GenerationTemplateRequest) => void;
@@ -1912,13 +1910,11 @@ function ThemedPresentationTemplateCard({
       title={item.title}
       page={page}
       captionAction={
-        showSwatches ? (
-          <PresentationColorSwatches
-            item={item}
-            theme={selectedTheme}
-            onPreview={onPreview}
-          />
-        ) : undefined
+        <PresentationColorSwatches
+          item={item}
+          theme={selectedTheme}
+          onPreview={onPreview}
+        />
       }
       previewTone={lightPresentationCovers.has(item.slug) ? "light" : "dark"}
       onPreview={onPreview}
@@ -1959,11 +1955,7 @@ function PresentationRail({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const showSwatches =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.PresentationColorSwatches
-    ];
-  const syncTheme = useGet(presentationColorThemeSync$);
+  const colorThemesEnabled = useGet(presentationColorThemes$);
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
@@ -2028,13 +2020,12 @@ function PresentationRail({
               },
             });
           };
-          if (syncTheme && hasPresentationTemplateThemes(item)) {
+          if (colorThemesEnabled && hasPresentationTemplateThemes(item)) {
             return (
               <ThemedPresentationTemplateCard
                 key={item.slug}
                 item={item}
                 page={page}
-                showSwatches={showSwatches}
                 signals={signals}
                 onPreview={onPreview}
                 onSelect={selection.onChange}
@@ -2047,17 +2038,6 @@ function PresentationRail({
               key={item.slug}
               title={item.title}
               page={page}
-              captionAction={
-                showSwatches && hasPresentationTemplateThemes(item) ? (
-                  <PresentationColorSwatches
-                    item={item}
-                    theme={findPresentationTemplateTheme(
-                      defaultPresentationTemplateThemeId(item),
-                    )}
-                    onPreview={onPreview}
-                  />
-                ) : undefined
-              }
               previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"

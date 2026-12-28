@@ -405,7 +405,6 @@ internal fun WorkspaceSearchLifecycleEffect(
     keyword: String,
     type: WorkspaceSearchType,
     artifactsAvailable: Boolean,
-    htmlPreviewEnabled: Boolean,
     visible: Boolean,
 ) {
     if (search == null) return
@@ -415,13 +414,12 @@ internal fun WorkspaceSearchLifecycleEffect(
                 .currentStateAsState()
                 .value
                 .isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(search, keyword, type, artifactsAvailable, htmlPreviewEnabled, active) {
+    LaunchedEffect(search, keyword, type, artifactsAvailable, active) {
         search.update(
             keyword,
             type,
             artifactsAvailable,
             visible = active,
-            htmlPreviewEnabled = htmlPreviewEnabled,
         )
     }
     DisposableEffect(search) { onDispose { search.pauseReads() } }
