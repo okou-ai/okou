@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
@@ -156,6 +157,50 @@ test("Fork places its reference above an existing draft once and marks it landed
       expect(references[0]).toHaveAttribute("data-landed");
     });
   }
+});
+
+test("Fork highlights the merged draft while its save is still pending", async () => {
+  const source = chatListThread(17, title, { projectId: null });
+  const other = chatListThread(18, "Other plans");
+  const load = context.mocks.deferred<void>();
+  let saving = false;
+  const save = context.mocks.deferred<void>();
+  mockChatLifecycle(context, { threadId: other.id });
+  installChatListStream(context, { caseId: 17, snapshot: [source, other] });
+  context.mocks.api(composerDraftContract.get, async ({ respond }) => {
+    await load.promise;
+    return respond(200, textContinuityDraft("Existing notes."));
+  });
+  context.mocks.api(composerDraftContract.patch, async ({ respond }) => {
+    saving = true;
+    await save.promise;
+    return respond(204);
+  });
+  await setupPage({
+    context,
+    auth: auth(staffOrgId),
+    path: "/chats/" + other.id,
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
+  });
+  await findFastControl("link", title);
+  openThreadMenu(title);
+  click(await screen.findByText("Fork", { exact: true }));
+  await waitFor(() => {
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      title,
+    );
+  });
+  load.resolve();
+
+  await waitFor(() => {
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    expect(composerLines(editor)).toStrictEqual([title, "Existing notes."]);
+    expect(editor.querySelector("[data-chat-thread-mention]")).toHaveAttribute(
+      "data-landed",
+    );
+    expect(saving).toBeTruthy();
+  });
+  save.resolve();
 });
 
 test("Leaving a pending fork keeps the reference in the draft without highlighting it on a later visit", async () => {

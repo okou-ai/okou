@@ -217,7 +217,7 @@ function classifyDnsFamilyLookup(
   return { addresses: [], transientError: null };
 }
 
-async function validateObservedPublicDestination(
+export async function validateObservedPublicDestination(
   url: URL,
   signal: AbortSignal,
 ): Promise<4 | 6 | undefined> {

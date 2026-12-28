@@ -470,6 +470,7 @@ pub fn supported_capabilities() -> Vec<String> {
         NODE_TUNNEL_V3_CAPABILITY.into(),
         "node.v3.presence.v1".into(),
         "node.terminal.v1".to_string(),
+        "node.agent-pty.v1".to_string(),
         "node.resources.v1".to_string(),
         "node.service.v1".to_string(),
         "node.team.v1".to_string(),

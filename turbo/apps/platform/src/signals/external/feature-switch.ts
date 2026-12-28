@@ -42,8 +42,8 @@ export const featureSwitches$ = computed(async (get) => {
 // Links need a synchronous href before a click, including for open-in-new-tab.
 // Bootstrap and Lab updates both wait for the server's evaluated switches.
 const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
-export const skillsInMyOkou$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.SkillsInMyOkou];
+export const runEstimateEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.RunEstimate];
 });
 export const composerVoiceOnly$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerVoiceOnly];
@@ -63,6 +63,9 @@ export const mailReviewRecovery$ = computed((get) => {
 });
 export const smoothMailDraftExpansion$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.SmoothMailDraftExpansion];
+});
+export const skillsInMyOkou$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.SkillsInMyOkou];
 });
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];

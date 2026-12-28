@@ -38,13 +38,17 @@ function activeRun(auth: { runId: string; orgId: string; userId: string }) {
   );
 }
 
+export function remoteCredentialActive(expiresAt: number) {
+  return sql`${remoteDeviceStatementTime()} < (to_timestamp(${expiresAt}) AT TIME ZONE 'UTC')`;
+}
+
 // Pass a statement-time predicate so a credential revoked between admission
 // and a write (or the final grant read) cannot authorize that operation.
 export const agentCredential$ = computed((get) => {
   const auth = get(organizationAuthContext$);
   if (auth.tokenType === "remote-agent") {
     return {
-      active: sql`${remoteDeviceStatementTime()} < (to_timestamp(${auth.expiresAt}) AT TIME ZONE 'UTC')`,
+      active: remoteCredentialActive(auth.expiresAt),
       browserSessionId: auth.browserSessionId,
       expiresAt: auth.expiresAt,
     };

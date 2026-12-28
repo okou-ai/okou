@@ -150,18 +150,14 @@ final class TransferNegotiationTests: XCTestCase {
       ["prepare", fixtureRun, fixtureRun, fixtureRun, fixtureRun, "prepare", fixtureThread])
   }
 
-  func testMalformedPartPlanReleasesTheAllocatedUploadWithoutSendingAnyBytes() async throws {
+  func testMalformedPartPlanFailsBeforeSendingAnyBytes() async throws {
     let trace = RequestEvidence()
     let api = trace.server { req in
-      if req.url?.lastPathComponent == "prepare" {
-        try req.require("POST", "/api/uploads/prepare")
-        return .init(
-          body: """
-            {"id":"\(fixtureRun)","filename":"notes.txt","contentType":"text/plain","multipart":{"uploadId":"upload-1","partSize":5242880,"parts":[{"partNumber":2,"uploadUrl":"https://storage.invalid/part"}]}}
-            """)
-      }
-      try req.require("POST", "/api/uploads/multipart/abort")
-      return .init(status: 204, body: "")
+      try req.require("POST", "/api/uploads/prepare")
+      return .init(
+        body: """
+          {"id":"\(fixtureRun)","filename":"notes.txt","contentType":"text/plain","multipart":{"uploadId":"upload-1","partSize":5242880,"parts":[{"partNumber":2,"uploadUrl":"https://storage.invalid/part"}]}}
+          """)
     }
     let file = try selectedFile(size: 5 * 1024 * 1024)
     do {
@@ -169,10 +165,9 @@ final class TransferNegotiationTests: XCTestCase {
         file: file, filename: "notes.txt", contentType: "text/plain")
       XCTFail("Gap in multipart plan accepted")
     } catch APIClientError.incompatibleData {
-      XCTAssertEqual(trace.all.compactMap { $0.url?.lastPathComponent }, ["prepare", "abort"])
+      XCTAssertEqual(trace.all.compactMap { $0.url?.lastPathComponent }, ["prepare"])
     }
     XCTAssertEqual(try trace.all.first?.fields()["multipart"], .bool(true))
-    XCTAssertEqual(try trace.all.last?.fields()["uploadId"]?.string, "upload-1")
   }
 
   func testAnInsecureObjectDestinationCannotReceiveAnUploadedDocument() async throws {

@@ -491,6 +491,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
       public let supportsTerminal: Bool?
       public let supportsAgent: Bool?
+      public let supportsBrowser: Bool?
       public let supportsRemoteDesktop: Bool?
       public let id: String
       public let kind: Kind
@@ -500,6 +501,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public init(
         supportsTerminal: Bool? = nil,
         supportsAgent: Bool? = nil,
+        supportsBrowser: Bool? = nil,
         supportsRemoteDesktop: Bool? = nil,
         id: String,
         kind: Kind,
@@ -508,6 +510,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       ) {
         self.supportsTerminal = supportsTerminal
         self.supportsAgent = supportsAgent
+        self.supportsBrowser = supportsBrowser
         self.supportsRemoteDesktop = supportsRemoteDesktop
         self.id = id
         self.kind = kind
@@ -518,6 +521,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       private enum CodingKeys: String, CodingKey {
         case supportsTerminal = "supportsTerminal"
         case supportsAgent = "supportsAgent"
+        case supportsBrowser = "supportsBrowser"
         case supportsRemoteDesktop = "supportsRemoteDesktop"
         case id = "id"
         case kind = "kind"
@@ -529,6 +533,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         supportsTerminal = try container.decodeIfPresent(Bool.self, forKey: .supportsTerminal)
         supportsAgent = try container.decodeIfPresent(Bool.self, forKey: .supportsAgent)
+        supportsBrowser = try container.decodeIfPresent(Bool.self, forKey: .supportsBrowser)
         supportsRemoteDesktop = try container.decodeIfPresent(
           Bool.self, forKey: .supportsRemoteDesktop)
         id = try container.decode(String.self, forKey: .id)
@@ -548,6 +553,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(supportsTerminal, forKey: .supportsTerminal)
         try container.encodeIfPresent(supportsAgent, forKey: .supportsAgent)
+        try container.encodeIfPresent(supportsBrowser, forKey: .supportsBrowser)
         try container.encodeIfPresent(supportsRemoteDesktop, forKey: .supportsRemoteDesktop)
         try container.encode(id, forKey: .id)
         try container.encode(kind, forKey: .kind)

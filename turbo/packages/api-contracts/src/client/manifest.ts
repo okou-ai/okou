@@ -539,6 +539,10 @@ export const clientDescriptorManifest = [
     contracts: ["mcpChatCommandContract"],
   },
   {
+    module: "mcp-connect",
+    contracts: ["mcpConnectContract", "mcpDialerContract"],
+  },
+  {
     module: "mcp-connectors",
     contracts: ["mcpConnectorsContract"],
   },

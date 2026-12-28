@@ -80,11 +80,12 @@ const poll$ = command(
         signal.throwIfAborted();
         pendingCode = undefined;
         const status = response.body.status;
-        set(flow$, { open: status !== "connected", attempt, status });
         if (status === "connected") {
+          set(flow$, { open: false, attempt: null, status });
           await set(refreshWechat$, signal);
           return true;
         }
+        set(flow$, { open: true, attempt, status });
         return status !== "waiting" && status !== "scanned";
       },
       1000,
@@ -128,12 +129,15 @@ export const connectWechat$ = command(
     await set(action === "start" ? startWechatConnect$ : verifyWechat$, signal);
   },
 );
+const resetWechatFlow$ = command(({ set }) => {
+  set(resetFlow$);
+  set(flow$, { open: false, attempt: null, status: "waiting" });
+  set(code$, "");
+});
 export const closeWechat$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const attempt = get(flow$).attempt;
-    set(resetFlow$, signal);
-    set(flow$, { open: false, attempt: null, status: "waiting" });
-    set(code$, "");
+    set(resetWechatFlow$);
     if (attempt) {
       const client = get(apiClient$)(integrationsWechatContract, {
         apiBase: "api",
@@ -152,7 +156,7 @@ export const closeWechat$ = command(
 );
 export const disconnectWechat$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    await set(closeWechat$, signal);
+    set(resetWechatFlow$);
     const client = get(apiClient$)(integrationsWechatContract, {
       apiBase: "api",
     });
@@ -165,8 +169,7 @@ export const disconnectWechat$ = command(
   },
 );
 export const initWechat$ = command(({ set }) => {
-  set(flow$, { open: false, attempt: null, status: "waiting" });
-  set(code$, "");
+  set(resetWechatFlow$);
   set(reload$, (n) => {
     return n + 1;
   });

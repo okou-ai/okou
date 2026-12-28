@@ -179,12 +179,12 @@ export function connectorWhisperCandidates(owner$: Computed<ConnectorMember>) {
 
 export function connectedSkillBundle(
   owner$: Computed<ConnectorMember>,
-  query$: Computed<{ slug: string }>,
+  query$: Computed<{ slug: string } | Promise<{ slug: string }>>,
 ) {
   const features$ = createUserFeatureSwitchContext(owner$);
   return computed(async (get) => {
     const db = get(db$);
-    const { slug } = get(query$);
+    const { slug } = await get(query$);
     if (
       slug === "google-drive" &&
       hidesLegacyWorkspaceSkill(slug, googleAgentAccess(await get(features$)))

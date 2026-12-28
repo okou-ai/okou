@@ -500,6 +500,7 @@ final class NodeProcessManagerTests: XCTestCase {
         "node.resources.v1",
         "node.service.v1",
         "node.terminal.v1",
+        "node.agent-pty.v1",
       ])
 
     // Revocation ends every session inside the node.

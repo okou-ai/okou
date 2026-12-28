@@ -128,7 +128,9 @@ export function signNodeTicket(
   } & (
     | {
         readonly service: "control" | "network";
-        readonly scope: readonly NodeTunnelService[];
+        readonly scope: readonly (
+          NodeTunnelService | "svc:agent-pty" | "svc:agent-sessions"
+        )[];
         readonly browserSessionId?: string | null;
       }
     | {
