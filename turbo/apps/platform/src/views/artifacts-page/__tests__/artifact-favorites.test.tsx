@@ -809,6 +809,13 @@ test("A shared favorite uses viewer-authorized detail without Delete, Share, or 
   await expect(
     within(sidebar).findByRole("img", { name: shared.title }),
   ).resolves.toBeInTheDocument();
+  const reader = await within(sidebar).findByTestId(
+    "artifact-sidebar-open-external",
+  );
+  expect(reader).toHaveAttribute(
+    "href",
+    artifactReferencePath(SHARED_ID, shared.title),
+  );
   expect(queryButtonByName("Share artifact", sidebar)).toBeUndefined();
   await waitFor(() => {
     expect(getButtonByName("More artifact actions", sidebar)).toBeEnabled();

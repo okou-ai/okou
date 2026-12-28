@@ -1,3 +1,4 @@
+import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
 import { ownedAttachment$ } from "../../signals/artifact-deletion.ts";
@@ -162,6 +163,14 @@ function useSidebarDeletion(
   };
 }
 
+// A private catalog file can have no public share URL. Open the reader
+// by file identity so it performs its own access check.
+function readerUrl(detail: CatalogArtifactDetail | undefined, url: string) {
+  return detail && "file" in detail
+    ? artifactReferencePath(detail.file.id, detail.file.filename)
+    : url;
+}
+
 export function ArtifactSidebarContent({
   catalogDetail,
   actionsPending = false,
@@ -229,6 +238,7 @@ export function ArtifactSidebarContent({
       }
     >
       <ArtifactSidebarHeader
+        windowUrl={readerUrl(catalogDetail, url)}
         actionsPending={actionsPending || deletion.pending}
         sharePending={share.state === "loading"}
         managementAction={
@@ -281,6 +291,7 @@ export function ArtifactSidebarContent({
 }
 
 function ArtifactSidebarHeader({
+  windowUrl,
   imagePosition,
   actionsPending,
   sharePending,
@@ -303,6 +314,7 @@ function ArtifactSidebarHeader({
 }: {
   actionsPending: boolean;
   sharePending: boolean;
+  windowUrl: string;
   managementAction: ReactNode;
   shareUrl?: string | null;
   imagePosition?: string;
@@ -362,6 +374,7 @@ function ArtifactSidebarHeader({
         )}
       </div>
       <ArtifactSidebarActions
+        windowUrl={windowUrl}
         actionsPending={actionsPending}
         sharePending={sharePending}
         managementAction={managementAction}
@@ -382,6 +395,7 @@ function ArtifactSidebarHeader({
 }
 
 function ArtifactSidebarActions({
+  windowUrl,
   actionsPending,
   sharePending,
   managementAction,
@@ -399,6 +413,7 @@ function ArtifactSidebarActions({
 }: {
   actionsPending: boolean;
   sharePending: boolean;
+  windowUrl: string;
   managementAction: ReactNode;
   shareUrl?: string | null;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
@@ -446,7 +461,7 @@ function ArtifactSidebarActions({
         )}
         {url && !sharePending && (
           <ArtifactWindowAction
-            url={url}
+            url={windowUrl}
             publication={
               artifactKind === "hosted-site" ||
               artifactKind === "presentation-html"
