@@ -10,6 +10,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 data class IncomingShare(
     val id: String = UUID.randomUUID().toString(),
@@ -19,23 +20,26 @@ data class IncomingShare(
 
 /** Process-scoped handoff for validated external share intents awaiting an active workspace. */
 class IncomingShareInbox {
-    private val mutable = MutableStateFlow<IncomingShare?>(null)
-    val pending: StateFlow<IncomingShare?> = mutable.asStateFlow()
+    private val mutable = MutableStateFlow<List<IncomingShare>>(emptyList())
+    val pending: StateFlow<List<IncomingShare>> = mutable.asStateFlow()
 
     fun submit(share: IncomingShare) {
-        mutable.value = share
+        mutable.update { it + share }
     }
 
     fun consume(id: String): IncomingShare? {
         while (true) {
-            val current = mutable.value ?: return null
-            if (current.id != id) return null
-            if (mutable.compareAndSet(current, null)) return current
+            val current = mutable.value
+            val index = current.indexOfFirst { it.id == id }
+            if (index < 0) return null
+            val removed = current[index]
+            val remaining = current.filterIndexed { i, _ -> i != index }
+            if (mutable.compareAndSet(current, remaining)) return removed
         }
     }
 
     fun clear() {
-        mutable.value = null
+        mutable.value = emptyList()
     }
 }
 
@@ -45,8 +49,8 @@ internal fun extractIncomingShare(context: Context, intent: Intent?): IncomingSh
     if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
 
     val rawUris = extractRawStreamUris(intent, action)
-    val ownAuthorities = ownProviderAuthorities(context)
-    val validUris = rawUris.filter { isAllowedSharedUri(context, it, ownAuthorities) }
+    val uriPolicy = SharedContentUriPolicy(context)
+    val validUris = rawUris.filter { uriPolicy.allows(it) }
 
     val extraText =
         safeCharSequenceExtra(intent, Intent.EXTRA_TEXT)

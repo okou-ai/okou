@@ -17,7 +17,6 @@ import type {
 
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef, resetSignal } from "../utils.ts";
@@ -510,74 +509,75 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
   const runSequential$ = createSequentialBulkCommand(options);
   const running$ = state(false);
 
-  const confirm$ = command(async ({ get, set }, ownerSignal: AbortSignal) => {
-    const target = get(pending$);
-    if (!target || get(running$)) {
-      return;
-    }
-    ownerSignal.throwIfAborted();
-    // Only the confirmed write and its outcome tracking outlive the view.
-    // Registry subscriptions and any follow-up reads still belong to it.
-    const signal = get(rootSignal$);
-    signal.throwIfAborted();
-    set(running$, true);
-    const counters: MutableMailCounters = {
-      succeeded: 0,
-      queued: 0,
-      failed: 0,
-      awaitingConfirmation: 0,
-      skipped: 0,
-      notStarted: 0,
-    };
-    const retire = () => {
-      set(running$, false);
-      set(activeDraft$, null);
-      if (get(pending$) === target) {
-        set(pending$, null);
+  const confirm$ = command(
+    async ({ get, set }, viewSignal: AbortSignal, rootSignal: AbortSignal) => {
+      const target = get(pending$);
+      if (!target || get(running$)) {
+        return;
       }
-    };
-    using _confirmation = {
-      [Symbol.dispose]: retire,
-    };
+      viewSignal.throwIfAborted();
+      // Only the confirmed write and its outcome tracking outlive the view.
+      // Registry subscriptions and any follow-up reads still belong to it.
+      rootSignal.throwIfAborted();
+      set(running$, true);
+      const counters: MutableMailCounters = {
+        succeeded: 0,
+        queued: 0,
+        failed: 0,
+        awaitingConfirmation: 0,
+        skipped: 0,
+        notStarted: 0,
+      };
+      const retire = () => {
+        set(running$, false);
+        set(activeDraft$, null);
+        if (get(pending$) === target) {
+          set(pending$, null);
+        }
+      };
+      using _confirmation = {
+        [Symbol.dispose]: retire,
+      };
 
-    const drafts = set(
-      registerBatchDrafts$,
-      registry,
-      target.mails,
-      ownerSignal,
-    );
-    // A stale browser switch must never downgrade a server-reviewed selection.
-    const review =
-      target.action === "send" &&
-      (target.mails.some((mail) => {
-        return selectedGmailReviewId(mail) !== undefined;
-      }) ||
+      const drafts = set(
+        registerBatchDrafts$,
+        registry,
+        target.mails,
+        viewSignal,
+      );
+      // A stale browser switch must never downgrade a server-reviewed selection.
+      const review =
+        target.action === "send" &&
         (target.mails.some((mail) => {
-          return (mail.provider ?? mail.draft?.provider) === "gmail";
-        }) &&
-          (await get(featureSwitches$))[
-            FeatureSwitchKey.GoogleOAuthRemediation
-          ]));
-    signal.throwIfAborted();
+          return selectedGmailReviewId(mail) !== undefined;
+        }) ||
+          (target.mails.some((mail) => {
+            return (mail.provider ?? mail.draft?.provider) === "gmail";
+          }) &&
+            (await get(featureSwitches$))[
+              FeatureSwitchKey.GoogleOAuthRemediation
+            ]));
+      rootSignal.throwIfAborted();
 
-    const refresh =
-      target.action === "send" && !review
-        ? await set(
-            runServerBatchSend$,
-            { target, drafts, counters },
-            ownerSignal,
-            signal,
-          )
-        : await set(
-            runSequential$,
-            { target, drafts, counters, review },
-            signal,
-          );
-    signal.throwIfAborted();
-    if (refresh === true) {
-      set(refresh$, ownerSignal);
-    }
-  });
+      const refresh =
+        target.action === "send" && !review
+          ? await set(
+              runServerBatchSend$,
+              { target, drafts, counters },
+              viewSignal,
+              rootSignal,
+            )
+          : await set(
+              runSequential$,
+              { target, drafts, counters, review },
+              rootSignal,
+            );
+      rootSignal.throwIfAborted();
+      if (refresh === true) {
+        set(refresh$, viewSignal);
+      }
+    },
+  );
   return {
     confirm$,
     running$: computed((get) => {
@@ -768,7 +768,6 @@ function createMailLocationSignals(threadId: string) {
 function createThreadMailSourceSignals(
   threadId: string,
   open$: Computed<boolean>,
-  registry: MailDraftCardSignalsRegistry,
 ) {
   const reloadVersion$ = state(0);
   const mails$ = computed(
@@ -777,10 +776,11 @@ function createThreadMailSourceSignals(
       if (!get(open$)) {
         return [];
       }
-      return await get(registry.reads$).list.request({
-        client: get(apiClient$),
-        id: threadId,
-      });
+      const response = await accept(
+        get(apiClient$)(mailContract).listThreadMail({ params: { threadId } }),
+        [200],
+      );
+      return response.body.mails;
     },
   );
   const refresh$ = command(({ set }, _signal?: AbortSignal) => {
@@ -801,7 +801,6 @@ export function createThreadMailSignals(
   const { mails$, refresh$ } = createThreadMailSourceSignals(
     threadId,
     location.open$,
-    registry,
   );
   const filtered$ = computed(async (get) => {
     const mails = get(mails$);
@@ -835,7 +834,6 @@ export function createThreadMailSignals(
   );
   return {
     ...location,
-    bindReads$: registry.bindReads$,
     refresh$,
     filtered$,
     filteredDrafts$,

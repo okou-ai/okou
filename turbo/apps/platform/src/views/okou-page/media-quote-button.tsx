@@ -1,10 +1,13 @@
-import { useLastResolved, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { MessageCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  featureSwitches$,
+  imagePreviewModeEnabled$,
+} from "../../signals/external/feature-switch.ts";
 import { quoteMedia$ } from "../../signals/chat-page/chat-thread-feedback.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { MediaQuote } from "../../lib/media-quote.ts";
@@ -32,6 +35,7 @@ export function MediaQuoteButton({
 }) {
   const { t } = useTranslation();
   const enabled = useChatMediaQuoteEnabled();
+  const previewActions = useGet(imagePreviewModeEnabled$);
   const quote = useSet(quoteMedia$);
   const signal = useViewSignal();
   if (!enabled || !isSafeMediaUrl(url)) {
@@ -54,6 +58,7 @@ export function MediaQuoteButton({
           ? cn(
               "top-2 bg-overlay/50 text-on-filled hover:bg-overlay/70 hover:text-on-filled",
               besideExpand ? "right-12" : "right-2",
+              besideExpand && previewActions && "xl:left-2 xl:right-auto",
             )
           : "right-1.5 top-1 bg-background/95 text-muted-foreground hover:bg-muted hover:text-foreground",
       )}

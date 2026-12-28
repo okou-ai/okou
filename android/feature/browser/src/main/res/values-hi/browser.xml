@@ -35,14 +35,10 @@
     <string name="browser_input_no_selection">कुछ नहीं चुना गया</string>
     <string name="browser_input_color_choice">रंग %1$s पर सेट करें</string>
     <string name="browser_input_confirm_current">मौजूदा मान की पुष्टि करें</string>
-    <string name="browser_input_clear">साफ़ करें</string>
     <string name="browser_input_file_limits">अधिकतम फ़ाइलें: %1$d · कुल 10 MiB</string>
     <string name="browser_input_no_files">कोई फ़ाइल नहीं चुनी गई</string>
     <string name="browser_input_choose_files">फ़ाइलें चुनें</string>
     <string name="browser_input_keep_files">वेबसाइट की फ़ाइलें रखें</string>
-    <string name="browser_input_choose_date">तारीख चुनें</string>
-    <string name="browser_input_choose_time">समय चुनें</string>
-    <string name="browser_input_picker_confirm">चुनें</string>
     <string name="browser_input_website">वेबसाइट</string>
     <string name="browser_input_private_note">मान सीधे ब्राउज़र फ़ॉर्म में भरे जाते हैं और चैट में कभी नहीं भेजे जाते।</string>
     <string name="browser_input_requested">माँगी गई जानकारी</string>

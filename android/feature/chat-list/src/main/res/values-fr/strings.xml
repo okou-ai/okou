@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_action_connection_failed">Connexion impossible. Vérifiez votre connexion, puis réessayez.</string>
-    <string name="chat_actions">Actions de la discussion</string>
     <string name="chat_active">Active</string>
     <string name="chat_archive">Archiver la discussion</string>
     <string name="chat_archived">Archivées</string>
@@ -19,7 +18,6 @@
     <string name="chat_inbox">Discussions</string>
     <string name="chat_list_title">Discussions</string>
     <string name="chat_loading">Chargement des discussions…</string>
-    <string name="chat_manage">Gérer la discussion</string>
     <string name="chat_mark_all_read_failed">Impossible de marquer les discussions comme lues.</string>
     <string name="chat_mark_read">Marquer comme lu</string>
     <string name="chat_mark_unread">Marquer comme non lu</string>
@@ -81,7 +79,6 @@
     <string name="chat_swipe_read">Lu</string>
     <string name="chat_swipe_restore">Restaurer</string>
     <string name="chat_swipe_unread">Non lu</string>
-    <string name="chat_sync_failed">Impossible d’actualiser les discussions</string>
     <string name="chat_title_field">Titre de la discussion</string>
     <string name="chat_unarchive">Désarchiver la discussion</string>
     <string name="chat_undo">Annuler</string>

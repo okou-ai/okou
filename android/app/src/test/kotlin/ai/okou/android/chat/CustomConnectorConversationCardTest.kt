@@ -35,9 +35,9 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         action: ConversationAction.CustomAuthorization,
         callbackPrompt: String?,
         encodedCallback: String?,
-    ): ConversationActionBlock.Connector {
+    ): ExternalConversationActionBlock.Connector {
         val suffix = encodedCallback?.let { "&callbackPrompt=$it" }.orEmpty()
-        return ConversationActionBlock.Connector(
+        return ExternalConversationActionBlock.Connector(
             "/connectors/$path?threadId=$threadId$suffix",
             ConnectorConversationRequest(threadId, callbackPrompt, action),
         )
@@ -65,7 +65,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         requestId: String,
         prompt: String,
     ) =
-        ConversationActionBlock.Connector(
+        ExternalConversationActionBlock.Connector(
             "/connectors/accounts/$accountId/member-approval",
             ConnectorConversationRequest(
                 threadId,
@@ -165,8 +165,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             val check = hasText("Check authorization") and hasClickAction()
             waitAny(check)
             text("Open provider page").assertDisplayedAndEnabled()
-            node(check).performClick()
-            waitAny(hasText("Follow-up sent", substring = true))
+            node(check).clickAndExpect { waitAny(hasText("Follow-up sent", substring = true)) }
             assertEquals("Continue OAuth", sent.single().prompt)
         }
     }
@@ -240,8 +239,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             node(connectButton and onSheet).assertIsEnabled()
             node(hasText("Cancel") and onSheet).performClick()
             waitGone(hasTestTag("connector-sheet"), 5_000)
-            node(connectButton).performClick()
-            waitAny(tokenInput)
+            node(connectButton).clickAndExpect { waitAny(tokenInput) }
             node(connectButton and onSheet).assertIsNotEnabled()
         }
 
@@ -295,8 +293,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
                 }
                 waitAny(hasText("Checking request…", substring = true))
                 partialText("Connected").assertDoesNotExist()
-                gate.countDown()
-                waitAny(hasText("Connected", substring = true))
+                gate.signalAndAwait { waitAny(hasText("Connected", substring = true)) }
                 partialText("Checking request…").assertDoesNotExist()
             }
         }
@@ -307,7 +304,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         fieldsJson: String =
             """[{"key":"api_token","label":"API Token","kind":"secret","required":true}]""",
         providerAdapter: String? = null,
-        oauthStartResult: String = "authorization",
         includeSecondConnectorWithBadIcon: Boolean = false,
         initialConnected: Boolean = false,
         initialAccountExists: Boolean = false,
@@ -341,7 +337,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             fieldsJson = fieldsJson,
             iconDataUrl = iconDataUrl,
             providerAdapter = providerAdapter,
-            oauthStartResult = oauthStartResult,
             oauthAttemptId = "attempt-ui",
             includeSecondConnectorWithBadIcon = includeSecondConnectorWithBadIcon,
             initialAccounts = accounts,

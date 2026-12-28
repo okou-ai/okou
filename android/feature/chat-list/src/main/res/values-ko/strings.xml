@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_action_connection_failed">연결하지 못했습니다. 연결을 확인한 후 다시 시도하세요.</string>
-    <string name="chat_actions">채팅 작업</string>
     <string name="chat_active">활성</string>
     <string name="chat_archive">채팅 보관</string>
     <string name="chat_archived">보관됨</string>
@@ -19,7 +18,6 @@
     <string name="chat_inbox">채팅</string>
     <string name="chat_list_title">채팅</string>
     <string name="chat_loading">채팅을 불러오는 중…</string>
-    <string name="chat_manage">채팅 관리</string>
     <string name="chat_mark_all_read_failed">채팅을 읽음으로 표시하지 못했습니다.</string>
     <string name="chat_mark_read">읽음으로 표시</string>
     <string name="chat_mark_unread">읽지 않음으로 표시</string>
@@ -81,7 +79,6 @@
     <string name="chat_swipe_read">읽음</string>
     <string name="chat_swipe_restore">복원</string>
     <string name="chat_swipe_unread">안 읽음</string>
-    <string name="chat_sync_failed">채팅을 업데이트할 수 없음</string>
     <string name="chat_title_field">채팅 제목</string>
     <string name="chat_unarchive">보관 해제</string>
     <string name="chat_undo">실행 취소</string>

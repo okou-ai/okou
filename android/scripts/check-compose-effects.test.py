@@ -112,7 +112,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.assert_all_findings(11, "Lifecycle.State.RESUMED")
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
-        self.start_effect("chat/ChatRunningWave.kt", "Wave")
+        self.start_effect("chat/ChatRunningWave.kt", "Wave", module="feature/conversation")
         self.main_source(
             "chat/WorkspaceRealtimeLifecycle.kt",
             "fun Foreground(l: Lifecycle) { l.currentState.isAtLeast(Lifecycle.State.STARTED) }\n",
@@ -516,6 +516,15 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.main_source("OtherDialog.kt", "fun BadC() { Dialog(onDismissRequest = {}) {} }\n", module="core/ui")
         self.assert_all_findings(5, "SettingsModal")
 
+    def test_aliased_scope_is_allowed_as_a_type_but_not_as_an_unmanaged_constructor(self) -> None:
+        self.main_source(
+            "Scopes.kt",
+            "import kotlinx.coroutines.CoroutineScope as Scope\n"
+            "class Consumer(private val scope: Scope)\n"
+            "val leaked = Scope(SupervisorJob() + Dispatchers.IO)\n",
+        )
+        self.assert_findings(1, "Scopes.kt:3:", "structured owner scope")
+
     def test_rejects_unmanaged_coroutine_scopes_and_global_scope(self) -> None:
         self.main_source(
             "OkouApplication.kt",
@@ -727,6 +736,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "chat/ChatRunningWave.kt",
             "import androidx.compose.animation.core.withInfiniteAnimationFrameNanos\n"
             "suspend fun Wave() { while (true) withInfiniteAnimationFrameNanos { it } }\n",
+            module="feature/conversation",
         )
         self.main_source(
             "OkouMotion.kt",
@@ -745,11 +755,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.main_source(
             "foryou/ForYouDeck.kt",
             "fun Deck() { rememberInfiniteTransition(label = \"deck\") }\n",
-        )
-        self.main_source(
-            "designsystem/components/statusandfeedback/OkouLoadingMark.kt",
-            "fun Mark() { rememberInfiniteTransition(label = \"mark\") }\n",
-            module="core/ui",
+            module="feature/for-you",
         )
         self.main_source(
             "SafeAnimation.kt",

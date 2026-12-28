@@ -55,10 +55,6 @@ export function createSessionTokenReader() {
     if (isMissingSession(result.reason)) {
       await recoverMissingSession(clerk, session);
     }
-    // When refresh fails for another reason, callers keep their original 401.
-    if (owner) {
-      return null;
-    }
     throw result.reason;
   };
 }

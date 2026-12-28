@@ -5,7 +5,6 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.feature.composer.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
@@ -27,15 +26,32 @@ internal enum class VoiceMode {
 internal fun ComposerEntry.voiceKey(draftKey: String): String =
     if (draftKey == "new:" && pending != null) "thread:${pending.threadId}" else draftKey
 
-internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMode.Message) {
-    val recorder = VoiceRecorder(dictationOnly = mode == VoiceMode.Dictation)
-    var seconds by mutableIntStateOf(0)
-    var levels by mutableStateOf(emptyList<Float>())
+/** A tray can outlive its capture during exit. Retain only the bounded waveform. */
+class VoiceWaveform(levels: List<Float> = emptyList()) {
+    internal data class Samples(val levels: List<Float>, val lastSampleNanos: Long)
+
+    internal var samples by mutableStateOf(Samples(levels, System.nanoTime()))
         private set
 
-    /** When the newest of [levels] arrived, on the frame clock. */
-    var lastSampleNanos by mutableLongStateOf(System.nanoTime())
-        private set
+    internal fun append(level: Float, sampleNanos: Long) {
+        samples = Samples(samples.levels.takeLast(MaxVoiceLevels - 1) + level, sampleNanos)
+    }
+}
+
+/** Enough bars for the tray of an expanded tablet window. */
+private const val MaxVoiceLevels = 240
+
+internal class VoiceCapture(
+    val holding: Boolean,
+    val mode: VoiceMode = VoiceMode.Message,
+    private val voiceOnly: () -> Boolean = { false },
+) {
+    val canTranscribe
+        get() = !voiceOnly()
+
+    val recorder = VoiceRecorder(dictationOnly = mode == VoiceMode.Dictation)
+    var seconds by mutableIntStateOf(0)
+    val waveform = VoiceWaveform()
 
     var action by mutableStateOf(releaseAction(VoiceAction.Draft))
     var targets: VoiceTargets? = null
@@ -46,17 +62,21 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
         private set
 
     fun releaseAction(hit: VoiceAction): VoiceAction =
-        when (mode) {
-            VoiceMode.Message -> hit
-            VoiceMode.Draft -> if (hit == VoiceAction.Send) VoiceAction.Draft else hit
-            VoiceMode.Dictation -> VoiceAction.Text
+        when {
+            mode == VoiceMode.Dictation ->
+                if (canTranscribe) VoiceAction.Text else VoiceAction.Draft
+            hit == VoiceAction.Text && !canTranscribe -> VoiceAction.Draft
+            hit == VoiceAction.Send && mode == VoiceMode.Draft -> VoiceAction.Draft
+            else -> hit
         }
 
-    suspend fun record(): VoiceResult? = recorder.record { elapsed, level ->
-        seconds = elapsed
-        levels = levels.takeLast(MaxVoiceLevels - 1) + level
-        lastSampleNanos = System.nanoTime()
-    }
+    var upload: VoiceOpusUpload? = null
+
+    suspend fun record(): VoiceResult? =
+        recorder.record(upload) { elapsed, level ->
+            seconds = elapsed
+            waveform.append(level, System.nanoTime())
+        }
 
     fun finish(action: VoiceAction = VoiceAction.Draft) {
         recorder.finish(action)
@@ -73,9 +93,6 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
         finish()
     }
 }
-
-/** Enough bars for the tray of an expanded tablet window. */
-private const val MaxVoiceLevels = 240
 
 private data class VoiceEditorSnapshot(
     val blockId: String?,
@@ -100,11 +117,15 @@ internal class VoiceInput(
     private val playback: ComposerVoicePlayback?,
     private val record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
     private val activeEditor: () -> ComposerTextController = { editor },
+    private val voiceOnly: () -> Boolean = { false },
     private val send: () -> Boolean,
 ) {
     private val model = editor.model
     private val target
         get() = editor.target
+
+    val canTranscribe
+        get() = !voiceOnly()
 
     private val dictationOnly = target.suggestionId != null
     private val voiceService =
@@ -154,6 +175,7 @@ internal class VoiceInput(
     }
 
     fun start(holding: Boolean, sendAvailable: Boolean = true) {
+        if (dictationOnly && !canTranscribe) return
         if (busy || !activeEditor().editingEnabled || playback?.isRecording == true) return
         val input = snapshot()
         val current = model.uiState.value
@@ -176,22 +198,30 @@ internal class VoiceInput(
                 sendAvailable && current.canStartSend(target, entry) -> VoiceMode.Message
                 else -> VoiceMode.Draft
             }
-        val session = VoiceCapture(holding, mode)
+        val session = VoiceCapture(holding, mode, voiceOnly)
         capture = session
         model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             model.draftInput(draftKey, target.key).use { draft ->
                 playback?.beginCapture(session)
+                val upload =
+                    if (mode != VoiceMode.Dictation && voiceService is CanonicalVoiceService) {
+                        VoiceOpusUpload(model.viewModelScope, voiceService::patchVoice)
+                    } else null
+                session.upload = upload
                 val result =
                     try {
                         record(session)
                     } catch (cancelled: CancellationException) {
+                        upload?.discard()
                         throw cancelled
                     } catch (_: Exception) {
                         null
                     } finally {
+                        upload?.stop()
                         playback?.endCapture(session)
                         capture = null
                     }
+                if (session.discarded || result == null) upload?.discard()
                 if (session.discarded) return@launch
                 if (result == null) {
                     if (!session.interrupted) error = R.string.voice_record_failed
@@ -202,18 +232,20 @@ internal class VoiceInput(
                         session.interrupted ||
                             draft.editorTarget(model.uiState.value, target) == null ->
                             VoiceAction.Draft
+                        result.action == VoiceAction.Text && !canTranscribe -> VoiceAction.Draft
                         result.action == VoiceAction.Send && mode != VoiceMode.Message ->
                             VoiceAction.Draft
                         else -> result.action
                     }
                 when (action) {
-                    VoiceAction.Draft -> save(draft, result.wav)
+                    VoiceAction.Draft -> save(draft, result.wav, upload)
                     VoiceAction.Text -> {
+                        upload?.discard()
                         if (session.holding) editor.editor.keyboardRequested = true
                         dictate(input, draft, result.wav, null)
                     }
                     VoiceAction.Send -> {
-                        val key = save(draft, result.wav) ?: return@launch
+                        val key = save(draft, result.wav, upload) ?: return@launch
                         if (input != null) sendAfterUpload(key, input, content)
                     }
                 }
@@ -221,10 +253,13 @@ internal class VoiceInput(
         }
     }
 
-    private fun save(draft: DraftInput, wav: ByteArray): String? {
+    private fun save(draft: DraftInput, wav: ByteArray, upload: VoiceOpusUpload? = null): String? {
         if (dictationOnly) return null
-        val key = model.addVoice(draft, wav)
-        if (key == null) error = R.string.voice_record_failed
+        val key = model.addVoice(draft, wav, upload)
+        if (key == null) {
+            upload?.discard()
+            error = R.string.voice_record_failed
+        }
         return key
     }
 
@@ -282,6 +317,7 @@ internal class VoiceInput(
     }
 
     fun convert(clip: DraftChatAttachment) {
+        if (!canTranscribe) return
         if (busy || !activeEditor().editingEnabled || playback?.isRecording == true) return
         val input = snapshot()
         model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -321,6 +357,7 @@ internal class VoiceInput(
                 settled = true
                 return
             }
+            if (!canTranscribe) return
             val range = input.edit.selection
             val transcript =
                 voiceService.dictate(wav, input.edit.content.text, range.min, range.max)
@@ -328,6 +365,7 @@ internal class VoiceInput(
                 settled = true
                 return
             }
+            if (!canTranscribe) return
             if (transcript.isNullOrBlank()) {
                 error =
                     if (dictationOnly) R.string.dictation_no_speech else R.string.voice_no_speech

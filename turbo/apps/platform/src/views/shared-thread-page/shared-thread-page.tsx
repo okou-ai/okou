@@ -524,8 +524,7 @@ function SharedThreadHeader({
         {visibility && <SharedThreadShareMenu session={visibility} />}
         {sharedThreadId && (
           <ArtifactPageDeleteButton
-            artifactId={sharedThreadId}
-            sourceKind="shared-thread"
+            key={sharedThreadId}
             favoriteUrl={
               new URL(
                 `/share/threads/${encodeURIComponent(sharedThreadId)}`,

@@ -3,12 +3,12 @@ package ai.okou.android.artifacts
 import ai.okou.android.*
 import ai.okou.android.ArtifactApiFixture as ArtifactApi
 import ai.okou.android.ChatListApiFixture as ChatApi
-import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
 import ai.okou.android.artifacts.ArtifactProblem as Problem
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.state.*
 import android.content.Intent
 import androidx.compose.foundation.focusable
@@ -49,28 +49,6 @@ import org.robolectric.annotation.Config
 
 private val DEFAULT_OVERLAY_MARKDOWN =
     "~~~kotlin\n${(1..16).joinToString("\n") { "val item$it = $it" }}\n~~~"
-
-internal fun ArtifactApi.Item.asItem(kind: ArtifactKind = ArtifactKind.File) =
-    ArtifactItem(id, title, kind, null)
-
-internal fun CatalogModel.pauseAndResume() {
-    pause()
-    resume()
-}
-
-internal inline fun withFakeMediaPlayers(
-    app: TestOkouApplication,
-    block: (FakeMediaPlayerRegistry) -> Unit,
-) {
-    val previousFactory = app.mediaPlayerFactory
-    val players = FakeMediaPlayerRegistry()
-    app.mediaPlayerFactory = players.factory()
-    try {
-        block(players)
-    } finally {
-        app.mediaPlayerFactory = previousFactory
-    }
-}
 
 private fun documentVisit(id: String, threadId: String? = null): ArtifactPreviewVisit =
     ArtifactPreviewVisit(
@@ -187,7 +165,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                             expanded = false,
                             export = testExportControls { feedback += it },
                             resolveSourceChat = { ArtifactSourceChat(it, "Chat 1") },
-                            unavailableChatLabel = R.string.conversation_link_unavailable,
+                            unavailableChatLabel =
+                                ConversationR.string.conversation_link_unavailable,
                             onSource = { sourceOpened = true },
                             active = true,
                             overlay = firstOverlay,
@@ -196,8 +175,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             }
             compose.runOnIdle {
                 val actions = checkNotNull(captured)
-                assertNull(actions.media.openPreview)
-                assertNull(actions.media.openInlineImage)
+                assertAllNull(actions.media.openPreview, actions.media.openInlineImage)
                 assertNull(actions.media.openInlineVideo)
                 assertFalse(actions.media.canOpenInlineMedia)
                 assertNull(actions.code.open)
@@ -206,7 +184,12 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 actions.links.open(ConversationLink.Chat("chat-1", null), "link:chat")
                 assertFalse(sourceOpened)
                 val expectedValue =
-                    listOf(CopyFeedbackNotice(R.string.conversation_link_unavailable, true))
+                    listOf(
+                        CopyFeedbackNotice(
+                            ConversationR.string.conversation_link_unavailable,
+                            true,
+                        ),
+                    )
                 assertEquals(expectedValue, feedback)
                 assertNull(model.docReturn)
                 // Artifact links replace the root's single overlay in place without nesting.
@@ -263,7 +246,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                                 expanded = false,
                                 export = testExportControls(),
                                 resolveSourceChat = { null },
-                                unavailableChatLabel = R.string.conversation_link_unavailable,
+                                unavailableChatLabel =
+                                    ConversationR.string.conversation_link_unavailable,
                                 onSource = null,
                                 active = interactive,
                             )
@@ -290,8 +274,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             unmergedNode(clickableImage).assertIsNotFocused()
             unmergedNode(clickableImage).performClick()
             text("Checklist").performFirstLinkClick()
-            compose.waitForIdle()
-            assertNull(model.overlay)
+            compose.expectAfterIdle { assertNull(model.overlay) }
         }
     }
 
@@ -304,7 +287,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             val single = visit(first)
             fun show(v: ArtifactPreviewVisit?) = updateAndSettle { model.showArtifactVisit(v) }
             setVisitContent {
-                val holder = rememberArtifactPageHolder()
+                val holder = rememberPageStateHolder()
                 val v = model.previewVisit
                 if (v != null)
                     holder.SaveableStateProvider("chat-artifact-link") {
@@ -457,8 +440,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         setInteractiveContent(interactive = { interactive.value }, lifecycle = lifecycle) {
             observed = rememberReadableFileState(fileState.value)
         }
-        compose.waitForIdle()
-        assertNull(observed)
+        compose.expectAfterIdle { assertNull(observed) }
         // Neighbor pages and STARTED windows still resolve local readability off-main-thread.
         compose.runOnIdle { fileState.value = existing }
         waitIdle(5_000) { observed == LocalFileState.Ready(existing) }
@@ -513,14 +495,12 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             hasBrowserUrl.value = true
             focus.consume()
         }
-        assertFalse(focus.returned)
-        assertFalse(focus.restorePending)
+        assertAllFalse(focus.returned, focus.restorePending)
         // Switching to a different resetKey clears stale pending return.
         launch()
         assertTrue(focus.restorePending)
         updateAndSettle { resetKey.value = "slides-2" }
-        assertFalse(focus.restorePending)
-        assertFalse(focus.returned)
+        assertAllFalse(focus.restorePending, focus.returned)
         // Disabling clears pending return.
         launch()
         assertTrue(focus.restorePending)
@@ -531,8 +511,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         var failures = 0
         withCheckedActivities(compose.activity.application) {
             launch { failures++ }
-            compose.waitForIdle()
-            assertEquals(1, failures)
+            compose.expectAfterIdle { assertEquals(1, failures) }
             assertFalse(focus.restorePending)
         }
     }
@@ -545,7 +524,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         val failSession: (Exception) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
         }
-        withFakeMediaPlayers(compose.activity.application as TestOkouApplication) { players ->
+        withFakeMediaPlayers { players ->
             withOverlayFixture(
                 includeVideo = true,
                 sessionFailure = failSession,
@@ -596,8 +575,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                         }
                     }
                     waitTag("artifact_audio_player")
-                    desc("Play").performClick()
-                    waitIdle { players.current != null }
+                    desc("Play").clickAndExpect { waitIdle { players.current != null } }
                     val initial = checkNotNull(compose.runOnIdle { players.current })
                     updateAndSettle {
                         initial.pause()
@@ -617,8 +595,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                     }
                     tag("artifact_audio_player").assertDoesNotExist()
                     assertTrue(initial.released)
-                    audioGate.countDown()
-                    waitTag("artifact_audio_player")
+                    audioGate.signalAndAwait { waitTag("artifact_audio_player") }
                     waitIdle { players.current != null }
                     assertEquals(4_500L, compose.runOnIdle { players.current?.currentPosition })
                 }
@@ -648,8 +625,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             val skeleton = tag("artifact_image_loading_skeleton")
             advance(ContentReadFeedbackDelayMillis + 48)
             compose.waitUntil(5_000) { !hasAny(hasTestTag("artifact_image_loading_skeleton")) }
-            advance(ContentReadFeedbackDelayMillis + 48)
-            skeleton.assertDoesNotExist()
+            advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { skeleton.assertDoesNotExist() }
             compose.runWithManualClock {
                 fun updateReadStart(readStartedAt: TimeMark) {
                     compose.runOnIdle {
@@ -736,8 +712,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
     private fun showsText(label: String) = hasAny(hasText(label))
 
     private fun startOverflowCopy(clipboard: PendingClipboard) {
-        desc("More actions").performClick()
-        compose.waitUntil(5_000) { showsText("Copy link") }
+        desc("More actions").clickAndExpect { compose.waitUntil(5_000) { showsText("Copy link") } }
         text("Copy link").performClick()
         compose.waitUntil(5_000) { clipboard.started.isCompleted }
     }
@@ -786,9 +761,9 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
 class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
 
     private suspend fun TestScope.awaitCondition(
-        timeoutMillis: Long = 5_000,
         condition: () -> Boolean,
     ) {
+        val timeoutMillis = 5_000L
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         while (true) {
             runCurrent()
@@ -803,7 +778,6 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
         targetId: String,
         openingFocus: String = "link:checklist",
         threadId: String? = null,
-        sourceChatId: String? = threadId,
         overlay: Boolean = true,
         item: ArtifactItem? = null,
     ): ArtifactPreviewVisit {
@@ -815,7 +789,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
                 documentVisit(targetId, threadId = threadId)
             }
         assertTrue(previewStore.openDocumentVisit(openerId, openingFocus, visit))
-        previewStore.selectForVisit(visit, targetId, item, sourceChatId, overlay = overlay)
+        previewStore.selectForVisit(visit, targetId, item, threadId, overlay = overlay)
         return visit
     }
 
@@ -971,8 +945,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             assertNotNull(model.overlay)
             // Selecting another root clears both overlay and document return.
             model.select(fixture.checklist.id)
-            assertNull(model.overlay)
-            assertNull(model.docReturn)
+            assertAllNull(model.overlay, model.docReturn)
         }
 
     @Test
@@ -1046,8 +1019,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
                 model.saveResult.value == (fixture.checklist.id to ArtifactSaveResult.Saved)
             }
             model.closeOverlay()
-            assertNull(model.overlay)
-            assertNull(model.saveResult.value)
+            assertAllNull(model.overlay, model.saveResult.value)
             assertTrue(model.hasText(fixture.summary.id))
             // Closing an overlay that viewed the same ID as the root keeps the root preview intact.
             model.openAndSelectOverlay(

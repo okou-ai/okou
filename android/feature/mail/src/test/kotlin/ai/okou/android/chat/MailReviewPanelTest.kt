@@ -575,8 +575,8 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             waitNode(inPanel and hasText("Bounced"))
             scrollDisplayedText(BOUNCE_REASON)
             panelText("Sent").assertDoesNotExist()
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            panelText("Bounced").assertIsDisplayed().assertTextColor(colors.error)
+            val colors = okouColors(dark = false)
+            panelText("Bounced").assertIsDisplayed().assertTextColor(colors.approvalDestructive)
             scrollDisplayedText("Open in Gmail")
             assertTextNotShown("Send", "Discard")
             clickBack()
@@ -585,7 +585,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             // The card keeps every detail line in the supporting style, as iOS `ChatCardHeader`.
             compose
                 .onNode(hasText("Bounced") and hasAnyAncestor(mailCard), useUnmergedTree = true)
-                .assertTextColor(colors.onSurfaceVariant)
+                .assertTextColor(colors.scheme.onSurfaceVariant)
         }
     }
 

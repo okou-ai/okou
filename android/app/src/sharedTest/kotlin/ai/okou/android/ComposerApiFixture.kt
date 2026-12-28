@@ -9,8 +9,11 @@ import okhttp3.mockwebserver.*
 /** Isolated external HTTP content; installed session, transport and native consumers are real. */
 class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeable {
     val chats = ChatListApiFixture()
-    val service
+    val workspace
         get() = chats.service
+
+    val service
+        get() = workspace.composer
 
     val identity
         get() = chats.identity
@@ -41,6 +44,9 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
     @Volatile var draftReadStatus = 200
 
     init {
+        chats.interceptCommandPath("/api/artifact-mention-candidates", "GET") {
+            """{"artifacts":[]}""".toJsonResponse()
+        }
         chats.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {

@@ -167,7 +167,7 @@ describe("pinned registry archives", () => {
         auth: "Bearer cli-fixture",
         id: "template:culture-stickerbomb",
         expectedSha256:
-          "9cad09f5015b0435990b7d7311fd1fd7e76c09aa487b252039f64d3b6c9b5fac",
+          "b999e5fa171b223da5145f314fbab744b81daa3498273ef79918176494565ef5",
       },
     ]);
   });

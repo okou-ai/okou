@@ -32,6 +32,7 @@ export const googleCalendarProvider: AuthCodeConnectorAuthProvider<"google-calen
           clientSecret,
           code,
           redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

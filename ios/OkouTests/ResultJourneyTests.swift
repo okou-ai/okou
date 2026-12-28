@@ -220,12 +220,14 @@ final class ResultJourneyTests: XCTestCase {
 
   func testPartialHTMLWaitsForTheClosingFenceBeforeItCanRun() async throws {
     let parts = try await render(unfinished, streaming: true)
-    guard case .htmlPreview(let html, _) = parts.first else {
+    guard case .htmlPreview(let html, _, _) = parts.first else {
       return XCTFail("Missing placeholder")
     }
     XCTAssertNil(html)
     let ready = try await render(unfinished + "~~~", streaming: true)
-    guard case .htmlPreview(let content, _) = ready.first else { return XCTFail("Missing preview") }
+    guard case .htmlPreview(let content, _, _) = ready.first else {
+      return XCTFail("Missing preview")
+    }
     XCTAssertEqual(content, "<h1>Report</h1>")
   }
 

@@ -12,8 +12,7 @@ struct ChatSidebarFooter: View {
 
   /// Thumb-reach bar: settings on the left, a new-message capsule, and search on the right.
   var body: some View {
-    let column = store.sidebarInteraction.hasListColumn
-    return HStack(spacing: column ? OkouSpace.sm : OkouSpace.md) {
+    HStack(spacing: OkouSpace.md) {
       Button {
         store.prepareSettings()
         showsSettings = true
@@ -40,15 +39,17 @@ struct ChatSidebarFooter: View {
       Button {
         newChat()
       } label: {
-        Label("New Message", okouSymbol: "square-pen")
+        let prompt = Label("New Message", okouSymbol: "square-pen")
           .font(.okou(.body))
           .foregroundStyle(OkouColor.placeholder)
           .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, column ? OkouSpace.sm : OkouSpace.lg)
-          .modifier(OkouGlassControl(shape: .capsule))
+        ViewThatFits(in: .horizontal) {
+          prompt.padding(.horizontal, OkouSpace.lg)
+          prompt.padding(.horizontal, OkouSpace.sm).frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(OkouGlassControl(shape: .capsule))
       }
-      .buttonStyle(.plain)
       .accessibilityLabel("New Message")
       .accessibilityIdentifier("new-chat")
       Button {
@@ -60,13 +61,13 @@ struct ChatSidebarFooter: View {
       .accessibilityLabel("Search chats")
       .accessibilityIdentifier("search-chats")
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.capsule)
     .frame(height: OkouControl.minimumTarget + OkouSpace.md)
     .padding(.horizontal, rowInset)
     .padding(.top, OkouSpace.sm)
     .background {
-      // In a column, keep titles out of the gaps between the controls above the keyboard.
-      if column { OkouColor.sidebar }
+      // A footer that follows the keyboard keeps titles out of the gaps between controls.
+      if store.sidebarInteraction.followsChatKeyboard { OkouColor.sidebar }
     }
   }
 }

@@ -76,13 +76,11 @@ internal fun isWorkflowDestinationOpen(
                     (route.mode == WorkflowsMode.Directory && route.id != null))))
 
 internal fun workflowReturnRoute(route: WorkflowsRoute, wide: Boolean): WorkflowsRoute {
-    val draftReturn = route.draftReturn
-    val showDirectory = draftReturn?.action == WorkflowDraftAction.Create && !wide
+    val showDirectory = route.draftReturn == WorkflowDraftAction.Create && !wide
     return route.copy(
         mode = WorkflowsMode.Directory,
         id = route.id.takeUnless { showDirectory },
         tab = if (showDirectory) WorkflowTab.Instructions else route.tab,
-        draftReturn = draftReturn?.takeIf { it.restoreFocus },
     )
 }
 

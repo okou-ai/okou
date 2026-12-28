@@ -228,6 +228,11 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
             exercise = exercise,
         )
 
+    protected fun settledModelTest(
+        setup: Service.() -> Unit,
+        exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
+    ) = refreshedModelTest(setup, settle = true, exercise = exercise)
+
     protected fun catchUpModelTest(
         setup: Service.() -> Unit = {},
         wallMillis: () -> Long = System::currentTimeMillis,

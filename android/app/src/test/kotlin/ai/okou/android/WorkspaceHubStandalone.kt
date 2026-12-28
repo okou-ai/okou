@@ -60,7 +60,7 @@ internal fun WorkspaceHubStandalone(
     val artifactPosition = rememberLazyListState()
     val artifactReturnFocus = rememberDirectoryReturnFocus()
     val artifactRefreshAnnouncements = remember(artifacts) { PaneReadAnnouncements() }
-    val artifactPageState = rememberArtifactPageHolder()
+    val artifactPageState = rememberPageStateHolder()
     val artifactSaveLauncher: ActivityResultLauncher<Intent>? = artifacts?.let {
         rememberArtifactSaveLauncher(it, artifactPage)
     }
@@ -228,8 +228,10 @@ internal fun WorkspaceHubStandalone(
         computers,
         computersOpen,
         computersDirectoryVisible,
-        computersDirectory.deviceId,
+        computersCatalogOpen,
+        computersDirectory,
     )
+    if (computers != null) ComputerSessionHost(computers)
 
     var pendingConnectorEditorExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     var restoreCreateCustomFocus by remember { mutableStateOf(false) }
@@ -273,8 +275,6 @@ internal fun WorkspaceHubStandalone(
         }
         artifactReturnFocus.returningFrom(
             current,
-            inputMode.inputMode,
-            keyboardOnly = false,
             previousIndex = artifactPage.openingRow?.index,
             rowOffset = artifactPage.openingRow?.offset.takeUnless { denied },
         )
@@ -294,8 +294,6 @@ internal fun WorkspaceHubStandalone(
             if (!wide && searchState.type == SearchType.Workflows)
                 workflowReturnFocus.returningFrom(
                     id,
-                    inputMode.inputMode,
-                    keyboardOnly = false,
                     previousIndex = null,
                     rowOffset = null,
                 )
@@ -307,8 +305,6 @@ internal fun WorkspaceHubStandalone(
     fun restoreConnectorRow(target: ConnectorTarget) {
         connectorReturnFocus.returningFrom(
             target.rowKey,
-            inputMode.inputMode,
-            keyboardOnly = false,
             previousIndex = connectorOpeningRow?.index,
             rowOffset = connectorOpeningRow?.offset,
         )
@@ -385,8 +381,6 @@ internal fun WorkspaceHubStandalone(
             if (!wide && searchState.type == SearchType.Computers)
                 computersReturnFocus.returningFrom(
                     computerRowKey(deviceId),
-                    inputMode.inputMode,
-                    keyboardOnly = false,
                     previousIndex = computersOpeningRow?.index,
                     rowOffset = computersOpeningRow?.offset,
                 )
@@ -591,15 +585,15 @@ internal fun WorkspaceHubStandalone(
                             computersDirectory.scope = next
                         }
                     },
-                    onSelectComputerItem = { device ->
+                    onSelectComputerItem = { routeId ->
                         guardConnectorEdit {
                             searchState.cancelComposition()
                             computersReturnFocus.cancel()
-                            val rowKey = computerRowKey(device.id)
+                            val rowKey = computerRowKey(routeId)
                             computersOpeningRow = computersPosition.openingRow(rowKey)
                             leaveSearchField(keepKeyboardFocus = wide)
-                            computersDirectory.deviceId = device.id
-                            computers?.select(device.id)
+                            computersDirectory.deviceId = routeId
+                            computers?.select(routeId)
                         }
                     },
                 )
@@ -630,7 +624,7 @@ internal fun WorkspaceHubStandalone(
                                 detailReadAnnouncements = workflowDetailAnnouncements,
                                 detailPaneFeedback = { _, _ -> },
                                 onBack = ::closeWorkflowDetail,
-                                onUse = { _, _ -> },
+                                onUse = {},
                                 onDraftFocusRestored = {
                                     workflowRoute = workflowRoute.copy(draftReturn = null)
                                 },

@@ -7,6 +7,76 @@ import { prepareSignedOutDocument } from "./entrypoint-fixture.ts";
 
 const context = testContext();
 
+test("sign-in keeps the prompt for the user and removes it from analytics URLs and person properties", async () => {
+  const destination = new URL(
+    "/prompt?utm_source=ad&prompt=private%26text&template=brief&prom%70t=second#g",
+    location.origin,
+  );
+  const signIn = new URL("/sign-in", location.origin);
+  signIn.searchParams.set("redirect_url", destination.href);
+  const { posthog, sentry } = prepareSignedOutDocument(context, signIn.href);
+  startPlatformEntrypoint();
+  const form = await screen.findByTestId("clerk-sign-in");
+  expect(form).toHaveAttribute(
+    "data-clerk-force-redirect-url",
+    destination.href,
+  );
+
+  const capture = posthog.initializations[0]?.config?.before_send;
+  if (typeof capture !== "function") {
+    throw new Error("Missing PostHog before_send");
+  }
+  const clean = new URL(
+    "/prompt?utm_source=ad&template=brief#g",
+    location.origin,
+  );
+  const cleanSignIn = new URL(signIn);
+  cleanSignIn.searchParams.set("redirect_url", clean.href);
+  const firstVisit = new URL("/sign-up?gclid=click", location.origin);
+  firstVisit.searchParams.set("sign_up_force_redirect_url", signIn.href);
+  const cleanFirstVisit = new URL(firstVisit);
+  cleanFirstVisit.searchParams.set(
+    "sign_up_force_redirect_url",
+    cleanSignIn.href,
+  );
+  const event = capture({
+    uuid: crypto.randomUUID(),
+    event: "Onboarding: StartClicked",
+    properties: {
+      $current_url: signIn.href,
+      $referrer: destination.href,
+      $session_entry_url: "/sign-up#/verify?" + signIn.searchParams,
+      $session_entry_referrer: destination.href,
+      $set: { $current_url: destination.href },
+      $set_once: { $initial_referrer: signIn.href },
+      prompt: "private text",
+      prompt_length: 12,
+      prompt_edited: true,
+    },
+    $set: { $referrer: destination.href },
+    $set_once: { $initial_current_url: firstVisit.href },
+  });
+  expect(event?.properties).toStrictEqual({
+    $current_url: cleanSignIn.href,
+    $referrer: clean.href,
+    $session_entry_url: "/sign-up#/verify?" + cleanSignIn.searchParams,
+    $session_entry_referrer: clean.href,
+    $set: { $current_url: clean.href },
+    $set_once: { $initial_referrer: cleanSignIn.href },
+    prompt_length: 12,
+    prompt_edited: true,
+  });
+  expect(event?.$set).toStrictEqual({ $referrer: clean.href });
+  expect(event?.$set_once).toStrictEqual({
+    $initial_current_url: cleanFirstVisit.href,
+  });
+  const report = await sentry.initializations[0]?.options?.beforeSend?.(
+    { type: undefined, request: { url: signIn.href } },
+    {},
+  );
+  expect(report?.request?.url).toBe(cleanSignIn.href);
+});
+
 test("gift sign-in preserves the code for the user and redacts it from errors and analytics", async () => {
   const gift = new URL(
     "https://www.okou.ai/en/gift?redeemCode=PRIVATE-GIFT%2B7",
@@ -143,3 +213,191 @@ test.each([
     }
   },
 );
+
+test("sentry-reporting-009 The reporting SDK drops migrated client-side noise errors while preserving actionable failures", async () => {
+  const { sentry } = prepareSignedOutDocument(
+    context,
+    "https://app.okou.ai/sign-in",
+  );
+  startPlatformEntrypoint();
+  await expect(
+    screen.findByTestId("clerk-sign-in"),
+  ).resolves.toBeInTheDocument();
+  const options = sentry.initializations[0]?.options;
+  const ignoreErrors = options?.ignoreErrors ?? [];
+
+  async function isDropped(candidate: {
+    message?: string;
+    exception?: { values: { type?: string; value?: string }[] };
+  }): Promise<boolean> {
+    const messages: string[] = [];
+    if (candidate.message) {
+      messages.push(candidate.message);
+    }
+    const lastException = candidate.exception?.values.at(-1);
+    if (lastException?.value) {
+      messages.push(lastException.value);
+      if (lastException.type) {
+        messages.push(`${lastException.type}: ${lastException.value}`);
+      }
+    }
+    const matchedIgnore = messages.some((message) => {
+      return ignoreErrors.some((pattern) => {
+        return typeof pattern === "string"
+          ? message.includes(pattern)
+          : pattern.test(message);
+      });
+    });
+    if (matchedIgnore) {
+      return true;
+    }
+    const result = await options?.beforeSend?.(
+      { type: undefined, ...candidate },
+      {},
+    );
+    return result === null;
+  }
+
+  const dropped = [
+    {
+      exception: { values: [{ type: "TypeError", value: "Failed to fetch" }] },
+    },
+    { exception: { values: [{ type: "TypeError", value: "Load failed" }] } },
+    {
+      exception: {
+        values: [{ type: "Error", value: "ClerkJS: Network error (timeout)" }],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value: "Unable to connect (network unreachable); code=80003",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value: "Clerk: Network request failed while offline",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [{ type: "Error", value: "Request failed with Error:426" }],
+      },
+    },
+    { exception: { values: [{ type: "ApiError", value: "Error: 426" }] } },
+    { exception: { values: [{ type: "ApiError", value: "HTTP 426" }] } },
+    {
+      exception: {
+        values: [
+          {
+            type: "SharedDatabaseHttpError",
+            value: "Shared database request failed with status 426",
+          },
+        ],
+      },
+    },
+    { exception: { values: [{ type: "Error", value: '"Error: 426"' }] } },
+    {
+      exception: {
+        values: [
+          { type: "AbortError", value: "signal is aborted without reason" },
+        ],
+      },
+    },
+    { message: "AbortError" },
+    { exception: { values: [{ type: "AbortError", value: "" }] } },
+    {
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value: "Cannot attach presence channel while in suspended state",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "ChatDatabaseHttpError",
+            value: "Chat database request failed with status 401",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "UnhandledRejection",
+            value:
+              "Non-Error promise rejection captured with value: Object Not Found Matching Id:1234, MethodName:update, ParamCount:4",
+          },
+        ],
+      },
+    },
+  ];
+
+  for (const candidate of dropped) {
+    await expect(isDropped(candidate)).resolves.toBeTruthy();
+  }
+
+  const kept = [
+    {
+      exception: {
+        values: [
+          {
+            type: "TypeError",
+            value: "NetworkError when attempting to fetch resource.",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "ChatDatabaseHttpError",
+            value: "Chat database request failed with status 500",
+          },
+        ],
+      },
+    },
+    { exception: { values: [{ type: "ApiError", value: "HTTP 500" }] } },
+    {
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value:
+              "Non-Error promise rejection captured with value: Object Not Found Matching Id:1234, MethodName:update, ParamCount:4",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "TypeError",
+            value: "Cannot read properties of undefined (reading 'id')",
+          },
+        ],
+      },
+    },
+  ];
+
+  for (const candidate of kept) {
+    await expect(isDropped(candidate)).resolves.toBeFalsy();
+  }
+});

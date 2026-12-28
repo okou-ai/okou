@@ -45,19 +45,39 @@ public struct ChatProject: Codable, Equatable, Identifiable, Sendable {
   }
 }
 
+/// The exact computer response is also part of the idempotent creation intent.
+public struct ChatProjectFolder: Sendable, Equatable {
+  public let connectionID: UUID
+  public let path: String
+
+  public init?(connectionID: UUID, path: String) {
+    guard ProjectFolderPath.canBind(path) else { return nil }
+    self.connectionID = connectionID
+    self.path = path
+  }
+
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.connectionID == rhs.connectionID && ProjectFolderPath.equal(lhs.path, rhs.path)
+  }
+}
+
 /// Canonical Project operations share the authenticated workspace transport.
 public struct ChatProjects: Sendable {
   private let client: APIClient
 
   public init(client: APIClient) { self.client = client }
 
-  public func create(name: String, eventID: String, fromThreadID: String? = nil) async throws
+  public func create(
+    name: String, eventID: String, fromThreadID: String? = nil, folder: ChatProjectFolder? = nil
+  ) async throws
     -> ChatProject
   {
     try await client.request(
       "/api/projects", method: "POST",
       body: JSONEncoder().encode(
-        CreateProject(id: eventID, eventId: eventID, name: name, fromThreadId: fromThreadID)))
+        CreateProject(
+          id: eventID, eventId: eventID, name: name, fromThreadId: fromThreadID,
+          connectionId: folder?.connectionID.uuidString.lowercased(), path: folder?.path)))
   }
 
   public func rename(_ id: String, name: String, eventID: String) async throws -> ChatProject {
@@ -105,6 +125,8 @@ public struct ChatProjects: Sendable {
     let eventId: String
     let name: String
     let fromThreadId: String?
+    let connectionId: String?
+    let path: String?
   }
   private struct RenameProject: Encodable {
     let eventId: String

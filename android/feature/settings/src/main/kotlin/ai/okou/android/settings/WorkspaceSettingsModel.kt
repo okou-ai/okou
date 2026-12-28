@@ -4,11 +4,10 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
-import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
@@ -87,6 +86,8 @@ data class ConversationSwitches(
     val googleAi: Boolean = false,
     val chatForms: Boolean = false,
     val chatMediaGallery: Boolean = false,
+    val composerVoiceOnly: Boolean = false,
+    val hideChatReplyAvatar: Boolean = false,
 )
 
 private val conversationSwitchKeys =
@@ -97,6 +98,8 @@ private val conversationSwitchKeys =
         "_geminiAntigravity",
         "chatForms",
         "chatMediaGallery",
+        "composerVoiceOnly",
+        "hideChatReplyAvatar",
     )
 
 private fun conversationSwitches(enabled: Set<String>) =
@@ -107,6 +110,8 @@ private fun conversationSwitches(enabled: Set<String>) =
         googleAi = "_geminiAntigravity" in enabled,
         chatForms = "chatForms" in enabled,
         chatMediaGallery = "chatMediaGallery" in enabled,
+        composerVoiceOnly = "composerVoiceOnly" in enabled,
+        hideChatReplyAvatar = "hideChatReplyAvatar" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -194,10 +199,12 @@ class WorkspaceSettingsModel(
             ::reportSessionFailure,
             ::onAccountsChanged,
         )
+    // Do not flash a portrait before we restore the workspace's confirmed switches.
+    private val pendingSwitches = ConversationSwitches(hideChatReplyAvatar = true)
     val conversationSwitches: StateFlow<ConversationSwitches> =
         uiState
-            .map { it.conversationOptions.value ?: ConversationSwitches() }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, ConversationSwitches())
+            .map { it.conversationOptions.value ?: pendingSwitches }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, pendingSwitches)
     val emailSubscription =
         EmailSubscriptionSettings(
             viewModelScope,
@@ -307,8 +314,7 @@ class WorkspaceSettingsModel(
 
     private fun markUsageSubscriptionTokensDisabled() {
         if (!authorized()) return
-        conversationOptionsRead?.cancel()
-        conversationOptionsRead = null
+        conversationOptionsRead.cancel()
         debugRestore?.cancel()
         debugRestore = null
         debugRestored = true
@@ -329,8 +335,7 @@ class WorkspaceSettingsModel(
 
     private fun applyFeatureSwitchStates(effective: Map<String, Boolean>) {
         if (!authorized()) return
-        conversationOptionsRead?.cancel()
-        conversationOptionsRead = null
+        conversationOptionsRead.cancel()
         debugRestore?.cancel()
         debugRestore = null
         debugRestored = true
@@ -356,12 +361,66 @@ class WorkspaceSettingsModel(
     private var debugRestore: Job? = null
     private var debugRestored = cache == null
     private var accountsRefreshAfterWrite = false
-    private var conversationOptionsRead: Job? = null
-    private var conversationOptionsReadToken: Any? = null
+    private val conversationOptionsRead =
+        CoalescedRead(
+            scope = viewModelScope,
+            canRead = {
+                debugRestored &&
+                    authorized() &&
+                    debugObserved &&
+                    visible != SettingsDestination.FeatureSwitches
+            },
+            onStart = {
+                val before = mutable.value.conversationOptions
+                publishConversationOptions(
+                    before.startingRead(
+                        clock,
+                        stale = before.isStale(nowMillis()),
+                        keepFailure = true,
+                    ),
+                )
+            },
+            read = {
+                conversationSwitches(
+                    workspaceFeatureSwitches?.read() ?: service.featureSwitches().enabled.toSet(),
+                )
+            },
+            onSuccess = { data ->
+                val readAt = nowMillis()
+                publishConversationOptions(SettingsRead(data, readAt = readAt))
+                cache?.save(
+                    identity,
+                    WorkspaceSettingsResource.ConversationSwitches.cacheKey,
+                    ConversationSwitches.serializer(),
+                    ConfirmedSetting(data, readAt),
+                )
+                markSwitchesRefreshed()
+            },
+            onFailure = { _, denied ->
+                if (denied) {
+                    cache?.save(
+                        identity,
+                        WorkspaceSettingsResource.ConversationSwitches.cacheKey,
+                        ConversationSwitches.serializer(),
+                        null,
+                    )
+                }
+                publishConversationOptions(
+                    mutable.value.conversationOptions.failedRead(denied) { null },
+                )
+                markSwitchesRefreshed()
+            },
+            onSessionFailure = ::reportSessionFailure,
+            onFinish = {
+                publishConversationOptions(mutable.value.conversationOptions.withoutActiveRead())
+            },
+        )
     private var settingsDebugRefreshedForVisit = false
     private var conversationDebugRefreshedForVisit = false
 
-    private data class PendingResetKey(val key: String, val baselineCredits: Long)
+    private class PendingResetKey(val key: String, var baselineCredits: Long) {
+        var replenishedSinceAttempt = false
+    }
 
     private val pendingResetKeys = mutableMapOf<String, PendingResetKey>()
     private val switchingJobs = mutableMapOf<ModelAccountProvider, Job>()
@@ -444,7 +503,7 @@ class WorkspaceSettingsModel(
                                 !debugRestored ||
                                 !debugObserved ||
                                 visible == SettingsDestination.FeatureSwitches ||
-                                conversationOptionsRead?.isActive == true
+                                conversationOptionsRead.running
                         ) {
                             return@collect
                         }
@@ -464,6 +523,10 @@ class WorkspaceSettingsModel(
                                 chatForms = switches["chatForms"] ?: base.chatForms,
                                 chatMediaGallery =
                                     switches["chatMediaGallery"] ?: base.chatMediaGallery,
+                                composerVoiceOnly =
+                                    switches["composerVoiceOnly"] ?: base.composerVoiceOnly,
+                                hideChatReplyAvatar =
+                                    switches["hideChatReplyAvatar"] ?: base.hideChatReplyAvatar,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect
@@ -546,8 +609,7 @@ class WorkspaceSettingsModel(
             conversationDebugRefreshedForVisit = false
         }
         if (!debugObserved || visible == SettingsDestination.FeatureSwitches) {
-            conversationOptionsRead?.cancel()
-            conversationOptionsRead = null
+            conversationOptionsRead.cancel()
         }
         if (!debugRestored && debugRestore == null && debugObserved) {
             val job =
@@ -607,31 +669,15 @@ class WorkspaceSettingsModel(
             mutable.value.switching.isEmpty() &&
             mutable.value.resetting.isEmpty()
 
-    private fun canReadDebug() = debugRestored && authorized()
-
     private fun refreshConversationSwitches() {
-        if (!canReadDebug()) return
-        if (visible == SettingsDestination.FeatureSwitches) return
         val settingsNeedsRefresh = settingsDebugObserved && !settingsDebugRefreshedForVisit
         val conversationNeedsRefresh = conversationVisible && !conversationDebugRefreshedForVisit
-        if (!settingsNeedsRefresh && !conversationNeedsRefresh) return
-        if (conversationOptionsRead?.isActive == true) return
-        val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    readConversationSwitches()
-                    currentCoroutineContext().ensureActive()
-                    if (authorized()) {
-                        if (settingsDebugObserved) settingsDebugRefreshedForVisit = true
-                        if (conversationVisible) conversationDebugRefreshedForVisit = true
-                    }
-                } finally {
-                    if (conversationOptionsRead === currentCoroutineContext()[Job])
-                        conversationOptionsRead = null
-                }
-            }
-        conversationOptionsRead = job
-        job.start()
+        if (settingsNeedsRefresh || conversationNeedsRefresh) conversationOptionsRead.join()
+    }
+
+    private fun markSwitchesRefreshed() {
+        if (settingsDebugObserved) settingsDebugRefreshedForVisit = true
+        if (conversationVisible) conversationDebugRefreshedForVisit = true
     }
 
     private fun handleRealtimeInvalidation(invalidation: WorkspaceSettingsRealtimeInvalidation) {
@@ -642,8 +688,14 @@ class WorkspaceSettingsModel(
             creditBalance.refreshOnCreditInvalidation(billing)
             creditUsage.refreshIfVisible()
         }
-        if (billing) {
-            if (invalidation.resync) builtInTools?.refresh() else builtInTools?.invalidateBilling()
+        if (invalidation.resync) {
+            builtInTools?.refresh()
+            proactive?.refresh()
+            emailSubscription.refresh()
+            featureSwitches.refresh()
+            conversationOptionsRead.refresh()
+        } else if (billing) {
+            builtInTools?.invalidateBilling()
         }
         if (invalidation.defaultImageModel && !invalidation.resync) {
             builtInTools?.invalidateImagePreference()
@@ -789,11 +841,12 @@ class WorkspaceSettingsModel(
         job.start()
     }
 
-    fun reset(accountId: String) {
+    fun reset(reviewed: ModelAccountSubscription) {
         val state = mutable.value
-        val account = state.accounts.value?.find { it.id == accountId } ?: return
+        val account = state.accounts.value?.find { it.matchesReviewedAccount(reviewed) } ?: return
+        val accountId = account.id
         val provider = account.provider ?: return
-        val baselineCredits = account.availableResetCredits() ?: return
+        val availableCredits = account.availableResetCredits() ?: return
         if (
             !authorized() ||
                 accountAccess.prompt.value != null ||
@@ -804,7 +857,7 @@ class WorkspaceSettingsModel(
 
         val pending =
             pendingResetKeys.getOrPut(accountId) {
-                PendingResetKey(UUID.randomUUID().toString(), baselineCredits)
+                PendingResetKey(UUID.randomUUID().toString(), availableCredits)
             }
         mutable.update { latest -> latest.copy(resetting = latest.resetting + accountId) }
         deferAccountsRefreshForWrite()
@@ -821,20 +874,17 @@ class WorkspaceSettingsModel(
                     pendingResetKeys.remove(accountId)
                     shouldRefresh = true
                     when (result.outcome) {
-                        SubscriptionResetOutcome.RESET,
+                        SubscriptionResetOutcome.RESET ->
+                            updateAccountResetCredits(accountId, availableCredits - 1L)
                         SubscriptionResetOutcome.ALREADYREDEEMED -> {
-                            updateAccountResetCredits(accountId) { current ->
-                                val decremented = (pending.baselineCredits - 1L).coerceAtLeast(0L)
-                                if (current != null) minOf(current, decremented) else decremented
-                            }
-                            saveCachedAccounts()
+                            if (!pending.replenishedSinceAttempt)
+                                updateAccountResetCredits(accountId, availableCredits - 1L)
                         }
                         SubscriptionResetOutcome.NOTHINGTORESET -> {
                             reportActionFailure(SettingsNotice.ModelAccountResetNothingToReset)
                         }
                         SubscriptionResetOutcome.NOCREDIT -> {
-                            updateAccountResetCredits(accountId) { 0L }
-                            saveCachedAccounts()
+                            updateAccountResetCredits(accountId, 0L)
                             reportActionFailure(SettingsNotice.ModelAccountResetNoCredit)
                         }
                     }
@@ -847,6 +897,10 @@ class WorkspaceSettingsModel(
                     if (error is ApiFailure.Http && error.status == 404) {
                         pendingResetKeys.remove(accountId)
                         shouldRefresh = true
+                    } else if (!error.writeDidNotExecute()) {
+                        // This retry may have spent one of the replenished credits.
+                        pending.baselineCredits = availableCredits
+                        pending.replenishedSinceAttempt = false
                     }
                     reportActionFailure(SettingsNotice.ModelAccountResetFailed)
                 } finally {
@@ -862,7 +916,7 @@ class WorkspaceSettingsModel(
         job.start()
     }
 
-    private fun updateAccountResetCredits(accountId: String, next: (Long?) -> Long) {
+    private fun updateAccountResetCredits(accountId: String, credits: Long) {
         mutable.update { latest ->
             latest.copy(
                 accounts =
@@ -870,7 +924,6 @@ class WorkspaceSettingsModel(
                         value =
                             latest.accounts.value?.map {
                                 if (it.id == accountId) {
-                                    val credits = next(it.subscriptionResetCredits)
                                     it.copy(
                                         subscriptionResetCredits = credits,
                                         subscriptionResetCreditsNextExpiresAt =
@@ -882,6 +935,7 @@ class WorkspaceSettingsModel(
                     ),
             )
         }
+        saveCachedAccounts()
     }
 
     private fun reconcilePendingResetKeys(
@@ -892,8 +946,10 @@ class WorkspaceSettingsModel(
         val inFlight = mutable.value.resetting
         pendingResetKeys.entries.removeAll { (id, pending) ->
             if (id in inFlight) return@removeAll false
-            val freshCredits = byId[id]?.availableResetCredits()
-            freshCredits == null || freshCredits < pending.baselineCredits
+            val freshCredits = byId[id]?.availableResetCredits() ?: return@removeAll true
+            // A later read can return to the baseline without another reset attempt.
+            if (freshCredits > pending.baselineCredits) pending.replenishedSinceAttempt = true
+            freshCredits < pending.baselineCredits
         }
     }
 
@@ -916,70 +972,6 @@ class WorkspaceSettingsModel(
             modelUsage.clearUsage()
         }
         mutable.update { it.copy(conversationOptions = data) }
-    }
-
-    private suspend fun readConversationSwitches() {
-        val token = Any()
-        conversationOptionsReadToken = token
-        try {
-            val before = mutable.value.conversationOptions
-            publishConversationOptions(
-                (if (before.initialFailure) SettingsRead() else before).copy(
-                    refreshing = before.value != null && before.isStale(nowMillis()),
-                    initialReadStartedAt =
-                        if (before.value == null) markContentReadStart(clock) else null,
-                ),
-            )
-            try {
-                val data =
-                    readWithBoundedRetry(::canReadDebug) {
-                        conversationSwitches(
-                            workspaceFeatureSwitches?.read()
-                                ?: service.featureSwitches().enabled.toSet(),
-                        )
-                    }
-                currentCoroutineContext().ensureActive()
-                if (authorized()) {
-                    val readAt = nowMillis()
-                    publishConversationOptions(SettingsRead(data, readAt = readAt))
-                    cache?.save(
-                        identity,
-                        WorkspaceSettingsResource.ConversationSwitches.cacheKey,
-                        ConversationSwitches.serializer(),
-                        ConfirmedSetting(data, readAt),
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                reportSessionFailure(error)
-                if (!authorized()) return
-                val current = mutable.value.conversationOptions
-                val accessDenied = error.isAccessDeniedFailure()
-                if (accessDenied) {
-                    cache?.save(
-                        identity,
-                        WorkspaceSettingsResource.ConversationSwitches.cacheKey,
-                        ConversationSwitches.serializer(),
-                        null,
-                    )
-                }
-                val value = current.value.takeUnless { accessDenied }
-                publishConversationOptions(
-                    SettingsRead(
-                        value,
-                        unavailable = true,
-                        readAt = current.readAt.takeIf { value != null },
-                    ),
-                )
-            }
-        } finally {
-            if (conversationOptionsReadToken === token) {
-                conversationOptionsReadToken = null
-                publishConversationOptions(mutable.value.conversationOptions.withoutActiveRead())
-            }
-        }
     }
 
     private fun reportSessionFailure(
@@ -1010,9 +1002,7 @@ class WorkspaceSettingsModel(
         val retiringDebugRestore = debugRestore
         debugRestore = null
         accountsRead.cancel()
-        val retiringConversationSwitches = conversationOptionsRead
-        conversationOptionsRead = null
-        conversationOptionsReadToken = null
+        conversationOptionsRead.cancel()
         val retiringSwitches = switchingJobs.values.toList()
         switchingJobs.clear()
         val retiringResets = resettingJobs.values.toList()
@@ -1038,7 +1028,6 @@ class WorkspaceSettingsModel(
         }
         retiringRestore?.cancel()
         retiringDebugRestore?.cancel()
-        retiringConversationSwitches?.cancel()
         retiringSwitches.forEach(Job::cancel)
         retiringResets.forEach(Job::cancel)
         emailSubscription.synchronizeAfterSessionFailure()

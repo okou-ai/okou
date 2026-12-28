@@ -24,6 +24,7 @@ export const gmailProvider: AuthCodeConnectorAuthProvider<"gmail"> = {
         clientSecret,
         code,
         redirectUri,
+        args.codeVerifier,
       );
       return {
         outputs: {

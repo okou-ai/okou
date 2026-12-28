@@ -1,5 +1,6 @@
 //! Android transport for the Okou computer viewer and embedded host.
 mod bridge;
+mod files;
 mod host;
 mod transport;
 
@@ -18,7 +19,7 @@ use jni::{
 use transport::{Resource, Viewer};
 
 macro_rules! export {
-    ($class:literal, $name:ident($($arg:ident: $ty:ty),*) -> $ret:ident) => {
+    ($class:literal, $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:tt) => {
         const _: NativeMethod = native_method! {
             java_type = $class,
             extern fn $name($($arg: $ty),*) -> $ret,
@@ -42,6 +43,58 @@ fn initialize(env: &mut Env, _: JObject, context: JObject) -> Result<()> {
         iroh::dns::install_android_jni_context(vm.get_raw().cast(), app.into_raw().cast());
     }
     Ok(())
+}
+
+// Only Kotlin-resolved names under pinned local directories cross this boundary.
+export!(
+    "ai.okou.android.remotedevices.NodeTransport",
+    move_file(
+        source: [jbyte],
+        destination: [jbyte],
+        overwrite: jboolean,
+        upload: jboolean,
+        expected_version: [jbyte],
+    ) -> [jbyte]
+);
+fn move_file<'local>(
+    env: &mut Env<'local>,
+    _: JObject,
+    source: JByteArray,
+    destination: JByteArray,
+    overwrite: jboolean,
+    upload: jboolean,
+    expected_version: JByteArray,
+) -> Result<JByteArray<'local>> {
+    use okou_node::node::files::{WriteMode, local};
+    use serde_json::json;
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+    let from = env.convert_byte_array(source)?;
+    let to = env.convert_byte_array(destination)?;
+    let from = Path::new(OsStr::from_bytes(&from));
+    let to = Path::new(OsStr::from_bytes(&to));
+    let result = if upload {
+        let mode = if !expected_version.is_null() {
+            let Ok(version) = String::from_utf8(env.convert_byte_array(expected_version)?) else {
+                return env.byte_array_from_slice(br#"{"status":400}"#);
+            };
+            WriteMode::IfVersion(version)
+        } else if overwrite {
+            WriteMode::Replace
+        } else {
+            WriteMode::Create
+        };
+        local::publish(from, to, mode)
+    } else {
+        local::rename(from, to, overwrite).map(|()| None)
+    };
+    let response = match result {
+        Ok(version) => json!({"status": 204, "version": version}),
+        Err(err) => {
+            let (status, error) = err.details();
+            json!({"status": status.as_u16(), "reason": error.get("reason")})
+        }
+    };
+    env.byte_array_from_slice(response.to_string().as_bytes())
 }
 
 export!(
@@ -189,13 +242,20 @@ fn create_host_identity(
 
 export!(
     "ai.okou.android.remotedevices.NodeCall",
-    start_host(identity: jlong, config: [jbyte]) -> jlong
+    start_host(identity: jlong, config: [jbyte], files: JObject) -> jlong
 );
-fn start_host(env: &mut Env, this: JObject, identity: jlong, config: JByteArray) -> Result<jlong> {
+fn start_host(
+    env: &mut Env,
+    this: JObject,
+    identity: jlong,
+    config: JByteArray,
+    files: JObject,
+) -> Result<jlong> {
+    let handlers = files::handlers(env, files)?;
     let config = env.convert_byte_array(config)?;
     launch(env, this, async move {
         let identity = bridge::take_host_identity(identity)?;
-        let (handle, registration) = HostHandle::start(identity, &config).await?;
+        let (handle, registration) = HostHandle::start(identity, &config, handlers).await?;
         Ok(Reply {
             resource: Some(Resource::Host(handle.into())),
             bytes: Some(registration),

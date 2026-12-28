@@ -18,7 +18,6 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
     expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
-    expect(FeatureSwitchKey.LocalCodingAgents).toBe("localCodingAgents");
   });
 });
 
@@ -28,11 +27,10 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.GoogleOAuthRemediation,
-    FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatExternalLinkCopy,
     FeatureSwitchKey.ChatForms,
-    FeatureSwitchKey.LocalCodingAgents,
     FeatureSwitchKey.ChatMediaQuote,
+    FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ImagePanelThumbnails,
     FeatureSwitchKey.ChatRunActivity,
@@ -49,6 +47,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.PresentationColorSwatches,
     FeatureSwitchKey.NewYear,
     FeatureSwitchKey.ComposerWebsiteCategories,
+    FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
   ])("enables %s for staff by default and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -72,6 +71,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
     [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
+    [FeatureSwitchKey.WorkspaceComputers, "released"],
     [FeatureSwitchKey.ProjectGitStatus, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
@@ -90,6 +90,40 @@ describe("isFeatureEnabled", () => {
         expect(isFeatureEnabled(key, context)).toBe(enabled);
         expect(getAllFeatureStates(context)[key]).toBe(enabled);
       }
+    }
+  });
+
+  it("keeps voice-only recording opt-in for all workspaces", () => {
+    const key = FeatureSwitchKey.ComposerVoiceOnly;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+    for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
+      expect(getAllFeatureStates({ orgId })[key]).toBe(false);
+      expect(
+        getAllFeatureStates({ orgId, overrides: { [key]: true } })[key],
+      ).toBe(true);
+    }
+  });
+
+  it("keeps image preview modes off by default for other users, including staff", () => {
+    const key = FeatureSwitchKey.ImagePreviewMode;
+    for (const identity of [
+      {},
+      { userId: "external-user", orgId: "external-org" },
+      { userId: "staff-colleague", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+    ]) {
+      expect(isFeatureEnabled(key, identity)).toBe(false);
+      expect(getAllFeatureStates(identity)[key]).toBe(false);
+    }
+  });
+
+  it("keeps reply avatars visible until a user opts in to hiding them", () => {
+    const key = FeatureSwitchKey.HideChatReplyAvatar;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+    for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
+      expect(isFeatureEnabled(key, { orgId })).toBe(false);
+      expect(isFeatureEnabled(key, { orgId, overrides: { [key]: true } })).toBe(
+        true,
+      );
     }
   });
 
@@ -302,9 +336,6 @@ describe("getFeatureSwitchMetadata", () => {
     );
     expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
       "released",
-    );
-    expect(metadata[FeatureSwitchKey.LocalCodingAgents].rolloutStage).toBe(
-      "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");

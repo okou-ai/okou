@@ -71,11 +71,27 @@ smallest production boundary that covers them. When a required end-to-end
 behavior needs more time, document the measured duration and the reason in the
 PR. Keep waits bounded and preserve fixture cleanup on failure.
 
-JVM CI assigns each top-level test class and its nested classes to one shard.
-The class-name hash assigns classes by default. The CI layout can override the
-placement of measured high-cost classes to balance elapsed test time.
+JVM CI shards `:app` unit tests at the `*Test.kt` file boundary using
+deterministic longest-processing-time (LPT) scheduling backed by
+`android/app/unit-test-shard-weights.properties` (1.5 s default for unweighted
+files; stale entries for deleted, renamed, or moved tests are ignored until the
+next weight refresh). When `okou.debugUnitTestShardIndex` and
+`okou.debugUnitTestShardCount` are set, `:app:compileDebugUnitTestKotlin`
+compiles shared non-`*Test.kt` support files plus only the active shard's
+`*Test.kt` files, and `testDebugUnitTest` runs every compiled class in that
+shard with three parallel test JVMs. Unsharded local runs compile and execute
+the full suite.
 
-Each group can have at most **20 JUnit cases**, counting each parameterized
+Keep every `*Test.kt` file under `android/app/src/test/kotlin/` an independent
+leaf compilation unit: put shared test fixtures, `Application` subclasses,
+Robolectric shadows, and helper functions in non-`*Test.kt` support files (with
+no `@Test` methods and no concrete `@RunWith` classes). `android/scripts/check.sh`
+runs `android/scripts/check-app-test-sharding.py` to enforce file isolation,
+weight-table hygiene, and complete LPT partitions, and `ci-gate-android` runs
+`check-app-test-sharding.py --verify-junit` across all ten shard reports to
+confirm 100% class coverage with zero omissions, duplicates, failures, or skips.
+
+Each top-level test class group can have at most **20 JUnit cases**, counting each parameterized
 invocation. Split larger groups along behavior or fixture boundaries. Put
 independent expensive journeys in separate top-level classes, and keep cheap
 state and error matrices at the state-owner boundary. Add the JUnit `testsuite`
@@ -99,6 +115,22 @@ For a timing change, compare JUnit reports on equivalent CI runs. Check the
 slowest case or class, confirm the same coverage, and compare the slowest shard's
 job time with build and device setup time in view. See the
 [Android CI report locations](../../android/README.md#debug-device-integration-tests).
+
+### Configure MainActivity Before Launch
+
+The Compose rule starts the Activity before the test runs. In app JVM tests
+using `MainActivityFixture`, `ActivityComposeFixture` or their subclasses,
+add `@KeyboardInput` alongside `@Test` to start in keyboard mode. Unannotated
+methods start in touch mode. JUnit applies the launch rule after constructing
+the fixture, so access `compose` from setup or the test, or use a lazy property.
+A custom Compose rule can set `ComposeUiTestConfig(inputMode = InputMode.Keyboard)`
+directly.
+
+For a fixed font size, put `fontScale = 2f` (or the size under test) on the
+method's Robolectric `@Config` alongside its qualifiers. Exercise a mode change
+or recreation after establishing the state whose behavior or restoration is
+under test. The [startup check](../../android/README.md#test-wait-check)
+covers test methods and shared setup helpers.
 
 ### Choosing a Test Wait
 
@@ -161,7 +193,7 @@ and report clearly which checks ran locally and which were deferred to CI.
 When a local Android SDK is installed in a memory-constrained sandbox
 (~4 GiB RAM, no swap), scope iterative verification to the affected surface:
 formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
-tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:api-artifacts:test --tests ...`, `:core:api-banking:test --tests ...`, `:core:api-browser:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-mail:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:api-settings:test --tests ...`, `:core:api-workflows:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:chat:test --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:realtime:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:banking:testDebugUnitTest --tests ...`, `:feature:browser:testDebugUnitTest --tests ...`, `:feature:chat-list:testDebugUnitTest --tests ...`, `:feature:composer:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:mail:testDebugUnitTest --tests ...`, `:feature:play-updates:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:updates:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
+tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:api-artifacts:test --tests ...`, `:core:api-banking:test --tests ...`, `:core:api-browser:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-mail:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:api-settings:test --tests ...`, `:core:api-workflows:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:chat:test --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:realtime:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:banking:testDebugUnitTest --tests ...`, `:feature:browser:testDebugUnitTest --tests ...`, `:feature:chat-list:testDebugUnitTest --tests ...`, `:feature:composer:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:conversation:testDebugUnitTest --tests ...`, `:feature:for-you:testDebugUnitTest --tests ...`, `:feature:mail:testDebugUnitTest --tests ...`, `:feature:play-updates:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:sign-in:testDebugUnitTest --tests ...`, `:feature:updates:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
 `:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
 daemon heap adapts to available host/cgroup memory and warm runs reuse the local
 Gradle daemon instead of paying a cold JVM/classpath startup on every command.
@@ -185,11 +217,14 @@ for `:core:ui:testDebugUnitTest`, `:feature:artifacts` for
 `:feature:browser:testDebugUnitTest`, `:feature:chat-list` for
 `:feature:chat-list:testDebugUnitTest`, `:feature:composer` for
 `:feature:composer:testDebugUnitTest`, `:feature:connectors` for
-`:feature:connectors:testDebugUnitTest`, `:feature:mail` for
+`:feature:connectors:testDebugUnitTest`, `:feature:conversation` for
+`:feature:conversation:testDebugUnitTest`, `:feature:for-you` for
+`:feature:for-you:testDebugUnitTest`, `:feature:mail` for
 `:feature:mail:testDebugUnitTest`, `:feature:play-updates` for
 `:feature:play-updates:testDebugUnitTest`, `:feature:remote-devices` for
 `:feature:remote-devices:testDebugUnitTest`, `:feature:settings` for
-`:feature:settings:testDebugUnitTest`, `:feature:updates` for
+`:feature:settings:testDebugUnitTest`, `:feature:sign-in` for
+`:feature:sign-in:testDebugUnitTest`, `:feature:updates` for
 `:feature:updates:testDebugUnitTest`, `:feature:workflows` for
 `:feature:workflows:testDebugUnitTest`, or `:app`'s Debug main and unit-test source sets
 for `:app:testDebugUnitTest`). It
@@ -211,7 +246,8 @@ check. Keep raw saveable APIs inside the explicit per-module boundary files list
 `:core:media`, `CoreUiSavedState.kt` in `:core:ui`, `ArtifactsSavedState.kt` in
 `:feature:artifacts`, `ComposerSavedState.kt` in
 `:feature:composer`, `ConnectorsSavedState.kt` in
-`:feature:connectors`, `RemoteDevicesSavedState.kt` in `:feature:remote-devices`, `SettingsSavedState.kt` in `:feature:settings`, `WorkflowsSavedState.kt` in `:feature:workflows`, and debug-only `CatalogSavedState.kt` in `:app`). Use the shared bounded primitives in `CoreUiSavedState.kt` for scalar, enum, and capped-key UI metadata instead of adding forwarding wrappers. Do not add independent per-feature byte thresholds or treat a supported Saver type
+`:feature:connectors`, `ConversationSavedState.kt` in
+`:feature:conversation`, `RemoteDevicesSavedState.kt` in `:feature:remote-devices`, `SettingsSavedState.kt` in `:feature:settings`, `WorkflowsSavedState.kt` in `:feature:workflows`, and debug-only `CatalogSavedState.kt` in `:app`). Use the shared bounded primitives in `CoreUiSavedState.kt` for scalar, enum, and capped-key UI metadata instead of adding forwarding wrappers. Do not add independent per-feature byte thresholds or treat a supported Saver type
 as proof of size.
 
 Use a real registered saved-state provider to establish that oversized nested
@@ -233,8 +269,8 @@ its owning module (`:core:ui` for shared UI chrome, `:core:markdown` for shared 
 viewer copy, `:core:media` for shared media viewer/export copy, `:core:push` for push notification
 copy, `:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
 modules. Run `:core:markdown:lintDebug` / `:core:media:lintDebug` / `:core:ui:lintDebug` /
-`:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:banking:lintDebug` / `:feature:browser:lintDebug` / `:feature:chat-list:lintDebug` / `:feature:composer:lintDebug` / `:feature:connectors:lintDebug` /
-`:feature:mail:lintDebug` / `:feature:play-updates:lintDebug` / `:feature:remote-devices:lintDebug` / `:feature:settings:lintDebug` / `:feature:updates:lintDebug` / `:feature:workflows:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
+`:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:banking:lintDebug` / `:feature:browser:lintDebug` / `:feature:chat-list:lintDebug` / `:feature:composer:lintDebug` / `:feature:connectors:lintDebug` / `:feature:conversation:lintDebug` / `:feature:for-you:lintDebug` /
+`:feature:mail:lintDebug` / `:feature:play-updates:lintDebug` / `:feature:remote-devices:lintDebug` / `:feature:settings:lintDebug` / `:feature:sign-in:lintDebug` / `:feature:updates:lintDebug` / `:feature:workflows:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
 `LocalizedResourcesTest` to verify merged 12-locale resolution.
 
 ## First Display With Pending API Requests

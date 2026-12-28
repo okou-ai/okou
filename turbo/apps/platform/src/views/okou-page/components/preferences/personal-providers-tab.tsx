@@ -46,7 +46,7 @@ import {
   confirmSettingsCodexUsageReset$,
   confirmPersonalAccountDisconnect$,
   personalAccountDisconnectDialog$,
-  personalConfiguredProviders$,
+  settingsProviders$,
   setPersonalAccountDisconnectDialog$,
   setSettingsCodexResetDialog$,
   settingsCodexResetDialog$,
@@ -105,7 +105,7 @@ type PersonalProviderAccountGroup = {
 
 function OAuthAccountGroupsSection() {
   const { t } = useTranslation();
-  const providersLoadable = useLastLoadable(personalConfiguredProviders$);
+  const providersLoadable = useLastLoadable(settingsProviders$);
   const openClaudeCodeDeviceAuthDialog = useSet(
     openClaudeCodeDeviceAuthDialogPersonal$,
   );

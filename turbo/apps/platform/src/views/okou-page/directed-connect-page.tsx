@@ -585,16 +585,37 @@ function CustomDirectedReconnectCard({
       isLoading={loadable.state === "loading"}
     >
       {status ? (
-        <Button
-          disabled={pending.state === "loading"}
-          onClick={() => {
-            return detach(activate(signal), Reason.DomCallback);
-          }}
-        >
-          {t(($) => {
-            return $.connectors.actions.reconnect;
-          })}
-        </Button>
+        <div className="flex flex-col items-center justify-center gap-2">
+          {status.account.connectionStatus === "connected" ? (
+            <ConnectActions
+              isConnected
+              isConnecting={pending.state === "loading"}
+              disabled={false}
+              onConnect={() => {
+                detach(activate(signal), Reason.DomCallback);
+              }}
+            />
+          ) : (
+            <Button
+              type="button"
+              disabled={pending.state === "loading"}
+              onClick={() => {
+                return detach(activate(signal), Reason.DomCallback);
+              }}
+            >
+              {pending.state === "loading" && (
+                <Loader2 size={14} className="animate-spin" />
+              )}
+              {pending.state === "loading"
+                ? t(($) => {
+                    return $.connectors.directed.reconnecting;
+                  })
+                : t(($) => {
+                    return $.connectors.actions.reconnect;
+                  })}
+            </Button>
+          )}
+        </div>
       ) : (
         loadable.state !== "loading" && (
           <LoadErrorRow

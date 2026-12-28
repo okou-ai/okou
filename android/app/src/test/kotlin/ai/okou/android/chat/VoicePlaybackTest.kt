@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.runWithManualClock
 import androidx.annotation.StringRes
@@ -19,12 +20,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.CompletableDeferred
-import okhttp3.HttpUrl
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -39,7 +38,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
 
     private fun desc(@StringRes id: Int) = desc(compose.activity.getString(id))
 
-    private fun play() = desc(R.string.voice_play)
+    private fun play() = desc(ConversationR.string.voice_play)
 
     /** The pill whose state, after its time, says [text]. */
     private fun clip(text: String) =
@@ -50,7 +49,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         )
 
     private fun voiceLoading() =
-        hasContentDescription(compose.activity.getString(R.string.voice_loading))
+        hasContentDescription(compose.activity.getString(ConversationR.string.voice_loading))
 
     private fun playFailed() = clip(compose.activity.getString(R.string.voice_play_failed))
 
@@ -66,6 +65,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
     private fun withMessage(
         ids: List<String>,
         localSeconds: Int? = null,
+        recordedSeconds: Double? = null,
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = {},
         fileUrlResponse: ((String) -> MockResponse?)? = null,
@@ -73,7 +73,6 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         interactive: () -> Boolean = { true },
         test: (VoicePlayback) -> Unit,
     ) {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         ChatListApiFixture().use { api ->
             api.commandResponse = { request ->
                 val url = checkNotNull(request.requestUrl)
@@ -83,23 +82,27 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                     fileUrlResponse?.invoke(id)
                         ?: run {
                             val signed = api.server.url("/audio/$id")
-                            """{"url":"$signed","downloadUrl":"$signed","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                            val timing =
+                                recordedSeconds?.let { ""","voiceDurationSeconds":$it""" }.orEmpty()
+                            """{"url":"$signed","downloadUrl":"$signed","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null$timing}"""
                                 .toJsonResponse()
                         }
                 } else null
             }
             val playback =
                 VoicePlayback(
-                    wrapService(api.service.voiceService),
+                    wrapService(api.service.composer.voiceService),
                     "test",
                     authorized = authorized,
                     onSessionFailure = onSessionFailure,
                     sentVoiceSeconds = { if (it == first) localSeconds else null },
                 )
-            app.mediaPlayerFactory = players.factory()
-            try {
+            withFakeMediaPlayers(players) {
                 compose.setContent {
-                    CompositionLocalProvider(LocalVoicePlayback provides playback) {
+                    CompositionLocalProvider(
+                        LocalVoicePlayback provides playback,
+                        LocalConversationVoicePlayback provides playback,
+                    ) {
                         val block = HistoryBlock(HistoryBlockKind.Voice, "", voiceClipIds = ids)
                         val message = HistoryMessage("voice", null, HistoryRole.User, listOf(block))
                         LiveTransitionLayer(interactive(), Lifecycle.State.RESUMED, Modifier) {
@@ -110,15 +113,12 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                 play().assertIsEnabled()
                 assertTrue(resolved.isEmpty())
                 test(playback)
-            } finally {
-                app.mediaPlayerFactory = null
             }
         }
     }
 
     private fun playFirstAndAwaitPlayback() {
-        play().performClick()
-        awaitPlaying(first)
+        play().clickAndExpect { awaitPlaying(first) }
     }
 
     private fun awaitPlaying(id: String) = waitUntil {
@@ -138,7 +138,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             bubble.performTouchInput { click(Offset(width * .85f, center.y)) }
             awaitPlaying(first)
             compose.runOnIdle { checkNotNull(players.current).seekTo(2_300L) }
-            assertEquals(bounds, desc(R.string.voice_pause).bounds())
+            assertEquals(bounds, desc(ConversationR.string.voice_pause).bounds())
             bubble.performTouchInput { click(center) }
             play().assertIsEnabled()
             clip("0:02").assertIsDisplayed()
@@ -150,6 +150,16 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             }
             clip("0:05").assertIsDisplayed()
             assertEquals(bounds, play().bounds())
+        }
+    }
+
+    @Test
+    fun recordedDurationSurvivesAnInaccuratePlayerEstimate() {
+        players.defaultDurationMs = 704_000L
+        withMessage(listOf(first), recordedSeconds = 308.544) {
+            playFirstAndAwaitPlayback()
+            compose.runOnIdle { checkNotNull(players.current).emitEnded() }
+            clip("5:08").assertIsDisplayed()
         }
     }
 
@@ -176,16 +186,13 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         players.defaultDurationMs = 150_000L
         players.onPrepare = { if (it.currentUriString?.endsWith("/$first") == true) it.emitEnded() }
         withMessage(listOf(first, second)) {
-            play().performClick()
-            awaitPlaying(second)
+            play().clickAndExpect { awaitPlaying(second) }
             assertEquals(listOf(first, second), resolved)
             clip("Clip 2 of 2").assertIsDisplayed()
             compose.runOnIdle { checkNotNull(players.current).seekTo(83_500L) }
-            desc(R.string.voice_pause).performClick()
-            play().assertIsEnabled()
+            desc(ConversationR.string.voice_pause).clickAndExpect { play().assertIsEnabled() }
             assertEquals(0, players.activeCount)
-            play().performClick()
-            awaitPlaying(second)
+            play().clickAndExpect { awaitPlaying(second) }
             compose.runOnIdle {
                 val resumed = checkNotNull(players.current)
                 assertEquals(83_500L, resumed.currentPosition)
@@ -205,7 +212,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         withMessage(listOf(first), localSeconds = 12, interactive = { interactive.value }) {
             playback ->
             playFirstAndAwaitPlayback()
-            desc(R.string.voice_pause).assertIsEnabled()
+            desc(ConversationR.string.voice_pause).assertIsEnabled()
             clip("0:00").assertIsDisplayed()
             compose.runOnIdle { interactive.value = false }
             play().assertDoesNotExist()
@@ -271,8 +278,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             playFirstAndAwaitPlayback()
             compose.runOnIdle { checkNotNull(players.current).emitGenericError() }
             playFailed().assertIsDisplayed()
-            desc(R.string.voice_retry).performClick()
-            awaitPlaying(first)
+            desc(ConversationR.string.voice_retry).clickAndExpect { awaitPlaying(first) }
             assertEquals(listOf(first, first, first), resolved)
             compose.runOnIdle { checkNotNull(players.current).emitEnded() }
             play().assertIsEnabled()
@@ -287,8 +293,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             onSessionFailure = failures::add,
             fileUrlResponse = { httpStatusResponse(401) },
         ) { playback ->
-            play().performClick()
-            waitUntil { failures.size == 1 && playback.isInactive() }
+            play().clickAndExpect { waitUntil { failures.size == 1 && playback.isInactive() } }
             assertEquals(401, (failures.single() as ApiFailure.Http).status)
             assertEquals(listOf(first), resolved)
             assertNull(compose.runOnIdle { playback.active })
@@ -327,14 +332,14 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         val authorized = AtomicBoolean(true)
         val failures = CopyOnWriteArrayList<Exception>()
         val started = CompletableDeferred<Unit>()
-        val pending = CompletableDeferred<HttpUrl>()
+        val pending = CompletableDeferred<VoicePlaybackSource>()
         withMessage(
             listOf(first),
             authorized = authorized::get,
             onSessionFailure = failures::add,
             wrapService = { delegate ->
                 object : VoiceService {
-                    override suspend fun resolve(fileId: String): HttpUrl {
+                    override suspend fun resolve(fileId: String): VoicePlaybackSource {
                         started.complete(Unit)
                         return pending.await()
                     }
@@ -351,8 +356,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                 }
             },
         ) { playback ->
-            play().performClick()
-            waitUntil { started.isCompleted }
+            play().clickAndExpect { waitUntil { started.isCompleted } }
             authorized.set(false)
             pending.completeExceptionally(ApiFailure.Http(401, null, null, null))
             waitUntil { playback.isInactive() }
@@ -401,8 +405,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             clip("0:06").assertIsDisplayed()
 
             // Pausing after tick-only playback retains the elapsed position without flashing Ready.
-            desc(R.string.voice_pause).performClick()
-            play().assertIsEnabled()
+            desc(ConversationR.string.voice_pause).clickAndExpect { play().assertIsEnabled() }
             clip("0:06").assertIsDisplayed()
         }
     }
@@ -414,7 +417,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         var narrow by mutableStateOf(false)
         var retries = 0
         ChatListApiFixture().use { api ->
-            val playback = VoicePlayback(api.service.voiceService, "test")
+            val playback = VoicePlayback(api.service.composer.voiceService, "test")
             compose.setContent {
                 OkouTheme {
                     CompositionLocalProvider(
@@ -422,6 +425,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                             Density(LocalDensity.current.density, if (narrow) 1.6f else 1f),
                         LocalVoicePlayback provides playback,
                         LocalComposerVoicePlayback provides playback,
+                        LocalConversationVoicePlayback provides playback,
                     ) {
                         Box(Modifier.width(if (narrow) 320.dp else 360.dp).testTag("clips")) {
                             checkNotNull(LocalComposerVoicePlayback.current)
@@ -441,7 +445,10 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             val uploading = bounds()
             play().assertIsNotEnabled()
             failed = true
-            desc(R.string.voice_retry).assertIsEnabled().assertHasClickAction().performClick()
+            desc(ConversationR.string.voice_retry)
+                .assertIsEnabled()
+                .assertHasClickAction()
+                .performClick()
             assertEquals(1, retries)
             assertEquals(uploading, bounds())
             failed = false
@@ -452,7 +459,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             narrow = true
             val ready = bounds()
             failed = true
-            desc(R.string.voice_retry).assertIsDisplayed().assertHasClickAction()
+            desc(ConversationR.string.voice_retry).assertIsDisplayed().assertHasClickAction()
             assertEquals(ready, bounds())
         }
     }

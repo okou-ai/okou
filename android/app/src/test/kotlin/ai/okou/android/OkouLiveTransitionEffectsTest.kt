@@ -100,8 +100,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             // Tapping while the exiting page is still drawing must not trigger exiting controls.
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail"), actions) }
-            advance(480)
-            unmergedTag("detail").assertDoesNotExist()
+            advanceAndExpect(480) { unmergedTag("detail").assertDoesNotExist() }
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
         }
@@ -119,7 +118,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     modifier = Modifier.size(360.dp, 640.dp),
                     onBack = { page = parent },
                     transition = { from, to, _ ->
-                        WorkspacePageTransition(if (to > from) Direction.Push else Direction.Pop)
+                        if (to > from) Direction.Push else Direction.Pop
                     },
                 ) {
                     Box(Modifier.fillMaxSize().testTag("page-$it"))
@@ -194,9 +193,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     if (showingConversation) {
                         { showingConversation = false }
                     } else null,
-                transition = { _, to, _ ->
-                    WorkspacePageTransition(if (to) Direction.Push else Direction.Pop)
-                },
+                transition = { _, to, _ -> if (to) Direction.Push else Direction.Pop },
             ) { conversation ->
                 Box(Modifier.fillMaxSize().testTag(if (conversation) "conversation" else "home"))
             }
@@ -327,8 +324,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             }
         }
         compose.runOnIdle {
-            assertFalse(resumedNow)
-            assertFalse(activated)
+            assertAllFalse(resumedNow, activated)
             assertEquals(0, oneShotRuns)
             assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
         }
@@ -348,8 +344,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             advanceUntilState(Lifecycle.State.RESUMED)
             assertTrue(resumedStatesWhileInteractive.isNotEmpty())
             assertTrue(resumedStatesWhileInteractive.all { it })
-            assertTrue(resumedNow)
-            assertTrue(activated)
+            assertAllTrue(resumedNow, activated)
             assertEquals(1, oneShotRuns)
             compose.runOnIdle { maxState = Lifecycle.State.STARTED }
             advanceUntilState(Lifecycle.State.STARTED)
@@ -415,13 +410,13 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         var routeVisible by mutableStateOf(false)
         var resumedCount = 0
         var active = false
-        withConversationHistory(historyService) { history, list ->
+        withConversationHistory(historyService) { history ->
             compose.setContent {
                 MaterialTheme {
                     ConversationRoute(
                         model = history,
                         threadId = CHAT_PERSONAL,
-                        listState = list,
+                        threadState = EmptyConversationThreadState,
                         visible = routeVisible,
                     ) {
                         LifecycleResumeEffect(Unit) {
@@ -459,10 +454,9 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             withViewModels { store ->
                 val cards = compose.runOnUiThread {
                     ConversationActionCards.forTesting { scope ->
-                            ConversationActionCardStores(
-                                financialCards =
-                                    ApkFinancialCards(bankingActions = api.actionModel(scope)),
-                            )
+                            val apkFinancialCards =
+                                ApkFinancialCards(bankingActions = api.actionModel(scope))
+                            ConversationActionCardStores(financialCards = apkFinancialCards)
                         }
                         .also { store.put("cards", it) }
                 }
@@ -477,7 +471,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 compose.setOkouContent {
                     CompositionLocalProvider(
                         LocalDestinationInteractive provides interactive,
-                        LocalConversationActionCards provides cards,
+                        *conversationActionCardLocals(cards),
                     ) {
                         BankingConversationCard(bankingBlock, "message")
                     }
@@ -534,56 +528,148 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun videoViewerDoesNotStealFocusOnInteractivityReversalAfterPreservedEntry() =
-        compose.withKeyboardInput {
-            var interactive by mutableStateOf(true)
-            var preserve by mutableStateOf(false)
-            var mountRead = false
-            val preview =
-                ArtifactPreviewState(
-                    id = "video-1",
-                    item = ArtifactItem("video-1", "Clip", ArtifactKind.Video, null),
-                    problem = ArtifactProblem.Unavailable,
+    @KeyboardInput
+    fun videoViewerDoesNotStealFocusOnInteractivityReversalAfterPreservedEntry() {
+        var interactive by mutableStateOf(true)
+        var preserve by mutableStateOf(false)
+        var mountRead = false
+        val preview =
+            ArtifactPreviewState(
+                id = "video-1",
+                item = ArtifactItem("video-1", "Clip", ArtifactKind.Video, null),
+                problem = ArtifactProblem.Unavailable,
+            )
+        renderStaticLayer("Video viewer layer", { interactive }) {
+            Column(Modifier.fillMaxSize()) {
+                Button({}, Modifier.testTag("sibling")) { Text("Sibling") }
+                VideoViewerPage(
+                    source = ViewerMediaSource.Artifact(preview, model = null),
+                    description = "Clip",
+                    modifier = Modifier.size(360.dp, 400.dp),
+                    active = true,
+                    paging = false,
+                    autoPlay = false,
+                    animationScale = 0f,
+                    pagingFocus =
+                        ViewerPagingFocus(
+                            actions = listOf(CustomAccessibilityAction("Next") { true }),
+                            focusForPaging = true,
+                            preserveEntryFocus = {
+                                // Simulate focus reservation changing between mount and
+                                // effect.
+                                if (!mountRead) {
+                                    mountRead = true
+                                    false
+                                } else {
+                                    preserve
+                                }
+                            },
+                        ),
                 )
-            renderStaticLayer("Video viewer layer", { interactive }) {
-                Column(Modifier.fillMaxSize()) {
-                    Button({}, Modifier.testTag("sibling")) { Text("Sibling") }
-                    VideoViewerPage(
-                        source = ViewerMediaSource.Artifact(preview, model = null),
-                        description = "Clip",
-                        modifier = Modifier.size(360.dp, 400.dp),
-                        active = true,
-                        paging = false,
-                        autoPlay = false,
-                        animationScale = 0f,
-                        pagingFocus =
-                            ViewerPagingFocus(
-                                actions = listOf(CustomAccessibilityAction("Next") { true }),
-                                focusForPaging = true,
-                                preserveEntryFocus = {
-                                    // Simulate focus reservation changing between mount and
-                                    // effect.
-                                    if (!mountRead) {
-                                        mountRead = true
-                                        false
-                                    } else {
-                                        preserve
-                                    }
-                                },
-                            ),
-                    )
+            }
+        }
+        updateAndSettle { preserve = true }
+        tag("sibling").focus().assertIsFocused()
+
+        updateAndSettle {
+            preserve = false
+            interactive = false
+        }
+        updateAndSettle { interactive = true }
+        val _ = desc("Clip").assertIsNotFocused()
+    }
+
+    @Test
+    fun twoPaneBreakpointCrossingKeepsDetailLiveSurfaceUninterruptedAndRespectsGenuineExits() {
+        var listWidth by mutableStateOf<Int?>(null)
+        var showList by mutableStateOf(false)
+        var hostInteractive by mutableStateOf(true)
+        val detailOwners = mutableListOf<LifecycleOwner>()
+        var pauseEvents = 0
+        var playerMounts = 0
+        var playerReleases = 0
+        var sawInactiveDuringCrossing = false
+        var sawInteractiveWhileCovered = false
+        var crossingActive = true
+        var expectCovered = false
+
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDestinationInteractive provides hostInteractive) {
+                    Box(Modifier.size(300.dp, 240.dp)) {
+                        WorkspaceTwoPaneLayout(
+                            listWidth = listWidth,
+                            showList = showList,
+                            showDetail = !showList || listWidth != null,
+                            list = { Box(it.testTag("two-pane-list")) },
+                            detail = { modifier ->
+                                val owner = LocalLifecycleOwner.current
+                                val interactive = LocalDestinationInteractive.current
+                                if (crossingActive && !interactive) sawInactiveDuringCrossing = true
+                                if (expectCovered && interactive) sawInteractiveWhileCovered = true
+                                SideEffect { detailOwners += owner }
+                                LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pauseEvents++ }
+                                DisposableEffect(owner.lifecycle) {
+                                    playerMounts++
+                                    onDispose { playerReleases++ }
+                                }
+                                Box(modifier.testTag("two-pane-detail"))
+                            },
+                        )
+                    }
                 }
             }
-            updateAndSettle { preserve = true }
-            tag("sibling").focus().assertIsFocused()
-
-            updateAndSettle {
-                preserve = false
-                interactive = false
-            }
-            updateAndSettle { interactive = true }
-            val _ = desc("Clip").assertIsNotFocused()
         }
+
+        tag("two-pane-detail").assertIsDisplayed()
+        assertEquals(1, playerMounts)
+        assertEquals(0, playerReleases)
+        assertEquals(0, pauseEvents)
+
+        // Compact Detail -> Wide TwoPane -> Compact Detail keeps owner, player, and interactivity.
+        updateAndSettle {
+            listWidth = 120
+            showList = true
+        }
+        tag("two-pane-list").assertIsDisplayed()
+        tag("two-pane-detail").assertIsDisplayed()
+
+        updateAndSettle {
+            listWidth = null
+            showList = false
+        }
+        tag("two-pane-detail").assertIsDisplayed()
+
+        assertEquals(1, detailOwners.distinct().size)
+        assertEquals(1, playerMounts)
+        assertEquals(0, playerReleases)
+        assertEquals(0, pauseEvents)
+        assertFalse(sawInactiveDuringCrossing)
+
+        // Covering the outer host still suppresses interactivity across a resize underneath it.
+        crossingActive = false
+        updateAndSettle {
+            expectCovered = true
+            hostInteractive = false
+        }
+        updateAndSettle {
+            listWidth = 120
+            showList = true
+        }
+        updateAndSettle {
+            listWidth = null
+            showList = false
+        }
+        assertFalse(sawInteractiveWhileCovered)
+
+        // Genuine compact navigation away from Detail still pauses and disposes the live surface.
+        expectCovered = false
+        updateAndSettle { hostInteractive = true }
+        updateAndSettle { showList = true }
+        tag("two-pane-list").assertIsDisplayed()
+        assertEquals(1, playerReleases)
+        assertTrue(pauseEvents >= 1)
+    }
 
     private fun dragAndCommit() {
         drag()

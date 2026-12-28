@@ -25,6 +25,7 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var scheduleError = false
     @Volatile var beforeMorningRead: () -> Unit = {}
     @Volatile var beforeMorningWrite: () -> Unit = {}
+    @Volatile var beforeSuggestionsReadResponse: () -> Unit = {}
     @Volatile var beforeSourcesReadResponse: () -> Unit = {}
     @Volatile var beforeSourceWriteResponse: (ProactiveSetting) -> Unit = {}
     val reads = CopyOnWriteArrayList<String>()
@@ -50,7 +51,9 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
                 }
                 "/api/preferences/proactive-suggestions" -> {
                     verifyRead(request, "suggestions")
-                    suggestions(if (suggestionsEligible) readStatus else 403)
+                    val response = suggestions(if (suggestionsEligible) readStatus else 403)
+                    beforeSuggestionsReadResponse()
+                    response
                 }
                 "/api/feed/sources" ->
                     if (request.method == "PATCH") writeSource(request)

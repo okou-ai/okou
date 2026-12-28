@@ -33,8 +33,10 @@ public enum ChatEventProjection {
       return left.id < right.id
     }.map(\.id)
 
+    let (transcript, turns) = ChatCompletionProjection.orderedEvents(
+      rows: rows, revoked: revoked, interrupted: interrupted)
     let messages = try makeMessages(
-      rows: rows, revoked: revoked, interrupted: interrupted, queuedInputs: queuedInputs)
+      rows: transcript, revoked: revoked, interrupted: interrupted, queuedInputs: queuedInputs)
 
     let state: ChatExecutionState
     if !activeRuns.isDisjoint(with: interrupted) {
@@ -51,8 +53,7 @@ public enum ChatEventProjection {
       default: state = .idle
       }
     }
-    let work = ChatWorkProjection.build(rows: rows, messages: messages)
-    let turns = ChatCompletionProjection.semanticTurns(rows: rows)
+    let work = ChatWorkProjection.build(rows: transcript, messages: messages)
     return ChatHistory(
       messages: work.messages, executionState: state,
       activeRunIDs: activeRuns.subtracting(interrupted).sorted(),

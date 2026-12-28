@@ -1,3 +1,5 @@
+import type { FeishuPlatform } from "../contracts/feishu-platform";
+
 // App identity permissions for both Feishu and Lark, including the Agent preset.
 // These belong in the console's tenant import, not the user OAuth request.
 export const FEISHU_TENANT_SCOPES = [
@@ -41,6 +43,7 @@ export const FEISHU_TENANT_SCOPES = [
   "wiki:node:read",
 ] as const;
 
+// Keep the shared, persisted OAuth configuration stable across app upgrades.
 export const FEISHU_OAUTH_SCOPES = [
   "offline_access",
   "contact:contact.base:readonly",
@@ -78,3 +81,19 @@ export const FEISHU_OAUTH_SCOPES = [
   "task:comment:write",
   "task:section:write",
 ] as const;
+
+// Feishu custom apps can enable these independently of the base connection.
+export const FEISHU_MINUTES_OAUTH_SCOPES = [
+  "minutes:minutes.search:read",
+  "minutes:minutes.basic:read",
+  "minutes:minutes.artifacts:read",
+  "minutes:minutes.transcript:export",
+  "vc:meeting.meetingid:read",
+  "vc:note:read",
+] as const;
+
+export function feishuSetupOAuthScopes(platform: FeishuPlatform) {
+  return platform === "feishu"
+    ? [...FEISHU_OAUTH_SCOPES, ...FEISHU_MINUTES_OAUTH_SCOPES]
+    : [...FEISHU_OAUTH_SCOPES];
+}

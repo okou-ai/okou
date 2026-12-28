@@ -386,7 +386,7 @@
               title: "Remote access", icon: "terminal", subtitle: "staging Mac",
               status: "Review access")
           }
-          .buttonStyle(.plain)
+          .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
           ChatCardSummary(
             title: "Access allowed", icon: "check", subtitle: "staging Mac", status: nil)
           ChatCardSummary(

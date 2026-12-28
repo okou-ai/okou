@@ -18,7 +18,7 @@ import ai.okou.android.chat.ComposerWorkflowState
 import ai.okou.android.chat.ConversationGreeting
 import ai.okou.android.chat.OkouComposerSurface
 import ai.okou.android.chat.VoiceTray
-import ai.okou.android.chat.VoiceTrayPhase
+import ai.okou.android.chat.VoiceWaveform
 import ai.okou.android.chat.candidates
 import ai.okou.android.chat.okouComposerSurface
 import ai.okou.android.core.ui.R as UiR
@@ -205,7 +205,7 @@ private val SuggestionPanelSize = Modifier.fillMaxWidth().heightIn(max = 240.dp)
 private fun MentionSample() {
     val source = remember {
         ComposerMentionSource(
-            projects = listOf(ComposerMentionTarget.Project("p1", "Okou Android")),
+            artifacts = listOf(ComposerMentionTarget.Artifact("a1", "Okou Android")),
             chats =
                 listOf(
                     ComposerMentionTarget.Chat("c1", "iOS CCState"),
@@ -253,27 +253,33 @@ private fun WorkflowSample() {
     )
 }
 
-/** The tray takes the toolbar's place while a recording runs, and while it becomes text. */
+/** Compare the recording actions in the same composer, without starting the microphone. */
 @Composable
 private fun DictationSample() {
-    val levels = remember {
-        List(40) { index -> ((index * 37 % 11) / 10f) * if (index % 3 == 0) 0.4f else 1f }
-    }
-    ComposerCapsule {
-        ComposerVoiceTray(
-            VoiceTray(VoiceTrayPhase.Recording, levels = levels, canSend = true, live = false),
-            onDiscard = {},
-            onSend = {},
-            onText = {},
+    val waveform = remember {
+        VoiceWaveform(
+            List(40) { index -> ((index * 37 % 11) / 10f) * if (index % 3 == 0) 0.4f else 1f },
         )
     }
+    val recording = VoiceTray.Recording(waveform, canSend = true, live = false)
+    VoiceTraySample(recording)
     CatalogSampleLabel("Becoming text")
+    VoiceTraySample(VoiceTray.Converting)
+    CatalogSampleLabel("Voice only · Send recording")
+    VoiceTraySample(recording.copy(canTranscribe = false))
+    CatalogSampleLabel("Voice only · Save draft")
+    VoiceTraySample(recording.copy(canTranscribe = false, canSend = false))
+}
+
+@Composable
+private fun VoiceTraySample(tray: VoiceTray) {
     ComposerCapsule {
         ComposerVoiceTray(
-            VoiceTray(VoiceTrayPhase.Converting),
+            tray,
             onDiscard = {},
             onSend = {},
             onText = {},
+            onSaveDraft = {},
         )
     }
 }

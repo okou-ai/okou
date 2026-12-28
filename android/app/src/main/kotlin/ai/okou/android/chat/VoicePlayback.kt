@@ -10,12 +10,14 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,7 +36,6 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl
 
 internal class VoicePlayback(
     val service: VoiceService,
@@ -42,7 +43,7 @@ internal class VoicePlayback(
     private val authorized: () -> Boolean = { true },
     private val onSessionFailure: (Exception) -> Unit = {},
     val sentVoiceSeconds: (String) -> Int? = { null },
-) : ComposerVoicePlayback {
+) : ComposerVoicePlayback, ConversationVoicePlayback {
     private val resolvedService =
         (service as? CanonicalVoiceService)?.withReadGate(authorized) ?: service
 
@@ -91,11 +92,22 @@ internal class VoicePlayback(
         )
     }
 
+    @Composable
+    override fun MessagePlayer(clipIds: List<String>) {
+        if (LocalVoicePlayback.current === this) {
+            VoiceMessagePlayer(clipIds)
+        } else {
+            CompositionLocalProvider(LocalVoicePlayback provides this) {
+                VoiceMessagePlayer(clipIds)
+            }
+        }
+    }
+
     internal fun isAuthorized(): Boolean = authorized()
 
-    internal suspend fun resolve(fileId: String): HttpUrl {
+    internal suspend fun resolve(fileId: String): VoicePlaybackSource {
         if (!authorized()) throw CancellationException("Voice playback retired")
-        val url =
+        val source =
             try {
                 resolvedService.resolve(fileId)
             } catch (cancelled: CancellationException) {
@@ -106,7 +118,7 @@ internal class VoicePlayback(
                 throw error
             }
         if (!authorized()) throw CancellationException("Voice playback retired")
-        return url
+        return source
     }
 }
 
@@ -143,6 +155,14 @@ internal val UnboundComposerVoicePlayback: ComposerVoicePlayback =
         }
     }
 
+internal val UnboundConversationVoicePlayback: ConversationVoicePlayback =
+    object : ConversationVoicePlayback {
+        @Composable
+        override fun MessagePlayer(clipIds: List<String>) {
+            VoiceMessagePlayer(clipIds)
+        }
+    }
+
 /** A sent voice message. */
 @Composable
 internal fun VoiceMessagePlayer(ids: List<String>) {
@@ -175,7 +195,9 @@ internal fun VoicePlayer(
     val owner = remember(playback, local ?: ids) { Any() }
     var index by remember(owner) { mutableIntStateOf(0) }
     var failed by remember(owner) { mutableStateOf(false) }
-    var seconds by remember(owner) { mutableStateOf(duration) }
+    var seconds by remember(owner, index) { mutableStateOf(duration) }
+    val recorded = remember(owner) { mutableStateMapOf<Int, Double>() }
+    val recordedSeconds = recorded[index]
     val active = playback != null && playback.active === owner && interactive && enabled
     fun stop() {
         if (playback != null && playback.active === owner) playback.active = null
@@ -198,10 +220,11 @@ internal fun VoicePlayer(
                     if (local != null && withContext(Dispatchers.IO) { local.isFile }) {
                         readable = local
                     } else {
-                        val url = playback.resolve(checkNotNull(fileId))
+                        val source = playback.resolve(checkNotNull(fileId))
+                        source.durationSeconds?.let { recorded[clipIndex] = it }
                         content =
                             MediaStream(
-                                url,
+                                source.url,
                                 video = false,
                                 cacheKey = "voice:${playback.workspace}:$fileId",
                             )
@@ -229,7 +252,7 @@ internal fun VoicePlayer(
                         fileId?.let { id ->
                             suspend {
                                 try {
-                                    playback.resolve(id)
+                                    playback.resolve(id).url
                                 } catch (cancelled: CancellationException) {
                                     if (!playback.isAuthorized()) stop()
                                     throw cancelled
@@ -257,10 +280,11 @@ internal fun VoicePlayer(
                     fun updatePlayback() {
                         if (playback.active !== owner || index != clipIndex) return
                         playing = player.isPlaying
-                        if (player.duration > 0) seconds = ((player.duration + 999) / 1000).toInt()
+                        if (recorded[clipIndex] == null && player.duration > 0) {
+                            seconds = ((player.duration + 999) / 1000).toInt()
+                        }
                         if (player.playbackState == Player.STATE_ENDED) {
                             if (clipIndex + 1 < ids.size) {
-                                seconds = null
                                 index = clipIndex + 1
                             } else {
                                 index = 0
@@ -290,11 +314,13 @@ internal fun VoicePlayer(
                             player = player,
                             tickIntervalMs = VoiceTimeTickMillis,
                         )
-                    liveBars =
-                        rememberProgressStateWithTickCount(
-                            player = player,
-                            totalTickCount = style.bars,
-                        )
+                    if (recordedSeconds == null) {
+                        liveBars =
+                            rememberProgressStateWithTickCount(
+                                player = player,
+                                totalTickCount = style.bars,
+                            )
+                    }
                 }
             }
         }
@@ -315,7 +341,7 @@ internal fun VoicePlayer(
             pausedElapsed != null -> VoiceClipState.Paused
             else -> VoiceClipState.Ready
         }
-    val length = seconds
+    val length = recordedSeconds?.toInt() ?: seconds
     val displaySeconds =
         when (state) {
             VoiceClipState.Playing ->
@@ -354,7 +380,10 @@ internal fun VoicePlayer(
         description = description.ifEmpty { null },
         progress = {
             val bars = liveBars
-            if (bars != null && bars.durationMs > 0L) {
+            if (recordedSeconds != null) {
+                val elapsed = liveTime?.currentPositionMs ?: position.longValue
+                (elapsed / (recordedSeconds * 1000)).toFloat().coerceIn(0f, 1f)
+            } else if (bars != null && bars.durationMs > 0L) {
                 bars.currentPositionProgress
             } else if (length == null || length <= 0) {
                 0f

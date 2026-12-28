@@ -31,46 +31,40 @@ class OkouBadgesTest : CoreUiActivityFixture() {
     private val running = OkouLightColors.running
 
     @Test
-    fun unreadBadgeCentersCutoutOnTopEndCornerInLtrAndRtl() {
-        var direction by mutableStateOf(LayoutDirection.Ltr)
-        var useFolder by mutableStateOf(false)
-        renderBadge(direction = { direction }) {
-            OkouUnreadBadge(visible = true) { BadgeGlyph(useFolder) }
+    fun unreadBadgeCentersCutoutOnTopEndCornerInLtrAndRtl() =
+        checkBadgeCutout(
+            gap = 8,
+            badge = { glyph -> OkouUnreadBadge(visible = true) { glyph() } },
+        ) { center, opposite, direction ->
+            assertPixelColor(center, 20, running, "Unread dot center ($direction)")
+            assertPixelColor(opposite, 28, BADGE_GLYPH_COLOR, "Opposite side ($direction)")
         }
-        // At xhdpi (1dp = 2px) with 8dp (16px) host padding and a 20dp (40px) glyph, the badge
-        // center sits at (52, 20) in LTR and (20, 20) in RTL, with a 6px dot and 10px cut radius.
-        for (current in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
-            compose.runOnIdle {
-                direction = current
-                useFolder = false
-            }
-            val solid = captureHost()
-            val rtl = current == LayoutDirection.Rtl
-            val centerX = if (rtl) 20 else 52
-            val oppositeX = if (rtl) 52 else 20
-            val inwardGapX = if (rtl) 28 else 44
-            val oppositeGapX = if (rtl) 44 else 28
-            solid.assertPixelColor(centerX, 20, running, "Unread dot center ($current)")
-            solid.assertPixelColor(inwardGapX, 20, BADGE_HOST_COLOR, "Horizontal gap ($current)")
-            solid.assertPixelColor(centerX, 28, BADGE_HOST_COLOR, "Vertical gap ($current)")
-            solid.assertPixelColor(oppositeX, 20, BADGE_GLYPH_COLOR, "Opposite corner ($current)")
-            solid.assertPixelColor(oppositeGapX, 20, BADGE_GLYPH_COLOR, "Opposite edge ($current)")
-            solid.assertPixelColor(oppositeX, 28, BADGE_GLYPH_COLOR, "Opposite side ($current)")
-
-            compose.runOnIdle { useFolder = true }
-            assertFolderBadgeCutout(captureHost(), rtl)
-        }
-    }
 
     @Test
-    fun runningBadgeCentersCutoutAndKeepsOverflowUnclippedInLtrAndRtl() {
+    fun runningBadgeCentersCutoutAndKeepsOverflowUnclippedInLtrAndRtl() =
+        checkBadgeCutout(
+            gap = 12,
+            badge = { glyph -> OkouActivityBadge(OkouBadgeKind.Running) { glyph() } },
+        ) { center, _, direction ->
+            assertPixelColor(center, 20, BADGE_HOST_COLOR, "Spinner center ($direction)")
+            assertRegionHasColor(
+                (center - 10)..(center + 10),
+                10..15,
+                "Unclipped spinner overflow above glyph ($direction)",
+            )
+        }
+
+    // The xhdpi host has 16px padding around a 40px glyph. Probe both edges and a real folder.
+    private fun checkBadgeCutout(
+        gap: Int,
+        badge: @Composable (@Composable () -> Unit) -> Unit,
+        check: PixelMap.(Int, Int, LayoutDirection) -> Unit,
+    ) {
         var direction by mutableStateOf(LayoutDirection.Ltr)
         var useFolder by mutableStateOf(false)
         renderBadge(direction = { direction }) {
-            OkouActivityBadge(OkouBadgeKind.Running) { BadgeGlyph(useFolder) }
+            badge { BadgeGlyph(useFolder) }
         }
-        // At xhdpi (1dp = 2px), the 10dp (20px) spinner has 10px outer radius and 14px cut radius,
-        // centered at (52, 20) in LTR and (20, 20) in RTL, overflowing 6px above/beside the glyph.
         for (current in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle {
                 direction = current
@@ -80,19 +74,14 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             val rtl = current == LayoutDirection.Rtl
             val centerX = if (rtl) 20 else 52
             val oppositeX = if (rtl) 52 else 20
-            val inwardGapX = if (rtl) 32 else 40
+
+            val inwardGapX = centerX + if (rtl) gap else -gap
             val oppositeGapX = if (rtl) 44 else 28
-            solid.assertPixelColor(centerX, 20, BADGE_HOST_COLOR, "Spinner center ($current)")
-            solid.assertRegionHasColor(
-                (centerX - 10)..(centerX + 10),
-                10..15,
-                "Unclipped spinner overflow above glyph ($current)",
-            )
+            solid.check(centerX, oppositeX, current)
             solid.assertPixelColor(inwardGapX, 20, BADGE_HOST_COLOR, "Horizontal gap ($current)")
-            solid.assertPixelColor(centerX, 32, BADGE_HOST_COLOR, "Vertical gap ($current)")
+            solid.assertPixelColor(centerX, 20 + gap, BADGE_HOST_COLOR, "Vertical gap ($current)")
             solid.assertPixelColor(oppositeX, 20, BADGE_GLYPH_COLOR, "Opposite corner ($current)")
             solid.assertPixelColor(oppositeGapX, 20, BADGE_GLYPH_COLOR, "Opposite edge ($current)")
-
             compose.runOnIdle { useFolder = true }
             assertFolderBadgeCutout(captureHost(), rtl)
         }
@@ -384,8 +373,5 @@ class OkouBadgesTest : CoreUiActivityFixture() {
     }
 
     private fun colorsNear(actual: Color, expected: Color): Boolean =
-        abs(actual.red - expected.red) <= BADGE_COLOR_TOLERANCE &&
-            abs(actual.green - expected.green) <= BADGE_COLOR_TOLERANCE &&
-            abs(actual.blue - expected.blue) <= BADGE_COLOR_TOLERANCE &&
-            abs(actual.alpha - expected.alpha) <= BADGE_COLOR_TOLERANCE
+        isColorClose(actual, expected, BADGE_COLOR_TOLERANCE)
 }

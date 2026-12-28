@@ -60,7 +60,11 @@ const showOnboardingPromptPage$ = command(
 
 /** UUID entry follows the same new-member review / existing-member send journey. */
 export const setupOnboardingPrefillPage$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+  async (
+    { get, set },
+    signal: AbortSignal,
+    rootSignal: AbortSignal,
+  ): Promise<void> => {
     const prefill = await set(loadOnboardingPrefill$, signal);
     if (!prefill?.manifest) {
       return;
@@ -68,7 +72,12 @@ export const setupOnboardingPrefillPage$ = command(
     const status = await get(onboardingStatus$);
     signal.throwIfAborted();
     if (!status.needsOnboarding) {
-      await set(sendOnboardingPrefillRequest$, prefill.manifest, signal);
+      await set(
+        sendOnboardingPrefillRequest$,
+        prefill.manifest,
+        signal,
+        rootSignal,
+      );
       return;
     }
     await set(
@@ -93,6 +102,7 @@ export const setupOnboardingPromptPage$ = command(
     if (await set(trySkipOnboarding$, signal)) {
       return;
     }
+    signal.throwIfAborted();
     if (!status.isAdmin) {
       set(continueToPromptOrHome$, params);
       return;

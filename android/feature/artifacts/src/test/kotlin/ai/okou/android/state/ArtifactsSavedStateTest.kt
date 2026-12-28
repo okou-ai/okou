@@ -124,7 +124,7 @@ class ArtifactsSavedStateTest {
 class ArtifactsSavedStateRestoreModeTest {
     @Test
     fun restoreArtifactPreviewModeMapsKnownNamesAndDefaultsToStandard() {
-        assertEquals(ArtifactPreviewMode.Presentation, restoreArtifactPreviewMode("Presentation"))
+        assertEquals(ArtifactPreviewMode.HostedWeb, restoreArtifactPreviewMode("HostedWeb"))
         assertEquals(ArtifactPreviewMode.Image, restoreArtifactPreviewMode("Image"))
         assertEquals(ArtifactPreviewMode.Video, restoreArtifactPreviewMode("Video"))
         assertEquals(ArtifactPreviewMode.Pdf, restoreArtifactPreviewMode("Pdf"))

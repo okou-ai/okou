@@ -67,7 +67,8 @@ progress indicator.
     layout (with wordmark), showing `"Update Okou to continue"` over `"This
     version is no longer supported. Update to keep working."`, keeping the
     installed version, reason, channel update/download flow, and retry action
-    available.
+    available. While blocked, cancel push registration and notification
+    reconciliation. Returning to the foreground leaves both suspended.
   - **iOS:** Covers the workspace with a non-dismissible centered empty-state
     view (no wordmark) showing Lucide `download` on the `52pt` mark circle,
     `"Update required"`, and `"This build no longer supports the current API.
@@ -144,6 +145,9 @@ for the installed version across restarts.
 Keep background retries for transient network errors. `Retry check` and
 `Retry download` take over pending backoff immediately. Preserve the last
 confirmed release. Report saving failures without assuming storage is full.
+Clear the update record error as soon as the current record is saved, even
+when the release is unchanged. Saving the record leaves any outstanding
+download, verification or installation error and its retry action in place.
 Discard incomplete or corrupt downloads and download again. Never install a
 mismatched package. After an identity mismatch, show `Retry check` and keep the
 rejected package unavailable for download. Show checking progress until the

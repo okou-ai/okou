@@ -156,8 +156,7 @@ internal class WorkspaceNavigationTransitionsTest {
             linkReturn("chat-a", key = "link-1", art = "artifact://fallback", preview = visit)
         fun check(entry: ConversationLinkReturn, expectedFallback: String) {
             val popped = popLinkReturn(listOf(entry), 1, WorkspaceNavigation())
-            assertNull(popped.restorePosition)
-            assertNull(popped.restoreFocusKey)
+            assertAllNull(popped.restorePosition, popped.restoreFocusKey)
             assertEquals(expectedFallback, popped.fallbackArtifactId)
         }
         check(fromVisit, "artifact://two")
@@ -260,7 +259,7 @@ internal class WorkspaceNavigationTransitionsTest {
 
     @Test
     fun workflowReturnRouteCollapsesCreateDraftOnPhoneButPreservesWideAndUse() {
-        val createDraft = WorkflowDraftReturn(WorkflowDraftAction.Create, restoreFocus = true)
+        val createDraft = WorkflowDraftAction.Create
         val route = Route(Mode.Chat, "wf-1", WorkflowTab.Automations, draftReturn = createDraft)
         val expected =
             Route(Mode.Directory, null, WorkflowTab.Instructions, draftReturn = createDraft)
@@ -268,12 +267,11 @@ internal class WorkspaceNavigationTransitionsTest {
         val wide = workflowReturnRoute(route, true)
         assertEquals("wf-1", wide.id)
         assertEquals(WorkflowTab.Automations, wide.tab)
-        val updatedRoute =
-            route.copy(draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, false))
+        val updatedRoute = route.copy(draftReturn = WorkflowDraftAction.Use)
         val use = workflowReturnRoute(updatedRoute, false)
         assertEquals("wf-1", use.id)
         assertEquals(WorkflowTab.Automations, use.tab)
-        assertNull(use.draftReturn)
+        assertEquals(WorkflowDraftAction.Use, use.draftReturn)
     }
 
     @Test
@@ -339,8 +337,7 @@ internal class WorkspaceNavigationTransitionsTest {
         assertEquals(Route(), discarded.nextRoute)
         assertEquals(emptyList<WorkflowChatReturn>(), discarded.nextReturns)
         assertEquals(0, discarded.nextReturnDepth)
-        assertNull(discarded.restoreLinkPosition)
-        assertNull(discarded.restoreLinkFocusKey)
+        assertAllNull(discarded.restoreLinkPosition, discarded.restoreLinkFocusKey)
         assertTrue(discarded.finishArtifactSource)
     }
 
@@ -447,14 +444,11 @@ internal class WorkspaceNavigationTransitionsTest {
             )
 
         val hub = vis(kw = "git")
-        assertTrue(hub.workspaceActive)
-        assertTrue(hub.workspaceSearchOpen)
-        assertTrue(hub.searchActive)
+        assertAllTrue(hub.workspaceActive, hub.workspaceSearchOpen, hub.searchActive)
         assertEquals(ConnectorTarget.Builtin("github"), hub.hubSelectedConnectorTarget)
         assertEquals(HubDetailKind.Connector, hub.selectedHubDetail)
         assertEquals(HubDetailKind.Connector, hub.activeHubDetailKind)
-        assertTrue(hub.phoneHubDetailVisible)
-        assertTrue(hub.connectorsOpen)
+        assertAllTrue(hub.phoneHubDetailVisible, hub.connectorsOpen)
         assertFalse(hub.connectorDirectoryVisible)
         assertEquals(ConnectorBrowseFilter.of("git", "dev"), hub.connectorBrowseFilter)
 
@@ -471,8 +465,7 @@ internal class WorkspaceNavigationTransitionsTest {
                 wide = true,
             )
         assertTrue(direct.showingDirectConnector)
-        assertFalse(direct.showingDirectWorkflow)
-        assertFalse(direct.workspaceActive)
+        assertAllFalse(direct.showingDirectWorkflow, direct.workspaceActive)
         assertFalse(direct.workspaceSearchOpen)
         assertTrue(direct.connectorsOpen)
         assertEquals(ConnectorTarget.Builtin("slack"), direct.selectedConnector)
@@ -481,8 +474,7 @@ internal class WorkspaceNavigationTransitionsTest {
         val creating = vis(directory = customDir, creatingCustom = true)
         assertTrue(creating.hubCreatingCustomConnector)
         assertEquals(HubDetailKind.Connector, creating.selectedHubDetail)
-        assertTrue(creating.phoneHubDetailVisible)
-        assertTrue(creating.connectorsOpen)
+        assertAllTrue(creating.phoneHubDetailVisible, creating.connectorsOpen)
         assertFalse(creating.connectorDirectoryVisible)
 
         val pendingTarget = ConnectorTarget.Custom("60000000-0000-4000-8000-000000000001")

@@ -57,6 +57,7 @@ _CORE = _load_r2_cache_core()
 TOKEN_PATTERN = _CORE.TOKEN_PATTERN
 GRADLE_KEY_PATTERN = re.compile(r"[a-f0-9]{32,64}")
 MAVEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,255}")
+SHARD_INDEX_PATTERN = re.compile(r"[0-9]{1,3}")
 
 GRADLE_PREFIX = "android-gradle-dependencies/gradle-cache-v1"
 GRADLE_SEED_PREFIX = "android-gradle-dependencies/gradle-cache-seed-v1"
@@ -78,6 +79,11 @@ GRADLE_SEED_SHARDED_JOBS = frozenset(
         "instrumentation",
     }
 )
+GRADLE_DISJOINT_SHARDED_JOBS = frozenset(
+    {
+        "feature-tests",
+    }
+)
 GRADLE_SEED_READER_ALIASES = {
     "capture": "instrumentation",
 }
@@ -92,7 +98,7 @@ MAVEN_CHECKSUM_SUFFIXES = (
     (".md5", "md5"),
 )
 
-MAX_GRADLE_ENTRY_BYTES = 128 * 1024 * 1024
+MAX_GRADLE_ENTRY_BYTES = 192 * 1024 * 1024
 MAX_ASYNC_PUT_BYTES = 256 * 1024 * 1024
 ASYNC_PUT_WORKERS = 4
 MAX_SEED_ENTRY_BYTES = 2 * 1024 * 1024
@@ -137,11 +143,22 @@ def is_dependency_seed_writer() -> bool:
 
 
 def is_gradle_remote_cache_push_enabled() -> bool:
-    return os.getenv("SHARD_INDEX", "").strip() in ("", "0")
+    shard = os.getenv("SHARD_INDEX", "").strip()
+    job = os.getenv("GITHUB_JOB", "").strip()
+    if job in GRADLE_DISJOINT_SHARDED_JOBS:
+        return bool(SHARD_INDEX_PATTERN.fullmatch(shard))
+    if shard in ("", "0"):
+        return True
+    return job == "app-jvm-tests" and bool(SHARD_INDEX_PATTERN.fullmatch(shard))
 
 
 def resolve_gradle_seed_family() -> str | None:
     job = os.getenv("GITHUB_JOB", "").strip()
+    if job in GRADLE_DISJOINT_SHARDED_JOBS:
+        shard = os.getenv("SHARD_INDEX", "").strip()
+        if not SHARD_INDEX_PATTERN.fullmatch(shard):
+            return None
+        return f"{job}-shard-{shard}"
     if job in GRADLE_SEED_WRITER_JOBS:
         return job
     return GRADLE_SEED_READER_ALIASES.get(job)
@@ -157,7 +174,10 @@ def is_gradle_seed_writer() -> bool:
     if job not in GRADLE_SEED_WRITER_JOBS:
         return False
     shard = os.getenv("SHARD_INDEX", "").strip()
-    if job in GRADLE_SEED_SHARDED_JOBS:
+    if job in GRADLE_DISJOINT_SHARDED_JOBS:
+        if not SHARD_INDEX_PATTERN.fullmatch(shard):
+            return False
+    elif job in GRADLE_SEED_SHARDED_JOBS:
         if shard != "0":
             return False
     elif shard not in ("", "0"):
@@ -236,6 +256,12 @@ def _maven_content_type(relpath: str) -> str:
 def _find_unique_local_file(
     version_dir: Path, resolved_root: Path, filename: str
 ) -> tuple[str, Path | None]:
+    if version_dir.is_symlink():
+        return "invalid", None
+    if not version_dir.is_dir():
+        return "missing", None
+    if not version_dir.resolve(strict=True).is_relative_to(resolved_root):
+        return "invalid", None
     matches: list[Path] = []
     for entry in version_dir.iterdir():
         if entry.is_symlink() or not entry.is_dir():
@@ -256,10 +282,10 @@ def _find_unique_local_file(
 
 
 def _resolve_module_local_name(
-    version_dir: Path, resolved_root: Path, artifact: str, version: str, base_name: str
+    version_dir: Path, resolved_root: Path, file_url: str
 ) -> str | None:
-    module_filename = f"{artifact}-{version}.module"
-    if base_name == module_filename:
+    module_filename = f"{version_dir.parent.name}-{version_dir.name}.module"
+    if file_url == module_filename:
         return None
     state, module_path = _find_unique_local_file(version_dir, resolved_root, module_filename)
     if state != "found" or module_path is None:
@@ -288,7 +314,7 @@ def _resolve_module_local_name(
         if not isinstance(files, list):
             continue
         for file_entry in files:
-            if not isinstance(file_entry, dict) or file_entry.get("url") != base_name:
+            if not isinstance(file_entry, dict) or file_entry.get("url") != file_url:
                 continue
             name = file_entry.get("name")
             if (
@@ -301,7 +327,7 @@ def _resolve_module_local_name(
     if len(mapped_names) != 1:
         return None
     local_name = next(iter(mapped_names))
-    return None if local_name == base_name else local_name
+    return None if local_name == file_url else local_name
 
 
 def resolve_local_gradle_artifact(
@@ -330,10 +356,6 @@ def resolve_local_gradle_artifact(
             return None
         resolved_root = files_root.resolve(strict=True)
         version_dir = files_root / group / artifact / version
-        if version_dir.is_symlink() or not version_dir.is_dir():
-            return None
-        if not version_dir.resolve(strict=True).is_relative_to(resolved_root):
-            return None
         state, matched = _find_unique_local_file(version_dir, resolved_root, base_name)
         if state == "found" and matched is not None:
             return matched, hash_alg
@@ -341,11 +363,17 @@ def resolve_local_gradle_artifact(
             return None
         # KMP Android artifacts publish a distinct Gradle Module Metadata `name` (e.g. coil.aar)
         # while requesting the Maven `url` (e.g. coil-android-3.6.3.aar).
-        local_name = _resolve_module_local_name(
-            version_dir, resolved_root, artifact, version, base_name
-        )
+        local_name = _resolve_module_local_name(version_dir, resolved_root, base_name)
         if local_name is None:
-            return None
+            if not version.endswith("-android") or base_name != f"{artifact}-{version}.jar":
+                return None
+            # Gradle stores Guava's Android variant under its JRE component. Match the
+            # published URL literally, without resolving metadata paths on disk.
+            version_dir = version_dir.with_name(version.removesuffix("-android") + "-jre")
+            file_url = f"../{version}/{base_name}"
+            local_name = _resolve_module_local_name(version_dir, resolved_root, file_url)
+            if local_name != base_name:
+                return None
         state, matched = _find_unique_local_file(version_dir, resolved_root, local_name)
     except OSError:
         return None
@@ -823,17 +851,15 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
                 if self._put_closed:
                     return
                 key = self._put_queue.popleft()
-                body = self._pending_puts.get(key)
-                if body is None:
-                    continue
+                body = self._pending_puts[key]
                 self._put_active += 1
             try:
                 self._upload_gradle_put(key, body)
             finally:
                 with self._put_cond:
-                    removed = self._pending_puts.pop(key, None)
-                    if removed is not None:
-                        self._pending_put_bytes -= len(removed)
+                    self._pending_put_bytes -= len(body)
+                    # Release both references before the worker waits for another upload.
+                    del self._pending_puts[key], body
                     self._put_active -= 1
                     if not self._put_queue and self._put_active == 0:
                         self._put_cond.notify_all()

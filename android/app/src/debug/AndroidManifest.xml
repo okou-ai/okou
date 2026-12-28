@@ -8,6 +8,7 @@
         <!-- The design system catalog, for design review in debug builds only. -->
         <activity
             android:name=".designsystem.catalog.DesignSystemCatalogActivity"
+            android:configChanges="uiMode"
             android:exported="false"
             android:label="Okou design system" />
     </application>

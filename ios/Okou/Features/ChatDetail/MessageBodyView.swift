@@ -113,6 +113,7 @@ struct MessageBodyView: View, Equatable {
 
   var body: some View {
     let plan = currentPlan
+    let preparing = cachedPlan == nil && prepared?.request != request
     Group {
       if let plan {
         MessageRenderUnitView(
@@ -126,9 +127,9 @@ struct MessageBodyView: View, Equatable {
         ProgressView().controlSize(.small).padding(.leading, leadingProseInset)
       }
     }
-    .preference(
-      key: MessagePreparationPending.self, value: cachedPlan == nil && prepared?.request != request
-    )
+    .transformPreference(MessagePreparationPending.self) { pending in
+      pending = pending || preparing
+    }
     // Keep overrides closest to the content; the bundled style sets the same environment keys.
     .textual.tableStyle(.overflow)
     .modifier(OkouMarkdownStyle())
@@ -319,10 +320,13 @@ private struct MessageRenderUnitView: View {
       }
     case .table(let table):
       MessageTableView(table: table).equatable()
-    case .htmlPreview(let code, let original):
-      if let code, message.loadsDiagrams {
-        MessageHTMLPreview(code: code, original: original, artifacts: message.artifacts)
-          .id(code)
+    case .htmlPreview(let code, let original, let size):
+      if let code {
+        MessageHTMLPreview(
+          code: code, original: original, artifacts: message.artifacts,
+          size: size, loadsContent: message.loadsDiagrams
+        )
+        .id(code)
       } else {
         MessageHTMLPlaceholder()
       }

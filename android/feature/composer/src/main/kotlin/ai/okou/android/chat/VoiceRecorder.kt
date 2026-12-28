@@ -10,6 +10,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.ShortBuffer
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -65,11 +66,53 @@ internal fun voiceWavHeader(dataSize: Int): ByteArray =
 
 fun encodeVoiceWav(samples: ShortArray, size: Int): ByteArray {
     require(size in 1..samples.size)
+    return encodeVoiceWav(size) { it.put(samples, 0, size) }
+}
+
+private inline fun encodeVoiceWav(size: Int, write: (ShortBuffer) -> Unit): ByteArray {
     val dataSize = size * 2
     val buffer = ByteBuffer.allocate(VoiceHeaderBytes + dataSize).order(ByteOrder.LITTLE_ENDIAN)
     buffer.put(voiceWavHeader(dataSize))
-    buffer.asShortBuffer().put(samples, 0, size)
+    write(buffer.asShortBuffer())
     return buffer.array()
+}
+
+/** Read directly into one-second blocks. A level window can span multiple reads and blocks. */
+internal class VoiceCaptureBuffer {
+    private val blocks = ArrayList<ShortArray>(VoiceCaptureSeconds)
+    private var peak = 0
+    var size = 0
+        private set
+
+    val full: Boolean
+        get() = size == VoiceSampleRate * VoiceCaptureSeconds
+
+    inline fun read(
+        read: (ShortArray, Int, Int) -> Int,
+        push: (ShortArray, Int, Int) -> Unit,
+    ): Int {
+        if (size == blocks.size * VoiceSampleRate) blocks.add(ShortArray(VoiceSampleRate))
+        val block = blocks.last()
+        val offset = size % VoiceSampleRate
+        val count = read(block, offset, minOf(1600, block.size - offset))
+        if (count > 0) {
+            push(block, offset, count)
+            for (i in offset until offset + count) peak = maxOf(peak, abs(block[i].toInt()))
+            size += count
+        }
+        return count
+    }
+
+    fun takeLevel(): Float {
+        val level = sqrt(peak / 32768f)
+        peak = 0
+        return level
+    }
+
+    fun wav(): ByteArray =
+        encodeVoiceWav(size) { pcm ->
+            for (block in blocks) pcm.put(block, 0, minOf(block.size, pcm.remaining()))
+        }
 }
 
 internal fun wavDurationSeconds(wav: ByteArray): Double {
@@ -117,7 +160,10 @@ internal class VoiceRecorder(private val dictationOnly: Boolean = false) {
     @SuppressLint(
         "MissingPermission",
     ) // The foreground composer checks RECORD_AUDIO before starting.
-    suspend fun record(progress: (Int, Float) -> Unit): VoiceResult? =
+    suspend fun record(
+        upload: VoiceOpusUpload? = null,
+        progress: (Int, Float) -> Unit,
+    ): VoiceResult? =
         withContext(Dispatchers.IO) {
             if (requestedAction != null) return@withContext null
             val minimum =
@@ -140,52 +186,43 @@ internal class VoiceRecorder(private val dictationOnly: Boolean = false) {
                     .setBufferSizeInBytes(maxOf(minimum, VoiceBytesPerSecond / 5))
                     .build()
             try {
-                val samples = ShortArray(VoiceSampleRate * VoiceCaptureSeconds)
+                val samples = VoiceCaptureBuffer()
                 if (requestedAction != null) return@withContext null
                 audio.startRecording()
                 check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 val start = SystemClock.elapsedRealtime()
-                var size = 0
-                var previous = 0
                 var lastUpdate = start
-                while (requestedAction == null && size < samples.size) {
+                while (requestedAction == null && !samples.full) {
                     ensureActive()
                     val now = SystemClock.elapsedRealtime()
                     if (now - start >= VoiceCaptureSeconds * 1000L) break
                     val count =
-                        audio.read(
-                            samples,
-                            size,
-                            minOf(1600, samples.size - size),
-                            AudioRecord.READ_NON_BLOCKING,
+                        samples.read(
+                            read = { block, offset, limit ->
+                                audio.read(block, offset, limit, AudioRecord.READ_NON_BLOCKING)
+                            },
+                            push = { block, offset, length -> upload?.push(block, offset, length) },
                         )
                     if (count < 0) {
                         // An audio device interruption can never complete a send gesture.
-                        if (size == 0) error("Voice input unavailable")
-                        return@withContext VoiceResult(
-                            encodeVoiceWav(samples, size),
-                            VoiceAction.Draft,
-                        )
+                        if (samples.size == 0) error("Voice input unavailable")
+                        return@withContext VoiceResult(samples.wav(), VoiceAction.Draft)
                     }
-                    size += count
                     if (now - lastUpdate >= VoiceLevelMillis) {
-                        var peak = 0
-                        for (i in previous until size) peak = maxOf(peak, abs(samples[i].toInt()))
-                        progress(((now - start) / 1000).toInt(), sqrt(peak / 32768f))
-                        previous = size
+                        progress(((now - start) / 1000).toInt(), samples.takeLevel())
                         lastUpdate = now
                     }
                     if (count == 0) delay(12)
                 }
-                if (size == 0) return@withContext null
+                if (samples.size == 0) return@withContext null
                 val action =
                     voiceActionAtStop(
                         requestedAction,
                         SystemClock.elapsedRealtime() - start,
-                        VoiceHeaderBytes + size * 2,
+                        VoiceHeaderBytes + samples.size * 2,
                         dictationOnly,
                     )
-                VoiceResult(encodeVoiceWav(samples, size), action)
+                VoiceResult(samples.wav(), action)
             } finally {
                 audio.release()
             }

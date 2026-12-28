@@ -6,6 +6,8 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.share.isAllowedSharedUri
+import ai.okou.android.share.ownProviderAuthorities
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -113,7 +115,9 @@ class ComposerJournalStore(
 
     internal suspend fun readAttachmentMetadataSources(sources: List<IncomingAttachmentSource>) =
         withContext(dispatcher) {
-            sources.map {
+            val ownAuthorities = ownProviderAuthorities(application)
+            sources.mapNotNull {
+                if (!isAllowedSharedUri(application, it.uri, ownAuthorities)) return@mapNotNull null
                 it to
                     contentResolver.resolveAttachmentMetadata(
                         it.uri,
@@ -167,6 +171,8 @@ class ComposerJournalStore(
     private val latest = mutableMapOf<String, Write>()
     private val openingWrites = mutableSetOf<Job>()
     private val editors = mutableMapOf<String, ChatComposerOwner>()
+    // Main-thread file ownership outlives an editor while its remote uploads cancel.
+    internal val attachmentJobs = mutableMapOf<Pair<String, String>, Job>()
     // Atomic first sends survive workspace-owner recreation within this process.
     private val detachedFirstInputs = mutableMapOf<String, FirstInputHandoff>()
     private var closed = false
@@ -182,6 +188,10 @@ class ComposerJournalStore(
         editor: ChatComposerOwner,
     ) {
         if (editor.detach(connection)) releaseEditor(identity, editor)
+    }
+
+    internal fun resumeAttachment(workspaceKey: String, key: String) {
+        editors[workspaceKey]?.resumeAttachment(key)
     }
 
     internal fun retainOpeningWrite(job: Job) {

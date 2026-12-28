@@ -70,7 +70,7 @@ interface ChatAttachmentService {
     suspend fun uploadChatAttachment(
         file: File,
         attachment: DraftChatAttachment,
-        progress: (Long) -> Unit,
+        progress: (Int) -> Unit,
     ): ChatAttachmentReference
 
     suspend fun saveAttachmentDraft(

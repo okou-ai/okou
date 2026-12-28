@@ -22,6 +22,7 @@ import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.*
 import java.net.ConnectException
+import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -131,6 +132,31 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
         uris: List<Uri>,
         replacing: String? = null,
     ) = addAttachments(draftInput(draftKey, source), uris, replacing)
+
+    protected class StorageGate {
+        private var holdNextRead = false
+        private var resumeRead: (() -> Unit)? = null
+
+        fun holdingNextRead(start: () -> Unit, duringHold: () -> Unit) {
+            holdNextRead = true
+            start()
+            try {
+                duringHold()
+            } finally {
+                checkNotNull(resumeRead).invoke()
+            }
+        }
+
+        fun wrap(dispatcher: CoroutineDispatcher) =
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    if (holdNextRead) {
+                        holdNextRead = false
+                        resumeRead = { dispatcher.dispatch(context, block) }
+                    } else dispatcher.dispatch(context, block)
+                }
+            }
+    }
 
     protected class Service : ChatComposerService {
         override suspend fun projectSkills(
@@ -435,8 +461,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
             val staged = state.attachments(target).single()
             assertEquals(uri.lastPathSegment, staged.filename)
             if (sharedText == null) assertEquals("image/png", staged.contentType)
-            assertNull(staged.reference)
-            assertNull(staged.failure)
+            assertAllNull(staged.reference, staged.failure)
             assertTrue(preparing.attachmentFile(staged.key).isFile)
             assertTrue(uploaded.isEmpty())
 
@@ -599,11 +624,8 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             settleAfter { model.send(projectTarget) }
             val sent = service.firstInputs.single()
             assertEquals(CHAT_PROJECT, (sent.destination as ProjectDest).projectId)
-            val expectedValue =
-                wireMessage(
-                    composerMessageParts(content.text, content.mentions, content.attachments),
-                )
-            assertEquals(expectedValue, sent.userMessage)
+            val parts = composerMessageParts(content.text, content.mentions, content.attachments)
+            assertEquals(wireMessage(parts), sent.userMessage)
         }
 
     @Test
@@ -971,8 +993,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertNull(model.sendPreset(rejectedTarget))
             val reusedThreadId = service.creates.single().clientThreadId
             val afterRejection = model.entry(rejectedTarget)
-            assertNull(afterRejection.pending)
-            assertNull(afterRejection.suggestionOption)
+            assertAllNull(afterRejection.pending, afterRejection.suggestionOption)
             assertEquals(reusedThreadId, afterRejection.createdThreadId)
             assertEquals(Disposition.Accepted, model.sendPreset(rejectedTarget)?.disposition)
             assertEquals(1, service.creates.size)
@@ -986,8 +1007,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertNull(model.sendPreset(updateTarget))
             assertEquals(1, service.requests.size)
             val afterUpdate = model.entry(updateTarget)
-            assertNull(afterUpdate.pending)
-            assertNull(afterUpdate.suggestionOption)
+            assertAllNull(afterUpdate.pending, afterUpdate.suggestionOption)
             assertEquals(service.creates.single().clientThreadId, afterUpdate.createdThreadId)
             val update = failures.single() as ApiFailure.UpdateRequired
             assertEquals("0.3.0", update.requirement.minimumSupportedVersion)
@@ -1022,7 +1042,21 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                 entries =
                     mapOf(
                         existing.key to Entry("saved existing"),
-                        "new:$CHAT_PROJECT" to Entry("项目 draft"),
+                        "new:$CHAT_PROJECT" to
+                            Entry(
+                                "项目 draft",
+                                sendDestination =
+                                    DraftSendDestination(
+                                        projectName = "设计",
+                                        folder =
+                                            ProjectFolder(
+                                                "studio",
+                                                "/home/设计 + notes",
+                                                "/home",
+                                                "Studio",
+                                            ),
+                                    ),
+                            ),
                     ),
             )
         withJournalStore { store -> runStep { store.persist(identity, journal) } }
@@ -1057,14 +1091,9 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                     staged = true,
                     reference = uploadedRef,
                 )
+            val failure = AttachmentFailure.UploadFailed
             val failed =
-                draftAttachment(
-                    failedId,
-                    "broken.txt",
-                    4,
-                    staged = true,
-                    failure = AttachmentFailure.UploadFailed,
-                )
+                draftAttachment(failedId, "broken.txt", 4, staged = true, failure = failure)
             val uploadedFile = store.stageFile(identity, uploaded.key, "notes")
             val failedFile = store.stageFile(identity, failedId, "fail")
             store.persistDraft(cardTarget, "Follow up", listOf(uploaded, failed), format = 5)
@@ -1386,8 +1415,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             assertNotNull(model.entry().pending)
             assertEquals(other, model.markers(other, deletion))
 
-            delivery.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { delivery.complete(Unit) }
             assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
             assertEquals(other, model.markers(other, deletion))
             assertTrue(service.saves.isEmpty())
@@ -1438,8 +1466,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             assertEquals(marked, model.markers(other))
             assertEquals(marked, model.markers(readOrder = ChatDraftOrder.current()))
 
-            delivery.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { delivery.complete(Unit) }
             if (retry) {
                 val rejected = checkNotNull(model.entry().receipt)
                 assertEquals(Disposition.Rejected, rejected.disposition)
@@ -1468,8 +1495,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         runStep { model.send(existing) }
         model.edit(existing, "New draft")
         assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
-        delivery.complete(Unit)
-        advanceUntilIdle()
+        settleAfter { delivery.complete(Unit) }
         assertEquals("New draft", service.draftText())
         assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
     }
@@ -1538,7 +1564,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         }
 }
 
-internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
+internal class ChatComposerDraftRefreshTest : ChatComposerModelTestFixture() {
     @Test
     fun replacingTheSavingConnectionDoesNotRestoreAnAcceptedMessage() =
         check { service, _, create ->
@@ -1577,6 +1603,40 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         runStep { model.draftChanged(ChatChanges(resync = true)) }
         assertEquals(listOf(existingRemote), reads)
         assertEquals("Current draft", model.entry().text)
+    }
+
+    @Test
+    fun reconnectDuringBackoffIsCoveredByTheScheduledDraftRetry() =
+        check { service, store, create ->
+            val drafts = mapOf(existing.key to EditableComposerDraft("Prior"))
+            val journal = ComposerJournal(CURRENT_COMPOSER_JOURNAL_FORMAT, drafts = drafts)
+            store.persist(identity, journal).await()
+            var reads = 0
+            service.draftRead = {
+                if (++reads != 2) throw httpError(503)
+                plainDraftDocument("Latest")
+            }
+            val model = openModel(create)
+            advanceAndRun(1_000)
+            runStep { model.draftChanged(ChatChanges(resync = true)) }
+            assertEquals("Prior", model.entry().text)
+            assertAtBoundary(2_000, 1, 2) { reads }
+            assertEquals("Latest", model.entry().text)
+            assertEquals(ComposerSync.Saved, model.sync())
+        }
+
+    @Test
+    fun reconnectDuringBackoffKeepsTheOriginalDraftRetryLimit() = check { service, _, create ->
+        var reads = 0
+        service.draftRead = {
+            reads++
+            throw httpError(503)
+        }
+        val model = openModel(create)
+        advanceAndRun(1_000)
+        settleAfter { model.draftChanged(ChatChanges(resync = true)) }
+        assertEquals(3, reads)
+        assertEquals(ComposerSync.Failed, model.sync())
     }
 
     @Test
@@ -1627,8 +1687,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(ComposerSync.Loading, model.sync())
 
             model.edit(existing, "Still typing")
-            read.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { read.complete(Unit) }
             assertEquals("Still typing", model.entry().text)
             assertEquals("Still typing", service.draftText())
             assertFalse(store.journal().drafts.getValue(existing.key).dirty)
@@ -1656,7 +1715,9 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             runStep { model.send(existing) }
             assertEquals("Keep typing", service.requests.single().prompt)
         }
+}
 
+internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     @Test
     fun replacingAnOversizedAttachmentPreservesItsSlotAndUploadedSibling() =
         check { service, store, create ->
@@ -1693,31 +1754,6 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             val expected = result.map { it.reference?.part() }
             assertEquals(expected, service.requests.single().userMessage.parts.drop(1))
         }
-
-    private class StorageGate {
-        private var holdNextRead = false
-        private var resumeRead: (() -> Unit)? = null
-
-        fun holdingNextRead(start: () -> Unit, duringHold: () -> Unit) {
-            holdNextRead = true
-            start()
-            try {
-                duringHold()
-            } finally {
-                checkNotNull(resumeRead).invoke()
-            }
-        }
-
-        fun wrap(dispatcher: CoroutineDispatcher) =
-            object : CoroutineDispatcher() {
-                override fun dispatch(context: CoroutineContext, block: Runnable) {
-                    if (holdNextRead) {
-                        holdNextRead = false
-                        resumeRead = { dispatcher.dispatch(context, block) }
-                    } else dispatcher.dispatch(context, block)
-                }
-            }
-    }
 
     private data class HeldFirstInput(
         val model: ChatComposerModel,
@@ -2068,6 +2104,130 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         }
 }
 
+internal class ChatComposerUploadHandoffTest : ChatComposerModelTestFixture() {
+    private enum class UploadHandoff {
+        BeforeDetach,
+        DuringCleanup,
+        AfterCleanup,
+        AfterCopy,
+        ReplaceSuccessor,
+        RemoveFile,
+    }
+
+    @Test
+    fun attachingBeforeDetachResumesPendingFilesOnceAndEnablesSend() =
+        verifyUploadHandoff(UploadHandoff.BeforeDetach)
+
+    @Test
+    fun attachingDuringCleanupResumesPendingFilesOnceAndEnablesSend() =
+        verifyUploadHandoff(UploadHandoff.DuringCleanup)
+
+    @Test
+    fun attachingAfterCleanupResumesPendingFilesOnceAndEnablesSend() =
+        verifyUploadHandoff(UploadHandoff.AfterCleanup)
+
+    @Test
+    fun reopeningAfterTheCopyFinishesUploadsTheSiblingWhileTheFirstFileCleansUp() =
+        verifyUploadHandoff(UploadHandoff.AfterCopy)
+
+    @Test
+    fun replacingTheSuccessorDuringCleanupResumesOnTheRemainingPresentation() =
+        verifyUploadHandoff(UploadHandoff.ReplaceSuccessor)
+
+    @Test
+    fun removingThePendingFileDuringCleanupOnlyUploadsTheSibling() =
+        verifyUploadHandoff(UploadHandoff.RemoveFile)
+
+    private fun verifyUploadHandoff(handoff: UploadHandoff) = check { service, store, create ->
+        val key = UUID.randomUUID().toString()
+        val first = draftAttachment(key, "first.txt", 2, staged = true)
+        val _ = store.stageFile(identity, key, "ok")
+        store.persistDraft(existing, attachments = listOf(first))
+        val started = service.gate()
+        val release = service.gate()
+        var finished = false
+        val original = Service()
+        original.setAttachmentService({ _, attachment ->
+            started.complete(Unit)
+            withContext(NonCancellable) { release.await() }
+            finished = true
+            textAttachmentRef(attachment.filename)
+        })
+        val uploaded = mutableListOf<String>()
+        var overlap = false
+        service.enableAttachments {
+            if (it.key == key && !finished) overlap = true
+            uploaded += it.filename
+        }
+
+        val owner = ViewModelStore()
+        try {
+            val old = createComposer(owner, original, store)
+            val oldJob = old.viewModelScope.coroutineContext.job
+            suspend fun finishCleanup() {
+                release.complete(Unit)
+                oldJob.join()
+                runCurrent()
+            }
+
+            started.await()
+            val other = create(false, identity.copy(workspaceId = "org-b"))
+            other.uiState.first { it.journal != null }
+            val input = PipedInputStream()
+            val attached =
+                PipedOutputStream(input).use { output ->
+                    // Local copying keeps the editor alive until this pipe closes.
+                    val second = store.registerAttachment("second.txt", input)
+                    old.addAttachments(existing.key, existing.key, listOf(second))
+                    old.uiState.first { it.attachments(existing).size == 2 }
+                    val early =
+                        when (handoff) {
+                            UploadHandoff.BeforeDetach,
+                            UploadHandoff.ReplaceSuccessor -> create(false, identity)
+                            else -> null
+                        }
+                    owner.clear()
+                    runCurrent()
+                    output.write("second".toByteArray())
+                    if (handoff == UploadHandoff.AfterCopy) return@use null
+                    if (handoff == UploadHandoff.AfterCleanup) finishCleanup()
+                    val next =
+                        if (handoff == UploadHandoff.ReplaceSuccessor) create(true, identity)
+                        else early ?: create(false, identity)
+                    if (handoff == UploadHandoff.RemoveFile) next.removeAttachment(key)
+                    assertFalse(next.canSend())
+                    if (handoff != UploadHandoff.AfterCleanup) finishCleanup()
+                    next
+                }
+            val active =
+                attached
+                    ?: run {
+                        old.uiState.first { it.attachments(existing).last().staged }
+                        val reopened = create(false, identity)
+                        reopened.uiState.first {
+                            it.attachments(existing).lastOrNull()?.reference != null
+                        }
+                        assertEquals(listOf("second.txt"), uploaded)
+                        assertFalse(reopened.canSend())
+                        finishCleanup()
+                        reopened
+                    }
+            val ready = active.uiState.first { it.canSend(existing) }
+            assertFalse(overlap)
+            val expected =
+                if (handoff == UploadHandoff.RemoveFile) listOf("second.txt")
+                else listOf("first.txt", "second.txt")
+            assertEquals(expected, uploaded.sorted())
+            val files = ready.attachments(existing)
+            assertEquals(expected, files.map { it.filename })
+            assertEquals(files.map { it.key }, files.map { it.reference?.id })
+            assertTrue(other.attachments().isEmpty())
+        } finally {
+            owner.clear()
+        }
+    }
+}
+
 internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() {
     private fun TestScope.sendToNewProject(
         model: ChatComposerModel,
@@ -2089,11 +2249,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
                         ),
                 )
             val policy = DraftModelPolicy { draft ->
-                ResolvedDraftModel(
-                    model = draft.model,
-                    reasoningEffort = draft.model?.let(draft.efforts::get),
-                    fast = false,
-                )
+                ResolvedDraftModel(draft.model, draft.model?.let(draft.efforts::get), fast = false)
             }
             model.edit(homeTarget, "Use the current model's effort")
             model.editDraftModel(homeTarget, selection)
@@ -2162,8 +2318,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             first.send(projectTarget)
             second.send(projectTarget)
             runStep { first.edit(projectTarget, "Newer input stays editable") }
-            assertTrue(service.creates.isEmpty())
-            assertTrue(service.requests.isEmpty())
+            assertAllTrue(service.creates.isEmpty(), service.requests.isEmpty())
             val request = service.firstInputs.single()
             val preview = second.messages(request.clientThreadId).single()
             assertTrue(preview.sending)
@@ -2255,9 +2410,16 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             service.drafts[workspaceDraft] = plainDraftDocument("first prompt")
             var model = openModel(create, projectTarget)
             service.firstWrite = { throw networkError("lost first input response") }
-            sendToNewProject(model, projectTarget, "first prompt", "Interview notes")
+            val folder = ProjectFolder(CHAT_PROJECT, "/home/采访 + notes", "/home", "Studio")
+            val selected = DraftSendDestination(projectName = "Interview notes", folder = folder)
+            editAndSend(model, projectTarget, "first prompt", selected)
             val request = service.firstInputs.single()
-            assertEquals("Interview notes", (request.destination as NewProjectDest).name)
+            val destination = request.destination as NewProjectDest
+            assertEquals("Interview notes", destination.name)
+            assertEquals(folder.connectionId, destination.connectionId)
+            assertEquals(folder.path, destination.path)
+            model.revokeDestinationFolder(projectTarget, folder)
+            assertFalse(model.entry(projectTarget).destinationUnavailable)
             service.firstWrite = { AcceptedInput(it.clientThreadId) }
             model = openModel(create, projectTarget, replace = true)
             assertEquals(listOf(request, request), service.firstInputs)
@@ -2444,6 +2606,57 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertTrue(model.canSend(projectTarget))
         }
     }
+
+    @Test
+    fun pickerAccessLossSurvivesRestorationAndOnlyBlocksTheMatchingBinding() =
+        check { service, store, create ->
+            val folder = ProjectFolder(CHAT_PROJECT, "/home/notes", "/home", "Studio")
+            val selected = DraftSendDestination(projectName = "Interview notes", folder = folder)
+            val model = openModel(create, homeTarget)
+            model.edit(homeTarget, "Keep this draft")
+            model.selectDestination(homeTarget, selected)
+            model.revokeDestinationFolder(homeTarget, folder.copy(computerName = "Old name"))
+            runStep { model.send(homeTarget) }
+            assertTrue(service.firstInputs.isEmpty())
+            assertTrue(store.journal().entries.getValue(homeTarget.key).destinationUnavailable)
+
+            val restored = openModel(create, homeTarget, replace = true)
+            assertEquals(selected, restored.entry(homeTarget).sendDestination)
+            assertEquals("Keep this draft", restored.entry(homeTarget).text)
+            assertFalse(restored.canSend(homeTarget))
+            val replacement = folder.copy(path = "/home/new")
+            restored.selectDestination(homeTarget, selected.copy(folder = replacement))
+            restored.revokeDestinationFolder(homeTarget, folder)
+            assertTrue(restored.canSend(homeTarget))
+            runStep { restored.send(homeTarget) }
+            val request = service.firstInputs.single()
+            assertEquals("Keep this draft", request.prompt)
+            val destination = request.destination as NewProjectDest
+            assertEquals("Interview notes", destination.name)
+            assertEquals(replacement.path, destination.path)
+            assertEquals(replacement.connectionId, destination.connectionId)
+        }
+
+    @Test
+    fun losingFolderAccessKeepsTheDraftUntilTheMemberClearsOrReplacesTheFolder() =
+        checkOpened(homeTarget) { service, _, model ->
+            val folder = ProjectFolder(CHAT_PROJECT, "/home/notes", "/home", "Studio")
+            val selected = DraftSendDestination(projectName = "Interview notes", folder = folder)
+            val accept = service.firstWrite
+            service.firstWrite = { throw httpError(404, "PROJECT_DESTINATION_UNAVAILABLE") }
+            editAndSend(model, homeTarget, "Keep this draft", selected)
+            assertEquals(selected, model.entry(homeTarget).sendDestination)
+            assertFalse(model.canSend(homeTarget))
+            assertEquals("Keep this draft", model.entry(homeTarget).text)
+            service.firstWrite = accept
+            model.selectDestination(homeTarget, selected.copy(folder = null))
+            assertTrue(model.canSend(homeTarget))
+            runStep { model.send(homeTarget) }
+            val retried = service.firstInputs.last().destination as NewProjectDest
+            assertNull(retried.path)
+            assertNull(retried.connectionId)
+            assertEquals("Interview notes", retried.name)
+        }
 
     @Test
     fun projectOrderConflictRetriesTheSameFirstInputAfterCheckingItsStatus() =

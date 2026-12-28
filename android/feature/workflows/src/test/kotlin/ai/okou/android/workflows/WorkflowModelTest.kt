@@ -824,8 +824,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
     private fun WorkflowTestScope.openBoundRules(): List<WorkflowAutomationVariant1> {
         val target = service.boundRule()
-        val sibling = target.copy(id = "sibling")
-        val rules = listOf(target, sibling)
+        val rules = listOf(target, target.copy(id = "sibling"))
         service.chatRead = { if (it == "one") rules else emptyList() }
         showChat("one")
         showChat("two")
@@ -1268,6 +1267,39 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun chatResyncKeepsTheOriginalRetryAfterAndLoadingDeadline() = workflowTest {
+        var reads = 0
+        val rule = service.boundRule()
+        service.chatRead = {
+            if (++reads == 1) throw httpError(429, retryAfter = 8)
+            listOf(rule)
+        }
+        showChat("one")
+        val started = checkNotNull(chatState.startedAt)
+        advance(1_000)
+        act { model.realtimeChanged(resync = true) }
+        advance(6_999)
+        assertSame(started, chatState.startedAt)
+        assertEquals(1, reads)
+        advance(1)
+        assertEquals(2, reads)
+        assertEquals(listOf(rule), chatState.rules)
+        assertNull(chatState.startedAt)
+    }
+
+    @Test
+    fun resumingChatStartsANewLoadingDeadline() = workflowTest {
+        service.chatRead = { awaitCancellation() }
+        showChat("one")
+        val first = checkNotNull(chatState.startedAt)
+        act { model.foregroundChanged(false) }
+        assertNull(chatState.startedAt)
+        advance(1_000)
+        act { model.foregroundChanged(true) }
+        assertNotSame(first, checkNotNull(chatState.startedAt))
+    }
+
+    @Test
     fun refreshRetainsConfirmedRulesUntilAccessIsLost() = workflowTest {
         val rule = service.boundRule()
         service.chatRead = { listOf(rule) }
@@ -1319,8 +1351,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     fun rejectedRunsKeepReadableRulesAndFailuresTakePriorityOverQueueReceipts() = workflowTest {
         val first = service.boundRule()
         val second = first.copy(id = "second")
-        val third = first.copy(id = "third")
-        val rules = listOf(first, second, third)
+        val rules = listOf(first, second, first.copy(id = "third"))
         service.chatRead = { rules }
         service.manualRun = {
             when (it) {
@@ -1774,6 +1805,13 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(catalogList, ui.catalog)
     }
 
+    private fun WorkflowTestScope.sharedSummary() =
+        service.summary.copy(
+            id = "shared",
+            visibility = WorkflowSummaryVisibility.PUBLIC,
+            canManage = false,
+        )
+
     private fun WorkflowTestScope.holdListRefresh(
         rows: List<WorkflowSummary>,
         fullCatalog: Boolean,
@@ -1791,12 +1829,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         for (fullCatalog in listOf(true, false)) workflowTest {
             val mine = service.detail
             val before = service.summary.copy(name = "before")
-            val shared =
-                service.summary.copy(
-                    id = "shared",
-                    visibility = WorkflowSummaryVisibility.PUBLIC,
-                    canManage = false,
-                )
+            val shared = sharedSummary()
             val previous = listOf(before, shared)
             service.catalogRead = { previous }
             showDirectory()
@@ -1835,12 +1868,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         for (fullCatalog in listOf(true, false)) {
             workflowTest {
                 val mine = service.summary.copy(name = "earlier", description = "My purpose")
-                val shared =
-                    service.summary.copy(
-                        id = "shared",
-                        visibility = WorkflowSummaryVisibility.PUBLIC,
-                        canManage = false,
-                    )
+                val shared = sharedSummary()
                 val rows = listOf(mine, shared)
                 service.catalogRead = { rows }
                 service.detail =

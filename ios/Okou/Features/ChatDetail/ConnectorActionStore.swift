@@ -20,8 +20,32 @@ final class ConnectorAuthorizationFlow: Identifiable {
   var busy = false
   var browserURL: URL?
   var usesProviderApplication = false
+  @ObservationIgnored fileprivate var proof: ChatConnectorProof?
+  @ObservationIgnored fileprivate var pendingReturn: ChatConnectorReturn?
+  @ObservationIgnored fileprivate var expiryTask: Task<Void, Never>?
   var providerCallbackInFlight = false
-  var session: ChatConnectorReceipt?
+  var session: ChatConnectorReceipt? {
+    didSet {
+      if session == nil { clearProof() }
+    }
+  }
+
+  fileprivate func clearProof() {
+    expiryTask?.cancel()
+    expiryTask = nil
+    pendingReturn = nil
+    proof = nil
+  }
+
+  fileprivate func retainProof(_ value: ChatConnectorProof) {
+    clearProof()
+    proof = value
+    expiresAt = Date().addingTimeInterval(600)
+    expiryTask = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(600)) } catch { return }
+      self?.clearProof()
+    }
+  }
   var expiresAt: Date?
   var checking = false
   var browserClosed = false
@@ -266,17 +290,19 @@ final class ConnectorActionStore {
     await complete(flow, notice: String(localized: "Continuation sent."))
   }
   private func startAuthorization(
-    _ flow: ConnectorAuthorizationFlow, status current: ChatConnectorStatus
+    _ flow: ConnectorAuthorizationFlow, status current: ChatConnectorStatus,
+    allowNative: Bool = true
   ) async throws {
     flow.usesProviderApplication = false
     flow.providerCallbackInFlight = false
+    let proof = ChatConnectorProof()
     let nativeAppAuthorization =
-      flow.supportsProviderApplication
+      allowNative && flow.supportsProviderApplication
       && providerApplication.supports(current.target)
     let result = try await service.start(
       status: current, method: flow.method, values: flow.values, options: flow.options,
-      nativeAppAuthorization: nativeAppAuthorization,
-      nativeAppClientID: current.target == .builtin("dropbox")
+      proof: proof, nativeAppAuthorization: nativeAppAuthorization,
+      nativeAppClientID: nativeAppAuthorization && current.target == .builtin("dropbox")
         ? providerApplication.dropboxAppKey : nil)
     try check(flow)
     flow.values = [:]
@@ -305,10 +331,13 @@ final class ConnectorActionStore {
       let request = try ConnectorProviderAuthorization.request(
         receipt: result, target: current.target, methodID: flow.methodID, webURL: webURL)
       flow.session = result
-      flow.expiresAt = Date().addingTimeInterval(600)
+      flow.retainProof(proof)
       if let request {
-        // A refused/canceled authorization is not a failed launch. Only a
-        // definitive OS launch failure permits the same attempt's web fallback.
+        guard nativeAppAuthorization else {
+          flow.session = nil
+          throw APIClientError.invalidResponse
+        }
+        // Only an unavailable app permits a new browser-mode start.
         do {
           let launch = try await providerApplication.authorize(request)
           try check(flow)
@@ -316,7 +345,11 @@ final class ConnectorActionStore {
           case .opened:
             flow.usesProviderApplication = true
             flow.browserURL = nil
-          case .unavailable: flow.browserURL = webURL
+          case .unavailable:
+            guard !flow.providerCallbackInFlight else { break }
+            flow.session = nil
+            try await startAuthorization(flow, status: current, allowNative: false)
+            return
           }
         } catch {
           // A provider callback can take over before the OS launch completes.
@@ -351,9 +384,15 @@ final class ConnectorActionStore {
       guard let self, let flow else { return }
       while active === flow, !closed, !Task.isCancelled {
         do {
-          try await pollSleep(.seconds(flow.pollInterval))
+          // A canceled receipt read may still own the check when the app reopens.
+          // Give it time to finish before handling a queued provider return.
+          if flow.pendingReturn == nil || flow.checking {
+            try await pollSleep(.seconds(flow.pollInterval))
+          }
           if try await checkCompletion(flow) { return }
-          if flow.browserClosed, !flow.checking, flow.session?.oauthAttemptId != nil {
+          if flow.browserClosed, !flow.checking, !flow.providerCallbackInFlight,
+            flow.session?.oauthAttemptId != nil
+          {
             if !flow.presentsForm {
               cancel()
               return
@@ -384,6 +423,13 @@ final class ConnectorActionStore {
     }
     let id: String?
     if let attemptID = receipt.oauthAttemptId {
+      if let result = flow.pendingReturn, let proof = flow.proof {
+        // Consume once, including when delivery of the response is uncertain.
+        flow.clearProof()
+        try await service.completeProviderAuthorization(
+          attemptID: attemptID, proof: proof, result: result)
+        try check(flow)
+      }
       id = try await service.oauthCompletion(attemptID: attemptID, target: flow.status.target)
     } else if let slug = flow.status.target.connectorSlug {
       let result = try await service.completeSession(slug: slug, receipt: receipt, code: nil)
@@ -496,48 +542,31 @@ final class ConnectorActionStore {
   }
 
   func receiveProviderReturn(_ url: URL) {
-    guard !closed, let flow = active else { return }
-    if let receipt = flow.session,
-      ConnectorProviderAuthorization.isDropboxCancellation(url, receipt: receipt)
-    {
-      flow.browserURL = nil
-      flow.browserClosed = true
-      if task == nil { startPolling(flow) }
-      return
-    }
-    if let receipt = flow.session,
-      let parameters = ConnectorProviderAuthorization.callbackParameters(url, receipt: receipt),
-      !flow.providerCallbackInFlight, let slug = flow.status.target.connectorSlug
-    {
-      flow.providerCallbackInFlight = true
-      flow.browserURL = nil
-      task?.cancel()
-      task = Task { [weak self, weak flow] in
-        guard let self, let flow else { return }
-        do {
-          try await service.completeProviderAuthorization(slug: slug, parameters: parameters)
-          try check(flow)
-          flow.browserClosed = true
-          startPolling(flow)
-        } catch is CancellationError {
-        } catch {
-          guard active === flow, !closed, !Task.isCancelled else { return }
-          flow.session = nil
-          flow.error = ChatRequestFailure.message(for: error)
-          flow.presentsForm = true
-          didFail(error)
-        }
-      }
-      return
-    }
-    guard
-      flow.session?.nativeAppAuthorization != nil
-        || flow.session?.nativeCallbackUrl != nil,
-      let attemptID = ConnectorProviderAuthorization.returnAttemptID(url),
-      flow.session?.oauthAttemptId?.lowercased() == attemptID
+    guard !closed, let flow = active, !flow.providerCallbackInFlight,
+      let receipt = flow.session, let attemptID = receipt.oauthAttemptId,
+      flow.expiresAt.map({ $0 > Date() }) == true
     else { return }
-    // Both success and denial wake the attempt. Only its authenticated backend
-    // receipt can establish success or identify the exact connection.
+    let sdk =
+      receipt.nativeAppAuthorization.map { ["tiktok", "dropbox"].contains($0.provider) } ?? false
+    if sdk, ConnectorProviderAuthorization.isDropboxCancellation(url, receipt: receipt) {
+      flow.clearProof()
+    } else if sdk,
+      let query = ConnectorProviderAuthorization.callbackParameters(url, receipt: receipt)
+    {
+      guard flow.proof != nil else { return }
+      flow.pendingReturn = .sdk(parameters: query)
+    } else if let link = ConnectorProviderAuthorization.returnLink(url),
+      attemptID.lowercased() == link.attemptID
+    {
+      if let ticket = link.ticket {
+        guard !sdk, flow.proof != nil else { return }
+        flow.pendingReturn = .browser(ticket: ticket)
+      }
+    } else {
+      return
+    }
+    // An attempt-only return can wake a receipt read, never an exchange.
+    flow.providerCallbackInFlight = flow.pendingReturn != nil
     flow.browserURL = nil
     flow.browserClosed = true
     if task == nil { startPolling(flow) }
@@ -651,6 +680,7 @@ extension ConnectorActionStore {
     flow.presentsForm = false
     update { $0.active = flow }
     defer {
+      flow.clearProof()
       if active === flow { update { $0.active = nil } }
     }
     try await startAuthorization(flow, status: status)
@@ -663,7 +693,7 @@ extension ConnectorActionStore {
         guard flow.expiresAt.map({ $0 > Date() }) == true else { return nil }
         return flow.operatedID
       }
-      if flow.browserClosed { return nil }
+      if flow.browserClosed && !flow.providerCallbackInFlight { return nil }
     }
   }
 }

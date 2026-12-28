@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="voice_loading">Chargement de l’enregistrement vocal</string>
-    <string name="voice_play">Lire l’enregistrement vocal</string>
-    <string name="voice_pause">Mettre en pause l’enregistrement vocal</string>
     <string name="voice_play_failed">Lecture impossible</string>
-    <string name="voice_retry">Réessayer l’enregistrement vocal</string>
 </resources>

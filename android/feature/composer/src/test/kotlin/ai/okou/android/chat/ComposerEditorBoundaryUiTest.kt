@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.MentionDeviceId
+import ai.okou.android.*
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
@@ -13,11 +11,9 @@ import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
-import ai.okou.android.inTag
-import ai.okou.android.setOkouContent
-import ai.okou.android.waitMainIdle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,34 +21,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasStateDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -61,6 +38,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Isolated composer presentation boundary tests covering model controls, attachment previews,
@@ -78,6 +56,13 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
         (uiState.value.mentions(target).single().target as ComposerMentionTarget.Computer)
             .chromeProfiles
 
+    private fun openComposer(model: ChatComposerModel, content: @Composable () -> Unit) {
+        compose.runOnUiThread { model.open(target) }
+        compose.setOkouContent {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { content() }
+        }
+    }
+
     private fun str(id: Int) = compose.activity.getString(id)
 
     private class FakeWorkflowCatalog(initial: ComposerWorkflowState) : ComposerWorkflowCatalog {
@@ -90,27 +75,6 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
         override suspend fun showSuggestions(threadId: String?) = Unit
     }
 
-    private class FakeChromeProfiles(initialEnabled: Boolean = true) : ComposerChromeProfiles {
-        val enabledState = MutableStateFlow(initialEnabled)
-        val observations = mutableListOf<MutableStateFlow<ComposerChromeProfileRead>>()
-
-        override val enabled: Flow<Boolean> = enabledState
-
-        override fun isEnabledNow(): Boolean = enabledState.value
-
-        override suspend fun ensureEnabled() = Unit
-
-        override fun observeProfiles(
-            deviceId: String,
-            isRequestCurrent: () -> Boolean,
-        ): Flow<ComposerChromeProfileRead> {
-            val flow =
-                MutableStateFlow<ComposerChromeProfileRead>(ComposerChromeProfileRead.Loading)
-            observations += flow
-            return flow
-        }
-    }
-
     private fun recordingFirstInputs(
         captured: MutableList<SendRequestVariant4>,
     ): (ChatComposerService) -> ChatComposerService = { service ->
@@ -118,6 +82,65 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             override suspend fun sendFirstInput(request: SendRequestVariant4): AcceptedInput {
                 captured += request
                 return AcceptedInput(request.clientThreadId)
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun retypingTheSentTextDrawsInTheEditorBeforeLanding() {
+        val motion = SendMotion()
+        val inset = mutableStateOf(12.dp)
+        withDraftComposer(EditableComposerDraft(text = "?", dirty = true)) { model ->
+            openComposer(model) {
+                // Omit the overlay so only the editor can draw the glyphs and the flight waits.
+                CompositionLocalProvider(LocalSendMotion provides motion) {
+                    ChatComposerField(model, target, horizontalInset = inset.value)
+                }
+            }
+            waitExists(hasTestTag("message_input") and hasText("?"))
+            val editor = tag("message_input")
+
+            fun assertInk(text: String, visible: Boolean) {
+                editor.assertTextContains(text)
+                // Sample the first half of each question mark, clear of the trailing caret.
+                val layout = editor.textLayoutResult()
+                val pixels = editor.pixels()
+                for (index in text.indices) {
+                    val box = layout.getBoundingBox(index)
+                    val ink =
+                        (box.left.toInt() until box.center.x.toInt()).any { x ->
+                            (0 until pixels.height).any { y -> pixels[x, y].luminance() < 0.5f }
+                        }
+                    assertEquals("Glyph $index in '$text'", visible, ink)
+                }
+            }
+
+            assertInk("?", visible = true)
+            onIdle { motion.takeOff(plainText = true, opensConversation = true) }
+            val flight = checkNotNull(motion.flight)
+            assertInk("?", visible = false)
+            val originalWidth = editor.bounds().width
+            onIdle { inset.value = 36.dp }
+            val narrower = editor.bounds().width
+            assertTrue("Editor width $originalWidth to $narrower", narrower < originalWidth)
+            assertInk("?", visible = false)
+
+            onIdle { model.send(target) }
+            editor.assertTextEquals("").focus()
+            val bounds = editor.assertIsFocused().bounds()
+            compose.runWithManualClock {
+                editor.performTextInput("?")
+                nextFrameAndSettle()
+                assertInk("?", visible = true)
+                editor.performTextInput("?")
+                nextFrameAndSettle()
+                assertInk("??", visible = true)
+                editor.press(Key.Backspace)
+                nextFrameAndSettle()
+                assertInk("?", visible = true)
+                assertEquals(bounds, editor.assertIsFocused().bounds())
+                assertSame(flight, motion.flight)
             }
         }
     }
@@ -139,17 +162,10 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                         )
                     },
             )
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = EditableComposerDraft(dirty = true, text = "Ship it"),
-            wrapService = recordingFirstInputs(firstInputs),
-        ) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target, modelControls = controls)
-                }
+        val draft = EditableComposerDraft(dirty = true, text = "Ship it")
+        withDraftComposer(draft, wrapService = recordingFirstInputs(firstInputs)) { model ->
+            openComposer(model) {
+                ChatComposerField(model, target, modelControls = controls)
             }
             waitExists(hasTestTag("composer-model"))
             waitMainIdle { model.uiState.value.journal != null }
@@ -191,14 +207,10 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             val sent = firstInputs.single()
             assertEquals(1, controls.resolveSendPolicyCalls)
             assertEquals(CanonicalOptional.Present("resolved-model"), sent.model)
-            assertEquals(
-                SendRequestVariant1RunOptionsReasoningEffort.HIGH,
-                sent.runOptions?.reasoningEffort,
-            )
-            assertEquals(
-                SendRequestVariant1RunOptionsCodexServiceTier.FAST,
-                sent.runOptions?.codexServiceTier,
-            )
+            val effort = SendRequestVariant1RunOptionsReasoningEffort.HIGH
+            assertEquals(effort, sent.runOptions?.reasoningEffort)
+            val tier = SendRequestVariant1RunOptionsCodexServiceTier.FAST
+            assertEquals(tier, sent.runOptions?.codexServiceTier)
         }
     }
 
@@ -212,21 +224,14 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 catalogUnavailable = true,
             )
         val compact = mutableStateOf(false)
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = EditableComposerDraft(dirty = true, text = "Hello"),
-        ) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(
-                        model,
-                        target,
-                        modelControls = controls,
-                        compactForIme = compact.value,
-                    )
-                }
+        withDraftComposer(EditableComposerDraft(dirty = true, text = "Hello")) { model ->
+            openComposer(model) {
+                ChatComposerField(
+                    model,
+                    target,
+                    modelControls = controls,
+                    compactForIme = compact.value,
+                )
             }
             // opens == true allows opening the sheet even when enabled == false (failed catalog).
             waitExists(hasTestTag("composer-model"))
@@ -278,16 +283,10 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 renderUploadedThumbnail = false,
                 previewableLocalFile = { type, _ -> type == "text/markdown" },
             )
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft =
-                EditableComposerDraft(
-                    dirty = true,
-                    text = "Check draft",
-                    attachments = listOf(uploadedAttachment, localDoc),
-                ),
-        ) { model ->
+        val attachments = listOf(uploadedAttachment, localDoc)
+        val composerDraft =
+            EditableComposerDraft(dirty = true, text = "Check draft", attachments = attachments)
+        withDraftComposer(draft = composerDraft) { model ->
             model.writeStagedText(localDoc.key, "# Spec")
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
@@ -305,21 +304,11 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 }
             }
             val thumbnailTag = "fake-uploaded-thumbnail-file-1"
-            waitMainIdle {
-                compose
-                    .onAllNodesWithTag(thumbnailTag, useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
+            waitMainIdle { hasAny(hasTestTag(thumbnailTag), useUnmergedTree = true) }
             compose.runOnIdle { showThumbnail.value = false }
             unmergedTag(thumbnailTag).assertDoesNotExist()
             compose.runOnIdle { showThumbnail.value = true }
-            waitMainIdle {
-                compose
-                    .onAllNodesWithTag(thumbnailTag, useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
+            waitMainIdle { hasAny(hasTestTag(thumbnailTag), useUnmergedTree = true) }
 
             // Local previewable file routes to host ModalPreview without exposing preview kind.
             desc("spec.md").performClick()
@@ -380,17 +369,12 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             )
         val previews = FakeComposerAttachmentPreviews(previewableLocalFile = { _, _ -> false })
         withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = EditableComposerDraft(dirty = true, attachments = listOf(binary, oversized)),
+            EditableComposerDraft(dirty = true, attachments = listOf(binary, oversized)),
         ) { model ->
             val binFile = model.writeStagedBytes(binary.key, byteArrayOf(1, 2, 3, 4))
             val hugeFile = model.writeStagedBytes(oversized.key, byteArrayOf(5, 6, 7, 8))
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target, attachmentPreviews = previews)
-                }
+            openComposer(model) {
+                ChatComposerField(model, target, attachmentPreviews = previews)
             }
             waitExists(hasContentDescription("archive.bin"))
             desc("archive.bin").performClick()
@@ -411,21 +395,11 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
     @Test
     fun destinationPickerBlocksSameFrameSendPreservesTypedTextAndSendsNamedProject() {
         val firstInputs = mutableListOf<SendRequestVariant4>()
-        val picker =
-            FakeComposerDestinationPicker(
-                projects = mapOf("proj-1" to "Roadmap"),
-                newProjectName = "Q4 Launch",
-            )
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            wrapService = recordingFirstInputs(firstInputs),
-        ) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target, destinationPicker = picker)
-                }
+        val projects = mapOf("proj-1" to "Roadmap")
+        val picker = FakeComposerDestinationPicker(projects, newProjectName = "Q4 Launch")
+        withDraftComposer(wrapService = recordingFirstInputs(firstInputs)) { model ->
+            openComposer(model) {
+                ChatComposerField(model, target, destinationPicker = picker)
             }
             waitMainIdle { model.uiState.value.journal != null }
             val editor = tag("message_input")
@@ -465,17 +439,14 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
     fun destinationPickerDismissesOnOverlayDismissToken() {
         val picker = FakeComposerDestinationPicker(projects = mapOf("proj-1" to "Roadmap"))
         val dismissToken = mutableIntStateOf(0)
-        withDraftComposer(compose.activity, temporary.root) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(
-                        model,
-                        target,
-                        destinationPicker = picker,
-                        dismissOverlaysToken = dismissToken.intValue,
-                    )
-                }
+        withDraftComposer { model ->
+            openComposer(model) {
+                ChatComposerField(
+                    model,
+                    target,
+                    destinationPicker = picker,
+                    dismissOverlaysToken = dismissToken.intValue,
+                )
             }
             waitMainIdle { model.uiState.value.journal != null }
             tag("composer_destination").performClick()
@@ -493,18 +464,15 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
         val host = FakeComposerConversationHost()
         val controls = FakeComposerModelControls(label = "GPT Test")
         val picker = FakeComposerDestinationPicker()
-        withDraftComposer(compose.activity, temporary.root) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(
-                        model,
-                        target,
-                        modelControls = controls,
-                        destinationPicker = picker,
-                        conversationHost = host,
-                    )
-                }
+        withDraftComposer { model ->
+            openComposer(model) {
+                ChatComposerField(
+                    model,
+                    target,
+                    modelControls = controls,
+                    destinationPicker = picker,
+                    conversationHost = host,
+                )
             }
             waitMainIdle {
                 host.activeEditor?.invoke() === model && model.uiState.value.journal != null
@@ -550,23 +518,9 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
     @Test
     fun slashWorkflowsAndChromeProfilesWorkAtEditorBoundaryAlongsideModelAndDestination() {
         val workflow = ComposerWorkflowChoice(id = "wf-1", name = "deploy", displayName = "Deploy")
-        val workflows =
-            FakeWorkflowCatalog(
-                ComposerWorkflowState(
-                    snapshot = ComposerWorkflowCatalogSnapshot(workflows = listOf(workflow)),
-                ),
-            )
-        val chrome = FakeChromeProfiles(initialEnabled = true)
-        val mentions =
-            ComposerMentions(
-                directory = emptyComposerMentionDirectory(),
-                loadComputers = null,
-                loadArtifacts = null,
-                invalidations = emptyFlow(),
-                authorized = { true },
-                sessionFailure = { throw it },
-                chromeProfiles = chrome,
-            )
+        val snapshot = ComposerWorkflowCatalogSnapshot(workflows = listOf(workflow))
+        val workflows = FakeWorkflowCatalog(ComposerWorkflowState(snapshot))
+        val chrome = FakeChromeProfiles()
         val computer = ComposerMentionTarget.Computer(MentionDeviceId, "Mac")
         val initialDraft =
             EditableComposerDraft(
@@ -577,22 +531,17 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
         val controls = FakeComposerModelControls(label = "GPT Test")
         val picker = FakeComposerDestinationPicker(projects = mapOf("proj-1" to "Roadmap"))
         withDraftComposer(
-            compose.activity,
-            temporary.root,
             draft = initialDraft,
-            mentionSource = mentions,
+            mentionSource = chrome.mentions(),
             workflowCatalog = workflows,
         ) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(
-                        model,
-                        target,
-                        modelControls = controls,
-                        destinationPicker = picker,
-                    )
-                }
+            openComposer(model) {
+                ChatComposerField(
+                    model,
+                    target,
+                    modelControls = controls,
+                    destinationPicker = picker,
+                )
             }
             waitMainIdle { model.uiState.value.mentions(target).size == 1 }
 
@@ -613,12 +562,12 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             val chromeRow = hasText(str(R.string.composer_chrome_profiles)) and hasClickAction()
             waitExists(chromeRow)
             node(chromeRow).performScrollTo().performClick()
-            waitMainIdle { chrome.observations.size == 1 }
+            waitMainIdle { chrome.activeObservations.size == 1 }
 
             // Select profile while current, then reject Apply if read becomes stale.
             var readCurrent = true
             compose.runOnIdle {
-                chrome.observations.single().value =
+                chrome.activeObservations.single().value =
                     ComposerChromeProfileRead.Available(
                         profiles = listOf(workProfile, personalProfile),
                         isCurrent = { readCurrent },

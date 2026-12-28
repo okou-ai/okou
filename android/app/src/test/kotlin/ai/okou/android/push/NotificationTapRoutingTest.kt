@@ -9,6 +9,7 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.conversation.R as ConversationR
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -50,7 +51,6 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         workspaceId: String = "org-a",
         threadId: String = THREAD_A,
         runId: String = RUN_A,
-        notificationId: String = "$runId:completed",
     ): Intent =
         Intent(app, MainActivity::class.java).apply {
             flags =
@@ -61,7 +61,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, workspaceId)
             putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, threadId)
             putExtra(PushNotificationRenderer.EXTRA_RUN_ID, runId)
-            putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "$runId:completed")
         }
 
     private fun awaitPendingCleared() = waitMainIdle { app.notificationTaps.pending.value == null }
@@ -227,8 +227,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             assertNull(app.notificationTaps.pending.value)
             scenario.onActivity { assertNull(extractNotificationDestination(it.intent)) }
             // Back from notification-opened chat returns to workspace list.
-            clickBack()
-            waitMainText("New Message")
+            clickBackAndExpect { waitMainText("New Message") }
 
             // Configuration change (recreate) must not replay the consumed launch tap and must
             // pass Debug SavedStatePolicy verification.
@@ -347,7 +346,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             },
         )
         val missingMessage = app.getString(UiR.string.history_missing)
-        val readFailure = app.getString(R.string.history_failed)
+        val readFailure = app.getString(ConversationR.string.history_failed)
         ActivityScenario.launch<MainActivity>(
                 notificationTapIntent(threadId = THREAD_MISSING, runId = RUN_B),
             )
@@ -378,8 +377,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             waitMainIdle { historyGate.started.isCompleted }
             assertDisplayedWithout(partialText("Known reply"), text(missingRun))
 
-            historyGate.release.complete(Unit)
-            waitMainText(missingRun)
+            historyGate.release.signalAndAwait { waitMainText(missingRun) }
             partialText("Known reply").assertIsDisplayed()
         }
     }
@@ -438,8 +436,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             }
             text(missingRun).assertDoesNotExist()
 
-            secondReadGate.release.complete(Unit)
-            waitMainText("Second reply", substring = true)
+            secondReadGate.release.signalAndAwait { waitMainText("Second reply", substring = true) }
             text(missingRun).assertDoesNotExist()
         }
     }
@@ -521,7 +518,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             waitMainText("Open reply A", substring = true)
             val renameLabel = app.getString(ChatListR.string.chat_rename_confirm)
             desc("Chat actions").performClick()
-            val manageLabel = app.getString(ChatListR.string.chat_manage)
+            val manageLabel = app.getString(UiR.string.chat_manage)
             awaitMainMatch(hasText(manageLabel)).performClick()
             awaitMainMatch(hasText(renameLabel)).assertIsDisplayed()
             secondRunReady = true

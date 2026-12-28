@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.connectors.CompleteConnectorOauthRequest
 import ai.okou.android.api.generated.connectors.ConnectorAccountConnectionStatus
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1Kind
@@ -98,8 +99,6 @@ import ai.okou.android.api.generated.connectors.ConnectorNoAuthRequestAccountVar
 import ai.okou.android.api.generated.connectors.ConnectorNoAuthRequestAccountVariant1Intent
 import ai.okou.android.api.generated.connectors.ConnectorNoAuthRequestAccountVariant2
 import ai.okou.android.api.generated.connectors.ConnectorNoAuthRequestAccountVariant2Intent
-import ai.okou.android.api.generated.connectors.ConnectorOauthCallbackQuery
-import ai.okou.android.api.generated.connectors.ConnectorOauthCallbackQueryResponseMode
 import ai.okou.android.api.generated.connectors.ConnectorOauthCallbackVariant1
 import ai.okou.android.api.generated.connectors.ConnectorOauthCallbackVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOauthCompletionQueryVariant1
@@ -177,7 +176,6 @@ import ai.okou.android.api.generated.connectors.connectorAccountImpact
 import ai.okou.android.api.generated.connectors.connectorAccountInspect
 import ai.okou.android.api.generated.connectors.connectorAccountPolicies
 import ai.okou.android.api.generated.connectors.connectorAccounts
-import ai.okou.android.api.generated.connectors.connectorOauthCallback
 import ai.okou.android.api.generated.connectors.connectorOauthCompletion
 import ai.okou.android.api.parseHttpsUrl
 import kotlin.time.Duration
@@ -475,6 +473,7 @@ data class CustomConnectorDefinition(
     val fields: List<CustomConnectorField>,
     val integrationManaged: Boolean,
     val managedStatus: CustomConnectorManagedStatus?,
+    val updatedAt: Instant,
     val kind: CustomConnectorKind = CustomConnectorKind.Http,
     val endpoint: String? = null,
     val prefixTemplates: List<String> = emptyList(),
@@ -686,7 +685,7 @@ class ConnectorService(
                     transport.read(service) {
                         connectorAccountInspect(
                             it,
-                            ConnectorAccountInspectionRequest(batch),
+                            ConnectorAccountInspectionRequest(selections = batch),
                             ConnectorAccountInspectQuery(),
                         )
                     }
@@ -759,21 +758,18 @@ class ConnectorService(
         if (definition.integrationManaged) {
             throw ApiFailure.Http(404, null, null, null)
         }
-        return ConnectorServiceDetail(
-            entry = definition.toConnectorEntry(),
-            methods = emptyList(),
-            hasPermissions = false,
-            customDefinition = definition,
-        )
+        return definition.toServiceDetail()
     }
 
     suspend fun accounts(
         slug: String,
         onPoliciesUnavailable: () -> Unit = {},
-    ): List<ConnectorSavedAccount> = accounts(ConnectorTarget.Builtin(slug), onPoliciesUnavailable)
+    ): List<ConnectorSavedAccount> =
+        accounts(ConnectorTarget.Builtin(slug), onPoliciesUnavailable = onPoliciesUnavailable)
 
     suspend fun accounts(
         target: ConnectorTarget,
+        onListStart: () -> Unit = {},
         onPoliciesUnavailable: () -> Unit = {},
     ): List<ConnectorSavedAccount> {
         val policies =
@@ -785,6 +781,7 @@ class ConnectorService(
                 onPoliciesUnavailable()
                 emptyMap()
             }
+        onListStart()
         return accounts(target, policies)
     }
 
@@ -1075,6 +1072,7 @@ class ConnectorService(
         target: ConnectorAccountTarget,
         method: ConnectorAuthMethod,
         values: Map<String, String>,
+        proof: ConnectorOAuthProof,
         allowNativeApp: Boolean = true,
     ): ConnectorAuthorization {
         reverify()
@@ -1082,7 +1080,8 @@ class ConnectorService(
             target.slug ?: throw IllegalArgumentException("Built-in connector target required")
         val id = target.connectionId
         return when (method.grantKind) {
-            ConnectorAuthGrantKind.AuthCode -> startAuthCode(slug, id, method.id, allowNativeApp)
+            ConnectorAuthGrantKind.AuthCode ->
+                startAuthCode(slug, id, method.id, allowNativeApp, proof)
             ConnectorAuthGrantKind.OpenIdAuth -> {
                 val account =
                     if (id == null)
@@ -1104,6 +1103,7 @@ class ConnectorService(
                                 account,
                                 nativeCallback =
                                     ConnectorOpenIdStartRequestNativeCallback.ANDROID_HTTPS,
+                                completion = proof.binding,
                             ),
                         )
                     }
@@ -1133,6 +1133,7 @@ class ConnectorService(
                                 account,
                                 nativeCallback =
                                     ConnectorAutomaticStartRequestNativeCallback.ANDROID_HTTPS,
+                                completion = proof.binding,
                             ),
                         )
                     }
@@ -1246,10 +1247,12 @@ class ConnectorService(
     internal suspend fun startBrowserOAuthFallback(
         target: ConnectorAccountTarget,
         methodId: String,
+        proof: ConnectorOAuthProof,
     ): ConnectorAuthorization.Browser {
         val slug =
             target.slug ?: throw IllegalArgumentException("Built-in connector target required")
-        val response = requestOauthStart(slug, target.connectionId, methodId, nativeApp = null)
+        val response =
+            requestOauthStart(slug, target.connectionId, methodId, nativeApp = null, proof = proof)
         return ConnectorAuthorization.Browser(
             authorizationUrl(response.authorizationUrl),
             response.oauthAttemptId,
@@ -1261,6 +1264,7 @@ class ConnectorService(
         connectionId: String?,
         methodId: String,
         allowNativeApp: Boolean,
+        proof: ConnectorOAuthProof,
     ): ConnectorAuthorization {
         val requestGoogleNative = allowNativeApp && isGoogleNativeConnector(slug)
         val requestStravaNative = allowNativeApp && isStravaNativeConnector(slug)
@@ -1270,7 +1274,7 @@ class ConnectorService(
             } else {
                 null
             }
-        val response = requestOauthStart(slug, connectionId, methodId, nativeApp)
+        val response = requestOauthStart(slug, connectionId, methodId, nativeApp, proof)
         when (val native = response.nativeAppAuthorization) {
             null -> Unit
             is ConnectorOauthStartNativeAppAuthorizationVariant2 -> {
@@ -1321,6 +1325,7 @@ class ConnectorService(
         connectionId: String?,
         methodId: String,
         nativeApp: ConnectorOauthStartRequestNativeAppAuthorization?,
+        proof: ConnectorOAuthProof,
     ): ConnectorOauthStart {
         val account =
             if (connectionId == null)
@@ -1340,27 +1345,15 @@ class ConnectorService(
                     methodId,
                     nativeCallback = ConnectorOauthStartRequestNativeCallback.ANDROID_HTTPS,
                     nativeAppAuthorization = nativeApp,
+                    completion = proof.binding,
                     account = account,
                 ),
             )
         }
     }
 
-    internal suspend fun completeGoogleNative(slug: String, state: String, code: String) {
-        when (
-            val result =
-                transport.write(service) {
-                    connectorOauthCallback(
-                        it,
-                        slug,
-                        ConnectorOauthCallbackQuery(
-                            code = code,
-                            state = state,
-                            responseMode = ConnectorOauthCallbackQueryResponseMode.JSON,
-                        ),
-                    )
-                }
-        ) {
+    internal suspend fun completeOAuth(request: CompleteConnectorOauthRequest) {
+        when (val result = transport.write(service) { completeConnectorOauth(it, request) }) {
             is ConnectorOauthCallbackVariant1 -> Unit
             is ConnectorOauthCallbackVariant2 ->
                 throw ApiFailure.Http(
@@ -1496,6 +1489,7 @@ class ConnectorService(
     internal suspend fun startCustomOAuth(
         customConnectorId: String,
         connectionId: String?,
+        proof: ConnectorOAuthProof,
     ): CustomConnectorOAuthStartResult {
         reverify()
         val account =
@@ -1514,7 +1508,7 @@ class ConnectorService(
                     customConnectorOauthStart(
                         it,
                         customConnectorId,
-                        CustomConnectorOauthStartRequest(account),
+                        CustomConnectorOauthStartRequest(account, completion = proof.binding),
                         headerXOkouNativeConnectorCallback =
                             ApiHeaders.NATIVE_CONNECTOR_CALLBACK_ANDROID,
                     )
@@ -1619,11 +1613,15 @@ class ConnectorService(
     internal suspend fun updateCustomConnector(
         id: String,
         input: CustomConnectorWriteInput,
+        beforeWrite: () -> Unit,
     ): CustomConnectorDefinition {
         val body = input.toUpdateRequest()
         val definition =
             transport
-                .write(service, success = 200) { customConnectorUpdate(it, id, body) }
+                .write(service, success = 200) {
+                    beforeWrite()
+                    customConnectorUpdate(it, id, body)
+                }
                 .toDefinition()
         if (!definition.id.equals(id, ignoreCase = true) || definition.integrationManaged) {
             throw ApiFailure.IncompatibleResponse()
@@ -1716,6 +1714,14 @@ private fun ConnectorOverviewItem.customDirectoryEntry(id: String) =
         rank = null,
         icon = null,
         target = ConnectorTarget.Custom(id),
+    )
+
+internal fun CustomConnectorDefinition.toServiceDetail() =
+    ConnectorServiceDetail(
+        entry = toConnectorEntry(),
+        methods = emptyList(),
+        hasPermissions = false,
+        customDefinition = this,
     )
 
 fun CustomConnectorDefinition.toConnectorEntry(): ConnectorEntry =
@@ -1930,6 +1936,7 @@ private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
             },
         integrationManaged = integrationManaged,
         managedStatus = managedStatus,
+        updatedAt = Instant.parse(updatedAt),
         kind =
             when (kind) {
                 WireCustomConnectorKind.HTTP -> CustomConnectorKind.Http

@@ -13,6 +13,7 @@ import {
   type DesktopPrivacy,
 } from "../lib/desktop/privacy.ts";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
+import { createStreamWriter } from "./open-browser-stream.ts";
 import { desktopCapabilities } from "./remote-desktop-video.ts";
 import { interactiveChannel } from "@okouai/core/node-tunnel/browser";
 import type {
@@ -60,27 +61,18 @@ function sender(
   stop: () => void,
   signal: AbortSignal,
 ) {
-  let pending = Promise.resolve();
   let queued = 0;
   let tail:
     { data: Uint8Array<ArrayBuffer>; merge: "motion" | "scroll" } | undefined;
-  async function writeAfter(
-    previous: Promise<void>,
-    data: Uint8Array<ArrayBuffer>,
-  ) {
-    await previous;
+  const writer = createStreamWriter(async (data: Uint8Array<ArrayBuffer>) => {
     if (tail?.data === data) {
       tail = undefined;
     }
-    if (!signal.aborted) {
-      const [outcome] = await Promise.allSettled([channel.write(data)]);
-      if (outcome.status === "rejected") {
-        stop();
-      }
-    }
+    signal.throwIfAborted();
+    await channel.write(data);
     queued -= data.length;
-  }
-  return (data: Uint8Array<ArrayBuffer>, merge?: "motion" | "scroll") => {
+  }, signal);
+  function send(data: Uint8Array<ArrayBuffer>, merge?: "motion" | "scroll") {
     if (merge && tail?.merge === merge && mergeInput(tail.data, data)) {
       return;
     }
@@ -91,26 +83,31 @@ function sender(
       stop();
       return;
     }
-    pending = writeAfter(pending, data);
-  };
+    writer.enqueue(data);
+  }
+  return { send, done: writer.done };
 }
 
 type Channel = ReturnType<typeof interactiveChannel>;
+type Send = ReturnType<typeof sender>["send"];
 
 async function negotiate(
   channel: Channel,
   resolution: CaptureHeight,
   switching: boolean,
   feedback: boolean,
+  signal: AbortSignal,
 ) {
   if (new TextDecoder().decode(await channel.read(4)) !== "OKS2") {
     throw new Error("Unsupported desktop protocol");
   }
+  signal.throwIfAborted();
   const flags =
     (await desktopCapabilities()) |
     ((captureHeights.indexOf(resolution) + 1) << 3) |
     (switching ? 32 : 0) |
     (feedback ? 64 : 0);
+  signal.throwIfAborted();
   await channel.write(Uint8Array.of(flags));
   const header = new DataView((await channel.read(6)).buffer);
   const width = header.getUint16(0);
@@ -161,17 +158,20 @@ async function receiveFrames(
     picture(data: ArrayBuffer, key: boolean, elapsed?: number): void;
     shape(data: Uint8Array<ArrayBuffer>): void;
   },
-  send: ReturnType<typeof sender>,
+  send: Send,
   lifetime: AbortSignal,
 ) {
   while (!lifetime.aborted) {
     const packet = new DataView((await channel.read(5)).buffer);
+    lifetime.throwIfAborted();
     const kind = packet.getUint8(0);
     const size = packet.getUint32(1);
     if (kind === 0 && !size) {
       send(Uint8Array.of(0));
     } else if (kind === 3 && size <= 65_536) {
-      video.shape(await channel.read(size));
+      const shape = await channel.read(size);
+      lifetime.throwIfAborted();
+      video.shape(shape);
     } else if (
       kind === 4 &&
       video.configure &&
@@ -188,9 +188,11 @@ async function receiveFrames(
       video.privacy(status);
     } else if (kind === 5 && video.feedback) {
       const { data, elapsed } = await readProbe(channel, size);
+      lifetime.throwIfAborted();
       video.picture(data, false, elapsed);
     } else if ((kind === 1 || kind === 2) && size && size <= 16 * 1024 * 1024) {
       const data = (await channel.read(size)).buffer;
+      lifetime.throwIfAborted();
       video.picture(data, kind === 1);
     } else {
       throw new Error("Invalid desktop packet");
@@ -226,7 +228,7 @@ function workerDecoder(
   element: HTMLElement,
   canvas: HTMLCanvasElement,
   codec: number,
-  send: ReturnType<typeof sender>,
+  send: Send,
   owner: WorkerOwner,
 ) {
   const worker = new Worker(
@@ -334,7 +336,7 @@ interface SurfaceOptions {
   readonly element: HTMLElement;
   readonly localCursor: boolean;
   readonly session: NodeTunnelSession;
-  readonly send: ReturnType<typeof sender>;
+  readonly send: Send;
   readonly codec: number;
   readonly switching: boolean;
   readonly feedback: boolean;
@@ -764,33 +766,38 @@ export async function runDesktopClient(
       resolution,
       switching,
       feedback,
+      lifetime,
     );
     lifetime.throwIfAborted();
-    const send = sender(channel, stop, lifetime);
     // OKS2 selects the in-stream video channel with a zero-length offer.
     await channel.write(new Uint8Array(4));
     lifetime.throwIfAborted();
     failure = "disconnected";
-    await streamDesktop(
-      options,
-      {
-        element,
-        localCursor,
-        session,
-        send,
-        codec,
-        switching,
-        feedback,
-        width,
-        height,
-        stop,
-      },
-      channel,
-      lifetime,
-      update,
-    );
+    const { send, done } = sender(channel, stop, lifetime);
+    await Promise.all([
+      done,
+      streamDesktop(
+        options,
+        {
+          element,
+          localCursor,
+          session,
+          send,
+          codec,
+          switching,
+          feedback,
+          width,
+          height,
+          stop,
+        },
+        channel,
+        lifetime,
+        update,
+      ),
+    ]);
   }
-  await Promise.allSettled([run()]);
-  stop();
-  update(failure);
+  await run().finally(() => {
+    stop();
+    update(failure);
+  });
 }

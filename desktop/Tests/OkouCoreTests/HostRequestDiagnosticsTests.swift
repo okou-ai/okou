@@ -2,7 +2,7 @@ import XCTest
 
 @testable import OkouCore
 
-private final class StateClock: @unchecked Sendable {
+final class StateClock: @unchecked Sendable {
   private let lock = NSLock()
   private var continuous = ContinuousClock.now
   private var awake = SuspendingClock.now

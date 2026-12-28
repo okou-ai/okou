@@ -1,3 +1,4 @@
+import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
@@ -30,6 +31,7 @@ export const customConnectorOAuthStartResultSchema = object({
 });
 
 interface CustomOAuthStart {
+  readonly completionBinding?: ConnectorOAuthBinding;
   readonly definitionUpdatedAt: Date;
   readonly orgId: string;
   readonly userId: string;
@@ -107,12 +109,13 @@ export function customConnectorOAuthStartSql(args: CustomOAuthStart) {
           state, custom_connector_id, storage_version, auth_method, user_id,
           org_id, redirect_uri, authorization_url,
           oauth_requested_scopes, code_verifier, oauth_context, account_mutation,
-          expires_at
+          completion_binding, expires_at
         )
         SELECT ${args.state}, ${definition.id}, ${definition.storageVersion}, 'oauth',
           ${args.userId}, ${args.orgId}, ${args.redirectUri}, ${args.authorizationUrl},
           ${args.oauthRequestedScopes ?? null}, ${args.codeVerifier ?? null},
           ${args.oauthContext}, ${JSON.stringify(args.account)}::jsonb,
+          ${args.completionBinding ? JSON.stringify(args.completionBinding) : null}::jsonb,
           ${args.expiresAt.toISOString()}::timestamp
         FROM ${definition} WHERE ${admitted}
         RETURNING id
@@ -120,22 +123,6 @@ export function customConnectorOAuthStartSql(args: CustomOAuthStart) {
     SELECT ${contractValid} AS "contractValid", ${accountPresent} AS "accountPresent",
       (SELECT id FROM oauth_start_inserted) AS "oauthStateId"
   `;
-}
-
-export function customConnectorOAuthStartFromRow(
-  oauthState: { readonly id: string } | undefined,
-  account: ConnectorAccountMutationIntent,
-  expiresAt: Date,
-) {
-  if (!oauthState) {
-    throw new Error("Failed to create connector OAuth state");
-  }
-  return {
-    kind: "ready" as const,
-    oauthAttemptId: oauthState.id,
-    connectionId: account.intent === "add" ? oauthState.id : null,
-    expiresAt,
-  };
 }
 
 export interface CustomConnectorOAuthConnectionReadIdentity {

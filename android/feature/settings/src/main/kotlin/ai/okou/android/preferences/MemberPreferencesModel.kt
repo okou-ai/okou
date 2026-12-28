@@ -6,6 +6,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.settings.SettingsRefreshFailure
 import androidx.lifecycle.ViewModel
@@ -342,7 +343,7 @@ class MemberPreferencesModel(
                 if (!current()) return@launch
                 when (action) {
                     DebugRunRequest.Refresh -> {
-                        if (!syncDebugRun(null) && current()) {
+                        if (!syncDebugRun(action) && current()) {
                             mutable.value =
                                 mutable.value.copy(
                                     debugRunRefreshFailure = SettingsRefreshFailure(),
@@ -350,7 +351,7 @@ class MemberPreferencesModel(
                         }
                     }
                     is DebugRunRequest.Enable -> {
-                        if (syncDebugRun(action.duration) || !current()) return@launch
+                        if (syncDebugRun(action) || !current()) return@launch
                         saveNotices.value += PreferenceSaveNotice(setOf(PreferenceField.DebugRun))
                         // The single readback is part of this tap and also serves any queued
                         // refresh.
@@ -370,15 +371,23 @@ class MemberPreferencesModel(
         job.start()
     }
 
-    private suspend fun syncDebugRun(duration: DebugRunDuration?): Boolean {
+    private suspend fun syncDebugRun(action: DebugRunRequest?): Boolean {
         try {
             val response =
-                if (duration == null) service.preferences()
-                else service.updatePreferences(MemberPreferencesUpdate(debugRunDuration = duration))
+                when (action) {
+                    DebugRunRequest.Refresh ->
+                        readWithBoundedRetry(::current) { service.preferences() }
+                    is DebugRunRequest.Enable ->
+                        service.updatePreferences(
+                            MemberPreferencesUpdate(debugRunDuration = action.duration),
+                        )
+                    null -> service.preferences()
+                }
             currentCoroutineContext().ensureActive()
             if (!current()) return false
             val until = response.debugRunUntil
-            if (duration != null && until == null) throw ApiFailure.IncompatibleResponse()
+            if (action is DebugRunRequest.Enable && until == null)
+                throw ApiFailure.IncompatibleResponse()
             // A full refresh during Settings could discard device-only appearance choices.
             val state = mutable.value
             mutable.value = state.copy(confirmed = state.confirmed.copy(debugRunUntil = until))

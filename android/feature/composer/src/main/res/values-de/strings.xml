@@ -10,7 +10,6 @@
     </plurals>
     <string name="composer_accept_followup">Vorschlag übernehmen</string>
     <string name="composer_empty_prompt">Wobei kann ich helfen?</string>
-    <string name="composer_first_send_rejected">Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.</string>
     <string name="composer_message">Nachricht</string>
     <string name="composer_model_attention">Modelleinstellungen müssen geprüft werden</string>
     <string name="composer_model_settings">Modelleinstellungen</string>

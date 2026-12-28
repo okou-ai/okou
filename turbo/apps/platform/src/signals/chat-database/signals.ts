@@ -215,6 +215,17 @@ export const reloadIndexedDbDiagnostics$ = command(({ set }): void => {
   });
 });
 
+/** A single local read never starts a thread sync. */
+export function createCachedChatEvent$(threadId: string, eventId: string) {
+  return computed(async (get) => {
+    await get(chatDatabaseReady$);
+    return get(installedChatDatabaseRuntime$).readCachedChatEvent(
+      threadId,
+      eventId,
+    );
+  });
+}
+
 export const indexedDbDiagnostics$ = computed(
   async (get): Promise<IndexedDbDiagnostics> => {
     get(internalReloadIndexedDbDiagnostics$);

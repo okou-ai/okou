@@ -40,7 +40,7 @@ class PreviewOverlayStackTest {
     }
 
     @Test
-    fun aLinkedFileRisesAsItsOwnPreviewAndAnArchiveEntryIsPushedInsideTheOpenOne() = runTest {
+    fun linkedFileAndArchiveEntryOverlaysUseStandardPushPop() = runTest {
         val stack = newStack()
         val entry = stack.open("a.pdf" to byteArrayOf(1), "b.png" to byteArrayOf(2))
         val linked =
@@ -51,17 +51,17 @@ class PreviewOverlayStackTest {
                 visit = ArtifactPreviewVisit(null, listOf(ArtifactPreviewEntry("b", "b.pdf")), 0),
                 initiallyExpanded = false,
             )
-        fun motion(moving: Any) =
-            WorkspacePageDirection.entries
-                .map { direction ->
-                    val push = direction == WorkspacePageDirection.Push
-                    val from = if (push) "page" else moving
-                    previewOverlayTransition(from, if (push) moving else "page", direction)!!.motion
-                }
-                .distinct()
-                .single()
-        assertEquals(WorkspacePageMotion.Preview, motion(linked))
-        assertEquals(WorkspacePageMotion.Standard, motion(entry))
+        for (moving in listOf<Any>(linked, entry)) {
+            assertEquals(
+                WorkspacePageDirection.Push,
+                previewOverlayTransition("page", moving, WorkspacePageDirection.Push),
+            )
+            assertEquals(
+                WorkspacePageDirection.Pop,
+                previewOverlayTransition(moving, "page", WorkspacePageDirection.Pop),
+            )
+        }
+        assertEquals(WorkspacePageDirection.Push, previewOverlayTransition(linked, linked, null))
         assertNull(previewOverlayTransition("page", entry, null))
         stack.clear()
     }
@@ -69,12 +69,16 @@ class PreviewOverlayStackTest {
     @Test
     fun tableKeepsItsDatabaseAndOldTapCannotOpenAnotherDatabaseWithTheSameTable() = runTest {
         val db = temporary.newFile("notes.db")
-        BundledSQLiteDriver().open(db.path).use { it.execSQL("CREATE TABLE notes (body TEXT)") }
+        BundledSQLiteDriver().open(db.path).use {
+            it.execSQL("CREATE TABLE notes (body TEXT)")
+            it.execSQL("CREATE VIEW recent AS SELECT body FROM notes")
+        }
         val stack = newStack()
         val layer = stack.open("a.db" to db.readBytes(), "b.db" to db.readBytes())
         stack.prepareEntry(layer, 0)
         val first = layer.selection
         val database = first.prepared.inspection as ArtifactContent.Sqlite
+        assertFalse(stack.openNestedTable(first, database.index.views.single().key, true, false))
         val key = database.index.tables.single().key
         assertTrue(stack.openNestedTable(first, key, true, false))
         val table = checkNotNull(stack.sqliteTableOverlay)

@@ -7,12 +7,23 @@ import { orgReadRoutes } from "../org-read";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { projectRoutes } from "../projects";
+import { chatEventsRoutes } from "../chat-events";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { v7 } from "uuid";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { publicRunOwner } from "./helpers/public-run-owner";
+import {
+  generatedStripeSubscriptionId,
+  postSubscriptionInvoicePaid,
+} from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
@@ -22,12 +33,15 @@ import {
 } from "@okouai/api-contracts/contracts/computer-use";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { computerUseAccessChangedEvent } from "@okouai/api-contracts/contracts/realtime";
+import {
+  computerUseAccessChangedEvent,
+  computerUseWorkspacesChangedEvent,
+} from "@okouai/api-contracts/contracts/realtime";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   accept,
@@ -42,16 +56,20 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import webClientCompatibility from "../../../lib/web-client-compatibility.json";
 import androidCompatibility from "../../../lib/android-client-compatibility.json";
 import { env, mockEnv } from "../../../lib/env";
-import { mockNow, nowDate } from "../../../lib/time";
+import { mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { authMeRoutes } from "../auth-me";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { computerUseRoutes } from "../computer-use";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
+import { serveAblyPresence } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
-import { countPublishedTo } from "./helpers/realtime-publications";
+import {
+  countPublishedTo,
+  publishedChannelMessages,
+} from "./helpers/realtime-publications";
 
 const context = testContext();
 const previousDesktopVersion = "1.49.0";
@@ -2365,157 +2383,195 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
-  it(
-    "approves one remote batch atomically across devices without replaying or overriding policy",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+  describe("Remote batch approval", () => {
+    async function startBatchRun() {
       const { owner, oauthHeaders } = standaloneOwner();
-      const chat = await publicChatActor(context, {
-        actor: owner,
-        skipPersonalModel: true,
-      });
-      const first = await registerShareableNode(oauthHeaders);
-      const second = await registerShareableNode(oauthHeaders);
-      signInAndroid(owner);
-      const phone = await accept(
-        deviceHost().register({ headers: sessionHeaders, body: androidBody() }),
-        [200],
-      );
-      await chat.requestSendEvent(
-        owner,
-        {
-          prompt: "Check the devices",
-          model: null,
-          clientEventId: randomUUID(),
-        },
-        [201],
-      );
-      const execution = await createRunsApi(context).nextReceivedExecution(
-        chat.runnerGroup,
-      );
-      chat.rememberExecution(execution.runId, execution.sandboxToken);
-      const headers = {
-        authorization: "Bearer " + okouTokenFromExecution(execution),
-      };
-      signInDesktop(owner);
-      const client = setupApp({ context, routes: remoteDevicesRoutes })(
-        remoteDevicesContract,
-      );
-      const {
-        body: { chatThreadId },
-      } = await accept(client.listForRun({ headers, query: {} }), [200]);
-      context.mocks.ably.presenceGet.mockResolvedValue({
-        items: [
-          {
-            clientId: owner.userId,
-            timestamp: nowDate().getTime(),
-            data: { ablyLatencyMs: 37 },
-          },
-        ],
-      });
-      const request = {
-        actionId: randomUUID(),
-        threadId: chatThreadId,
-        callbackPrompt: "Check the devices",
-        items: JSON.stringify([
-          {
-            deviceId: first,
-            service: "control",
-            operations: ["exec", "fs", "desktop", "resources"],
-            reason: "Check build",
-          },
-          ...[first, second, phone.body.hostId].map((deviceId) => {
-            return {
-              deviceId,
-              service: "network",
-              operations: ["forward"],
-              reason: "Transfer",
-            };
-          }),
-        ]),
-      };
-      await accept(client.requestBatch({ headers, body: request }), [204]);
-      const approve = () => {
-        return client.approveBatch({
-          headers: sessionHeaders,
-          body: { ...request, expiresIn: "24h" },
-        });
-      };
-      const change = (action: "ask" | "deny") => {
-        return client.setServiceAccess({
-          headers: sessionHeaders,
-          params: { deviceId: second },
-          body: { service: "forward", action },
-        });
-      };
-      const read = async () => {
-        return (await accept(client.list({ headers: sessionHeaders }), [200]))
-          .body.devices;
-      };
-      await accept(change("deny"), [204]);
-      await accept(approve(), [409]);
-      expect(
-        (await read()).find((d) => {
-          return d.id === first;
+      const runOwner = publicRunOwner(context, owner);
+      const { chat, chatCallbacks } = createChatEventsFixture(context);
+      const runs = createRunsApi(context);
+      chatCallbacks.acceptChatObjectStorage();
+      chatCallbacks.disableVapid();
+      runs.acceptStorageDownloads();
+      runs.acceptTelemetryIngest();
+      // The paid invoice supplies both the device quota and Run credits.
+      const [runnerGroup] = await Promise.all([
+        runs.configureRunnerGroup(),
+        postSubscriptionInvoicePaid(context.signal, {
+          orgId: owner.orgId,
+          userId: owner.userId,
+          tier: "pro",
+          customerId: apiTestStripeCustomerId(owner.orgId),
+          subscriptionId: generatedStripeSubscriptionId(),
+          currentPeriodEnd: new Date(now() + 30 * 86_400_000),
         }),
-      ).toMatchObject({ accessAllowed: false });
-      await accept(change("ask"), [204]);
-      await accept(
-        client.approveBatch({
-          headers: sessionHeaders,
-          body: { ...request, callbackPrompt: "Changed", expiresIn: "always" },
-        }),
-        [409],
-      );
-      await accept(approve(), [204]);
-      const audit = setupApp({ context, routes: auditEventsRoutes })(
-        auditEventsContract,
-      );
-      const history = await accept(
-        audit.list({
-          headers: sessionHeaders,
-          query: { action: "device.access_changed" },
-        }),
-        [200],
-      );
-      expect(history.body.events).toHaveLength(3);
-      expect(
-        history.body.events.map(({ connectionId, connectionKind }) => {
-          return [connectionId, connectionKind];
-        }),
-      ).toStrictEqual(
-        expect.arrayContaining([
-          [first, "standalone"],
-          [second, "standalone"],
-          [phone.body.hostId, "android"],
-        ]),
-      );
-      const devices = await read();
-      const deadline = devices.find((d) => {
-        return d.id === first;
-      })?.resourcePolicy?.expiresAt;
-      expect(Date.parse(deadline ?? "") - nowDate().getTime()).toBeGreaterThan(
-        23 * 3_600_000,
-      );
-      expect(
-        devices.find((d) => {
-          return d.id === second;
-        })?.services,
-      ).toStrictEqual([
-        { service: "exec", action: "ask", expiresAt: null },
-        { service: "fs", action: "ask", expiresAt: null },
-        { service: "forward", action: "allow", expiresAt: deadline },
-        { service: "desktop", action: "ask", expiresAt: null },
       ]);
-      await accept(change("ask"), [204]);
-      await accept(approve(), [409]);
-      expect(
-        (await read()).find((d) => {
-          return d.id === second;
-        }),
-      ).toMatchObject({ accessAllowed: false });
-    },
-  );
+      return runOwner.run(async () => {
+        const sent = await chat.requestSendEvent(
+          owner,
+          {
+            prompt: "Check the devices",
+            model: null,
+            clientEventId: randomUUID(),
+          },
+          [201],
+        );
+        if (sent.status !== 201) {
+          throw new Error("Expected an accepted chat send");
+        }
+        const execution = await runs.nextReceivedExecution(runnerGroup);
+        runOwner.rememberExecution(execution.runId, execution.sandboxToken);
+        return {
+          owner,
+          oauthHeaders,
+          threadId: sent.body.threadId,
+          headers: {
+            authorization: "Bearer " + okouTokenFromExecution(execution),
+          },
+        };
+      });
+    }
+
+    let batch: Awaited<ReturnType<typeof startBatchRun>>;
+    beforeEach(async () => {
+      batch = await startBatchRun();
+    }, TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE);
+
+    it(
+      "approves one remote batch atomically across devices without replaying or overriding policy",
+      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      async () => {
+        const { owner, oauthHeaders, threadId, headers } = batch;
+        const first = await registerShareableNode(oauthHeaders);
+        const second = await registerShareableNode(oauthHeaders);
+        signInAndroid(owner);
+        const phone = await accept(
+          deviceHost().register({
+            headers: sessionHeaders,
+            body: androidBody(),
+          }),
+          [200],
+        );
+        signInDesktop(owner);
+        const client = setupApp({ context, routes: remoteDevicesRoutes })(
+          remoteDevicesContract,
+        );
+        context.mocks.ably.presenceGet.mockResolvedValue({
+          items: [
+            {
+              clientId: owner.userId,
+              timestamp: nowDate().getTime(),
+              data: { ablyLatencyMs: 37 },
+            },
+          ],
+        });
+        const request = {
+          actionId: randomUUID(),
+          threadId,
+          callbackPrompt: "Check the devices",
+          items: JSON.stringify([
+            {
+              deviceId: first,
+              service: "control",
+              operations: ["exec", "fs", "desktop", "resources"],
+              reason: "Check build",
+            },
+            ...[first, second, phone.body.hostId].map((deviceId) => {
+              return {
+                deviceId,
+                service: "network",
+                operations: ["forward"],
+                reason: "Transfer",
+              };
+            }),
+          ]),
+        };
+        await accept(client.requestBatch({ headers, body: request }), [204]);
+        const approve = () => {
+          return client.approveBatch({
+            headers: sessionHeaders,
+            body: { ...request, expiresIn: "24h" },
+          });
+        };
+        const change = (action: "ask" | "deny") => {
+          return client.setServiceAccess({
+            headers: sessionHeaders,
+            params: { deviceId: second },
+            body: { service: "forward", action },
+          });
+        };
+        const read = async () => {
+          return (await accept(client.list({ headers: sessionHeaders }), [200]))
+            .body.devices;
+        };
+        await accept(change("deny"), [204]);
+        await accept(approve(), [409]);
+        expect(
+          (await read()).find((d) => {
+            return d.id === first;
+          }),
+        ).toMatchObject({ accessAllowed: false });
+        await accept(change("ask"), [204]);
+        await accept(
+          client.approveBatch({
+            headers: sessionHeaders,
+            body: {
+              ...request,
+              callbackPrompt: "Changed",
+              expiresIn: "always",
+            },
+          }),
+          [409],
+        );
+        await accept(approve(), [204]);
+        const audit = setupApp({ context, routes: auditEventsRoutes })(
+          auditEventsContract,
+        );
+        const history = await accept(
+          audit.list({
+            headers: sessionHeaders,
+            query: { action: "device.access_changed" },
+          }),
+          [200],
+        );
+        expect(history.body.events).toHaveLength(3);
+        expect(
+          history.body.events.map(({ connectionId, connectionKind }) => {
+            return [connectionId, connectionKind];
+          }),
+        ).toStrictEqual(
+          expect.arrayContaining([
+            [first, "standalone"],
+            [second, "standalone"],
+            [phone.body.hostId, "android"],
+          ]),
+        );
+        const devices = await read();
+        const deadline = devices.find((d) => {
+          return d.id === first;
+        })?.resourcePolicy?.expiresAt;
+        expect(
+          Date.parse(deadline ?? "") - nowDate().getTime(),
+        ).toBeGreaterThan(23 * 3_600_000);
+        expect(
+          devices.find((d) => {
+            return d.id === second;
+          })?.services,
+        ).toStrictEqual([
+          { service: "exec", action: "ask", expiresAt: null },
+          { service: "fs", action: "ask", expiresAt: null },
+          { service: "forward", action: "allow", expiresAt: deadline },
+          { service: "desktop", action: "ask", expiresAt: null },
+        ]);
+        await accept(change("ask"), [204]);
+        await accept(approve(), [409]);
+        expect(
+          (await read()).find((d) => {
+            return d.id === second;
+          }),
+        ).toMatchObject({ accessAllowed: false });
+      },
+    );
+  });
   it("approves Control without modifying Network, shortening a grant or bypassing a denial", async () => {
     const owner = createBddApi(context).user({ orgRole: "org:admin" });
     signInDesktop(owner);
@@ -2807,6 +2863,39 @@ describe("Native Computer Use session authentication", () => {
       connectionId,
       path: "/dev",
     });
+    const chats = setupApp({ context, routes: chatEventsRoutes })(
+      chatEventsContract,
+    );
+    const send = () => {
+      return chats.send({
+        headers: sessionHeaders,
+        body: {
+          clientThreadId: v7({ msecs: nowDate().getTime() }),
+          clientEventId: randomUUID(),
+          chatThreadEventId: randomUUID(),
+          destination: {
+            kind: "new_project",
+            projectId: v7({ msecs: nowDate().getTime() }),
+            name: "Shared folder",
+            connectionId,
+            path: "/shared",
+          },
+          prompt: "Read notes",
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "Read notes" }],
+          },
+        },
+      });
+    };
+    await accept(send(), [201]);
+    expect(
+      publishedChannelMessages(
+        context.mocks,
+        computerUseWorkspacesChangedEvent,
+      ),
+    ).toHaveLength(0);
     signInDesktop(owner);
     await accept(
       devices.setSharing({
@@ -2818,6 +2907,8 @@ describe("Native Computer Use session authentication", () => {
     );
     signInDesktop(recipient);
     await accept(bind("/another"), [404]);
+    const denied = await accept(send(), [404]);
+    expect(denied.body.error.code).toBe("PROJECT_DESTINATION_UNAVAILABLE");
   });
 
   it("keeps approved exec available when a standalone Mac cannot serve Chrome profiles", async () => {
@@ -2825,6 +2916,7 @@ describe("Native Computer Use session authentication", () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const chat = await publicChatActor(context, {
       actor: owner,
+      stripeTransport: "http",
       skipPersonalModel: true,
     });
     chat.ownsFeatureSwitches();
@@ -2872,9 +2964,11 @@ describe("Native Computer Use session authentication", () => {
     expect(execution.appendSystemPrompt).toContain(
       "use agent-desktop directly without Chrome profile discovery",
     );
-    context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: owner.userId }],
-    });
+    const lookups = serveAblyPresence(
+      context,
+      registered.body.v3Channel,
+      owner.userId,
+    );
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
@@ -2891,6 +2985,7 @@ describe("Native Computer Use session authentication", () => {
     expect(profiles.body.error.code).toBe("HOST_UNSUPPORTED");
     const exec = await accept(connect("svc:exec"), [200]);
     expect(exec.body.target.nodeId).toBe(connectionId);
+    expect(lookups).toStrictEqual([owner.userId, owner.userId]);
   });
 
   it("issues only fully approved service tickets across mixed legacy grants and independent revocation", async () => {

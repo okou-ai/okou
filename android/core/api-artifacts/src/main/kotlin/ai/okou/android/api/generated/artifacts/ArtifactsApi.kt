@@ -24,6 +24,12 @@ interface ArtifactsApi {
         @QueryMap parameters: Map<String, String>,
     ): Response<ArtifactCatalog>
 
+    @GET("/api/artifact-mention-candidates")
+    suspend fun `searchArtifactMentions`(
+        @Header("Authorization") token: String,
+        @Query("keyword") `queryKeyword`: String? = null,
+    ): Response<ArtifactMentionResults>
+
     @GET("/api/chat-threads/{id}/artifact-mention-candidates")
     suspend fun `artifactMentionCandidates`(
         @Header("Authorization") token: String,

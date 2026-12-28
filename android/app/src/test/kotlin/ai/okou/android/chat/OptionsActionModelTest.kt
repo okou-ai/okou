@@ -9,52 +9,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.*
 import org.junit.Test
-
-internal const val OptionsTestId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
-
-internal fun optionsFixturePayload(
-    title: String = "Choose outreach angle",
-    note: String? = "Variables can be refined after confirming.",
-    options: String =
-        """
-        [
-          {"id":"direct","label":"Direct pitch","description":"Short value proposition for busy leads","preview":"Hi {{name}},\n\nWe can cut **onboarding time** by 40%.\n\n`{{kept_in_code}}`"},
-          {"id":"warm","label":"Warm intro","description":"Opens with mutual context","preview":"Hi {{first_name}},\n\nSaw your note on {{topic}}."}
-        ]
-        """
-            .trimIndent(),
-    actions: String =
-        """
-        [
-          {"type":"prefill","label":"Customize","text":"Tweak {{option}} to sound more casual"},
-          {"type":"confirm","label":"Use this draft"}
-        ]
-        """
-            .trimIndent(),
-): String {
-    val noteEntry = note?.let { ""","note":${JsonPrimitive(it)}""" }.orEmpty()
-    return """{"v":1,"title":${JsonPrimitive(title)}$noteEntry,"options":$options,"actions":$actions}"""
-}
-
-internal fun optionsFixtureLink(
-    payload: String = optionsFixturePayload(),
-    requestId: String = OptionsTestId,
-    thread: String = CHAT_PERSONAL,
-): String =
-    "/options/$requestId?payload=${payload.encodeUtf8().base64Url().trimEnd('=')}&threadId=$thread"
-
-internal fun optionsFixtureRequest(
-    payload: String = optionsFixturePayload(),
-): OptionsActionRequest =
-    (classifyConversationActionUrl(
-            optionsFixtureLink(payload),
-            ConversationActionContext(CHAT_PERSONAL),
-        )
-            as ConversationActionBlock.Options)
-        .request
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OptionsActionModelTest {
@@ -238,8 +194,7 @@ class OptionsActionModelTest {
 
         activateAndRun()
         val settled = card()
-        assertTrue(api.observations.isEmpty())
-        assertTrue(settled.isSettled)
+        assertAllTrue(api.observations.isEmpty(), settled.isSettled)
         assertEquals(FollowupState.Sent, settled.followup)
         assertEquals("warm", settled.selectedOption.id)
         assertEquals("Warm intro", settled.confirmedLabel)
@@ -311,8 +266,7 @@ class OptionsActionModelTest {
                 promptRow(parts = "$metadata,$answer"),
                 revokeRow("ffffffff-ffff-4fff-8fff-ffffffffffff", 2L, request.requestId),
             )
-        assertTrue(transcript.optionsSelections.isEmpty())
-        assertTrue(transcript.messages.isEmpty())
+        assertAllTrue(transcript.optionsSelections.isEmpty(), transcript.messages.isEmpty())
 
         activateAndRun()
         val revoked = card()
@@ -713,8 +667,7 @@ class OptionsActionContractTest {
         )
         val source =
             "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\",\"extra\":1}\n```"
-        val actual = parseChatOptionsSelectionMessage(source, OptionsTestId)
-        assertNull(actual)
+        assertNull(parseChatOptionsSelectionMessage(source, OptionsTestId))
         val input =
             "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\tB\"}\n```"
         assertNull(parseChatOptionsSelectionMessage(input, OptionsTestId))

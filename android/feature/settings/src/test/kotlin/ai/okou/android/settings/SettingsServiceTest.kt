@@ -52,6 +52,10 @@ class SettingsServiceTest {
             val catalog = service.userModels()
             assertEquals("gpt-5", catalog.preference.selectedModel)
             assertEquals(ModelProvider.CODEX, catalog.models.single().provider)
+            assertEquals(
+                "Codex 1.4.0",
+                catalog.providerLabels[catalog.models.single().provider.key],
+            )
             assertEquals(ModelEffort.HIGH, catalog.models.single().defaultEffort)
 
             val savedModel =
@@ -175,24 +179,16 @@ class SettingsServiceTest {
             server.enqueueJson(USER_PREFERENCES_JSON, USER_PREFERENCES_DARK_JSON)
 
             val proactive = service.proactivePreferences
-            val brief =
-                proactive.read(
-                    ProactiveSetting.MorningBrief,
-                    authorized = { true },
-                    sources = proactive::readFeedSources,
-                )
-            assertEquals(ProactiveStatus.Enabled, brief?.status)
+            val brief = proactive.readMorningBrief()
+            assertEquals(ProactiveStatus.Enabled, brief.status)
             val actualStatus = proactive.update(ProactiveSetting.MorningBrief, false).status
             assertEquals(ProactiveStatus.Paused, actualStatus)
             val feedSources = proactive.readFeedSources()
             assertTrue(feedSources.suggestions)
             val suggestions =
-                proactive.read(
-                    ProactiveSetting.Suggestions,
-                    authorized = { true },
-                    sources = { feedSources },
-                )
-            assertEquals(true, suggestions?.cardsEnabled)
+                proactive.readSuggestionsSchedule().toPreference(feedSources.suggestions)
+            assertEquals(true, suggestions.cardsEnabled)
+            assertEquals(ProactiveStatus.Enabled, suggestions.status)
             assertEquals(false, proactive.update(ProactiveSetting.Suggestions, false).enabled)
             assertEquals(false, proactive.update(ProactiveSetting.WhatsNew, false).enabled)
 
@@ -440,7 +436,7 @@ class SettingsServiceTest {
             """{"selectedModel":"gpt-5","serviceTier":"priority","modelSettings":{"gpt-5":{"effort":"high"}},"selectedImageModel":"gpt-image-2"}"""
 
         private const val USER_MODELS_JSON =
-            """{"preference":$DEFAULT_MODEL_PREF_JSON,"models":[{"id":"gpt-5","name":"GPT-5","provider":"codex","shortName":"GPT-5","availability":"available","efforts":["low","high"],"defaultEffort":"high","tiers":["priority"],"fastMultiplier":2.0}]}"""
+            """{"preference":$DEFAULT_MODEL_PREF_JSON,"providerClis":{"codex":{"name":"Codex","version":"1.4.0"}},"models":[{"id":"gpt-5","name":"GPT-5","provider":"codex","shortName":"GPT-5","availability":"available","efforts":["low","high"],"defaultEffort":"high","tiers":["priority"],"fastMultiplier":2.0}]}"""
 
         private const val USAGE_PACK_JSON =
             """{"totalCredits":500,"purchasedCredits":400,"bonusCredits":100,"creditGrants":[{"id":"g1","grantType":"purchased","amount":400,"remaining":400,"createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-01T00:00:00Z"}],"hasUsagePack":true,"memberCredits":[{"memberId":"member-1","totalCredits":500,"purchasedCredits":400,"bonusCredits":100,"creditGrants":[]}]}"""

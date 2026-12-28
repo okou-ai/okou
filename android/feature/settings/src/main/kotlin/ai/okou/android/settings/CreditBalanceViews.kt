@@ -3,6 +3,8 @@ package ai.okou.android.settings
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouCategoricalPalette
 import ai.okou.android.OkouMonogramAvatar
+import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
@@ -11,25 +13,23 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.okouFoldTurn
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
-import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberShortDate
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.SettingsDestination
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -49,9 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -78,7 +79,7 @@ private data class CreditAdditionRowData(
 )
 
 @Composable
-internal fun CreditBalance(
+internal fun ColumnScope.CreditBalance(
     workspace: String,
     state: CreditBalanceState,
     waitingForWorkspace: Boolean,
@@ -104,7 +105,7 @@ internal fun CreditBalance(
         )
     } else {
         SettingsSection(stringResource(R.string.settings_credit_member)) {
-            CreditReadState(state.usagePack, waitingForWorkspace)
+            CreditReadState(state.usagePack, waitingForWorkspace, BalanceCardKind.Personal)
         }
     }
 
@@ -117,14 +118,18 @@ internal fun CreditBalance(
             )
         } else {
             SettingsSection(stringResource(R.string.settings_credit_workspace)) {
-                CreditReadState(state.workspaceCredits, waitingForWorkspace)
+                CreditReadState(
+                    state.workspaceCredits,
+                    waitingForWorkspace,
+                    BalanceCardKind.Workspace,
+                )
             }
         }
     }
 }
 
 @Composable
-internal fun MemberCreditBalancesPage(
+internal fun ColumnScope.MemberCreditBalancesPage(
     workspace: String,
     state: CreditBalanceState,
     waitingForWorkspace: Boolean,
@@ -148,8 +153,9 @@ internal fun MemberCreditBalancesPage(
                 rememberContentPresentationSkeleton(
                     startedAt,
                     preparing = waitingForWorkspace || startedAt == null,
+                    readScope = Unit,
                 )
-            repeat(2) { SettingsPlaceholder(visible = showSkeleton) }
+            repeat(2) { BalanceCardSkeleton(showSkeleton, BalanceCardKind.Member) }
         }
         else -> {
             val entries =
@@ -180,7 +186,7 @@ internal fun MemberCreditBalancesPage(
 }
 
 @Composable
-private fun PersonalUsagePack(
+private fun ColumnScope.PersonalUsagePack(
     member: UsagePackCredits,
     dark: Boolean,
     nowMillis: Long,
@@ -231,7 +237,7 @@ private fun PersonalUsagePack(
 
     SettingsSection(stringResource(R.string.settings_credit_member)) {
         SettingsGroup {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BalanceCardContent {
                 CreditBalanceHeadline(balance = member.totalCredits)
                 CreditSegmentBar(total = member.totalCredits.toDouble(), segments = segments)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -277,7 +283,7 @@ private fun PersonalUsagePack(
 }
 
 @Composable
-private fun WorkspaceBalance(
+private fun ColumnScope.WorkspaceBalance(
     summary: WorkspaceCreditSummary,
     dark: Boolean,
     nowMillis: Long,
@@ -317,7 +323,7 @@ private fun WorkspaceBalance(
 
     SettingsSection(stringResource(R.string.settings_credit_workspace)) {
         SettingsGroup {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BalanceCardContent {
                 CreditBalanceHeadline(balance = summary.credits)
                 CreditSegmentBar(total = summary.credits, segments = segments)
                 if (breakdown.isNotEmpty()) {
@@ -397,7 +403,7 @@ private fun MemberCreditBalanceCard(
         }
 
     SettingsGroup {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BalanceCardContent {
             Row(
                 Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
                 verticalAlignment = Alignment.CenterVertically,
@@ -449,15 +455,7 @@ private fun MemberCreditBalanceCard(
             }
         }
         if (additions.isNotEmpty()) {
-            val reducedMotion = rememberReducedMotion()
             SettingsDivider(startInset = OkouListDefaults.DividerInset)
-            val chevronRotation by
-                animateFloatAsState(
-                    targetValue = if (expanded) 180f else 0f,
-                    // The rows below open on the same spring (`okouAnimateContentSize`).
-                    animationSpec = if (reducedMotion) snap() else OkouMotion.disclosure(),
-                    label = "MemberCreditAdditionsChevron",
-                )
             val expansionState =
                 stringResource(
                     if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
@@ -478,7 +476,7 @@ private fun MemberCreditBalanceCard(
                     color = colors.onSurface,
                 )
                 OkouRowChevron(
-                    Modifier.graphicsLayer { rotationZ = chevronRotation },
+                    Modifier.okouFoldTurn(expanded, degrees = 180f),
                     icon = UiR.drawable.okou_ic_expand_more,
                 )
             }
@@ -718,16 +716,76 @@ internal fun MemberMonogramAvatar(
 }
 
 @Composable
-private fun CreditReadState(state: SettingsRead<*>, waitingForWorkspace: Boolean) {
+private fun BalanceCardContent(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.padding(OkouSpace.lg),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+        content = content,
+    )
+}
+
+private enum class BalanceCardKind {
+    Personal,
+    Workspace,
+    Member,
+}
+
+@Composable
+private fun BalanceCardSkeleton(visible: Boolean, kind: BalanceCardKind) {
+    val type = MaterialTheme.typography
+    val member = kind == BalanceCardKind.Member
+    Box(Modifier.alpha(if (visible) 1f else 0f)) {
+        SettingsGroup {
+            BalanceCardContent {
+                if (member) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OkouSkeletonBlock(
+                            Modifier.size(OkouAvatarSize.account),
+                            cornerRadius = OkouAvatarSize.account / 2,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.two)) {
+                            OkouSkeletonLine(type.bodyLarge.lineHeight, Modifier.width(112.dp))
+                            OkouSkeletonLine(type.bodySmall.lineHeight, Modifier.width(164.dp))
+                        }
+                    }
+                }
+                OkouSkeletonLine(type.headlineSmall.lineHeight, Modifier.width(128.dp))
+                OkouSkeletonBlock(Modifier.fillMaxWidth().height(OkouSpace.sm))
+                if (member) {
+                    OkouSkeletonLine(type.bodySmall.lineHeight, Modifier.fillMaxWidth(.75f))
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.ten)) {
+                        repeat(2) {
+                            CreditBreakdownRowPlaceholder(
+                                showDescription = kind == BalanceCardKind.Workspace,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditReadState(
+    state: SettingsRead<*>,
+    waitingForWorkspace: Boolean,
+    kind: BalanceCardKind,
+) {
     if (state.initialFailure) {
         SettingsReadError()
     } else {
-        SettingsPlaceholder(
+        BalanceCardSkeleton(
             visible =
                 rememberContentPresentationSkeleton(
                     state.initialReadStartedAt,
                     preparing = waitingForWorkspace,
                 ),
+            kind = kind,
         )
     }
 }

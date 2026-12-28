@@ -34,12 +34,10 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             saved.assertDoesNotExist()
             assertEquals(0L, destination.length())
 
-            finishDownload.countDown()
-            waitExists(hasText("File saved"))
+            finishDownload.signalAndAwait { waitExists(hasText("File saved")) }
             tag("artifact_action_feedback").assertIsDisplayed()
             assertEquals(fixture.checklistBody, destination.readText())
-            advance(5_600)
-            saved.assertDoesNotExist()
+            advanceAndExpect(5_600) { saved.assertDoesNotExist() }
             desc("Back to artifacts").performClick()
             text(fixture.checklist.title).performClick()
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
@@ -54,12 +52,8 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         openFile(fixture.checklist.title)
         awaitDescription("Share file").performClick()
 
-        assertChooserSend(
-            awaitLaunchedIntent(),
-            "text/markdown",
-            "checklist.md",
-            fixture.checklistBody,
-        )
+        val intent = awaitLaunchedIntent()
+        assertChooserSend(intent, "text/markdown", "checklist.md", fixture.checklistBody)
         val expected = listOf("/api/artifact-references/checklist1.md/download")
         assertEquals(expected, fixture.requestedDownloads)
     }
@@ -82,8 +76,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             tag("conversation").assertIsDisplayed()
             finishDownload.countDown()
             waitIdle(10_000) { artifactModel.saveResult.value == null }
-            desc("Back to artifact preview").performClick()
-            awaitText(fixture.summary.title)
+            desc("Back to artifact preview").clickAndExpect { awaitText(fixture.summary.title) }
             awaitFileAction("Save file")
             text("Save file").assertIsEnabled()
             assertEquals(fixture.summaryBody, destination.readText())
@@ -104,8 +97,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         compose.runOnIdle { artifactModel.save(fixture.checklist.id) { ByteArrayOutputStream() } }
         awaitText("File saved")
         failPath("/api/artifact-references/checklist1.md/download", 403)
-        awaitDescription("Share file").performClick()
-        text("File saved").assertDoesNotExist()
+        awaitDescription("Share file").clickAndExpect { text("File saved").assertDoesNotExist() }
         awaitText("Couldn’t share this file.")
         val pane = tag("artifact_preview").bounds()
         val feedback = tag("artifact_action_feedback").bounds()
@@ -133,8 +125,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val cache = shareCacheDir()
         val prior = shareCacheFiles(cache)
         releaseLatches(release) {
-            desc("Share file").assertEnabledAndClick()
-            awaitText("Preparing to share…")
+            desc("Share file").assertIsEnabled().clickAndExpect { awaitText("Preparing to share…") }
             compose.waitUntil(10_000) { fixture.requestedDownloads.isNotEmpty() }
             assertNotNull(shareCacheFiles(cache).firstOrNull { it !in prior })
             desc("Back to artifacts").performClick()
@@ -166,15 +157,13 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
         tag("conversation").assertIsDisplayed()
-        desc("Back to artifact preview").performClick()
-        awaitText(fixture.summary.title)
+        desc("Back to artifact preview").clickAndExpect { awaitText(fixture.summary.title) }
     }
 
     private fun holdSummaryDownload(started: CountDownLatch, release: CountDownLatch) {
         val url = app.fixture.server.url("/artifact-bytes/summary")
         interceptPath("/api/artifact-references/artifacts2.md/download") { _, _ ->
-            started.countDown()
-            release.waitOrFail()
+            started.signalAndAwait { release.waitOrFail() }
             """{"kind":"file","filename":"summary.md","contentType":"text/markdown","url":"$url"}"""
                 .toJsonResponse()
         }
@@ -200,8 +189,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         assertNotNull("The original share did not launch the chooser", chooser)
         assertChooserSend(checkNotNull(chooser), "text/plain", fixture.filename, fixture.original)
 
-        back()
-        awaitText(fixture.prompt)
+        compose.pressBackAndExpect { awaitText(fixture.prompt) }
         tag("chat-message-attachments").assertIsDisplayed()
     }
 
@@ -220,8 +208,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             assertDisplayed("Settings")
             finishDownload.countDown()
             waitIdle { ready.chatArtifacts.saveResult.value == null }
-            clickBack()
-            awaitText(fixture.preview)
+            clickBackAndExpect { awaitText(fixture.preview) }
             awaitFileAction("Save file").assertIsEnabled()
             assertEquals(fixture.original, destination.readText())
             assertMissing("File saved")
@@ -233,8 +220,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ChatFilePreviewFixture(app.fixture)
         openChatFile(fixture)
         fixture.denied = true
-        desc("Share file").performClick()
-        awaitText("Couldn’t share this file.")
+        desc("Share file").clickAndExpect { awaitText("Couldn’t share this file.") }
         assertMissing(desc("Share file"), text("Save file"))
         text(fixture.preview).assertIsDisplayed()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -345,8 +331,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         openArtifactActions()
         val overflowOpenWith = compose.onNode(hasText("Open with") and hasAnyAncestor(isPopup()))
         assertDisplayed(overflowOpenWith, text("Save file"), desc("Share file"))
-        overflowOpenWith.performClick()
-        awaitText("Open app package?")
+        overflowOpenWith.clickAndExpect { awaitText("Open app package?") }
         text("Open anyway").performClick()
 
         var launched: Intent? = null
@@ -368,8 +353,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals("apk", actual)
 
         // previewOnly remote file still hides Open with, Share file, and Save file.
-        desc("Back to artifacts").performClick()
-        awaitText(fixture.summary.title)
+        desc("Back to artifacts").clickAndExpect { awaitText(fixture.summary.title) }
         text(fixture.summary.title).performClick()
         fixture.summaryBody.lines().forEach { awaitText(it.substringAfter(". ")) }
         assertMissing(tag("artifact_open_with_button"), text("Open with"))
@@ -485,7 +469,6 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         filename: String = "quarterly-report.docx",
         contentType: String = "application/octet-stream",
         body: String = "docx",
-        downloadAllowed: Boolean = true,
         downloadStatusCode: Int = 200,
     ) {
         val bytesUrl = app.fixture.server.url("/artifact-bytes/custom-file").toString()
@@ -495,7 +478,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
                     """{"id":"${fixture.checklist.id}","kind":"file","title":"${fixture.checklist.title}","thumbnail":null,"createdAt":"2026-12-17T10:00:00.000Z","updatedAt":"2026-12-17T10:00:00.000Z","file":{"id":"${fixture.checklist.id}","filename":"$filename","contentType":"$contentType","size":${body.length},"url":"/artifacts/checklist1.md","previewImageUrl":null}}"""
                         .toJsonResponse()
                 "/api/artifact-references/checklist1.md" ->
-                    """{"artifactId":"${fixture.checklist.id}","url":"$bytesUrl","expiresAt":"2026-12-18T10:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$contentType","target":{"kind":"file","id":"${fixture.checklist.id}"}}"""
+                    """{"artifactId":"${fixture.checklist.id}","url":"$bytesUrl","expiresAt":"2026-12-18T10:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":true,"filename":"$filename","contentType":"$contentType","target":{"kind":"file","id":"${fixture.checklist.id}"}}"""
                         .toJsonResponse()
                 "/api/artifact-references/checklist1.md/download" -> {
                     fixture.requestedDownloads.add(
@@ -524,8 +507,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun openFile(title: String) {
-        app.responseGate.countDown()
-        waitTag("workspace_search_entry")
+        app.responseGate.signalAndAwait { waitTag("workspace_search_entry") }
         openArtifactsHub()
         clickAfter(title)
     }
@@ -560,10 +542,3 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         return file to FileProvider.getUriForFile(activity, authority, file)
     }
 }
-
-internal fun assertReadOnlyGrant(view: Intent) =
-    assertEquals(
-        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-        view.flags and
-            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-    )

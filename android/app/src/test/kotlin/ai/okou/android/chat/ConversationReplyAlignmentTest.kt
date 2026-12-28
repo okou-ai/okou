@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
@@ -26,6 +26,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         ConversationCodeActions(open = null, returning = null, restored = {}, feedback = {})
     private val artifacts =
         ChatArtifactActions(open = { _, _ -> }, restoreKey = null, restored = {})
+            .toConversationPresentation()
     private val direction = mutableStateOf(LayoutDirection.Ltr)
 
     @Composable
@@ -78,10 +79,11 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                     ReplyColumn {
                         ConversationMessageRow(
                             entry = entry,
-                            artifactActions = artifacts,
+                            artifacts = artifacts,
                             links = links,
                             code = code,
                             actionContext = ConversationActionContext(threadId),
+                            externalActions = WorkspaceExternalActions(),
                             onQuoteSelection = { true },
                         )
                         ConversationReplyActions(ResolvedTurnActions(copyReply = entry.results))
@@ -217,24 +219,10 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                 work = listOf(testReply("Earlier step text", id = "earlier-1")),
                 summary = ReplySummary(ReplyPhase.Completed, 0L, 30_000L),
             )
-        val systemMessage =
-            ConversationMessage(
-                HistoryMessage(
-                    id = "system-1",
-                    runId = null,
-                    role = HistoryRole.System,
-                    blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "System notice text")),
-                ),
-            )
-        val userMessage =
-            ConversationMessage(
-                HistoryMessage(
-                    id = "user-1",
-                    runId = null,
-                    role = HistoryRole.User,
-                    blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "User prompt text")),
-                ),
-            )
+        fun row(id: String, role: HistoryRole, text: String) =
+            ConversationMessage(HistoryMessage(id, null, role, textBlocks(text)))
+        val systemMessage = row("system-1", HistoryRole.System, "System notice text")
+        val userMessage = row("user-1", HistoryRole.User, "User prompt text")
         val shareMessage = testReply("Shared prose text", id = "share-1")
 
         compose.setSystemThemedContent {
@@ -250,7 +238,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         tag("conversation_reply_summary").assertIsDisplayed().clickAndSettle()
 
         val fallbackError = text("Fallback error copy").displayedBounds()
-        val unsupportedLabel = compose.activity.getString(R.string.history_unsupported)
+        val unsupportedLabel = compose.activity.getString(ConversationR.string.history_unsupported)
         val unsupported = text(unsupportedLabel).displayedBounds()
         val earlierProse = text("Earlier step text").displayedBounds()
         val systemProse = text("System notice text").displayedBounds()
@@ -374,6 +362,3 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         }
     }
 }
-
-internal fun assertApproxDp(expected: Dp, actual: Dp) =
-    assertEquals(expected.value, actual.value, 1f)

@@ -1,15 +1,23 @@
 package ai.okou.android.settings
 
+import ai.okou.android.ContentReadFeedbackDelayMillis
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.settings.WorkspaceBillingCategory as Category
 import ai.okou.android.settings.WorkspaceCreditBreakdownItem as BreakdownItem
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -37,18 +45,14 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
         text("Bonus credits").assertTextEquals("Bonus credits", "60")
         text("Workspace balance").performScrollTo().assertIsDisplayed()
         assertTeamPlanRow(stacked = false)
-        text("Pro plan", substring = true).performScrollTo().assertIsDisplayed()
-        text("Leftover credits from previous plan", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        text("Paused", substring = true).performScrollTo().assertIsDisplayed()
-        text("Paused after consecutive payment failures.", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        text("Never expires", substring = true).performScrollTo().assertIsDisplayed()
-        text("25 credits covered a previous overdraft.", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
+        assertScrollableDetails(
+            "Pro plan",
+            "Leftover credits from previous plan",
+            "Paused",
+            "Paused after consecutive payment failures.",
+            "Never expires",
+            "25 credits covered a previous overdraft.",
+        )
 
         compose
             .onNode(hasClickAction())
@@ -59,12 +63,15 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
         assertTrue(openedMemberBalances)
     }
 
+    private fun assertScrollableDetails(vararg labels: String) {
+        for (label in labels) text(label, substring = true).performScrollTo().assertIsDisplayed()
+    }
+
     @Test
     fun memberBalancesShowsZeroCreditMemberAndExpandsAdditionsWithoutDuplicateHeading() {
         compose.setScaledContent { MemberBalances() }
 
-        text("Alex Chen", substring = true).performScrollTo().assertIsDisplayed()
-        text("林 明", substring = true).performScrollTo().assertIsDisplayed()
+        assertScrollableDetails("Alex Chen", "林 明")
         text("No active usage pack credits").performScrollTo().assertIsDisplayed()
         text("Credit additions (1)")
             .performScrollTo()
@@ -93,6 +100,44 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
         val stackedAmount = amount.getUnclippedBoundsInRoot()
         assertTrue(stackedAmount.top >= stackedLabel.bottom)
         assertEquals(stackedLabel.left, stackedAmount.left)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun memberCardsStayVisibleWhenProfilesArriveWhileCreditsArePending() {
+        val clock = TestTimeSource()
+        val sample = sampleState(pausedAutoRecharge = false)
+        val state =
+            mutableStateOf(
+                sample.copy(
+                    orgMembers = SettingsRead(initialReadStartedAt = clock.markNow()),
+                    memberCredits = SettingsRead(),
+                ),
+            )
+        clock += ContentReadFeedbackDelayMillis.milliseconds
+        var card = Color.Unspecified
+        compose.mainClock.autoAdvance = false
+        compose.setScaledContent {
+            card = LocalOkouColors.current.groupedRow
+            Column(Modifier.testTag("balances").background(Color.Magenta)) {
+                MemberBalances(state.value)
+            }
+        }
+        fun assertCardVisible() {
+            val pixels = compose.onNodeWithTag("balances").captureToImage().toPixelMap()
+            // The bottom card's padding stays painted even when the shimmer crosses its text.
+            assertEquals(card, pixels[pixels.width / 2, pixels.height - 8])
+        }
+        assertCardVisible()
+        fun show(next: CreditBalanceState) {
+            compose.runOnIdle { Snapshot.withMutableSnapshot { state.value = next } }
+            compose.mainClock.advanceTimeByFrame()
+        }
+        show(sample.copy(memberCredits = SettingsRead(initialReadStartedAt = clock.markNow())))
+        assertCardVisible()
+        text("Alex Chen").assertDoesNotExist()
+        show(sample)
+        text("Alex Chen").assertIsDisplayed()
     }
 
     @Test
@@ -127,19 +172,47 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
 
     private fun assertNarrowBalanceLayout() {
         val dark = mutableStateOf(false)
+        val clock = TestTimeSource()
+        val loaded = sampleState(pausedAutoRecharge = false)
+        val state =
+            mutableStateOf(
+                loaded.copy(
+                    workspaceCredits = SettingsRead(initialReadStartedAt = clock.markNow()),
+                ),
+            )
+        clock += ContentReadFeedbackDelayMillis.milliseconds
         compose.setScaledContent(dark = { dark.value }) {
             CreditBalance(
                 workspace = "Acme",
-                state = sampleState(pausedAutoRecharge = false),
+                state = state.value,
                 waitingForWorkspace = false,
                 onOpenMemberBalances = {},
                 nowMillis = { fixedNow },
             )
         }
 
+        val placeholderValue =
+            compose
+                .onAllNodesWithTag("credit-balance-placeholder-value", useUnmergedTree = true)
+                .onFirst()
+                .performScrollTo()
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val description =
+            compose
+                .onAllNodesWithTag("credit-balance-placeholder-description", useUnmergedTree = true)
+                .onFirst()
+                .getUnclippedBoundsInRoot()
+        assertEquals(description.left, placeholderValue.left)
+        assertTrue(description.bottom <= placeholderValue.top)
+        compose.runOnIdle { state.value = loaded }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
             assertTeamPlanRow(stacked = true, dark = isDark)
+            assertEquals(
+                placeholderValue.left,
+                text("2,000", useUnmergedTree = true).getUnclippedBoundsInRoot().left,
+            )
             assertNavigationTitleFits("Member balances")
             compose.assertNoVisualOverflow("Team plan", "Pro plan", "Auto-recharge")
         }
@@ -210,7 +283,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
     }
 
     @Composable
-    private fun MemberBalances(
+    private fun ColumnScope.MemberBalances(
         state: CreditBalanceState = sampleState(pausedAutoRecharge = false),
     ) =
         MemberCreditBalancesPage(

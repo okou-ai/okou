@@ -33,7 +33,20 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             dex.return_value = ""
             with self.assertRaisesRegex(ValueError, "NodeCall.complete"):
                 check(apk, "apkanalyzer")
-            dex.side_effect = ["complete(J[B)V", "initialize(Ljava/lang/Object;)V", "verifyCertificateChain("]
+            callbacks = [
+                "complete(J[B)V",
+                "initialize(Ljava/lang/Object;)V",
+                "request(JJ)Ljava/lang/Object;",
+                "begin([B)[B selectRange(JJ)I read()[B write([B)I cancel()V",
+                "verifyCertificateChain(",
+            ]
+            dex.side_effect = callbacks[:3] + ["begin([B)[B read()[B write([B)I cancel()V"]
+            with self.assertRaisesRegex(ValueError, "PhoneFileTransfer.selectRange"):
+                check(apk, "apkanalyzer")
+            dex.side_effect = callbacks[:3] + ["begin([B)[B selectRange(JJ)I read()[B write([B)I"]
+            with self.assertRaisesRegex(ValueError, "PhoneFileTransfer.cancel"):
+                check(apk, "apkanalyzer")
+            dex.side_effect = callbacks
             check(apk, "apkanalyzer")
             with zipfile.ZipFile(apk, "a") as archive:
                 archive.writestr("lib/arm64-v8a/libiroh_ffi.so", b"duplicate")
@@ -388,6 +401,12 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
     def test_verify_all_classes_enforces_abort_flag_restores_prop_and_fails_closed(self):
         smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
         verify = smoke["verify_all_classes"]
+        expected_filters = smoke["ART_VERIFY_LOGCAT_FILTERS"]
+        expected_timeout = smoke["LOGCAT_TIMEOUT"]
+        self.assertEqual(expected_filters[-1], "*:S")
+        self.assertIn("OkouReleaseSmoke:V", expected_filters)
+        self.assertIn("artd:V", expected_filters)
+        self.assertIn("dex2oat64:V", expected_filters)
         cases = [
             ("pass-empty-prev", ""),
             ("pass-multi-prev", "existing-flag --other"),
@@ -397,6 +416,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             ("wrong-package-proof", "existing-flag"),
             ("reused-input-vdex", "existing-flag"),
             ("missing-marker", "existing-flag"),
+            ("pre-marker-only", "existing-flag"),
+            ("logcat-nonzero", "existing-flag"),
+            ("logcat-timeout", "existing-flag"),
             ("setprop-ignored", "existing-flag"),
         ]
 
@@ -408,7 +430,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 marker_seen = []
                 commands = []
 
-                def device(*args, **_options):
+                def device(*args, **options):
                     nonlocal prop
                     commands.append(args)
                     if args == ("shell", "getprop", "dalvik.vm.dex2oat-flags"):
@@ -423,6 +445,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         return subprocess.CompletedProcess(args, 0, "", "")
                     if args == ("shell", "cmd", "package", "delete-dexopt", "ai.okou.android"):
                         return subprocess.CompletedProcess(args, 0, "Freed 655152 bytes\n", "")
+                    if args == ("logcat", "-b", "main", "-b", "system", "-G", "2M"):
+                        self.assertEqual(options.get("check"), False)
+                        return subprocess.CompletedProcess(args, 0, "", "")
                     if args[:3] == ("shell", "log", "-t"):
                         marker_seen.append(args[4])
                         return subprocess.CompletedProcess(args, 0, "", "")
@@ -430,14 +455,32 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         if mode == "compile-fail":
                             return subprocess.CompletedProcess(args, 1, "Failure\n", "dex2oat exited 1\n")
                         return subprocess.CompletedProcess(args, 0, "Success\n", "")
-                    if args[:1] == ("logcat",):
+                    if args[:2] == ("logcat", "-d"):
+                        self.assertEqual(
+                            args,
+                            ("logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", *expected_filters),
+                        )
+                        self.assertEqual(options.get("check"), False)
+                        self.assertEqual(options.get("timeout"), expected_timeout)
                         marker = marker_seen[-1]
+                        if mode == "logcat-timeout":
+                            raise subprocess.TimeoutExpired(
+                                ["adb", *args],
+                                expected_timeout,
+                                output=b"12-24 10:00:00.000 100 100 I artd: partial\n",
+                                stderr=b"adb: logcat stalled\n",
+                            )
                         lines = [
                             "12-24 10:00:00.000 100 100 I artd: Running dex2oat: "
                             "--compiler-filter=verify --abort-on-hard-verifier-error "
                             "--comments=app-name:ai.okou.android,app-version-name:0.0.1",
                         ]
-                        if mode != "missing-marker":
+                        if mode == "missing-marker":
+                            lines.extend(
+                                f"12-24 10:00:01.{i:03d} 100 100 I artd: noise-{i}"
+                                for i in range(80)
+                            )
+                        else:
                             lines.append(f"12-24 10:00:01.000 100 100 I OkouReleaseSmoke: {marker}")
                         if mode == "missing-flag-proof":
                             lines.append(
@@ -456,7 +499,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                                 "--input-vdex-fd=13 --compiler-filter=verify --abort-on-hard-verifier-error "
                                 "--comments=app-name:ai.okou.android"
                             )
-                        else:
+                        elif mode == "pre-marker-only":
+                            pass
+                        elif mode != "missing-marker":
                             lines.append(
                                 "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
                                 "--compiler-filter=verify --abort-on-hard-verifier-error "
@@ -464,18 +509,54 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                             )
                         if mode == "rejected":
                             lines.append("12-24 10:00:02.100 101 101 W dex2oat64: Verifier rejected class uz1: bad")
+                        if mode == "logcat-nonzero":
+                            return subprocess.CompletedProcess(
+                                args, 1, "\n".join(lines) + "\n", "read: unexpected EOF!\n",
+                            )
                         return subprocess.CompletedProcess(args, 0, "\n".join(lines) + "\n", "")
                     raise AssertionError(f"Unexpected adb call: {args}")
 
                 if mode.startswith("pass-"):
                     verify(device, artifacts)
-                    self.assertIn("--abort-on-hard-verifier-error", (artifacts / "art-verify.txt").read_text())
+                    report = (artifacts / "art-verify.txt").read_text(encoding="utf-8")
+                    self.assertIn("--abort-on-hard-verifier-error", report)
+                    self.assertIn("logcat resize exit: 0", report)
+                    self.assertIn("logcat exit: 0", report)
                     delete_idx = commands.index(("shell", "cmd", "package", "delete-dexopt", "ai.okou.android"))
+                    resize_idx = commands.index(("logcat", "-b", "main", "-b", "system", "-G", "2M"))
+                    marker_idx = next(i for i, cmd in enumerate(commands) if cmd[:3] == ("shell", "log", "-t"))
                     compile_idx = commands.index(("shell", "cmd", "package", "compile", "-m", "verify", "-f", "ai.okou.android"))
-                    self.assertLess(delete_idx, compile_idx)
+                    self.assertLess(delete_idx, resize_idx)
+                    self.assertLess(resize_idx, marker_idx)
+                    self.assertLess(marker_idx, compile_idx)
                 else:
-                    with self.assertRaises(RuntimeError):
+                    with self.assertRaises(RuntimeError) as error_ctx:
                         verify(device, artifacts)
+                    message = str(error_ctx.exception)
+                    if mode != "setprop-ignored":
+                        report = (artifacts / "art-verify.txt").read_text(encoding="utf-8")
+                        self.assertIn("Freed 655152 bytes", report)
+                        self.assertIn("compile exit:", report)
+                    if mode == "missing-marker":
+                        self.assertIn("missing from logcat", message)
+                        self.assertIn("logcat exit: 0", report)
+                        self.assertIn("logcat filtered lines: 81", report)
+                        self.assertIn("lines omitted", report)
+                        self.assertIn("noise-0", report)
+                        self.assertIn("noise-79", report)
+                        self.assertNotIn("noise-40", report)
+                    elif mode == "logcat-nonzero":
+                        self.assertIn("logcat failed (exit 1)", message)
+                        self.assertIn("read: unexpected EOF!", message)
+                        self.assertIn("logcat exit: 1", report)
+                        self.assertIn("read: unexpected EOF!", report)
+                    elif mode == "logcat-timeout":
+                        self.assertIn("Timed out reading ART verification logcat", message)
+                        self.assertIn(f"logcat exit: timeout after {expected_timeout}s", report)
+                        self.assertIn("adb: logcat stalled", report)
+                        self.assertIn("artd: partial", report)
+                    elif mode == "pre-marker-only":
+                        self.assertIn("did not confirm --compiler-filter=verify", message)
                 expected_target = f"{initial_prop} --abort-on-hard-verifier-error".strip()
                 self.assertEqual(setprop_history[0], shlex.quote(expected_target))
                 self.assertEqual(setprop_history[-1], shlex.quote(initial_prop))
@@ -630,7 +711,14 @@ else:
         module = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
         smoke = module["smoke"]
         boot_id = "f2758ed9-e92a-428a-b842-3e88006fc801"
-        for fault in ("none", "different boot", "installed"):
+        for fault, expected_boots, failure in (
+            ("none", 1, "install failed"),
+            ("different boot", 2, "install failed"),
+            ("installed", 2, "install failed"),
+            ("wakeup", 2, "install failed"),
+            ("isolation", 1, "isolation failed"),
+            ("both wakeups", 2, "Broken pipe"),
+        ):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 home = module["release_avd"].device_home(root)
@@ -661,8 +749,18 @@ else:
                     if args[0] == "install":
                         installs.append(boots[-1].name)
                         return subprocess.CompletedProcess(argv, 1, "", "install failed")
+                    if args[:4] == ["shell", "su", "0", "ip6tables"] and fault == "isolation":
+                        return subprocess.CompletedProcess(argv, 1, "", "isolation failed")
+                    if args == ["shell", "input", "keyevent", "KEYCODE_WAKEUP"] and (
+                        fault == "both wakeups" or (fault == "wakeup" and len(boots) == 1)
+                    ):
+                        return subprocess.CompletedProcess(
+                            argv, 1, "", "Failure calling service input: Broken pipe (32)",
+                        )
                     if args[0] == "shell" and args[1].startswith("getprop "):
                         result = f"{boots[-1].name}\n1\n"
+                    elif args[0] == "logcat":
+                        result = f"diagnostics from boot {len(boots)}\n"
                     elif args[:4] == ["shell", "cmd", "package", "list"]:
                         result = "package:android\n"
                         if fault == "installed":
@@ -676,11 +774,18 @@ else:
                 with mock.patch.dict(os.environ, ANDROID_HOME=temp), \
                      mock.patch.object(subprocess, "run", side_effect=command), \
                      mock.patch.object(subprocess, "Popen", side_effect=start):
-                    with self.assertRaisesRegex(RuntimeError, "install failed"):
+                    with self.assertRaisesRegex(RuntimeError, failure):
                         smoke(root / "test.apk", root, "0.36.0", root)
-                self.assertEqual(len(boots), 1 if fault == "none" else 2)
-                self.assertEqual(installs, [boots[-1].name])
-                self.assertEqual(installs[0] == home.name, fault == "none")
+                self.assertEqual(len(boots), expected_boots)
+                if failure == "install failed":
+                    self.assertEqual(installs, [boots[-1].name])
+                    self.assertEqual(installs[0] == home.name, fault == "none")
+                else:
+                    self.assertEqual(installs, [])
+                if fault == "wakeup":
+                    logs = (root / "release-smoke-logcat.log").read_text()
+                    self.assertIn("diagnostics from boot 1", logs)
+                    self.assertIn("diagnostics from boot 2", logs)
                 self.assertTrue(boots[-1].terminate.called)
 
     def test_native_gate_rejects_incomplete_failed_and_skipped_results(self):

@@ -13,6 +13,24 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 
+internal suspend fun assertDeniedTicket(
+    host: String,
+    service: String,
+    request: suspend ComputerSessionAccess.(String) -> Unit,
+) {
+    withMockApiTransport(tokens = { "test" }, version = "1.0.0") { server, api ->
+        val access = ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
+        server.enqueue(errorResponse("REMOTE_DEVICE_ACCESS_REQUIRED", "Denied", 403))
+        val failure = runCatching { request(access, host) }.exceptionOrNull()
+        assertTrue(failure is ApiFailure.Http && failure.status == 403)
+        val ticket = server.requireRequest()
+        assertEquals("/api/node-tunnel/v3/connect?service=control", ticket.path)
+        val expected = json("""{"connectionId":"$host","services":["$service"]}""")
+        assertEquals(expected, json(ticket.body.readUtf8()))
+        assertEquals(1, server.requestCount)
+    }
+}
+
 internal class WireFixture(bytes: ByteArray = byteArrayOf()) : ComputerStream {
     private val input = ByteArrayInputStream(bytes)
     private val output = ByteArrayOutputStream()
@@ -96,15 +114,18 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                         ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
                     suspend fun open(status: Int, code: String): ViewerFailure {
                         server.enqueue(errorResponse(code, "Unavailable", status))
-                        val viewer = ComputerViewerState()
-                        viewer.open(ComputerMode.Terminal)
+                        val viewer = h.model.viewer
+                        h.model.openSession(
+                            device.id,
+                            ComputerMode.Terminal,
+                            ComputerSessionOrigin.Detail,
+                        )
                         val attempt = checkNotNull(viewer.page.value).attempt
                         viewer.connect(attempt) { acquired ->
                             h.model.withSession(
-                                device.id,
-                                attempt.mode,
-                                TerminalSession(),
-                                acquired,
+                                attempt = attempt,
+                                session = TerminalSession(),
+                                onHost = acquired,
                             )
                         }
                         val actualPath = server.requireRequest().path

@@ -335,6 +335,7 @@ final class WorkspaceStore {
     let composer = ComposerDraftStore(
       target: .workspace, commands: commands, graph: resources.store,
       repository: draftRepository, storage: draftStorage, localDraft: localDraft,
+      featureSwitches: resources.featureSnapshot.confirmedValue,
       didFail: { [weak self] in self?.handle($0) }, voiceCapture: voiceCapture?(.workspace),
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     // Preserve input entered before the workspace composer was prepared.
@@ -401,9 +402,7 @@ final class WorkspaceStore {
   var canOpenNewChatFromSystem: Bool { canOpenNewChatFromSystem(shell) }
 
   @discardableResult
-  func createChat(composerOptions: ChatComposerOptions? = nil) async
-    -> ChatThread?
-  {
+  func createChat() async -> ChatThread? {
     guard creationTask == nil, !isCreating, !needsUpgrade, !closed, !Task.isCancelled else {
       return nil
     }
@@ -424,8 +423,7 @@ final class WorkspaceStore {
       }
       do {
         let thread = try await commands.createThread(
-          modelSelection: selection, reasoningEffort: effort,
-          composerOptions: composerOptions, projectID: projectID)
+          modelSelection: selection, reasoningEffort: effort, projectID: projectID)
         try Task.checkCancellation()
         guard !closed else { return nil }
         list.insertCreated(thread)
@@ -467,7 +465,6 @@ extension WorkspaceStore {
     else {
       return
     }
-    let options = newModelSelection.connectors.submissionOptions
     let messageID = UUID().uuidString.lowercased()
     let transition = sendTransition ?? ConversationSendTransition()
     if sendTransition != nil, !reduceMotion, sourceComposer.attachments.items.isEmpty,
@@ -499,15 +496,14 @@ extension WorkspaceStore {
       submission.close()
     }
     if newChatProjectID == nil {
-      await submitFirstInput(submission.message, from: sourceComposer, options: options)
+      await submitFirstInput(submission.message, from: sourceComposer)
       if sendTransition != nil { await submission.waitUntilPresented() }
       return
     }
-    guard let created = await createChat(composerOptions: options),
+    guard let created = await createChat(),
       !closed,
       let conversation = conversation(for: created.id)
     else { return }
-    newModelSelection.connectors.consumeNewChatOptions()
     let submittedDraft = wasAwaitingComposer ? newComposer : sourceComposer
     submittedDraft.beginDraftSubmission()
     sourceComposer.move(to: conversation.composer)
@@ -518,7 +514,6 @@ extension WorkspaceStore {
     sourceComposer.requestSync()
     await conversation.send(
       initialMessage: submission.message,
-      initialComputerAccess: options.computerAccess,
       sourceDraft: submittedDraft,
       willSend: { [weak self] id in
         guard let submission = self?.newChatSubmission, submission.message.id == id else { return }

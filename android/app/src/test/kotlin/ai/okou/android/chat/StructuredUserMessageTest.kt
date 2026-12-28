@@ -4,7 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ChatAttachmentReference as AttachmentRef
 import ai.okou.android.chat.HistoryEvent as Event
-import ai.okou.android.foryou.*
+import ai.okou.android.foryou.suggestionReply
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -63,7 +63,13 @@ class StructuredUserMessageTest {
         )
 
     private fun optimisticMessage(preview: ComposerMessagePreview) =
-        conversationContent(null, RunOutputState(), CHAT_PERSONAL, listOf(preview), emptySet())
+        conversationContent(
+                null,
+                RunOutputState(),
+                CHAT_PERSONAL,
+                listOf(preview.toConversationLocalMessage()),
+                emptySet(),
+            )
             .messages
             .single()
             .message
@@ -125,17 +131,7 @@ class StructuredUserMessageTest {
             """{"draftUserMessage":{"version":1,"parts":[${fb(rawQuote)}]},"draftAttachments":null}"""
         val customDraft: ComposerDraft = Json.decodeFromString(json)
         val card =
-            ForYouCard.Suggestion(
-                suggestionId,
-                SuggestionContent(
-                    title,
-                    rationale,
-                    emptyList(),
-                    ForYouDirectionTarget(CHAT_PERSONAL, customDraft),
-                ),
-                null,
-                "v1-digest",
-            )
+            suggestionReply(suggestionId, title, rationale, CHAT_PERSONAL, customDraft, "v1-digest")
         val parts = card.customMessage(listOf(textDraftPart(note)), emptyList())
         val pending = pendingText(title, "event-1", "sort-1", wireMessage(parts))
         val optimistic = optimisticMessage(pending.preview(sending = true))
@@ -191,12 +187,9 @@ class StructuredUserMessageTest {
 
     @Test
     fun invalidOrNonAdjacentSuggestionContextFallsBackToRawQuote() {
+        val contextPart = suggestionContextPart()
         val nonAdjacent =
-            partsMsg(
-                suggestionContextPart(),
-                txt("Intervening text"),
-                fb("Raw background", txt("User note")),
-            )
+            partsMsg(contextPart, txt("Intervening text"), fb("Raw background", txt("User note")))
         val nonAdjacentFeedback = checkNotNull(nonAdjacent.blocks.last().feedback)
         assertEquals(HistoryFeedbackSource.Reply, nonAdjacentFeedback.source)
         assertEquals("Raw background", nonAdjacentFeedback.displayQuote)
@@ -236,11 +229,8 @@ class StructuredUserMessageTest {
             assertEquals(label, label, prompt.blocks.userSummaryText())
             assertNull(label, prompt.blocks.single().attachment)
             assertTrue(label, prompt.visibleInConversation())
-            val eligible =
-                prompt.eligibleForConversationShare(
-                    HistoryTranscript(listOf(prompt), HistoryExecution.Completed, 0),
-                )
-            assertTrue(label, eligible)
+            val history = HistoryTranscript(listOf(prompt), HistoryExecution.Completed, 0)
+            assertTrue(label, prompt.eligibleForConversationShare(history))
         }
         val inline =
             "${txt("Read ")},$file,${txt(" in ")},$directory,${txt(" with ")},$skill,${txt(".")}"

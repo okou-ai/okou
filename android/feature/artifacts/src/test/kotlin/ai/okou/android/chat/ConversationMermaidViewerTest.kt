@@ -89,8 +89,7 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
         assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
         val pngOrNull =
             activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-        val png = checkNotNull(pngOrNull)
-        assertTrue(png.sameAs(checkNotNull(visit.image)))
+        assertTrue(checkNotNull(pngOrNull).sameAs(checkNotNull(visit.image)))
     }
 
     @Test
@@ -114,8 +113,7 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
         val output = ByteArrayOutputStream()
         shadowOf(compose.activity.contentResolver).registerOutputStream(destination, output)
         pick(Activity.RESULT_OK, Intent().setData(destination)) {
-            compose.runOnIdle { interactive.value = false }
-            compose.waitForIdle()
+            updateAndSettle { interactive.value = false }
         }
         compose.runOnIdle { interactive.value = true }
         val next = Uri.parse("content://save-fixture/active.png")
@@ -135,8 +133,7 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
         runBlocking {
             val preview = checkNotNull(renderer.render(wide).bitmap)
             val larger = checkNotNull(renderer.renderViewer(wide))
-            assertTrue(preview.width <= 2560)
-            assertTrue(larger.width in 2561..4096)
+            assertAllTrue(preview.width <= 2560, larger.width in 2561..4096)
             assertTrue(larger.width * larger.height <= 4_000_000)
             assertSame(preview, renderer.cached(wide)?.bitmap)
         }

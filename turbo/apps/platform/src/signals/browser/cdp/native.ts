@@ -3,6 +3,7 @@ import {
   OkouBrowserClient,
   type NativeEvent,
 } from "@okouai/browser-extension-client";
+import { throwIfAbort } from "../../utils.ts";
 import type { CdpClient } from "./client.ts";
 import { CdpFault, isRecord } from "./errors.ts";
 
@@ -109,7 +110,11 @@ export async function connectNative(
     }),
   ]);
   if (result.status === "rejected") {
+    throwIfAbort(result.reason);
     signal.throwIfAborted();
+    if (!(result.reason instanceof BrowserBridgeError)) {
+      throw result.reason;
+    }
     throw nativeFault(result.reason);
   }
   if (signal.aborted) {

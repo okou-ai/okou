@@ -90,8 +90,21 @@ function rewritePreviewServiceHostname(
 export function derivePlatformServiceOrigin(
   currentOrigin: string,
   target: PlatformService,
+  options?: { usePreviewGateway?: boolean },
 ): string {
   const url = new URL(currentOrigin);
+  // An opted-in Desktop preview can only use its own public API peer.
+  if (
+    target === "api" &&
+    options?.usePreviewGateway &&
+    url.protocol === "https:" &&
+    !url.port
+  ) {
+    const ref = okouAppPreviewJobRef(url.hostname);
+    if (ref) {
+      return `https://${ref}-api.${OKOU_PREVIEW_DOMAIN}`;
+    }
+  }
   url.hostname = isOkouProductionHostname(url.hostname)
     ? `${target}.${OKOU_PRODUCTION_DOMAIN}`
     : rewritePreviewServiceHostname(url.hostname, target);

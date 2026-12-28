@@ -1,5 +1,4 @@
 import { useCatalogAttachmentLink } from "./attachment-link.ts";
-import { copyAttachmentLinkToClipboard } from "./attachment-url.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
 import {
@@ -10,9 +9,10 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { Copy, Package } from "lucide-react";
+import { Package } from "lucide-react";
 import {
   Button,
+  CopyButton,
   buttonVariants,
   cn,
   Popover,
@@ -22,12 +22,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@okouai/ui";
-import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import { copyChatResourceArtifact$ } from "../../signals/chat-page/chat-resources.ts";
+import type { ChatResourceArtifact } from "../../signals/chat-page/chat-resources.ts";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
 import { emptyArtifactImg } from "./platform-assets.ts";
 import { ChatOrigin, ChatRelationships } from "./chat-relations.tsx";
@@ -79,16 +78,6 @@ function ChatResourcesButtonInner({
   const open = useGet(resources.open$);
   const setOpen = useSet(resources.setOpen$);
   const visible = !transitioning && open;
-  const copyLabel = t(($) => {
-    return $.chat.resources.copyLink;
-  });
-  const copyGlyph = <Copy size={14} />;
-  const copyTooltip = (
-    <TooltipContent>
-      <p className="text-xs">{copyLabel}</p>
-    </TooltipContent>
-  );
-
   return (
     <Popover
       open={visible}
@@ -122,14 +111,7 @@ function ChatResourcesButtonInner({
             return $.chat.resources.close;
           })}
         />
-        {visible ? (
-          <ChatResourcesContent
-            thread={thread}
-            copyLabel={copyLabel}
-            copyGlyph={copyGlyph}
-            copyTooltip={copyTooltip}
-          />
-        ) : null}
+        {visible ? <ChatResourcesContent thread={thread} /> : null}
       </PopoverContent>
     </Popover>
   );
@@ -138,29 +120,17 @@ function ChatResourcesButtonInner({
 /** Loads only while shown, then draws every source at once. */
 function ChatResourcesContent({
   thread,
-  copyLabel,
-  copyGlyph,
-  copyTooltip,
 }: {
   readonly thread: ChatPanelSignals;
-  readonly copyLabel: string;
-  readonly copyGlyph: ReactNode;
-  readonly copyTooltip: ReactNode;
 }) {
-  const ready = useLastResolved(thread.resources.ready$) ?? false;
+  const ready = useLastResolved(thread.resources.ready$);
   return ready ? (
-    <ChatResourcesBody
-      thread={thread}
-      copyLabel={copyLabel}
-      copyGlyph={copyGlyph}
-      copyTooltip={copyTooltip}
-    />
+    <ChatResourcesBody thread={thread} />
   ) : (
     <ChatResourcesSkeleton />
   );
 }
 
-/** One section of rows in the panel's own geometry, shown until it draws complete. */
 function ChatResourcesSkeleton() {
   const { t } = useTranslation();
   return (
@@ -191,18 +161,15 @@ function ChatResourcesSkeleton() {
 function ResourceOutputRow({
   artifact,
   onOpen,
-  onCopy,
   copyLabel,
-  copyGlyph,
 }: {
-  readonly artifact: ArtifactSummary;
+  readonly artifact: ChatResourceArtifact;
   readonly onOpen: (artifactId: string) => void;
-  readonly onCopy: (artifactId: string) => void;
   readonly copyLabel: string;
-  readonly copyGlyph: ReactNode;
 }) {
   const link = useCatalogAttachmentLink(artifact);
-  const signal = useViewSignal();
+  const url = useLastResolved(artifact.copyUrl$);
+  const text = link?.href ?? url;
   const titleReveal = useTitleReveal();
   const className = cn(
     RESOURCE_ROW_CLASS,
@@ -241,29 +208,21 @@ function ResourceOutputRow({
           {content}
         </Button>
       )}
-      <TooltipTrigger
-        delay={200}
-        render={
-          <Button
-            variant="quiet"
-            size="icon-xs"
-            aria-label={copyLabel}
-            className="shrink-0 hover:bg-state-hover focus-visible:bg-state-hover [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/resource-row:opacity-100 group-has-[:focus-visible]/resource-row:opacity-100 [&_svg]:size-3.5"
-            onClick={() => {
-              if (link) {
-                detach(
-                  copyAttachmentLinkToClipboard(link.href, signal),
-                  Reason.DomCallback,
-                );
-                return;
+      {text !== null && (
+        <CopyButton
+          render={
+            <TooltipTrigger
+              delay={200}
+              render={
+                <Button variant="quiet" size="icon-xs" disabled={!text} />
               }
-              onCopy(artifact.id);
-            }}
-          >
-            {copyGlyph}
-          </Button>
-        }
-      />
+            />
+          }
+          aria-label={copyLabel}
+          text={text ?? ""}
+          className="shrink-0 hover:bg-state-hover focus-visible:bg-state-hover [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/resource-row:opacity-100 group-has-[:focus-visible]/resource-row:opacity-100 [&_svg]:size-3.5"
+        />
+      )}
     </li>
   );
 }
@@ -389,31 +348,17 @@ function ChatResourceArtifacts({
   );
 }
 
-function ChatResourcesBody({
-  thread,
-  copyLabel,
-  copyGlyph,
-  copyTooltip,
-}: {
-  readonly thread: ChatPanelSignals;
-  readonly copyLabel: string;
-  readonly copyGlyph: ReactNode;
-  readonly copyTooltip: ReactNode;
-}) {
+function ChatResourcesBody({ thread }: { readonly thread: ChatPanelSignals }) {
+  const { t } = useTranslation();
+  const copyLabel = t(($) => {
+    return $.chat.resources.copyLink;
+  });
   const artifactsId = `${thread.threadId}-resource-artifacts`;
   const data = useLastResolved(thread.resources.content$);
   const expanded = useGet(thread.resources.expandedSections$);
   const openArtifact = useSet(openThreadCatalogArtifact$);
-  const copyArtifact = useSet(copyChatResourceArtifact$);
-  const viewSignal = useViewSignal();
   const onOpen = (artifactId: string) => {
     openArtifact(thread.threadId, artifactId);
-  };
-  const onCopy = (artifactId: string) => {
-    detach(
-      copyArtifact(thread.resources.catalog, artifactId, viewSignal),
-      Reason.DomCallback,
-    );
   };
   return (
     <div
@@ -443,14 +388,14 @@ function ChatResourcesBody({
                       key={artifact.id}
                       artifact={artifact}
                       onOpen={onOpen}
-                      onCopy={onCopy}
                       copyLabel={copyLabel}
-                      copyGlyph={copyGlyph}
                     />
                   );
                 })}
             </ul>
-            {copyTooltip}
+            <TooltipContent>
+              <p className="text-xs">{copyLabel}</p>
+            </TooltipContent>
           </Tooltip>
         )}
       </ChatResourceArtifacts>

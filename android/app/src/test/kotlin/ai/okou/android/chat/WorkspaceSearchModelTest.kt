@@ -17,6 +17,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import kotlin.coroutines.*
+import kotlin.time.Instant
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -49,12 +50,8 @@ class WorkspaceSearchModelTest {
             assertEquals(html, code.content)
             assertEquals(matches.first(), code.sourceRange)
 
-            model.update(
-                "Roadmap",
-                WorkspaceSearchType.All,
-                artifactsAvailable = true,
-                htmlPreviewEnabled = true,
-            )
+            val type = WorkspaceSearchType.All
+            model.update("Roadmap", type, artifactsAvailable = true, htmlPreviewEnabled = true)
             advanceAndRun(300)
             val preview = (model.messages as SearchRead.Ready).rows.single()
             assertEquals("Roadmap", preview.content)
@@ -84,8 +81,7 @@ class WorkspaceSearchModelTest {
                 assertNull(model.messagesStartedAt)
                 assertTrue(requests.isEmpty())
                 model.update("older", WorkspaceSearchType.Chats)
-                advanceAndRun(1)
-                assertEquals(SearchRead.Scheduled, model.messages)
+                expectAfter(1) { assertEquals(SearchRead.Scheduled, model.messages) }
                 assertTrue(requests.isEmpty())
 
                 runStep { model.update("older", WorkspaceSearchType.Messages) }
@@ -100,8 +96,7 @@ class WorkspaceSearchModelTest {
                 assertNotSame(earlierStart, checkNotNull(model.messagesStartedAt))
                 pending.remove("current")!!.resume(listOf(hit))
                 pending.remove("older")!!.resume(listOf(hit.copy(content = "obsolete")))
-                runCurrent()
-                assertEquals(SearchRead.Ready(listOf(hit)), model.messages)
+                expectCurrent { assertEquals(SearchRead.Ready(listOf(hit)), model.messages) }
                 assertNull(model.messagesStartedAt)
                 model.update("current", WorkspaceSearchType.Chats)
                 advanceTimeBy(300)
@@ -132,22 +127,17 @@ class WorkspaceSearchModelTest {
             },
         ) { model ->
             model.update("launch", WorkspaceSearchType.Messages)
-            advanceAndRun(300)
-            assertEquals(listOf("launch"), requests)
+            expectAfter(300) { assertEquals(listOf("launch"), requests) }
             assertEquals(SearchRead.Retrying, model.messages)
             val startedAt = checkNotNull(model.messagesStartedAt)
-            advanceAndRun(999)
-            assertEquals(1, requests.size)
-            advanceAndRun(1)
-            assertEquals(2, requests.size)
+            expectAfter(999) { assertEquals(1, requests.size) }
+            expectAfter(1) { assertEquals(2, requests.size) }
             assertEquals(SearchRead.Retrying, model.messages)
             assertSame(startedAt, model.messagesStartedAt)
-            advanceAndRun(11_999)
-            assertEquals(2, requests.size)
+            expectAfter(11_999) { assertEquals(2, requests.size) }
 
             model.update("launch", WorkspaceSearchType.Messages, visible = false)
-            advanceAndRun(1)
-            assertEquals(2, requests.size)
+            expectAfter(1) { assertEquals(2, requests.size) }
             assertEquals(SearchRead.Retrying, model.messages)
 
             runStep { model.update("launch", WorkspaceSearchType.Messages) }
@@ -178,16 +168,13 @@ class WorkspaceSearchModelTest {
             assertEquals(confirmed, model.messages)
             model.update("launch", WorkspaceSearchType.Messages)
             assertEquals(confirmed.copy(refresh = SearchRefresh.Scheduled), model.messages)
-            advanceAndRun(300)
-            assertEquals(2, requests)
+            expectAfter(300) { assertEquals(2, requests) }
             assertEquals(confirmed.copy(refresh = SearchRefresh.Reading), model.messages)
 
-            advanceAndRun(3_000)
-            assertEquals(3, requests)
+            expectAfter(3_000) { assertEquals(3, requests) }
             assertEquals(confirmed.copy(refresh = SearchRefresh.Reading), model.messages)
 
-            advanceAndRun(3_000)
-            assertEquals(4, requests)
+            expectAfter(3_000) { assertEquals(4, requests) }
             assertEquals(confirmed.copy(refresh = SearchRefresh.Failed), model.messages)
 
             advanceTimeBy(60_000)
@@ -195,8 +182,7 @@ class WorkspaceSearchModelTest {
 
             model.update("launch", WorkspaceSearchType.Messages, visible = false)
             model.update("launch", WorkspaceSearchType.Messages)
-            advanceAndRun(300)
-            assertEquals(5, requests)
+            expectAfter(300) { assertEquals(5, requests) }
             assertEquals(SearchRead.AccessLost, model.messages)
         }
     }
@@ -215,8 +201,7 @@ class WorkspaceSearchModelTest {
             },
         ) { model ->
             model.update("release", WorkspaceSearchType.Artifacts, artifactsAvailable = true)
-            advanceAndRun(300)
-            assertTrue(calls.isEmpty())
+            expectAfter(300) { assertTrue(calls.isEmpty()) }
 
             model.update("release", WorkspaceSearchType.All, artifactsAvailable = true)
             advanceAndRun(300)
@@ -232,8 +217,7 @@ class WorkspaceSearchModelTest {
 
             model.catalogRefreshed(ArtifactQuery(keyword = "release"))
             assertEquals(SearchRead.Scheduled, model.artifacts)
-            advanceAndRun(300)
-            assertEquals(listOf("release"), calls)
+            expectAfter(300) { assertEquals(listOf("release"), calls) }
 
             model.update("history", WorkspaceSearchType.All, artifactsAvailable = true)
             advanceAndRun(300)
@@ -253,8 +237,7 @@ class WorkspaceSearchModelTest {
         ) { model ->
             try {
                 model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
-                advanceAndRun(300)
-                assertEquals(SearchRead.Loading, model.artifacts)
+                expectAfter(300) { assertEquals(SearchRead.Loading, model.artifacts) }
                 model.update("launch", WorkspaceSearchType.Artifacts, artifactsAvailable = true)
                 model.evictDeniedArtifacts()
                 assertEquals(SearchRead.AccessLost, model.artifacts)
@@ -265,15 +248,13 @@ class WorkspaceSearchModelTest {
                 checkNotNull(pending)
                     .resume(SearchArtifactPage(listOf(fresh.copy(id = "old")), "more"))
                 pending = null
-                runCurrent()
-                assertEquals(SearchRead.AccessLost, model.artifacts)
+                expectCurrent { assertEquals(SearchRead.AccessLost, model.artifacts) }
 
                 model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
                 advanceAndRun(300)
                 checkNotNull(pending).resume(SearchArtifactPage(listOf(fresh), null))
                 pending = null
-                runCurrent()
-                assertEquals(SearchRead.Ready(listOf(fresh)), model.artifacts)
+                expectCurrent { assertEquals(SearchRead.Ready(listOf(fresh)), model.artifacts) }
             } finally {
                 pending?.resume(SearchArtifactPage(emptyList(), null))
             }
@@ -325,12 +306,8 @@ class WorkspaceSearchModelTest {
             Entry("google-calendar", "Google Calendar", "Schedule events", "Meetings", 1L, null)
         val slack = Entry("slack", "Slack", "Team messaging", "Collaboration", 2L, null)
         val calendarAccount = connectorAccount("acct-1", "Work schedule", "team@example.com")
-        val state =
-            connectorState(
-                checkNotNull(ConnectorBrowseFilter.of("team@example.com", null)),
-                calendar to calendarAccount,
-                listOf(calendar, slack),
-            )
+        val filter = checkNotNull(ConnectorBrowseFilter.of("team@example.com", null))
+        val state = connectorState(filter, calendar to calendarAccount, listOf(calendar, slack))
         val result = state.searchConnectors("team@example.com") as SearchRead.Ready
         assertEquals(listOf("google-calendar", "slack"), result.rows.map { it.slug })
         assertEquals(listOf(calendarAccount), result.rows.first().accounts)
@@ -425,6 +402,7 @@ class WorkspaceSearchModelTest {
                 fields = emptyList(),
                 integrationManaged = false,
                 managedStatus = null,
+                updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
                 kind = CustomConnectorKind.Http,
                 prefixTemplates = listOf("https://billing.internal/v1"),
             )
@@ -438,6 +416,7 @@ class WorkspaceSearchModelTest {
                 fields = emptyList(),
                 integrationManaged = true,
                 managedStatus = null,
+                updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
                 kind = CustomConnectorKind.Http,
                 prefixTemplates = listOf("https://open.feishu.cn"),
             )
@@ -479,22 +458,15 @@ class WorkspaceSearchModelTest {
             onCatalogDenied = { catalogDenied++ },
         ) { model ->
             model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
-            advanceAndRun(300)
-            assertEquals(1, messageCalls)
-            assertEquals(1, artifactCalls)
-            assertEquals(1, catalogDenied)
+            expectAfter(300) { assertEachCount(1, messageCalls, artifactCalls, catalogDenied) }
             assertTrue(reported.single() is ApiFailure.Http)
             assertEquals(SearchRead.AccessLost, model.messages)
             assertNull(model.messagesStartedAt)
 
-            advanceAndRun(60_000)
-            assertEquals(1, messageCalls)
-            assertEquals(1, artifactCalls)
+            expectAfter(60_000) { assertEachCount(1, messageCalls, artifactCalls) }
 
             model.update("upgrade", WorkspaceSearchType.Messages)
-            advanceAndRun(300)
-            assertEquals(2, messageCalls)
-            assertEquals(2, reported.size)
+            expectAfter(300) { assertEachCount(2, messageCalls, reported.size) }
             assertTrue(reported.last() is ApiFailure.UpdateRequired)
             assertEquals(SearchRead.AccessLost, model.messages)
             assertNull(model.messagesStartedAt)
@@ -654,10 +626,8 @@ class WorkspaceSearchModelTest {
         coroutineScope {
             val job = Job(coroutineContext[Job])
             val scope = CoroutineScope(coroutineContext + job)
-            val store =
-                SearchRecentChatsStore(
-                    PreferenceDataStoreFactory.create(scope = scope) { file },
-                )
+            val preferences = PreferenceDataStoreFactory.create(scope = scope) { file }
+            val store = SearchRecentChatsStore(preferences)
             try {
                 run(store)
             } finally {

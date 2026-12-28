@@ -27,7 +27,11 @@ import androidx.compose.ui.unit.Dp
  * `skeleton` grey, shimmering as one. Never a spinner in an empty page.
  */
 @Composable
-fun OkouChatSkeleton(modifier: Modifier = Modifier, contentDescription: String? = null) {
+fun OkouChatSkeleton(
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    showReplyAvatars: Boolean = true,
+) {
     BoxWithConstraints(
         modifier.fillMaxWidth().clearAndSetSemantics {
             if (contentDescription != null) this.contentDescription = contentDescription
@@ -35,14 +39,14 @@ fun OkouChatSkeleton(modifier: Modifier = Modifier, contentDescription: String? 
     ) {
         val width = maxWidth
         Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.xxl)) {
-            SkeletonExchange(width, compact = false)
-            SkeletonExchange(width, compact = true)
+            SkeletonExchange(width, compact = false, showReplyAvatars)
+            SkeletonExchange(width, compact = true, showReplyAvatars)
         }
     }
 }
 
 @Composable
-private fun SkeletonExchange(width: Dp, compact: Boolean) {
+private fun SkeletonExchange(width: Dp, compact: Boolean, showReplyAvatars: Boolean) {
     OkouSkeletonBlock(
         Modifier.fillMaxWidth()
             .wrapContentWidth(Alignment.End)
@@ -51,7 +55,12 @@ private fun SkeletonExchange(width: Dp, compact: Boolean) {
         cornerRadius = OkouRadius.control,
     )
     Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
-        OkouSkeletonBlock(Modifier.size(OkouAvatarSize.message), cornerRadius = OkouRadius.small)
+        if (showReplyAvatars) {
+            OkouSkeletonBlock(
+                Modifier.size(OkouAvatarSize.message),
+                cornerRadius = OkouRadius.small,
+            )
+        }
         SkeletonLine(width * if (compact) 0.85f else 0.9f)
         SkeletonLine(width * if (compact) 0.6f else 0.75f)
         if (!compact) SkeletonLine(width * 0.4f)

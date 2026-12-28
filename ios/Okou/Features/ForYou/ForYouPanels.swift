@@ -1,10 +1,9 @@
 import ChatData
 import SwiftUI
 
-/// The page's header on the ground: back, and the title over what the page is. It shows no
-/// count and no place in the deck: the reader settles one card at a time, and the layers under
-/// the card already say that more wait there.
+/// A split view offers a sidebar toggle only when the list is hidden.
 struct ForYouHeader: View {
+  let workspace: WorkspaceStore
   let isBusy: Bool
   let back: () -> Void
 
@@ -13,11 +12,16 @@ struct ForYouHeader: View {
 
   var body: some View {
     HStack(spacing: OkouSpace.ten) {
-      Button(action: back) {
-        OkouToolbarIcon("chevron-left").modifier(OkouGlassControl(shape: .circle))
+      if !workspace.sidebarInteraction.isSplit {
+        Button(action: back) {
+          OkouToolbarIcon("chevron-left").modifier(OkouGlassControl(shape: .circle))
+        }
+        .okouPlainButtonStyle(.circle)
+        .accessibilityLabel("Back").accessibilityIdentifier("for-you-back")
+        .disabled(isBusy)
+      } else if !workspace.sidebarInteraction.hasListColumn {
+        OpenSidebarButton(store: workspace)
       }
-      .buttonStyle(.plain).accessibilityLabel("Back").accessibilityIdentifier("for-you-back")
-      .disabled(isBusy)
       VStack(alignment: .leading, spacing: OkouSpace.two) {
         Text("For you").font(.okou(.title2).weight(.semibold))
         Text("Okou’s picks to handle").font(.okou(.footnote))
@@ -30,9 +34,9 @@ struct ForYouHeader: View {
   }
 }
 
-/// The panel once every card is settled: the rest picture, one line and the way back to chats.
+/// The rest panel once every card is settled.
 struct ForYouCaughtUp: View {
-  let done: () -> Void
+  let done: (() -> Void)?
 
   var body: some View {
     VStack(spacing: OkouSpace.md) {
@@ -42,10 +46,12 @@ struct ForYouCaughtUp: View {
       Text("Okou will bring the next thing here when there is something worth your time.")
         .font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
         .multilineTextAlignment(.center)
-      Button("Back to chats", action: done)
-        .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
-        .padding(.top, OkouSpace.xs)
-        .accessibilityIdentifier("for-you-done")
+      if let done {
+        Button("Back to chats", action: done)
+          .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
+          .padding(.top, OkouSpace.xs)
+          .accessibilityIdentifier("for-you-done")
+      }
     }
     .frame(maxWidth: .infinity)
   }

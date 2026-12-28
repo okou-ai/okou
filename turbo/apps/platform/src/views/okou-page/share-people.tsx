@@ -278,6 +278,15 @@ function PeopleList({
   const { t } = useTranslation();
   const shares = useLoadable(session.people.shares$);
   const current = useLastResolved(session.people.shares$);
+  if (shares.state === "hasError") {
+    return (
+      <p role="alert" className="mt-2 text-sm text-destructive">
+        {t(($) => {
+          return $.artifacts.sharing.loadFailed;
+        })}
+      </p>
+    );
+  }
   if (shares.state === "loading" && !current) {
     return roles ? null : <Skeleton className="mt-2 h-11 w-full rounded-lg" />;
   }

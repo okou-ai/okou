@@ -24,7 +24,6 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
@@ -410,7 +409,7 @@ internal fun inlineMediaDescription(
     grant?.filename
         ?: stringResource(
             if (source != null && isKnownInlineVideoSource(source)) MediaR.string.artifact_video
-            else ArtifactsR.string.artifact_image,
+            else MediaR.string.artifact_image,
         )
 }
 

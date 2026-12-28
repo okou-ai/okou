@@ -1,7 +1,6 @@
 //! Shared inbound transport for V3 hosts. The owner
 //! supplies relay configuration and decides how to request fresh credentials.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -55,13 +54,10 @@ fn events(endpoint: Endpoint, renewed: bool) -> BoxStream<'static, HostEvent> {
 
 impl IrohHost {
     pub(crate) async fn start(
-        path: &Path,
         node: Arc<NodeContext>,
         shutdown: CancellationToken,
     ) -> Result<Self, String> {
-        let identity = IrohIdentity::load_or_create(path)
-            .map_err(|err| format!("Failed to initialize iroh identity: {err}"))?;
-        let host = Self::bind(identity, node, shutdown).await?;
+        let host = Self::bind(IrohIdentity::ephemeral(), node, shutdown).await?;
         super::loopback::start(
             host.node.clone(),
             host.identity.clone(),

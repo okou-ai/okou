@@ -48,8 +48,8 @@ class StatusChatsWidgetProviderTest {
     ) = WidgetChatRow(threadId, title, state, hasDraft, NOW_MILLIS - minutesAgo * 60_000L)
 
     private fun sampleSnapshot(
-        unreadCount: Int = 1,
-        workingCount: Int = 1,
+        unreadThreadIds: Set<String> = setOf(THREAD_1),
+        workingThreadIds: Set<String> = setOf(THREAD_2),
         chats: List<WidgetChatRow> =
             listOf(
                 row(THREAD_1, "Launch readiness review", 1, ChatState.Unread, hasDraft = true),
@@ -58,18 +58,20 @@ class StatusChatsWidgetProviderTest {
             ),
     ): StatusChatsWidgetSnapshot =
         StatusChatsWidgetSnapshot(
+            version = STATUS_CHATS_SNAPSHOT_VERSION,
             userId = "user-a",
+            sessionId = "session-a",
             workspaceId = "org-a",
-            unreadCount = unreadCount,
-            workingCount = workingCount,
             updatedAtMillis = NOW_MILLIS,
             chats = chats,
+            unreadThreadIds = unreadThreadIds,
+            workingThreadIds = workingThreadIds,
         )
 
     private fun quietSnapshot(): StatusChatsWidgetSnapshot =
         sampleSnapshot(
-            unreadCount = 0,
-            workingCount = 0,
+            unreadThreadIds = emptySet(),
+            workingThreadIds = emptySet(),
             chats = listOf(row(THREAD_3, "Idle chat", 1)),
         )
 
@@ -103,8 +105,11 @@ class StatusChatsWidgetProviderTest {
 
     private fun View.assertLabel(id: Int, label: Int) = assertEquals(str(label), textOf(id))
 
-    private fun View.assertNewChat(id: Int) =
-        assertEquals(ACTION_ENTRY_NEW_CHAT, clickAndTakeIntent(findViewById(id)).action)
+    private fun View.assertNewChat(id: Int) {
+        val intent = clickAndTakeIntent(findViewById(id))
+        assertEquals(ComponentName(app, AppEntryActivity::class.java), intent.component)
+        assertEquals(ACTION_ENTRY_NEW_CHAT, intent.action)
+    }
 
     private fun View.assertVisible(vararg ids: Int) = ids.forEach {
         assertEquals(View.VISIBLE, findViewById<View>(it).visibility)
@@ -125,9 +130,9 @@ class StatusChatsWidgetProviderTest {
 
             override suspend fun read(): StatusChatsWidgetSnapshot? = onRead()
 
-            override suspend fun write(snapshot: StatusChatsWidgetSnapshot) = Unit
+            override suspend fun write(snapshot: StatusChatsWidgetSnapshot): Boolean = true
 
-            override suspend fun clear() = Unit
+            override suspend fun clear(): Boolean = true
         }
 
     @Test
@@ -151,6 +156,7 @@ class StatusChatsWidgetProviderTest {
         assertEquals("Launch readiness review", busyView.textOf(R.id.widget_sc_small_title))
         busyView.assertVisible(R.id.widget_sc_small_meta)
         val openLead = clickAndTakeIntent(busyView.findViewById(R.id.widget_sc_root))
+        assertEquals(ComponentName(app, AppEntryActivity::class.java), openLead.component)
         assertEquals(ACTION_ENTRY_OPEN_CHAT, openLead.action)
         assertEquals(THREAD_1, openLead.getStringExtra(EXTRA_ENTRY_THREAD_ID))
 
@@ -197,7 +203,11 @@ class StatusChatsWidgetProviderTest {
         val emptyView =
             inflateStatus(
                 StatusChatsWidgetSize.SizeList,
-                sampleSnapshot(unreadCount = 0, workingCount = 0, chats = emptyList()),
+                sampleSnapshot(
+                    unreadThreadIds = emptySet(),
+                    workingThreadIds = emptySet(),
+                    chats = emptyList(),
+                ),
             )
         emptyView.assertVisible(R.id.widget_sc_empty)
         emptyView.assertGone(R.id.widget_sc_list, R.id.widget_sc_header_time)
@@ -235,13 +245,23 @@ class StatusChatsWidgetProviderTest {
         assertTrue(row2.textOf(R.id.widget_sc_item_time).isNotBlank())
         row2.assertGone(R.id.widget_sc_item_draft)
 
-        val fillIn = widgetOpenChatFillInIntent("user-a", "org-a", THREAD_2)
-        assertEquals(ACTION_ENTRY_OPEN_CHAT, fillIn.action)
-        assertEquals("user-a", fillIn.getStringExtra(EXTRA_ENTRY_USER_ID))
-        assertEquals("org-a", fillIn.getStringExtra(EXTRA_ENTRY_WORKSPACE_ID))
-        assertEquals(THREAD_2, fillIn.getStringExtra(EXTRA_ENTRY_THREAD_ID))
         factory.onDestroy()
         assertEquals(0, factory.count)
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun listTemplateOnlyAllowsOpeningTheChatFromRowExtras() {
+        val template = widgetOpenChatTemplatePendingIntent(app)
+        val row = widgetOpenChatFillInIntent("user-a", "org-a", THREAD_2)
+        row.action = ACTION_ENTRY_VOICE_INPUT
+        template.send(app, 0, row)
+        val intent = checkNotNull(shadowOf(app).nextStartedActivity)
+        assertEquals(ComponentName(app, AppEntryActivity::class.java), intent.component)
+        assertEquals(
+            AppEntryAction.OpenChat("user-a", "org-a", THREAD_2),
+            extractAppEntryRequest(intent)?.action,
+        )
     }
 
     @Test
@@ -437,7 +457,7 @@ class StatusChatsWidgetProviderTest {
                 val launched =
                     clickAndTakeIntent(button, "Expected launch intent for $size/$expectedAction")
                 assertEquals(expectedAction, launched.action)
-                assertEquals(ComponentName(app, MainActivity::class.java), launched.component)
+                assertEquals(ComponentName(app, AppEntryActivity::class.java), launched.component)
             }
         }
     }
@@ -484,44 +504,46 @@ class StatusChatsWidgetProviderTest {
     }
 
     @Test
-    fun launchUncachedUpdateReadsOnApplicationScopeUpdatesWidgetAndFinishes() = runBlocking {
-        val snapshot = sampleSnapshot()
-        var reads = 0
-        val store = fakeStore {
-            reads++
-            snapshot
+    fun launchUpdateReadsThroughPublisherOnApplicationScopeUpdatesWidgetAndFinishes() =
+        runBlocking {
+            val snapshot = sampleSnapshot()
+            var reads = 0
+            val store = fakeStore {
+                reads++
+                snapshot
+            }
+            val publisher = StatusChatsWidgetPublisher(store, { "New chat" }, {})
+            val manager = AppWidgetManager.getInstance(app)
+            val shadowManager = shadowOf(manager)
+            val widgetId =
+                shadowManager.createWidget(
+                    StatusChatsWidgetProvider::class.java,
+                    R.layout.widget_status_chats_signed_out,
+                )
+            val initialView = shadowManager.getViewFor(widgetId)
+            assertNotNull(initialView.findViewById<View>(R.id.widget_sc_signed_out_title))
+            var finished = false
+            StatusChatsWidgetProvider.launchUpdate(
+                    scope = app.applicationScope,
+                    publisher = publisher,
+                    context = app,
+                    appWidgetManager = manager,
+                    appWidgetIds = intArrayOf(widgetId),
+                    onFinish = { finished = true },
+                )
+                .join()
+            assertEquals(1, reads)
+            assertTrue(finished)
+            val updatedView = shadowManager.getViewFor(widgetId)
+            assertTrue(updatedView !== initialView)
+            assertNull(updatedView.findViewById<View>(R.id.widget_sc_signed_out_title))
+            val statusText =
+                (updatedView.findViewById<TextView>(R.id.widget_sc_small_status)
+                        ?: updatedView.findViewById<TextView>(R.id.widget_sc_header_title))
+                    ?.text
+                    ?.toString()
+            assertEquals("1 unread · 1 working", statusText)
         }
-        val manager = AppWidgetManager.getInstance(app)
-        val shadowManager = shadowOf(manager)
-        val widgetId =
-            shadowManager.createWidget(
-                StatusChatsWidgetProvider::class.java,
-                R.layout.widget_status_chats_signed_out,
-            )
-        val initialView = shadowManager.getViewFor(widgetId)
-        assertNotNull(initialView.findViewById<View>(R.id.widget_sc_signed_out_title))
-        var finished = false
-        StatusChatsWidgetProvider.launchUncachedUpdate(
-                app = app,
-                context = app,
-                appWidgetManager = manager,
-                appWidgetIds = intArrayOf(widgetId),
-                store = store,
-                onFinish = { finished = true },
-            )
-            .join()
-        assertEquals(1, reads)
-        assertTrue(finished)
-        val updatedView = shadowManager.getViewFor(widgetId)
-        assertTrue(updatedView !== initialView)
-        assertNull(updatedView.findViewById<View>(R.id.widget_sc_signed_out_title))
-        val statusText =
-            (updatedView.findViewById<TextView>(R.id.widget_sc_small_status)
-                    ?: updatedView.findViewById<TextView>(R.id.widget_sc_header_title))
-                ?.text
-                ?.toString()
-        assertEquals("1 unread · 1 working", statusText)
-    }
 
     @Test
     fun formatWidgetRowTimeIncludesYearForPriorYearDatesAndClockTimeForToday() {

@@ -39,14 +39,12 @@ export function mailboxChoice(
 export function useGmailMailbox(
   form: typeof enableGmailTrigger,
   busy: boolean,
-  visible: boolean,
 ) {
   const { t } = useTranslation();
   const load = useLoadable(form.options$);
-  const mounted = useSet(form.mount$);
   const id = useGet(form.selectedId$);
   const select = useSet(form.selectMailbox$);
-  if (!visible) {
+  if (load.state === "hasData" && load.data === null) {
     return {
       field: null,
       disabled: false,
@@ -65,7 +63,6 @@ export function useGmailMailbox(
       : undefined;
   const field = (
     <div
-      ref={mounted}
       className="w-full min-w-0 space-y-2 rounded-xl border border-border bg-muted/30 px-3 py-3 text-sm"
       aria-busy={!data && !blocked}
     >
@@ -131,7 +128,6 @@ function EnableGmailTrigger({
   const { field, action, selection } = useGmailMailbox(
     enableGmailTrigger,
     busy,
-    true,
   );
   return (
     <div
@@ -182,7 +178,7 @@ export function GmailEnableCard({
 }) {
   const selected = useGet(gmailEnableTarget$);
   const google = useGoogleRemediation();
-  return google && selected === automationId ? (
+  return google && selected?.automationId === automationId ? (
     <EnableGmailTrigger automationId={automationId} />
   ) : null;
 }

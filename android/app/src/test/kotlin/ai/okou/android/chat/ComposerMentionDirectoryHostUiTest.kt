@@ -1,10 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.setOkouContent
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.waitMainIdle
+import ai.okou.android.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
@@ -54,10 +50,8 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
         var injectedBeforeCollection = false
         val directory =
             object : ComposerMentionDirectory by rawDirectory {
-                override fun observe(
-                    destination: MentionDestination,
-                ): ComposerMentionCatalogObservation {
-                    val base = rawDirectory.observe(destination)
+                override fun observe(): ComposerMentionCatalogObservation {
+                    val base = rawDirectory.observe()
                     if (!injectedBeforeCollection) {
                         injectedBeforeCollection = true
                         // Mutate after initial read and before collection starts.
@@ -69,7 +63,6 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                     return ComposerMentionCatalogObservation(
                         initial = base.initial,
                         updates = base.updates.onEach { pauseUpdates.value?.await() },
-                        currentProject = base.currentProject,
                     )
                 }
             }
@@ -77,7 +70,6 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             ComposerMentions(
                 directory = directory,
                 loadComputers = null,
-                loadArtifacts = null,
                 invalidations = emptyFlow(),
                 authorized = { true },
                 sessionFailure = { throw it },
@@ -85,13 +77,12 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
         val target = ComposerTarget()
         val gate = CompletableDeferred<Unit>()
         try {
-            withDraftComposer(compose.activity, temporary.root, mentionSource = mentions) { model ->
+            withDraftComposer(mentionSource = mentions) { model ->
                 openComposerField(model, target)
                 waitMainIdle { model.uiState.value.journal != null }
                 assertEquals(0, listState.subscriptionCount.value)
 
-                val input = tag("message_input")
-                input.performClick().performTextInput("@")
+                tag("message_input").performClick().performTextInput("@")
                 if (compactSheet) waitExists(hasTestTag("composer-mention-search"))
                 // Change published between initial read and flow collection reaches the picker.
                 waitDesc("Gamma chat, chat")
@@ -104,8 +95,7 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                     listState.value.withUpdates(
                         confirmedThreads = listOf(gammaChat.copy(hidden = true), alphaChat),
                     )
-                desc("Gamma chat, chat").performClick()
-                compose.waitForIdle()
+                desc("Gamma chat, chat").clickAndSettle()
                 assertTrue(model.uiState.value.mentions(target).isEmpty())
 
                 val _ = gate.complete(Unit)

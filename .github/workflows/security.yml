@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      ios-only: ${{ steps.detect.outputs.ios-only }}
+      turbo-ts-checks-needed: ${{ steps.detect.outputs.turbo-ts-checks-needed }}
       codeql-needed: ${{ steps.detect.outputs.codeql-needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -256,8 +256,8 @@ jobs:
   pnpm-audit:
     needs: [detect-release, detect-native-only]
     name: pnpm audit (SCA)
-    # Pure iOS changes cannot alter the pnpm dependency graph; main still scans it.
-    if: needs.detect-release.outputs.skip != 'true' && needs.detect-native-only.outputs.ios-only == 'false'
+    # Pure native and documentation changes cannot alter the turbo pnpm dependency graph; main still scans it.
+    if: needs.detect-release.outputs.skip != 'true' && needs.detect-native-only.outputs.turbo-ts-checks-needed == 'true'
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -402,6 +402,11 @@ jobs:
       - name: Test owned Runner memory calibration collector
         run: python3 .github/scripts/tests/runner-memory-calibrate-test.py
 
+      - name: Audit mobile design specifications
+        run: |
+          python3 .github/scripts/tests/check-mobile-design-docs-test.py
+          python3 .github/scripts/checks/check-mobile-design-docs.py
+
       - name: Test owned charged-memory window evidence
         run: python3 -m unittest discover -s crates/runner/tests/guarded_idle_native -p 'charged_windows_test.py'
 
@@ -525,7 +530,7 @@ jobs:
           fi
           echo "::group::CI Gate Results"
           FAILED=0
-          IOS_ONLY="${{ needs.detect-native-only.outputs.ios-only }}"
+          TURBO_TS_CHECKS_NEEDED="${{ needs.detect-native-only.outputs.turbo-ts-checks-needed }}"
           CODEQL_NEEDED="${{ needs.detect-native-only.outputs.codeql-needed }}"
 
           check_result() {
@@ -549,7 +554,11 @@ jobs:
           else
             check_result "codeql" "${{ needs.codeql.result }}" "false"
           fi
-          check_result "pnpm-audit" "${{ needs.pnpm-audit.result }}" "$IOS_ONLY"
+          if [[ "$TURBO_TS_CHECKS_NEEDED" == "false" ]]; then
+            check_result "pnpm-audit" "${{ needs.pnpm-audit.result }}" "true"
+          else
+            check_result "pnpm-audit" "${{ needs.pnpm-audit.result }}" "false"
+          fi
           check_result "actionlint" "${{ needs.actionlint.result }}"
           check_result "gitleaks" "${{ needs.gitleaks.result }}"
 

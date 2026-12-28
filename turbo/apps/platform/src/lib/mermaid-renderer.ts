@@ -127,13 +127,10 @@ function sizeDiagramAndSerialize(svg: SVGSVGElement): string {
   return new XMLSerializer().serializeToString(svg);
 }
 
-/**
- * Keep the rendered SVG as a browser-native file so preview surfaces can
- * present it as diagram.svg with download metadata.
- */
-function svgFile(markup: string): File {
-  return new File([markup], "diagram.svg", { type: "image/svg+xml" });
-}
+export const diagramFileMetadata = {
+  filename: "diagram.svg",
+  contentType: "image/svg+xml",
+} as const;
 
 /**
  * Lay out one diagram through Mermaid's shared DOM renderer, then serialize a
@@ -159,5 +156,7 @@ export async function renderMermaidDiagramFile(
   }
 
   const serialized = sizeDiagramAndSerialize(svg);
-  return svgFile(serialized);
+  return new File([serialized], diagramFileMetadata.filename, {
+    type: diagramFileMetadata.contentType,
+  });
 }

@@ -72,4 +72,6 @@
     <string name="chat_attachment_type_image">画像</string>
     <string name="chat_attachment_type_text">テキスト</string>
     <string name="chat_attachments">添付ファイル</string>
+    <string name="artifact_site">ウェブサイト</string>
+    <string name="artifact_image">画像</string>
 </resources>

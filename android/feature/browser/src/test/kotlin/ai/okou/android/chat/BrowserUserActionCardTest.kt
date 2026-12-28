@@ -7,6 +7,7 @@ import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionOption as SelectOption
 import ai.okou.android.chat.BrowserUserActionState as ActionState
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
@@ -17,6 +18,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -45,6 +47,8 @@ import org.robolectric.shadows.ShadowDialog
     qualifiers = "en-rUS-w412dp-h892dp",
 )
 class BrowserUserActionCardTest {
+    private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val dark = mutableStateOf(false)
     private val validationError = "Enter a value that matches the website requirements."
@@ -119,42 +123,44 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() =
-        compose.withKeyboardInput {
-            withApi { api ->
-                api.response =
-                    browserInputResponse(
-                        browserInputField(
-                            "notes",
-                            FieldKind.TEXT,
-                            InputType.TEXTAREA,
-                            label = "Notes",
-                        ),
-                        checkboxField("agree", "Confirm notes"),
-                        selectField(
-                            "tags",
-                            "Tags",
-                            listOf(
-                                selectOption(0L, "", empty = true),
-                                selectOption(1L, "Priority"),
-                            ),
-                            multiple = true,
-                            fingerprint = "b".repeat(64),
-                        ),
-                    )
-                renderCard(api)
-                openSheet("Notes (required)")
-                val notes = compose.onNode(hasSetTextAction())
-                assertTrue(notes.getUnclippedBoundsInRoot().height >= 112.dp)
-                click("Fill & return")
-                notes.assertIsFocused()
-                notes.performTextInput("Ready")
-                click("Fill & return")
-                text("Confirm notes (required)").assertIsFocused().performClick()
-                click("Fill & return")
-                text("Priority").assertIsFocused()
-            }
+    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() = withApi { api ->
+        api.response =
+            browserInputResponse(
+                browserInputField(
+                    "notes",
+                    FieldKind.TEXT,
+                    InputType.TEXTAREA,
+                    label = "Notes",
+                ),
+                checkboxField("agree", "Confirm notes"),
+                selectField(
+                    "tags",
+                    "Tags",
+                    listOf(
+                        selectOption(0L, "", empty = true),
+                        selectOption(1L, "Priority"),
+                    ),
+                    multiple = true,
+                    fingerprint = "b".repeat(64),
+                ),
+            )
+        renderCard(api)
+        waitCardText("Waiting for your confirmation")
+        // Only the new sheet window should start in keyboard mode.
+        withTouchMode(false) {
+            openSheet("Notes (required)")
+            val notes = compose.onNode(hasSetTextAction())
+            assertTrue(notes.getUnclippedBoundsInRoot().height >= 112.dp)
+            click("Fill & return")
+            notes.assertIsFocused()
+            notes.performTextInput("Ready")
+            text("Fill & return").requestFocusAndAssert().performKeyInput { pressKey(Key.Enter) }
+            text("Confirm notes (required)").assertIsFocused().performClick()
+            click("Fill & return")
+            text("Priority").assertIsFocused()
+            api.assertNoApply()
         }
+    }
 
     @Test
     fun outlinedSelectionReturnsKeyboardFocusAndSwatchesExposeTheCurrentColor() =
@@ -188,7 +194,9 @@ class BrowserUserActionCardTest {
                 compose.onNode(hasText("Current plan") and inMenu).assertIsSelected()
                 compose.onNode(hasText("Unavailable plan") and inMenu).assertIsNotEnabled()
                 compose.onNode(hasText("New plan") and inMenu).performClick()
-                trigger.assertIsFocused().assert(hasText("New plan"))
+                trigger.assert(hasText("New plan")).assertIsNotFocused()
+                compose.runOnIdle(::dispatchDialogWindowFocus)
+                trigger.assertIsFocused()
                 val black = desc("Set color to #000000")
                 val white = desc("Set color to #ffffff")
                 black.assertIsOn()
@@ -215,8 +223,7 @@ class BrowserUserActionCardTest {
                     ),
                 )
             api.apply = {
-                applyEntered.countDown()
-                assertTrue(releaseApply.await(5, TimeUnit.SECONDS))
+                applyEntered.signalAndAwait { assertTrue(releaseApply.await(5, TimeUnit.SECONDS)) }
                 api.jsonState(ActionState.SUCCEEDED)
             }
             releaseLatches(releaseApply) {
@@ -230,8 +237,7 @@ class BrowserUserActionCardTest {
                 text("Fill & return").assertIsEnabled().performClick()
                 assertTrue(applyEntered.await(5, TimeUnit.SECONDS))
                 waitMatcher(hasText("Filling form…") and inSheet)
-                releaseApply.countDown()
-                waitCardText("Follow-up sent")
+                releaseApply.signalAndAwait { waitCardText("Follow-up sent") }
                 val applyBody =
                     api.requests
                         .last { it.path.orEmpty().endsWith("/apply") }
@@ -259,8 +265,7 @@ class BrowserUserActionCardTest {
         val sending = CountDownLatch(1)
         val reply = CompletableDeferred<Unit>()
         api.continuation.onSend = {
-            sending.countDown()
-            reply.await()
+            sending.signalAndAwait { reply.await() }
             api.continuation.recorded(it.threadId, it.actionId) ?: FollowupDelivery.Sent
         }
         val settled = CountDownLatch(1)
@@ -323,7 +328,6 @@ class BrowserUserActionCardTest {
 
     @Test
     fun ordinaryReadFailureHasNoManualRetryAndRetainsActionsWhenKnown() {
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.readFailure = MockResponse().setResponseCode(422)
             renderCard(api, changes)
@@ -365,7 +369,6 @@ class BrowserUserActionCardTest {
 
     @Test
     fun inputStatusColorsDistinguishRejectionFromReadFailureAndExpiry() {
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.readFailure = MockResponse().setResponseCode(422)
             renderCard(api, changes)
@@ -441,7 +444,6 @@ class BrowserUserActionCardTest {
 
     @Test
     fun settledAndFollowupStatusesTakePrecedenceOverReadFailed() {
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.response = browserInputResponse(state = ActionState.SUCCEEDED)
             api.continuation.onSend = { throw ApiFailure.Network(IOException("Follow-up failed")) }
@@ -514,8 +516,7 @@ class BrowserUserActionCardTest {
                 assertTrue(checkEntered.await(5, TimeUnit.SECONDS))
                 assertDisabledFocused("Checking…")
                 api.response = browserInputResponse(state = ActionState.SUCCEEDED)
-                releaseCheck.countDown()
-                waitEnabledText("Continue")
+                releaseCheck.signalAndAwait { waitEnabledText("Continue") }
                 text("Continue").assertIsFocused()
             }
         }
@@ -797,7 +798,6 @@ class BrowserUserActionCardTest {
         val reads = AtomicInteger()
         val writes = AtomicInteger()
         val approved = AtomicBoolean()
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withAuthCard(
             targets = listOf(authTarget(prompt = null)),
             invalidations = changes,
@@ -831,7 +831,7 @@ class BrowserUserActionCardTest {
                     hasText("Couldn’t allow Cloud Browser access.") and hasAnyAncestor(isDialog()),
                     useUnmergedTree = true,
                 )
-                .assertTextColor(colors.error)
+                .assertTextColor(OkouLightColors.approvalDestructive)
             assertAbsent("Check status")
             text("Allow Cloud Browser").assertIsEnabled()
             emitResync(changes) { approved.set(true) }
@@ -846,7 +846,6 @@ class BrowserUserActionCardTest {
         val readable = AtomicBoolean()
         val approved = AtomicBoolean()
         val writes = AtomicInteger()
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withAuthCard(
             invalidations = changes,
             respond = { request ->
@@ -952,6 +951,7 @@ class BrowserUserActionCardTest {
                 assertEquals(initialHeight, card.getUnclippedBoundsInRoot().height)
                 click("Fill & return")
                 text(validationError).assertIsDisplayed()
+                text("I agree (required)").assertIsDisplayed().assertIsNotFocused()
                 click("I agree (required)").assertIsOn()
                 assertAbsent(validationError)
                 closeSheet()
@@ -1000,8 +1000,7 @@ class BrowserUserActionCardTest {
                         waitLatch(cancelEntered)
                         waitCardText("Canceling request…")
                         compose.onNodeWithTag(sheetTag).assertDoesNotExist()
-                        releaseCancel.countDown()
-                        waitLatch(firstSendEntered)
+                        releaseCancel.signalAndAwait { waitLatch(firstSendEntered) }
                         waitCardText("Sending…")
                         releaseFirstSend.complete(Unit)
                         waitCardText("Couldn’t send the follow-up.")
@@ -1010,8 +1009,7 @@ class BrowserUserActionCardTest {
                         waitLatch(secondSendEntered)
                         assertDisabledFocused("Sending…")
                         failSend.set(false)
-                        releaseSecondSend.complete(Unit)
-                        waitText("Follow-up sent")
+                        releaseSecondSend.signalAndAwait { waitText("Follow-up sent") }
                     }
                 }
             }

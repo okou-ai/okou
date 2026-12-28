@@ -179,9 +179,7 @@ internal class BrowserHttpFixture(
 
 internal class BrowserUserActionTestFixture(
     val continuation: FakeBrowserContinuation = FakeBrowserContinuation(),
-    resolver: () -> android.content.ContentResolver = {
-        ApplicationProvider.getApplicationContext<Context>().contentResolver
-    },
+    contextProvider: () -> Context = { ApplicationProvider.getApplicationContext() },
     allowLoopbackCleartext: Boolean = true,
 ) : Closeable {
     val server = MockWebServer()
@@ -233,7 +231,7 @@ internal class BrowserUserActionTestFixture(
             CanonicalBrowserUserActionService(
                 transport,
                 transfers,
-                BrowserInputFileSource(resolver),
+                BrowserInputFileSource(contextProvider),
                 allowLoopbackCleartext = allowLoopbackCleartext,
             )
     }

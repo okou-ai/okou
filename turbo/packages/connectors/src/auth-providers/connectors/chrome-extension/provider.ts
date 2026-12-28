@@ -38,6 +38,7 @@ export const chromeExtensionProvider: AuthCodeConnectorAuthProvider<
         args.authClient.clientSecret,
         args.code,
         args.redirectUri,
+        args.codeVerifier,
       );
       requireWebStoreAccess(result.scopes);
       if (!result.refreshToken) {

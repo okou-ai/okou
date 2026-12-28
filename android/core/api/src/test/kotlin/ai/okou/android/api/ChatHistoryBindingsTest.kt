@@ -160,15 +160,9 @@ class ChatHistoryBindingsTest {
             assertEquals(expectedText, cold.path)
             assertEquals("Bearer fixture", cold.getHeader("Authorization"))
             server.enqueueBody(fixture.wire("page").toString())
+            val queryVariant2 = HistoryRowsQueryVariant2(37, eventId, 12.5)
             val actualValue =
-                api.historyRows(
-                        "Bearer fixture",
-                        threadId,
-                        HistoryRowsQueryVariant2(37, eventId, 12.5),
-                    )
-                    .body()!!
-                    .rows
-                    .size
+                api.historyRows("Bearer fixture", threadId, queryVariant2).body()!!.rows.size
             assertEquals(5, actualValue)
             val expected =
                 "/api/chat-threads/$threadId/event-rows?sinceSeqId=37&sinceEventId=$eventId&limit=12.5"

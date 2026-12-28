@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouSurfaceCard
 import android.app.Dialog
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -42,11 +43,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     private fun backButton() = compose.onNodeWithContentDescription("Back")
 
     private fun textBounds(label: String): DpRect = text(label).assertIsDisplayed().bounds()
-
-    private fun advanceAndSettle(ms: Long) {
-        compose.mainClock.advanceTimeBy(ms)
-        compose.waitForIdle()
-    }
 
     private fun verticalScrollOffset(): Float =
         compose
@@ -567,7 +563,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                 lifecycle.assertState(setOf(false), setOf(false, true))
                 text("Open model").performClick()
                 compose.drawFrames(1)
-                advanceAndSettle(256)
+                compose.advanceAndSettle(256)
                 lifecycle.assertState(setOf(true), setOf(true))
                 assertTrue(verticalScrollOffset() > 0f)
                 focusedChoice.assertIsDisplayed().assertIsFocused()
@@ -618,13 +614,13 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
             manage.assertDoesNotExist()
             text("Account").assertExists()
 
-            advanceAndSettle(200)
+            compose.advanceAndSettle(200)
             lifecycle.assertState(setOf(true), setOf(true))
             text("Account").assertIsDisplayed()
             backButton().performClick()
             compose.drawFrames(3)
             assertScroll(setOf(false), setOf(false, true))
-            advanceAndSettle(200)
+            compose.advanceAndSettle(200)
             assertScroll(setOf(false), setOf(false))
             open.assertIsDisplayed()
         }
@@ -688,6 +684,23 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         text("Could not submit feedback.").assertIsDisplayed()
         assertEquals(sheetBounds, sheet.bounds())
         assertEquals(cancelBounds, cancel.bounds())
+    }
+
+    @Test
+    fun surfaceCardStacksDetailsBelow312DpEvenOnAWideScreen() {
+        var width by mutableStateOf(311.dp)
+        compose.setOkouContent {
+            OkouSurfaceCard(Modifier.width(width)) {
+                SettingsDetailRow("Total", "42")
+                SettingsDetailRow("Remaining", "20")
+            }
+        }
+        fun bounds(label: String) = compose.onNodeWithText(label, useUnmergedTree = true).bounds()
+        assertTrue(bounds("42").top >= bounds("Total").bottom)
+        assertTrue(bounds("Remaining").top >= bounds("42").bottom)
+        compose.runOnIdle { width = 312.dp }
+        assertEquals(bounds("Total").top, bounds("42").top)
+        assertTrue(bounds("Remaining").top >= bounds("42").bottom)
     }
 
     @Test
@@ -946,10 +959,16 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     @Test
     fun wideCenteredModalSeparatesOutsideDismissAndEscapeFromSystemBack() {
         val modal = ModalState()
+        val allowDismiss = mutableStateOf(false)
         lateinit var window: Window
         compose.setOkouContent {
             if (modal.open.value)
-                SettingsModal(onDismiss = modal.onDismiss, onBack = modal.onBack()) { centered ->
+                SettingsModal(
+                    onDismiss = modal.onDismiss,
+                    onBack = modal.onBack(),
+                    confirmDismiss = { allowDismiss.value },
+                    confirmBack = null,
+                ) { centered ->
                     check(centered)
                     CaptureDialogWindow { window = it }
                     Text(
@@ -967,7 +986,10 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         compose.runOnIdle { assertSame(initialDialog, ShadowDialog.getLatestDialog()) }
 
         // Outside tap and hardware Escape both invoke onDismiss rather than onBack.
-        compose.runOnIdle { modal.subpage.value = true }
+        compose.runOnIdle {
+            allowDismiss.value = true
+            modal.subpage.value = true
+        }
         text("Subpage").assertIsDisplayed()
         tapOutside(window)
         tag("modal-content").assertDoesNotExist()

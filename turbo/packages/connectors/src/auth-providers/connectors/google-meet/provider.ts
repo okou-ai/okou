@@ -32,6 +32,7 @@ export const googleMeetProvider: AuthCodeConnectorAuthProvider<"google-meet"> =
           clientSecret,
           code,
           redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

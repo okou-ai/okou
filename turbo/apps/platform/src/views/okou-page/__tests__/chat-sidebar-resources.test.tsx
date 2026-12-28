@@ -495,7 +495,11 @@ test("copying the same report in another chat uses that chat's link", async () =
   async function copyReport() {
     const panel = await openResources();
     await within(panel).findByText(report.title);
-    click(getButtonByName("Copy link", panel));
+    const copy = getButtonByName("Copy link", panel);
+    await waitFor(() => {
+      expect(copy).toBeEnabled();
+    });
+    click(copy);
   }
   await copyReport();
   const original = `https://files.example.test/${first.id}/report.pdf`;
@@ -517,7 +521,7 @@ test("copying the same report in another chat uses that chat's link", async () =
   });
 });
 
-test("a late report detail cannot overwrite the more recent copied link", async () => {
+test("each report prepares its link independently and copies during the click", async () => {
   const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   const returned = context.mocks.deferred<void>();
@@ -548,16 +552,23 @@ test("a late report detail cannot overwrite the more recent copied link", async 
   });
   const one = within(panel).getByText("report-1.pdf").closest("li")!;
   const two = within(panel).getByText("report-2.pdf").closest("li")!;
-  click(getButtonByName("Copy link", one));
   await started.promise;
-  click(getButtonByName("Copy link", two));
-  const newer = "https://files.example.test/report-2.pdf";
+  const firstCopy = getButtonByName("Copy link", one);
+  const secondCopy = getButtonByName("Copy link", two);
   await waitFor(() => {
-    expect(clipboard.writes).toStrictEqual([newer]);
+    expect(secondCopy).toBeEnabled();
   });
+  expect(firstCopy).toBeDisabled();
+  expect(clipboard.writes).toStrictEqual([]);
+  click(secondCopy);
+  const newer = "https://files.example.test/report-2.pdf";
+  expect(clipboard.writes).toStrictEqual([newer]);
   await act(async () => {
     release.resolve();
     await returned.promise;
+  });
+  await waitFor(() => {
+    expect(firstCopy).toBeEnabled();
   });
   expect(clipboard.writes).toStrictEqual([newer]);
 });
@@ -574,6 +585,9 @@ test("chat-resources-catalog-013 Keyboard activation copies the fourth expanded 
     return button.getAttribute("aria-label") === "Copy link";
   });
 
+  await waitFor(() => {
+    expect(copies[3]).toBeEnabled();
+  });
   copies[3]!.focus();
   await keyboard.keyboard("{Enter}");
   expect(copies[3]).toHaveFocus();

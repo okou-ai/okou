@@ -98,8 +98,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             invalidate(usage)
             assertEquals(emptyList<ModelAccountSubscription>(), model.uiState.value.accounts.value)
             assertEquals(1, service.accountReads)
-            assertEquals(3, service.packReads)
-            assertEquals(3, service.billingReads)
+            assertEachCount(3, service.packReads, service.billingReads)
             assertEquals(2, service.directoryReads)
         }
 
@@ -154,8 +153,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             admin = false
             invalidate(billing)
             assertFalse(balance.value.showWorkspaceCredits)
-            assertNull(balance.value.orgMembers.value)
-            assertNull(balance.value.memberCredits.value)
+            assertAllNull(balance.value.orgMembers.value, balance.value.memberCredits.value)
             assertEquals(3, service.directoryReads)
         }
 
@@ -179,13 +177,10 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             if (service.billingReads == 2) throw httpError(503, retryAfter = 1)
         }
         runStep { release.complete(Unit) }
-        advanceAndRun(1_000L)
-        assertFalse(balance.value.showWorkspaceCredits)
-        assertNull(balance.value.workspaceCredits.value)
-        assertNull(balance.value.orgMembers.value)
+        expectAfter(1_000L) { assertFalse(balance.value.showWorkspaceCredits) }
+        assertAllNull(balance.value.workspaceCredits.value, balance.value.orgMembers.value)
         assertEquals(97L, balance.value.usagePack.value?.totalCredits)
-        assertEquals(1, service.billingReads)
-        assertEquals(1, service.directoryReads)
+        assertEachCount(1, service.billingReads, service.directoryReads)
     }
 
     @Test
@@ -200,16 +195,13 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         val model = creditModel(api, service) { admin }
         val balance = model.creditBalance.state
         showAndRun(model, Dest.CreditBalance)
-        assertEquals(1, service.directoryReads)
-        assertEquals(1, service.billingReads)
+        assertEachCount(1, service.directoryReads, service.billingReads)
 
         // The directory cannot run its queued role check before the billing retry.
         admin = false
         invalidate(resync)
-        advanceAndRun(1_000L)
-        assertFalse(balance.value.showWorkspaceCredits)
-        assertNull(balance.value.workspaceCredits.value)
-        assertNull(balance.value.memberCredits.value)
+        expectAfter(1_000L) { assertFalse(balance.value.showWorkspaceCredits) }
+        assertAllNull(balance.value.workspaceCredits.value, balance.value.memberCredits.value)
         assertEquals(98L, balance.value.usagePack.value?.totalCredits)
         assertEquals(1, service.billingReads)
     }
@@ -229,10 +221,8 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         admin = false
         service.awaitDirectory = {}
         invalidate(resync)
-        advanceAndRun(1_000L)
-        assertFalse(balance.value.showWorkspaceCredits)
-        assertNull(balance.value.orgMembers.value)
-        assertNull(balance.value.memberCredits.value)
+        expectAfter(1_000L) { assertFalse(balance.value.showWorkspaceCredits) }
+        assertAllNull(balance.value.orgMembers.value, balance.value.memberCredits.value)
         assertEquals(2, service.directoryReads)
     }
 
@@ -257,8 +247,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             }
             invalidate(usage)
             assertEquals(96L, balance.value.usagePack.value?.totalCredits)
-            assertNull(balance.value.workspaceCredits.value)
-            assertNull(balance.value.memberCredits.value)
+            assertAllNull(balance.value.workspaceCredits.value, balance.value.memberCredits.value)
             assertNull(balance.value.orgMembers.value)
             assertEquals(2, service.directoryReads)
         }
@@ -346,7 +335,6 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             admin = false
             invalidate(resync)
             assertEquals(CreditUsageTab.Mine, page.state.value.selectedTab)
-            assertNull(page.state.value.teamData.value)
-            assertNull(directory.value.orgMembers.value)
+            assertAllNull(page.state.value.teamData.value, directory.value.orgMembers.value)
         }
 }

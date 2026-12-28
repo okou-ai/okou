@@ -1,3 +1,7 @@
+import {
+  isClerkRuntimeError,
+  isReverificationCancelledError,
+} from "@clerk/shared/error";
 import { useReverification } from "@clerk/react";
 import type { PasskeyResource } from "@clerk/shared/types";
 import { Button } from "@okouai/ui";
@@ -7,9 +11,19 @@ import { LockKeyhole } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { onboardingPasskey$ } from "../../signals/onboarding/onboarding-passkey.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
+import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
+
+function isPasskeyDismissal(error: unknown) {
+  return (
+    isAbortError(error) ||
+    (isClerkRuntimeError(error) &&
+      (isReverificationCancelledError(error) ||
+        error.code === "passkey_registration_cancelled" ||
+        error.code === "passkey_operation_aborted"))
+  );
+}
 
 const GUIDE =
   "https://static.okou.io/web/assets/onboarding/passkey-guide-2a418bd7.webp";
@@ -163,7 +177,7 @@ export function OnboardingPasskeyStep({
         <span role="status" className="sr-only">
           {added ? copy.added : null}
         </span>
-        {setup.state === "hasError" && (
+        {setup.state === "hasError" && !isPasskeyDismissal(setup.error) && (
           <p
             role="alert"
             className="text-center text-sm text-destructive motion-safe:transition-opacity motion-safe:duration-200 motion-safe:starting:opacity-0"

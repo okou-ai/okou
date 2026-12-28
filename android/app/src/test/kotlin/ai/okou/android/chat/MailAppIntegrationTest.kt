@@ -36,8 +36,8 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
     private fun waitNode(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
         compose.waitUntilAtLeastOneExists(matcher, timeoutMs)
 
-    private fun waitDisplayed(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
-        waitNode(matcher, timeoutMs).also { node(matcher).assertIsDisplayed() }
+    private fun waitDisplayed(matcher: SemanticsMatcher) =
+        waitNode(matcher).also { node(matcher).assertIsDisplayed() }
 
     @Test
     fun markdownPromotesStandaloneDraftAndBatchCardsWhileKeepingInlineAndListLinksClickable() =
@@ -47,12 +47,10 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
             compose.onAllNodes(mailCard).assertCountEquals(2)
             text("Read the inline draft here.").performFirstLinkClick()
             assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
-            clickBack()
-            tag("mail-review-panel").assertDoesNotExist()
+            clickBackAndExpect { tag("mail-review-panel").assertDoesNotExist() }
             text("In a list").performFirstLinkClick()
             assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
-            clickBack()
-            tag("mail-review-panel").assertDoesNotExist()
+            clickBackAndExpect { tag("mail-review-panel").assertDoesNotExist() }
             openBatch()
             tag("mail-review-panel").assertIsDisplayed()
             waitNode(hasText("Quarterly follow-up"))
@@ -159,8 +157,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                 openBatch()
                 val row = batchRow and hasText("Reconnect required")
                 waitNode(row)
-                node(row).performClick()
-                assertDisplayed("Reconnect")
+                node(row).clickAndExpect { assertDisplayed("Reconnect") }
                 compose.runOnIdle {
                     fixture.firstDraftReadGate = release
                     fixture.setFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED))
@@ -170,8 +167,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                 text("Queued to send shortly. Status updates automatically once sent.")
                     .assertIsDisplayed()
                 assertDisplayedWithout("Check status", "Reconnect", "Send")
-                release.complete(Unit)
-                waitNode(hasText("Review this email before sending."))
+                release.signalAndAwait { waitNode(hasText("Review this email before sending.")) }
                 node(hasText("Queued to send") and hasText("Status") and inPanel).assertExists()
                 assertMissing("Send")
             }
@@ -249,7 +245,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
             }
         }
 
-    private fun checkReconnectFocus(deleteDraft: Boolean) = compose.withKeyboardInput {
+    private fun checkReconnectFocus(deleteDraft: Boolean) {
         withConnectorAuthorization({
             it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
         }) { _, authorization ->
@@ -274,10 +270,12 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun closingReconnectSheetRestoresKeyboardFocusToReconnectButton() =
         checkReconnectFocus(deleteDraft = false)
 
     @Test
+    @KeyboardInput
     fun closingReconnectSheetAfterDraftDeletedSkipsUnattachedFocusRestore() =
         checkReconnectFocus(deleteDraft = true)
 }

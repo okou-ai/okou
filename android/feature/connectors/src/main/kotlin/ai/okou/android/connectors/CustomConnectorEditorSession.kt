@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.canAdoptConfirmedForm
 import ai.okou.android.replaceTextPreservingSelection
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -64,6 +65,7 @@ enum class CustomConnectorSaveProblem {
     Forbidden,
     Network,
     Failed,
+    Unconfirmed,
 }
 
 class CustomConnectorInjectionRow(
@@ -210,6 +212,9 @@ private constructor(
     val oauthPrompt =
         TextFieldState(initialBaseline?.oauthConfig?.authorizationParams?.get("prompt").orEmpty())
 
+    internal val prefixes by prefixesRaw.parsedList(::splitNonEmptyLines)
+    internal val oauthScopes by oauthScopesRaw.parsedList(::splitWhitespaceTokens)
+
     private var initialRawSnapshot by mutableStateOf(rawSnapshotFrom(initialBaseline))
     private var baselineCanonicalSnapshot by mutableStateOf(canonicalSnapshotFrom(initialBaseline))
 
@@ -275,10 +280,7 @@ private constructor(
                 return@derivedStateOf false
             }
             when (connectorKind) {
-                CustomConnectorKind.Http ->
-                    if (splitNonEmptyLines(prefixesRaw.text.toString()).isEmpty()) {
-                        return@derivedStateOf false
-                    }
+                CustomConnectorKind.Http -> if (prefixes.isEmpty()) return@derivedStateOf false
                 CustomConnectorKind.Mcp -> {
                     val trimmedEndpoint = mcpEndpoint.text.toString().trim()
                     if (
@@ -312,7 +314,7 @@ private constructor(
                     val tokenUrl = oauthTokenUrl.text.toString().trim()
                     val clientId = oauthClientId.text.toString().trim()
                     val clientSecret = oauthClientSecret.text.toString()
-                    val scopes = splitWhitespaceTokens(oauthScopesRaw.text.toString())
+                    val scopes = oauthScopes
                     val paramsValid =
                         oauthResource.text.toString().trim().length <=
                             CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT &&
@@ -520,7 +522,7 @@ private constructor(
                         if (oauthClientAuth == CustomConnectorOAuthTokenEndpointAuthMethod.None) {
                             CustomConnectorOAuthPkceMethod.S256
                         } else oauthPkce,
-                    scopes = splitWhitespaceTokens(oauthScopesRaw.text.toString()),
+                    scopes = oauthScopes,
                     authorizationParams = buildOAuthAuthorizationParams(connector),
                     clientSecret = secretValue,
                 )
@@ -530,9 +532,7 @@ private constructor(
             displayName = displayName.text.toString().trim(),
             iconUpdate = iconUpdate,
             prefixTemplates =
-                if (connectorKind == CustomConnectorKind.Http) {
-                    splitNonEmptyLines(prefixesRaw.text.toString())
-                } else emptyList(),
+                if (connectorKind == CustomConnectorKind.Http) prefixes else emptyList(),
             endpoint =
                 if (connectorKind == CustomConnectorKind.Mcp) {
                     mcpEndpoint.text.toString().trim()
@@ -706,10 +706,7 @@ private constructor(
             kind = activeKind,
             displayName = displayName.text.toString().trim(),
             iconDataUrl = iconDataUrl,
-            prefixes =
-                if (activeKind == CustomConnectorKind.Http) {
-                    splitNonEmptyLines(prefixesRaw.text.toString())
-                } else emptyList(),
+            prefixes = if (activeKind == CustomConnectorKind.Http) prefixes else emptyList(),
             mcpEndpoint =
                 if (activeKind == CustomConnectorKind.Mcp) mcpEndpoint.text.toString().trim()
                 else "",
@@ -748,9 +745,7 @@ private constructor(
                     oauthClientSecret.text.toString().takeIf { it.trim().isNotEmpty() }.orEmpty()
                 } else "",
             oauthScopes =
-                if (activeMode == CustomConnectorAuthMode.OAuth) {
-                    splitWhitespaceTokens(oauthScopesRaw.text.toString())
-                } else emptyList(),
+                if (activeMode == CustomConnectorAuthMode.OAuth) oauthScopes else emptyList(),
             oauthClientAuth =
                 if (activeMode == CustomConnectorAuthMode.OAuth) oauthClientAuth
                 else CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost,
@@ -966,10 +961,16 @@ private constructor(
     }
 }
 
-internal fun splitNonEmptyLines(raw: String): List<String> =
+private fun TextFieldState.parsedList(parse: (String) -> List<String>): State<List<String>> {
+    // Selection and IME composition can change without changing the text.
+    val raw by derivedStateOf(structuralEqualityPolicy()) { text.toString() }
+    return derivedStateOf(structuralEqualityPolicy()) { parse(raw) }
+}
+
+private fun splitNonEmptyLines(raw: String): List<String> =
     raw.split('\n').map(String::trim).filter(String::isNotEmpty)
 
-internal fun splitWhitespaceTokens(raw: String): List<String> =
+private fun splitWhitespaceTokens(raw: String): List<String> =
     raw.split(WHITESPACE_SPLIT_REGEX).map(String::trim).filter(String::isNotEmpty).distinct()
 
 internal fun hasDuplicateInjectionNames(rows: List<CustomConnectorInjectionRow>): Boolean {

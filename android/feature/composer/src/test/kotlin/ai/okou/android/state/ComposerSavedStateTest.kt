@@ -1,15 +1,10 @@
 package ai.okou.android.state
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestImeController
+import ai.okou.android.*
 import ai.okou.android.chat.ComposerInlineContent
 import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.FollowUpDraft
 import ai.okou.android.chat.insertConversationFollowup
-import ai.okou.android.selectionRange
-import ai.okou.android.verifySavedState
-import android.os.Parcel
 import android.view.inputmethod.InputConnection
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
@@ -18,31 +13,13 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateRegistry
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -71,7 +48,7 @@ internal class ComposerSavedStateTest : ActivityFileFixture() {
         val restoration = StateRestorationTester(compose)
         lateinit var holder: T
         restoration.setContent {
-            ThroughParcel {
+            TransformSavedState({ parcelRoundTrip(it, javaClass.classLoader) }) {
                 val current = rememberState()
                 SideEffect { holder = current }
             }
@@ -306,29 +283,5 @@ internal class ComposerSavedStateTest : ActivityFileFixture() {
         }
         draft.assertTextEquals(expected).assertIsFocused()
         onIdle { assertEquals(expected, journal) }
-    }
-
-    @Composable
-    private fun ThroughParcel(content: @Composable () -> Unit) {
-        val parent = checkNotNull(LocalSaveableStateRegistry.current)
-        val registry =
-            remember(parent) {
-                object : SaveableStateRegistry by parent {
-                    override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                        parent.registerProvider(key) { parcelRoundTrip(valueProvider()) }
-                }
-            }
-        CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
-    }
-
-    private fun parcelRoundTrip(value: Any?): Any? {
-        val parcel = Parcel.obtain()
-        return try {
-            parcel.writeValue(value)
-            parcel.setDataPosition(0)
-            parcel.readValue(javaClass.classLoader)
-        } finally {
-            parcel.recycle()
-        }
     }
 }

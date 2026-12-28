@@ -28,7 +28,7 @@ public enum ApiRoutes {
   /// token
   public static let nodeV3Connect = ApiRoute(method: "POST", path: "/api/node-tunnel/v3/connect")
 
-  /// Authorize one terminal or desktop on an authenticated QUIC session
+  /// Authorize one terminal, agent or desktop on an authenticated QUIC session
   public static let nodeV3AuthorizeStream = ApiRoute(
     method: "POST", path: "/api/node-tunnel/v3/authorize-stream"
   )
@@ -164,6 +164,60 @@ public enum ApiRoutes {
   public static let personalModelProviderUpsert = ApiRoute(
     method: "POST", path: "/api/me/model-providers"
   )
+
+  /// List the requesting user's personal third-party subscriptions
+  public static let personalSubscriptions = ApiRoute(
+    method: "GET", path: "/api/me/3rd-party-subscriptions"
+  )
+
+  /// Start Codex device auth
+  public static let codexSignIn = ApiRoute(
+    method: "POST", path: "/api/model-providers/codex/device-auth/sessions"
+  )
+
+  /// Complete Codex device auth and import ChatGPT credentials
+  public static let codexComplete = ApiRoute(
+    method: "POST", path: "/api/model-providers/codex/device-auth/sessions/complete"
+  )
+
+  /// Cancel Codex device auth
+  public static let codexCancel = ApiRoute(
+    method: "POST", path: "/api/model-providers/codex/device-auth/sessions/cancel"
+  )
+
+  /// Start Claude Code device auth
+  public static let claudeSignIn = ApiRoute(
+    method: "POST", path: "/api/model-providers/claude-code/device-auth/sessions"
+  )
+
+  /// Complete Claude Code device auth and import OAuth token
+  public static let claudeComplete = ApiRoute(
+    method: "POST", path: "/api/model-providers/claude-code/device-auth/sessions/complete"
+  )
+
+  /// Cancel Claude Code device auth
+  public static let claudeCancel = ApiRoute(
+    method: "POST", path: "/api/model-providers/claude-code/device-auth/sessions/cancel"
+  )
+
+  /// Start personal Google AI (Antigravity) sign-in
+  public static let antigravitySignIn = ApiRoute(
+    method: "POST", path: "/api/model-providers/antigravity/device-auth/sessions"
+  )
+
+  /// Complete Google AI (Antigravity) sign-in from the pasted redirect URL
+  public static let antigravityComplete = ApiRoute(
+    method: "POST", path: "/api/model-providers/antigravity/device-auth/sessions/complete"
+  )
+
+  /// Cancel Google AI (Antigravity) sign-in
+  public static let antigravityCancel = ApiRoute(
+    method: "POST", path: "/api/model-providers/antigravity/device-auth/sessions/cancel"
+  )
+
+  public static let projects = ApiRoute(method: "GET", path: "/api/projects")
+
+  public static let createProject = ApiRoute(method: "POST", path: "/api/projects")
 
   private static let pathSegmentAllowed = CharacterSet.urlPathAllowed.subtracting(
     CharacterSet(charactersIn: "/"))

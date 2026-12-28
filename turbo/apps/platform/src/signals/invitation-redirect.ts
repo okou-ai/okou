@@ -1,3 +1,4 @@
+import { managedByDesktop } from "../lib/desktop-chat.ts";
 import { command, state } from "ccstate";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { clerk$, clerkUser$ } from "./auth.ts";
@@ -126,6 +127,9 @@ export const handleInvitationRedirect$ = command(
             return $.invitationRedirect.actions.switchWorkspace;
           }),
           onClick: onDomEventFn(async () => {
+            if (managedByDesktop()) {
+              return;
+            }
             await clerk.setActive({ organization: redirect.organizationId });
           }),
         },

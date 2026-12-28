@@ -46,20 +46,20 @@ final class DiscoveryTests: XCTestCase {
     XCTAssertEqual(matches.first?.kind, "image")
   }
 
-  func testMovingAChatDuringMentionLookupCannotExposeAnotherProjectsFiles() async throws {
+  func testArtifactMentionSearchOnlyNeedsAKeyword() async throws {
     let trace = RequestEvidence()
     let api = trace.server { req in
       try req.require(
-        "GET", "/api/chat-threads/\(fixtureThread)/artifact-mention-candidates",
+        "GET", "/api/artifact-mention-candidates",
         query: ["keyword": "q4"])
       return .init(
         body: """
-          {"projectId":"\(newThread)","artifacts":[{"id":"\(fixtureRun)","title":"q4","sourceChatThread":{"title":"Private"}}]}
+          {"artifacts":[{"id":"\(fixtureRun)","title":"q4","sourceChatThread":{"id":"\(fixtureThread)","title":"Finance"}}]}
           """)
     }
-    let results = try await api.commands.artifacts.mentions(
-      threadID: fixtureThread, projectID: deletedThread, keyword: "q4")
-    XCTAssertTrue(results.isEmpty)
+    let results = try await api.commands.artifacts.mentions(keyword: "q4")
+    XCTAssertEqual(results.first?.id, fixtureRun)
+    XCTAssertEqual(results.first?.sourceChatThread.title, "Finance")
     XCTAssertEqual(try trace.single().httpMethod, "GET")
   }
 

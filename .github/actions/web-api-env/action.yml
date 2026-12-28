@@ -283,7 +283,8 @@ runs:
         if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
           add_env PUBLIC_ARTIFACT_SHARES_BASE_URL "https://a.okou.io"
         else
-          add_env PUBLIC_ARTIFACT_SHARES_BASE_URL "https://files.sites.vm7.io"
+          file_host="$(node -p 'require("./.github/scripts/host-worker-preview.cjs").hostPreview(process.env.INPUT_JOB_REF).fileHost')"
+          add_env PUBLIC_ARTIFACT_SHARES_BASE_URL "https://$file_host"
         fi
         add_env STATIC_ASSETS_BASE_URL "$static_assets_base_url"
         add_var R2_HOSTED_SITES_BUCKET_NAME R2_HOSTED_SITES_BUCKET_NAME

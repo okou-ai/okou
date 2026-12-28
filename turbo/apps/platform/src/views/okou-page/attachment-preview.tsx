@@ -2,9 +2,11 @@ import {
   MediaQuoteButton,
   useChatMediaQuoteEnabled,
 } from "./media-quote-button.tsx";
-import { useAttachmentLink } from "./attachment-link.ts";
+import {
+  useAttachmentLink,
+  useOpenAttachmentPreview,
+} from "./attachment-link.ts";
 import type { TFunction } from "i18next";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { AttachmentPreviewSignals } from "../../signals/attachment-resource-url.ts";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { Download, Eye, FileMusic, Play, Video } from "lucide-react";
@@ -13,15 +15,11 @@ import {
   useLastResolved,
   useLastLoadable,
   useLoadable,
-  useSet,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
-import {
-  lightboxUrl$,
-  openAttachmentLightbox$,
-} from "../../signals/okou-page/attachment-chips.ts";
+import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
 import {
   classifyChatAttachment,
   contentTypeForBodyPreviewKind,
@@ -193,10 +191,9 @@ function AttachmentAnchorChip({
   text$?: TextPreviewComputed;
   threadId: string;
 }) {
-  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const publicUrl = publicAttachmentUrl(url);
-  const openDocument = useSet(openAttachmentLightbox$);
+  const openDocument = useOpenAttachmentPreview();
   return (
     <a
       data-markdown-ui
@@ -207,17 +204,14 @@ function AttachmentAnchorChip({
           return;
         }
         event.preventDefault();
-        openDocument(
-          {
-            kind,
-            url,
-            filename,
-            preview,
-            threadId,
-            ...(text$ ? { text$ } : {}),
-          },
-          viewSignal,
-        );
+        openDocument({
+          kind,
+          url,
+          filename,
+          preview,
+          threadId,
+          ...(text$ ? { text$ } : {}),
+        });
       }}
       aria-label={attachmentOpenLabel(t, kind, filename)}
       className="group/doc-preview inline-flex w-fit self-start align-top text-left no-underline"
@@ -392,10 +386,9 @@ function HtmlSitePreviewCard({
   threadId: string;
   url: string;
 }) {
-  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const publicUrl = publicAttachmentUrl(url);
-  const openDocument = useSet(openAttachmentLightbox$);
+  const openDocument = useOpenAttachmentPreview();
   const mediaQuoteEnabled = useChatMediaQuoteEnabled();
   const previewImageUrl = useLastResolved(preview.previewImageUrl$);
   const title = fallbackHtmlPreviewTitle(filename, url);
@@ -420,10 +413,7 @@ function HtmlSitePreviewCard({
           return;
         }
         event.preventDefault();
-        openDocument(
-          { kind: "html", url, filename, preview, threadId },
-          viewSignal,
-        );
+        openDocument({ kind: "html", url, filename, preview, threadId });
       }}
       ariaLabel={attachmentOpenLabel(t, "html", filename)}
       title={title}
@@ -574,9 +564,8 @@ function AudioPreview({
   threadId: string;
   url: string;
 }) {
-  const viewSignal = useViewSignal();
   const { t } = useTranslation();
-  const openAudioLightbox = useSet(openAttachmentLightbox$);
+  const openAudioLightbox = useOpenAttachmentPreview();
   const lightboxOpen = useGet(lightboxUrl$) !== null;
   const accentClass = getFilePreviewAccentClass(
     filename,
@@ -587,10 +576,14 @@ function AudioPreview({
     <button
       type="button"
       onClick={() => {
-        openAudioLightbox(
-          { kind: "audio", url, filename, contentType, preview, threadId },
-          viewSignal,
-        );
+        openAudioLightbox({
+          kind: "audio",
+          url,
+          filename,
+          contentType,
+          preview,
+          threadId,
+        });
       }}
       disabled={lightboxOpen}
       aria-label={attachmentOpenLabel(t, "audio", filename)}
@@ -624,9 +617,8 @@ function VideoThumbnailPreview({
   threadId: string;
   url: string;
 }) {
-  const viewSignal = useViewSignal();
   const { t } = useTranslation();
-  const openVideoLightbox = useSet(openAttachmentLightbox$);
+  const openVideoLightbox = useOpenAttachmentPreview();
   const lightboxOpen = useGet(lightboxUrl$) !== null;
   const videoUrl = useLastResolved(preview.resourceUrl$);
 
@@ -634,10 +626,14 @@ function VideoThumbnailPreview({
     <button
       type="button"
       onClick={() => {
-        openVideoLightbox(
-          { kind: "video", url, filename, contentType, preview, threadId },
-          viewSignal,
-        );
+        openVideoLightbox({
+          kind: "video",
+          url,
+          filename,
+          contentType,
+          preview,
+          threadId,
+        });
       }}
       disabled={lightboxOpen}
       aria-label={attachmentOpenLabel(t, "video", filename)}

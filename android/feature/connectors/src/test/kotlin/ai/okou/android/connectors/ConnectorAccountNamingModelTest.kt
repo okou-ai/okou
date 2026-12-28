@@ -18,11 +18,8 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         assertForm("   ", expectedName = "", expectedCanSave = false)
         assertForm("  Work  ", expectedName = "Work", expectedCanSave = true)
         assertForm("a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT), expectedCanSave = true)
-        assertForm(
-            "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1),
-            expectedError = RenameFieldError.TooLong,
-            expectedCanSave = false,
-        )
+        val input = "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1)
+        assertForm(input, expectedError = RenameFieldError.TooLong, expectedCanSave = false)
         assertForm("  Work  ", confirmedDisplayName = "Work", expectedCanSave = false)
         assertForm("   ", confirmedDisplayName = "Work", expectedCanSave = false)
         assertForm("Work", enabled = false, expectedCanSave = false)
@@ -50,13 +47,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun applyPresetFillsAndTogglesOffWhileKeepingCursorAtEnd() {
-        val editor =
-            ConnectorRenameEditor(
-                target = ConnectorTarget.Builtin("gmail"),
-                accountId = CONNECTOR_GMAIL_ACCOUNT,
-                initialName = "",
-                postConnect = true,
-            )
+        val editor = newGmailEditor()
         assertTrue(editor.draft.canAdopt())
 
         editor.applyPreset("Work")
@@ -181,25 +172,12 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         withCustomModel(
             configure = { fixture ->
                 fixture.defaultCustomAccountDisplayName = false
+                fixture.addCustomConnector(billingConnector(NAMING_CUSTOM_HTTP_ID))
                 fixture.addCustomConnector(
-                    FixtureCustomConnector(
-                        id = NAMING_CUSTOM_HTTP_ID,
-                        slug = "_billing_api",
-                        displayName = "Billing API",
-                        prefixTemplates = listOf("https://billing.internal/v1"),
-                        fields = listOf(FixtureCustomField("api_key", "API Key")),
-                    ),
-                )
-                fixture.addCustomConnector(
-                    FixtureCustomConnector(
-                        id = NAMING_CUSTOM_MCP_ID,
-                        slug = "_auto_mcp",
-                        displayName = "Auto MCP",
-                        kind = "mcp",
-                        endpoint = "https://mcp.internal/mcp",
-                        prefixTemplates = emptyList(),
-                        authMode = "automatic",
-                        fields = emptyList(),
+                    automaticMcpConnector(
+                        NAMING_CUSTOM_MCP_ID,
+                        "_auto_mcp",
+                        "https://mcp.internal/mcp",
                     ),
                 )
             },
@@ -267,8 +245,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
                     it.action == null &&
                     it.accounts.data?.none { saved -> saved.id == CONNECTOR_GMAIL_ACCOUNT } == true
             }
-            assertNull(afterNotFound.action)
-            assertNull(model.renameEditor)
+            assertAllNull(afterNotFound.action, model.renameEditor)
             assertEquals(1, fixture.renameRequests.get())
         }
 
@@ -304,3 +281,11 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         }
     }
 }
+
+internal fun newGmailEditor() =
+    ConnectorRenameEditor(
+        target = ConnectorTarget.Builtin("gmail"),
+        accountId = CONNECTOR_GMAIL_ACCOUNT,
+        initialName = "",
+        postConnect = true,
+    )

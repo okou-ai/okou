@@ -1,6 +1,7 @@
 import type { SocialImageChip } from "./composer-social-image.ts";
 import { createWebsiteExampleSignals } from "./composer-website-examples.ts";
 import { createComposerHomeSignals } from "./composer-home.ts";
+import type { CapabilitySurface } from "../../lib/posthog.ts";
 import { command, computed, state, type Command } from "ccstate";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import type {
@@ -103,6 +104,7 @@ export function createComposerTaskChipsSignals(
   create: ComposerCreateSignals,
   workflowActions: WorkflowRecommendationActions,
   editor: WorkflowComposerSignals["editor"],
+  surface: CapabilitySurface,
 ) {
   const internalGeneralTask$ = state<
     "workflow" | "website" | "visualization" | null
@@ -159,6 +161,7 @@ export function createComposerTaskChipsSignals(
     openTask$,
     clearTask$,
     workflowActions,
+    surface,
   );
   const selectTemplate$ = command(
     (

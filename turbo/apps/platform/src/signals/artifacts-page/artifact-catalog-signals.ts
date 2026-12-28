@@ -5,7 +5,7 @@ import {
   pathname$,
   replaceSearchParams$,
   searchParams$,
-  updateSearchParams$,
+  detachedNavigateTo$,
 } from "../route.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { command, state } from "ccstate";
@@ -21,13 +21,12 @@ import type {
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import {
   catalogKinds,
   catalogCategories,
   type ArtifactLibraryCollection,
 } from "./create-artifact-catalog-signals.ts";
-import { artifactCatalogViewport$ } from "../artifact-deletion.ts";
+import { artifactLibraryViewport } from "./artifact-library-viewport.ts";
 
 const internalPreviewTrigger$ = state<HTMLElement | null>(null);
 
@@ -66,100 +65,122 @@ export const initializeArtifactCatalogQueryFromRoute$ = command(
     signal.throwIfAborted();
     set(internalPreviewTrigger$, null);
     const category = artifactCatalogCategoryFromSearchParams(params);
-    set(
-      pageCatalog.initializeQuery$,
-      {
-        category,
-        kind: category ? null : artifactCatalogKindFromSearchParams(params),
-        search: params.get("q") ?? "",
-        direction: params.get("direction") === "asc" ? "asc" : "desc",
-        collection:
-          favoritesEnabled && params.get("collection") === "favorites"
-            ? "favorites"
-            : "all",
-      },
-      signal,
-    );
+    set(pageCatalog.initializeQuery$, {
+      category,
+      favoritesEnabled,
+      kind: category ? null : artifactCatalogKindFromSearchParams(params),
+      search: params.get("q") ?? "",
+      direction: params.get("direction") === "asc" ? "asc" : "desc",
+      collection:
+        favoritesEnabled && params.get("collection") === "favorites"
+          ? "favorites"
+          : "all",
+    });
   },
 );
 
-const writeArtifactCatalogQueryToRoute$ = command(
-  ({ get, set }, replace: boolean) => {
+// A collection or category is a new Library page. The router retires the
+// outgoing page and carries the independent preview panel to the new route.
+const navigateLibrary$ = command(
+  (
+    { get, set },
+    collection: ArtifactLibraryCollection,
+    category: ArtifactCatalogCategory | null,
+    clear: boolean,
+  ) => {
     const next = new URLSearchParams(get(searchParams$));
-    const kind = get(pageCatalog.selectedKind$);
-    if (get(pageCatalog.collection$) === "favorites") {
-      next.set("collection", "favorites");
+    if (collection === "favorites") {
+      next.set("collection", collection);
     } else {
       next.delete("collection");
     }
-    const category = get(pageCatalog.selectedCategory$);
     if (category) {
       next.set("category", category);
       next.delete("tab");
     } else {
       next.delete("category");
-      next.set("tab", kind ?? "all");
+      next.set("tab", "all");
     }
-    const search = get(pageCatalog.search$);
-    if (search) {
-      next.set("q", search);
-    } else {
+    if (clear) {
       next.delete("q");
     }
     next.set("direction", get(pageCatalog.direction$));
-
-    if (next.toString() === get(searchParams$).toString()) {
-      return;
-    }
-    set(replace ? replaceSearchParams$ : updateSearchParams$, next);
+    set(detachedNavigateTo$, ROUTES.artifacts, {
+      searchParams: next,
+      replace: clear,
+    });
   },
 );
 
 export const setArtifactCatalogCategory$ = command(
-  ({ set }, category: ArtifactCatalogCategory | null) => {
-    set(pageCatalog.setCategory$, category);
-    set(writeArtifactCatalogQueryToRoute$, false);
+  (
+    { get, set },
+    category: ArtifactCatalogCategory | null,
+    signal: AbortSignal,
+  ) => {
+    if (
+      signal.aborted ||
+      (get(selectedArtifactCatalogCategory$) === category &&
+        !get(selectedArtifactCatalogKind$))
+    ) {
+      return;
+    }
+    set(navigateLibrary$, get(pageCatalog.collection$), category, false);
   },
 );
 
 export const artifactLibraryCollection$ = pageCatalog.collection$;
 
 export const setArtifactLibraryCollection$ = command(
-  ({ set }, collection: ArtifactLibraryCollection) => {
-    set(pageCatalog.setCollection$, collection);
-    set(writeArtifactCatalogQueryToRoute$, false);
+  (
+    { get, set },
+    collection: ArtifactLibraryCollection,
+    signal: AbortSignal,
+  ) => {
+    if (!signal.aborted && collection !== get(artifactLibraryCollection$)) {
+      set(
+        navigateLibrary$,
+        collection,
+        get(selectedArtifactCatalogCategory$),
+        false,
+      );
+    }
   },
 );
 
 export const clearArtifactLibraryFilters$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    set(pageCatalog.setCollection$, "all");
-    set(pageCatalog.setCategory$, null);
-    const update = set(pageCatalog.setSearch$, "", signal);
-    set(writeArtifactCatalogQueryToRoute$, true);
-    await update;
+  ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(navigateLibrary$, "all", null, true);
   },
 );
 
 export const artifactCatalogSearch$ = pageCatalog.search$;
-export const artifactCatalogIsSearchQuery$ = pageCatalog.isSearchQuery$;
 export const artifactCatalogFirstPage$ = pageCatalog.firstPage$;
 
 export const setArtifactCatalogSearch$ = command(
-  async ({ set }, search: string, signal: AbortSignal): Promise<void> => {
-    const update = set(pageCatalog.setSearch$, search, signal);
-    set(writeArtifactCatalogQueryToRoute$, true);
-    await update;
-    signal.throwIfAborted();
+  ({ get, set }, search: string, signal: AbortSignal) => {
+    const next = new URLSearchParams(get(searchParams$));
+    if (search) {
+      next.set("q", search);
+    } else {
+      next.delete("q");
+    }
+    set(replaceSearchParams$, next);
+    return set(pageCatalog.setSearch$, search, signal);
   },
 );
 
 export const artifactCatalogDirection$ = pageCatalog.direction$;
 
 export const setArtifactCatalogDirection$ = command(
-  ({ set }, direction: ArtifactCatalogDirection) => {
-    set(pageCatalog.setDirection$, direction);
-    set(writeArtifactCatalogQueryToRoute$, false);
+  ({ get, set }, direction: ArtifactCatalogDirection, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    const next = new URLSearchParams(get(searchParams$));
+    next.set("direction", direction);
+    set(detachedNavigateTo$, ROUTES.artifacts, { searchParams: next });
   },
 );
 
@@ -167,72 +188,12 @@ export const cancelArtifactCatalogQuery$ = command(({ set }) => {
   set(internalPreviewTrigger$, null);
   set(pageCatalog.cancelQuery$);
 });
-
 export const reloadArtifactCatalog$ = pageCatalog.reload$;
-
-export const artifactCatalog$ = pageCatalog.catalog$;
-
-export const artifactCatalogContent$ = pageCatalog.content$;
-
-export const artifactCatalogContentCollection$ = pageCatalog.contentCollection$;
-export const artifactCatalogContentIdentity$ = pageCatalog.contentIdentity$;
-export const artifactCatalogQueryIdentity$ = pageCatalog.queryIdentity$;
-
-export const artifactLibraryResults$ = pageCatalog.libraryResults$;
-
-export const emptyArtifactLibraryContentRef$ = command(
-  (_context, _element: HTMLDivElement | null) => {},
-);
-
-export const artifactCatalogPagingState$ = pageCatalog.pagingState$;
-
+export const mountedArtifactDetails$ = pageCatalog.mountedDetails$;
+export const artifactLibraryResults$ = pageCatalog.list$;
+export const artifactLibraryContentRef$ = pageCatalog.contentRef$;
+export const artifactLibraryContentCommitted$ = pageCatalog.contentCommitted$;
 export const loadMoreArtifactCatalog$ = pageCatalog.loadMore$;
-
-/** Scroll metrics of the catalog viewport, read when the scroll event fires. */
-interface ArtifactCatalogScrollPosition {
-  readonly scrollHeight: number;
-  readonly scrollTop: number;
-  readonly clientHeight: number;
-}
-
-/**
- * Load the next page when the viewport is scrolled within two viewport heights
- * of the end of the loaded results. Only a catalog that has already loaded can
- * be extended: a pending first page or refetch returns without queueing a load
- * from these scroll metrics, and a failed catalog keeps its retry in the
- * results.
- */
-export const loadMoreArtifactCatalogNearEnd$ = command(
-  async (
-    { get, set },
-    viewport: ArtifactCatalogScrollPosition,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const remaining =
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    if (
-      remaining > viewport.clientHeight * 2 ||
-      get(artifactCatalogPagingState$) !== "idle"
-    ) {
-      return;
-    }
-    // An already settled catalog wins the race because its reaction is queued
-    // before the marker's; a pending catalog yields the marker instead.
-    const [current] = await Promise.allSettled([
-      Promise.race([get(artifactCatalog$), Promise.resolve(null)]),
-    ]);
-    signal.throwIfAborted();
-    if (
-      current.status === "rejected" ||
-      current.value === null ||
-      current.value.nextCursor === null
-    ) {
-      return;
-    }
-    await set(loadMoreArtifactCatalog$, signal);
-  },
-);
-
 export const loadThroughArtifactCatalog$ = pageCatalog.loadThroughArtifact$;
 
 export const scrollArtifactCardIntoViewRef$ = onRef(
@@ -270,28 +231,33 @@ export const rememberArtifactCatalogScrollTarget$ = command(
   },
 );
 
-export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
-  const previewTrigger = get(internalPreviewTrigger$);
-  set(internalPreviewTrigger$, null);
-  set(updatePanelParams$, new URLSearchParams());
-  if (get(pathname$) === ROUTES.artifacts) {
-    const viewport = get(artifactCatalogViewport$);
-    animationFrame(
-      () => {
-        if (get(artifactCatalogSidebar.open$)) {
-          return;
-        }
-        const target = previewTrigger?.isConnected
-          ? previewTrigger
-          : viewport?.isConnected
-            ? viewport
-            : null;
-        target?.focus({ preventScroll: true });
-      },
-      { signal: get(pageSignal$) },
-    );
-  }
-});
+export const closeArtifactCatalogPreview$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    const previewTrigger = get(internalPreviewTrigger$);
+    set(internalPreviewTrigger$, null);
+    set(updatePanelParams$, new URLSearchParams());
+    if (get(pathname$) === ROUTES.artifacts) {
+      const viewport = artifactLibraryViewport();
+      animationFrame(
+        () => {
+          if (get(artifactCatalogSidebar.open$)) {
+            return;
+          }
+          const target = previewTrigger?.isConnected
+            ? previewTrigger
+            : viewport?.isConnected
+              ? viewport
+              : null;
+          target?.focus({ preventScroll: true });
+        },
+        { signal },
+      );
+    }
+  },
+);
 
 export const openArtifactFromTrigger$ = command(
   ({ get, set }, artifactId: string, trigger: HTMLElement) => {

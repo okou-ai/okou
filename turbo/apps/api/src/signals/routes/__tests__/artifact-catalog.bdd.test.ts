@@ -289,7 +289,7 @@ describe("GET /api/artifacts/catalog", () => {
     });
   });
 
-  it("pf-383 filters artifact catalog and favorites by project before pagination and follows moved chats", async () => {
+  it("retired Project filters never expose the workspace catalog or favorites", async () => {
     const member = bdd.user();
     installSharedThreadStorage(context);
     server.use(
@@ -343,180 +343,52 @@ describe("GET /api/artifacts/catalog", () => {
       return { threadId, eventId: message.id };
     }
 
-    const [inside, outside] = await Promise.all([
-      createThreadWithMessage(),
-      createThreadWithMessage(),
-    ]);
-    await Promise.all([
-      accept(
-        sharedThreads.create({
-          headers,
-          params: { threadId: inside.threadId },
-          body: { eventIds: [inside.eventId] },
-        }),
-        [201],
-      ),
-      accept(
-        sharedThreads.create({
-          headers,
-          params: { threadId: inside.threadId },
-          body: { eventIds: [inside.eventId] },
-        }),
-        [201],
-      ),
-      accept(
-        sharedThreads.create({
-          headers,
-          params: { threadId: outside.threadId },
-          body: { eventIds: [outside.eventId] },
-        }),
-        [201],
-      ),
-    ]);
-
-    async function createProject(name: string, fromThreadId?: string) {
-      const id = createProjectOperationId(now(), randomUUID());
-      const { body } = await accept(
-        projects.create({
-          headers,
-          body: { id, eventId: id, name, fromThreadId },
-        }),
-        [201],
-      );
-      return body;
-    }
-
-    const source = await createProject("Source", inside.threadId);
-    const destination = await createProject("Destination");
-
-    const [all, insideListed] = await Promise.all([
-      accept(catalog.list({ headers, query: {} }), [200]),
-      accept(
-        catalog.list({ headers, query: { chatThreadId: inside.threadId } }),
-        [200],
-      ),
-    ]);
-    expect(all.body.artifacts).toHaveLength(3);
-    const insideIds = insideListed.body.artifacts.map(({ id }) => {
-      return id;
-    });
-    expect(insideIds).toHaveLength(2);
-
-    const ordered = [...all.body.artifacts].sort((a, b) => {
-      return (
-        Number(insideIds.includes(b.id)) - Number(insideIds.includes(a.id))
-      );
-    });
-    for (const artifact of ordered) {
-      await accept(
-        favorites.create({ headers, body: { artifactId: artifact.id } }),
-        [200],
-      );
-    }
-
-    const query = { projectId: source.id, limit: 1 };
-    const catalogQuery = { ...query, direction: "desc" as const };
-    const [listed, starred] = await Promise.all([
-      accept(catalog.list({ headers, query: catalogQuery }), [200]),
-      accept(favorites.list({ headers, query }), [200]),
-    ]);
-    expect(listed.body.projectId).toBe(source.id);
-    expect(starred.body.projectId).toBe(source.id);
-    expect(listed.body.nextCursor).toBeTruthy();
-    expect(starred.body.nextCursor).toBeTruthy();
-
-    const [listNext, starsNext] = await Promise.all([
-      accept(
-        catalog.list({
-          headers,
-          query: { ...catalogQuery, cursor: listed.body.nextCursor! },
-        }),
-        [200],
-      ),
-      accept(
-        favorites.list({
-          headers,
-          query: { ...query, cursor: starred.body.nextCursor! },
-        }),
-        [200],
-      ),
-      accept(
-        catalog.list({
-          headers,
-          query: {
-            ...catalogQuery,
-            projectId: destination.id,
-            cursor: listed.body.nextCursor!,
-          },
-        }),
-        [403],
-      ),
-      accept(
-        favorites.list({
-          headers,
-          query: {
-            ...query,
-            projectId: destination.id,
-            cursor: starred.body.nextCursor!,
-          },
-        }),
-        [400],
-      ),
-    ]);
-    expect(
-      [...listed.body.artifacts, ...listNext.body.artifacts]
-        .map(({ id }) => {
-          return id;
-        })
-        .sort(),
-    ).toStrictEqual([...insideIds].sort());
-    const ascending = await accept(
-      catalog.list({
-        headers,
-        query: { ...catalogQuery, direction: "asc", limit: 2 },
-      }),
-      [200],
-    );
-    expect(ascending.body.artifacts).toStrictEqual([
-      ...listNext.body.artifacts,
-      ...listed.body.artifacts,
-    ]);
-    expect(ascending.body.nextCursor).toBeNull();
-
-    expect(
-      [...starred.body.favorites, ...starsNext.body.favorites]
-        .map(({ artifactId }) => {
-          return artifactId;
-        })
-        .sort(),
-    ).toStrictEqual([...insideIds].sort());
-
+    const { threadId, eventId } = await createThreadWithMessage();
     await accept(
-      projects.membership({
+      sharedThreads.create({
         headers,
-        params: { id: inside.threadId },
-        body: {
-          projectId: destination.id,
-          eventId: createProjectOperationId(now(), randomUUID()),
-        },
+        params: { threadId },
+        body: { eventIds: [eventId] },
+      }),
+      [201],
+    );
+    const id = createProjectOperationId(now(), randomUUID());
+    await accept(
+      projects.create({
+        headers,
+        body: { id, eventId: id, name: "Source", fromThreadId: threadId },
+      }),
+      [201],
+    );
+    const all = await accept(catalog.list({ headers, query: {} }), [200]);
+    expect(all.body.artifacts).toHaveLength(1);
+    await accept(
+      favorites.create({
+        headers,
+        body: { artifactId: all.body.artifacts[0]!.id },
       }),
       [200],
     );
-    const [movedFrom, movedTo] = await Promise.all([
-      accept(catalog.list({ headers, query }), [200]),
-      accept(
-        favorites.list({ headers, query: { projectId: destination.id } }),
-        [200],
-      ),
-    ]);
-    expect(movedFrom.body.artifacts).toStrictEqual([]);
-    expect(
-      movedTo.body.favorites
-        .map(({ artifactId }) => {
-          return artifactId;
-        })
-        .sort(),
-    ).toStrictEqual([...insideIds].sort());
+    const starred = await accept(favorites.list({ headers, query: {} }), [200]);
+    expect(starred.body.favorites).toHaveLength(1);
+    const listed = await accept(
+      catalog.list({ headers, query: { projectId: id, direction: "desc" } }),
+      [200],
+    );
+    const filtered = await accept(
+      favorites.list({ headers, query: { projectId: id } }),
+      [200],
+    );
+    expect(listed.body).toStrictEqual({
+      projectId: id,
+      artifacts: [],
+      nextCursor: null,
+    });
+    expect(filtered.body).toStrictEqual({
+      projectId: id,
+      favorites: [],
+      nextCursor: null,
+    });
   });
 });
 

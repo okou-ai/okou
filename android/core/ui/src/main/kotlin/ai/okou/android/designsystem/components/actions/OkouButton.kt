@@ -59,10 +59,8 @@ import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.flow.Flow
 
 /**
- * The theming of Material's Button, FilledTonalButton and TextButton for iOS `OkouButtonStyle`:
- * amber with an ink label for the primary commit, a neutral tonal fill under an ink label for the
- * rest, and an ink text action. Material keeps its ripple, focus ring and touch target; Okou sets
- * the colors, shape, type, heights and paddings. Buttons are flat: no elevation.
+ * Primary buttons use the workspace action fill, tonal buttons keep neutral labels and text buttons
+ * use the readable accent. All three keep Material's ripple, focus ring and touch target.
  */
 object OkouButtonDefaults {
     /** iOS `OkouControl.largeHeight`: a page's one full-width action. */
@@ -105,16 +103,11 @@ object OkouButtonDefaults {
         val okou = LocalOkouColors.current
         return ButtonColors(
             containerColor = okou.primaryAction,
-            contentColor = okou.onPrimaryAction,
+            contentColor = okou.primaryActionLabel,
             disabledContainerColor = okou.primaryAction.copy(alpha = DisabledAlpha),
-            disabledContentColor = okou.onPrimaryAction.copy(alpha = DisabledAlpha),
+            disabledContentColor = okou.primaryActionLabel.copy(alpha = DisabledAlpha),
         )
     }
-
-    /** An ink label, or the `destructive` red (Material's `error`, Web `destructive`). */
-    @Composable
-    private fun label(destructive: Boolean): Color =
-        if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
 
     /**
      * The secondary button: iOS outlines it, Android fills it with the neutral
@@ -123,7 +116,8 @@ object OkouButtonDefaults {
      */
     @Composable
     fun tonalColors(destructive: Boolean = false): ButtonColors {
-        val label = label(destructive)
+        val colors = MaterialTheme.colorScheme
+        val label = if (destructive) colors.error else colors.onSurface
         val container = LocalOkouColors.current.tonalFill
         return ButtonColors(
             containerColor = container,
@@ -135,7 +129,8 @@ object OkouButtonDefaults {
 
     @Composable
     fun textColors(destructive: Boolean = false): ButtonColors {
-        val label = label(destructive)
+        val label =
+            if (destructive) MaterialTheme.colorScheme.error else LocalOkouColors.current.textAction
         return ButtonColors(
             containerColor = Color.Transparent,
             contentColor = label,
@@ -153,8 +148,9 @@ internal enum class OkouButtonKind {
 
 /**
  * A control's fill as iOS presses it: over 150 ms it deepens from [container] to [pressedContainer]
- * (`primary-pressed` on amber, the `state-pressed` layer on a neutral fill), under Material's own
- * ripple. Interpolation stays in the draw phase so animation frames do not recompose the control.
+ * (`primary-pressed` on the action fill, the `state-pressed` layer on a neutral fill), under
+ * Material's own ripple. Interpolation stays in the draw phase so animation frames do not recompose
+ * the control.
  */
 @Composable
 internal fun Modifier.okouPressedBackground(
@@ -282,9 +278,7 @@ internal fun OkouButtonFrame(
             OkouButtonKind.Tonal -> okou.tokens.statePressed.compositeOver(colors.containerColor)
             OkouButtonKind.Text -> colors.containerColor
         }
-    val focusRing =
-        if (active && kind == OkouButtonKind.Primary) okou.onPrimaryAction
-        else MaterialTheme.colorScheme.onSurface
+    val primary = active && kind == OkouButtonKind.Primary
     val frameModifier =
         modifier
             .heightIn(min = minHeight)
@@ -297,7 +291,10 @@ internal fun OkouButtonFrame(
                 } else Modifier,
             )
     val activate = if (active) onClick else NoOpClick
-    WithButtonFocusOutline(focusRing) {
+    WithButtonFocusOutline(
+        if (primary) okou.primaryActionLabel else MaterialTheme.colorScheme.onSurface,
+        rippleColor = if (primary) okou.primaryActionRipple else Color.Unspecified,
+    ) {
         OkouButtonContainer(
             onClick = activate,
             modifier = frameModifier,

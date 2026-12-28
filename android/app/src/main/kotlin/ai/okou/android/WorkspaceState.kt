@@ -42,9 +42,12 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.foryou.ForYouModel
+import ai.okou.android.foryou.ForYouPageState
 import ai.okou.android.foryou.ForYouState
+import ai.okou.android.foryou.rememberForYouPageState
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.settings.DefaultModelSettings
@@ -62,7 +65,6 @@ import ai.okou.android.state.ConversationUiState
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.HubArtifactNavigation
 import ai.okou.android.state.HubArtifactVisit
-import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.RetainedExternalImagePreview
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowChatReturn
@@ -83,8 +85,6 @@ import ai.okou.android.state.rememberConversationUiState
 import ai.okou.android.state.rememberDirectoryOpeningRow
 import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.state.rememberDismissedComposerOptions
-import ai.okou.android.state.rememberForYouCardPositions
-import ai.okou.android.state.rememberForYouEditorState
 import ai.okou.android.state.rememberHubArtifactNavigation
 import ai.okou.android.state.rememberRecoveryNewChatOrigin
 import ai.okou.android.state.rememberSavedBoolean
@@ -158,6 +158,7 @@ internal data class WorkspaceModels(
     val htmlPreviewEnabled: Boolean,
     val chatFormsEnabled: Boolean,
     val mediaGalleryEnabled: Boolean = false,
+    val showReplyAvatars: Boolean = true,
     val actionOrgId: String?,
     val actionUserId: String?,
     val workspaceName: String?,
@@ -229,8 +230,7 @@ internal class WorkspaceConversationScopedState {
 @Stable
 internal class WorkspaceChromeState(
     val conversations: ConversationUiState,
-    val forYouPositions: RecentPageState,
-    val forYouEditorState: RecentPageState,
+    val forYouPages: ForYouPageState,
     val listPositions: List<LazyListState>,
     val settingsPosition: ScrollState,
     val developerOptionsPosition: ScrollState,
@@ -250,10 +250,9 @@ internal class WorkspaceChromeState(
     val shareCloseFocus = FocusRequester()
 
     var focusSearch by mutableStateOf(false)
-    var searchEntryFocused by mutableStateOf(false)
     var restoreSearchFocus by mutableStateOf(false)
     var restoreSettingsFocus by mutableStateOf(false)
-    var restoreConversationActionsFocus by mutableStateOf(false)
+    var restoreConversationActionsThreadId by mutableStateOf<String?>(null)
     var composerOverlayDismiss by mutableIntStateOf(0)
     var shareEpoch by mutableIntStateOf(0)
 
@@ -458,6 +457,7 @@ internal class WorkspaceState(
     var licensesVisit by mutableStateOf<OpenSourceLicensesVisit?>(null)
     var connectorNavigation by mutableStateOf<State<ConnectorUiState>?>(null)
     var connectorPermissionsOpen by mutableStateOf(false)
+    var projectFolderPickerOpen by mutableStateOf(false)
     var connectorEditorCreating by mutableStateOf(false)
     var pendingCreatedCustomConnector by mutableStateOf<ConnectorTarget?>(null)
     var connectorEditorOwnsBack by mutableStateOf(false)
@@ -759,8 +759,7 @@ internal fun rememberWorkspaceState(
     cancelNotificationRouting: () -> Unit,
 ): WorkspaceState {
     val navigationState = rememberWorkspaceNavigation(initialTarget = initialTarget)
-    val forYouPositions = rememberForYouCardPositions()
-    val forYouEditorState = rememberForYouEditorState()
+    val forYouPages = rememberForYouPageState()
     val restoreForYouEntryState = rememberSavedBoolean()
     val linkReturnsState = rememberConversationLinkReturns()
     val recoveryNewChatOriginState = rememberRecoveryNewChatOrigin()
@@ -844,11 +843,11 @@ internal fun rememberWorkspaceState(
     val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val strings =
         WorkspaceActionStrings(
-            linkUnavailable = stringResource(R.string.conversation_link_unavailable),
+            linkUnavailable = stringResource(ConversationR.string.conversation_link_unavailable),
             browserUnavailable = stringResource(UiR.string.browser_unavailable),
             mailAppUnavailable = stringResource(UiR.string.mail_app_unavailable),
             missingChat = stringResource(UiR.string.history_missing),
-            historyFailed = stringResource(R.string.history_failed),
+            historyFailed = stringResource(ConversationR.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
             workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),
             cloudComputersTitle = stringResource(RemoteDevicesR.string.computers_cloud_title),
@@ -858,8 +857,7 @@ internal fun rememberWorkspaceState(
         val chrome =
             WorkspaceChromeState(
                 conversations = conversations,
-                forYouPositions = forYouPositions,
-                forYouEditorState = forYouEditorState,
+                forYouPages = forYouPages,
                 listPositions = listPositions,
                 settingsPosition = settingsPosition,
                 developerOptionsPosition = developerOptionsPosition,

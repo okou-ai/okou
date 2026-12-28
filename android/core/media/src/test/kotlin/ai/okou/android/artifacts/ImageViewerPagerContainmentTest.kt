@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
@@ -51,10 +52,10 @@ class ImageViewerPagerContainmentTest {
             node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
         }
 
-    private fun findPresentationWebView(view: View): PresentationWebView? {
-        if (view is PresentationWebView) return view
+    private fun findHostedWebView(view: View): HostedArtifactWebView? {
+        if (view is HostedArtifactWebView) return view
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) findPresentationWebView(view.getChildAt(i))?.let {
+            for (i in 0 until view.childCount) findHostedWebView(view.getChildAt(i))?.let {
                 return it
             }
         }
@@ -66,6 +67,7 @@ class ImageViewerPagerContainmentTest {
         platformScale: MutableFloatState? = null,
         page0PresentationUrl: String? = null,
         countMode: ViewerCountMode = ViewerCountMode.Visible,
+        mode: () -> InputMode = { InputMode.Touch },
         onRootView: (View) -> Unit = {},
         imagePage: (Int) -> Pair<Bitmap?, String>,
     ) = compose.setContent {
@@ -88,11 +90,11 @@ class ImageViewerPagerContainmentTest {
                         val pagingFocus =
                             ViewerPagingFocus(actions = pagingActions, focusForPaging = active)
                         if (index == 0 && page0PresentationUrl != null) {
-                            PresentationViewerPage(
+                            HostedWebViewerPage(
                                 source =
-                                    MediaPresentationSource(
-                                        presentation =
-                                            HostedPresentation(
+                                    MediaHostedWebSource(
+                                        document =
+                                            HostedWebDocument(
                                                 page0PresentationUrl.toHttpUrl(),
                                                 remainingRetries = 0,
                                             ),
@@ -119,11 +121,12 @@ class ImageViewerPagerContainmentTest {
                 }
             }
         }
-        if (platformScale != null)
-            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                body()
-            }
-        else body()
+        CompositionLocalProvider(
+            LocalInputModeManager provides remember(mode) { testInputModeManager(mode) },
+            LocalPlatformAnimationScale provides
+                (platformScale ?: LocalPlatformAnimationScale.current),
+            content = body,
+        )
     }
 
     @Test
@@ -200,7 +203,7 @@ class ImageViewerPagerContainmentTest {
                 hasTestTag("artifact_image_transform") and hasContentDescription("Second image"),
             )
             .assertIsDisplayed()
-            .assertIsFocused()
+            .assertIsNotFocused()
     }
 
     @Test
@@ -221,12 +224,13 @@ class ImageViewerPagerContainmentTest {
     }
 
     @Test
-    fun touchOpenImageViewerKeepsKeyboardZoomAndPagingImmediatelyAvailable() {
+    fun touchOpenWaitsForKeyboardNavigationBeforeZoomAndPaging() {
+        var mode by mutableStateOf(InputMode.Touch)
         val pager = PagerState(currentPage = 0) { 2 }
         val firstBitmap = testBitmap()
         val secondBitmap = testBitmap()
 
-        renderImagePager(pager, platformScale = mutableFloatStateOf(0f)) { index ->
+        renderImagePager(pager, platformScale = mutableFloatStateOf(0f), mode = { mode }) { index ->
             if (index == 0) firstBitmap to "Photo 1" else secondBitmap to "Photo 2"
         }
 
@@ -235,7 +239,13 @@ class ImageViewerPagerContainmentTest {
         compose.waitUntil(5_000) {
             compose.onAllNodes(first and hasCustomAction("Zoom in")).fetchSemanticsNodes().size == 1
         }
-        compose.onNode(first).assertIsFocused()
+        compose.onNode(first).assertIsNotFocused()
+        compose.runOnIdle { mode = InputMode.Keyboard }
+        compose
+            .onNode(first)
+            .assertIsNotFocused()
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused()
 
         compose.onNode(first).performKeyInput { pressKey(Key.Plus) }
         compose.waitUntil(5_000) {
@@ -268,12 +278,11 @@ class ImageViewerPagerContainmentTest {
         }
 
         compose.waitForIdle()
-        val webView = compose.runOnIdle { findPresentationWebView(rootView) }
-        assertNotNull("Expected PresentationWebView to mount on active page 0", webView)
+        val webView = compose.runOnIdle { findHostedWebView(rootView) }
+        assertNotNull("Expected HostedArtifactWebView to mount on active page 0", webView)
         val view = checkNotNull(webView)
         val childView = compose.runOnIdle {
-            assertTrue(view.isFocusable)
-            assertTrue(view.isFocusableInTouchMode)
+            assertAllTrue(view.isFocusable, view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BEFORE_DESCENDANTS, view.descendantFocusability)
             View(view.context)
                 .apply {
@@ -293,8 +302,7 @@ class ImageViewerPagerContainmentTest {
         compose.runOnIdle {
             assertFalse(childView.hasFocus())
             assertFalse(view.hasFocus())
-            assertFalse(view.isFocusable)
-            assertFalse(view.isFocusableInTouchMode)
+            assertAllFalse(view.isFocusable, view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, view.descendantFocusability)
             assertFalse(childView.requestFocus())
             assertFalse(view.hasFocus())
@@ -304,8 +312,7 @@ class ImageViewerPagerContainmentTest {
         compose.runOnIdle { runBlocking { pager.scrollToPage(0) } }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertTrue(view.isFocusable)
-            assertTrue(view.isFocusableInTouchMode)
+            assertAllTrue(view.isFocusable, view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BEFORE_DESCENDANTS, view.descendantFocusability)
             assertTrue(childView.requestFocus())
             assertTrue(view.hasFocus())
@@ -342,10 +349,11 @@ class ImageViewerPagerContainmentTest {
                             playbackSpeed = speed,
                             muted = muted,
                         )
-                    Box(Modifier.size(360.dp, 120.dp).testTag("control_host")) {
+                    BoxWithConstraints(Modifier.size(360.dp, 120.dp).testTag("control_host")) {
                         MediaPlaybackControlBar(
                             controller = controller,
                             active = active,
+                            layout = rememberPlaybackControlsLayout(constraints.maxWidth),
                             modifier = Modifier.focusRequester(barFocus),
                         )
                     }

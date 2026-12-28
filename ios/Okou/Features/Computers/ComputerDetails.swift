@@ -232,7 +232,7 @@ struct ComputerAccessSummary: View {
           .foregroundStyle(OkouColor.mutedForeground)
           .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle()
       }
     }
   }

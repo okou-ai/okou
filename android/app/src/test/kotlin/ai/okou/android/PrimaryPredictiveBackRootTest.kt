@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.feature.settings.R as SettingsR
-import android.view.KeyEvent
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -16,28 +15,6 @@ import org.robolectric.annotation.*
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
-    @Test
-    @Config(sdk = [32])
-    fun chatActionsMenuTakesBackBeforeTheConversationMoves() {
-        prepareTestApplicationPermissions(app)
-        startOnList()
-        text("Personal chat").performClick()
-        val conversation = tag("conversation")
-        desc("Chat actions").performClick()
-        val popup = tag("workspace_popup").assertIsDisplayed()
-        val bounds = conversation.bounds()
-
-        compose.runOnIdle {
-            val window = testPopupWindows().single()
-            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) assertTrue(
-                window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)),
-            )
-        }
-        assertEquals(bounds, conversation.bounds())
-        popup.assertDoesNotExist()
-        conversation.assertIsDisplayed()
-    }
-
     @Test
     fun phoneConversationPreviewsTheListAndCommitsToIt() {
         val back = startBack()
@@ -146,7 +123,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         text("Open source licenses").scrollAndClick()
         val searchLabel = str(SettingsR.string.settings_licenses_search)
         val search = desc(searchLabel)
-        waitMainIdle(10_000) { hasAny(hasContentDescription(searchLabel)) }
+        waitMainNode(hasContentDescription(searchLabel) and isEnabled())
         search.performTextReplacement("com.google.accompanist:accompanist-drawablepainter")
         text("Accompanist Drawable Painter library").performClick()
         assertDisplayed("License text")
@@ -224,8 +201,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         back.dragCommit()
         waitExists(image, 8_000)
         tag("artifact_image_transform").assertDoesNotExist()
-        node(image).performClick()
-        waitTag("artifact_image_transform", 8_000)
+        node(image).clickAndExpect { waitTag("artifact_image_transform", 8_000) }
     }
 
     @Test
@@ -453,27 +429,12 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     private fun openFindMatch(): PredictiveBackGesture {
         app.fixture.historyReply = "Launch checklist"
         val back = startBack()
-        text("Personal chat").performClick()
-        awaitText("Launch checklist")
+        text("Personal chat").clickAndExpect { awaitText("Launch checklist") }
         clickThrough(desc("Chat actions"), text("Find messages"))
         tag("conversation_find_query").performTextReplacement("checklist")
         waitExists(hasFindMatchCount(1))
         node(hasText("Launch checklist", substring = true) and hasClickAction()).performClick()
         return back
-    }
-
-    private fun startOnList() {
-        app.responseGate.countDown()
-        waitIdle {
-            val state =
-                compose.activity.sessionModel().uiState.value.ready?.chats?.uiState?.value
-                    ?: return@waitIdle false
-            state.confirmedAt != null &&
-                state.projectsPhase == ChatReadPhase.Ready &&
-                state.indicatorsPhase == ChatReadPhase.Ready
-        }
-        awaitText("Research")
-        awaitText("Personal chat")
     }
 
     private fun startBack(): PredictiveBackGesture {

@@ -179,7 +179,7 @@ private struct SettingsConnectedConnectors: View {
           .foregroundStyle(OkouColor.mutedForeground).accessibilityHidden(true)
       }
       .contentShape(Rectangle())
-    }.buttonStyle(.plain).disabled(!(connectorStatus ?? store.status).canSend)
+    }.okouPlainButtonStyle().disabled(!(connectorStatus ?? store.status).canSend)
   }
 
   private func accountCount(_ count: Int) -> Text {

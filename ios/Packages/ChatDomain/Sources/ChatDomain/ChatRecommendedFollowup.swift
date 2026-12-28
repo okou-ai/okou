@@ -40,16 +40,15 @@ public struct ChatRunCompletion: Equatable, Sendable {
 /// Completion and the follow-up key follow the same run-turn ordering as the PWA,
 /// independently of the transcript's rendering window and collapsed work rows.
 enum ChatCompletionProjection {
-  /// Visible semantic events in run-turn order. Hidden inputs, bookkeeping and queued
-  /// automation are omitted; an interrupt reads as its run's cancellation.
-  static func semanticTurns(rows: [ChatEvent]) -> [ChatEvent] {
-    let revoked = Set(rows.compactMap(\.revokesEventId))
+  /// The transcript keeps delivery history for work timing. Completion and sharing
+  /// use visible events grouped by run. Both agree on the position of the final reply.
+  static func orderedEvents(
+    rows: [ChatEvent], revoked: Set<String>, interrupted: Set<String>
+  ) -> (transcript: [ChatEvent], turns: [ChatEvent]) {
     let automation = Set(rows.filter { $0.eventType == .inputAutomation }.map(\.id))
-    // Canonical rows carry the interrupt target in runId; the PWA's wire
-    // projection names that same target interruptsRunId.
-    let interrupted = Set(rows.filter { $0.eventType == .controlInterrupt }.compactMap(\.runId))
     var turns: [[ChatEvent]] = []
     var runTurns: [String: Int] = [:]
+    var steersByReply: [String: [ChatEvent]] = [:]
     // Only a completed turn with trailing prompts needs the original submission order.
     lazy var origins = rows.enumerated().reduce(into: [String: Int]()) { result, entry in
       let (index, row) = entry
@@ -73,7 +72,8 @@ enum ChatCompletionProjection {
         if semantic.eventType == .runCompleted, !revoked.isEmpty,
           turns[index].last?.eventType == .inputPrompt
         {
-          placeFinalReplyAfterSteers(&turns[index], origins: origins)
+          placeFinalReplyAfterSteers(
+            &turns[index], origins: origins, rows: rows, steersByReply: &steersByReply)
         }
         turns[index].append(semantic)
       } else {
@@ -81,17 +81,35 @@ enum ChatCompletionProjection {
         turns.append([semantic])
       }
     }
-    return turns.flatMap { $0 }
+    let ordered = turns.flatMap { $0 }
+    guard !steersByReply.isEmpty else { return (rows, ordered) }
+
+    // Move just the confirmed prompts. Unrelated runs keep their existing positions.
+    let moved = Set(steersByReply.values.joined().map(\.id))
+    var transcript: [ChatEvent] = []
+    transcript.reserveCapacity(rows.count)
+    for row in rows where !moved.contains(row.id) {
+      if let steers = steersByReply[row.id] { transcript.append(contentsOf: steers) }
+      transcript.append(row)
+    }
+    return (transcript, ordered)
   }
 
   /// Delivery may confirm an earlier prompt after the reply. Only completion makes that reply final.
   private static func placeFinalReplyAfterSteers(
-    _ turn: inout [ChatEvent], origins: [String: Int]
+    _ turn: inout [ChatEvent], origins: [String: Int], rows: [ChatEvent],
+    steersByReply: inout [String: [ChatEvent]]
   ) {
     guard var index = turn.lastIndex(where: { $0.eventType != .inputPrompt }),
       turn[index].eventType == .outputMessage, let reply = origins[turn[index].id]
     else { return }
     while index + 1 < turn.count, let prompt = origins[turn[index + 1].id], prompt < reply {
+      let delivery = turn[index + 1]
+      // A confirmation can cross midnight or precede an intermediate replacement on display.
+      steersByReply[turn[index].id, default: []].append(
+        ChatEvent(
+          id: delivery.id, runId: delivery.runId, revokesEventId: delivery.revokesEventId,
+          createdAt: rows[prompt].createdAt, eventType: .inputPrompt, payload: delivery.payload))
       turn.swapAt(index, index + 1)
       index += 1
     }

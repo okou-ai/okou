@@ -136,8 +136,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             val preview = model.await { !it.canEditPermissions }
             assertNotNull(preview.permissions.data)
             assertEquals(emptyList<ConnectorSavedAccount>(), preview.accounts.data)
-            assertNull(preview.accounts.failure)
-            assertNull(preview.permissionGrants.data)
+            assertAllNull(preview.accounts.failure, preview.permissionGrants.data)
             assertNull(preview.permissionGrants.failure)
             assertTrue(preview.permissionDraft.edits.isEmpty())
         }

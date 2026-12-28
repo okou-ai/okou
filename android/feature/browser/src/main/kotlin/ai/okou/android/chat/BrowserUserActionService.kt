@@ -8,7 +8,10 @@ import ai.okou.android.api.generated.browser.BrowserApi
 import ai.okou.android.api.generated.browser.BrowserUserActionEmptyRequest
 import ai.okou.android.api.generated.browser.BrowserUserActionFileUploadPrepareRequest
 import ai.okou.android.api.isAllowedTransportUrl
+import ai.okou.android.share.isAllowedSharedUri
+import ai.okou.android.share.ownProviderAuthorities
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -168,17 +171,20 @@ class BrowserFileRejected : IOException("Browser file could not be used")
 private const val BrowserFileBufferSize = 8192
 
 class BrowserInputFileSource(
-    private val resolver: () -> ContentResolver,
+    private val contextProvider: () -> Context,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     suspend fun inspect(uris: List<Uri>, multiple: Boolean): List<PickedBrowserFile> =
         runInterruptible(dispatcher) {
             if (uris.size !in 1..(if (multiple) BrowserFileCountLimit else 1))
                 throw BrowserFileRejected()
-            val content = resolver()
+            val context = contextProvider()
+            val ownAuthorities = ownProviderAuthorities(context)
+            if (uris.any { !isAllowedSharedUri(context, it, ownAuthorities) })
+                throw BrowserFileRejected()
+            val content = context.contentResolver
             var remaining = BrowserFileByteLimit
             uris.map { uri ->
-                if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw BrowserFileRejected()
                 val file = inspect(content, uri, remaining)
                 remaining -= file.size
                 file
@@ -244,7 +250,10 @@ class BrowserInputFileSource(
             override fun writeTo(sink: BufferedSink) {
                 // OkHttp runs RequestBody on its executor and expects an IO failure.
                 if (!owner.isActive) throw InterruptedIOException("Browser file upload cancelled")
-                open(resolver(), file.uri.toUri()).use { input ->
+                val context = contextProvider()
+                val uri = file.uri.toUri()
+                if (!isAllowedSharedUri(context, uri)) throw BrowserFileRejected()
+                open(context.contentResolver, uri).use { input ->
                     copyExactBrowserBytes(input, file.size, isActive = { owner.isActive }) {
                         bytes,
                         length ->

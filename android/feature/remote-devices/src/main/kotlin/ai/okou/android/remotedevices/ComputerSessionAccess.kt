@@ -22,11 +22,53 @@ private val viewerServices =
     )
 
 /** Shares only the workspace transport. Each viewer gets its own endpoint, tickets and streams. */
-class ComputerSessionAccess
-internal constructor(
+abstract class ComputerSessionAccess internal constructor() {
+    internal abstract suspend fun run(
+        host: String,
+        mode: ComputerMode,
+        checkOwner: suspend () -> Unit,
+        onAuthorized: suspend () -> Unit,
+        prepareTransport: suspend () -> Unit = {},
+        interact: suspend (ComputerStream, ComputerWelcome) -> Unit,
+    )
+
+    internal abstract suspend fun resources(
+        host: String,
+        checkOwner: suspend () -> Unit,
+        sample: suspend (ComputerUsage) -> Unit,
+    )
+
+    abstract suspend fun chromeProfiles(
+        context: Context,
+        host: String,
+        checkOwner: suspend () -> Unit,
+    ): List<ChromeProfile>
+
+    internal abstract suspend fun listDirectories(
+        context: Context,
+        host: String,
+        path: String?,
+        checkOwner: suspend () -> Unit,
+    ): ComputerFolderResult
+
+    abstract suspend fun searchWorkspaceFiles(
+        context: Context,
+        host: String,
+        root: String,
+        query: String,
+        checkOwner: suspend () -> Unit,
+    ): List<WorkspaceFileMatch>
+}
+
+internal fun ComputerSessionAccess(
+    transport: ApiTransport,
+    service: ApiTransport.Service<RemoteDevicesApi>,
+): CanonicalComputerSessionAccess = CanonicalComputerSessionAccess(transport, service)
+
+internal class CanonicalComputerSessionAccess(
     private val transport: ApiTransport,
     private val service: ApiTransport.Service<RemoteDevicesApi>,
-) {
+) : ComputerSessionAccess() {
     internal suspend fun connect(
         host: String,
         services: List<ConnectComputerRequestServicesItem> = viewerServices,
@@ -44,14 +86,20 @@ internal constructor(
             authorizeComputerStream(it, ComputerStreamRequest(host, sessionId, mode.operation))
         }
 
-    internal suspend fun run(
+    override suspend fun run(
         host: String,
         mode: ComputerMode,
         checkOwner: suspend () -> Unit,
         onAuthorized: suspend () -> Unit,
+        prepareTransport: suspend () -> Unit,
         interact: suspend (ComputerStream, ComputerWelcome) -> Unit,
     ) =
-        withControl(host, checkOwner, interactive = true) { connection, welcome ->
+        withControl(
+            host = host,
+            checkOwner = checkOwner,
+            interactive = true,
+            prepareTransport = prepareTransport,
+        ) { connection, welcome ->
             val grant = authorize(host, mode, welcome.sessionId)
             checkOwner()
             onAuthorized()
@@ -66,7 +114,7 @@ internal constructor(
             }
         }
 
-    internal suspend fun resources(
+    override suspend fun resources(
         host: String,
         checkOwner: suspend () -> Unit,
         sample: suspend (ComputerUsage) -> Unit,
@@ -83,51 +131,68 @@ internal constructor(
             }
         }
 
-    suspend fun chromeProfiles(
+    override suspend fun chromeProfiles(
         context: Context,
         host: String,
         checkOwner: suspend () -> Unit,
     ): List<ChromeProfile> =
         withControl(
-            host,
-            checkOwner,
+            host = host,
+            checkOwner = checkOwner,
             interactive = false,
             services = listOf(ConnectComputerRequestServicesItem.SVC_CHROME_PROFILES),
-            context = context,
+            prepareTransport = { NodeTransport.install(context) },
         ) { connection, _ ->
             connection.withStream { stream -> handshake { stream.readChromeProfiles() } }
         }
 
-    suspend fun searchWorkspaceFiles(
+    override suspend fun searchWorkspaceFiles(
         context: Context,
         host: String,
         root: String,
         query: String,
         checkOwner: suspend () -> Unit,
-    ): List<WorkspaceFileMatch> {
-        return withControl(
-            host,
+    ): List<WorkspaceFileMatch> =
+        withFiles(context, host, checkOwner) { stream ->
+            stream.requestWorkspaceFiles(root, query)
+            stream.finishRequest()
+            readWorkspaceFiles(stream::readChunk)
+        }
+
+    override suspend fun listDirectories(
+        context: Context,
+        host: String,
+        path: String?,
+        checkOwner: suspend () -> Unit,
+    ): ComputerFolderResult =
+        withFiles(context, host, checkOwner) { stream ->
+            stream.requestDirectories(path)
+            stream.finishRequest()
+            readDirectories(stream::readChunk)
+        }
+
+    private suspend fun <T : Any> withFiles(
+        context: Context,
+        host: String,
+        checkOwner: suspend () -> Unit,
+        request: suspend (QuicStream) -> T,
+    ): T =
+        withControl(
+            host = host,
             checkOwner = checkOwner,
             interactive = false,
             services = listOf(ConnectComputerRequestServicesItem.SVC_FS),
-            context = context,
+            prepareTransport = { NodeTransport.install(context) },
         ) { connection, _ ->
-            connection.withStream { stream ->
-                handshake {
-                    stream.requestWorkspaceFiles(root, query)
-                    stream.finishRequest()
-                    readWorkspaceFiles(stream::readChunk)
-                }
-            }
+            connection.withStream { stream -> handshake { request(stream) } }
         }
-    }
 
     private suspend fun <T> withControl(
         host: String,
         checkOwner: suspend () -> Unit,
         interactive: Boolean,
         services: List<ConnectComputerRequestServicesItem> = viewerServices,
-        context: Context? = null,
+        prepareTransport: suspend () -> Unit = {},
         use: suspend (Long, ComputerWelcome) -> T,
     ) =
         withContext(Dispatchers.IO) {
@@ -135,7 +200,8 @@ internal constructor(
             require(
                 offer.service == ComputerConnectionService.CONTROL && offer.target.nodeId == host,
             )
-            if (context != null) NodeTransport.install(context)
+            checkOwner()
+            prepareTransport()
             offer.target.withConnection { connection ->
                 connection.withStream { control ->
                     val welcome = handshake {

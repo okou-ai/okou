@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.ShortBuffer
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -88,8 +89,7 @@ class VoiceMessageTest {
     fun releaseUsesFinalLocationAndTimeoutAlwaysWins() {
         val origin = Offset(284f, 510f)
         val targets = voiceTargets(origin, IntSize(320, 568), 1f)
-        assertTrue(targets.radius >= 40)
-        assertTrue(targets.text.x < origin.x && targets.send.y < origin.y)
+        assertAllTrue(targets.radius >= 40, targets.text.x < origin.x && targets.send.y < origin.y)
         assertTrue((targets.text - targets.send).getDistance() > 2 * targets.radius)
         assertEquals(VoiceAction.Draft, targets.hit(origin))
         assertEquals(VoiceAction.Text, targets.hit(targets.text))
@@ -189,6 +189,43 @@ class VoiceMessageTest {
     }
 
     @Test
+    fun irregularMicrophoneReadsKeepWavAndOpusSamplesInSync() {
+        val source = ShortArray(VoiceSampleRate * VoiceCaptureSeconds) { (it * 37).toShort() }
+        source[VoiceSampleRate - 1] = Short.MIN_VALUE
+        val capture = VoiceCaptureBuffer()
+        val opus = ShortBuffer.allocate(source.size)
+        var position = 0
+
+        fun readUntil(end: Int): Int =
+            capture.read(
+                read = { block, offset, limit ->
+                    val count = minOf(997, limit, end - position)
+                    source.copyInto(block, offset, position, position + count)
+                    position += count
+                    count
+                },
+                push = { block, offset, count -> opus.put(block, offset, count) },
+            )
+
+        fun checkRecording(end: Int) {
+            while (position < end) assertTrue(readUntil(end) > 0)
+            assertEquals(end, opus.position())
+            assertArrayEquals(encodeVoiceWav(source, end), capture.wav())
+        }
+
+        checkRecording(VoiceSampleRate)
+        assertEquals(0, readUntil(VoiceSampleRate))
+        assertArrayEquals(encodeVoiceWav(source, VoiceSampleRate), capture.wav())
+        checkRecording(VoiceSampleRate + 73)
+        assertEquals(1f, capture.takeLevel(), 0f)
+        assertEquals(0f, capture.takeLevel(), 0f)
+        assertFalse(capture.full)
+        checkRecording(source.size)
+        assertTrue(capture.full)
+        assertArrayEquals(source, opus.array())
+    }
+
+    @Test
     fun syncedRecordingIsTranscribedInOrderWithOverlapAndOneEditorContext() =
         withService { service ->
             val samples = ShortArray(150 * VoiceSampleRate) { it.toShort() }
@@ -270,7 +307,7 @@ class VoiceMessageTest {
             val signed = enqueueFileUrl()
             enqueueAll(httpStatusResponse(503, "0"), quota(), httpStatusResponse(503, "0"))
 
-            assertEquals(signed, service.resolve(first))
+            assertEquals(VoicePlaybackSource(signed, null), service.resolve(first))
             val failure =
                 expectFailure<ApiFailure.Http> { service.dictate(oneSecondWav(), "", 0, 0) }
             assertEquals(503, failure.status)
@@ -365,8 +402,8 @@ class VoiceMessageTest {
 
     private fun oneSecondWav() = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
 
-    private fun MockWebServer.enqueueFileUrl(signed: HttpUrl = url("/audio")): HttpUrl =
-        signed.also {
+    private fun MockWebServer.enqueueFileUrl(): HttpUrl =
+        url("/audio").also {
             enqueue(
                 """{"url":"$it","downloadUrl":"$it","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
                     .toJsonResponse(),

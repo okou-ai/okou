@@ -76,7 +76,8 @@ class WorkspaceNotificationTap(
 }
 
 fun extractNotificationDestination(intent: Intent?): NotificationDestination? {
-    if (intent == null) return null
+    // Notification taps have no action. Other actions must not route via notification extras.
+    if (intent == null || intent.action != null) return null
     if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
     val userId =
         safeIntentStringExtra(intent, PushNotificationRenderer.EXTRA_USER_ID) ?: return null

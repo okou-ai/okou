@@ -5,7 +5,6 @@ import {
   mockChatEventRows,
   normalizeMockChatEvents,
 } from "./chat-event-test-helpers.ts";
-import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   type Project,
@@ -205,7 +204,7 @@ test("opens a new Project using an existing folder immediately and shows its ski
 
   click(await findFastControl("button", "Enter path", dialog));
   await fill(within(dialog).getByLabelText("Folder path"), existing.path);
-  click(await findFastControl("button", "Select folder", dialog));
+  click(await findFastControl("button", "Select “okou-app”", dialog));
 
   // Selecting a folder auto-fills an empty project name from its basename.
   expect(within(dialog).getByLabelText("Project name")).toHaveValue("okou-app");
@@ -278,6 +277,42 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
     within(dialog).findByLabelText("Project name"),
   ).resolves.toHaveValue("Campaign");
   expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
+});
+
+test("edits the folder path inline to jump directly to a directory and recovers from Escape", async () => {
+  installDesktopDevice();
+  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  const dialog = await openComputerFolders();
+  await findFastControl("button", "dev", dialog);
+
+  click(await findFastControl("button", "Enter path", dialog));
+  const pathInput = within(dialog).getByLabelText("Folder path");
+  expect(pathInput).toHaveValue(HOME);
+  expect(queryFastControl("button", "dev", dialog)).toBeInTheDocument();
+
+  await fill(pathInput, `${HOME}/dev`);
+  await userEvent.keyboard("{Enter}");
+  await findFastControl("button", "okou", dialog);
+  expect(within(dialog).queryByLabelText("Folder path")).toBeNull();
+  expect(within(dialog).getByText("dev")).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+
+  click(await findFastControl("button", "Enter path", dialog));
+  await fill(within(dialog).getByLabelText("Folder path"), `${HOME}/missing`);
+  await userEvent.keyboard("{Enter}");
+  await expect(
+    within(dialog).findByText("Folder not found."),
+  ).resolves.toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Folder path")).toHaveValue(
+    `${HOME}/missing`,
+  );
+
+  await userEvent.keyboard("{Escape}");
+  expect(within(dialog).queryByLabelText("Folder path")).toBeNull();
+  expect(within(dialog).queryByText("Folder not found.")).toBeNull();
+  expect(queryFastControl("button", "okou", dialog)).toBeInTheDocument();
 });
 
 test("shows the node's permission error for a folder it cannot read", async () => {
@@ -407,13 +442,6 @@ test("IME preedit preserves the in-flight file search for an unchanged @ mention
     projectId: localProject.id,
   });
   mockChatLifecycle(context, { threadId: thread.id });
-  context.mocks.api(artifactMentionCandidatesContract.list, ({ respond }) => {
-    return respond(200, {
-      projectId: localProject.id,
-      artifacts: [],
-      nextCursor: null,
-    });
-  });
   await projectEditor(context, [localProject], {
     threads: [thread],
     path: `/chats/${thread.id}`,
@@ -1173,15 +1201,24 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
   };
   const thread = chatListThread(906, "Edit docs", { projectId: local.id });
   const files = [{ path: "intro.md", xy: ".M" }];
+  const reading = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const delivered = context.mocks.deferred<void>();
   mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
-    fs({ path }) {
+    async fs({ path }) {
       const head = { branch: "dev", oid: null };
       if (path === "/v1/fs/git/summary") {
         return { status: 200, body: { ...head, count: files.length } };
       }
       if (path === "/v1/fs/git/status") {
-        return { status: 200, body: { ...head, files } };
+        const snapshot = files.slice();
+        if (snapshot.length === 2) {
+          reading.resolve();
+          await release.promise;
+          delivered.resolve();
+        }
+        return { status: 200, body: { ...head, files: snapshot } };
       }
       return { status: 404, body: { error: { code: "not_found" } } };
     },
@@ -1203,7 +1240,21 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
 
   files.push({ path: "install.md", xy: "??" });
   context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
+  await reading.promise;
   await within(summary).findByText("2");
+  files.push({ path: "deploy.md", xy: "??" });
+  context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
+  try {
+    await within(summary).findByText("3");
+    await findFastControl("button", /deploy\.md/);
+  } finally {
+    release.resolve();
+  }
+  await delivered.promise;
+  click(await findFastControl("button", /deploy\.md/));
+  expect(new URLSearchParams(location.search).get("pnl_gitFile")).toBe(
+    "deploy.md",
+  );
   await expect(
     findFastControl("button", /install\.md/),
   ).resolves.toBeInTheDocument();
@@ -1374,592 +1425,6 @@ test("opening Git from Side Chat replaces it with its own Project while the main
   expect(original).toBeInTheDocument();
 });
 
-test("shows sidebar agent badges, pins approvals across tabs, and preserves selected diff in URL", async () => {
-  showProjectRows();
-  installDesktopDevice();
-  const local = {
-    ...project("Website"),
-    connectionId: CONNECTION_ID,
-    path: HOME + "/dev/site",
-  };
-  const thread = chatListThread(930, "Ship local panel", {
-    projectId: local.id,
-  });
-  mockChatLifecycle(context, { threadId: thread.id });
-
-  const resolvedRequests: { id: string; body: unknown }[] = [];
-  let pushSessions: ((snapshot: unknown) => void) | null = null;
-  const hooks = {
-    claude: "ready",
-    codex: "ready",
-    antigravity: "ready",
-  } as const;
-  const startedAtMs = now() - 45_000;
-  const expiresAtMs = now() + 90_000;
-
-  mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
-    fs({ path }) {
-      if (path === "/v1/fs/git/summary") {
-        return {
-          status: 200,
-          body: { branch: "feat/local", oid: "12345678", count: 1 },
-        };
-      }
-      if (path === "/v1/fs/git/status") {
-        return {
-          status: 200,
-          body: {
-            branch: "feat/local",
-            oid: "12345678",
-            files: [{ path: "src/app.ts", xy: ".M" }],
-          },
-        };
-      }
-      if (path === "/v1/fs/git/diff") {
-        return {
-          status: 200,
-          body: {
-            text: "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-before\n+after\n",
-          },
-        };
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-    localAgent: {
-      summary(send) {
-        send({
-          revision: 1,
-          hooks,
-          byCwd: [
-            {
-              cwd: local.path + "/packages/ui",
-              waiting: 1,
-              running: 1,
-              total: 2,
-            },
-          ],
-        });
-      },
-      sessions(_path, send) {
-        pushSessions = send;
-        send({
-          revision: 1,
-          path: local.path,
-          hooks,
-          approvals: [
-            {
-              id: "apr-1",
-              harness: "claude",
-              sessionId: "sess-1",
-              toolName: "Bash",
-              command: "pnpm test --run",
-              createdAtMs: startedAtMs,
-              expiresAtMs,
-            },
-            {
-              id: "apr-2",
-              harness: "codex",
-              sessionId: "sess-2",
-              toolName: "Bash",
-              command: "git status",
-              createdAtMs: startedAtMs + 1000,
-              expiresAtMs: expiresAtMs + 1000,
-            },
-          ],
-          sessions: [
-            {
-              key: "claude:sess-1",
-              harness: "claude",
-              sessionId: "sess-1",
-              cwd: local.path,
-              status: "waiting_approval",
-              startedAtMs,
-              updatedAtMs: startedAtMs + 10_000,
-              activity: "pnpm test --run",
-              canApprove: true,
-              subagents: [
-                {
-                  id: "sub-1",
-                  name: "Codebase search",
-                  status: "running",
-                  startedAtMs: startedAtMs + 5000,
-                },
-              ],
-            },
-            {
-              key: "antigravity:sess-3",
-              harness: "antigravity",
-              sessionId: "sess-3",
-              cwd: local.path,
-              status: "running",
-              startedAtMs,
-              updatedAtMs: startedAtMs + 12_000,
-              activity: "Editing README.md",
-              canApprove: false,
-              subagents: [],
-            },
-          ],
-        });
-      },
-      approve(approvalId, body) {
-        resolvedRequests.push({ id: approvalId, body });
-        pushSessions?.({
-          revision: 2,
-          path: local.path,
-          hooks,
-          approvals: [],
-          sessions: [
-            {
-              key: "claude:sess-1",
-              harness: "claude",
-              sessionId: "sess-1",
-              cwd: local.path,
-              status: "running",
-              startedAtMs,
-              updatedAtMs: now(),
-              activity: "Running tests",
-              canApprove: true,
-              subagents: [],
-            },
-          ],
-          lastResolution: {
-            approvalId,
-            harness: "claude",
-            outcome: "allowed",
-            atMs: now(),
-          },
-        });
-        return { status: 200, body: { ok: true } };
-      },
-    },
-  });
-
-  await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-    threads: [thread],
-    path: "/chats/" + thread.id,
-  });
-
-  // Waiting badge overrides running count on the single-line sidebar row.
-  const summary = await findFastControl(
-    "button",
-    "Open local workspace for Website",
-  );
-  await expect(
-    within(summary).findByLabelText("1 waiting for approval"),
-  ).resolves.toBeInTheDocument();
-
-  // Open Local Panel from chat header; defaults to Changes because files > 0.
-  click(await findFastControl("button", "Website local"));
-  await findFastControl("button", /app\.ts/);
-  const approvalSlot = await screen.findByTestId("local-agent-approval-slot");
-  expect(within(approvalSlot).getByText("Claude Code")).toBeInTheDocument();
-  expect(within(approvalSlot).getByText("pnpm test --run")).toBeInTheDocument();
-  expect(within(approvalSlot).getByText("+1")).toBeInTheDocument();
-
-  // Select a diff file, switch to Agents tab, and confirm pnl_gitFile is preserved.
-  click(await findFastControl("button", /app\.ts/));
-  await findPatch("after");
-  click(await findFastControl("radio", /Agents/));
-  const agentsParams = new URLSearchParams(location.search);
-  expect(agentsParams.get("pnl_type")).toBe("local");
-  expect(agentsParams.get("pnl_localTab")).toBe("agents");
-  expect(agentsParams.get("pnl_gitFile")).toBe("src/app.ts");
-  expect(agentsParams.get("pnl_gitKind")).toBe("unstaged");
-
-  // Agents view renders Claude + subagent + Antigravity status-only card.
-  await screen.findByText("Codebase search");
-  expect(screen.getByText("Antigravity")).toBeInTheDocument();
-  expect(screen.getByText("Editing README.md")).toBeInTheDocument();
-
-  // Approving clears the pinned slot and posts decision to svc:local-agent.
-  click(await findFastControl("button", "Allow", approvalSlot));
-  await waitFor(() => {
-    expect(screen.queryByTestId("local-agent-approval-slot")).toBeNull();
-  });
-  expect(resolvedRequests).toStrictEqual([
-    { id: "apr-1", body: { decision: "allow" } },
-  ]);
-
-  // Switching back to Changes restores the preserved diff selection.
-  click(await findFastControl("radio", /Changes/));
-  expect(new URLSearchParams(location.search).get("pnl_localTab")).toBe(
-    "changes",
-  );
-  await findPatch("after");
-});
-
-test("defaults to Agents tab when repository is clean and agents are active, or shows hooks setup when missing", async () => {
-  showProjectRows();
-  installDesktopDevice();
-  const local = {
-    ...project("Docs"),
-    connectionId: CONNECTION_ID,
-    path: HOME + "/dev/docs",
-  };
-  const sessionStream: { push?: (snapshot: unknown) => void } = {};
-  mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
-    fs({ path }) {
-      if (path === "/v1/fs/git/status") {
-        return {
-          status: 200,
-          body: { branch: "main", oid: "abcdef01", files: [] },
-        };
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-    localAgent: {
-      sessions(_path, send) {
-        sessionStream.push = send;
-        send({
-          revision: 1,
-          path: local.path,
-          hooks: { claude: "ready", codex: "missing", antigravity: "missing" },
-          approvals: [],
-          sessions: [
-            {
-              key: "claude:sess-clean",
-              harness: "claude",
-              sessionId: "sess-clean",
-              cwd: local.path,
-              status: "running",
-              startedAtMs: now() - 65_000,
-              updatedAtMs: now() - 65_000,
-              activity: "Reading docs/readme.md",
-              canApprove: true,
-              subagents: [],
-            },
-          ],
-        });
-      },
-    },
-  });
-
-  await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-    path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
-  });
-
-  // Smart default selects Agents automatically when working tree is clean and an agent is active.
-  // Session elapsed time reflects updatedAtMs even when there are no pending approvals.
-  await screen.findByText("Reading docs/readme.md");
-  expect(screen.getByText("1m")).toBeInTheDocument();
-  await expect(findFastControl("radio", /Agents/)).resolves.toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-
-  // When agents clear mid-session, stay on Agents (no tab yank) and on Mac Desktop
-  // guide users to Settings -> Permissions instead of a CLI command.
-  sessionStream.push?.({
-    revision: 2,
-    path: local.path,
-    hooks: {
-      claude: "missing",
-      codex: "missing",
-      antigravity: "cli_not_found",
-    },
-    approvals: [],
-    sessions: [],
-  });
-  await screen.findByText("Coding Agents not enabled");
-  await expect(findFastControl("radio", /Agents/)).resolves.toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-  expect(
-    screen.getByText(
-      "Open Okou on your Mac, go to Settings → Permissions, and enable Coding Agents.",
-    ),
-  ).toBeInTheDocument();
-  expect(screen.queryByText("okou-node doctor --fix")).toBeNull();
-  expect(
-    screen.getByText(
-      "/Applications/Okou.app/Contents/Helpers/okou-node doctor --fix",
-    ),
-  ).toBeInTheDocument();
-
-  // Outdated hooks on Desktop ask the user to update Coding Agents.
-  sessionStream.push?.({
-    revision: 3,
-    path: local.path,
-    hooks: {
-      claude: "outdated",
-      codex: "cli_not_found",
-      antigravity: "cli_not_found",
-    },
-    approvals: [],
-    sessions: [],
-  });
-  await screen.findByText("Coding Agents update needed");
-
-  // When no supported CLIs exist on the computer, explain that instead of prompting hook setup.
-  sessionStream.push?.({
-    revision: 4,
-    path: local.path,
-    hooks: {
-      claude: "cli_not_found",
-      codex: "cli_not_found",
-      antigravity: "cli_not_found",
-    },
-    approvals: [],
-    sessions: [],
-  });
-  await screen.findByText("No supported coding agents found");
-});
-
-test("shows standalone CLI hook setup and update guidance for standalone nodes", async () => {
-  showProjectRows();
-  installDesktopDevice({ kind: "standalone" });
-  const local = {
-    ...project("Server"),
-    connectionId: CONNECTION_ID,
-    path: HOME + "/dev/server",
-  };
-  const sessionStream: { push?: (snapshot: unknown) => void } = {};
-  mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
-    fs({ path }) {
-      if (path === "/v1/fs/git/status") {
-        return {
-          status: 200,
-          body: { branch: "main", oid: "abcdef01", files: [] },
-        };
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-    localAgent: {
-      sessions(_path, send) {
-        sessionStream.push = send;
-        send({
-          revision: 1,
-          path: local.path,
-          hooks: {
-            claude: "missing",
-            codex: "cli_not_found",
-            antigravity: "cli_not_found",
-          },
-          approvals: [],
-          sessions: [],
-        });
-      },
-    },
-  });
-
-  await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-    path:
-      "/projects/" +
-      local.id +
-      "?pnl_type=local&pnl_projectId=" +
-      local.id +
-      "&pnl_localTab=agents",
-  });
-
-  await screen.findByText("Hooks not installed");
-  expect(screen.getByText("okou-node doctor --fix")).toBeInTheDocument();
-
-  sessionStream.push?.({
-    revision: 2,
-    path: local.path,
-    hooks: {
-      claude: "outdated",
-      codex: "cli_not_found",
-      antigravity: "cli_not_found",
-    },
-    approvals: [],
-    sessions: [],
-  });
-  await screen.findByText("Hooks need an update");
-  expect(screen.getByText("okou-node doctor --fix")).toBeInTheDocument();
-});
-
-test("recovers local agent sidebar badge after an initial 409 HOST_OFFLINE response", async () => {
-  showProjectRows();
-  installDesktopDevice();
-  const local = {
-    ...project("Website"),
-    connectionId: CONNECTION_ID,
-    path: HOME + "/dev/site",
-  };
-  const thread = chatListThread(931, "Recover offline node", {
-    projectId: local.id,
-  });
-  mockChatLifecycle(context, { threadId: thread.id });
-
-  const firstOfflineAttempt = context.mocks.deferred<void>();
-  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
-    firstOfflineAttempt.resolve();
-    return respond(409, {
-      error: { code: "HOST_OFFLINE", message: "The computer is offline" },
-    });
-  });
-
-  await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-    threads: [thread],
-    path: "/chats/" + thread.id,
-  });
-
-  await firstOfflineAttempt.promise;
-
-  // Bring the computer back online; 409 HOST_OFFLINE must not have blacklisted it.
-  mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
-    fs({ path }) {
-      if (path === "/v1/fs/git/summary") {
-        return {
-          status: 200,
-          body: { branch: "main", oid: "12345678", count: 0 },
-        };
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-    localAgent: {
-      summary(send) {
-        send({
-          revision: 1,
-          hooks: { claude: "ready", codex: "missing", antigravity: "missing" },
-          byCwd: [{ cwd: local.path, waiting: 1, running: 0, total: 1 }],
-        });
-      },
-    },
-  });
-
-  // Hide and restore tab visibility so summary streams reconnect immediately without waiting 5s.
-  const hiddenSpy = vi.spyOn(document, "hidden", "get");
-  hiddenSpy.mockReturnValue(true);
-  document.dispatchEvent(new Event("visibilitychange"));
-  hiddenSpy.mockReturnValue(false);
-  document.dispatchEvent(new Event("visibilitychange"));
-  hiddenSpy.mockRestore();
-
-  const summary = await findFastControl(
-    "button",
-    "Open local workspace for Website",
-  );
-  await expect(
-    within(summary).findByLabelText("1 waiting for approval"),
-  ).resolves.toBeInTheDocument();
-});
-
-test("preserves deny reason draft and shows an error alert when an approval request fails", async () => {
-  showProjectRows();
-  installDesktopDevice();
-  const local = {
-    ...project("Website"),
-    connectionId: CONNECTION_ID,
-    path: HOME + "/dev/site",
-  };
-  const hooks = {
-    claude: "ready",
-    codex: "ready",
-    antigravity: "ready",
-  } as const;
-  const resolvedRequests: { id: string; body: unknown }[] = [];
-  let pushSessions: ((snapshot: unknown) => void) | null = null;
-  let attempts = 0;
-
-  mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
-    fs({ path }) {
-      if (path === "/v1/fs/git/status") {
-        return {
-          status: 200,
-          body: { branch: "main", oid: "12345678", files: [] },
-        };
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-    localAgent: {
-      sessions(_path, send) {
-        pushSessions = send;
-        send({
-          revision: 1,
-          path: local.path,
-          hooks,
-          approvals: [
-            {
-              id: "apr-err-1",
-              harness: "claude",
-              sessionId: "sess-err-1",
-              toolName: "Bash",
-              command: "rm -rf dist",
-              createdAtMs: now() - 5000,
-              expiresAtMs: now() + 60_000,
-            },
-          ],
-          sessions: [
-            {
-              key: "claude:sess-err-1",
-              harness: "claude",
-              sessionId: "sess-err-1",
-              cwd: local.path,
-              status: "waiting_approval",
-              startedAtMs: now() - 5000,
-              updatedAtMs: now(),
-              activity: "rm -rf dist",
-              canApprove: true,
-              subagents: [],
-            },
-          ],
-        });
-      },
-      approve(approvalId, body) {
-        attempts += 1;
-        resolvedRequests.push({ id: approvalId, body });
-        if (attempts === 1) {
-          return { status: 500, body: { error: { code: "internal" } } };
-        }
-        pushSessions?.({
-          revision: 2,
-          path: local.path,
-          hooks,
-          approvals: [],
-          sessions: [],
-        });
-        return { status: 200, body: { ok: true } };
-      },
-    },
-  });
-
-  await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
-    path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
-  });
-
-  const approvalSlot = await screen.findByTestId("local-agent-approval-slot");
-  click(await findFastControl("button", "Reason", approvalSlot));
-  const reasonInput =
-    within(approvalSlot).getByPlaceholderText("Reason (optional)");
-  await userEvent.type(reasonInput, "Keep dist folder{Enter}");
-
-  await expect(
-    within(approvalSlot).findByRole("alert"),
-  ).resolves.toHaveTextContent(
-    "Could not send decision. Try again or respond in the terminal.",
-  );
-  expect(reasonInput).toHaveValue("Keep dist folder");
-
-  // Retrying via form submit succeeds and clears the approval slot.
-  await userEvent.type(reasonInput, "{Enter}");
-  await waitFor(() => {
-    expect(screen.queryByTestId("local-agent-approval-slot")).toBeNull();
-  });
-  expect(resolvedRequests).toStrictEqual([
-    {
-      id: "apr-err-1",
-      body: { decision: "deny", message: "Keep dist folder" },
-    },
-    {
-      id: "apr-err-1",
-      body: { decision: "deny", message: "Keep dist folder" },
-    },
-  ]);
-});
-
 test("renders failure state instead of hanging when Git status payload fails schema validation", async () => {
   showProjectRows();
   installDesktopDevice();
@@ -1979,82 +1444,10 @@ test("renders failure state instead of hanging when Git status payload fails sch
   });
 
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
   });
 
   await expect(
     screen.findByText("Could not read changes"),
   ).resolves.toBeInTheDocument();
-  await expect(findFastControl("radio", /Changes/)).resolves.toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-});
-
-test("shows Git panel by default while hiding local coding agent entry points when localCodingAgents is off", async () => {
-  showProjectRows();
-  installDesktopDevice();
-  const local = {
-    ...project("Website"),
-    connectionId: CONNECTION_ID,
-    path: HOME + "/dev/site",
-  };
-  const thread = chatListThread(940, "Check git panel defaults", {
-    projectId: local.id,
-  });
-  mockChatLifecycle(context, { threadId: thread.id });
-  mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
-    fs({ path, query }) {
-      if (query.get("path") === local.path) {
-        if (path === "/v1/fs/git/summary") {
-          return {
-            status: 200,
-            body: { branch: "main", oid: "12345678", count: 1 },
-          };
-        }
-        if (path === "/v1/fs/git/status") {
-          return {
-            status: 200,
-            body: {
-              branch: "main",
-              oid: "12345678",
-              files: [{ path: "src/app.ts", xy: ".M" }],
-            },
-          };
-        }
-      }
-      return { status: 404, body: { error: { code: "not_found" } } };
-    },
-    localAgent: {
-      summary() {
-        throw new Error("Unexpected local-agent summary stream");
-      },
-      sessions() {
-        throw new Error("Unexpected local-agent sessions stream");
-      },
-    },
-  });
-
-  await projectEditor(context, [local], {
-    threads: [thread],
-    path:
-      "/chats/" +
-      thread.id +
-      "?pnl_type=local&pnl_projectId=" +
-      local.id +
-      "&pnl_localTab=agents",
-  });
-
-  const summary = await findFastControl(
-    "button",
-    "Open local workspace for Website",
-  );
-  await within(summary).findByText("main");
-  await findFastControl("button", "Website local");
-  await findFastControl("button", /app\.ts/);
-  expect(queryFastControl("radio", /Changes/)).toBeNull();
-  expect(queryFastControl("radio", /Agents/)).toBeNull();
-  expect(screen.queryByTestId("local-agent-approval-slot")).toBeNull();
 });

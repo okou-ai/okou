@@ -3,123 +3,26 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.chat.ConversationActionBlock as Block
+import ai.okou.android.chat.ExternalConversationActionBlock as Block
 import ai.okou.android.connectors.*
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice as AccountPolicyChoice
 import ai.okou.android.politeLiveRegion
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.*
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
-
-internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
-    .withConnectorApi(
-    includeGrantExamples: Boolean = false,
-    block: ConnectorConversationFixture.(ConnectorApiFixture) -> Unit,
-): Unit =
-    ConnectorApiFixture(includeGrantExamples = includeGrantExamples).use { api ->
-        withViewModels("connector conversation") { models ->
-            ConnectorConversationFixture(this, models, api.service).block(api)
-        }
-    }
-
-internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
-    .withConnectorServer(dispatcher: Dispatcher, block: ConnectorConversationFixture.() -> Unit) {
-    withMockConnectorService({ it.dispatcher = dispatcher }) { _, service ->
-        withViewModels("connector conversation") { models ->
-            ConnectorConversationFixture(this, models, service).block()
-        }
-    }
-}
-
-internal fun calendarCard(threadId: String, connectionId: String? = null): Block.Connector {
-    val path = if (connectionId == null) "connect" else "reconnect/$connectionId"
-    val action = ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, connectionId)
-    return Block.Connector(
-        "/connectors/$CONNECTOR_CALENDAR/$path?threadId=$threadId",
-        ConnectorConversationRequest(threadId, null, action),
-    )
-}
-
-internal class ConnectorConversationFixture(
-    private val rule:
-        AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>,
-    private val models: ComposeTestModels,
-    private val service: ConnectorService,
-) {
-    fun renderConversation(
-        send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
-        invalidations: Flow<ChatChanges> = emptyFlow(),
-        history: StateFlow<ConversationUiState>? = null,
-        dark: Boolean = false,
-        lifecycleOwner: LifecycleOwner = rule.activity,
-        content: @Composable () -> Unit,
-    ) {
-        val composer = TestChatComposerService(onSend = send)
-        val auth =
-            models.create("authorization") {
-                ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
-            }
-        val cards =
-            models.create("cards") {
-                val overlays = ConversationCardOverlaySlot()
-                val overlay = ConversationConnectorAuthorization(auth, overlays)
-                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
-                    val connectorCardStores =
-                        ConnectorCardStores(
-                            service,
-                            ChatActionContinuation(composer, history),
-                            overlay,
-                            {},
-                            { throw it },
-                            scope,
-                        )
-                    ConversationActionCardStores(connectors = connectorCardStores)
-                }
-            }
-        rule.setContent {
-            CompositionLocalProvider(
-                LocalLifecycleOwner provides lifecycleOwner,
-                LocalConversationActionCards provides cards,
-            ) {
-                OkouTheme(dark = dark) {
-                    content()
-                    ConversationCardOverlayHost(cards)
-                }
-            }
-        }
-    }
-
-    fun renderCard(
-        block: Block.Connector,
-        invalidations: Flow<ChatChanges> = emptyFlow(),
-        history: StateFlow<ConversationUiState>? = null,
-        dark: Boolean = false,
-        send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
-    ) {
-        renderConversation(send, invalidations, history, dark) {
-            ConnectorConversationCard(block, "assistant-message", Modifier)
-        }
-    }
-}
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorConversationCardTest : ActivityComposeFixture() {
@@ -147,8 +50,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             waitNode(continueButton)
             compose.onNode(card and hasText("工作日历", substring = true)).assertIsDisplayed()
             assertEquals(0, sent.size)
-            node(continueButton).performClick()
-            waitText("Follow-up sent")
+            node(continueButton).clickAndExpect { waitText("Follow-up sent") }
             node(hasTestTag("connector-sheet")).assertDoesNotExist()
             assertEquals(threadId, sent.single().threadId)
             val expected = List(2) { "/api/connector-accounts/connections" to CONNECTOR_CALENDAR }
@@ -161,11 +63,9 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         val continueButton = card and hasText("Continue", substring = true)
         waitNode(continueButton)
         compose.onNode(card and hasText("工作日历", substring = true)).assertIsDisplayed()
-        node(continueButton).performClick()
-        waitText("Couldn’t send the follow-up.")
+        node(continueButton).clickAndExpect { waitText("Couldn’t send the follow-up.") }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose
-            .onNodeWithText(
+        text(
                 "Couldn’t send the follow-up.",
                 substring = true,
                 useUnmergedTree = true,
@@ -173,8 +73,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             .assertIsDisplayed()
             .assertTextColor(colors.onSurfaceVariant)
         assertEquals(1, sent.size)
-        node(card).assertEnabledAndClick()
-        waitText("Follow-up sent")
+        node(card).assertIsEnabled().clickAndExpect { waitText("Follow-up sent") }
         assertEquals(2, sent.size)
         assertEquals(sent.first().clientEventId, sent.last().clientEventId)
     }
@@ -202,8 +101,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             node(hasTestTag("connector-sheet")).assertIsDisplayed()
             assertTrue(sent.isEmpty())
             fixture.failAccountReads = false
-            node(verify).performClick()
-            waitText("Follow-up sent")
+            node(verify).clickAndExpect { waitText("Follow-up sent") }
             assertEquals(1, fixture.manualRequests.get())
             assertEquals("Continue with the account", sent.single().prompt)
         }
@@ -250,8 +148,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         compose.openApproval("connector-conversation-card")
         waitAny(allow)
         assertMissing("Allow for 1 hour")
-        node(allow).performClick()
-        waitText("Follow-up sent")
+        node(allow).clickAndExpect { waitText("Follow-up sent") }
         assertEquals(listOf(account), fixture.memberApprovals.toList())
         assertEquals(requestId, sent.single().clientEventId)
         val hasSwitch =
@@ -296,9 +193,9 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                 }
             }
             waitNode(card and hasText("Continue", substring = true))
-            compose.runOnIdle { showMember.value = true }
+            onIdle { showMember.value = true }
             waitText("Action unavailable", 5_000)
-            compose.runOnIdle {
+            onIdle {
                 history.value =
                     ConversationUiState(thread = chat, transcript = memberApprovalTranscript(id))
             }
@@ -325,8 +222,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             waitNode(hasText("Continue") and hasClickAction() and inApprovalSheet, 5_000)
             listOf("Google Calendar", "工作日历", "calendar@example.com", "Reconnect required")
                 .forEach {
-                    compose
-                        .onNode(hasText(it, substring = true) and inApprovalSheet)
+                    node(hasText(it, substring = true) and inApprovalSheet)
                         .scrollAndAssertDisplayed()
                 }
             text(scope).assertDoesNotExist()
@@ -348,12 +244,12 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             emitChange(changes, ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR)))
             waitAny(allow and isEnabled(), 5_000)
             val transcript = memberApprovalTranscript(requestId)
-            compose.runOnIdle {
+            onIdle {
                 history.value =
                     ConversationUiState(thread = chat.copy(id = account), transcript = transcript)
             }
             node(allow).assertIsDisplayed()
-            compose.runOnIdle {
+            onIdle {
                 history.value =
                     ConversationUiState(
                         thread = chat,
@@ -368,45 +264,44 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun revokedPermissionUpdatesOpenReviewAndDurationMenuSupportsKeyboardNavigation() =
-        compose.withKeyboardInput {
-            val apiFixture = PermissionApi()
-            apiFixture.setGrant("github", "repo:read")
-            apiFixture.setGrant("slack", "messages:read")
-            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-            compose.withConnectorServer(apiFixture) {
-                renderCard(batchRequest(), invalidations = changes) { request ->
-                    sent += request
-                    AcceptedInput(checkNotNull(request.threadId))
-                }
-                openReview()
-                compose.onApprovalText("Continue").assertIsDisplayed()
-                apiFixture.setGrant("github", null)
-                emitChange(changes, ChatChanges(connectorPermissions = true))
-                val allow = hasText("Allow") and hasClickAction()
-                waitAny(allow)
-                assertEquals(emptyList<String>(), apiFixture.writes.toList())
-                assertEquals(0, sent.size)
-                val duration = text("Access duration")
-                duration.scrollAndAssertDisplayed().assertTextContains("24 hours")
-                duration.focus()
-                duration.assertIsFocused().press(Key.Enter)
-                val menu = inTag("workspace_popup")
-                val day = compose.onNode(hasText("24 hours") and menu)
-                day.assertIsFocused().assertIsSelected().press(Key.DirectionDown)
-                val week = compose.onNode(hasText("7 days") and menu)
-                week.assertIsFocused().press(Key.Enter)
-                duration.assertIsFocused().assertTextContains("7 days")
-                duration.press(Key.Enter)
-                week.assertIsFocused().assertIsSelected().press(Key.Escape)
-                duration.assertIsFocused().assertTextContains("7 days")
-                node(allow).performClick()
-                waitText("Follow-up sent")
-                assertEquals(listOf("github:7d"), apiFixture.writes.toList())
-                assertEquals(1, sent.size)
+    @KeyboardInput
+    fun revokedPermissionUpdatesOpenReviewAndDurationMenuSupportsKeyboardNavigation() {
+        val apiFixture = PermissionApi()
+        apiFixture.setGrant("github", "repo:read")
+        apiFixture.setGrant("slack", "messages:read")
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val sent = CopyOnWriteArrayList<SendRequestVariant1>()
+        compose.withConnectorServer(apiFixture) {
+            renderCard(batchRequest(), invalidations = changes) { request ->
+                sent += request
+                AcceptedInput(checkNotNull(request.threadId))
             }
+            openReview()
+            compose.onApprovalText("Continue").assertIsDisplayed()
+            apiFixture.setGrant("github", null)
+            emitChange(changes, ChatChanges(connectorPermissions = true))
+            val allow = hasText("Allow") and hasClickAction()
+            waitAny(allow)
+            assertEquals(emptyList<String>(), apiFixture.writes.toList())
+            assertEquals(0, sent.size)
+            val duration = text("Access duration")
+            duration.scrollAndAssertDisplayed().assertTextContains("24 hours")
+            duration.focus()
+            duration.assertIsFocused().press(Key.Enter)
+            val menu = inTag("workspace_popup")
+            val day = compose.onNode(hasText("24 hours") and menu)
+            day.assertIsFocused().assertIsSelected().press(Key.DirectionDown)
+            val week = compose.onNode(hasText("7 days") and menu)
+            week.assertIsFocused().press(Key.Enter)
+            duration.assertTextContains("7 days").assertFocusedWhenDialogGainsFocus()
+            duration.press(Key.Enter)
+            week.assertIsFocused().assertIsSelected().press(Key.Escape)
+            duration.assertIsFocused().assertTextContains("7 days")
+            node(allow).clickAndExpect { waitText("Follow-up sent") }
+            assertEquals(listOf("github:7d"), apiFixture.writes.toList())
+            assertEquals(1, sent.size)
         }
+    }
 
     @Test
     fun pausedReviewKeepsDurationAndRefreshesPermissionsWithoutItsCard() {
@@ -424,17 +319,17 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             openReview()
             val duration = text("Access duration")
             selectDuration("7 days")
-            compose.runOnIdle { visible.value = false }
+            onIdle { visible.value = false }
             node(card).assertDoesNotExist()
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+            onIdle { lifecycle.currentState = Lifecycle.State.STARTED }
             duration.assertTextContains("7 days")
             api.setGrant("slack", "messages:read")
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+            onIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
             waitText("Currently allowed")
             duration.assertTextContains("7 days")
             assertTrue(api.writes.isEmpty())
             text("Allow").performClick()
-            compose.runOnIdle { visible.value = true }
+            onIdle { visible.value = true }
             waitText("Follow-up sent")
             assertEquals(listOf("github:7d"), api.writes.toList())
         }
@@ -456,15 +351,12 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             val duration = text("Access duration")
             duration.assertIsDisplayed().assertTextContains("24 hours")
             assertEquals(emptyList<String>(), apiFixture.writes.toList())
-            text("Allow").performClick()
-            waitText("Couldn’t save the request.")
+            text("Allow").clickAndExpect { waitText("Couldn’t save the request.") }
             duration.assertIsNotEnabled().assertTextContains("24 hours")
             assertEquals(listOf("github:24h", "slack:24h"), apiFixture.writes.toList())
-            text("Allow").performClick()
-            waitText("Couldn’t send the follow-up.")
+            text("Allow").clickAndExpect { waitText("Couldn’t send the follow-up.") }
             compose.openApproval("connector-conversation-card")
-            compose
-                .onNode(hasText("Continue") and hasClickAction() and inApprovalSheet)
+            node(hasText("Continue") and hasClickAction() and inApprovalSheet)
                 .assertEnabledAndClick()
             waitText("Follow-up sent")
             assertEquals(listOf("github:24h", "slack:24h", "slack:24h"), apiFixture.writes.toList())
@@ -479,15 +371,13 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         compose.withConnectorServer(apiFixture) {
             renderCard(batchRequest()) { AcceptedInput(checkNotNull(it.threadId)) }
             openReview()
-            text("Allow").performClick()
-            waitText("Couldn’t save the request.", 5_000)
+            text("Allow").clickAndExpect { waitText("Couldn’t save the request.", 5_000) }
             assertEquals(listOf("github:24h"), apiFixture.writes.toList())
             compose.closeApproval()
             openReview("Couldn’t save the request.")
             text("Access duration").assertIsEnabled()
             selectDuration("7 days")
-            text("Allow").performClick()
-            waitText("Follow-up sent", 5_000)
+            text("Allow").clickAndExpect { waitText("Follow-up sent", 5_000) }
             assertEquals(listOf("github:24h", "github:7d", "slack:7d"), apiFixture.writes.toList())
         }
     }
@@ -500,8 +390,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         compose.withConnectorServer(api) {
             renderCard(block, invalidations = changes)
             openReview()
-            text("Allow").performClick()
-            waitText("Request saved", 5_000)
+            text("Allow").clickAndExpect { waitText("Request saved", 5_000) }
             api.setGrant("slack", null)
             emitChange(changes, ChatChanges(connectorSlugs = setOf("slack")))
             openReview()
@@ -519,8 +408,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         compose.withConnectorServer(api) {
             renderCard(batchRequest(prompt = null), invalidations = changes)
             openReview()
-            text("Allow").performClick()
-            waitText("Couldn’t save the request.", 5_000)
+            text("Allow").clickAndExpect { waitText("Couldn’t save the request.", 5_000) }
             text("Access duration").assertIsNotEnabled()
             api.setGrant("slack", "messages:read")
             emitChange(changes, ChatChanges(connectorPermissions = true))
@@ -532,8 +420,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             text("Access duration").assertIsEnabled()
             selectDuration("7 days")
             assertEquals(listOf("github:24h", "slack:24h"), api.writes.toList())
-            text("Allow").performClick()
-            waitText("Request saved", 5_000)
+            text("Allow").clickAndExpect { waitText("Request saved", 5_000) }
             assertEquals(listOf("github:24h", "slack:24h", "github:7d"), api.writes.toList())
         }
     }
@@ -551,16 +438,15 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             }
             openReview("Already allowed")
             compose.onNodeWithText("Access expires", substring = true).assertIsDisplayed()
-            text("Continue").assertDoesNotExist()
-            text("Done").assertIsDisplayed()
-            compose.runOnIdle { visible.value = false }
+            assertMissingThenDisplayed(text("Continue"), text("Done"))
+            onIdle { visible.value = false }
             node(card).assertDoesNotExist()
             apiFixture.setGrant("github", null)
             emitChange(changes, ChatChanges(connectorPermissions = true))
             waitNode(hasText("Allow") and hasClickAction())
             compose.onNodeWithText("Access expires", substring = true).assertDoesNotExist()
             text("Access duration").assertIsDisplayed()
-            compose.runOnIdle { visible.value = true }
+            onIdle { visible.value = true }
             apiFixture.missingGrantTarget = "github"
             emitChange(changes, ChatChanges(connectorSlugs = setOf("github")))
             waitText("Action unavailable", 5_000)
@@ -590,12 +476,12 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             node(card).assert(politeLiveRegion)
             openReview("Already allowed")
             // Hide the underlying card so "Already allowed" must come from the review sheet itself.
-            compose.runOnIdle { showSatisfied.value = false }
+            onIdle { showSatisfied.value = false }
             node(card).assertDoesNotExist()
             compose.onApprovalText("Already allowed").assertIsDisplayed().assert(politeLiveRegion)
             compose.closeApproval()
             apiFixture.setGrant("github", null)
-            compose.runOnIdle { showPending.value = true }
+            onIdle { showPending.value = true }
             openReview()
             selectDuration("7 days")
             text("Access duration").assertTextContains("7 days")
@@ -627,15 +513,13 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             val inSheet = hasAnyAncestor(isDialog())
             waitAny(hasText("Couldn’t check this request.") and inSheet)
             compose.onNode(hasText("Permission request") and inSheet).assertIsDisplayed()
-            compose
-                .onNode(hasText("Couldn’t check this request.") and inSheet, useUnmergedTree = true)
+            node(hasText("Couldn’t check this request.") and inSheet, useUnmergedTree = true)
                 .assertIsDisplayed()
                 .assertTextColor(
                     resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
                 )
             text("Allow").assertIsNotEnabled()
-            compose
-                .onNode(card and hasText("Couldn’t check this request.", substring = true))
+            node(card and hasText("Couldn’t check this request.", substring = true))
                 .assertIsDisplayed()
             text("Access duration").assertIsNotEnabled().assertTextContains("7 days")
             // Recovery re-enables confirmation and applies the preserved 7-day duration.
@@ -643,8 +527,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             emitChange(changes, ChatChanges(connectorPermissions = true))
             waitAny(hasText("Allow") and isEnabled())
             text("Access duration").assertIsEnabled().assertTextContains("7 days")
-            text("Allow").performClick()
-            waitText("Follow-up sent")
+            text("Allow").clickAndExpect { waitText("Follow-up sent") }
             assertEquals(listOf("github:7d"), apiFixture.writes)
         }
     }
@@ -687,14 +570,12 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             selectDuration("Always")
             text("Access duration").assertTextContains("Always")
             // Dismissing overlays on navigation/chat switch also resets chosenDuration.
-            compose.runOnIdle { checkNotNull(cardsRef).dismissOverlays() }
+            onIdle { checkNotNull(cardsRef).dismissOverlays() }
             text("Access duration").assertDoesNotExist()
             openReview()
             text("Access duration").assertTextContains("24 hours")
-            assertTrue(apiFixture.writes.isEmpty())
-            assertTrue(sent.isEmpty())
-            text("Allow").performClick()
-            waitText("Follow-up sent", 5_000)
+            assertAllTrue(apiFixture.writes.isEmpty(), sent.isEmpty())
+            text("Allow").clickAndExpect { waitText("Follow-up sent", 5_000) }
             assertMissing("Access duration")
             emitChange(changes, ChatChanges(resync = true))
             compose.onNodeWithText("Follow-up sent", substring = true).assertIsDisplayed()
@@ -714,8 +595,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
     private fun openReview(status: String = "Waiting for your confirmation") {
         val waiting = card and hasText(status, substring = true)
         waitNode(waiting)
-        node(waiting).performClick()
-        waitNode(hasTestTag(ConversationApprovalSheetTag))
+        node(waiting).clickAndExpect { waitNode(hasTestTag(ConversationApprovalSheetTag)) }
     }
 
     private fun emitChange(changes: MutableSharedFlow<ChatChanges>, change: ChatChanges): Unit =
@@ -826,7 +706,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             return when {
                 url.encodedPath.startsWith("/api/connector-catalog/") &&
                     url.encodedPath.endsWith("/permissions") -> {
-                    if (failReads) return MockResponse().setResponseCode(503)
+                    if (failReads) return httpStatusResponse(503, retryAfter = "0")
                     val slug = url.pathSegments[2]
                     val label = if (slug == "github") "GitHub" else "Slack"
                     val permission = if (slug == "github") "repo:read" else "messages:read"
@@ -856,7 +736,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         }
 
         private fun rules(slug: String): MockResponse {
-            if (failReads) return MockResponse().setResponseCode(503)
+            if (failReads) return httpStatusResponse(503, retryAfter = "0")
             if (slug == missingGrantTarget) return MockResponse().setResponseCode(404)
             val permission = grants[slug]
             val values =
@@ -868,15 +748,5 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         }
     }
 
-    private fun memberApprovalChat() =
-        ConfirmedChat(
-            threadId,
-            title = "Calendar",
-            sortAt = CHAT_DATE,
-            createdAt = CHAT_DATE,
-            updatedAt = CHAT_DATE,
-            pinnedAt = null,
-            archived = false,
-            renamedAt = null,
-        )
+    private fun memberApprovalChat() = testConfirmedChat(threadId, "Calendar", muted = null)
 }

@@ -35,13 +35,17 @@ with input controls and navigation transitions.
     same size rules.
 - **iOS:**
   - iPad follows all four system orientations. Use the current window's
-    available space throughout rotation and resizing. Fit custom headers
-    beside the system window controls, including when the leading column
-    changes. Compact windows keep the list and conversation on one navigation
-    stack.
-    Regular windows with room for a 320pt list and at least 420pt of chat
-    after safe areas and controls show them side by side. Titles in the
-    list column wrap to two lines. Accessibility text sizes prefer a stack.
+    available space throughout rotation and resizing. Use minimal window
+    controls above the app header so the leading button stays aligned with
+    its column. Compact windows keep the list and conversation on one navigation
+    stack. In regular iPad windows let the system arrange, resize and toggle
+    the two columns. Prefer a 320pt sidebar and reserve 420pt for the detail.
+    Keep the selected chat or For You active across window changes.
+  - On iPhone, regular windows with room for a 320pt list and at least 420pt
+    of chat after safe areas and controls show them side by side. Accessibility
+    text sizes prefer a stack.
+  - In all layouts, chat titles stay on one line and end with an ellipsis
+    when they overflow.
   - A vertical fold separates the list and detail at the system division.
     A horizontal fold keeps the transcript above the fold and editing below.
     Resizing preserves the current selection. Never select an unread row
@@ -220,21 +224,28 @@ platforms.
     death, the transient web view does not restore and returns to the
     underlying native screen.
   - **Session isolation & navigation safety:** Isolate web session storage from
-    hosted presentation previews and clear it on fresh sign-in handoff,
-    sign-out, or account reset. Keep in-view navigation strictly on Okou's
+    hosted website and presentation previews and clear it on fresh sign-in
+    handoff, sign-out, account reset, loss of workspace access or a change to
+    the active membership's role or permissions. When reopening after a role
+    change, wait for membership confirmation before loading the page. Show
+    the same retry action if confirmation fails. A delayed confirmation of
+    the same access keeps the reopened page open. Keep in-view navigation strictly on Okou's
     first-party web origin without ever exposing Web sign-in or sign-up forms;
     route external links and popups to Custom Tabs (and `mailto:` to email
     apps). On session transfer failure, auth redirect, network/TLS error, or
     renderer crash, show the shared load-failure state with a manual `Try
     again` reload button.
+  - **File selection:** Pass only eligible documents from external providers
+    to the page, in selection order. If no documents qualify, treat the
+    selection as canceled and let the user choose again.
   - **Chrome & Back:** Use the small Material 3 `TopAppBar` (`x` button, page
     title defaulting to `Okou` when no caller title is supplied, `⋮`
     (`ellipsis-vertical`) overflow menu with `Open in browser` for the allowed
     destination URL), an overlay `LinearProgressIndicator` while loading with
     no layout shift, and a theme-matched background to avoid white flashes.
     Support IME resizing, file choosers, and Back precedence `IME → web history
-    → close`. Close immediately on sign-out, workspace switch, or required
-    updates.
+    → close`. Close immediately on sign-out, workspace switch, loss of access,
+    an active role or permission change, or a required update.
   - For WebView profile isolation and implementation constraints, see
     [Authenticated In-App WebView](../../../docs/android/android-development.md#authenticated-in-app-webview).
 - **iOS:**
@@ -274,9 +285,14 @@ and restores focus while active write locks hold the panel open.
   - **Nested adaptive panels:** In multi-level adaptive panels (such as
     `Add to chat` and batch mail review), Back returns one level within the panel and
     restores originating focus (after dismissing IME and honoring any discard
-    guard). At the panel root, Back dismisses the modal natively (including
-    Android 14+ predictive sheet dismiss); active write locks hold the panel
-    open.
+    guard). At the panel root, header Back follows the same discard and write
+    guards as system Back, dragging the sheet down, or tapping outside it.
+    Keep native Back (including Android 14+ predictive sheet dismissal) when
+    unguarded. Return keyboard focus to the trigger once the last modal
+    closes and the original window regains focus. Focus already behind
+    the modal does not cancel that return. If the trigger is still disabled,
+    wait until it is available. Cancel the return if the user moves focus
+    to another control while waiting, including within either pane.
 - **iOS:**
   - Uses native navigation Back (`chevron-left`), interactive right-swipe pop
     from Chat or For You back to the Sidebar (restricted to the leading edge on
@@ -320,7 +336,10 @@ and restores focus while active write locks hold the panel open.
     workspace switcher and list menu over live Home, and cancels back to the
     intact query and selection if released early.
 - **iOS:**
-  - Uses native navigation-stack push/pop transitions and a single interactive
+  - On iPad, let the system transition between columns. Changing the selection
+    in an expanded sidebar replaces the detail without pushing a new page.
+  - On iPhone and in compact iPad windows, use native navigation-stack
+    push/pop transitions and a single interactive
     pop pan gesture between Sidebar, For You, and Chat, revealing live retained
     page hosts during the drag (crossfading under Reduce Motion) and reversing
     cleanly on cancel without losing drafts or scroll anchors.

@@ -212,7 +212,7 @@ export function ShareAudienceChoices({
           />
         )}
       </div>
-      {(!role || selected !== "public") && (
+      {!unavailable && (!role || selected !== "public") && (
         <div className="-mx-4 mt-4 border-t border-border px-4 pt-4">
           {role && (
             <h3 className="mb-2 text-sm font-medium">

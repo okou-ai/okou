@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.WorkspaceMenuItem as MenuItem
+import ai.okou.android.core.ui.R
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -12,9 +13,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
@@ -254,6 +257,44 @@ internal class WorkspaceMenuMotionTest {
         }
     }
 
+    @Test
+    fun filterReturnsFocusOnlyForKeyboardAtClose() = compose.withKeyboardInput {
+        var mode by mutableStateOf(InputMode.Touch)
+        val input = testInputModeManager({ mode })
+        setMenuContent {
+            CompositionLocalProvider(LocalInputModeManager provides input) {
+                WorkspaceToolFilterButton(
+                    active = false,
+                    stateDescription = "All",
+                    contentDescription = R.string.chat_search_all,
+                    testTag = "filter",
+                    onMenuOpened = {},
+                ) { close ->
+                    listOf(MenuItem("Only me", onClick = close))
+                }
+            }
+        }
+        val filter = compose.onNodeWithTag("filter")
+        for ((opening, returning) in focusReturnModes) {
+            compose.runOnIdle { mode = opening }
+            if (opening == InputMode.Keyboard) {
+                filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            } else filter.assertIsNotFocused()
+            filter.performClick()
+            compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
+            filter.assertIsNotFocused()
+            compose.runOnIdle { mode = returning }
+            compose.onNodeWithText("Only me").performClick()
+            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+            if (returning == InputMode.Keyboard) filter.assertIsFocused()
+            else {
+                filter.assertIsNotFocused()
+                compose.runOnIdle { mode = InputMode.Keyboard }
+                filter.assertIsNotFocused()
+            }
+        }
+    }
+
     private val keyboardMode = keyboardInputModeManager()
 
     private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) =
@@ -272,9 +313,8 @@ internal class WorkspaceMenuMotionTest {
                 )
         }
 
-    private fun advanceAndSettle(millis: Long = 400) {
-        compose.mainClock.advanceTimeBy(millis)
-        compose.waitForIdle()
+    private fun advanceAndSettle() {
+        compose.advanceAndSettle(400)
     }
 
     private fun assertPopupFlags(focusable: Boolean, touchable: Boolean) {
@@ -302,7 +342,6 @@ internal class WorkspaceMenuMotionTest {
     }
 
     private fun drawFrame() {
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
+        compose.drawFrame()
     }
 }

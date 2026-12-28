@@ -333,8 +333,7 @@ private fun parseSavedGrant(raw: String): SavedGrantPayload {
             "30d" -> BankingGrantDuration.VALUE_30D
             else -> error("Unexpected duration: $wire")
         }
-    val purpose = obj.getValue("purpose").jsonPrimitive.content
-    return SavedGrantPayload(accountIds, duration, purpose)
+    return SavedGrantPayload(accountIds, duration, obj.getValue("purpose").jsonPrimitive.content)
 }
 
 internal class BankingTestGate(private val timeoutSeconds: Long = 5) {

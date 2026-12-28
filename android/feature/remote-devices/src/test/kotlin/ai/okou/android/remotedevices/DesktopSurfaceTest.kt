@@ -1,11 +1,21 @@
 package ai.okou.android.remotedevices
 
+import android.content.res.Configuration
+import android.graphics.Insets
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
@@ -71,8 +81,7 @@ internal class DesktopSurfaceTest {
         val session = DesktopSession()
         val sender = DesktopInput(DisplaySpec(320, 180, Avc), false)
         val displays = listOf(RemoteDisplay(1, 320, 180, true), RemoteDisplay(2, 180, 320, false))
-        val initial = DisplayCatalog(1, 0, 1, 320, 180, displays)
-        session.targets.configure(initial, sender)
+        session.targets.configure(DisplayCatalog(1, 0, 1, 320, 180, displays), sender)
         compose.setOkouContent { ViewerMenu(null, session) {} }
         fun openPicker() {
             compose.onNodeWithContentDescription("More actions").performClick()
@@ -116,6 +125,61 @@ internal class DesktopSurfaceTest {
         zoom.toggle(0.5f to 0.5f)
         assertEquals(1f, zoom.scale)
         assertEquals(Offset.Zero, zoom.translation)
+    }
+
+    @Test
+    fun zoomToolOnlyInvalidatesWhenCrossingFit() {
+        val zoom = DesktopZoom()
+        val size = IntSize(200, 100)
+        val changes = mutableListOf<Boolean>()
+        val observer = SnapshotStateObserver { it() }
+        val onChange: (DesktopZoom) -> Unit = { changes.add(it.isZoomed) }
+        observer.start()
+        try {
+            // Apply each step separately so frame coalescing cannot hide a redundant update.
+            for (factor in listOf(2f, 2f, 0.5f, 0.5f)) {
+                observer.observeReads(zoom, onChange) { zoom.isZoomed }
+                Snapshot.withMutableSnapshot { zoom.transform(size, 2f, factor = factor) }
+            }
+            assertEquals(listOf(true, false), changes)
+        } finally {
+            observer.stop()
+        }
+    }
+
+    @Test
+    fun zoomToolKeepsFitAcrossFullscreenAndResetsForANewDisplay() {
+        val session = DesktopSession()
+        val targets = session.targets
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, false)
+        val displays = listOf(RemoteDisplay(1, 320, 180, true), RemoteDisplay(2, 320, 180, false))
+        val first = DisplayCatalog(1, 0, 1, 320, 180, displays)
+        targets.configure(first, sender)
+        targets.present(sender, spec, first)
+        var fullscreen by mutableStateOf(false)
+        compose.setOkouContent {
+            DesktopViewer(session, fullscreen, { fullscreen = !fullscreen }) { _, _ -> }
+        }
+
+        val zoom = compose.onNodeWithText("Zoom")
+        val fit = compose.onNodeWithText("Fit")
+        zoom.performClick()
+        fit.assertIsDisplayed()
+        compose.onNodeWithText("Fullscreen").performClick()
+        fit.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Exit fullscreen").performClick()
+        fit.assertIsDisplayed()
+
+        compose.runOnIdle {
+            targets.select(2)
+            val second = first.copy(epoch = 2, selection = 1, active = 2)
+            targets.configure(second, sender)
+            targets.present(sender, spec, second)
+        }
+        zoom.assertIsDisplayed().performClick()
+        fit.assertIsDisplayed().performClick()
+        zoom.assertIsDisplayed()
     }
 
     @Test
@@ -278,5 +342,88 @@ internal class DesktopSurfaceTest {
         busy.assertIsDisplayed()
         assertTrue(busy.getUnclippedBoundsInRoot().top > 320.dp)
         compose.onNodeWithText("Keyboard").assertIsDisplayed()
+    }
+
+    @Test
+    fun hardwareKeyboardAttachKeepsDesktopKeyboardActiveAcrossSoftImeHideAndDetachDismisses() {
+        val session = DesktopSession()
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, false)
+        val catalog = DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true)))
+        session.targets.configure(catalog, sender)
+        session.targets.present(sender, spec, catalog)
+
+        fun configWithKeyboard(attached: Boolean): Configuration =
+            Configuration(compose.activity.resources.configuration).apply {
+                keyboard =
+                    if (attached) Configuration.KEYBOARD_QWERTY else Configuration.KEYBOARD_NOKEYS
+                hardKeyboardHidden =
+                    if (attached) Configuration.HARDKEYBOARDHIDDEN_NO
+                    else Configuration.HARDKEYBOARDHIDDEN_YES
+            }
+
+        fun setImeVisible(visible: Boolean) {
+            compose.runOnIdle {
+                val ime = WindowInsets.Type.ime()
+                compose.activity.window.decorView.dispatchApplyWindowInsets(
+                    WindowInsets.Builder()
+                        .setVisible(ime, visible)
+                        .setInsets(ime, Insets.of(0, 0, 0, if (visible) 240 else 0))
+                        .build(),
+                )
+            }
+            compose.waitForIdle()
+        }
+
+        val config = mutableStateOf(configWithKeyboard(attached = false))
+        compose.setOkouContent(dark = true) {
+            CompositionLocalProvider(LocalConfiguration provides config.value) {
+                Box(Modifier.size(320.dp, 460.dp)) { DesktopViewer(session, false, {}) { _, _ -> } }
+            }
+        }
+
+        val trackpad = compose.onNodeWithContentDescription("Trackpad.", substring = true)
+        trackpad.assertIsDisplayed()
+        compose.onNodeWithText("Esc").assertDoesNotExist()
+
+        // Open keyboard mode on touch, bring up soft IME, then attach a physical keyboard.
+        compose.onNodeWithText("Keyboard").performClick()
+        compose.onNodeWithText("Esc").assertIsDisplayed()
+        trackpad.assertDoesNotExist()
+        setImeVisible(true)
+
+        compose.runOnIdle { config.value = configWithKeyboard(attached = true) }
+        setImeVisible(false)
+
+        // DesktopKeyboard stays mounted and still forwards hardware keys.
+        compose.onNodeWithText("Esc").assertIsDisplayed()
+        trackpad.assertDoesNotExist()
+        compose.onRoot().performKeyInput { pressKey(Key.Enter) }
+        runTest {
+            val wire = WireFixture()
+            sender.writeNext(wire)
+            assertArrayEquals(byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13), wire.sent)
+        }
+
+        // Detaching the physical keyboard while no soft IME is visible cleanly dismisses keyboard.
+        compose.runOnIdle { config.value = configWithKeyboard(attached = false) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Esc").assertDoesNotExist()
+        trackpad.assertIsDisplayed()
+
+        // Touch-only soft IME hide still dismisses keyboard mode, including KEYBOARD_UNDEFINED.
+        compose.runOnIdle {
+            config.value =
+                Configuration(compose.activity.resources.configuration).apply {
+                    keyboard = Configuration.KEYBOARD_UNDEFINED
+                    hardKeyboardHidden = Configuration.HARDKEYBOARDHIDDEN_NO
+                }
+        }
+        compose.onNodeWithText("Keyboard").performClick()
+        compose.onNodeWithText("Esc").assertIsDisplayed()
+        setImeVisible(true)
+        setImeVisible(false)
+        compose.onNodeWithText("Esc").assertDoesNotExist()
+        trackpad.assertIsDisplayed()
     }
 }

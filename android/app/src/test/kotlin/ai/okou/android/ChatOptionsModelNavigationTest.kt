@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.*
 import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.settings.*
@@ -10,24 +11,17 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
-
-class HeldModelDefaultApplication : DraftModelRootApplication() {
-    val defaultRequested = CountDownLatch(1)
-    val releaseDefault = CountDownLatch(1)
-
-    override fun onCreate() {
-        super.onCreate()
-        modelFixture.beforeCatalogReturn = {
-            defaultRequested.countDown()
-            releaseDefault.await()
-        }
-    }
-}
 
 class CachedAutoModelApplication : DraftModelRootApplication() {
     @Volatile var failModels = true
@@ -63,17 +57,13 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         clickThrough(text("New Message"), tag("message_input"))
         val mark = hasTestTag("composer-model")
         waitExists(mark and isEnabled())
-        node(modelMark("Okou")).assertDisplayedAndClick()
-        waitTag("model-picker")
+        node(modelMark("Okou")).assertIsDisplayed().clickAndExpect { waitTag("model-picker") }
         waitExists(politeLiveRegion and hasText("Couldn’t load") and inTag("model-picker"))
         tag("chat-model-list").assertDoesNotExist()
-        modelPickerBack().performClick()
-        waitGone(hasTestTag("model-picker"))
+        modelPickerBack().clickAndExpect { waitGone(hasTestTag("model-picker")) }
         app.failModels = false
-        node(mark).performClick()
-        waitExists(modelRow("GPT 5.6 Sol"))
-        modelPickerBack().performClick()
-        waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
+        node(mark).clickAndExpect { waitExists(modelRow("GPT 5.6 Sol")) }
+        modelPickerBack().clickAndExpect { waitExists(modelMark("GPT 5.6 Sol") and isEnabled()) }
     }
 
     @Test
@@ -81,8 +71,8 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     fun newChatConfirmsTheDefaultFromItsOwnReadAndPreservesAnExplicitAutoChoice() {
         val app = startApp<HeldModelDefaultApplication>()
         val releasePage = CountDownLatch(1)
-        releaseLatches(app.releaseDefault, releasePage) {
-            awaitConversation { app.defaultRequested.count == 0L }
+        releaseLatches(app.catalogGate.release, releasePage) {
+            awaitConversation { app.catalogGate.started.count == 0L }
             app.modelFixture.beforeCatalogReturn = { releasePage.await() }
             text("New Message").performClick()
             tag("message_input").assertDisplayedAndClick()
@@ -90,10 +80,9 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             releasePage.countDown()
             val picker = hasTestTag("model-picker")
             waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
-            tag("composer-model").performClick()
-            waitExists(picker)
+            tag("composer-model").clickAndExpect { waitExists(picker) }
             chooseModel("Okou")
-            app.releaseDefault.countDown()
+            app.catalogGate.release.countDown()
             app.modelFixture.gptFastAvailable = false
             val defaults = compose.runOnIdle {
                 val session = compose.activity.sessionModel()
@@ -103,13 +92,12 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             }
             awaitConversation {
                 defaults.state.value.selected?.let {
-                    it.id == "gpt-test" && it.fastMultiplier == null
+                    it.id == "gpt-test" && !it.supportsFast
                 } == true
             }
             node(modelRow("Okou")).assertIsDisplayed()
             assertTrue(app.modelFixture.writes.isEmpty())
-            modelPickerBack().performClick()
-            waitGone(picker)
+            modelPickerBack().clickAndExpect { waitGone(picker) }
             node(modelMark("Okou")).assertIsDisplayed()
         }
     }
@@ -125,8 +113,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         clickBeforeNextFrame(tag("composer-model"), sendButton())
         waitTag("model-picker")
         chooseModel("Claude Sonnet 5")
-        modelPickerBack().performClick()
-        waitGone(hasTestTag("model-picker"))
+        modelPickerBack().clickAndExpect { waitGone(hasTestTag("model-picker")) }
         tag("chat-options-files").assertDoesNotExist()
         node(modelMark("Claude Sonnet 5") and isEnabled()).assertIsDisplayed()
         assertDraftPreserved(editor, "Model draft", TextRange(5))
@@ -135,25 +122,26 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
+    @Config(application = HeldModelDefaultApplication::class)
     fun keyboardReturnsToTheEditorWhenTheModelMarkDisappears() {
-        val _ = startDraftApp { it.modelFixture.planRestricted = true }
-        compose.withKeyboardInput {
-            waitExists(hasText("Personal chat"))
-            text("New Message").performSemanticsAction(SemanticsActions.OnClick)
-            val picker = hasTestTag("model-picker")
-            tag("message_input").performClick().assertIsFocused()
-            val mark = hasTestTag("composer-model") and isEnabled()
-            awaitMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
-            waitExists(picker)
-            tag("chat-model-list").performSemanticsAction(SemanticsActions.OnClick)
-            val okou = hasText("Okou") and isSelectable()
-            awaitMatch(okou).performSemanticsAction(SemanticsActions.OnClick)
-            waitExists(modelRow("Okou"))
-            modelPickerBack().performSemanticsAction(SemanticsActions.OnClick)
-            waitGone(picker)
-            tag("composer-model").assertDoesNotExist()
-            tag("message_input").assertIsFocused()
-        }
+        val _ = startWithModelCatalog { planRestricted = true }
+
+        waitExists(hasText("Personal chat"))
+        text("New Message").performSemanticsAction(SemanticsActions.OnClick)
+        val picker = hasTestTag("model-picker")
+        tag("message_input").performClick().assertIsFocused()
+        val mark = hasTestTag("composer-model") and isEnabled()
+        awaitMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
+        waitExists(picker)
+        tag("chat-model-list").performSemanticsAction(SemanticsActions.OnClick)
+        val okou = hasText("Okou") and isSelectable()
+        awaitMatch(okou).performSemanticsAction(SemanticsActions.OnClick)
+        waitExists(modelRow("Okou"))
+        modelPickerBack().performSemanticsAction(SemanticsActions.OnClick)
+        waitGone(picker)
+        tag("composer-model").assertDoesNotExist()
+        tag("message_input").assertIsFocused()
     }
 
     @Test
@@ -175,12 +163,11 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         waitGone(hasTestTag("model-picker"))
         node(failure and inTag("conversation_feedback")).assertIsDisplayed()
         compose.onAllNodes(failure).assertCountEquals(1)
-        advance(3_500)
-        node(failure).assertDoesNotExist()
-        tag("chat_composer").assertIsDisplayed()
+        advanceAndExpect(3_500) { assertMissingThenDisplayed(node(failure), tag("chat_composer")) }
     }
 
     @Test
+    @KeyboardInput
     fun modelBackStaysInSameSheetAndDismissClosesDirectlyWithSnackbarHandoff() {
         val _ =
             startDraftApp(releaseSend = true) { app ->
@@ -194,40 +181,36 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
                     else previous(request)
                 }
             }
-        compose.withKeyboardInput {
-            awaitLabel("Personal chat").performClick()
-            val editor = awaitMatch(hasTestTag("message_input") and isEnabled())
-            editor.performClick().assertIsFocused().performTextInput("Model draft")
-            editor.performTextInputSelection(TextRange(5))
-            awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
-            waitExists(hasTestTag("chat-model-list") and isEnabled())
-            val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-            tag("chat-model-list").performClick()
-            val choice = hasText("GPT 5.6 Sol") and isSelectable()
-            waitExists(choice)
-            compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
-            // Header Back returns from the list to the settings page in the same sheet.
-            modelPickerBack().performClick()
-            waitExists(hasTestTag("chat-model-list"))
-            waitGone(choice)
-            compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
-            // Trigger a save failure, then dismiss Model directly to the composer.
-            val saveFailure = hasText("Couldn’t save the model change for this chat.")
-            val inModelPicker = inTag("model-picker")
-            tag("chat-model-list").performClick()
-            awaitMatch(choice).performClick()
-            waitExists(saveFailure and inModelPicker)
-            waitExists(saveFailure and inModelPicker)
-            compose.runWithManualClock {
-                dismissByDragHandle()
-                advance(500)
-                assertMissing(tag("model-picker"))
-                node(saveFailure and inTag("conversation_feedback")).assertIsDisplayed()
-                compose.onAllNodes(saveFailure).assertCountEquals(1)
-            }
-            node(modelMark("Okou")).assertIsDisplayed()
-            assertDraftPreserved(editor, "Model draft", TextRange(5))
+
+        awaitLabel("Personal chat").performClick()
+        val editor = awaitMatch(hasTestTag("message_input") and isEnabled())
+        editor.performClick().assertIsFocused().performTextInput("Model draft")
+        editor.performTextInputSelection(TextRange(5))
+        awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
+        waitExists(hasTestTag("chat-model-list") and isEnabled())
+        val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        tag("chat-model-list").performClick()
+        val choice = hasText("GPT 5.6 Sol") and isSelectable()
+        waitExists(choice)
+        compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
+        // Header Back returns from the list to the settings page in the same sheet.
+        modelPickerBack().clickAndExpect { waitExists(hasTestTag("chat-model-list")) }
+        waitGone(choice)
+        compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
+        // Trigger a save failure, then dismiss Model directly to the composer.
+        val saveFailure = hasText("Couldn’t save the model change for this chat.")
+        val inModelPicker = inTag("model-picker")
+        tag("chat-model-list").performClick()
+        awaitMatch(choice).clickAndExpect { waitExists(saveFailure and inModelPicker) }
+        waitExists(saveFailure and inModelPicker)
+        compose.runWithManualClock {
+            dismissByDragHandle()
+            advanceAndExpect(500) { assertMissing(tag("model-picker")) }
+            node(saveFailure and inTag("conversation_feedback")).assertIsDisplayed()
+            compose.onAllNodes(saveFailure).assertCountEquals(1)
         }
+        node(modelMark("Okou")).assertIsDisplayed()
+        assertDraftPreserved(editor, "Model draft", TextRange(5))
     }
 
     @Test
@@ -285,8 +268,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("message_input").performClick().performTextInput("Nothing to keep")
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-clear") and isEnabled())
-        tag("chat-options-clear").performClick()
-        waitGone(hasTestTag("connector-sheet"))
+        tag("chat-options-clear").clickAndExpect { waitGone(hasTestTag("connector-sheet")) }
         waitExists(
             hasTestTag("message_input") and hasSetTextAction() and !hasText("Nothing to keep"),
         )
@@ -317,29 +299,198 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         node(hasContentDescription("Back") and inSheet).performClick()
         waitGone(hasTestTag("connector-sheet"))
         text("Line chart").assertIsDisplayed()
-        desc("Clear selections").performClick()
-        text("Line chart").assertDoesNotExist()
+        desc("Clear selections").clickAndExpect { text("Line chart").assertDoesNotExist() }
         assertDraftPreserved(editor, "Quarterly results", TextRange(4))
         assertTrue(app.fixture.created.isEmpty())
     }
 
     @Test
+    @Config(application = HeldModelDefaultApplication::class)
     fun visualizationRemainsAvailableWhileTheModelMarkStaysHidden() {
-        val _ = startDraftApp {
-            it.modelFixture.onlyAuto = true
-            it.modelFixture.selectAutoElsewhere()
+        val _ = startWithModelCatalog {
+            onlyAuto = true
+            selectAutoElsewhere()
         }
-        compose.activityRule.scenario.recreate()
         waitExists(hasText("Personal chat"))
         text("New Message").performClick()
         waitExists(hasTestTag("chat-options-button") and isEnabled())
-        tag("message_input").performClick()
-        waitGone(hasTestTag("composer-model"))
+        val defaults = readySession().settings.defaultModel
+        awaitConversation { defaults.state.value.options?.choices?.isEmpty() == true }
+        tag("message_input").clickAndExpect { waitGone(hasTestTag("composer-model")) }
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
         waitGone(hasTestTag("chat-options-model"))
         text(str(ComposerR.string.chat_options_title)).assertIsDisplayed()
         text(str(ComposerR.string.visualization_title)).assertIsEnabled()
+    }
+
+    @Test
+    @Config(application = HeldModelDefaultApplication::class)
+    fun existingUltrafastChatClearsToStandardPreservesEffortAndRollsBack() {
+        val (app, writes) =
+            openExistingUltrafastChat { attempt ->
+                if (attempt == 2)
+                    """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
+                else MockResponse().setResponseCode(204)
+            }
+        val ready = readySession()
+        val inPopup = hasAnyAncestor(isPopup())
+        val standardOption = hasText("Standard") and inPopup
+        val fastOption = hasText("Fast") and inPopup
+        val saveFailure = hasText("Couldn’t save the model change for this chat.")
+
+        tag("chat-model-speed").assertTextContains("Ultrafast")
+        chooseValue("chat-model-effort", "High")
+        awaitConversation { writes.size == 1 }
+        val effortWrite = writes.elementAt(0)
+        assertEquals("high", effortWrite.str("reasoningEffort"))
+        assertTrue("codexServiceTier" !in effortWrite)
+        tag("chat-model-speed").assertTextContains("Ultrafast")
+
+        tag("chat-model-speed").performClick()
+        waitExists(standardOption)
+        node(standardOption).assertIsNotSelected()
+        node(fastOption).assertIsNotSelected()
+        compose.onAllNodes(hasText("Ultrafast") and inPopup).assertCountEquals(0)
+        node(standardOption).clickAndExpect { waitGone(standardOption) }
+
+        waitExists(saveFailure and inTag("model-picker"))
+        waitExists(hasTestTag("chat-model-speed") and hasText("Ultrafast"))
+        assertEquals(2, writes.size)
+        val failedClear = writes.elementAt(1)
+        assertEquals(JsonNull, failedClear.getValue("codexServiceTier"))
+        assertTrue("reasoningEffort" !in failedClear)
+
+        tag("chat-model-speed").performClick()
+        waitExists(standardOption)
+        node(standardOption).assertIsNotSelected()
+        node(fastOption).assertIsNotSelected()
+        node(standardOption).clickAndExpect { waitGone(standardOption) }
+
+        awaitConversation {
+            val threads = ready.chats.uiState.value.confirmedThreads
+            val tier = threads.firstOrNull { it.id == CHAT_PERSONAL }?.serviceTier
+            writes.size == 3 && tier == null
+        }
+        waitExists(hasTestTag("chat-model-speed") and hasText("Standard"))
+        val confirmedClear = writes.elementAt(2)
+        assertEquals(JsonNull, confirmedClear.getValue("codexServiceTier"))
+        assertTrue("reasoningEffort" !in confirmedClear)
+
+        tag("chat-model-speed").performClick()
+        waitExists(standardOption)
+        node(standardOption).assertIsSelected()
+        node(fastOption).assertIsNotSelected()
+        node(standardOption).clickAndExpect { waitGone(standardOption) }
+        onIdle { assertEquals(3, writes.size) }
+        assertTrue(app.modelFixture.writes.isEmpty())
+    }
+
+    @Test
+    @Config(application = HeldModelDefaultApplication::class)
+    fun existingUltrafastChatSwitchesToFastAndKeepsNewChatDraftsIndependent() {
+        val (app, writes) =
+            openExistingUltrafastChat { attempt ->
+                if (attempt == 1)
+                    """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
+                else MockResponse().setResponseCode(204)
+            }
+        val ready = readySession()
+        val inPopup = hasAnyAncestor(isPopup())
+        val standardOption = hasText("Standard") and inPopup
+        val fastOption = hasText("Fast") and inPopup
+        val saveFailure = hasText("Couldn’t save the model change for this chat.")
+
+        tag("chat-model-speed").assertTextContains("Ultrafast")
+        chooseValue("chat-model-speed", "Fast")
+        waitExists(saveFailure and inTag("model-picker"))
+        waitExists(hasTestTag("chat-model-speed") and hasText("Ultrafast"))
+        assertEquals(1, writes.size)
+        val failedFast = writes.elementAt(0)
+        assertEquals("fast", failedFast.str("codexServiceTier"))
+        assertTrue("reasoningEffort" !in failedFast)
+
+        // New-chat drafts inherit member defaults instead of the existing chat's Ultrafast tier.
+        modelPickerBack().clickAndExpect { waitGone(hasTestTag("model-picker")) }
+        clickBackAndExpect { desc("Chats").assertExists() }
+        text("New Message").performClick()
+        awaitMatch(hasTestTag("message_input") and isEnabled()).performClick()
+        awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
+        waitExists(modelRow("GPT 5.6 Sol"))
+        waitExists(hasTestTag("chat-model-speed") and hasText("Standard"))
+        tag("chat-model-speed").performClick()
+        waitExists(standardOption)
+        node(standardOption).assertIsSelected()
+        node(fastOption).assertIsNotSelected()
+        node(standardOption).clickAndExpect { waitGone(standardOption) }
+        modelPickerBack().clickAndExpect { waitGone(hasTestTag("model-picker")) }
+        clickBackAndExpect { desc("Chats").assertExists() }
+
+        awaitLabel("Personal chat").performClick()
+        awaitMatch(hasTestTag("message_input") and isEnabled()).performClick()
+        awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
+        waitExists(hasTestTag("chat-model-speed") and hasText("Ultrafast"))
+        chooseValue("chat-model-speed", "Fast")
+        awaitConversation {
+            val threads = ready.chats.uiState.value.confirmedThreads
+            val tier = threads.firstOrNull { it.id == CHAT_PERSONAL }?.serviceTier
+            writes.size == 2 && tier == ChatArchiveChatThreadsItemServiceTier.PRIORITY
+        }
+        waitExists(hasTestTag("chat-model-speed") and hasText("Fast"))
+        val confirmedFast = writes.elementAt(1)
+        assertEquals("fast", confirmedFast.str("codexServiceTier"))
+        assertTrue("reasoningEffort" !in confirmedFast)
+
+        tag("chat-model-speed").performClick()
+        waitExists(fastOption)
+        node(fastOption).assertIsSelected()
+        node(standardOption).assertIsNotSelected()
+        node(fastOption).clickAndExpect { waitGone(fastOption) }
+        onIdle { assertEquals(2, writes.size) }
+        assertTrue(app.modelFixture.writes.isEmpty())
+    }
+
+    private fun openExistingUltrafastChat(
+        onWrite: (attempt: Int) -> MockResponse,
+    ): Pair<DraftModelRootApplication, ConcurrentLinkedQueue<JsonObject>> {
+        val app = startWithModelCatalog {
+            gptFastAvailable = true
+            gptUltrafastAvailable = true
+            gptFastMultiplier = null
+        }
+        waitExists(hasText("Personal chat"))
+        val ready = readySession()
+        val tail = app.fixture.chats.rowEventTail()
+        fun addChange(seq: Long, kind: String, field: String, value: String) {
+            val fields =
+                parseJsonObject(chatEventWire(UUID.randomUUID().toString(), seq, kind = kind))
+            tail += seq to JsonObject(fields + (field to JsonPrimitive(value))).toString()
+        }
+        addChange(24, "model_selection_updated", "selectedModel", "gpt-test")
+        addChange(25, "service_tier_updated", "serviceTier", "ultrafast")
+        onIdle { ready.chats.refresh() }
+        awaitConversation {
+            ready.chats.uiState.value.confirmedThreads
+                .firstOrNull { it.id == CHAT_PERSONAL }
+                ?.serviceTier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
+        }
+        val writes = ConcurrentLinkedQueue<JsonObject>()
+        val previous = app.fixture.chats.commandResponse
+        val modelSelectionPath = "/api/chat-threads/$CHAT_PERSONAL/model-selection"
+        app.fixture.chats.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == modelSelectionPath) {
+                writes += parseJsonObject(request.body.clone().readUtf8())
+                onWrite(writes.size)
+            } else {
+                previous(request)
+            }
+        }
+        awaitLabel("Personal chat").performClick()
+        awaitMatch(hasTestTag("message_input") and isEnabled()).performClick()
+        awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
+        waitExists(modelRow("GPT 5.6 Sol"))
+        waitExists(hasTestTag("chat-model-speed"))
+        return app to writes
     }
 
     private inline fun <reified A : DraftModelRootApplication> startApp(

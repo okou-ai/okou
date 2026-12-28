@@ -4,8 +4,6 @@ import {
   computerServicePolicy,
   currentServiceAction,
 } from "@okouai/api-contracts/validators/remote-device-approval";
-import { delay } from "signal-timers";
-import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import type {
   RemoteDeviceAccess,
@@ -20,40 +18,16 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
-import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
-import { onRef, setLoop, onDomEventFn } from "./utils.ts";
+import { onRef } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 
 import {
   remoteDeviceDirectory$,
-  remoteDeviceInventory$,
   directoryRevision$ as revision$,
   invalidateRemoteDeviceDirectory$,
 } from "./remote-device-directory.ts";
-export {
-  remoteDeviceDirectory$,
-  remoteDeviceInventory$,
-  invalidateRemoteDeviceDirectory$,
-};
-// Browsers cannot schedule a single timeout beyond this delay. The open
-// composer schedules the remaining time again if the grant is still active.
-const MAX_TIMEOUT_MS = 2_147_483_647;
-const remoteDeviceClock$ = state(0);
-export const composerRemoteDeviceClock$ = computed((get) => {
-  return get(remoteDeviceClock$);
-});
-
-export const mountComposerRemoteDeviceExpiry$ = onRef(
-  command(async ({ set }, element: HTMLTimeElement, signal: AbortSignal) => {
-    const remaining = Date.parse(element.dateTime) - now();
-    await delay(Math.min(MAX_TIMEOUT_MS, Math.max(0, remaining)), { signal });
-    signal.throwIfAborted();
-    set(remoteDeviceClock$, (tick) => {
-      return tick + 1;
-    });
-  }),
-);
+export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
 
 const renameDraft$ = state<{
   readonly deviceId: string;
@@ -198,7 +172,7 @@ export const closeDeviceDetails$ = command(({ get, set }) => {
   set(updateSearchParams$, params);
 });
 
-export const subscribeRemoteDevicesChanged$ = command(
+const subscribeRemoteDevicesChanged$ = command(
   ({ set }, signal: AbortSignal) => {
     set(
       setAblyInvalidationLoop$,
@@ -221,10 +195,9 @@ export const subscribeRemoteDevicesChanged$ = command(
   },
 );
 
-export const mountRemoteDeviceDirectory$ = onRef(
-  command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+export const subscribeRemoteDeviceStatus$ = command(
+  ({ set }, signal: AbortSignal) => {
     set(subscribeRemoteDevicesChanged$, signal);
-    set(subscribeProjectSkillsRealtime$, signal);
     set(
       setAblyInvalidationLoop$,
       {
@@ -234,7 +207,7 @@ export const mountRemoteDeviceDirectory$ = onRef(
       },
       signal,
     );
-  }),
+  },
 );
 
 // Use the unfiltered directory. Search results and computers shared with
@@ -242,7 +215,7 @@ export const mountRemoteDeviceDirectory$ = onRef(
 export const computerAllowance$ = computed(async (get) => {
   const [org, devices] = await Promise.all([
     get(org$),
-    get(remoteDeviceInventory$),
+    get(remoteDeviceDirectory$),
   ]);
   if (org === undefined) {
     return null;
@@ -258,43 +231,13 @@ export const computerAllowance$ = computed(async (get) => {
   };
 });
 
-// Presence is read only while a visible surface shows computers.
-const hostReaders$ = state(0);
-const hostVisible$ = state(false);
-
-export const mountRemoteHostStatus$ = onRef(
-  command(({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
-    const refresh = () => {
-      const hidden = document.hidden || !get(hostReaders$);
-      set(hostVisible$, !hidden);
-    };
-    set(hostReaders$, get(hostReaders$) + 1);
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(hostReaders$, get(hostReaders$) - 1);
-        refresh();
-      },
-      { once: true },
-    );
-    document.addEventListener("visibilitychange", onDomEventFn(refresh), {
-      signal,
-    });
-    refresh();
-  }),
-);
-/**
- * One host's live presence, read separately so an unreachable host only
- * affects its own row. `null` while no reader is visible, while `readable$`
- * is false, or after the host is removed. Unavailable presence rejects;
- * readers derive it from their loadable.
- */
+/** Read each host independently so an unavailable host only affects its own row. */
 export function createRemoteHostDetail(
   hostId: string,
   readable$: Computed<Promise<boolean>>,
 ): Computed<Promise<ComputerUseHost | null>> {
   return computed(async (get) => {
-    if (!get(authenticatedSessionKey$) || !get(hostVisible$)) {
+    if (!get(authenticatedSessionKey$)) {
       return null;
     }
     get(revision$);
@@ -306,7 +249,7 @@ export function createRemoteHostDetail(
       get(apiClient$)(computerUseHostsContract).get({ params: { hostId } }),
       [200, 404],
       undefined,
-      // Each visible row refreshes in the background; its badge shows the gap.
+      // The row displays unavailable presence without a global toast.
       {
         expectedErrors: { 503: ["PROVIDER_UNAVAILABLE"] },
         showExpectedErrorToast: false,
@@ -469,15 +412,9 @@ export const updateRemoteDeviceAccess$ = command(
 
 export function createFolderAccess() {
   const pane$ = state<"actions" | "device">("actions");
-  const clock$ = state(0);
   return {
     pane$: computed((get) => {
       return get(pane$);
-    }),
-    time$: computed((get) => {
-      get(composerRemoteDeviceClock$);
-      get(clock$);
-      return now();
     }),
     show$: command(({ set }, pane: "actions" | "device") => {
       set(pane$, pane);
@@ -496,20 +433,10 @@ export function createFolderAccess() {
     ),
     mount$: onRef(
       command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
-        setLoop(
-          () => {
-            set(clock$, now());
-            return false;
-          },
-          30_000,
-          signal,
-          { testIntervalMs: 30_000 },
-        );
         signal.addEventListener(
           "abort",
           () => {
             set(pane$, "actions");
-            set(clock$, 0);
           },
           { once: true },
         );

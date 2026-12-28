@@ -85,19 +85,20 @@ before continuing the conversation. The composer uses a combined send/stop
 control: a nonempty draft can be sent while work is active, and the empty-draft
 control can stop active work.
 
-Sending preserves the conversation's confirmed connector account choices and
-Cloud Browser / Computer Use selection. The same conversation shares these
-settings with the PWA. Each account inherits its saved default enablement or has
-an explicit conversation override, and
-the conversation selects one enabled current account. Connector permissions belong
-to the current user and connector across conversations and accounts. Supported
-connectors expose permissions even when all saved accounts are disabled. Remote
-host overrides belong to the conversation.
-New-chat account and host choices remain with the workspace composer until the
-first message creates a conversation. Account overrides and current
-choices are saved before the first message; a failed initialization retains the
-draft for ordinary retry. An uncertain settings write requires fresh
-readback before another message can be sent.
+Sending preserves the conversation's confirmed connector account choices.
+The same conversation shares these settings with the PWA. Each account uses
+its saved default unless the conversation overrides it. The conversation
+selects one enabled account. Connector permissions belong to the current user
+and connector across conversations and accounts. Supported connectors expose
+permissions even when all saved accounts are disabled.
+New-chat account choices remain with the workspace composer until the first
+message creates a conversation. Account overrides and current choices are
+saved before the first message. A failed initialization retains the draft
+for ordinary retry. An uncertain settings write requires fresh readback
+before another message can be sent.
+
+In new and existing chats, Add → Connectors shows whether the workspace
+supports Cloud Browser. Users approve browser requests on the message card.
 
 ## Local setup
 
@@ -525,20 +526,32 @@ after change detection confirms they are unnecessary. Detection failures,
 cancelled jobs, and unexpectedly skipped jobs fail the gate. Preserve this
 required check and its change-detection contract.
 
-Pure `ios/` pull requests and merge groups skip Turbo TypeScript lint, types,
-formatting, Knip, App/API/CLI and other JavaScript tests, benchmarks, and App/CLI
-preview artifacts, along with the runtime API schema report. Existing
-crates-only TypeScript exemptions remain in place.
-Mixed changes, root files, and workflow changes do not receive this exemption;
-main still builds release artifacts and runs the normal checks. E2E selection
-continues to use Turbo package hashes and CI input detection.
+Non-TypeScript pull requests and merge groups (any combination of `ios/`,
+allowlisted Android native inputs, `crates/`, `desktop/*.swift`, allowlisted
+Markdown documentation — root `*.md`, `mobile/design/`, `docs/` except
+`docs/billing/stripe-contract.md`, `android/`, `ios/`, and
+`.github/scripts/checks/README.md` — and the mobile design-doc audit scripts)
+skip Turbo TypeScript lint, types, formatting, Knip, App/API/CLI and other
+JavaScript tests, and benchmarks. Pure `ios/`, non-generated Android native,
+allowlisted Markdown documentation, and the mobile design-doc audit scripts
+also skip web App preview artifacts, while `crates/` and `desktop/*.swift`
+retain them. Code changes still run runtime API compatibility checks;
+allowlisted Markdown documentation and the mobile design-doc audit scripts skip
+them. TypeScript, generated bindings/fixtures, `docs/billing/stripe-contract.md`,
+unlisted Markdown, non-Markdown root files, and workflow changes do not receive
+these exemptions; main still builds release artifacts and runs the normal
+checks. E2E selection continues to use Turbo package hashes and CI input
+detection.
 
-The repository Security workflow also skips its JavaScript/TypeScript CodeQL
-scan and pnpm audit for pure iOS changes. Semgrep, secret scanning, workflow
-validation, and PR-title checks remain enabled. GitHub-managed Code Quality is
-configured separately and is not controlled by these workflow conditions.
-Detection must succeed before skipped jobs can pass a required gate; failed or
-cancelled jobs remain failures. Desktop and Rust retain their own input filters.
+The repository Security workflow skips pnpm audit whenever Turbo TypeScript
+checks are not needed, and skips its JavaScript/TypeScript CodeQL scan for
+Markdown, the mobile design-doc audit scripts, and known non-JS/TS files under
+native/docs roots. Semgrep, secret scanning, workflow validation (including the
+mobile design specification audit), and PR-title checks remain enabled.
+GitHub-managed Code Quality is configured separately and is not controlled by
+these workflow conditions. Detection must succeed before skipped jobs can pass
+a required gate; failed or cancelled jobs remain failures. Desktop and Rust
+retain their own input filters.
 
 Tests use HTTP-boundary fixtures and a loopback server. The CI build also clears
 the Clerk key and overrides service origins with reserved `.invalid` domains.

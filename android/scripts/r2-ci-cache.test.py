@@ -3,6 +3,7 @@
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
+import gc
 import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -595,6 +596,21 @@ class R2CiCacheTest(unittest.TestCase):
             self.mock_r2.put_release.pop(path1, None)
             client.close()
 
+    def test_idle_gradle_put_worker_releases_uploaded_body(self) -> None:
+        released = threading.Event()
+
+        class Payload(bytes):
+            def __del__(self) -> None:
+                released.set()
+
+        key = "f" * 32
+        with self.proxy("a" * 32) as (proxy, _, _):
+            self.assertEqual(proxy.enqueue_gradle_put(key, Payload(b"entry")), "enqueued")
+            self._wait_gradle_puts_idle(proxy)
+            self.assertEqual(self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key}"], b"entry")
+            gc.collect()
+            self.assertTrue(released.is_set())
+
     def test_gradle_async_put_backpressure_circuit_breaker_and_shutdown_timeout(self) -> None:
         token = "b" * 32
         k1 = "1" * 32
@@ -735,20 +751,38 @@ class R2CiCacheTest(unittest.TestCase):
         self.assertIn(b"200 OK", response)
         self.assertTrue(response.endswith(b"ok"))
 
-    def test_oversized_expect_100_and_chunked_puts_degrade_without_rst(self) -> None:
+    def test_gradle_expect_100_at_entry_size_limit(self) -> None:
+        token = "2" * 32
+        path = f"/{token}/{'f' * 32}"
+        # Use one byte per MiB so the proxy can read the entire boundary payload.
+        limit = MOD.MAX_GRADLE_ENTRY_BYTES // (1024 * 1024)
+        payload = b"x" * 192
+        with patch.object(MOD, "MAX_GRADLE_ENTRY_BYTES", limit), self.proxy(token) as (proxy, port, _):
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                self.send_put(
+                    sock, port, path, "Expect: 100-continue", f"Content-Length: {len(payload)}", "Connection: close"
+                )
+                self.assertIn(b"100 Continue", read_response(sock, headers_only=True))
+                sock.sendall(payload)
+                self.assertIn(b"200 OK", read_response(sock))
+            self._wait_gradle_puts_idle(proxy)
+            with self.connect(port) as conn:
+                self.assert_request(conn, 200, "GET", path, expected=payload)
+
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                self.send_put(sock, port, path, "Expect: 100-continue", f"Content-Length: {len(payload) + 1}")
+                resp = read_response(sock, headers_only=True)
+                self.assertNotIn(b"100 Continue", resp)
+                self.assertIn(b"204 No Content", resp)
+                self.assertNotIn(b"Content-Length", resp)
+            self.assert_stats(proxy.snapshot_stats(), skipped_oversized=1, puts=1, errors=0)
+
+    def test_invalid_expect_100_and_oversized_puts_degrade_without_rst(self) -> None:
         token = "2" * 32
         key = "f" * 32
         orig_limit = MOD.MAX_GRADLE_ENTRY_BYTES
         orig_drain = MOD.MAX_DRAIN_BYTES
         with self.proxy(token) as (proxy, port, _):
-            # Oversized Expect: 100-continue with Content-Length returns 204 without 100 Continue
-            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                self.send_put(sock, port, f"/{token}/{key}", "Expect: 100-continue", f"Content-Length: {orig_limit + 1024}")
-                resp = read_response(sock)
-                self.assertNotIn(b"100 Continue", resp)
-                self.assertIn(b"204 No Content", resp)
-                self.assertNotIn(b"Content-Length", resp)
-
             # Invalid route with Expect: 100-continue returns 404 without 100 Continue
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
                 self.send_put(sock, port, f"/wrong/{key}", "Expect: 100-continue", "Content-Length: 10")
@@ -786,7 +820,7 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assert_healthy(sock, port, token)
 
             stats = proxy.snapshot_stats()
-            self.assert_stats(stats, skipped_oversized=3, errors=1, puts=0)
+            self.assert_stats(stats, skipped_oversized=2, errors=1, puts=0)
 
     def test_r2_client_pools_and_reuses_connections_across_proxy_threads(self) -> None:
         token = "3" * 32
@@ -925,19 +959,40 @@ class R2CiCacheTest(unittest.TestCase):
                 "GITHUB_ENV": str(gh_env),
                 "GITHUB_OUTPUT": str(gh_out),
             }
-            for shard_index, expected_push in (
-                ("", "true"),
-                ("0", "true"),
-                ("1", "false"),
-                ("5", "false"),
-                ("invalid", "false"),
+            for job, shard_index, expected_push in (
+                ("", "", "true"),
+                ("", "0", "true"),
+                ("", "1", "false"),
+                ("", "5", "false"),
+                ("", "invalid", "false"),
+                ("feature-tests", "0", "true"),
+                ("feature-tests", "1", "true"),
+                ("feature-tests", "", "false"),
+                ("feature-tests", "invalid", "false"),
+                ("feature-tests", "../0", "false"),
+                ("instrumentation", "0", "true"),
+                ("instrumentation", "1", "false"),
+                ("instrumentation", "2", "false"),
+                ("app-jvm-tests", "0", "true"),
+                ("app-jvm-tests", "1", "true"),
+                ("app-jvm-tests", "5", "true"),
+                ("app-jvm-tests", "7", "true"),
+                ("app-jvm-tests", "9", "true"),
+                ("app-jvm-tests", "invalid", "false"),
+                ("app-jvm-tests", "-1", "false"),
+                ("app-jvm-tests", "../0", "false"),
+                ("app-jvm-tests", "²", "false"),
+                ("app-jvm-tests", "1000", "false"),
             ):
-                with self.subTest(shard_index=shard_index):
+                with self.subTest(job=job, shard_index=shard_index):
                     gh_env.write_text("", encoding="utf-8")
                     gh_out.write_text("", encoding="utf-8")
+                    case_env = base_env | {"SHARD_INDEX": shard_index}
+                    if job:
+                        case_env["GITHUB_JOB"] = job
                     start_res = subprocess.run(
                         [sys.executable, "-I", "-W", "error", str(SCRIPT), "start-gradle-proxy", "--control-file", str(control)],
-                        env=base_env | {"SHARD_INDEX": shard_index},
+                        env=case_env,
                         text=True,
                         capture_output=True,
                     )
@@ -1154,6 +1209,61 @@ class R2CiCacheTest(unittest.TestCase):
         )
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("-dev", res.stderr)
+
+    def test_maven_mirror_serves_guava_android_variant_from_jre_component(self) -> None:
+        token = "5" * 32
+        jar = "guava-33.7.2-android.jar"
+        path = f"/{token}/maven-central/com/google/guava/guava/33.7.2-android/{jar}"
+        variant = {"name": jar, "url": f"../33.7.2-android/{jar}"}
+        with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
+            home = Path(tmp)
+            module = home / "caches/modules-2/files-2.1/com.google.guava/guava"
+            cached = module / "33.7.2-jre/abcd" / jar
+            cached.parent.mkdir(parents=True)
+            cached.write_bytes(b"android")
+            metadata = module / "33.7.2-jre/ef01/guava-33.7.2-jre.module"
+            metadata.parent.mkdir()
+
+            def publish(*entries: dict[str, str]) -> None:
+                variants = [{"files": [entry]} for entry in entries]
+                metadata.write_text(json.dumps({"variants": variants}), encoding="utf-8")
+
+            # Guava declares the same file in its Android API and runtime variants.
+            publish(variant, variant)
+            with self.maven_proxy(token, home, upstream_url) as (_, port, _), self.connect(port) as conn:
+                conn.request("HEAD", path)
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.getheader("Content-Length"), "7")
+                self.assertEqual(response.read(), b"")
+                self.assert_request(conn, 200, "GET", path, expected=b"android")
+                self.assert_request(
+                    conn,
+                    200,
+                    "GET",
+                    path + ".sha1",
+                    expected=b"e4bbe5b7a4c1eb55652965aee885dd59bd2ee7f4",
+                )
+
+                direct = module / "33.7.2-android/1234" / jar
+                direct.parent.mkdir(parents=True)
+                direct.write_bytes(b"direct")
+                self.assert_request(conn, 200, "GET", path, expected=b"direct")
+                self.assertEqual(upstream.requests, [])
+                self.assertEqual(self.mock_r2.requests, [])
+
+                direct.unlink()
+                publish({**variant, "url": f"../33.7.1-android/{jar}"})
+                self.assert_request(conn, 404, "HEAD", path)
+                (cached.parent / "other.jar").write_bytes(b"wrong")
+                other = {**variant, "name": "other.jar"}
+                publish(other)
+                self.assert_request(conn, 404, "GET", path)
+                publish(variant, other)
+                self.assert_request(conn, 404, "GET", path)
+                publish(variant)
+                cached.unlink()
+                self.assert_request(conn, 404, "GET", path)
 
     def test_maven_mirror_serves_local_files_2_1_and_checksums_without_network(self) -> None:
         token = "5" * 32
@@ -1774,9 +1884,16 @@ class R2CiCacheTest(unittest.TestCase):
                     os.environ[key] = val
 
         try:
-            for job in ("app-jvm-tests", "instrumentation", "module-tests", "feature-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+            for job in ("app-jvm-tests", "instrumentation", "module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 with_env({"GITHUB_JOB": job})
                 self.assertEqual(MOD.resolve_gradle_seed_family(), job)
+
+            for shard in ("0", "1"):
+                with_env({"GITHUB_JOB": "feature-tests", "SHARD_INDEX": shard})
+                self.assertEqual(MOD.resolve_gradle_seed_family(), f"feature-tests-shard-{shard}")
+            for bad_shard in (None, "", "invalid", "../0", "1000"):
+                with_env({"GITHUB_JOB": "feature-tests", "SHARD_INDEX": bad_shard})
+                self.assertIsNone(MOD.resolve_gradle_seed_family(), bad_shard)
 
             with_env({"GITHUB_JOB": "capture"})
             self.assertEqual(MOD.resolve_gradle_seed_family(), "instrumentation")
@@ -1798,7 +1915,14 @@ class R2CiCacheTest(unittest.TestCase):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": bad_shard})
                     self.assertFalse(MOD.is_gradle_seed_writer(), (job, bad_shard))
 
-            for job in ("module-tests", "feature-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+            for shard in ("0", "1"):
+                with_env(base_main | {"GITHUB_JOB": "feature-tests", "SHARD_INDEX": shard})
+                self.assertTrue(MOD.is_gradle_seed_writer(), ("feature-tests", shard))
+            for bad_shard in (None, "", "invalid", "../0", "1000"):
+                with_env(base_main | {"GITHUB_JOB": "feature-tests", "SHARD_INDEX": bad_shard})
+                self.assertFalse(MOD.is_gradle_seed_writer(), ("feature-tests", bad_shard))
+
+            for job in ("module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 for shard in (None, "", "0"):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": shard})
                     self.assertTrue(MOD.is_gradle_seed_writer(), (job, shard))

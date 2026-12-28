@@ -10,10 +10,13 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 
 /** A single external backend for fixtures that simulate a whole workspace. */
-interface TestChatBackend : ChatListService, ConversationHistoryService, ChatHistoryWarmingService
+interface TestChatBackend : ChatListService, RunControlService, ChatHistoryWarmingService
 
 /** Empty external workspace data for shell/preferences tests. */
 open class TestChatService : TestChatBackend {
+    override suspend fun sendControl(request: SendRequest): AcceptedInput =
+        error("No control backend in this fixture")
+
     override suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>) =
         HistoryBatch(cursors.mapValues { emptyList() }, emptyList())
 
@@ -45,11 +48,8 @@ open class TestChatService : TestChatBackend {
     override suspend fun deleteThread(threadId: String, eventId: String): Unit =
         error("Unexpected deletion")
 
-    override suspend fun createProject(
-        projectId: String,
-        name: String,
-        fromThreadId: String?,
-    ): ConfirmedProject = error("Unexpected Project creation")
+    override suspend fun createProject(request: CreateProjectRequest): ConfirmedProject =
+        error("Unexpected Project creation")
 
     override suspend fun projectDetail(projectId: String): ConfirmedProject =
         error("Unexpected Project lookup")

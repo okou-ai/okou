@@ -172,7 +172,7 @@
                   .modifier(OkouUnreadBadge(isVisible: icon == "menu"))
                   .modifier(OkouGlassControl(shape: .circle))
               }
-              .buttonStyle(.plain)
+              .okouPlainButtonStyle(.circle)
               .accessibilityLabel(icon)
             }
           }

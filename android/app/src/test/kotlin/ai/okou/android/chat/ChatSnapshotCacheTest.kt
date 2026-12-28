@@ -5,57 +5,25 @@ import ai.okou.android.ChatReplayFixture.chatRow
 import ai.okou.android.ChatReplayFixture.decodeEvents
 import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 
 private const val SNAPSHOT_SECOND_EVENT = "77777777-7777-4777-8777-777777777777"
 
-class ChatSnapshotCacheTest : AppFilesFixture() {
-    private val identity =
-        WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
     private val otherWorkspace = identity.copy(workspaceId = "org-b")
-    private val caches = mutableListOf<ChatCacheStore>()
 
-    private fun cache(root: File = temporary.newFolder()) =
-        ChatCacheStore(ApplicationProvider.getApplicationContext(), root).also { caches += it }
-
-    @After fun closeCaches() = runBlocking { caches.forEach { it.close() } }
-
-    private suspend fun <T> ChatCacheStore.withLease(
-        owner: WorkspaceIdentity = identity,
-        block: suspend (ChatCacheStore.Lease) -> T,
-    ): T = open(owner) { true }.use { block(it) }
-
-    private suspend fun ChatCacheStore.withLeaseAndCloseStore(
-        owner: WorkspaceIdentity = identity,
-        block: suspend (ChatCacheStore.Lease) -> Unit,
-    ) {
-        try {
-            withLease(owner, block)
-        } finally {
-            close()
-        }
-    }
-
-    private fun execSql(root: File, vararg statements: String): Unit =
+    private fun snapshotQueryPlan(root: File): List<String> =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
-            statements.forEach { db.execSQL(it) }
-        }
-
-    private fun queryPlan(root: File, sql: String, scope: String): List<String> =
-        BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
+            val sql = "SELECT payload FROM chat_thread_snapshot WHERE scope = ? ORDER BY position"
             db.prepare("EXPLAIN QUERY PLAN $sql").use { stmt ->
-                stmt.bindText(1, scope)
+                stmt.bindText(1, identity.workspaceStorageKey())
                 buildList {
                     while (stmt.step()) add(stmt.getText(3))
                 }
@@ -144,21 +112,13 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
             )
         cache(root).withLeaseAndCloseStore { assertTrue(it.save(checkpoint, 1234)) }
 
-        val plan =
-            queryPlan(
-                root,
-                "SELECT payload FROM chat_thread_snapshot WHERE scope = ? ORDER BY position",
-                identity.workspaceStorageKey(),
-            )
-        assertTrue("Expected non-empty plan: $plan", plan.isNotEmpty())
+        val plan = snapshotQueryPlan(root)
         assertTrue(
             "Expected snapshot read to use primary-key index: $plan",
             plan.any { it.contains("chat_thread_snapshot") && it.contains("USING INDEX") },
         )
-        assertFalse(
-            "Expected no temporary B-tree sort: $plan",
-            plan.any { it.contains("TEMP B-TREE", ignoreCase = true) },
-        )
+        val message = "Expected no temporary B-tree sort: $plan"
+        assertFalse(message, plan.any { it.contains("TEMP B-TREE", ignoreCase = true) })
     }
 
     @Test
@@ -218,12 +178,11 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
 
         val appendedEvents =
             decodeEvents(
-                chatEventWire(
-                    id = SNAPSHOT_SECOND_EVENT,
-                    seq = 23,
+                renamedChatWire(
+                    SNAPSHOT_SECOND_EVENT,
+                    23,
+                    "Renamed via tail",
                     thread = initialRows[1].id,
-                    kind = "renamed",
-                    title = "Renamed via tail",
                 ),
             )
         val appended =
@@ -237,14 +196,10 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
             assertTrue(lease.save(appended, 2345))
             val loaded = checkNotNull(lease.load())
             assertEquals(appended, loaded.checkpoint)
-            assertEquals(
-                initialRows.map { it.id },
-                loaded.checkpoint.archive.chatThreads.map { it.id },
-            )
-            assertEquals(
-                "Renamed via tail",
-                replayChats(loaded.checkpoint).first { it.id == initialRows[1].id }.title,
-            )
+            val expected = initialRows.map { it.id }
+            assertEquals(expected, loaded.checkpoint.archive.chatThreads.map { it.id })
+            val actual = replayChats(loaded.checkpoint).first { it.id == initialRows[1].id }.title
+            assertEquals("Renamed via tail", actual)
         }
 
         execSql(
@@ -260,10 +215,8 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
             assertTrue(lease.save(rebased, 3456))
             val loaded = checkNotNull(lease.load())
             assertEquals(rebased, loaded.checkpoint)
-            assertEquals(
-                rebasedRows.map { it.id },
-                loaded.checkpoint.archive.chatThreads.map { it.id },
-            )
+            val expected = rebasedRows.map { it.id }
+            assertEquals(expected, loaded.checkpoint.archive.chatThreads.map { it.id })
         }
     }
 
@@ -274,31 +227,20 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
         val rowsB = shuffledRows(listOf(777, 22, 111), prefix = "ScopeB")
         val tailA =
             decodeEvents(
-                chatEventWire(
-                    id = SNAPSHOT_SECOND_EVENT,
-                    seq = 23,
-                    thread = rowsA[1].id,
-                    kind = "renamed",
-                    title = "ScopeA renamed",
-                ),
+                renamedChatWire(SNAPSHOT_SECOND_EVENT, 23, "ScopeA renamed", thread = rowsA[1].id),
             )
         val tailB =
             decodeEvents(
-                chatEventWire(
-                    id = "88888888-8888-4888-8888-888888888888",
-                    seq = 29,
+                renamedChatWire(
+                    "88888888-8888-4888-8888-888888888888",
+                    29,
+                    "ScopeB renamed",
                     thread = rowsB[0].id,
-                    kind = "renamed",
-                    title = "ScopeB renamed",
                 ),
             )
+        val chatArchive = ChatArchive(rowsA)
         val checkpointA =
-            ChatCheckpoint(
-                ChatArchive(rowsA),
-                ChatCursor(CHAT_EVENT, 17),
-                tailA,
-                tailA.last().cursor(),
-            )
+            ChatCheckpoint(chatArchive, ChatCursor(CHAT_EVENT, 17), tailA, tailA.last().cursor())
         val checkpointB =
             ChatCheckpoint(
                 ChatArchive(rowsB),
@@ -335,16 +277,9 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
         }
 
         assertEquals(0, foreignKeyViolationCount(root))
-        val plan =
-            queryPlan(
-                root,
-                "SELECT payload FROM chat_thread_snapshot WHERE scope = ? ORDER BY position",
-                identity.workspaceStorageKey(),
-            )
-        assertFalse(
-            "Expected no temporary B-tree sort after v7->v8 upgrade: $plan",
-            plan.any { it.contains("TEMP B-TREE", ignoreCase = true) },
-        )
+        val plan = snapshotQueryPlan(root)
+        val message = "Expected no temporary B-tree sort after v7->v8 upgrade: $plan"
+        assertFalse(message, plan.any { it.contains("TEMP B-TREE", ignoreCase = true) })
 
         // Verify ON DELETE CASCADE removes only the deleted scope's snapshot rows.
         val scopeAKey = identity.workspaceStorageKey()

@@ -18,6 +18,7 @@ import {
   jsonParseOr,
   onDomEventFn,
   throttleCommand,
+  throwIfAbort,
   waitLoopUntil,
 } from "./utils.ts";
 
@@ -115,6 +116,7 @@ const readServiceStatus$ = command(
         round.throwIfAborted();
         if (result.status === "rejected") {
           const error: unknown = result.reason;
+          throwIfAbort(error);
           if (!isNetworkRequestError(error)) {
             captureSentryLogError("ServiceStatus", [
               "Invalid service status response",
@@ -161,9 +163,9 @@ const refreshServiceStatus$ = throttleCommand(readServiceStatus$, 250);
 
 const subscribeServiceStatus$ = command(
   async ({ set }, initialization: Promise<boolean>, signal: AbortSignal) => {
-    const [auth] = await Promise.allSettled([initialization]);
+    const authenticated = await initialization;
     signal.throwIfAborted();
-    if (auth.status === "rejected" || !auth.value) {
+    if (!authenticated) {
       return;
     }
     set(

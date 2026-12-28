@@ -112,6 +112,10 @@ internal class ArtifactApiFixture(
     val requestedSiteGrants = CopyOnWriteArrayList<String>()
     val requestedSiteCovers = CopyOnWriteArrayList<String>()
 
+    fun showOnlyFiles() {
+        removedCatalogIds = allItems.filter { it.kind != "file" }.mapTo(mutableSetOf()) { it.id }
+    }
+
     fun installInlineHistory() {
         val intro = "The release summary is ready."
         api.historyReply = "$intro\n\n[${summary.title}](/artifacts/artifacts2.md)"

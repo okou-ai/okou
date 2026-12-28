@@ -130,8 +130,7 @@ internal class ComposerFeedbackDraftTest {
                 CHAT_EVENT,
             )
         assertEquals("repeat word", checkNotNull(ambiguous).quote)
-        assertNull(ambiguous.eventId)
-        assertNull(ambiguous.range)
+        assertAllNull(ambiguous.eventId, ambiguous.range)
 
         val mail = ComposerFeedbackSource.Mail("mail-1", ComposerFeedbackMailStatus.SENT, "sent-1")
         assertEquals(
@@ -267,7 +266,7 @@ internal class ComposerFeedbackDraftTest {
     }
 
     @Test
-    fun mergeRejectedWithPreservesQuotesGapsAndMentionsFromBothDrafts() {
+    fun appendFollowUpPreservesQuotesGapsAndMentionsFromBothDrafts() {
         val rejected =
             Draft(
                 feedbackBlocks = listOf(ComposerFeedbackBlock("fb-1", "Rejected quote", "Note 1")),
@@ -275,7 +274,7 @@ internal class ComposerFeedbackDraftTest {
             )
         val newerMention = mentionAt(4, chat)
         val currentDraft = Draft("New ${chat.displayToken()}", mentions = listOf(newerMention))
-        val merged = rejected.mergeRejectedWith(currentDraft)
+        val merged = rejected.appendFollowUp(currentDraft)
         assertEquals("Rejected quote", merged.feedbackBlocks.single().quote)
         assertEquals("End\n\nNew ${chat.displayToken()}", merged.textGaps[1].text)
         assertEquals(listOf(newerMention.shiftedBy("End\n\n".length)), merged.textGaps[1].mentions)
@@ -293,9 +292,7 @@ internal class ComposerFeedbackDraftTest {
             ),
         )
         val cleared = quoted.cleared()
-        assertFalse(cleared.hasContent)
-        assertFalse(cleared.hasFeedback)
-        assertFalse(cleared.needsSave)
+        assertAllFalse(cleared.hasContent, cleared.hasFeedback, cleared.needsSave)
         val deleted =
             checkNotNull(quoted.withRemovedFeedback(quoted.feedbackBlocks.single().id, null)).first
         assertTrue(deleted.dirty)
@@ -318,5 +315,26 @@ internal class ComposerFeedbackDraftTest {
         val secondShare = firstShare.withAppendedShareText("Second share", emptyList())
         assertEquals(1, secondShare.feedbackBlocks.size)
         assertEquals("First share\n\nSecond share", secondShare.textGaps.last().text)
+    }
+
+    @Test
+    fun localEditsAndClearsOverrideTheConfirmedListWhileSavedCopiesFollowIt() {
+        val drafts =
+            mapOf(
+                "thread:$CHAT_PERSONAL" to Draft("Cached draft"),
+                "thread:$CHAT_IN_PROJECT" to Draft("\u00a0", dirty = true),
+                "thread:edited" to Draft("New edits", dirty = true),
+                "new:" to Draft("New chat draft", dirty = true),
+            )
+        val flags = threadDraftFlags(drafts)
+        val threads =
+            listOf(
+                testConfirmedChat().copy(hasDraft = false),
+                testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true),
+                testConfirmedChat(id = "remote-draft").copy(hasDraft = true),
+            )
+        val expected = setOf("remote-draft", "edited")
+        assertEquals(expected, draftThreadIdsFromFlags(threads.confirmedDraftIds(), flags))
+        assertEquals(setOf("edited"), draftThreadIdsFromFlags(emptySet(), flags))
     }
 }

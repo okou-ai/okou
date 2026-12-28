@@ -43,6 +43,9 @@ final class VoiceClipControl: UIControl {
     self.isCurrent = isCurrent
     bars = Self.barHeights.prefix(style == .full ? Self.barHeights.count : 7).map { _ in UIView() }
     super.init(frame: .zero)
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      addInteraction(UIPointerInteraction(delegate: self))
+    }
     isAccessibilityElement = true
     accessibilityTraits = .button
     chip.isUserInteractionEnabled = false
@@ -174,7 +177,8 @@ final class VoiceClipControl: UIControl {
       accessibilityLabel = String(localized: "Retry voice recording")
     }
     accessibilityValue = visibleTime.map {
-      Duration.seconds($0).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+      Duration.seconds($0.rounded(.down)).formatted(
+        .units(allowed: [.minutes, .seconds], width: .wide))
     }
     updateColors()
   }
@@ -197,6 +201,17 @@ final class VoiceClipControl: UIControl {
       bar.backgroundColor = UIColor(
         played ? OkouMediaColor.voiceProgress : OkouColor.mutedForeground)
     }
+  }
+}
+
+extension VoiceClipControl: UIPointerInteractionDelegate {
+  func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion)
+    -> UIPointerStyle?
+  {
+    guard isEnabled, playback != nil else { return nil }
+    return UIPointerStyle(
+      effect: .highlight(UITargetedPreview(view: chip)),
+      shape: .roundedRect(bounds, radius: chip.layer.cornerRadius))
   }
 }
 

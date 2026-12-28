@@ -36,6 +36,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         )
     private var recording by mutableStateOf<VoiceCapture?>(null)
     private val requests = mutableListOf<Boolean>()
+    private var voiceOnly = false
     private var hides = 0
     private var inset by mutableIntStateOf(0)
     private val keyboard =
@@ -91,7 +92,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     private fun mountMic(accepted: Boolean = true, mode: VoiceMode = VoiceMode.Message): Node {
         val request: (Boolean) -> Unit = { hold ->
             requests += hold
-            if (accepted) recording = VoiceCapture(hold, mode)
+            if (accepted) recording = VoiceCapture(hold, mode) { voiceOnly }
         }
         compose.setOkouContent {
             CompositionLocalProvider(
@@ -266,9 +267,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val textCenter = textRes(R.string.voice_text).screenCenter()
         val sendCenter = textRes(UiR.string.composer_send).screenCenter()
         shown(R.string.voice_recording)
-        assertTrue(textCenter.x > origin.x)
-        assertTrue(sendCenter.x > origin.x)
-        assertTrue(textCenter.y > origin.y)
+        assertAllTrue(textCenter.x > origin.x, sendCenter.x > origin.x, textCenter.y > origin.y)
         assertTrue(sendCenter.y < origin.y)
         mic.slide(textCenter - origin)
         shown(R.string.voice_release_text)
@@ -287,8 +286,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             inset = 196
         }
         val origin = mic.screenCenter()
-        assertTrue(origin.x < oldCenter.x)
-        assertTrue(origin.y < oldCenter.y)
+        assertAllTrue(origin.x < oldCenter.x, origin.y < oldCenter.y)
         mic.touchDown()
         advance(1000)
         assertCenterNear(tag("voice_overlay_mic"), origin)
@@ -344,6 +342,20 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         }
         assertHoldState(expectedRequests = listOf(true, false), expectedHides = 1)
         onIdle { assertEquals(false, recording?.holding) }
+    }
+
+    @Test
+    fun voiceOnlyLeavesTheSendTargetAndSavesWhenReleasedOverTheFormerTextTarget() {
+        voiceOnly = true
+        val mic = holdMic()
+        shown(UiR.string.composer_send, R.string.voice_release_draft)
+        mic.dragBy(-28, -132)
+        shown(R.string.voice_release_send)
+        mic.dragBy(-132, -28)
+        absent(R.string.voice_text, R.string.voice_release_text)
+        shown(R.string.voice_release_draft)
+        mic.touchUp()
+        assertHoldState(VoiceAction.Draft)
     }
 
     @Test

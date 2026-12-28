@@ -1,8 +1,9 @@
-import type {
-  createMessageArtifactDetails,
-  MessageArtifactReads,
+import {
+  createArtifactSubscription,
+  type createMessageArtifactDetails,
+  type MessageArtifactReads,
 } from "./chat-artifact-preview.ts";
-import { command, computed, type Command, type Computed } from "ccstate";
+import { command, computed, type Computed } from "ccstate";
 import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
@@ -14,6 +15,7 @@ import {
 } from "../text-preview.ts";
 import {
   attachmentThumbnailUrl,
+  readPreviewThumbnailSource,
   createAttachmentPreviewSignals,
   type AttachmentThumbnailSource,
   shouldRefreshArtifactPreview,
@@ -23,6 +25,7 @@ import {
   createImageLoadSignals,
   type ImageLoadSignals,
 } from "../image-load.ts";
+import { apiClient$ } from "../api-client.ts";
 import { publicAttachmentUrl } from "../../views/okou-page/attachment-url.ts";
 import { isOfficeFilePreview } from "../../views/okou-page/office-file-preview.ts";
 
@@ -72,12 +75,11 @@ export function isArtifactPreviewSupported(
   return descriptor.kind !== "file" || isOfficeFilePreview(descriptor.filename);
 }
 
+type CardSource = ArtifactDescriptor & { readonly linkOnly?: boolean };
 export type ArtifactCardSignalsRegistry = CardSignalsRegistry<
-  ArtifactDescriptor,
+  CardSource,
   ArtifactSignals
-> & {
-  readonly refresh$: Command<void, []>;
-};
+>;
 
 // 2x Retina target for the w-[min(100%,400px)] aspect-[16/10] media card cover.
 const ARTIFACT_PREVIEW_COVER_SIZE = { width: 800, height: 500 } as const;
@@ -88,7 +90,6 @@ export function createArtifactSignals(
 ): ArtifactSignals {
   const preview = createAttachmentPreviewSignals(descriptor.url, {
     contentType: descriptor.contentType,
-    refreshOnArtifactChange: shouldRefreshArtifactPreview(descriptor.kind),
   });
   const descriptor$ = computed(async (get): Promise<ArtifactDescriptor> => {
     if (descriptor.kind !== "file" || !artifactReads) {
@@ -119,17 +120,14 @@ export function createArtifactSignals(
     }
     let url = (await get(preview.presignedToken$))?.previewImageUrl;
     if (!url && artifactReads) {
-      const result = await get(artifactReads.detail$);
-      const metadata = result?.preview;
+      const metadata = (await get(artifactReads.detail$))?.preview;
       if (metadata?.kind === "video") {
         url = metadata.posterUrl;
       } else if (metadata && "coverUrl" in metadata) {
         url = metadata.coverUrl;
       }
     }
-    return url
-      ? await get(createAttachmentPreviewSignals(url).thumbnailSource$)
-      : undefined;
+    return url ? readPreviewThumbnailSource(get(apiClient$), url) : undefined;
   });
   const previewImageUrl$ = computed(async (get) => {
     const source = await get(previewImageSource$);
@@ -158,18 +156,28 @@ export function createArtifactSignals(
   };
 }
 
+const noSubscription$ = command(() => {});
+
 export function createArtifactCardSignalsRegistry(
   details: ReturnType<typeof createMessageArtifactDetails>,
 ): ArtifactCardSignalsRegistry {
   const registry = createCardSignalsRegistry(
-    (entry: {
-      descriptor: ArtifactDescriptor;
-      reads: MessageArtifactReads;
-    }) => {
-      return publicAttachmentUrl(entry.descriptor.url);
+    (entry: { descriptor: CardSource; reads: MessageArtifactReads }) => {
+      const url = publicAttachmentUrl(entry.descriptor.url);
+      return entry.descriptor.linkOnly ? "link:" + url : url;
     },
     ({ descriptor, reads }) => {
-      return createArtifactSignals(descriptor, reads);
+      const card = createArtifactSignals(descriptor, reads);
+      // Text links have no running preview. Never resolve an unopened link
+      // just to find out whether an Ably message belongs to it.
+      const subscribe$ =
+        !descriptor.linkOnly && shouldRefreshArtifactPreview(card.kind)
+          ? createArtifactSubscription(reads, card.refresh$)
+          : noSubscription$;
+      return { ...card, subscribe$ };
+    },
+    (card) => {
+      return card.subscribe$;
     },
   );
   return {
@@ -179,11 +187,6 @@ export function createArtifactCardSignalsRegistry(
         descriptor,
         reads: set(details.register$, descriptor.url),
       });
-    }),
-    refresh$: command(({ get, set }) => {
-      for (const artifact of get(registry.values$)) {
-        set(artifact.refreshOnArtifactChange$);
-      }
     }),
   };
 }

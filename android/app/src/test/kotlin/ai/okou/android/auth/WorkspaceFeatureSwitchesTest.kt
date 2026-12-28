@@ -28,13 +28,11 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             try {
                 val switches = WorkspaceFeatureSwitches(readEnabled = readEnabled)
                 store.put("switches", switches)
-                val defaultModelStore =
-                    DefaultModelStore(
-                        PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                            File(dir, "default-model.preferences_pb")
-                        },
-                        backgroundScope,
-                    )
+                val preferences =
+                    PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                        File(dir, "default-model.preferences_pb")
+                    }
+                val defaultModelStore = DefaultModelStore(preferences, backgroundScope)
                 val settings =
                     WorkspaceSettingsModel(
                         resources.last(),
@@ -91,7 +89,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             },
             readEnabled = {
                 if (failRead) throw ApiFailure.Network(IOException("offline"))
-                setOf("_debug", "markdownHtmlPreview")
+                setOf("_debug", "markdownHtmlPreview", "hideChatReplyAvatar")
             },
         ) { switches, settings ->
             settings.showConversation(true)
@@ -109,11 +107,17 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     debug = true,
                     usageSubscriptionTokens = false,
                     markdownHtmlPreview = true,
+                    hideChatReplyAvatar = true,
                 )
             assertEquals(expectedValue, populated.conversationOptions.value)
             runStep { switches.applyEffective(mapOf("_geminiAntigravity" to true)) }
             val expected = checkNotNull(populated.conversationOptions.value).copy(googleAi = true)
             assertEquals(expected, settings.uiState.value.conversationOptions.value)
+            runStep { switches.applyEffective(mapOf("hideChatReplyAvatar" to false)) }
+            assertEquals(
+                expected.copy(hideChatReplyAvatar = false),
+                settings.uiState.value.conversationOptions.value,
+            )
         }
     }
 }

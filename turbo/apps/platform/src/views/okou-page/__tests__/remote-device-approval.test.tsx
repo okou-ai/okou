@@ -37,7 +37,8 @@ import {
 const context = testContext();
 const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
-const { authorizationLink } = createRemoteDeviceApprovalHelpers(context);
+const { authorizationLink, mockResourceHost } =
+  createRemoteDeviceApprovalHelpers(context);
 
 test("the reply carries only missing device requests and keeps each one actionable", async () => {
   const device = {
@@ -451,7 +452,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   expect(attempts).toStrictEqual([connectionId, connectionId, connectionId]);
 });
 
-test("a temporary grant expires while the chat device panel is open", async () => {
+test("reopening the chat device panel checks a temporary grant against the current time", async () => {
   const start = Date.parse("2026-11-27T02:00:00Z");
   const expiresAt = start + 100;
   mockNow(start, context.signal);
@@ -477,8 +478,9 @@ test("a temporary grant expires while the chat device panel is open", async () =
   click(await findFastControl("button", "Build Mac"));
   await screen.findByRole("combobox", { name: /Build Mac access, Allow/ });
 
+  click(await findFastControl("button", "Build Mac"));
   mockNow(expiresAt, context.signal);
-
+  click(await findFastControl("button", "Build Mac"));
   await expect(
     screen.findByRole("combobox", { name: /Build Mac access, Deny/ }),
   ).resolves.toBeVisible();
@@ -593,7 +595,10 @@ test("a malformed device approval URL explains why access cannot be granted", as
   ).toBeInTheDocument();
 });
 
-function installControlApproval(prompt?: string) {
+function installControlApproval(
+  prompt?: string,
+  connections: RemoteDeviceWireItem["connections"] = [],
+) {
   const actionId = crypto.randomUUID();
   const link = new URL(authorizationLink(actionId, "Run the build.", prompt));
   link.searchParams.set("remoteService", "control");
@@ -606,7 +611,7 @@ function installControlApproval(prompt?: string) {
           displayName: "Build Mac",
           accessAllowed: false,
           accessExpiresAt: null,
-          connections: [],
+          connections,
           services: [
             {
               service: "exec",
@@ -646,6 +651,32 @@ function installControlApproval(prompt?: string) {
     },
   };
 }
+
+test("an open chat approval stops offering access when the computer goes offline", async () => {
+  const { link } = installControlApproval(undefined, [
+    {
+      id: deviceId,
+      kind: "desktop",
+      displayName: "Build Mac",
+      lastSeenAt: null,
+    },
+  ]);
+  const disconnect = mockResourceHost();
+  await setupPage({ context, path: link.pathname });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  await expect(
+    findFastControl("button", "Allow for 1 hour", card),
+  ).resolves.toBeEnabled();
+
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("computerUseHostsChanged"),
+    ).toBeTruthy();
+  });
+  disconnect();
+  await within(card).findByText("This device is unavailable.");
+  expect(queryFastControl("button", "Allow for 1 hour", card)).toBeNull();
+});
 
 async function loseApprovalResponse(prompt?: string) {
   const { actionId, setGranted, sends } = installControlApproval(prompt);

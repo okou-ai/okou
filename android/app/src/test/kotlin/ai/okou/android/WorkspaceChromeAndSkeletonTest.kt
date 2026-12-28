@@ -4,16 +4,13 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerWorkflowCatalogSnapshot as CatalogSnapshot
-import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.connectors.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.settings.*
 import ai.okou.android.state.*
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,16 +21,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
@@ -43,6 +37,29 @@ import org.robolectric.annotation.*
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
+    @Composable
+    private fun TestCatalog(
+        state: ArtifactCatalogState = ArtifactCatalogState(),
+        selectedId: String? = null,
+        startupRecovery: (@Composable () -> Unit)? = null,
+    ) =
+        ArtifactCatalogBody(
+            model = null,
+            state = state,
+            refreshSnackbar = remember { SnackbarHostState() },
+            hasPendingInput = false,
+            fallbackFocus = remember { FocusRequester() },
+            filterFocus = remember { FocusRequester() },
+            query = ArtifactQuery(),
+            onFilter = {},
+            position = rememberLazyListState(),
+            selectedId = selectedId,
+            returnFocus = remember { DirectoryReturnFocus() },
+            onSelect = { _, _ -> },
+            onClearQuery = {},
+            startupRecovery = startupRecovery,
+        )
+
     @Test
     fun detailTopBarAppliesStandardAndWideInsetsHeadingActionGapAndDivider() {
         var wideInset by mutableStateOf(false)
@@ -203,24 +220,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                     )
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    ArtifactCatalogBody(
-                        model = null,
-                        state = ArtifactCatalogState(),
-                        refreshSnackbar = remember { SnackbarHostState() },
-                        hasPendingInput = false,
-                        fallbackFocus = remember { FocusRequester() },
-                        filterFocus = remember { FocusRequester() },
-                        query = ArtifactQuery(),
-                        onFilter = {},
-                        position = rememberLazyListState(),
-                        selectedId = null,
-                        returnFocus = remember { DirectoryReturnFocus() },
-                        onSelect = { _, _ -> },
-                        onClearQuery = {},
-                        startupRecovery = {
-                            Box(Modifier.fillMaxWidth().height(40.dp).testTag("artifact_cap"))
-                        },
-                    )
+                    TestCatalog {
+                        Box(Modifier.fillMaxWidth().height(40.dp).testTag("artifact_cap"))
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     WorkspaceFormPaneLayout(
@@ -306,9 +308,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
 
     @Test
     fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
-        val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Alpha workflow", null)
+        val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Alpha workflow")
         val updated = alpha.copy(displayName = "Updated workflow")
-        val unrelated = ComposerWorkflowChoice("other", "aaa-triage", "Other workflow", null)
+        val unrelated = ComposerWorkflowChoice("other", "aaa-triage", "Other workflow")
         val project = SkillProject(CHAT_PROJECT, "host", "/project")
         val workspaceSkill =
             ComposerMentionTarget.WorkspaceSkill(
@@ -359,8 +361,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             state.value = ComposerWorkflowState(CatalogSnapshot(listOf(updated), emptyList()))
             skills = ComposerSkills.Loaded(listOf(skill))
         }
-        compose.waitForIdle()
-        assertDisplayed("/deploy-alpha", "Alpha workflow")
+        compose.expectAfterIdle { assertDisplayed("/deploy-alpha", "Alpha workflow") }
         assertMissing("Updated workflow")
         // Outside a sheet, only one row fits. Check the second row in the viewport.
         val results = node(hasScrollToIndexAction())
@@ -381,8 +382,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 ComposerWorkflowState(CatalogSnapshot(listOf(unrelated, latest), emptyList()))
             skills = ComposerSkills.Loaded(listOf(skill.copy(description = "New detail")))
         }
-        compose.waitForIdle()
-        assertDisplayedWithout("Updated workflow", "Latest workflow")
+        compose.expectAfterIdle { assertDisplayedWithout("Updated workflow", "Latest workflow") }
         results.performScrollToIndex(1)
         assertDisplayedWithout("/deploy-now", "New detail")
         compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
@@ -444,14 +444,12 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             assertEquals("Release", search.savedQuery().text)
         }
         tag("search_type_Connectors").scrollAndClick()
-        desc("Clear search").performClick()
-        workspaceField.assertIsFocused()
+        desc("Clear search").clickAndExpect { workspaceField.assertIsFocused() }
         editViaIme(committed = "Calendar", composing = " ri")
         compose.runOnIdle { focusManager.clearFocus() }
         workspaceField.assertTextEquals("Calendar")
         tag("search_type_Artifacts").scrollAndClick()
-        desc("Clear search").performClick()
-        workspaceField.assertIsFocused()
+        desc("Clear search").clickAndExpect { workspaceField.assertIsFocused() }
         editViaIme(committed = "Launch", composing = "bu")
         restoration.emulateSavedInstanceStateRestore()
         workspaceField.assertTextEquals("Launch")
@@ -471,7 +469,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             assertEquals("", findVisit.input.text.toString())
             assertEquals("", findVisit.savedQuery().text)
         }
-        compose.runOnIdle { findVisit.returnToResults(InputMode.Touch) }
+        compose.runOnIdle { findVisit.returnToResults() }
         waitExists(helloRow, 5_000)
         compose.runOnIdle {
             assertEquals("", findVisit.keyword)
@@ -488,30 +486,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 kind = ArtifactKind.File,
                 createdAt = System.currentTimeMillis(),
             )
-        val confirmedArtifactCatalog =
-            ConfirmedArtifactCatalog(
-                ArtifactPage(listOf(selectedItem), nextCursor = null),
-                confirmedAt = 1L,
-            )
+        val page = ArtifactPage(listOf(selectedItem), nextCursor = null)
+        val confirmedArtifactCatalog = ConfirmedArtifactCatalog(page, confirmedAt = 1L)
         val catalogState = ArtifactCatalogState(catalog = confirmedArtifactCatalog)
         var isSelected by mutableStateOf(false)
         compose.setOkouContent {
             Box(Modifier.fillMaxSize()) {
-                ArtifactCatalogBody(
-                    model = null,
-                    state = catalogState,
-                    refreshSnackbar = remember { SnackbarHostState() },
-                    hasPendingInput = false,
-                    fallbackFocus = remember { FocusRequester() },
-                    filterFocus = remember { FocusRequester() },
-                    query = ArtifactQuery(),
-                    onFilter = {},
-                    position = rememberLazyListState(),
-                    selectedId = selectedItem.id.takeIf { isSelected },
-                    returnFocus = remember { DirectoryReturnFocus() },
-                    onSelect = { _, _ -> },
-                    onClearQuery = {},
-                )
+                TestCatalog(catalogState, selectedItem.id.takeIf { isSelected })
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
@@ -610,11 +591,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                     }
                     Box(Modifier.testTag("conversation_overflow_host")) {
                         ConversationToolbarActions(
-                            listState = remember { mutableStateOf(ChatListUiState()) },
-                            thread = null,
-                            onManage = { _, _ -> },
-                            renameFocus = null,
-                            onRenameFocusFinished = {},
+                            threadId = null,
+                            actionState =
+                                remember { mutableStateOf(ConversationToolbarActionState()) },
                             onFind = {},
                         )
                     }
@@ -645,7 +624,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         )
         assertDrawsKeyboardFocusOutline(
             hostTag = "conversation_overflow_host",
-            target = desc(compose.activity.getString(ChatListR.string.chat_actions)),
+            target = desc(compose.activity.getString(UiR.string.chat_actions)),
             targetArgb = onSurfaceArgb,
             message =
                 "ConversationToolbarActions overflow button should draw a keyboard focus outline",
@@ -719,12 +698,19 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             val model = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
             val nextModel = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
             var activeModel by mutableStateOf(model)
+            var hostFocused by mutableStateOf(true)
             lateinit var focusManager: FocusManager
             compose.setOkouContent {
                 focusManager = LocalFocusManager.current
-                val inputModeManagerOverride =
-                    LocalInputModeManager provides WorkspaceKeyboardInputModeManager
-                CompositionLocalProvider(inputModeManagerOverride) {
+                val window = LocalWindowInfo.current
+                CompositionLocalProvider(
+                    LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
+                    LocalWindowInfo provides
+                        object : WindowInfo by window {
+                            override val isWindowFocused: Boolean
+                                get() = hostFocused
+                        },
+                ) {
                     FeatureSwitchToolbar(activeModel, workspace = "Personal", enabled = true)
                 }
             }
@@ -732,17 +718,21 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             waitMainIdle(5_000) { model.state.value.catalog.value != null }
             val more = desc(compose.activity.getString(UiR.string.chat_more_actions))
             more.focus(assertSuccess = false).assertIsFocused()
-            more.performClick()
-            text("Reset all").assertIsDisplayed().press(Key.Escape)
+            more.clickAndExpect { text("Reset all").assertIsDisplayed().press(Key.Escape) }
             compose.waitForIdle()
             more.assertIsFocused().performClick()
             text("Reset all").assertDisplayedAndClick()
             assertDisplayed("Reset all feature switches?")
-            compose.runOnIdle { focusManager.clearFocus(force = true) }
+            compose.runOnIdle {
+                focusManager.clearFocus(force = true)
+                hostFocused = false
+            }
             more.assertIsNotFocused()
             text("Cancel").clickAndSettle()
-            more.assertIsFocused().performClick()
-            assertDisplayed("Reset all")
+            assertMissing("Reset all feature switches?")
+            more.assertIsNotFocused()
+            compose.runOnIdle { hostFocused = true }
+            more.assertIsFocused().clickAndExpect { assertDisplayed("Reset all") }
             updateAndSettle { activeModel = nextModel }
             assertMissing("Reset all")
         }
@@ -852,60 +842,5 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             across.last() - across.first() + 1,
             down.last() - down.first() + 1,
         )
-    }
-}
-
-internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtifactResources(
-    wide: Boolean,
-    configureApi: (ChatListApiFixture, ArtifactApiFixture) -> Unit,
-    extraContent: (@Composable () -> Unit)? = null,
-    verify: (ArtifactApiFixture) -> Unit,
-) {
-    ChatListApiFixture().use { api ->
-        val artifacts = ArtifactApiFixture(api)
-        configureApi(api, artifacts)
-        val originRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-        val forwardedPart =
-            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Origin chat","runId":"$originRun"}"""
-        val payload = promptPartsPayload(forwardedPart)
-        val launch = testHistoryEvent(HISTORY_RUN, 1, type = "input.prompt", payload = payload)
-        val transcript = projectEvents(launch)
-        val store = ViewModelStore()
-        try {
-            val model = runOnUiThread {
-                store.testModel {
-                    ArtifactCatalogModel(api.service.artifacts) {
-                        throw AssertionError(it)
-                    }
-                }
-            }
-            setOkouContent {
-                val resources: @Composable () -> Unit = {
-                    ChatResourcesScreen(
-                        model = model,
-                        threadId = CHAT_PERSONAL,
-                        wide = wide,
-                        onClose = {},
-                        history =
-                            ConversationUiState(transcript = transcript, phase = HistoryPhase.Ready)
-                                .resourceHistory(onOpenWorkflow = null),
-                        resourceFocusKey = null,
-                        availableRelatedChats = mapOf(CHAT_IN_PROJECT to "Origin chat"),
-                        actions = rememberArtifactPreviewActions(onSource = {}),
-                        onResourceFocusTaken = {},
-                        onOpenLink = { _, _ -> },
-                    )
-                }
-                if (extraContent == null) resources()
-                else
-                    Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) { resources() }
-                        extraContent()
-                    }
-            }
-            verify(artifacts)
-        } finally {
-            runOnUiThread { store.clear() }
-        }
     }
 }

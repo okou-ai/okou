@@ -222,8 +222,7 @@ class ConnectorPolicySaveTest {
             assertTrue(primaryKey in store.state.value.pendingPolicies)
             store.awaitPendingCleared(primaryKey)
             assertEquals(1, reverifyAttempts.get())
-            assertTrue(store.state.value.policyFailures.isEmpty())
-            assertTrue(saved.isEmpty())
+            assertAllTrue(store.state.value.policyFailures.isEmpty(), saved.isEmpty())
             assertTrue(fixture.policyWriteChoices.isEmpty())
 
             fixture.onReverify = null
@@ -294,8 +293,7 @@ class ConnectorPolicySaveTest {
     private fun ConnectorMemberPolicyStore.saveCalendarPolicy(
         choice: PolicyChoice,
         connectionId: String = CONNECTOR_CALENDAR_PRIMARY,
-        confirmed: MemberPolicy? = allowedPolicy,
-    ) = savePolicy(calendarTarget, connectionId, choice, confirmed)
+    ) = savePolicy(calendarTarget, connectionId, choice, allowedPolicy)
 
     private suspend fun ConnectorMemberPolicyStore.awaitPendingCleared(key: ConnectorAccountKey) {
         withTimeout(10.seconds) { state.first { key !in it.pendingPolicies } }

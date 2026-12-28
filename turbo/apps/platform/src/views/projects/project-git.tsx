@@ -1,4 +1,3 @@
-import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -13,9 +12,9 @@ import {
 } from "@okouai/ui";
 import {
   useGet,
+  useSet,
   useLastLoadable,
   useLoadableState,
-  useSet,
 } from "ccstate-react";
 import {
   FileDiff,
@@ -38,30 +37,18 @@ import { useTranslation } from "react-i18next";
 import { openProjectGit$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { ResizeSeam } from "../okou-page/resize-seam.tsx";
 import { projects$ } from "../../signals/projects/projects.ts";
-import { localCodingAgents$ } from "../../signals/external/feature-switch.ts";
 import {
-  explicitLocalTab$,
   folderKey,
   gitSummaries$,
-  gitPanelReader$,
-  selectLocalTab$,
-  type LocalPanelTab,
-  type Reader,
+  gitPanelStatus$,
+  gitDetail$,
   type GitStatus,
   type GitStatusError,
   type GitSummary,
 } from "../../signals/projects/project-git.ts";
-import type { LocalAgentPanel } from "../../signals/projects/project-local-agent.ts";
-import {
-  LocalAgentApprovalSlot,
-  LocalAgentListView,
-  LocalAgentSidebarBadge,
-} from "./project-local-agents.tsx";
 import {
   hasChange,
-  hasGitSelection$,
   gitSelection$,
-  gitDetail$,
   selectGitFile$,
   type FileChoice,
   type ChangeKind,
@@ -126,7 +113,6 @@ export function ProjectGitSummary({
   list: boolean;
 }) {
   const summary = useGet(gitSummaries$).get(folderKey(project))?.summary;
-  const localAgentsEnabled = useGet(localCodingAgents$);
   const open = useSet(openProjectGit$);
   const { t } = useTranslation();
   const base = folderBasename(project.path ?? "");
@@ -166,12 +152,6 @@ export function ProjectGitSummary({
         )}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
-        {localAgentsEnabled && (
-          <LocalAgentSidebarBadge
-            connectionId={project.connectionId}
-            path={project.path}
-          />
-        )}
         <ChevronRight className="shrink-0" size={14} />
       </span>
     </button>
@@ -400,58 +380,6 @@ function CleanChanges() {
   );
 }
 
-function LocalPanelTabs({
-  activeTab,
-  changesCount,
-  localAgent,
-}: {
-  readonly activeTab: LocalPanelTab;
-  readonly changesCount: number;
-  readonly localAgent: LocalAgentPanel;
-}) {
-  const { t } = useTranslation();
-  const agentCount = useGet(localAgent.sessionCount$);
-  const selectTab = useSet(selectLocalTab$);
-  return (
-    <div className="shrink-0 px-3 pb-2">
-      <SegmentControl
-        size="xs"
-        className="w-full"
-        aria-label={t(($) => {
-          return $.projectGit.tabsLabel;
-        })}
-        value={activeTab}
-        onValueChange={(value: string) => {
-          if (value === "changes" || value === "agents") {
-            selectTab(value);
-          }
-        }}
-      >
-        <SegmentControlItem value="changes" className="flex-1 justify-center">
-          {t(($) => {
-            return $.projectGit.tabChanges;
-          })}
-          {changesCount > 0 && (
-            <span className="ml-1.5 font-mono text-[11px] tabular-nums opacity-75">
-              {changesCount}
-            </span>
-          )}
-        </SegmentControlItem>
-        <SegmentControlItem value="agents" className="flex-1 justify-center">
-          {t(($) => {
-            return $.projectGit.tabAgents;
-          })}
-          {agentCount > 0 && (
-            <span className="ml-1.5 font-mono text-[11px] tabular-nums opacity-75">
-              {agentCount}
-            </span>
-          )}
-        </SegmentControlItem>
-      </SegmentControl>
-    </div>
-  );
-}
-
 function ReviewChangesBody({
   status,
   ready,
@@ -471,39 +399,16 @@ function ReviewChangesBody({
   return null;
 }
 
-function resolveInitialTab(
-  result: ReturnType<typeof useLastLoadable<LocalPanelTab>>,
-): LocalPanelTab | null {
-  if (result.state === "hasData") {
-    return result.data;
-  }
-  return result.state === "hasError" ? "changes" : null;
-}
-
-function resolveGitStatus(
-  result: ReturnType<typeof useLastLoadable<GitStatus | GitStatusError>>,
-): GitStatus | GitStatusError | null {
-  if (result.state === "hasData") {
-    return result.data;
-  }
-  if (result.state === "hasError") {
-    return result.error instanceof NodeTunnelError ? "offline" : "failed";
-  }
-  return null;
-}
-
 function ReviewHeader({
   project,
   status,
   ready,
   loading,
-  showCount,
 }: {
   readonly project: Project;
   readonly status: GitStatus | GitStatusError | null;
   readonly ready: GitStatus | null;
   readonly loading: boolean;
-  readonly showCount: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -540,7 +445,7 @@ function ReviewHeader({
           className="size-4 shrink-0 motion-safe:animate-spin"
         />
       )}
-      {ready && ready.count > 0 && showCount && (
+      {ready && ready.count > 0 && (
         <span className="shrink-0 text-xs text-muted-foreground">
           {t(
             ($) => {
@@ -554,18 +459,17 @@ function ReviewHeader({
   );
 }
 
-function Review({ project, reader }: { project: Project; reader: Reader }) {
-  const localAgentsEnabled = useGet(localCodingAgents$);
-  const result = useLastLoadable(reader.status$);
-  const loading = useLoadableState(reader.status$) === "loading";
-  const explicitTab = useGet(explicitLocalTab$);
-  const hasSelection = useGet(hasGitSelection$);
-  const initialTab = resolveInitialTab(useLastLoadable(reader.initialTab$));
-  const status = resolveGitStatus(result);
+function Review({ project }: { project: Project }) {
+  const result = useLastLoadable(gitPanelStatus$);
+  const status =
+    result.state === "hasData"
+      ? result.data
+      : result.state === "hasError"
+        ? "offline"
+        : null;
+  const loading =
+    useLoadableState(gitPanelStatus$) === "loading" || status === null;
   const ready = typeof status === "object" ? status : null;
-  const activeTab: LocalPanelTab | null = localAgentsEnabled
-    ? (explicitTab ?? (hasSelection ? "changes" : initialTab))
-    : "changes";
 
   return (
     <>
@@ -574,30 +478,8 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
         status={status}
         ready={ready}
         loading={loading}
-        showCount={activeTab === "changes"}
       />
-      {localAgentsEnabled && (
-        <>
-          <LocalAgentApprovalSlot localAgent={reader.localAgent} />
-          {activeTab !== null && (
-            <LocalPanelTabs
-              activeTab={activeTab}
-              changesCount={ready?.count ?? 0}
-              localAgent={reader.localAgent}
-            />
-          )}
-        </>
-      )}
-      {activeTab === null ? (
-        <LoadingChanges />
-      ) : localAgentsEnabled && activeTab === "agents" ? (
-        <LocalAgentListView
-          localAgent={reader.localAgent}
-          connectionId={project.connectionId}
-        />
-      ) : (
-        <ReviewChangesBody status={status} ready={ready} />
-      )}
+      <ReviewChangesBody status={status} ready={ready} />
     </>
   );
 }
@@ -677,7 +559,6 @@ export function ProjectGitPanel({
   const project = useGet(projects$).find((p) => {
     return p.id === projectId;
   });
-  const reader = useGet(gitPanelReader$);
   if (!project?.path || !project.connectionId) {
     return (
       <>
@@ -702,11 +583,7 @@ export function ProjectGitPanel({
   return (
     <>
       {header(project.name)}
-      {reader ? (
-        <Review key={folderKey(project)} reader={reader} project={project} />
-      ) : (
-        <LoadingChanges />
-      )}
+      <Review key={folderKey(project)} project={project} />
     </>
   );
 }

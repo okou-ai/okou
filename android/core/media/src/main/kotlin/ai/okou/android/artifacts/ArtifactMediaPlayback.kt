@@ -10,6 +10,7 @@ import ai.okou.android.core.media.R
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedFloat
 import android.content.Context
@@ -17,7 +18,6 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +57,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -65,8 +67,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -103,9 +108,60 @@ fun formatArtifactPlaybackSpeed(speed: Float): String =
 
 private val SingleRowMinSliderWidth = 160.dp
 private val ControlBarGap = 4.dp
+private val ControlTarget = 48.dp
+private val SpeedPadding = 8.dp
+
+internal class PlaybackControlsLayout(
+    val timeStyle: TextStyle,
+    val speedStyle: TextStyle,
+    val timeSize: DpSize,
+    val speedWidth: Dp,
+    val singleRow: Boolean,
+    val separateTime: Boolean,
+    val height: Dp,
+)
+
+@Composable
+internal fun rememberPlaybackControlsLayout(widthPx: Int): PlaybackControlsLayout {
+    val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+    // Reserved at the heavier weight, so changing the speed does not move the bar.
+    val speedStyle =
+        MaterialTheme.typography.labelLarge.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum",
+        )
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(widthPx, measurer, density, timeStyle, speedStyle) {
+        with(density) {
+            // The duration can arrive after Play. Reserve hours on both sides from the first frame.
+            val time = measurer.measure("00:00:00 / 00:00:00", timeStyle, softWrap = false).size
+            val speed = measurer.measure("1.25x", speedStyle, softWrap = false).size
+            val target = ControlTarget.roundToPx()
+            val padding = SpeedPadding.roundToPx() * 2
+            val speedWidth = maxOf(target, speed.width + padding)
+            val actionsWidth = target * 2 + time.width + speedWidth + ControlBarGap.roundToPx() * 4
+            val singleRow = widthPx - actionsWidth >= SingleRowMinSliderWidth.roundToPx()
+            val separateTime = widthPx < actionsWidth
+            val actionsHeight = maxOf(target, speed.height + padding)
+            val rowHeight =
+                if (separateTime) actionsHeight + time.height else maxOf(actionsHeight, time.height)
+            PlaybackControlsLayout(
+                timeStyle = timeStyle,
+                speedStyle = speedStyle,
+                timeSize = DpSize(time.width.toDp(), time.height.toDp()),
+                speedWidth = speedWidth.toDp(),
+                singleRow = singleRow,
+                separateTime = separateTime,
+                height = (if (singleRow) rowHeight else target + rowHeight).toDp(),
+            )
+        }
+    }
+}
 
 @Stable
 class ArtifactMediaController(
+    val mediaKey: String?,
     val player: Player?,
     val opened: Boolean,
     val preparing: Boolean,
@@ -221,6 +277,8 @@ fun rememberArtifactMediaPlayer(
     }
 
     val playerMounted = playbackActive && playerActivated && opened && !failed && mediaKey != null
+    val mountedStream by
+        rememberUpdatedState(if (playerMounted && readableLocal == null) content else null)
     if (playerMounted) {
         DisposableEffect(mediaKey, lifecycle) {
             val host = context.applicationContext as ArtifactMediaHost
@@ -234,9 +292,9 @@ fun rememberArtifactMediaPlayer(
             var renewalJob: Job? = null
             var renewalConsumed = false
             val initialLocal = readableLocal
-            var loadedRemoteUrl: HttpUrl? = if (initialLocal == null) latestContent?.url else null
-            val remoteCacheKey: String? =
-                if (initialLocal == null) latestContent?.cacheKey else null
+            var fallbackKey: String? = null
+            var loadedRemoteUrl = mountedStream?.url
+            val remoteCacheKey = mountedStream?.cacheKey
 
             fun remoteMediaItem(url: HttpUrl): MediaItem =
                 MediaItem.Builder()
@@ -279,7 +337,8 @@ fun rememberArtifactMediaPlayer(
                         saveCurrentPosition(mediaPlayer)
                         if (initialLocal != null) {
                             localFailed = true
-                            if (latestContent == null) latestFailure()
+                            fallbackKey = latestContent?.cacheKey
+                            if (fallbackKey == null) latestFailure()
                             return
                         }
                         val failedUrl = loadedRemoteUrl
@@ -362,12 +421,16 @@ fun rememberArtifactMediaPlayer(
                 renewalJob?.cancel()
                 mediaPlayer.removeListener(listener)
                 saveCurrentPosition(mediaPlayer)
+                // A pause between the read error and replacement must still win.
+                startRequested =
+                    fallbackKey != null &&
+                        fallbackKey == mountedStream?.cacheKey &&
+                        mediaPlayer.playWhenReady
                 mediaPlayer.release()
                 if (player === mediaPlayer) player = null
                 playbackState = Player.STATE_IDLE
                 durationMs = C.TIME_UNSET
                 renewing = false
-                startRequested = false
             }
         }
     }
@@ -380,6 +443,7 @@ fun rememberArtifactMediaPlayer(
                 playbackState == Player.STATE_BUFFERING)
 
     return ArtifactMediaController(
+        mediaKey = mediaKey,
         player = if (playerMounted) player else null,
         opened = opened,
         preparing = preparing,
@@ -427,9 +491,10 @@ fun rememberArtifactMediaPlayer(
 
 @OptIn(UnstableApi::class)
 @Composable
-fun MediaPlaybackControlBar(
+internal fun MediaPlaybackControlBar(
     controller: ArtifactMediaController,
     active: Boolean,
+    layout: PlaybackControlsLayout,
     modifier: Modifier = Modifier,
     showBuffering: Boolean = false,
     bufferingTag: String = "artifact_audio_buffering",
@@ -437,49 +502,21 @@ fun MediaPlaybackControlBar(
     val playbackLabel = stringResource(R.string.artifact_play_media)
     val bufferingLabel = stringResource(R.string.artifact_preview_loading)
     val interactive = LocalDestinationInteractive.current && active
+    val resumed = rememberDestinationResumed()
     val reducedMotion = rememberReducedMotion()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val focusManager = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
     val player = controller.player
-    val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
-    // Reserved at the heavier weight, so changing the speed does not move the bar.
-    val speedStyle =
-        MaterialTheme.typography.labelLarge.copy(
-            fontWeight = FontWeight.SemiBold,
-            fontFeatureSettings = "tnum",
-        )
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val sampleTime =
-        if (controller.durationMs >= 3_600_000L) "00:00:00 / 00:00:00" else "00:00 / 00:00"
-    val reservedTimeWidth =
-        remember(measurer, density, timeStyle, sampleTime) {
-            with(density) {
-                measurer.measure(sampleTime, timeStyle, softWrap = false).size.width.toDp()
-            }
-        }
-    val reservedSpeedWidth =
-        remember(measurer, density, speedStyle) {
-            with(density) {
-                val width =
-                    measurer.measure("1.25x", speedStyle, softWrap = false).size.width.toDp()
-                maxOf(48.dp, width + 16.dp)
-            }
-        }
 
-    var speedMenuOpen by remember { mutableStateOf(false) }
+    var speedMenuOpen by remember(interactive, controller.mediaKey) { mutableStateOf(false) }
     var speedFocused by remember { mutableStateOf(false) }
-    var restoreSpeedFocus by remember { mutableStateOf(false) }
+    var restoreSpeedFocus by remember(interactive, controller.mediaKey) { mutableStateOf(false) }
     val speedFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(interactive) {
-        if (!interactive) {
-            speedMenuOpen = false
-            restoreSpeedFocus = false
-        }
-    }
-    LaunchedWhenInteractive(speedMenuOpen, restoreSpeedFocus, interactive) {
+    LaunchedWhenInteractive(speedMenuOpen, restoreSpeedFocus, enabled = interactive) {
         if (!speedMenuOpen && restoreSpeedFocus) {
             restoreSpeedFocus = false
-            if (interactive) speedFocusRequester.requestFocus()
+            speedFocusRequester.restoreFocusIfKeyboard(inputMode)
         }
     }
 
@@ -566,13 +603,17 @@ fun MediaPlaybackControlBar(
     }
 
     @Composable
-    fun durationControl(readyPlayer: Player) {
-        ProvideTextStyle(timeStyle) {
-            PositionAndDurationText(
-                player = readyPlayer,
-                separator = " / ",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    fun durationControl() {
+        Box(Modifier.size(layout.timeSize), contentAlignment = Alignment.CenterStart) {
+            if (player != null && controller.hasDuration) {
+                ProvideTextStyle(layout.timeStyle) {
+                    PositionAndDurationText(
+                        player = player,
+                        separator = " / ",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 
@@ -592,26 +633,28 @@ fun MediaPlaybackControlBar(
         Box {
             TextButton(
                 onClick = {
-                    if (interactive) {
-                        restoreSpeedFocus = speedFocused
+                    if (interactive && resumed) {
+                        if (speedFocused) focusManager.clearFocus()
+                        restoreSpeedFocus = true
                         speedMenuOpen = true
                     }
                 },
                 modifier =
-                    Modifier.sizeIn(minWidth = reservedSpeedWidth, minHeight = 48.dp)
+                    Modifier.width(layout.speedWidth)
+                        .heightIn(min = ControlTarget)
                         .focusRequester(speedFocusRequester)
                         .onFocusChanged { speedFocused = it.isFocused }
                         .semantics { contentDescription = speedDescription }
                         .testTag("artifact_media_speed"),
                 colors = ButtonDefaults.textButtonColors(contentColor = speedColor),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(SpeedPadding),
             ) {
                 Text(
                     text = speedText,
                     modifier = Modifier.clearAndSetSemantics {},
                     style =
-                        if (changed) speedStyle
-                        else speedStyle.copy(fontWeight = FontWeight.Medium),
+                        if (changed) layout.speedStyle
+                        else layout.speedStyle.copy(fontWeight = FontWeight.Medium),
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -672,68 +715,21 @@ fun MediaPlaybackControlBar(
     }
 
     InputLayer(interactive, modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val singleRowSliderWidth =
-                maxWidth -
-                    48.dp -
-                    48.dp -
-                    reservedTimeWidth -
-                    reservedSpeedWidth -
-                    ControlBarGap * 4
-            val twoRowActionsWidth =
-                48.dp + reservedTimeWidth + reservedSpeedWidth + 48.dp + ControlBarGap * 4
-            when {
-                singleRowSliderWidth >= SingleRowMinSliderWidth ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        playPauseAction()
-                        sliderControl(Modifier.weight(1f))
-                        if (player != null && controller.hasDuration) {
-                            durationControl(player)
-                        }
-                        speedControl()
-                        muteControl()
-                    }
-                twoRowActionsWidth <= maxWidth ->
-                    Column(Modifier.fillMaxWidth()) {
-                        sliderControl(Modifier.fillMaxWidth())
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            playPauseAction()
-                            if (player != null && controller.hasDuration) {
-                                durationControl(player)
-                            }
-                            Spacer(Modifier.weight(1f))
-                            speedControl()
-                            muteControl()
-                        }
-                    }
-                else ->
-                    Column(Modifier.fillMaxWidth()) {
-                        sliderControl(Modifier.fillMaxWidth())
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            playPauseAction()
-                            Spacer(Modifier.weight(1f))
-                            speedControl()
-                            muteControl()
-                        }
-                        if (player != null && controller.hasDuration) {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                durationControl(player)
-                            }
-                        }
-                    }
+        Column(Modifier.fillMaxWidth()) {
+            if (!layout.singleRow) sliderControl(Modifier.fillMaxWidth())
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = ControlTarget),
+                horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                playPauseAction()
+                if (layout.singleRow) sliderControl(Modifier.weight(1f))
+                if (!layout.separateTime) durationControl()
+                if (!layout.singleRow) Spacer(Modifier.weight(1f))
+                speedControl()
+                muteControl()
             }
+            if (layout.separateTime) durationControl()
         }
     }
 }

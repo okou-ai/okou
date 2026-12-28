@@ -1,4 +1,5 @@
 import type { CustomConnectorPermissionBundleRef } from "@okouai/api-contracts/contracts/custom-connectors";
+import type { FEISHU_MINUTES_OAUTH_SCOPES } from "@okouai/api-contracts/validators/feishu-connect";
 import type {
   ExpandedFirewallConfig,
   FirewallPolicyValue,
@@ -16,6 +17,17 @@ type FirewallPermissions = NonNullable<
 >;
 
 const approvalMethods = ["GET", "POST", "PUT", "PATCH"] as const;
+const minutesRules = {
+  "minutes:minutes.search:read": "POST /minutes/v1/minutes/search",
+  "minutes:minutes.basic:read": "GET /minutes/v1/minutes/{minute_token}",
+  "minutes:minutes.artifacts:read":
+    "GET /minutes/v1/minutes/{minute_token}/artifacts",
+  "minutes:minutes.transcript:export":
+    "GET /minutes/v1/minutes/{minute_token}/transcript",
+  "vc:meeting.meetingid:read": "GET /vc/v1/meetings/list_by_no",
+  "vc:note:read": "GET /vc/v1/notes/{note_id}",
+} satisfies Record<(typeof FEISHU_MINUTES_OAUTH_SCOPES)[number], string>;
+
 const approvalAreas = [
   "contact",
   "im",
@@ -206,12 +218,16 @@ export const FEISHU_CUSTOM_CONNECTOR_DEFAULT_POLICIES = Object.fromEntries(
   }),
 ) satisfies Readonly<Record<string, FirewallPolicyValue>>;
 
-function isManagedFeishuCustomConnector(args: {
+export interface FeishuConnectorIdentity {
   readonly slug: string;
   readonly authMode: string;
   readonly oauthProviderAdapter: string | null;
   readonly prefixTemplates: readonly string[];
-}): boolean {
+}
+
+function isManagedFeishuCustomConnector(
+  args: FeishuConnectorIdentity,
+): boolean {
   return (
     FEISHU_MANAGED_CONNECTOR_SLUG_PATTERN.test(args.slug) &&
     args.authMode === "oauth" &&
@@ -224,13 +240,33 @@ function isManagedFeishuCustomConnector(args: {
   );
 }
 
-export function effectiveCustomConnectorPermissionBundleRef(args: {
-  readonly slug: string;
-  readonly authMode: string;
-  readonly oauthProviderAdapter: string | null;
-  readonly prefixTemplates: readonly string[];
-  readonly permissionBundleRef: CustomConnectorPermissionBundleRef | null;
-}): CustomConnectorPermissionBundleRef | null {
+// Lark and explicit references share this bundle, but only the managed
+// Feishu user connection can use the Minutes endpoints.
+export function feishuConnectorPermissions(
+  connector?: FeishuConnectorIdentity,
+): FirewallPermissions {
+  if (
+    !connector ||
+    connector.prefixTemplates[0] !== FEISHU_API_PREFIX ||
+    !isManagedFeishuCustomConnector(connector)
+  ) {
+    return [...FEISHU_CUSTOM_CONNECTOR_PERMISSIONS];
+  }
+  return FEISHU_CUSTOM_CONNECTOR_PERMISSIONS.map((permission) => {
+    return permission.name === "standard:use"
+      ? {
+          ...permission,
+          rules: [...permission.rules, ...Object.values(minutesRules)],
+        }
+      : permission;
+  });
+}
+
+export function effectiveCustomConnectorPermissionBundleRef(
+  args: FeishuConnectorIdentity & {
+    readonly permissionBundleRef: CustomConnectorPermissionBundleRef | null;
+  },
+): CustomConnectorPermissionBundleRef | null {
   return isManagedFeishuCustomConnector(args)
     ? FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF
     : args.permissionBundleRef;

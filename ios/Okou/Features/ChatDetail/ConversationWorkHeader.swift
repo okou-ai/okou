@@ -38,7 +38,7 @@ struct ConversationWorkHeader: View {
     let summary = timeLabel(at: date)
     if section.isCollapsible {
       Button(action: toggle) { label(summary) }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle()
         .accessibilityLabel(expanded ? "Collapse work history" : "Expand work history")
         .accessibilityValue(
           Text(

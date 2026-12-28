@@ -94,7 +94,7 @@ private struct PermissionActionCardContent: View {
         status: status
       )
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("permission-review")
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("permission-action-card")

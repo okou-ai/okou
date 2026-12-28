@@ -172,7 +172,7 @@ class ConversationActionCardsTest {
                 val jsonText = """"name":{"type":"string","title":"Display name"}"""
                 val form = elicitationFixtureRequest(jsonText, """"name"""")
                 runStep { elicitationModel.activate(form) }
-                val review = Overlay.Form(form)
+                val review = ConversationFormOverlay(form, elicitationModel)
                 assertFalse(cards.showOverlay(review))
                 assertNull(elicitationModel.currentCard(form).editor)
                 cards.onConversationChanged(browserInputRequest.threadId)
@@ -233,14 +233,9 @@ class ConversationActionCardsTest {
             val overlays = ConversationCardOverlaySlot()
             val cards =
                 harness.cards(overlays = overlays) { scope ->
+                    val continuation = ChatActionContinuation(TestChatComposerService())
                     val remoteDeviceActionModel =
-                        RemoteDeviceActionModel(
-                            service,
-                            ChatActionContinuation(TestChatComposerService()),
-                            scope,
-                            {},
-                            { throw it },
-                        )
+                        RemoteDeviceActionModel(service, continuation, scope, {}, { throw it })
                     ConversationActionCardStores(remoteDeviceActions = remoteDeviceActionModel)
                 }
             val remote = checkNotNull(cards.remoteDeviceActions)
@@ -302,16 +297,17 @@ class ConversationActionCardsTest {
             val authId = "auth-card"
             connectorCards.activate(authId, gmailRequest(null))
             val ready = connectorCards.entries.first { it[authId]?.phase == Phase.Ready }
+            val items = listOf(Permission("github", "repo:read"))
             val permissions =
                 CardAction.Permissions(
-                    listOf(Permission("github", "repo:read")),
+                    items,
                     allow = true,
                     duration = PermissionDuration.Day,
                     batch = false,
                 )
             val cardRequest = CardRequest(threadId, null, permissions)
             val permissionReview = Overlay.Permissions("permission-card", cardRequest)
-            val interaction = ConversationInteraction(threadId, null, cards) { true }
+            val interaction = ConversationInteraction(threadId, null, cards.builtInCards) { true }
             assertTrue(cards.showOverlay(permissionReview))
             assertFalse(interaction.canAct())
             assertFalse(overlay.tryAcquire(ConversationAuthorizationOwner.ConnectorCard, "gmail"))
@@ -373,7 +369,7 @@ class ConversationActionCardsTest {
             val overlays = ConversationCardOverlaySlot()
             val cards = harness.cards(ConversationActionCardStores(), overlays = overlays)
 
-            val interaction = ConversationInteraction(threadId, null, cards) { true }
+            val interaction = ConversationInteraction(threadId, null, cards.builtInCards) { true }
             assertTrue(overlays.show(Overlay.GmailAuthorization))
             assertTrue(interaction.canAct())
             assertTrue(overlays.close(Overlay.GmailAuthorization))
@@ -404,8 +400,7 @@ class ConversationActionCardsTest {
             assertTrue(cards.showMailReview(mailReview))
             assertTrue(overlays.show(Overlay.MailAuthorization))
             cards.dismissOverlays()
-            assertNull(cards.activeOverlay)
-            assertNull(cards.overlayState.value.suspendedMailReview)
+            assertAllNull(cards.activeOverlay, cards.overlayState.value.suspendedMailReview)
             assertNull(cards.overlayState.value.focusReturnTarget)
             assertFalse(cards.isMailReviewActive(mailReview))
 
@@ -491,10 +486,8 @@ class ConversationActionCardsTest {
             }
 
             connectorModel.entries.first { it[cardId]?.phase == Phase.Applied }
-            assertNull(connectorModel.authorizing.value)
-            assertNull(overlay.owner.value)
-            assertNull(sharedConnector.uiState.value.slug)
-            assertNull(sharedConnector.uiState.value.action)
+            assertAllNull(connectorModel.authorizing.value, overlay.owner.value)
+            assertAllNull(sharedConnector.uiState.value.slug, sharedConnector.uiState.value.action)
             assertFalse(mailModel.isOverlayOccupiedByOtherOwner())
             assertEquals(CONNECTOR_CALENDAR, directory.uiState.value.slug)
 
@@ -678,8 +671,7 @@ class ConversationActionCardsTest {
             val id = "30000000-0000-4000-8000-000000000023"
             val _ = model.openGmail(id)
             connector.startAndHoldGmailVerification(fixture) {
-                history.value = historyWithInput(threadId, id, Delivery.Revoked)
-                runCurrent()
+                runStep { history.value = historyWithInput(threadId, id, Delivery.Revoked) }
                 model.hideAuthorizationForNavigation()
                 assertEquals(false, model.authorizing.value?.presented)
                 model.deactivate(id)
@@ -692,8 +684,7 @@ class ConversationActionCardsTest {
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, settled.verifiedConnectionId)
             assertEquals(FollowupState.Revoked, settled.followup)
             assertTrue(composer.writes.isEmpty())
-            assertNull(model.authorizing.value)
-            assertNull(overlay.owner.value)
+            assertAllNull(model.authorizing.value, overlay.owner.value)
         }
 
     @Test
@@ -726,8 +717,7 @@ class ConversationActionCardsTest {
             }
 
             mailModel.reconnect.first { it == null }
-            assertNull(overlay.owner.value)
-            assertNull(sharedConnector.uiState.value.slug)
+            assertAllNull(overlay.owner.value, sharedConnector.uiState.value.slug)
             connectorModel.observe(cardId, request).first { it.canOpenAuthorization }
             connectorModel.openAuthorization(cardId, ready.entry)
             connectorModel.authorizing.first { it?.presented == true }
@@ -759,8 +749,7 @@ class ConversationActionCardsTest {
             runCurrent()
             assertEquals(beforeUnrelated, emissions.size)
 
-            history.value = historyWithInput(otherThreadId, cardA, Delivery.Revoked)
-            runCurrent()
+            runStep { history.value = historyWithInput(otherThreadId, cardA, Delivery.Revoked) }
             assertEquals(beforeUnrelated, emissions.size)
             assertEquals(FollowupState.Idle, model.currentCard(cardA).entry?.followup)
 

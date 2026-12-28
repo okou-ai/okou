@@ -231,7 +231,6 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         contentChangeKey: () -> Any? = { null },
         newChatEnabled: () -> Boolean = { true },
         newChat: () -> Unit = {},
-        openProjectCreation: (() -> Unit)? = null,
         feedback: @Composable () -> Unit = {},
         content: @Composable (LazyListState, Dp, (@Composable () -> Unit)?) -> Unit = { _, _, _ ->
             Box(Modifier.fillMaxWidth())
@@ -253,7 +252,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
                 contentChangeKey = contentChangeKey(),
                 newChatEnabled = newChatEnabled(),
                 newChat = newChat,
-                openProjectCreation = openProjectCreation,
+                openProjectCreation = null,
                 feedback = feedback,
             ) { _, bottomSpace, inline ->
                 content(listState, bottomSpace, inline)

@@ -322,6 +322,7 @@ private struct PersonalSubscriptionsContent: View {
         .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
         .contentShape(Rectangle())
     }
+    .okouHoverEffect(.circle)
     .accessibilityLabel("Account actions")
   }
 }

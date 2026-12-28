@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -51,7 +50,11 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 .trimIndent()
         val message = testReply(markdown, id = "reply-markdown", runId = "run-1", sourceSeqId = 2L)
         var dark by mutableStateOf(false)
-        compose.setContent { OkouTheme(dark = dark) { ConversationShareMessage(message) } }
+        compose.setContent {
+            OkouTheme(dark = dark) {
+                ConversationShareMessage(message, artifactParser = WorkspaceArtifactParser)
+            }
+        }
         val linksLine =
             "Read the release notes, https://example.org/changelog, https://example.org/docs, previous thread, and mail draft."
         val artifactsLine = "Artifacts: Q1 deck, ab12cd34ef.pdf, and budget.xlsx."
@@ -138,7 +141,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 val visit = remember {
                     ConversationShareVisit(
                         CHAT_PERSONAL,
-                        api.service,
+                        api.service.conversationSharing,
                         scope,
                         { history },
                         { true },
@@ -166,8 +169,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             assertDisplayedWithout(text(html), tag(preview))
             compose.runOnIdle { host = MarkdownHtmlPreviewHost { CompletableDeferred(false) } }
             waitTag("conversation_code_card")
-            partialText(html).assertIsDisplayed()
-            tag(preview).assertDoesNotExist()
+            assertDisplayedWithout(partialText(html), tag(preview))
         }
     }
 
@@ -319,7 +321,11 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 sourceSeqId = 8L,
             )
         var dark by mutableStateOf(false)
-        compose.setContent { OkouTheme(dark = dark) { ConversationShareMessage(message) } }
+        compose.setContent {
+            OkouTheme(dark = dark) {
+                ConversationShareMessage(message, artifactParser = WorkspaceArtifactParser)
+            }
+        }
         fun assertHierarchyAndColors(isDark: Boolean) {
             val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             assertSubstringsAbsent("launch-plan.md", "Private profile")
@@ -542,9 +548,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             val tolerance = 1.01f / 255f
             assertTrue(
                 "Expected focus outline $expected, saw $actual",
-                abs(actual.red - expected.red) <= tolerance &&
-                    abs(actual.green - expected.green) <= tolerance &&
-                    abs(actual.blue - expected.blue) <= tolerance,
+                isRgbClose(actual, expected, tolerance),
             )
         }
         row.focus(assertSuccess = false).assertIsFocused()

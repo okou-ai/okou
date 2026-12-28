@@ -4,7 +4,6 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
-  useLoadableState,
   useSet,
 } from "ccstate-react";
 import type { ReactNode } from "react";
@@ -25,10 +24,7 @@ import { useTranslation } from "react-i18next";
 import { captureRecommendedFollowupSelected } from "../../lib/posthog.ts";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
-import {
-  mergeMentionSuggestions,
-  type ComposerChatThreadSuggestionResult,
-} from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
+import { mergeMentionSuggestions } from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { ComposerMentionSuggestionMenu } from "./chat-thread-suggestion.tsx";
@@ -477,8 +473,8 @@ interface ComposerSuggestionMenuState {
   readonly searchActions: readonly SlashAction[];
   readonly showWorkflows: boolean;
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
-  readonly mentionsLoading: boolean;
   readonly showMentions: boolean;
+  readonly mentionsLoading: boolean;
   readonly highlightSuggestion: (index: number) => void;
   readonly selectWorkflow: (workflow: ComposerSlashWorkflow) => void;
   readonly selectChatThread: (chatThread: ComposerChatThreadSuggestion) => void;
@@ -583,68 +579,23 @@ function useComposerWorkflowSuggestions(
   };
 }
 
-/**
- * The @-mention menu shows results for the current query. Project and chat
- * rows show as soon as they are ranked; while the Project's artifacts are still
- * loading or being searched for, a placeholder row holds their place. A query
- * with no match keeps the menu open to say so.
- */
 function useComposerMentionSuggestions(
   composer: ComposerSignals,
   slashRange: { readonly query: string } | null,
 ) {
-  const chatThreadRange = useGet(
-    composer.suggestion.activeChatThreadSuggestionRange$,
-  );
-  // The last result stays while the same query refreshes (a catalog change or
-  // a directory search), so its rows and the selection over them hold still.
+  const result = useGet(composer.suggestion.chatThreadSuggestions$);
   const directory = useLoadable(composer.suggestion.computers$);
-  const computers = directory.state === "hasData" ? directory.data : [];
-  const merged = useLastResolved(composer.suggestion.chatThreadSuggestions$);
-  const mergedState = useLoadableState(
-    composer.suggestion.chatThreadSuggestions$,
-  );
-  const local = useLastResolved(
-    composer.suggestion.localChatThreadSuggestions$,
-  );
-  const artifactsActive = useGet(composer.suggestion.artifactMentionsActive$);
-  const scopeKey = useGet(composer.suggestion.chatThreadSuggestionScopeKey$);
-  function current(
-    result: ComposerChatThreadSuggestionResult | undefined,
-  ): result is ComposerChatThreadSuggestionResult {
-    return (
-      chatThreadRange !== null &&
-      result !== undefined &&
-      result.query === chatThreadRange.query &&
-      result.scopeKey === scopeKey
-    );
-  }
-  let chatThreads: readonly ComposerChatThreadSuggestion[] = [];
-  let loading = false;
-  let resolved = false;
-  if (current(merged)) {
-    chatThreads = mergeMentionSuggestions(merged, computers);
-    // Artifacts that became part of this query after its first rows (the
-    // Project's candidates load once the query starts) are still to come.
-    loading =
-      merged.artifactsPending === true ||
-      (artifactsActive &&
-        mergedState === "loading" &&
-        !chatThreads.some((row) => {
-          return row.kind === "artifact";
-        }));
-    resolved = true;
-  } else if (current(local) && artifactsActive && mergedState !== "hasError") {
-    // The query's artifacts are on their way; a failed load keeps the menu's
-    // previous behavior and is reported where the query started it.
-    chatThreads = mergeMentionSuggestions(local, computers);
-    loading = true;
-    resolved = true;
-  }
+  const artifacts = useLoadable(composer.suggestion.artifacts$);
   return {
-    chatThreads,
-    loading,
-    showMentions: slashRange === null && chatThreadRange !== null && resolved,
+    chatThreads: mergeMentionSuggestions(
+      result,
+      directory.state === "hasData" ? directory.data : [],
+      artifacts.state === "hasData" ? (artifacts.data ?? []) : [],
+    ),
+    mentionsLoading:
+      artifacts.state === "loading" ||
+      (artifacts.state === "hasData" && artifacts.data === null),
+    showMentions: slashRange === null && result.query !== null,
   };
 }
 
@@ -925,8 +876,8 @@ function useComposerSuggestionMenu({
     searchActions,
     showWorkflows,
     chatThreads,
-    mentionsLoading: mentions.loading,
     showMentions,
+    mentionsLoading: mentions.mentionsLoading,
     highlightSuggestion: setSelectedIndex,
     selectWorkflow: insertWorkflow,
     selectChatThread: insertChatThread,
@@ -1000,11 +951,8 @@ function ComposerSuggestionSession({
     );
   };
   const setSlashHintMenuRef = useSet(composer.suggestion.setSlashHintMenuRef$);
-  const artifactsActive = useGet(composer.suggestion.artifactMentionsActive$);
   const setMentionHintMenuRef = useSet(
-    artifactsActive
-      ? composer.suggestion.setArtifactMentionHintMenuRef$
-      : composer.suggestion.setComputerMentionHintMenuRef$,
+    composer.suggestion.setComputerMentionHintMenuRef$,
   );
 
   return (

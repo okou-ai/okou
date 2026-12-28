@@ -1,10 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
@@ -50,19 +50,19 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         handleLater()
         awaitText(NEXT_SUGGESTION_TITLE)
         handleLater()
-        awaitText(str(R.string.for_you_automation_paused))
+        awaitText(str(ForYouR.string.for_you_automation_paused))
         val request = LatchGate()
         feed.failDismiss = true
         feed.beforeDismiss = { request.hold() }
-        val dismiss = text(str(R.string.for_you_dismiss))
-        val enable = text(str(R.string.for_you_enable))
+        val dismiss = text(str(ForYouR.string.for_you_dismiss))
+        val enable = text(str(ForYouR.string.for_you_enable))
         releaseLatches(request.release) {
             clickBeforeNextFrame(dismiss.performScrollTo(), enable)
             waitUntilMainIdle { request.started.count == 0L }
             dismiss.assertIsNotEnabled().assert(politeLiveRegion)
             enable.assertIsNotEnabled().assert(politeLiveRegion.not())
         }
-        awaitText(str(R.string.for_you_action_failed))
+        awaitText(str(ForYouR.string.for_you_action_failed))
         dismiss.assertIsEnabled().assert(politeLiveRegion.not())
         enable.assertIsEnabled()
         assertEquals(listOf(PAUSED_AUTOMATION), feed.dismissals)
@@ -81,15 +81,12 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
             assertTrue(oldSend())
         }
         waitDesc(str(ComposerR.string.composer_message))
-        assertTrue(feed.composer.inputs.isEmpty())
-        assertTrue(feed.consumes.isEmpty())
+        assertAllTrue(feed.composer.inputs.isEmpty(), feed.consumes.isEmpty())
 
-        tag("for_you_entry").performClick()
-        awaitText(FIRST_SUGGESTION_TITLE)
+        tag("for_you_entry").clickAndExpect { awaitText(FIRST_SUGGESTION_TITLE) }
         preset.scrollAndClick()
         awaitText(NEXT_SUGGESTION_TITLE)
-        assertEquals(1, feed.consumes.size)
-        assertEquals(1, feed.composer.created.size)
+        assertEachCount(1, feed.consumes.size, feed.composer.created.size)
         val actual = feed.composer.inputs.values.single().str("prompt")
         assertEquals("Organize the interview notes.", actual)
     }
@@ -97,22 +94,19 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
     @Test
     fun hiddenCardActionsCannotReplaceOrDiscardTheDirectionDraft() {
         openFeed()
-        val card = compose.runOnIdle { forYouModel().state.value.current as ForYouCard.Suggestion }
-        val preset =
-            ForYouAction.Choose(card.content.options.single { it.threadId == CHAT_PERSONAL })
-        val later = ForYouAction.Respond(ForYouFeedbackRequestKind.LATER)
+        val card = compose.runOnIdle { forYouModel().state.value }
+        val preset = card.presetAction(CHAT_PERSONAL)
+        val later = card.laterAction()
         openDirectionEditor()
         input.performTextInput("Write a different note")
         // Deliver the actions after the editor has removed the original buttons.
         compose.runOnIdle {
             val model = forYouModel()
-            model.act(card.id, preset)
-            model.act(card.id, later)
+            model.preset()
+            model.later()
         }
-        send.assertEnabledAndClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
-        assertTrue(feed.consumes.isEmpty())
-        assertTrue(feed.feedback.isEmpty())
+        send.assertIsEnabled().clickAndExpect { awaitText(NEXT_SUGGESTION_TITLE) }
+        assertAllTrue(feed.consumes.isEmpty(), feed.feedback.isEmpty())
         val accepted = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
         assertEquals("Write a different note", accepted.str("prompt"))
@@ -125,9 +119,9 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         input.performTextInput("Keep my note")
         closeDirection()
         dockDismiss.performClick()
-        val done = text(str(R.string.for_you_feedback_done)).performScrollTo().clickAction()
+        val done = text(str(ForYouR.string.for_you_feedback_done)).performScrollTo().clickAction()
         compose.runOnIdle {
-            forYouModel().showFeedback(FIRST_SUGGESTION, false)
+            forYouModel().cancelFeedback(FIRST_SUGGESTION)
             assertTrue(done())
         }
         openDirectionEditor()
@@ -142,8 +136,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         openDirectionEditor()
         input.performTextInput("Card note")
         val chat = awaitTagNode("chat_$CHAT_PERSONAL")
-        chat.performClick()
-        waitDesc(str(ComposerR.string.composer_message))
+        chat.clickAndExpect { waitDesc(str(ComposerR.string.composer_message)) }
         input.performTextInput("Chat draft")
 
         val openCard = tag("for_you_entry").clickAction()
@@ -155,11 +148,9 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         }
         awaitDestination("Personal chat")
         input.assertTextContains("Card note")
-        send.assertEnabledAndClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
+        send.assertIsEnabled().clickAndExpect { awaitText(NEXT_SUGGESTION_TITLE) }
 
-        chat.performClick()
-        waitDesc(str(ComposerR.string.composer_message))
+        chat.clickAndExpect { waitDesc(str(ComposerR.string.composer_message)) }
         input.assertTextContains("Chat draft")
         val accepted = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
@@ -175,11 +166,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         openDirection()
         input.performTextInput("@pers")
         val choice = str(ComposerR.string.composer_mention_chat_item, "Personal chat")
-        awaitDescription(choice, 8_000).performClick()
-        input.assertRawDraft("@Personal chat ")
+        awaitDescription(choice, 8_000).clickAndExpect { input.assertRawDraft("@Personal chat ") }
         input.assertTextContains("Chat", substring = true)
-        send.assertEnabledAndClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
+        send.assertIsEnabled().clickAndExpect { awaitText(NEXT_SUGGESTION_TITLE) }
         val accepted = feed.composer.inputs.values.single()
         val feedback = accepted.parts().single { it.str("type") == "feedback" }
         val firstNote = feedback.getValue("note").jsonArray.first().jsonObject
@@ -188,19 +177,38 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertEquals("[Personal chat](/chats/$CHAT_PERSONAL) ", accepted.str("prompt"))
     }
 
-    @Test fun aFailedAnswerIsSaidOnThePageAndCanBeGivenAgain() = resubmitLastAnswer()
-
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h340dp")
-    fun everyAnswerCanBeReachedInAShortWindowAtLargeTextSize() = withLargeText {
-        resubmitLastAnswer()
+    fun aFailedAnswerIsSaidOnThePageAndCanBeGivenAgain() {
+        val fixture = feed
+        fixture.failFeedback = true
+        openFeed()
+        fun answer() {
+            dockDismiss.performClick()
+            text(label(ForYouR.string.for_you_feedback_dismiss))
+                .scrollAndAssertDisplayed()
+                .performTouchInput { click() }
+        }
+        answer()
+        val failure = text(label(ForYouR.string.for_you_action_failed))
+        compose.waitUntil(10_000) { failure.fetchSemanticsNodeOrNull() != null }
+        failure.assertIsDisplayed()
+        assertEquals(1, fixture.feedback.size)
+        text(label(UiR.string.okou_retry)).assertDoesNotExist()
+        fixture.failFeedback = false
+        dockDismiss.assertIsEnabled()
+        answer()
+        awaitCardTitle(NEXT_SUGGESTION_TITLE)
+        assertEquals(2, fixture.feedback.size)
+        assertEquals(fixture.feedback[0], fixture.feedback[1])
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w600dp-h210dp")
-    fun everyAnswerCanBeReachedInAVeryShortWindowAtLargeTextSize() = withLargeText {
-        resubmitLastAnswer()
-    }
+    @Config(qualifiers = "en-rUS-w400dp-h340dp", fontScale = 2f)
+    fun everyAnswerCanBeReachedInAShortWindowAtLargeTextSize() = checkLargeTextAnswers()
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h210dp", fontScale = 2f)
+    fun everyAnswerCanBeReachedInAVeryShortWindowAtLargeTextSize() = checkLargeTextAnswers()
 
     @Test
     fun choosingAnAnswerClosesTheMenuAndHoldsTheCardUntilItIsSaved() {
@@ -213,9 +221,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         // The menu opens at the button instead of covering the page.
         assertTrue(menu.displayedBounds().right <= anchor.right + 4.dp)
         releaseLatches(requestGate.release) {
-            text(label(R.string.for_you_feedback_dismiss)).performScrollTo().performTouchInput {
-                click()
-            }
+            text(label(ForYouR.string.for_you_feedback_dismiss))
+                .performScrollTo()
+                .performTouchInput {
+                    click()
+                }
             compose.waitUntil(10_000) { requestGate.started.count == 0L }
             menu.assertDoesNotExist()
             tag("for_you_card_title").assertTextContains(FIRST_SUGGESTION_TITLE)
@@ -258,15 +268,14 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val restingDock = dockWrite.bounds()
         val input = tag("message_input")
         compose.runWithManualClock {
-            compose.runOnIdle { forYouModel().act(FIRST_SUGGESTION, ForYouAction.OpenDirection) }
+            compose.runOnIdle { forYouModel().openDirection(FIRST_SUGGESTION) }
             waitUntilMainIdle { forYouModel().state.value.direction != null }
             advanceFrame()
             advance(96)
             // Part way, the directions are still leaving while the input is already growing.
             assertExists(option, input)
-            advance(1_000)
-            assertMissing(option, dockWrite)
-            compose.runOnIdle { forYouModel().closeDirection(FIRST_SUGGESTION) }
+            advanceAndExpect(1_000) { assertMissing(option, dockWrite) }
+            compose.runOnIdle { forYouModel().cancelDirection(FIRST_SUGGESTION) }
             advanceFrame()
             advance(96)
             // And back the same way: the input is still folding while the directions return.
@@ -294,11 +303,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         await(inbox and SemanticsMatcher.expectValue(unread, "1 unread card"))
         val entry = tag("for_you_entry")
         entry.performClick()
-        val title = str(R.string.for_you_credit_expiry_week)
+        val title = str(ForYouR.string.for_you_credit_expiry_week)
         await(hasText(title))
         await(inbox and SemanticsMatcher.keyNotDefined(unread))
         assertEquals(listOf(EXPIRING_CREDITS), feed.reads)
-        val acknowledge = text(str(R.string.for_you_credit_expiry_acknowledge))
+        val acknowledge = text(str(ForYouR.string.for_you_credit_expiry_acknowledge))
         val bounds = acknowledge.bounds()
         val hit = acknowledge.fetchSemanticsNode().touchBoundsInRoot
         assertTrue(
@@ -317,14 +326,14 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
         compose.waitUntil(10_000) { hasAny(snackbar, useUnmergedTree = true) }
-        assertDisplayed(str(R.string.for_you_credit_expiry_acknowledge_failed), title)
+        assertDisplayed(str(ForYouR.string.for_you_credit_expiry_acknowledge_failed), title)
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
         acknowledge.assertDisplayedAndEnabled()
         assertEquals(bounds, acknowledge.bounds())
         entry.assert(SemanticsMatcher.keyNotDefined(unread))
         feed.failDismiss = false
         acknowledge.performTouchInput { click() }
-        await(hasText(str(R.string.for_you_empty)))
+        await(hasText(str(ForYouR.string.for_you_empty)))
         acknowledge.assertDoesNotExist()
         assertNoSnackbar()
         entry.assert(SemanticsMatcher.keyNotDefined(unread))
@@ -337,15 +346,13 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         application.releaseSummary.countDown()
         val personalChat = hasTestTag("chat_$CHAT_PERSONAL")
         compose.waitUntilExactlyOneExists(personalChat, 10_000)
-        node(personalChat).performClick()
-        waitExists(hasTestTag("chat_input_card"))
+        node(personalChat).clickAndExpect { waitExists(hasTestTag("chat_input_card")) }
         assertConversationTitleStyle(text("Personal chat"))
         desc(label(UiR.string.okou_back)).performClick()
         openProjectChat()
         assertConversationTitleStyle(text("Project chat"))
         assertSubtitleStyle(text("Research"))
-        desc(label(UiR.string.okou_back)).performClick()
-        tag("chat_list_new_chat").performClick()
+        clickThrough(desc(label(UiR.string.okou_back)), tag("chat_list_new_chat"))
         val newChatTitle = hasText(label(UiR.string.composer_new)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(newChatTitle, 10_000)
         assertConversationTitleStyle(node(newChatTitle))
@@ -365,8 +372,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun wideTwoPaneWelcomeUsesCompactConversationTitleWhileForYouKeepsTitleLarge() {
-        application.releaseSummary.countDown()
-        waitExists(hasTestTag("for_you_entry"))
+        application.releaseSummary.signalAndAwait { waitExists(hasTestTag("for_you_entry")) }
         val welcomeTitle = hasText(label(UiR.string.composer_new)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(welcomeTitle, 10_000)
         assertConversationTitleStyle(node(welcomeTitle))
@@ -377,8 +383,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h800dp")
-    fun projectChatTopAppBarExpandsWithoutClippingAtLargeFontScale() = withLargeText {
+    @Config(qualifiers = "en-rUS-w412dp-h800dp", fontScale = 2f)
+    fun projectChatTopAppBarExpandsWithoutClippingAtLargeFontScale() {
+        assertFontScale(2f)
         application.releaseSummary.countDown()
         openProjectChat()
         val titleNode = text("Project chat")
@@ -388,8 +395,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val titleBounds = titleNode.bounds()
         val subtitleBounds = subtitleNode.bounds()
         val composerTop = tag("chat_input_card").bounds().top
-        assertTrue(titleBounds.top >= 0.dp)
-        assertTrue(subtitleBounds.top >= titleBounds.bottom)
+        assertAllTrue(titleBounds.top >= 0.dp, subtitleBounds.top >= titleBounds.bottom)
         assertTrue(subtitleBounds.bottom > subtitleBounds.top)
         assertTrue(subtitleBounds.bottom < composerTop)
     }
@@ -416,10 +422,8 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         openDirection()
         input.performTextInput("/release-c")
         awaitText("/release-check")
-        text("/release-check").performClick()
-        input.assertTextContains("/release-check ")
-        send.performClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
+        text("/release-check").clickAndExpect { input.assertTextContains("/release-check ") }
+        send.clickAndExpect { awaitText(NEXT_SUGGESTION_TITLE) }
         assertEquals("/release-check ", feed.composer.inputs.values.single().str("prompt"))
         waitUntilMainIdle { workflows.recentWrites.isNotEmpty() }
         assertEquals(listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)), workflows.recentWrites)
@@ -441,12 +445,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
                 val model = forYouModel()
                 val session = compose.activity.sessionModel()
                 val composer = checkNotNull(session.uiState.value.ready).composer
-                val sendDirection =
-                    ForYouAction.SendDirection(
-                        checkNotNull(model.state.value.direction),
-                        composer.directionSubmission(null),
-                    )
-                model.act(FIRST_SUGGESTION, sendDirection)
+                val direction = checkNotNull(model.state.value.direction)
+                assertEquals(FIRST_SUGGESTION, direction.cardId)
+                model.submitDirection(direction, composer.directionSubmission(null))
                 assertTrue(model.state.value.busy)
             }
             waitUntilMainIdle { submissionGate.started.count == 0L }
@@ -455,12 +456,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             tag("composer-workflow-popup").assertDoesNotExist()
             tag("message_input").assertIsNotEnabled().assertTextContains("/rel")
         }
-        awaitText(label(ComposerR.string.composer_first_send_rejected))
+        awaitText(label(UiR.string.composer_first_send_rejected))
         tag("message_input").assertIsEnabled().assertTextContains("/rel")
         tag("chat-options-button").assertIsEnabled()
         tag("chat-options-files").assertDoesNotExist()
-        tag("chat-options-button").performClick()
-        tag("chat-options-files").assertIsDisplayed()
+        tag("chat-options-button").clickAndExpect { tag("chat-options-files").assertIsDisplayed() }
     }
 
     @Test
@@ -485,32 +485,22 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
 
     private fun openDirection() {
         openFeed()
-        dockWrite.performClick()
-        awaitDestination("Personal chat")
+        dockWrite.clickAndExpect { awaitDestination("Personal chat") }
     }
 
-    private fun resubmitLastAnswer() {
-        val fixture = feed
-        fixture.failFeedback = true
+    private fun checkLargeTextAnswers() {
+        assertFontScale(2f)
         openFeed()
-        fun answer() {
-            dockDismiss.performClick()
-            text(label(R.string.for_you_feedback_dismiss))
-                .scrollAndAssertDisplayed()
-                .performTouchInput { click() }
-        }
-        answer()
-        val failure = text(label(R.string.for_you_action_failed))
-        compose.waitUntil(10_000) { failure.fetchSemanticsNodeOrNull() != null }
-        failure.assertIsDisplayed()
-        assertEquals(1, fixture.feedback.size)
-        text(label(UiR.string.okou_retry)).assertDoesNotExist()
-        fixture.failFeedback = false
-        dockDismiss.assertIsEnabled()
-        answer()
+        dockDismiss.performClick()
+        fun answer(id: Int) =
+            text(label(id)).scrollAndAssertDisplayed().assertIsEnabled().assertHasClickAction()
+
+        answer(ForYouR.string.for_you_feedback_done)
+        answer(ForYouR.string.for_you_feedback_not_planned)
+        answer(ForYouR.string.for_you_later)
+        answer(ForYouR.string.for_you_feedback_less)
+        answer(ForYouR.string.for_you_feedback_dismiss).performTouchInput { click() }
         awaitCardTitle(NEXT_SUGGESTION_TITLE)
-        assertEquals(2, fixture.feedback.size)
-        assertEquals(fixture.feedback[0], fixture.feedback[1])
     }
 
     private fun await(matcher: SemanticsMatcher) {
@@ -521,8 +511,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val projectChat = hasTestTag("chat_$CHAT_IN_PROJECT")
         waitExists(hasText("Research"))
         if (!hasAny(projectChat)) text("Research").performClick()
-        awaitMatch(projectChat).performClick()
-        waitTag("chat_input_card")
+        awaitMatch(projectChat).clickAndExpect { waitTag("chat_input_card") }
     }
 
     private fun assertConversationTitleStyle(node: SemanticsNodeInteraction) {
@@ -599,8 +588,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             if (imeHeight > 0.dp) applyIme(0.dp)
             if (!twoPanes) back.performClick()
         }
-        node(chat).performClick()
-        waitExists(hasTestTag("chat_input_card"))
+        node(chat).clickAndExpect { waitExists(hasTestTag("chat_input_card")) }
         if (imeHeight > 0.dp) applyIme(imeHeight)
         val existingChat = frame(ComposerR.string.voice_record)
         returnToInbox()
@@ -635,7 +623,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val directionLabel =
             label(
                 ComposerR.string.composer_project_destination,
-                label(R.string.for_you_note),
+                label(ForYouR.string.for_you_note),
                 "Personal chat",
             )
         waitExists(hasContentDescription(directionLabel))

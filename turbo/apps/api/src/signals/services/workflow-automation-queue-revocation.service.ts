@@ -17,7 +17,6 @@ import {
   inArray,
   isNull,
   notExists,
-  or,
   sql,
   type WithSubquery,
 } from "drizzle-orm";
@@ -116,10 +115,6 @@ export const scheduleEditTarget$ = command(
     }
     const replacement = alias(chatEvents, "schedule_replacement");
     const terminal = alias(chatEvents, "schedule_terminal");
-    const unmarkedOnce =
-      automation.scheduleType === "once" &&
-      automation.enabled &&
-      automation.nextRunAt === null;
     const [input] = await set(writeDb$)
       .select({
         id: chatEvents.id,
@@ -152,8 +147,8 @@ export const scheduleEditTarget$ = command(
           eq(chatEvents.contextType, "automation"),
           eq(chatAutomationContext.automationId, automation.id),
           eq(chatAutomationContext.eventType, "schedule"),
-          // Legacy ticks and a prior recurring edit can leave a live input
-          // without a marker. Only inspect the unconsumed part of this thread.
+          // Disabling a schedule clears its marker. An edit can still recall
+          // an unconsumed automatic input in the queue.
           eventId
             ? eq(chatEvents.id, eventId)
             : and(
@@ -162,12 +157,7 @@ export const scheduleEditTarget$ = command(
                   chatEvents.eventType,
                 ),
                 pendingThreadInputWatermarkCondition(chatThreadId),
-                or(
-                  isNull(replacement.id),
-                  unmarkedOnce
-                    ? eq(replacement.eventType, "input.prompt")
-                    : undefined,
-                ),
+                isNull(replacement.id),
               ),
         ),
       )

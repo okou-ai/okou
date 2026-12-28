@@ -59,9 +59,10 @@ class ConnectorCardStores(
         policy.onChatChanges(changes)
     }
 
-    fun onAuthorizationReturn(attemptId: String): Boolean {
-        val builtin = authorization.authorization.onNativeAuthorizationReturn(attemptId)
-        val custom = authorization.customAuthorization.onNativeAuthorizationReturn(attemptId)
+    fun onAuthorizationReturn(attemptId: String, ticket: String? = null): Boolean {
+        val builtin = authorization.authorization.onNativeAuthorizationReturn(attemptId, ticket)
+        val custom =
+            authorization.customAuthorization.onNativeAuthorizationReturn(attemptId, ticket)
         return builtin || custom
     }
 }

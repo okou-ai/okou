@@ -117,7 +117,7 @@ internal class UpdateInstallLifetimeTest : EmptyComposeFixture() {
         app.updates.use { updates ->
             val submitted =
                 ActivityScenario.launch(MainActivity::class.java).use {
-                    compose.runOnIdle {
+                    onIdle {
                         updates.requireUpdate(RequiredUpdate("99.0.0"))
                         app.fixture.heldCheck!!.complete(Unit)
                     }
@@ -272,7 +272,7 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
     protected fun nextLaunch(): org.robolectric.shadows.ShadowActivity.IntentForResult {
         val shadow = shadowOf(compose.activity)
         waitIdle { shadow.peekNextStartedActivityForResult() != null }
-        return checkNotNull(compose.runOnIdle { shadow.nextStartedActivityForResult })
+        return checkNotNull(onIdle { shadow.nextStartedActivityForResult })
     }
 
     protected fun returnFrom(requestCode: Int) {
@@ -340,8 +340,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         val version =
             strText(UiR.string.updates_installed, app.installedVersion.name, unmerged = true)
                 .displayedBounds()
-        assertTrue(version.top >= title.bottom)
-        assertTrue(status.left >= title.right)
+        assertAllTrue(version.top >= title.bottom, status.left >= title.right)
         assertTrue(status.top >= title.top && status.bottom <= version.bottom)
     }
 
@@ -367,37 +366,37 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
-    fun detailsKeepKeyboardFocusThroughProgressAndLeaveItOnCloseAfterMoving() =
-        compose.withKeyboardInput {
-            val release = updateRelease("99.0.0")
-            app.fixture.response = UpdateInfo(null, release.copy(minimumSdk = 36))
-            completeCheck()
-            waitForState { it.available }
-            openUpdateDetails()
-            val recheck = CompletableDeferred<Unit>()
-            compose.runOnIdle {
-                app.fixture.heldCheck = recheck
-                app.fixture.response = UpdateInfo(null, release)
-            }
-            text("Check versions").focusAndEnter()
-            updateDetailText("Checking…").assertIsFocused().assertHasNoClickAction()
-            recheck.complete(Unit)
-            waitForState { it.canDownload }
-            updateDetailText("Download update").assertIsFocused().press(Key.Enter)
-            updateDetailText("Preparing…")
-                .assertIsFocused()
-                .assertHasNoClickAction()
-                .press(Key.DirectionLeft)
-            val close = updateDetailText("Close").assertIsFocused()
-            app.fixture.transfer.completeExceptionally(IOException("download failed"))
-            waitForState { it.transfer is UpdateTransfer.Failed }
-            updateDetailText("Retry download").assertIsEnabled()
-            close.assertIsFocused()
+    @KeyboardInput
+    fun detailsKeepKeyboardFocusThroughProgressAndLeaveItOnCloseAfterMoving() {
+        val release = updateRelease("99.0.0")
+        app.fixture.response = UpdateInfo(null, release.copy(minimumSdk = 36))
+        completeCheck()
+        waitForState { it.available }
+        openUpdateDetails()
+        val recheck = CompletableDeferred<Unit>()
+        onIdle {
+            app.fixture.heldCheck = recheck
+            app.fixture.response = UpdateInfo(null, release)
         }
+        text("Check versions").focusAndEnter()
+        updateDetailText("Checking…").assertIsFocused().assertHasNoClickAction()
+        recheck.signalAndAwait { waitForState { it.canDownload } }
+        updateDetailText("Download update").assertIsFocused().press(Key.Enter)
+        updateDetailText("Preparing…")
+            .assertIsFocused()
+            .assertHasNoClickAction()
+            .press(Key.DirectionLeft)
+        val close = updateDetailText("Close").assertIsFocused()
+        app.fixture.transfer.completeExceptionally(IOException("download failed"))
+        waitForState { it.transfer is UpdateTransfer.Failed }
+        updateDetailText("Retry download").assertIsEnabled()
+        close.assertIsFocused()
+    }
 
     @Test
-    fun updateRowRestoresKeyboardFocusAfterClosingDetails() = compose.withKeyboardInput {
-        compose.runOnIdle {
+    @KeyboardInput
+    fun updateRowRestoresKeyboardFocusAfterClosingDetails() {
+        onIdle {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
             app.fixture.response =
                 UpdateInfo(
@@ -418,148 +417,142 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w240dp-h450dp")
+    @Config(qualifiers = "en-rUS-w240dp-h450dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun detailsKeepTheSameActionBoundsWithLargeTextThroughDownloadAndReady() =
-        withFontScale(2f) {
-            setCanInstall(false)
-            completeCheck()
-            waitForState { it.canDownload }
-            openUpdateSettings()
-            val openDetails = updateSettingsRow()
-            openDetails.scrollAndClick()
-            val title = updateDetailsHeading()
-            val update = text("Download update")
-            val titleBounds = title.displayedBounds()
-            val actionBounds = update.displayedBounds()
-            update.clickAction()
-            compose.waitUntil(10_000) { app.fixture.progress != null }
-            app.fixture.progress!!(617)
-            val info = ProgressBarRangeInfo(0.5f, 0f..1f)
-            val matcher =
-                SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info)
-            val progress = node(matcher)
-            assertEquals(actionBounds, progress.displayedBounds())
-            assertEquals(titleBounds, title.bounds())
+    fun detailsKeepTheSameActionBoundsWithLargeTextThroughDownloadAndReady() {
+        assertFontScale(2f)
+        setCanInstall(false)
+        completeCheck()
+        waitForState { it.canDownload }
+        openUpdateSettings()
+        val openDetails = updateSettingsRow()
+        openDetails.scrollAndClick()
+        val title = updateDetailsHeading()
+        val update = text("Download update")
+        val titleBounds = title.displayedBounds()
+        val actionBounds = update.displayedBounds()
+        update.clickAction()
+        compose.waitUntil(10_000) { app.fixture.progress != null }
+        app.fixture.progress!!(617)
+        val info = ProgressBarRangeInfo(0.5f, 0f..1f)
+        val matcher = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info)
+        assertEquals(actionBounds, node(matcher).displayedBounds())
+        assertEquals(titleBounds, title.bounds())
 
-            text("Close").clickAction()
-            finishDownload()
-            text("Allow update installation").assertDoesNotExist()
-            assertNoPlatformLaunch()
-            openDetails.performScrollTo().clickAction()
-            val install = updateDetailText("Continue installation")
-            assertEquals(actionBounds, install.displayedBounds())
-            assertEquals(titleBounds, title.bounds())
-            install.performClick()
-            assertDisplayed("Allow update installation")
-            text("Later").performClick()
-            assertNoPlatformLaunch()
-        }
+        text("Close").clickAction()
+        finishDownload()
+        text("Allow update installation").assertDoesNotExist()
+        assertNoPlatformLaunch()
+        openDetails.performScrollTo().clickAction()
+        val install = updateDetailText("Continue installation")
+        assertEquals(actionBounds, install.displayedBounds())
+        assertEquals(titleBounds, title.bounds())
+        install.clickAndExpect { assertDisplayed("Allow update installation") }
+        text("Later").clickAndExpect { assertNoPlatformLaunch() }
+    }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w360dp-h640dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun extremelyShortUpdateDetailsKeepTheReaderAndActionsReachableOnFailure() =
-        compose.withKeyboardInput {
-            allowInstallAndDiscoverUpdate()
-            openUpdateDetails()
-            updateDetailsHeading().assertIsDisplayed()
-            withQualifiers("en-rUS-w360dp-h160dp") {
-                withFontScale(2f) {
-                    val header = tag("compact-panel-top-app-bar")
-                    val headerBounds = header.displayedBounds()
-                    val title = updateDetailsHeading().assertIsDisplayed()
-                    val installed = str(UiR.string.updates_fact_installed)
-                    val reader = node(hasScrollAction() and hasAnyDescendant(hasText(installed)))
-                    reader.focus(assertSuccess = false).assertIsFocused()
-                    val scroll =
-                        reader
-                            .fetchSemanticsNode()
-                            .config[SemanticsProperties.VerticalScrollAxisRange]
-                    val initialOffset = scroll.value()
-                    reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
-                    assertEquals(headerBounds, header.bounds())
-                    reader.pageScroll(Key.PageUp, scroll) { it == initialOffset }
-                    reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
-                    val readingOffset = scroll.value()
-                    compose.runOnIdle {
-                        app.fixture.failCheck = true
-                        app.updates.check()
-                    }
-                    val error = detailStr(UiR.string.updates_error_check).assertExists()
-                    assertEquals(readingOffset, scroll.value())
-                    assertEquals(headerBounds, header.bounds())
-                    reader.assertIsFocused()
-                    error.scrollAndAssertDisplayed()
-                    detailStr(UpdatesR.string.updates_download)
-                        .scrollAndAssertDisplayed()
-                        .assertIsEnabled()
-                    detailStr(UiR.string.updates_close).scrollAndAssertDisplayed().performClick()
-                    assertMissing(title)
+    fun extremelyShortUpdateDetailsKeepTheReaderAndActionsReachableOnFailure() {
+        allowInstallAndDiscoverUpdate()
+        openUpdateDetails()
+        updateDetailsHeading().assertIsDisplayed()
+        withQualifiers("en-rUS-w360dp-h160dp") {
+            withFontScale(2f) {
+                val header = tag("compact-panel-top-app-bar")
+                val headerBounds = header.displayedBounds()
+                val title = updateDetailsHeading().assertIsDisplayed()
+                val installed = str(UiR.string.updates_fact_installed)
+                val reader = node(hasScrollAction() and hasAnyDescendant(hasText(installed)))
+                reader.focus(assertSuccess = false).assertIsFocused()
+                val scroll =
+                    reader.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+                val initialOffset = scroll.value()
+                reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
+                assertEquals(headerBounds, header.bounds())
+                reader.pageScroll(Key.PageUp, scroll) { it == initialOffset }
+                reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
+                val readingOffset = scroll.value()
+                onIdle {
+                    app.fixture.failCheck = true
+                    app.updates.check()
                 }
+                val error = detailStr(UiR.string.updates_error_check).assertExists()
+                assertEquals(readingOffset, scroll.value())
+                assertEquals(headerBounds, header.bounds())
+                reader.assertIsFocused()
+                error.scrollAndAssertDisplayed()
+                detailStr(UpdatesR.string.updates_download)
+                    .scrollAndAssertDisplayed()
+                    .assertIsEnabled()
+                detailStr(UiR.string.updates_close).scrollAndAssertDisplayed().performClick()
+                assertMissing(title)
             }
         }
+    }
 
     @Test
-    @Config(qualifiers = "en-rUS-w360dp-h200dp")
+    @Config(qualifiers = "en-rUS-w360dp-h200dp", fontScale = 1.5f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun updateDetailsTooShortToPinTheActionsScrollToThem(): Unit =
-        withFontScale(1.5f) {
-            app.fixture.response = UpdateInfo(null, updateRelease("99.0.0"))
-            completeCheck()
-            waitForState { it.canDownload }
-            openUpdateDetails()
-            installedDetailText().scrollAndAssertDisplayed()
-            updateDetailText("Download update").scrollAndAssertDisplayed()
-            updateDetailText("Close").scrollAndAssertDisplayed()
-        }
+    fun updateDetailsTooShortToPinTheActionsScrollToThem() {
+        assertFontScale(1.5f)
+        app.fixture.response = UpdateInfo(null, updateRelease("99.0.0"))
+        completeCheck()
+        waitForState { it.canDownload }
+        openUpdateDetails()
+        installedDetailText().scrollAndAssertDisplayed()
+        updateDetailText("Download update").scrollAndAssertDisplayed()
+        updateDetailText("Close").scrollAndAssertDisplayed()
+    }
 
     @Test
-    @Config(qualifiers = "en-rUS-w360dp-h300dp")
+    @Config(qualifiers = "en-rUS-w360dp-h300dp", fontScale = 1.5f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shortUpdateDetailsKeepTheCurrentVersionInViewOnFailure() =
-        withFontScale(1.5f) {
-            app.fixture.response = UpdateInfo(null, updateRelease("99.0.0").copy(minimumSdk = 36))
-            completeCheck()
-            waitForState { it.available }
-            openUpdateDetails()
-            val assertChromeStationary = captureShortDetailChrome()
-            val check = updateDetailText("Check versions")
-            val checkBounds = check.displayedBounds()
-            compose.runOnIdle { app.fixture.failCheck = true }
-            check.performClick()
-            val error = detailStr(UiR.string.updates_error_check).assertExists()
-            val actual = error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
-            assertEquals(LiveRegionMode.Polite, actual)
-            val retry = updateDetailText("Retry check").assertDisplayedAndEnabled()
-            assertEquals(checkBounds, retry.bounds())
-            assertChromeStationary(true)
-            error.scrollAndAssertDisplayed()
-        }
+    fun shortUpdateDetailsKeepTheCurrentVersionInViewOnFailure() {
+        assertFontScale(1.5f)
+        app.fixture.response = UpdateInfo(null, updateRelease("99.0.0").copy(minimumSdk = 36))
+        completeCheck()
+        waitForState { it.available }
+        openUpdateDetails()
+        val assertChromeStationary = captureShortDetailChrome()
+        val check = updateDetailText("Check versions")
+        val checkBounds = check.displayedBounds()
+        onIdle { app.fixture.failCheck = true }
+        check.performClick()
+        val error = detailStr(UiR.string.updates_error_check).assertExists()
+        val actual = error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
+        assertEquals(LiveRegionMode.Polite, actual)
+        val retry = updateDetailText("Retry check").assertDisplayedAndEnabled()
+        assertEquals(checkBounds, retry.bounds())
+        assertChromeStationary(true)
+        error.scrollAndAssertDisplayed()
+    }
 
     @Test
-    @Config(qualifiers = "en-rUS-w340dp-h300dp")
+    @Config(qualifiers = "en-rUS-w340dp-h300dp", fontScale = 1.5f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shortUpdateDetailsRetainReadingPositionWhenDiscoveringAnUpdate() =
-        withFontScale(1.5f) {
-            val release = updateRelease("99.1234.5678").copy(size = 123_456_789)
-            compose.runOnIdle { app.fixture.response = UpdateInfo(null, release) }
-            openUpdateDetails()
-            val assertChromeStationary = captureShortDetailChrome()
-            val actionBounds = updateDetailText("Checking…").displayedBounds()
-            completeCheck()
-            waitForState { it.canDownload }
-            val version = fact(UpdatesR.string.updates_fact_available, release.version)
-            val size =
-                fact(
-                    UpdatesR.string.updates_fact_size,
-                    Formatter.formatShortFileSize(app, release.size),
-                )
-            assertChromeStationary(false)
-            assertEquals(actionBounds, updateDetailText("Download update").bounds())
-            version.scrollAndAssertDisplayed()
-            size.scrollAndAssertDisplayed()
-        }
+    fun shortUpdateDetailsRetainReadingPositionWhenDiscoveringAnUpdate() {
+        assertFontScale(1.5f)
+        val release = updateRelease("99.1234.5678").copy(size = 123_456_789)
+        onIdle { app.fixture.response = UpdateInfo(null, release) }
+        openUpdateDetails()
+        val assertChromeStationary = captureShortDetailChrome()
+        val actionBounds = updateDetailText("Checking…").displayedBounds()
+        completeCheck()
+        waitForState { it.canDownload }
+        val version = fact(UpdatesR.string.updates_fact_available, release.version)
+        val size =
+            fact(
+                UpdatesR.string.updates_fact_size,
+                Formatter.formatShortFileSize(app, release.size),
+            )
+        assertChromeStationary(false)
+        assertEquals(actionBounds, updateDetailText("Download update").bounds())
+        version.scrollAndAssertDisplayed()
+        size.scrollAndAssertDisplayed()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h640dp")
@@ -639,7 +632,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         val replacement = updateRelease("99.1.0")
         val obsolete = CompletableDeferred<Unit>()
         completeOnExit(obsolete) {
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.heldRecovery = obsolete
                 app.updates.requireUpdate(RequiredUpdate(first.version))
             }
@@ -649,7 +642,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             waitIdle { first in app.fixture.recoveredReleases }
             text("Waiting to install").assertIsNotEnabled()
             assertNoPlatformLaunch()
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.heldRecovery = null
                 app.fixture.transfer = CompletableDeferred()
                 app.fixture.response = UpdateInfo(replacement.version, replacement)
@@ -708,7 +701,8 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
-    fun installFocusFollowsItsSlotUntilTheUserMovesToClose() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun installFocusFollowsItsSlotUntilTheUserMovesToClose() {
         allowInstallAndDiscoverUpdate()
         openUpdateDetails()
 
@@ -720,7 +714,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
 
         val verification = CompletableDeferred<Unit>()
         completeOnExit(verification) {
-            compose.runOnIdle { app.fixture.heldRecovery = verification }
+            onIdle { app.fixture.heldRecovery = verification }
             install.press(Key.Enter)
             updateDetailText("Waiting to install").assertIsFocused().press(Key.DirectionLeft)
             val close = updateDetailText("Close").assertIsFocused()
@@ -779,8 +773,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
         val update = text("Download update")
         text("Update Okou to continue").assertIsDisplayed()
         val bounds = update.displayedBounds()
-        update.performClick()
-        waitForState { it.transfer is UpdateTransfer.Downloading }
+        update.clickAndExpect { waitForState { it.transfer is UpdateTransfer.Downloading } }
         assertEquals(bounds, progress.displayedBounds())
         val diagnostic = "Preparing the download keeps the full-screen action shape"
         assertFalse(diagnostic, progressFillsCorner())
@@ -788,77 +781,73 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w240dp-h200dp")
+    @Config(qualifiers = "en-rUS-w240dp-h200dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun requiredUpdateDetailsRemainReachableWithLargeTextInAShortWindow() =
-        withFontScale(2f) {
-            completeCheck()
-            requireUpdate()
-            waitForState { it.required && it.canDownload }
-            val action = strText(UpdatesR.string.updates_download)
-            val bounds = action.displayedBounds()
-            installedDetailText().scrollAndAssertDisplayed()
-            assertEquals(bounds, action.displayedBounds())
-            strText(UiR.string.updates_required).performScrollTo()
-            action.performClick()
-            assertEquals(bounds, strText(UiR.string.updates_preparing).displayedBounds())
-            app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Integrity))
-            strText(UpdatesR.string.updates_error_integrity).scrollAndAssertDisplayed()
-            val retry = strText(UiR.string.updates_retry_download)
-            assertEquals(bounds, retry.assertIsEnabled().displayedBounds())
-        }
+    fun requiredUpdateDetailsRemainReachableWithLargeTextInAShortWindow() {
+        assertFontScale(2f)
+        completeCheck()
+        requireUpdate()
+        waitForState { it.required && it.canDownload }
+        val action = strText(UpdatesR.string.updates_download)
+        val bounds = action.displayedBounds()
+        installedDetailText().scrollAndAssertDisplayed()
+        assertEquals(bounds, action.displayedBounds())
+        strText(UiR.string.updates_required).performScrollTo()
+        action.performClick()
+        assertEquals(bounds, strText(UiR.string.updates_preparing).displayedBounds())
+        app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Integrity))
+        strText(UpdatesR.string.updates_error_integrity).scrollAndAssertDisplayed()
+        val retry = strText(UiR.string.updates_retry_download)
+        assertEquals(bounds, retry.assertIsEnabled().displayedBounds())
+    }
 
     @Test
-    @Config(qualifiers = "en-rUS-w380dp-h320dp")
+    @KeyboardInput
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w380dp-h320dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun aRequiredUpdateCheckFailureKeepsTheReaderPositionAndFocus() =
-        compose.withKeyboardInput(recreate = false) {
-            withFontScale(2f) {
-                val release = updateRelease("99.0.0").copy(minimumSdk = 36)
-                compose.runOnIdle {
-                    app.fixture.response = UpdateInfo(null, release)
-                    requireUpdate()
-                    completeCheck()
-                }
-                waitForState {
-                    it.required && it.check == UpdateCheck.Checked && it.candidate == release
-                }
-                val heading = strText(UpdatesR.string.updates_required_incompatible)
-                heading.assertIsDisplayed()
-                val actionBounds =
-                    strText(UpdatesR.string.updates_check_compatible).displayedBounds()
-                val reader = node(hasScrollAction())
-                fun outlinePixel() =
-                    reader.pixels().let {
-                        val inset = with(compose.density) { 2.dp.roundToPx() }
-                        it[inset, it.height / 2]
-                    }
-                val unfocusedPixel = outlinePixel()
-                reader.focus(assertSuccess = false).assertIsFocused()
-                assertNotEquals(unfocusedPixel, outlinePixel())
-                val scroll =
-                    reader.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-                val initialOffset = scroll.value()
-                reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
-                val installed = installedDetailText()
-                val installedBounds = installed.performScrollTo().displayedBounds()
-                val readingOffset = scroll.value()
-                // The heading scrolls with the facts, so measure it where the reader stopped.
-                val headingBounds = heading.bounds()
-                compose.runOnIdle {
-                    app.fixture.failCheck = true
-                    app.updates.check()
-                }
-                val error = detailStr(UiR.string.updates_error_check).assertExists()
-                assertEquals(readingOffset, scroll.value())
-                assertEquals(installedBounds, installed.displayedBounds())
-                reader.assertIsFocused()
-                assertEquals(headingBounds, heading.bounds())
-                val actual = strText(UiR.string.updates_retry_check).displayedBounds()
-                assertEquals(actionBounds, actual)
-                error.scrollAndAssertDisplayed()
-            }
+    fun aRequiredUpdateCheckFailureKeepsTheReaderPositionAndFocus() {
+        val release = updateRelease("99.0.0").copy(minimumSdk = 36)
+        onIdle {
+            app.fixture.response = UpdateInfo(null, release)
+            requireUpdate()
+            completeCheck()
         }
+        waitForState {
+            it.required && it.check == UpdateCheck.Checked && it.candidate == release
+        }
+        val heading = strText(UpdatesR.string.updates_required_incompatible)
+        heading.assertIsDisplayed()
+        val actionBounds = strText(UpdatesR.string.updates_check_compatible).displayedBounds()
+        val reader = node(hasScrollAction())
+        fun outlinePixel() =
+            reader.pixels().let {
+                val inset = with(compose.density) { 2.dp.roundToPx() }
+                it[inset, it.height / 2]
+            }
+        val unfocusedPixel = outlinePixel()
+        reader.focus(assertSuccess = false).assertIsFocused()
+        assertNotEquals(unfocusedPixel, outlinePixel())
+        val scroll = reader.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val initialOffset = scroll.value()
+        reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
+        val installed = installedDetailText()
+        val installedBounds = installed.performScrollTo().displayedBounds()
+        val readingOffset = scroll.value()
+        // The heading scrolls with the facts, so measure it where the reader stopped.
+        val headingBounds = heading.bounds()
+        onIdle {
+            app.fixture.failCheck = true
+            app.updates.check()
+        }
+        val error = detailStr(UiR.string.updates_error_check).assertExists()
+        assertEquals(readingOffset, scroll.value())
+        assertEquals(installedBounds, installed.displayedBounds())
+        reader.assertIsFocused()
+        assertEquals(headingBounds, heading.bounds())
+        val actual = strText(UiR.string.updates_retry_check).displayedBounds()
+        assertEquals(actionBounds, actual)
+        error.scrollAndAssertDisplayed()
+    }
 
     @Test
     fun requiredPageShowsTheInstalledVersionAndAllowsImmediateCheckAndDownloadRetries() {
@@ -874,25 +863,24 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
                 text("Checking…"),
             )
             assertMissing(text("You are up to date"))
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.checkRejection = limited
                 discovery.complete(Unit)
             }
             waitForState { it.check == UpdateCheck.Waiting }
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.checkRejection = null
                 app.fixture.heldCheck = retryDiscovery
             }
             text("Retry check").assertEnabledAndClick()
             waitForState { it.check == UpdateCheck.Checking }
             text("Checking…").assertIsDisplayed()
-            retryDiscovery.complete(Unit)
-            waitForState { it.canDownload }
+            retryDiscovery.signalAndAwait { waitForState { it.canDownload } }
             val release = checkNotNull(app.updates.state.value.candidate)
             text("Download update").assertEnabledAndClick()
-            compose.runOnIdle { app.fixture.transfer.completeExceptionally(limited) }
+            onIdle { app.fixture.transfer.completeExceptionally(limited) }
             waitForState { it.transfer == UpdateTransfer.Waiting(release) }
-            compose.runOnIdle { app.fixture.transfer = CompletableDeferred() }
+            onIdle { app.fixture.transfer = CompletableDeferred() }
             text("Retry download").assertEnabledAndClick()
             waitForState { it.transfer == UpdateTransfer.Downloading(release) }
             text("Preparing…").assertIsDisplayed()

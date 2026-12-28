@@ -98,8 +98,14 @@ Lists your chats in the current workspace. Supports archived, unread, Project an
       let unreadComplete = true;
       if (options.unread) {
         const indicators = await getChatIndicators(options.projectId);
-        unreadComplete =
-          options.projectId === undefined || indicators.unreadComplete === true;
+        if (options.projectId !== undefined) {
+          if (typeof indicators.unreadComplete !== "boolean") {
+            throw new Error(
+              "Project unread indicators must include a boolean unreadComplete",
+            );
+          }
+          unreadComplete = indicators.unreadComplete;
+        }
         matchingThreads = visibleThreads
           .flatMap((thread): UnreadChatThread[] => {
             const unreadAt = indicators.unreadAt[thread.id];

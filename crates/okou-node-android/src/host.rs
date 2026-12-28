@@ -142,7 +142,11 @@ pub struct HostHandle {
 }
 
 impl HostHandle {
-    pub async fn start(identity: HostIdentity, raw_config: &[u8]) -> Result<(Self, Vec<u8>)> {
+    pub async fn start(
+        identity: HostIdentity,
+        raw_config: &[u8],
+        handlers: Handlers,
+    ) -> Result<(Self, Vec<u8>)> {
         let config: StartHostConfig = serde_json::from_slice(raw_config)?;
         if config.installation_id.trim().is_empty()
             || config.node_id.trim().is_empty()
@@ -168,7 +172,7 @@ impl HostHandle {
             config.channel,
             keys,
             endpoint_config,
-            Handlers::default(),
+            handlers,
         )
         .await
         .map_err(|err| -> Box<dyn std::error::Error + Send + Sync> { err.into() })?;

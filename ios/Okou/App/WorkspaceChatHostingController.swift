@@ -44,8 +44,12 @@ final class WorkspaceChatHostingController: UIViewController {
 
   override func viewIsAppearing(_ animated: Bool) {
     super.viewIsAppearing(animated)
-    // The incoming page has its final geometry, before UIKit starts its transition.
     view.layoutIfNeeded()
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    // Focusing during the push makes UIKit slide in a gray snapshot of the keyboard.
     presentation.appear()
   }
 

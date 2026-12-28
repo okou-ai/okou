@@ -1,10 +1,13 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.okouColors
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.*
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -42,6 +45,35 @@ class OkouOutlinedTextFieldTest {
     private val wrappedError =
         "This validation error is long enough to wrap across multiple supporting lines inside " +
             "the shared outlined text field."
+
+    @Test
+    fun bodyAndFieldSelectionFollowAppearanceAndPaletteChanges() {
+        val dark = mutableStateOf(false)
+        val palette = mutableStateOf(OkouColorPalette.CITRUS_SPARK)
+        lateinit var body: TextSelectionColors
+        lateinit var field: TextSelectionColors
+        compose.setContent {
+            OkouTheme(dark = dark.value, palette = palette.value) {
+                body = LocalTextSelectionColors.current
+                field = OkouTextFieldDefaults.colors().textSelectionColors
+            }
+        }
+
+        fun assertSelection() = compose.runOnIdle {
+            val colors = okouColors(dark.value, palette.value)
+            assertEquals(colors.scheme.primary, body.handleColor)
+            assertEquals(colors.textSelection, body)
+            assertEquals(body, field)
+            body.backgroundColor
+        }
+
+        val lightHighlight = assertSelection()
+        compose.runOnIdle { dark.value = true }
+        val darkHighlight = assertSelection()
+        assertNotEquals(lightHighlight, darkHighlight)
+        compose.runOnIdle { palette.value = OkouColorPalette.DEFAULT }
+        assertNotEquals(darkHighlight, assertSelection())
+    }
 
     @Test
     fun okouOutlinedTextFieldsCompensateLabelAndSupportingHeightAcrossFontScales() {
@@ -265,13 +297,11 @@ class OkouOutlinedTextFieldTest {
                     compose.drawFrame()
                     field.height()
                 }
-            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
-            compose.waitForIdle()
+            compose.advanceAndSettle(DisclosureSettleMillis)
             val settledHeight = field.height()
-            assertTrue(
-                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
-                heights.any { it > initialHeight && it < settledHeight },
-            )
+            val reason =
+                "Expected animated height between $initialHeight and $settledHeight, saw $heights"
+            assertTrue(reason, heights.any { it > initialHeight && it < settledHeight })
             assertEquals(afterExpandStart, frameCompositions)
         }
     }
@@ -347,7 +377,7 @@ class OkouOutlinedTextFieldTest {
             val still = inActivity.captureToImage()
             val pixels = still.toPixelMap()
             val mid = pixels.width / 2
-            // The spinner is iOS's muted system spinner, `onSurfaceVariant`, not ink `primary`.
+            // The spinner keeps its muted status color.
             assertEquals(colors.onSurfaceVariant, pixels[pixels.width - 2, mid])
             assertEquals(colors.surface, pixels[5, 5])
             inActivity.assert(
@@ -468,8 +498,7 @@ class OkouOutlinedTextFieldTest {
                     compose.drawFrame()
                     node.height()
                 }
-            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
-            compose.waitForIdle()
+            compose.advanceAndSettle(DisclosureSettleMillis)
             val settledHeight = node.height()
             if (expectedExpanded != null) assertEquals(expectedExpanded, settledHeight)
             else

@@ -495,25 +495,18 @@ test("A failed file invitation releases dismissal and keeps the address availabl
 });
 
 test.each(["file", "website"] as const)(
-  "Closing %s Share cancels its people read and reopening shows the current list",
+  "Reopening %s Share keeps the latest people list when a previous read fails late",
   async (kind) => {
     const began = context.mocks.deferred<void>();
-    const aborted = context.mocks.deferred<void>();
+
     const released = context.mocks.deferred<void>();
     const responded = context.mocks.deferred<void>();
     let pending = true;
     const configure = () => {
       context.mocks.api(
         artifactAccessContract.listShares,
-        async ({ request, respond }) => {
+        async ({ respond }) => {
           if (pending) {
-            request.signal.addEventListener(
-              "abort",
-              () => {
-                aborted.resolve();
-              },
-              { once: true },
-            );
             began.resolve();
             await released.promise;
             responded.resolve();
@@ -543,12 +536,7 @@ test.each(["file", "website"] as const)(
     await waitFor(() => {
       expect(menu).not.toBeInTheDocument();
     });
-    await aborted.promise;
     pending = false;
-    await act(async () => {
-      released.resolve();
-      await responded.promise;
-    });
     click(getButtonByName("Share artifact"));
     const reopened = await screen.findByRole("dialog", {
       name: kind === "file" ? "Share" : "Share artifact",
@@ -556,6 +544,11 @@ test.each(["file", "website"] as const)(
     await expect(
       within(reopened).findByText(account.email),
     ).resolves.toBeInTheDocument();
+    await act(async () => {
+      released.resolve();
+      await responded.promise;
+    });
+    expect(within(reopened).getByText(account.email)).toBeInTheDocument();
     expect(
       screen.queryByText("Closed preview people read failed"),
     ).not.toBeInTheDocument();

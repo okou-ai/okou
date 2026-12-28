@@ -1,13 +1,12 @@
 package ai.okou.android
 
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.web.*
 import android.content.*
 import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
-import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.*
 import org.junit.Assert.*
@@ -15,10 +14,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
-class ConversationRunDebugApplication : TestOkouApplication() {
-    internal val transport = ChatListApiFixture()
-    internal val settings = SettingsApiFixture(transport)
-    internal val fixtureReady = CountDownLatch(1)
+class ConversationRunDebugApplication : SettingsTestApplication() {
     internal var inAppAuthWebSupported = true
     internal val capabilityChecks = AtomicInteger(0)
     override val authenticatedWebSupported: Boolean
@@ -26,14 +22,6 @@ class ConversationRunDebugApplication : TestOkouApplication() {
             capabilityChecks.incrementAndGet()
             return inAppAuthWebSupported
         }
-
-    override fun onCreate() {
-        // MainActivity can warm history and read switches before the test method runs.
-        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
-        chatService = transport.service
-        recoveryService = transport.service
-        super.onCreate()
-    }
 }
 
 @Config(
@@ -42,20 +30,13 @@ class ConversationRunDebugApplication : TestOkouApplication() {
     application = ConversationRunDebugApplication::class,
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ConversationRunDebugRootTest : MainActivityFixture() {
-    private val app
+internal class ConversationRunDebugRootTest : SettingsRootFixture() {
+    override val app
         get() = compose.activity.application as ConversationRunDebugApplication
 
     // The occasional actions of a turn, the run logs among them, sit in its More menu.
     private val moreButtonMatcher = hasContentDescription("More reply actions") and hasClickAction()
     private val copyButtonMatcher = hasContentDescription("Copy reply") and hasClickAction()
-
-    @After
-    fun closeTransport() {
-        val application = app
-        application.fixtureReady.countDown()
-        application.transport.use { compose.activityRule.scenario.close() }
-    }
 
     private fun eventId(n: Int) = "51385000-0000-4000-8000-${n.toString().padStart(12, '0')}"
 
@@ -98,8 +79,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     }
 
     private fun openRunLogs(more: SemanticsNodeInteraction) {
-        more.performClick()
-        text("View run logs").performClick()
+        clickThrough(more, text("View run logs"))
     }
 
     private fun openDebugChat(
@@ -149,27 +129,33 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     fun debugSwitchEnabledShowsLinkOnTextlessFailedAndStoppedTurnsWithProperClearance() {
         val failedRunId = "11111111-1111-4111-8111-111111111111"
         val stoppedRunId = "22222222-2222-4222-8222-222222222222"
-        openDebugChat(
-            expected = hasText(str(R.string.conversation_run_paused)),
-            events =
-                listOf(
-                    promptEvent(1, "Fail this run", failedRunId),
-                    terminalEvent(2, "run.failed", failedRunId),
-                    promptEvent(3, "Stop this run", stoppedRunId),
-                    terminalEvent(4, "run.cancelled", stoppedRunId, id = HISTORY_LAST_EVENT),
-                ),
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                promptEvent(1, "Fail this run", failedRunId),
+                terminalEvent(2, "run.failed", failedRunId),
+                promptEvent(3, "Stop this run", stoppedRunId),
+                terminalEvent(4, "run.cancelled", stoppedRunId, id = HISTORY_LAST_EVENT),
+            ),
         )
-        val debugButtons = compose.onAllNodes(moreButtonMatcher)
-        debugButtons.assertCountEquals(2)
-        val stopped = tag("conversation_stopped").bounds()
-        // Reverse LazyColumn places the latest (stopped) turn's reply actions at index 0 and the
-        // earlier failed turn's reply actions at index 1.
-        val stoppedActions =
-            compose.onAllNodes(hasTestTag("conversation_reply_actions"))[0].bounds()
-        assertEquals(8.dp, stoppedActions.top - stopped.bottom)
-        openRunLogs(debugButtons[0])
+        // Exercise the cold layout where the card is already visible when the headers arrive.
+        val switches = LatchGate()
+        app.transport.interceptCommandPath("/api/feature-switches/enabled") {
+            switches.hold()
+            null
+        }
+        releaseLatches(switches.release) {
+            openPersonalChat(hasText(str(ConversationR.string.conversation_run_paused)))
+            tag("conversation_reply_header").assertDoesNotExist()
+        }
+        waitForDebugState(true)
+        compose.waitUntilNodeCount(hasTestTag("conversation_reply_header"), 2, 10_000)
+        compose.onAllNodes(moreButtonMatcher).assertCountEquals(2)
+        val inStoppedRow = hasAnyAncestor(assertStoppedTurnClearance())
+        openRunLogs(node(moreButtonMatcher and inStoppedRow))
         assertDebugIntent(stoppedRunId)
-        openRunLogs(debugButtons[1])
+        openRunLogs(node(moreButtonMatcher and !inStoppedRow))
         assertDebugIntent(failedRunId)
     }
 
@@ -189,7 +175,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         fun toolbarBounds() =
             listOf(copy, share, good, bad, more, usage).map(SemanticsNodeInteraction::bounds)
         val original = toolbarBounds()
-        val clipboard = compose.runOnIdle {
+        val clipboard = onIdle {
             compose.activity.clipboardManager().apply {
                 setPrimaryClip(ClipData.newPlainText(null, "previous"))
             }
@@ -199,7 +185,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         waitTag("conversation_share_panel")
         assertEquals(original, toolbarBounds())
         assertMissing(tag("conversation_credit_usage_panel"), text("Fork chat"))
-        assertEquals("previous", compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text })
+        assertEquals("previous", onIdle { clipboard.primaryClip?.getItemAt(0)?.text })
         assertNull(shadowOf(compose.activity).nextStartedActivity)
         node(hasContentDescription("Back") and hasAnyAncestor(panel)).performClick()
         assertMissing(node(panel), tag("response_feedback_sheet"))
@@ -225,14 +211,13 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         clickBeforeNextFrame(usage, more, share, bad)
         assertDisplayed("Total credits")
         assertMissing(form, forkTitle, sharePanel)
-        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
-        compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        val dialog = onIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
+        onIdle { dialog.onBackPressedDispatcher.onBackPressed() }
         assertMissing(usagePanel)
         clickBeforeNextFrame(bad, more, share, usage)
         form.assertIsDisplayed()
         assertMissing(forkTitle, sharePanel, usagePanel)
-        text("Cancel").performClick()
-        assertMissing(form)
+        text("Cancel").clickAndExpect { assertMissing(form) }
         more.performClick()
         clickBeforeNextFrame(text("Fork from here"), share, usage, bad)
         forkTitle.assertIsDisplayed()
@@ -247,11 +232,9 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         clickThrough(desc("Chat actions"), text("Share chat"))
         waitExists(hasText("Select all"))
         assertMissing(tag("conversation_reply_actions"), more)
-        desc("Close").performClick()
-        waitExists(moreButtonMatcher)
+        desc("Close").clickAndExpect { waitExists(moreButtonMatcher) }
         // Turning off _debug in Developer options -> Feature switches updates the conversation.
-        clickBack()
-        waitDesc("Settings")
+        clickBackAndExpect { waitDesc("Settings") }
         compose.openChatListSettings()
         awaitAndClickText("Developer options", scroll = true)
         awaitAndClickText("Feature switches", scroll = true)
@@ -264,22 +247,21 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         clickBack()
         openPersonalChat(hasText("Native history reply"))
         waitExists(moreButtonMatcher)
-        more.performClick()
-        assertDisplayedWithout("Fork from here", "View run logs")
+        more.clickAndExpect { assertDisplayedWithout("Fork from here", "View run logs") }
     }
 
     @Test
     fun debugSwitchEnabledShowsRunDebugLinkDuringProcessingAndTransitionsWithoutDuplicates() {
         val liveRunId = "44444444-4444-4444-8444-444444444444"
         val prompt = promptEvent(1, multilinePrompt("Processing prompt"), liveRunId)
-        openDebugChat(hasText(str(R.string.conversation_processing)), listOf(prompt))
+        openDebugChat(hasText(str(ConversationR.string.conversation_processing)), listOf(prompt))
         val debugButtons = compose.onAllNodes(moreButtonMatcher)
         debugButtons.assertCountEquals(1)
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
         val viewport = tag("conversation").bounds()
         val header = tag("conversation_reply_header").bounds()
         val actions = tag("conversation_reply_actions").bounds()
-        val processing = text(str(R.string.conversation_processing)).bounds()
+        val processing = text(str(ConversationR.string.conversation_processing)).bounds()
         assertEquals(8f, (actions.top - header.bottom).value, 1f)
         assertEquals(16f, (processing.top - actions.bottom).value, 1f)
         assertEquals(19f, (viewport.bottom - processing.bottom).value, 1f)
@@ -287,14 +269,14 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         // First streamed reply arrives: action ownership moves from activity row to reply with zero
         // duplicate action bars and keeps actions above the live activity row.
         app.transport.setChatHistory(prompt, replyEvent(2, "First streamed reply", liveRunId))
-        compose.runOnIdle { ready().history.invalidate(CHAT_PERSONAL) }
+        onIdle { ready().history.invalidate(CHAT_PERSONAL) }
         waitExists(hasText("First streamed reply"))
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
         debugButtons.assertCountEquals(1)
         debugButtons[0].assertIsDisplayed()
         assertDisplayedWithout(node(copyButtonMatcher), desc("Share reply"))
         val replyActions = tag("conversation_reply_actions").bounds()
-        val replying = text(str(R.string.conversation_processing)).bounds()
+        val replying = text(str(ConversationR.string.conversation_processing)).bounds()
         assertEquals(16f, (replying.top - replyActions.bottom).value, 1f)
         assertEquals(19f, (viewport.bottom - replying.bottom).value, 1f)
         openRunLogs(debugButtons[0])
@@ -305,14 +287,14 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     fun debugSwitchDisabledHidesActionBarDuringProcessingTurn() {
         val liveRunId = "55555555-5555-4555-8555-555555555555"
         openDebugChat(
-            expected = hasText(str(R.string.conversation_processing)),
+            expected = hasText(str(ConversationR.string.conversation_processing)),
             events = listOf(promptEvent(1, multilinePrompt("Working quietly"), liveRunId)),
             debugEnabled = false,
         )
         assertMissing(tag("conversation_reply_actions"))
         val viewport = tag("conversation").bounds()
         val header = tag("conversation_reply_header").bounds()
-        val processing = text(str(R.string.conversation_processing)).bounds()
+        val processing = text(str(ConversationR.string.conversation_processing)).bounds()
         // iOS `ChatDetail`: the working avatar leads the activity line instead of sitting above it;
         // the 16dp thinking mark sits between them with 8dp gaps.
         val expected = (header.top + header.bottom).value / 2f
@@ -326,7 +308,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         val earlierRunId = "88888888-8888-4888-8888-888888888888"
         val liveRunId = "99999999-9999-4999-8999-999999999999"
         openDebugChat(
-            expected = hasText(str(R.string.conversation_processing)),
+            expected = hasText(str(ConversationR.string.conversation_processing)),
             events =
                 listOf(
                     promptEvent(1, "Silent completed turn", earlierRunId),
@@ -350,11 +332,10 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         val liveActions = actionBars[0].bounds()
         val earlierHeader = headers[1].bounds()
         val earlierActions = actionBars[1].bounds()
-        val processing = text(str(R.string.conversation_processing)).bounds()
+        val processing = text(str(ConversationR.string.conversation_processing)).bounds()
         assertEquals(24f, (earlierHeader.top - silentPrompt.bottom).value, 1f)
         assertEquals(8f, (earlierActions.top - earlierHeader.bottom).value, 1f)
-        assertTrue(earlierActions.bottom <= firstSteer.top)
-        assertTrue(liveHeader.top >= secondSteer.bottom)
+        assertAllTrue(earlierActions.bottom <= firstSteer.top, liveHeader.top >= secondSteer.bottom)
         assertEquals(8f, (liveActions.top - liveHeader.bottom).value, 1f)
         assertEquals(16f, (processing.top - liveActions.bottom).value, 1f)
         openRunLogs(debugButtons[0])
@@ -385,8 +366,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         app.inAppAuthWebSupported = true
         openPersonalChat(hasText("Native history reply"))
         assertEquals(0, app.capabilityChecks.get())
-        desc("Chat actions").performClick()
-        waitExists(hasText("Open browser"))
+        desc("Chat actions").clickAndExpect { waitExists(hasText("Open browser")) }
         assertEquals(0, app.capabilityChecks.get())
         // iOS keeps sharing first, then the open chat's own tools.
         listOf("Share chat", "Manage chat", "Find messages", "Chat resources", "Open browser")
@@ -395,8 +375,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
             .forEach { (above, below) -> assertTrue(above < below) }
         assertMissing("Rename", "Delete chat")
 
-        text("Open browser").performClick()
-        assertEquals(1, app.capabilityChecks.get())
+        text("Open browser").clickAndExpect { assertEquals(1, app.capabilityChecks.get()) }
         assertMissing("Open browser")
         val expectedUrl = conversationBrowserSessionUrl(CHAT_PERSONAL)
         assertAuthenticatedWebLaunched(expectedUrl, "Cloud Browser")
@@ -406,33 +385,31 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     fun unsupportedDeviceFallsBackToCustomTabsFromOverflowMenu() {
         app.inAppAuthWebSupported = false
         openPersonalChat(hasText("Native history reply"))
-        desc("Chat actions").performClick()
-        awaitAndClickText("Open browser")
+        desc("Chat actions").clickAndExpect { awaitAndClickText("Open browser") }
         assertEquals(1, app.capabilityChecks.get())
         assertCustomTabLaunched(conversationBrowserSessionUrl(CHAT_PERSONAL).toString())
     }
 
     @Test
-    fun unavailableFallbackShowsConversationSnackbarAndRestoresKeyboardFocus() =
-        compose.withKeyboardInput(recreate = true) {
-            app.inAppAuthWebSupported = false
-            openPersonalChat(hasText("Native history reply"))
-            val chatActions = desc("Chat actions")
-            chatActions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            waitExists(hasText("Open browser"))
-            compose.waitForIdle()
-            withCheckedActivities(app) {
-                text("Open browser").focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+    @KeyboardInput
+    fun unavailableFallbackShowsConversationSnackbarAndRestoresKeyboardFocus() {
+        app.inAppAuthWebSupported = false
+        openPersonalChat(hasText("Native history reply"))
+        val chatActions = desc("Chat actions")
+        chatActions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        waitExists(hasText("Open browser"))
+        compose.waitForIdle()
+        withCheckedActivities(app) {
+            text("Open browser").focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
 
-                val notice = hasText("Couldn’t open a browser.") and inTag("conversation_feedback")
-                awaitMatch(notice).assertIsDisplayed()
-                chatActions.assertIsFocused()
-            }
+            val notice = hasText("Couldn’t open a browser.") and inTag("conversation_feedback")
+            awaitMatch(notice).assertIsDisplayed()
+            chatActions.assertIsFocused()
         }
+    }
 
     private fun openPersonalChat(expected: SemanticsMatcher) {
-        app.fixtureReady.countDown()
-        awaitAndClickText("Personal chat")
+        app.fixtureReady.signalAndAwait { awaitAndClickText("Personal chat") }
         waitExists(expected)
     }
 

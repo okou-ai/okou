@@ -11,6 +11,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.time.*
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -18,11 +19,15 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
+    private fun ConnectorUiState.hasSnapshots() =
+        browse.data != null &&
+            connected.data != null &&
+            detail.data != null &&
+            accounts.data != null
+
     private fun assertModelSnapshotsCleared(model: ConnectorModel) {
-        assertNull(model.uiState.value.browse.data)
-        assertNull(model.uiState.value.connected.data)
-        assertNull(model.uiState.value.detail.data)
-        assertNull(model.uiState.value.accounts.data)
+        assertAllNull(model.uiState.value.browse.data, model.uiState.value.connected.data)
+        assertAllNull(model.uiState.value.detail.data, model.uiState.value.accounts.data)
     }
 
     @Test
@@ -41,30 +46,6 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             fixture.denyPolicyReads = false
             model.pauseAndResume()
             model.await { state -> state.accounts.data?.any { it.policy != null } == true }
-        }
-
-    @Test
-    fun anOlderDirectoryOverviewCannotRestoreDeniedServiceAccounts() =
-        withModel("slack") { fixture, model ->
-            val calendarTarget = Target.Builtin(CONNECTOR_CALENDAR)
-            model.await { it.connected.data?.containsKey(calendarTarget) == true }
-            val captured = CountDownLatch(1)
-            fixture.overviewReplyStarted = captured
-            withLatch({ fixture.overviewReplyGate = it }) { release ->
-                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
-                captured.awaitReady()
-                fixture.denyAccountReads = true
-                model.select(calendarTarget)
-                model.await {
-                    it.slug == CONNECTOR_CALENDAR &&
-                        it.accounts.failure == ConnectorReadFailure.Unavailable
-                }
-                assertNull(model.uiState.value.connected.data?.get(calendarTarget))
-                release.countDown()
-                val overview = model.await { it.connected.startedAt == null }.connected.data
-                assertNull(overview?.get(calendarTarget))
-                assertNotNull(overview?.get(Target.Builtin("slack")))
-            }
         }
 
     @Test
@@ -140,11 +121,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 model.select(calendarTarget)
                 model.setFilter(ConnectorBrowseFilter(null, "email"))
                 model.await {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null &&
-                        it.matches?.entries?.data != null
+                    it.hasSnapshots() && it.matches?.entries?.data != null
                 }
                 model.select(Target.Builtin("slack"))
                 model.await { it.detail.data?.entry?.slug == "slack" }
@@ -189,8 +166,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     fixture.unauthenticated = true
                     assertTrue(model.rename(CONNECTOR_CALENDAR_PRIMARY, "Unauthorized rename"))
                     model.await { !isAuthorized && it.action == null }
-                    assertNull(model.uiState.value.action)
-                    assertNull(model.uiState.value.accounts.data)
+                    assertAllNull(model.uiState.value.action, model.uiState.value.accounts.data)
                     assertTrue(policies.state.value.pendingPolicies.isEmpty())
                 } finally {
                     fixture.unauthenticated = false
@@ -236,10 +212,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 // only inspection can set Slack's status. Let it finish so the rename
                 // triggers the first session failure.
                 model.await {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null &&
+                    it.hasSnapshots() &&
                         it.accountsFor("slack").singleOrNull()?.status ==
                             ConnectorAccountStatus.Reauthorize
                 }
@@ -281,10 +254,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 isAuthorized = true
                 model.resume()
                 model.await {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null
+                    it.hasSnapshots()
                 }
             }
         } finally {
@@ -506,8 +476,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             val restartedPolicyGate = CountDownLatch(1)
             fixture.detailReplyGate = detailGate
             fixture.onAccountListReply = {
-                firstAccountsStarted.complete(Unit)
-                firstAccountsGate.await()
+                firstAccountsStarted.signalAndAwait { firstAccountsGate.await() }
             }
             try {
                 model.select(Target.Builtin("slack"))
@@ -544,10 +513,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 model.setOpen(true)
                 model.select(Target.Builtin(CONNECTOR_CALENDAR))
                 model.uiState.first {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null
+                    it.hasSnapshots()
                 }
                 runCurrent()
                 val query = ConnectorBrowseFilter("calendar", null)
@@ -618,7 +584,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
         }
 
     @Test
-    fun firewallCatalogAndGrants403ClearStateWithoutLeakingStartedAt() =
+    fun firewallGrants403ClearsTheDraftAndRecoversOnResume() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             model.showPermissions()
             model.await { it.permissions.data != null && it.permissionGrants.data != null }
@@ -636,24 +602,71 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertTrue(grantsDenied.permissionDraft.edits.isEmpty())
             assertNotNull(grantsDenied.permissions.data)
 
-            // Recover grants, then verify catalog 403 cancels grants and clears both slices.
             fixture.firewallGrantReadStatus = null
             model.pauseAndResume()
             model.await { it.permissionGrants.data != null }
+        }
+
+    @Test
+    fun catalog403ClearsGrantsAndTheNextPermissionChangeReportsAGrantsFailure() {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        withModel(
+            CONNECTOR_CALENDAR,
+            permissionInvalidations = changes,
+            awaitOverviewFirst = true,
+        ) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
             model.editPermissions(listOf("创建和更新日程"), ConnectorFirewallChoice.Deny)
             assertFalse(model.uiState.value.permissionDraft.edits.isEmpty())
 
             fixture.denyPermissionReads = true
-            model.pauseAndResume()
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
             val catalogDenied = model.await {
                 it.permissions.failure == ConnectorReadFailure.Unavailable &&
                     it.permissions.startedAt == null &&
                     it.permissionGrants.startedAt == null
             }
-            assertNull(catalogDenied.permissions.data)
-            assertNull(catalogDenied.permissionGrants.data)
+            assertAllNull(catalogDenied.permissions.data, catalogDenied.permissionGrants.data)
             assertTrue(catalogDenied.permissionDraft.edits.isEmpty())
+
+            fixture.denyPermissionReads = false
+            fixture.firewallGrantReadStatus = 400
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val failed = model.await {
+                it.permissions.data != null && it.permissionGrants.failure != null
+            }
+            assertEquals(ConnectorReadFailure.Sustained, failed.permissionGrants.failure)
+            assertAllNull(failed.permissionGrants.data, failed.permissionGrants.startedAt)
         }
+    }
+
+    @Test
+    fun onePermissionChangeRestoresEmptyGrantsAfterCatalog404() {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        withModel(
+            CONNECTOR_CALENDAR,
+            permissionInvalidations = changes,
+            awaitOverviewFirst = true,
+        ) { fixture, model ->
+            fixture.unavailableCatalogSlugs = setOf(CONNECTOR_CALENDAR)
+            withLatch({ fixture.firewallCatalogGate = it }) {
+                model.showPermissions()
+                model.await { it.permissionGrants.data != null }
+            }
+            val denied = model.await { it.permissions.failure == ConnectorReadFailure.Unavailable }
+            assertNull(denied.permissionGrants.data)
+
+            fixture.unavailableCatalogSlugs = emptySet()
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val restored = model.await {
+                it.permissions.data != null && it.permissionGrants.data != null
+            }
+            assertTrue(restored.canEditPermissions)
+            assertTrue(restored.permissionGrants.data?.isEmpty() == true)
+            assertEquals(2, fixture.firewallReads.size)
+        }
+    }
 
     private fun ConnectorUiState.selectedPolicy(id: String) =
         selectedAccountContent?.single { it.id == id }?.policy
@@ -672,8 +685,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             val captured = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
             fixture.onAccountListReply = {
-                captured.complete(Unit)
-                release.await()
+                captured.signalAndAwait { release.await() }
             }
             try {
                 model.checkAuthorization()
@@ -684,6 +696,222 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             } finally {
                 fixture.onAccountListReply = null
                 release.countDown()
+            }
+        }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
+    private fun withCalendarOverviewInFlight(
+        exercise: suspend (ConnectorApiFixture, ConnectorModel, CountDownLatch) -> Unit,
+    ) = withSingleThreadMainModel { fixture, model ->
+        model.setOpen(true)
+        val initial = model.await { it.connected.data != null }
+        assertEquals(2, initial.visibleConnected?.get(calendarTarget)?.accounts?.size)
+        fixture.icons = mapOf("slack" to FixtureConnectorIcon("slack-v2"))
+        val captured = CountDownLatch(1)
+        fixture.overviewReplyStarted = captured
+        withLatch({ fixture.overviewReplyGate = it }) { release ->
+            model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+            captured.awaitReady()
+            exercise(fixture, model, release)
+        }
+    }
+
+    @Test
+    fun anOlderDirectoryOverviewCannotRestoreDeniedServiceAccounts() =
+        withCalendarOverviewInFlight { fixture, model, release ->
+            fixture.denyAccountReads = true
+            model.select(calendarTarget)
+            model.await {
+                it.slug == CONNECTOR_CALENDAR &&
+                    it.accounts.failure == ConnectorReadFailure.Unavailable
+            }
+            assertNull(model.uiState.value.connected.data?.get(calendarTarget))
+            release.countDown()
+            val overview = model.await { it.connected.startedAt == null }.connected.data
+            assertNull(overview?.get(calendarTarget))
+            assertNotNull(overview?.get(slackTarget))
+        }
+
+    @Test
+    fun removedAccountsStayAbsentOnReentryUntilAFreshOverviewConfirmsReconnection() =
+        withCalendarOverviewInFlight { fixture, model, release ->
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            model.select(calendarTarget)
+            val empty = model.await { it.accounts.data?.isEmpty() == true }
+            assertNull(empty.visibleConnected?.get(calendarTarget))
+
+            release.countDown()
+            val overview = model.await { it.connected.startedAt == null }.visibleConnected
+            assertNull(overview?.get(calendarTarget))
+            val slack = checkNotNull(overview?.get(slackTarget))
+            assertEquals("slack-v2.svg", slack.entry.icon?.url?.pathSegments?.last())
+
+            model.select(null)
+            withLatch({ fixture.accountsReplyGate = it }) {
+                model.select(calendarTarget)
+                val reloading = model.await { it.accounts.startedAt != null }
+                assertTrue(reloading.selectedAccountContent?.isEmpty() == true)
+                assertFalse(reloading.canChangeAccounts)
+
+                fixture.connectCalendarSecondary()
+                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+                val fresh = model.await { it.visibleConnected?.get(calendarTarget) != null }
+                assertEquals(
+                    CONNECTOR_CALENDAR_SECONDARY,
+                    fresh.selectedAccountContent?.single()?.id,
+                )
+            }
+        }
+
+    @Test
+    fun anOverviewDuringPolicyLoadingCannotRestoreRemovedAccounts() =
+        withSingleThreadMainModel { fixture, model ->
+            model.setOpen(true)
+            model.await { it.connected.data != null }
+            val policies = CountDownLatch(1)
+            val overview = LatchGate()
+            releaseLatches(policies, overview.release) {
+                fixture.policyReadReplyGate = policies
+                model.select(calendarTarget)
+                model.await { it.accounts.startedAt != null }
+
+                fixture.overviewReplyStarted = overview.started
+                fixture.overviewReplyGate = overview.release
+                model.invalidateTarget(slackTarget)
+                overview.started.awaitReady()
+
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                policies.countDown()
+                model.await { it.accounts.data?.isEmpty() == true }
+                overview.release.countDown()
+                val connected = model.await { it.connected.startedAt == null }.visibleConnected
+                assertNull(connected?.get(calendarTarget))
+                assertNotNull(connected?.get(slackTarget))
+            }
+        }
+
+    @Test
+    fun aNewerOverviewCanRemoveAccountsWhileAnOlderDetailReadFinishes() =
+        withSingleThreadMainModel { fixture, model ->
+            model.setOpen(true)
+            model.await { it.connected.data != null }
+            val accounts = LatchGate()
+            val overview = LatchGate()
+            releaseLatches(accounts.release, overview.release) {
+                fixture.onAccountListReply = accounts::hold
+                model.select(calendarTarget)
+                accounts.started.awaitReady()
+
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                fixture.overviewReplyStarted = overview.started
+                fixture.overviewReplyGate = overview.release
+                model.invalidateTarget(slackTarget)
+                overview.started.awaitReady()
+
+                accounts.release.countDown()
+                model.await { it.accounts.data?.size == 2 }
+                model.select(null)
+                overview.release.countDown()
+                val connected = model.await { it.connected.startedAt == null }.visibleConnected
+                assertNull(connected?.get(calendarTarget))
+                assertNotNull(connected?.get(slackTarget))
+            }
+        }
+
+    private fun withOverviewAndDetailPending(
+        loadBrowse: Boolean,
+        exercise: suspend (ConnectorApiFixture, ConnectorModel, CountDownLatch) -> Unit,
+    ) = withSingleThreadMainModel { fixture, model ->
+        val overview = LatchGate()
+        val detail = CountDownLatch(1)
+        releaseLatches(overview.release, detail) {
+            fixture.overviewReplyStarted = overview.started
+            fixture.overviewReplyGate = overview.release
+            fixture.detailReplyGate = detail
+            model.setOpen(true, loadBrowse = loadBrowse)
+            overview.started.awaitReady()
+            fixture.authorizeGmail()
+            exercise(fixture, model, overview.release)
+        }
+    }
+
+    @Test
+    fun firstOverviewKeepsReopenedAccountsWhileServiceDetailIsPending() =
+        withOverviewAndDetailPending(loadBrowse = true) { fixture, model, release ->
+            val catalog = checkNotNull(model.await { it.browse.data != null }.browse.data)
+            val gmail = catalog.entries.single { it.slug == "gmail" }
+            model.select(gmail.target)
+            model.await { it.accounts.data?.singleOrNull()?.id == CONNECTOR_GMAIL_ACCOUNT }
+
+            model.select(null)
+            withLatch({ fixture.accountsReplyGate = it }) {
+                model.select(gmail.target)
+                val pending = model.await { it.accounts.startedAt != null }
+                assertEquals(CONNECTOR_GMAIL_ACCOUNT, pending.selectedAccountContent?.single()?.id)
+
+                release.countDown()
+                val settled = model.await { it.connected.startedAt == null }
+                assertEquals(CONNECTOR_GMAIL_ACCOUNT, settled.selectedAccountContent?.single()?.id)
+                assertFalse(settled.canChangeAccounts)
+            }
+        }
+
+    @Test
+    fun firstOverviewKeepsSearchAccountAfterQueryChangesBeforeDetailLoads() =
+        withOverviewAndDetailPending(loadBrowse = false) { _, model, release ->
+            model.setFilter(ConnectorBrowseFilter("gmail", null))
+            val found = model.await { it.matches?.entries?.data != null }
+            val gmail =
+                checkNotNull(found.matches?.entries?.data).entries.single { it.slug == "gmail" }
+            model.select(gmail.target, gmail)
+            model.await { it.accounts.data?.singleOrNull()?.id == CONNECTOR_GMAIL_ACCOUNT }
+
+            model.select(null)
+            model.setFilter(ConnectorBrowseFilter("slack", null))
+            release.countDown()
+            val connected = model.await { it.connected.startedAt == null }.visibleConnected
+            assertEquals(
+                CONNECTOR_GMAIL_ACCOUNT,
+                connected?.get(gmail.target)?.accounts?.single()?.id,
+            )
+        }
+
+    @Test
+    fun firstOverviewSuppliesArtworkAndKeepsNewerAccountsAcrossServiceSwitches() =
+        withSingleThreadMainModel { fixture, model ->
+            fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
+            val captured = CountDownLatch(1)
+            fixture.overviewReplyStarted = captured
+            fixture.icons = mapOf(CONNECTOR_CALENDAR to FixtureConnectorIcon("calendar-v2"))
+            withLatch({ fixture.overviewReplyGate = it }) { release ->
+                model.setOpen(true)
+                captured.awaitReady()
+
+                model.await { it.browse.data != null }
+                fixture.addAccount("slack", CONNECTOR_SLACK_ACCOUNT)
+                fixture.icons = mapOf("slack" to FixtureConnectorIcon("slack-v2"))
+                model.select(slackTarget)
+                model.await { it.detail.data != null && it.accounts.data?.size == 1 }
+
+                fixture.icons = emptyMap()
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                model.select(calendarTarget)
+                model.await { it.detail.data != null && it.accounts.data?.size == 1 }
+
+                release.countDown()
+                val overview =
+                    checkNotNull(model.await { it.connected.startedAt == null }.visibleConnected)
+                val slack = overview.getValue(slackTarget)
+                assertEquals(CONNECTOR_SLACK_ACCOUNT, slack.accounts.single().id)
+                assertEquals("slack-v2.svg", slack.entry.icon?.url?.pathSegments?.last())
+                val calendar = overview.getValue(calendarTarget)
+                assertEquals(CONNECTOR_CALENDAR_SECONDARY, calendar.accounts.single().id)
+                assertEquals("calendar-v2.svg", calendar.entry.icon?.url?.pathSegments?.last())
             }
         }
 }

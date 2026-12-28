@@ -1,3 +1,4 @@
+import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -23,6 +24,7 @@ import {
   RUN_PATH,
   RUN_THREAD_ID,
 } from "../../okou-page/__tests__/chat-run-test-fixtures.ts";
+import { textContinuityDraft } from "../../okou-page/__tests__/chat-continuity-test-helpers.ts";
 import { mockChatLifecycle } from "../../okou-page/__tests__/chat-test-helpers.ts";
 import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 
@@ -313,6 +315,50 @@ test("link-navigation-001 Both exits from the missing page reach their labeled d
   await expect(workflowsLink()).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/");
   expect(screen.queryByText("That page isn't here.")).not.toBeInTheDocument();
+});
+
+test("Leaving Home during startup cancels its draft read and Back opens a fresh, live page", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query === "(min-width: 48rem)";
+  });
+  const started = context.mocks.deferred<AbortSignal>();
+  const resumed = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const delivered = context.mocks.deferred<void>();
+  context.mocks.api(composerDraftContract.get, async ({ request, respond }) => {
+    if (!started.settled()) {
+      started.resolve(request.signal);
+      await release.promise;
+      delivered.resolve();
+      return respond(200, textContinuityDraft("Superseded agenda"));
+    }
+    resumed.resolve(request.signal);
+    return respond(200, textContinuityDraft("Updated agenda"));
+  });
+  const app = await startPage({ context, host: "app.okou.ai", path: "/" });
+  await app.content;
+  const initialRead = await started.promise;
+  expect(initialRead.aborted).toBeFalsy();
+  click(await workflowsLink());
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(initialRead.aborted).toBeTruthy();
+  await app.ready;
+  expect(location.pathname).toBe("/workflows");
+
+  history.back();
+  const nextRead = await resumed.promise;
+  await waitFor(() => {
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      "Updated agenda",
+    );
+  });
+  release.resolve();
+  await delivered.promise;
+  expect(nextRead.aborted).toBeFalsy();
+  expect(location.pathname).toBe("/");
+  const editor = screen.getByRole("textbox", { name: "Message" });
+  expect(editor).toHaveTextContent("Updated agenda");
+  expect(editor).not.toHaveTextContent("Superseded agenda");
 });
 
 test("link-navigation-002 The error page sends the support action to Okou's mail recipient", async () => {

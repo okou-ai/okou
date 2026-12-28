@@ -6,41 +6,50 @@ import ai.okou.android.api.httpError
 import ai.okou.android.settings.CreditUsageKind as Kind
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
 
-    private class BreakdownFixtureService : CreditUsageService {
-        var recordPage: CreditUsageRecordPage =
-            CreditUsageRecordPage(
-                period = null,
-                rows = emptyList(),
-                totalCredits = 0.0,
-                pagination = CreditUsagePagination(page = 1, pageSize = 20, total = 0),
-                hasMore = false,
+    private inner class BreakdownPage(
+        scope: CoroutineScope,
+        showTeamTab: Boolean,
+        initialMembers: List<WorkspaceMemberProfile>,
+        initialRecords: List<CreditUsageRecordRow>,
+        initialTeam: List<TeamMemberUsageItem>,
+    ) : CreditUsageService {
+        val openedChats = mutableListOf<String>()
+        val showTeam = mutableStateOf(showTeamTab)
+        val timezone = mutableStateOf("UTC")
+        val orgMembers = mutableStateOf(initialMembers)
+        var adminRevocations = 0
+        val period = ModelUsagePeriod("2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z")
+        var recordPage = pageOf(initialRecords)
+        var teamSnapshot = TeamUsageSnapshot(period = period, members = initialTeam)
+        var beforeRecord: suspend () -> Unit = {}
+        var beforeMembers: suspend () -> Unit = {}
+
+        val model =
+            CreditUsageSettings(
+                scope = scope,
+                service = this,
+                authorized = { true },
+                onSessionFailure = { throw it },
+                onAdminAccessRevoked = {
+                    adminRevocations++
+                    showTeam.value = false
+                },
+                clock = TestTimeSource(),
             )
-        var teamSnapshot: TeamUsageSnapshot =
-            TeamUsageSnapshot(
-                period = ModelUsagePeriod("2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z"),
-                members = emptyList(),
-            )
-        var beforeRecord: suspend (ModelUsageRange, String) -> Unit = { _, _ -> }
-        var beforeMembers: suspend (ModelUsageRange, String) -> Unit = { _, _ -> }
+
+        fun refresh(update: BreakdownPage.() -> Unit) = compose.runOnIdle {
+            update()
+            model.refreshIfVisible()
+        }
 
         override suspend fun usageRecord(
             range: ModelUsageRange,
@@ -48,7 +57,7 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
             page: Int,
             pageSize: Int,
         ): CreditUsageRecordPage {
-            beforeRecord(range, timezone)
+            beforeRecord()
             return recordPage
         }
 
@@ -56,7 +65,7 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
             range: ModelUsageRange,
             timezone: String,
         ): TeamUsageSnapshot {
-            beforeMembers(range, timezone)
+            beforeMembers()
             return teamSnapshot
         }
     }
@@ -66,177 +75,106 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
         initialMembers: List<WorkspaceMemberProfile> = emptyList(),
         initialRecords: List<CreditUsageRecordRow> = emptyList(),
         initialTeam: List<TeamMemberUsageItem> = emptyList(),
-        check: (BreakdownHarness) -> Unit,
+        check: (BreakdownPage) -> Unit,
     ) {
-        val service =
-            BreakdownFixtureService().apply {
-                recordPage = pageOf(initialRecords)
-                teamSnapshot =
-                    TeamUsageSnapshot(
-                        period = ModelUsagePeriod("2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z"),
-                        members = initialTeam,
-                    )
-            }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val openedChats = mutableListOf<String>()
-        val showTeam = mutableStateOf(showTeamTab)
-        val timezone = mutableStateOf("UTC")
-        val orgMembers = mutableStateOf(initialMembers)
-        var adminRevocations = 0
-        val model =
-            CreditUsageSettings(
-                scope = scope,
-                service = service,
-                authorized = { true },
-                onSessionFailure = { throw it },
-                onAdminAccessRevoked = {
-                    adminRevocations++
-                    showTeam.value = false
-                },
-                clock = TestTimeSource(),
-            )
         try {
+            val page =
+                BreakdownPage(scope, showTeamTab, initialMembers, initialRecords, initialTeam)
             compose.setContent {
                 OkouTheme {
                     val scroll = rememberScrollState()
                     SettingsPage(scroll) {
                         CreditUsagePage(
                             workspaceName = "Acme",
-                            model = model,
-                            timezone = timezone.value,
-                            showTeamTab = showTeam.value,
-                            orgMembers = orgMembers.value,
+                            model = page.model,
+                            timezone = page.timezone.value,
+                            showTeamTab = page.showTeam.value,
+                            orgMembers = page.orgMembers.value,
                             scroll = scroll,
-                            onOpenChat = { openedChats += it },
+                            onOpenChat = { page.openedChats += it },
                         )
                     }
                 }
             }
-            check(
-                BreakdownHarness(
-                    service = service,
-                    model = model,
-                    openedChats = openedChats,
-                    setOrgMembers = { orgMembers.value = it },
-                    setTimezone = { timezone.value = it },
-                    adminRevocations = { adminRevocations },
-                ),
-            )
+            check(page)
         } finally {
             scope.cancel()
         }
     }
 
-    private class BreakdownHarness(
-        val service: BreakdownFixtureService,
-        val model: CreditUsageSettings,
-        val openedChats: List<String>,
-        val setOrgMembers: (List<WorkspaceMemberProfile>) -> Unit,
-        val setTimezone: (String) -> Unit,
-        val adminRevocations: () -> Int,
-    )
+    private fun openBreakdown(label: String, expected: String = label) {
+        text(label).performScrollTo().performClick()
+        sheetNode(expected).assertIsDisplayed()
+    }
 
     @Test
     fun personalThreadBreakdownUpdatesAcrossRefreshesAndClearsWhenRemoved() {
-        val rowA =
-            threadRow(
-                threadId = "thread-a",
-                title = "Quarterly forecast",
-                credits = 10.0,
-                breakdown = listOf(modelBreakdown("claude-sonnet-4", "Claude Sonnet 4", 10.0)),
-            )
-        val rowC =
-            threadRow(
-                threadId = "thread-c",
-                title = "Launch notes",
-                credits = 5.0,
-                breakdown = listOf(imageBreakdown("gpt-image-2", 5.0)),
-            )
+        val rowA = threadRow("thread-a", "Quarterly forecast", modelBreakdown(10.0))
+        val rowC = threadRow("thread-c", "Launch notes", imageBreakdown(5.0))
         val rowAUpdated =
             threadRow(
-                threadId = "thread-a",
-                title = "Quarterly forecast v2",
-                credits = 25.0,
-                breakdown =
-                    listOf(
-                        modelBreakdown("claude-sonnet-4", "Claude Sonnet 4", 15.0),
-                        searchBreakdown(10.0),
-                    ),
+                "thread-a",
+                "Quarterly forecast v2",
+                modelBreakdown(15.0),
+                searchBreakdown(10.0),
             )
-        val rowB =
-            threadRow(
-                threadId = "thread-b",
-                title = "Budget review",
-                credits = 25.0,
-                breakdown = listOf(modelBreakdown("claude-sonnet-4", "Claude Sonnet 4", 25.0)),
-            )
-        val rowARestored =
-            threadRow(
-                threadId = "thread-a",
-                title = "Quarterly forecast v3",
-                credits = 30.0,
-                breakdown = listOf(modelBreakdown("claude-sonnet-4", "Claude Sonnet 4", 30.0)),
-            )
+        val rowB = threadRow("thread-b", "Budget review", modelBreakdown(25.0))
+        val rowARestored = threadRow("thread-a", "Quarterly forecast v3", modelBreakdown(30.0))
 
         withBreakdownPage(initialRecords = listOf(rowA, rowC)) { harness ->
-            text("Quarterly forecast").performScrollTo().performClick()
-            sheetNode("Quarterly forecast").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "10")
-            sheetNode("Models").assertTextEquals("Models", "10")
-            sheetNode("Claude Sonnet 4").assertTextEquals("Claude Sonnet 4", "10")
+            openBreakdown("Quarterly forecast")
+            assertCredits("Total credits" to "10", "Models" to "10", "Claude Sonnet 4" to "10")
             sheetNode("Open chat").assertIsDisplayed()
 
             // In-flight loading preserves the last confirmed breakdown in the open sheet.
             val release = CompletableDeferred<Unit>()
-            compose.runOnIdle {
-                harness.service.recordPage = pageOf(listOf(rowAUpdated, rowC))
-                harness.service.beforeRecord = { _, _ -> release.await() }
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                recordPage = pageOf(listOf(rowAUpdated, rowC))
+                beforeRecord = { release.await() }
             }
             sheetNode("Quarterly forecast").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "10")
+            assertCredits("Total credits" to "10")
             sheetNode("Open chat").assertIsDisplayed()
 
             // Completing the same-key refresh updates the open sheet and row from the new snapshot.
             compose.runOnIdle {
-                harness.service.beforeRecord = { _, _ -> }
+                harness.beforeRecord = {}
                 release.complete(Unit)
             }
             sheetNode("Quarterly forecast v2").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "25")
-            sheetNode("Models").assertTextEquals("Models", "15")
-            sheetNode("Connectors").assertTextEquals("Connectors", "10")
-            sheetNode("Data Search").assertTextEquals("Data Search", "10")
+            assertCredits(
+                "Total credits" to "25",
+                "Models" to "15",
+                "Connectors" to "10",
+                "Data Search" to "10",
+            )
             sheetNode("Open chat").assertIsDisplayed()
 
             // Transient failure preserves the last confirmed breakdown and chat action.
-            compose.runOnIdle {
-                harness.service.beforeRecord = { _, _ -> throw httpError(503, retryAfter = 0) }
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                beforeRecord = { throw httpError(503, retryAfter = 0) }
             }
             compose.runOnIdle { assertNotNull(harness.model.state.value.activeRefreshFailure) }
             sheetNode("Quarterly forecast v2").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "25")
+            assertCredits("Total credits" to "25")
             sheetNode("Open chat").performClick()
             assertEquals(listOf("thread-a"), harness.openedChats)
             compose.onNode(isDialog()).assertDoesNotExist()
 
             // Nonempty replacement removing thread-a closes the sheet and clears Open chat.
-            text("Quarterly forecast v2").performScrollTo().performClick()
-            sheetNode("Open chat").assertIsDisplayed()
-            compose.runOnIdle {
-                harness.service.beforeRecord = { _, _ -> }
-                harness.service.recordPage = pageOf(listOf(rowB))
-                harness.model.refreshIfVisible()
+            openBreakdown("Quarterly forecast v2", "Open chat")
+            harness.refresh {
+                beforeRecord = {}
+                recordPage = pageOf(listOf(rowB))
             }
             compose.onNode(isDialog()).assertDoesNotExist()
             text("Open chat").assertDoesNotExist()
             text("Budget review").performScrollTo().assertIsDisplayed()
 
             // A later refresh restoring thread-a must not reopen the dismissed sheet.
-            compose.runOnIdle {
-                harness.service.recordPage = pageOf(listOf(rowARestored, rowB))
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                recordPage = pageOf(listOf(rowARestored, rowB))
             }
             text("Quarterly forecast v3").performScrollTo().assertIsDisplayed()
             compose.onNode(isDialog()).assertDoesNotExist()
@@ -246,65 +184,34 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
 
     @Test
     fun personalUnavailableThreadAggregateUpdatesAndClearsWithoutCollidingWithThreadId() {
-        val unavailableV1 =
-            threadRow(
-                threadId = null,
-                title = "Unavailable thread",
-                credits = 10.0,
-                breakdown = listOf(imageBreakdown("gpt-image-2", 10.0)),
-            )
-        val literalThread =
-            threadRow(
-                threadId = "unavailable",
-                title = "Named thread",
-                credits = 4.0,
-                breakdown = listOf(modelBreakdown("claude-sonnet-4", "Claude Sonnet 4", 4.0)),
-            )
-        val unavailableV2 =
-            threadRow(
-                threadId = null,
-                title = "Unavailable thread",
-                credits = 25.0,
-                breakdown = listOf(imageBreakdown("gpt-image-2", 25.0)),
-            )
-        val unavailableV3 =
-            threadRow(
-                threadId = null,
-                title = "Unavailable thread",
-                credits = 30.0,
-                breakdown = listOf(imageBreakdown("gpt-image-2", 30.0)),
-            )
+        val unavailableV1 = threadRow(null, "Unavailable thread", imageBreakdown(10.0))
+        val literalThread = threadRow("unavailable", "Named thread", modelBreakdown(4.0))
+        val unavailableV2 = threadRow(null, "Unavailable thread", imageBreakdown(25.0))
+        val unavailableV3 = threadRow(null, "Unavailable thread", imageBreakdown(30.0))
 
         withBreakdownPage(initialRecords = listOf(unavailableV1, literalThread)) { harness ->
-            text("Unavailable thread").performScrollTo().performClick()
-            sheetNode("Unavailable thread").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "10")
-            sheetNode("Images").assertTextEquals("Images", "10")
-            sheetNode("GPT Image 2").assertTextEquals("GPT Image 2", "10")
+            openBreakdown("Unavailable thread")
+            assertCredits("Total credits" to "10", "Images" to "10", "GPT Image 2" to "10")
             text("Open chat").assertDoesNotExist()
 
             // Updating the aggregate refreshes the open sheet without exposing Open chat.
-            compose.runOnIdle {
-                harness.service.recordPage = pageOf(listOf(unavailableV2, literalThread))
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                recordPage = pageOf(listOf(unavailableV2, literalThread))
             }
             sheetNode("Unavailable thread").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "25")
-            sheetNode("Images").assertTextEquals("Images", "25")
+            assertCredits("Total credits" to "25", "Images" to "25")
             text("Open chat").assertDoesNotExist()
 
             // Removing the aggregate while keeping threadId = "unavailable" closes the sheet.
-            compose.runOnIdle {
-                harness.service.recordPage = pageOf(listOf(literalThread.copy(credits = 25.0)))
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                recordPage = pageOf(listOf(literalThread.copy(credits = 25.0)))
             }
             compose.onNode(isDialog()).assertDoesNotExist()
             text("Named thread").performScrollTo().assertIsDisplayed()
 
             // Restoring the aggregate on a later refresh must not reopen the dismissed sheet.
-            compose.runOnIdle {
-                harness.service.recordPage = pageOf(listOf(unavailableV3, literalThread))
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                recordPage = pageOf(listOf(unavailableV3, literalThread))
             }
             text("Unavailable thread").performScrollTo().assertIsDisplayed()
             compose.onNode(isDialog()).assertDoesNotExist()
@@ -316,31 +223,9 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
         val alexProfile = WorkspaceMemberProfile("user-1", "alex@okou.ai", "Alex", "Chen")
         val alexRenamed = WorkspaceMemberProfile("user-1", "alex@okou.ai", "Alexandra", "Chen")
         val samProfile = WorkspaceMemberProfile("user-2", "sam@okou.ai", "Sam", "Lee")
-        val alexV1 =
-            TeamMemberUsageItem(
-                userId = "user-1",
-                email = "alex@okou.ai",
-                creditsCharged = 10.0,
-                breakdown = listOf(modelBreakdown("claude-sonnet-4", "Claude Sonnet 4", 10.0)),
-            )
-        val alexV2 =
-            TeamMemberUsageItem(
-                userId = "user-1",
-                email = "alex@okou.ai",
-                creditsCharged = 25.0,
-                breakdown =
-                    listOf(
-                        modelBreakdown("claude-sonnet-4", "Claude Sonnet 4", 15.0),
-                        searchBreakdown(10.0),
-                    ),
-            )
-        val samOnly =
-            TeamMemberUsageItem(
-                userId = "user-2",
-                email = "sam@okou.ai",
-                creditsCharged = 25.0,
-                breakdown = listOf(imageBreakdown("gpt-image-2", 25.0)),
-            )
+        val alexV1 = memberUsage(alexProfile, modelBreakdown(10.0))
+        val alexV2 = memberUsage(alexProfile, modelBreakdown(15.0), searchBreakdown(10.0))
+        val samOnly = memberUsage(samProfile, imageBreakdown(25.0))
         val alexV3 = alexV2.copy(creditsCharged = 30.0)
 
         withBreakdownPage(
@@ -349,60 +234,53 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
             initialTeam = listOf(alexV1),
         ) { harness ->
             text("Team usage").performClick()
-            text("Alex Chen").performScrollTo().performClick()
-            sheetNode("Alex Chen").assertIsDisplayed()
+            openBreakdown("Alex Chen")
             sheetNode("alex@okou.ai").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "10")
-            sheetNode("Models").assertTextEquals("Models", "10")
+            assertCredits("Total credits" to "10", "Models" to "10")
             text("Open chat").assertDoesNotExist()
 
             // In-flight loading preserves the last confirmed Team breakdown.
             val release = CompletableDeferred<Unit>()
-            compose.runOnIdle {
-                harness.service.teamSnapshot =
-                    harness.service.teamSnapshot.copy(members = listOf(alexV2))
-                harness.service.beforeMembers = { _, _ -> release.await() }
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                teamSnapshot = teamSnapshot.copy(members = listOf(alexV2))
+                beforeMembers = { release.await() }
             }
             sheetNode("Alex Chen").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "10")
+            assertCredits("Total credits" to "10")
 
             // Usage refresh and member directory update both reflect in the open Team sheet.
             compose.runOnIdle {
-                harness.service.beforeMembers = { _, _ -> }
-                harness.setOrgMembers(listOf(alexRenamed, samProfile))
+                harness.beforeMembers = {}
+                harness.orgMembers.value = listOf(alexRenamed, samProfile)
                 release.complete(Unit)
             }
             sheetNode("Alexandra Chen").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "25")
-            sheetNode("Models").assertTextEquals("Models", "15")
-            sheetNode("Connectors").assertTextEquals("Connectors", "10")
-            sheetNode("Data Search").assertTextEquals("Data Search", "10")
+            assertCredits(
+                "Total credits" to "25",
+                "Models" to "15",
+                "Connectors" to "10",
+                "Data Search" to "10",
+            )
 
             // Transient failure keeps the last confirmed Team breakdown open.
-            compose.runOnIdle {
-                harness.service.beforeMembers = { _, _ -> throw httpError(503, retryAfter = 0) }
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                beforeMembers = { throw httpError(503, retryAfter = 0) }
             }
             compose.runOnIdle { assertNotNull(harness.model.state.value.activeRefreshFailure) }
             sheetNode("Alexandra Chen").assertIsDisplayed()
-            sheetNode("Total credits").assertTextEquals("Total credits", "25")
+            assertCredits("Total credits" to "25")
 
             // Nonempty replacement removing user-1 closes the Team sheet.
-            compose.runOnIdle {
-                harness.service.beforeMembers = { _, _ -> }
-                harness.service.teamSnapshot =
-                    harness.service.teamSnapshot.copy(members = listOf(samOnly))
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                beforeMembers = {}
+                teamSnapshot = teamSnapshot.copy(members = listOf(samOnly))
             }
             compose.onNode(isDialog()).assertDoesNotExist()
             text("Sam Lee").performScrollTo().assertIsDisplayed()
 
             // A later refresh restoring user-1 must not reopen the dismissed Team sheet.
-            compose.runOnIdle {
-                harness.service.teamSnapshot =
-                    harness.service.teamSnapshot.copy(members = listOf(alexV3, samOnly))
-                harness.model.refreshIfVisible()
+            harness.refresh {
+                teamSnapshot = teamSnapshot.copy(members = listOf(alexV3, samOnly))
             }
             text("Alexandra Chen").performScrollTo().assertIsDisplayed()
             compose.onNode(isDialog()).assertDoesNotExist()
@@ -411,21 +289,9 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
 
     @Test
     fun accessLossEmptyPeriodAndScopeChangesClearOpenBreakdownSheet() {
-        val rowA =
-            threadRow(
-                threadId = "thread-a",
-                title = "Quarterly forecast",
-                credits = 10.0,
-                breakdown = listOf(modelBreakdown("claude-sonnet-4", "Claude Sonnet 4", 10.0)),
-            )
+        val rowA = threadRow("thread-a", "Quarterly forecast", modelBreakdown(10.0))
         val alexProfile = WorkspaceMemberProfile("user-1", "alex@okou.ai", "Alex", "Chen")
-        val alex =
-            TeamMemberUsageItem(
-                userId = "user-1",
-                email = "alex@okou.ai",
-                creditsCharged = 10.0,
-                breakdown = listOf(modelBreakdown("claude-sonnet-4", "Claude Sonnet 4", 10.0)),
-            )
+        val alex = memberUsage(alexProfile, modelBreakdown(10.0))
 
         withBreakdownPage(
             showTeamTab = true,
@@ -434,56 +300,152 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
             initialTeam = listOf(alex),
         ) { harness ->
             // Range change clears selection even when the new range returns the same thread ID.
-            text("Quarterly forecast").performScrollTo().performClick()
-            sheetNode("Open chat").assertIsDisplayed()
+            openBreakdown("Quarterly forecast", "Open chat")
             compose.runOnIdle { harness.model.selectRange(ModelUsageRange.Yesterday) }
             compose.onNode(isDialog()).assertDoesNotExist()
             text("Yesterday").assertIsDisplayed()
 
             // Timezone change clears selection even when the new timezone returns the same thread.
-            text("Quarterly forecast").performScrollTo().performClick()
-            sheetNode("Open chat").assertIsDisplayed()
-            compose.runOnIdle { harness.setTimezone("Asia/Shanghai") }
+            openBreakdown("Quarterly forecast", "Open chat")
+            compose.runOnIdle { harness.timezone.value = "Asia/Shanghai" }
             compose.onNode(isDialog()).assertDoesNotExist()
 
             // Tab change clears selection even when switching back has cached rows.
-            text("Quarterly forecast").performScrollTo().performClick()
-            sheetNode("Open chat").assertIsDisplayed()
+            openBreakdown("Quarterly forecast", "Open chat")
             compose.runOnIdle { harness.model.selectTab(CreditUsageTab.Team) }
             compose.onNode(isDialog()).assertDoesNotExist()
 
             // Team billing-period loss clears selection without reopening when a period returns.
-            text("Alex Chen").performScrollTo().performClick()
-            sheetNode("Alex Chen").assertIsDisplayed()
-            compose.runOnIdle {
-                harness.service.teamSnapshot =
-                    TeamUsageSnapshot(period = null, members = listOf(alex))
-                harness.model.refreshIfVisible()
+            openBreakdown("Alex Chen")
+            harness.refresh {
+                teamSnapshot = TeamUsageSnapshot(period = null, members = listOf(alex))
             }
             compose.onNode(isDialog()).assertDoesNotExist()
             text("No active billing period.").assertIsDisplayed()
-            compose.runOnIdle {
-                harness.service.teamSnapshot =
+            harness.refresh {
+                teamSnapshot =
                     TeamUsageSnapshot(
-                        period = ModelUsagePeriod("2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z"),
+                        period = period,
                         members = listOf(alex),
                     )
-                harness.model.refreshIfVisible()
             }
             text("Alex Chen").performScrollTo().assertIsDisplayed()
             compose.onNode(isDialog()).assertDoesNotExist()
 
             // Team HTTP 403 revokes admin access, switches back to Mine, and closes the sheet.
-            text("Alex Chen").performScrollTo().performClick()
-            sheetNode("Alex Chen").assertIsDisplayed()
-            compose.runOnIdle {
-                harness.service.beforeMembers = { _, _ -> throw httpError(403) }
-                harness.model.refreshIfVisible()
+            openBreakdown("Alex Chen")
+            harness.refresh {
+                beforeMembers = { throw httpError(403) }
             }
             compose.onNode(isDialog()).assertDoesNotExist()
             text("Team usage").assertDoesNotExist()
-            assertEquals(1, harness.adminRevocations())
+            assertEquals(1, harness.adminRevocations)
         }
+    }
+
+    @Test
+    fun refreshUpdatingSelectedThreadRefreshesOpenSheetWithoutRebuildingUnchangedSiblings() {
+        class CountedRow(
+            val row: CreditUsageRecordRow,
+            val breakdown: CountingUsageList<CreditUsageKindBreakdown>,
+            val providers: CountingUsageList<CreditUsageProviderBreakdown>,
+        )
+
+        fun countedRow(
+            threadId: String,
+            title: String,
+            kind: Kind,
+            usage: String,
+            provider: String,
+            credits: Double,
+            displayName: String? = null,
+            extra: CreditUsageKindBreakdown? = null,
+        ): CountedRow {
+            val providers =
+                CountingUsageList(
+                    listOf(
+                        CreditUsageProviderBreakdown(
+                            provider = provider,
+                            displayName = displayName,
+                            credits = credits,
+                            usageKinds = listOf(CreditUsageKindCount(usage, credits)),
+                        ),
+                    ),
+                )
+            val items = listOfNotNull(CreditUsageKindBreakdown(kind, credits, providers), extra)
+            val countedBreakdown = CountingUsageList(items)
+            val row =
+                CreditUsageRecordRow(
+                    threadId = threadId,
+                    title = title,
+                    credits = items.sumOf { it.credits },
+                    tokens = 1_000.0,
+                    breakdown = countedBreakdown,
+                    lastActivityAt = "2026-12-13T10:00:00Z",
+                )
+            return CountedRow(row, countedBreakdown, providers)
+        }
+
+        val rowA =
+            countedRow(
+                "thread-a",
+                "Quarterly forecast",
+                Kind.MODEL,
+                "model",
+                "claude-sonnet-4",
+                10.0,
+                displayName = "Claude Sonnet 4",
+            )
+        val rowC = countedRow("thread-c", "Launch notes", Kind.IMAGE, "image", "gpt-image-2", 5.0)
+        val rowAUpdated =
+            countedRow(
+                "thread-a",
+                "Quarterly forecast v2",
+                Kind.MODEL,
+                "model",
+                "claude-sonnet-4",
+                15.0,
+                displayName = "Claude Sonnet 4",
+                extra = searchBreakdown(10.0),
+            )
+        val rowCRefreshed =
+            countedRow("thread-c", "Launch notes", Kind.IMAGE, "image", "gpt-image-2", 5.0)
+
+        withBreakdownPage(initialRecords = listOf(rowA.row, rowC.row)) { harness ->
+            compose.runOnIdle {
+                assertEquals(1, rowA.breakdown.iterations)
+                assertEquals(1, rowC.breakdown.iterations)
+                assertEquals(0, rowA.providers.iterations)
+                assertEquals(0, rowC.providers.iterations)
+            }
+
+            openBreakdown("Quarterly forecast")
+            assertCredits("Total credits" to "10", "Models" to "10", "Claude Sonnet 4" to "10")
+            compose.runOnIdle {
+                assertEquals(1, rowA.providers.iterations)
+                assertEquals(0, rowC.providers.iterations)
+            }
+
+            harness.refresh { recordPage = pageOf(listOf(rowAUpdated.row, rowCRefreshed.row)) }
+            sheetNode("Quarterly forecast v2").assertIsDisplayed()
+            assertCredits(
+                "Total credits" to "25",
+                "Models" to "15",
+                "Connectors" to "10",
+                "Data Search" to "10",
+            )
+            compose.runOnIdle {
+                assertEquals(1, rowAUpdated.providers.iterations)
+                assertEquals(0, rowCRefreshed.breakdown.iterations)
+                assertEquals(0, rowCRefreshed.providers.iterations)
+                assertEquals(1, rowC.breakdown.iterations)
+                assertEquals(0, rowC.providers.iterations)
+            }
+        }
+    }
+
+    private fun assertCredits(vararg rows: Pair<String, String>) {
+        for ((label, amount) in rows) sheetNode(label).assertTextEquals(label, amount)
     }
 
     private fun sheetNode(label: String) =
@@ -501,60 +463,52 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
     private fun threadRow(
         threadId: String?,
         title: String?,
-        credits: Double,
-        breakdown: List<CreditUsageKindBreakdown>,
+        vararg breakdown: CreditUsageKindBreakdown,
     ) =
         CreditUsageRecordRow(
             threadId = threadId,
             title = title,
-            credits = credits,
+            credits = breakdown.sumOf { it.credits },
             tokens = 1_000.0,
-            breakdown = breakdown,
+            breakdown = breakdown.toList(),
             lastActivityAt = "2026-12-13T10:00:00Z",
         )
 
-    private fun modelBreakdown(provider: String, displayName: String, credits: Double) =
-        CreditUsageKindBreakdown(
-            kind = Kind.MODEL,
-            credits = credits,
-            providers =
-                listOf(
-                    CreditUsageProviderBreakdown(
-                        provider = provider,
-                        displayName = displayName,
-                        credits = credits,
-                        usageKinds = listOf(CreditUsageKindCount("model", credits)),
-                    ),
-                ),
+    private fun memberUsage(
+        profile: WorkspaceMemberProfile,
+        vararg breakdown: CreditUsageKindBreakdown,
+    ) =
+        TeamMemberUsageItem(
+            profile.userId,
+            profile.email,
+            breakdown.sumOf { it.credits },
+            breakdown.toList(),
         )
 
-    private fun imageBreakdown(provider: String, credits: Double) =
-        CreditUsageKindBreakdown(
-            kind = Kind.IMAGE,
-            credits = credits,
-            providers =
-                listOf(
-                    CreditUsageProviderBreakdown(
-                        provider = provider,
-                        displayName = null,
-                        credits = credits,
-                        usageKinds = listOf(CreditUsageKindCount("image", credits)),
-                    ),
-                ),
-        )
+    private fun modelBreakdown(credits: Double) =
+        breakdown(Kind.MODEL, "model", "claude-sonnet-4", credits, "Claude Sonnet 4")
+
+    private fun imageBreakdown(credits: Double) =
+        breakdown(Kind.IMAGE, "image", "gpt-image-2", credits)
 
     private fun searchBreakdown(credits: Double) =
-        CreditUsageKindBreakdown(
-            kind = Kind.OTHER,
-            credits = credits,
-            providers =
-                listOf(
-                    CreditUsageProviderBreakdown(
-                        provider = "exa",
-                        displayName = null,
-                        credits = credits,
-                        usageKinds = listOf(CreditUsageKindCount("web-search", credits)),
-                    ),
-                ),
-        )
+        breakdown(Kind.OTHER, "web-search", "exa", credits)
+
+    private fun breakdown(
+        kind: Kind,
+        usage: String,
+        provider: String,
+        credits: Double,
+        displayName: String? = null,
+    ): CreditUsageKindBreakdown {
+        val counts = listOf(CreditUsageKindCount(usage, credits))
+        val detail =
+            CreditUsageProviderBreakdown(
+                provider = provider,
+                displayName = displayName,
+                credits = credits,
+                usageKinds = counts,
+            )
+        return CreditUsageKindBreakdown(kind, credits, listOf(detail))
+    }
 }

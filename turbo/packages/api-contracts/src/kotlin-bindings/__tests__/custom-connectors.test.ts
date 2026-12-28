@@ -190,6 +190,10 @@ describe("custom connector Kotlin bindings", () => {
       }),
     ).toHaveLength(2);
     expect(projected.connectors[1]?.kind).toBe("http");
+    expect(projected.connectors[1]).toHaveProperty(
+      "updatedAt",
+      BASE_CONNECTOR.updatedAt,
+    );
     expect(projected.connectors[1]?.prefixTemplates).toEqual([
       "https://api.example.com",
     ]);
@@ -223,6 +227,10 @@ describe("custom connector Kotlin bindings", () => {
       singleCanonical,
     ) as { kind: string; access?: { mode: string; owner: boolean } };
     expect(singleProjected.kind).toBe("http");
+    expect(singleProjected).toHaveProperty(
+      "updatedAt",
+      BASE_CONNECTOR.updatedAt,
+    );
     expect(singleProjected.access).toEqual({ mode: "editor", owner: true });
   });
 

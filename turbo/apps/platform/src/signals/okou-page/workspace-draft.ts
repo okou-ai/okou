@@ -14,6 +14,9 @@ import {
 } from "./user-message-document-codec.ts";
 
 export interface WorkspaceDraftEntry {
+  readonly hasUnsavedChanges$: ReturnType<
+    typeof createDraftSync
+  >["hasUnsavedChanges$"];
   readonly draft: DraftSignals;
   readonly load$: Command<Promise<void>, [AbortSignal]>;
   readonly queueDraftSync$: Command<Promise<void>, [AbortSignal]>;
@@ -52,6 +55,7 @@ export const ensureDraft$ = command(
     const created = createWorkspaceDraftSignals();
     const entry: WorkspaceDraftEntry = {
       draft: created.draft,
+      hasUnsavedChanges$: created.hasUnsavedChanges$,
       load$: created.load$,
       queueDraftSync$: created.queueDraftSync$,
       cancelDraftSync$: created.cancelDraftSync$,

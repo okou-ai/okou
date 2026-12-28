@@ -29,6 +29,7 @@ import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
 import android.net.Uri
 import android.util.LruCache
@@ -148,11 +149,7 @@ internal class ChatComposerOwner(
             identity,
             uiState,
             localScope,
-            uploadConnection = {
-                connections.firstOrNull {
-                    it.canUseRemote() && it.service.attachmentService != null
-                }
-            },
+            uploadConnection = ::uploadConnection,
             retainLocalWork = ::retainLocalWork,
             releaseLocalWork = ::releaseLocalWork,
             updateAttachment = ::updateAttachment,
@@ -195,6 +192,10 @@ internal class ChatComposerOwner(
 
     fun attachmentFile(key: String): File = attachmentUploads.file(key)
 
+    private fun uploadConnection() = connections.firstOrNull {
+        it.canUseRemote() && it.service.attachmentService != null
+    }
+
     fun draftChanged(connection: Connection, id: String) {
         val target = ServerDraftTarget(id.takeUnless { it == "new" })
         if (
@@ -235,7 +236,6 @@ internal class ChatComposerOwner(
     }
 
     fun detach(connection: Connection): Boolean {
-        val retiredUploads = attachmentUploads.retire(connection)
         val retiredDrafts = draftSynchronizer.retire(connection)
         if (contextConnection === connection) {
             contextJob?.cancel()
@@ -260,7 +260,6 @@ internal class ChatComposerOwner(
             ?.let { next ->
                 retiredDrafts.forEach { draftSynchronizer.synchronize(next, it, refresh = true) }
                 resumeSends(next)
-                attachmentUploads.resumeAfter(next, retiredUploads)
             }
         if (connections.isNotEmpty()) return false
         if (hasRetainedLocalWork()) {
@@ -398,15 +397,12 @@ internal class ChatComposerOwner(
                         is OpeningComposerAction.Edit -> {
                             val key = action.target.draftKey(value)
                             val draft = value.drafts[key] ?: EditableComposerDraft()
-                            if (draft.hasFeedback) value
-                            else {
-                                serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
-                                value.withEditedDraft(
-                                    key,
-                                    action.target.key,
-                                    draft.editedText(action.content),
-                                )
-                            }
+                            serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
+                            value.withEditedDraft(
+                                key,
+                                action.target.key,
+                                draft.withOpeningEdit(hydrated.drafts[key], action.content),
+                            )
                         }
                         is OpeningComposerAction.AddFeedback -> {
                             val key = action.target.draftKey(value)
@@ -458,9 +454,7 @@ internal class ChatComposerOwner(
             }
             synchronizeOpeningThreadDrafts()
             connections.firstOrNull { it.canUseRemote() }?.let(::resumeSends)
-            connections
-                .firstOrNull { it.canUseRemote() && it.service.attachmentService != null }
-                ?.let(attachmentUploads::resume)
+            uploadConnection()?.let(attachmentUploads::resume)
         }
     }
 
@@ -558,11 +552,8 @@ internal class ChatComposerOwner(
         val gap = draft?.takeIf { it.hasFeedback }?.normalizedTextGaps()?.first()
         val content = gap?.inlineContent ?: current.inlineContent(target)
         val alreadyPrefilled =
-            if (computer != null) {
-                content.mentions.any {
-                    (it.target as? ComposerMentionTarget.Computer)?.deviceId == computer.deviceId
-                }
-            } else content.startsWithCommand(prefix.trimEnd())
+            if (computer != null) draft?.hasComputerMention(computer.deviceId) == true
+            else content.startsWithCommand(prefix.trimEnd())
         if (!alreadyPrefilled) {
             val binding = computer?.let { ComposerInlineMention(0, it.displayToken().length, it) }
             val leading = ComposerInlineContent(prefix, listOfNotNull(binding))
@@ -917,7 +908,7 @@ internal class ChatComposerOwner(
             if (!mutable.value.canReceiveShare) return
             beginNew(connection, null)
         }
-        val read = if (contentUris.isEmpty()) null else startReading(DraftInput(draftKey))
+        val read = startReading(DraftInput(draftKey).apply { bind(null, null) })
         val work =
             localScope.launch(start = CoroutineStart.LAZY) {
                 val self = checkNotNull(currentCoroutineContext()[Job])
@@ -930,7 +921,7 @@ internal class ChatComposerOwner(
                             store.readAttachmentMetadataSources(
                                 contentUris.map { IncomingAttachmentSource(it) },
                             )
-                    if (read != null) awaitSelectionTurn(read)
+                    awaitSelectionTurn(read)
                     val state = mutable.value
                     if (!state.canReceiveShare) return@launch
                     val journal = checkNotNull(state.journal).beginNew(draftKey)
@@ -939,9 +930,7 @@ internal class ChatComposerOwner(
                     val mergedAttachments = draft.attachments + freshAttachments
                     val updatedDraft = draft.withAppendedShareText(sharedText, mergedAttachments)
                     replace(journal.copy(drafts = journal.drafts + (draftKey to updatedDraft)))
-                    val remote = connections.firstOrNull {
-                        it.canUseRemote() && it.service.attachmentService != null
-                    }
+                    val remote = uploadConnection()
                     if (mergedAttachments.all { it.reference != null }) {
                         connections
                             .firstOrNull { it.canUseRemote() }
@@ -965,7 +954,7 @@ internal class ChatComposerOwner(
                             )
                     }
                 } finally {
-                    if (read != null) finishReading(read)
+                    finishReading(read)
                     releaseLocalWork(self)
                 }
             }
@@ -1033,8 +1022,7 @@ internal class ChatComposerOwner(
                 (!connection.canUseRemote() || connection.service.attachmentService == null)
         )
             return selection.close()
-        val contentSources = incoming.filter { it.uri.scheme.equals("content", ignoreCase = true) }
-        if (contentSources.isEmpty()) return selection.close()
+        if (incoming.isEmpty()) return selection.close()
         val scope = if (preparingLocal) localScope else connection.scope
         val work =
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -1044,7 +1032,8 @@ internal class ChatComposerOwner(
                     restoreJournal()
                     restoring?.join()
                     if (!preparingLocal && !connection.current()) return@launch
-                    val selected = store.readAttachmentMetadataSources(contentSources)
+                    val selected = store.readAttachmentMetadataSources(incoming)
+                    if (selected.isEmpty()) return@launch
                     awaitSelectionTurn(read)
                     if (!preparingLocal && !connection.current()) return@launch
                     if (
@@ -1097,6 +1086,7 @@ internal class ChatComposerOwner(
         connection: Connection,
         input: DraftInput,
         wav: ByteArray,
+        upload: VoiceOpusUpload? = null,
     ): String? {
         if (!connection.current()) return null
         val journal = mutable.value.journal ?: return null
@@ -1115,7 +1105,7 @@ internal class ChatComposerOwner(
                 voice = true,
             )
         putAttachments(connection, draftKey, draft, draft.attachments + clip, input)
-        attachmentUploads.stageVoice(clip, wav)
+        attachmentUploads.stageVoice(clip, wav, upload)
         return clip.key
     }
 
@@ -1210,9 +1200,7 @@ internal class ChatComposerOwner(
                     val latestKey = input.key
                     if (latestJournal.forkLocked(latestKey)) return@launch
                     val draft = latestJournal.drafts[latestKey] ?: EditableComposerDraft()
-                    val remote = connections.firstOrNull {
-                        it.canUseRemote() && it.service.attachmentService != null
-                    }
+                    val remote = uploadConnection()
                     putAttachments(remote, latestKey, draft, draft.attachments + attachment, input)
                     stagedKey = null
                     if (attachment.failure == null && remote != null) {
@@ -1251,10 +1239,16 @@ internal class ChatComposerOwner(
         attachmentUploads.discard(key)
     }
 
+    private fun attachment(key: String) =
+        attachmentDraft(key)?.value?.attachments?.firstOrNull { it.key == key }
+
+    fun resumeAttachment(key: String) {
+        val connection = uploadConnection() ?: return
+        attachmentUploads.start(connection, attachment(key) ?: return)
+    }
+
     fun retryAttachment(connection: Connection, key: String) {
-        val attachment =
-            attachmentDraft(key)?.value?.attachments?.firstOrNull { it.key == key } ?: return
-        attachmentUploads.retry(connection, attachment)
+        attachmentUploads.retry(connection, attachment(key) ?: return)
     }
 
     // The journal survives cache eviction. Only retire sources that still match the failed rows
@@ -1421,20 +1415,34 @@ internal class ChatComposerOwner(
         )
     }
 
+    private fun Connection.editableDestination(target: ComposerTarget): ComposerEntry? {
+        if (!current() || target.threadId != null || target.suggestionId != null) return null
+        val state = mutable.value
+        if (state.journal == null || state.firstInputPending) return null
+        return state.entry(target).takeIf { it.pending == null && it.createdThreadId == null }
+    }
+
     fun selectDestination(
         connection: Connection,
         target: ComposerTarget,
         destination: DraftSendDestination,
     ) {
-        if (!connection.current() || target.threadId != null || target.suggestionId != null) return
-        val state = mutable.value
-        if (state.journal == null) return
-        val entry = state.entry(target)
-        if (!state.firstInputPending && entry.createdThreadId == null)
-            put(
-                target.key,
-                entry.copy(sendDestination = destination, destinationUnavailable = false),
-            )
+        val entry = connection.editableDestination(target) ?: return
+        put(target.key, entry.copy(sendDestination = destination, destinationUnavailable = false))
+    }
+
+    fun revokeDestinationFolder(
+        connection: Connection,
+        target: ComposerTarget,
+        folder: ProjectFolder,
+    ) {
+        val entry = connection.editableDestination(target) ?: return
+        if (
+            entry.destinationUnavailable ||
+                !entry.sendDestination?.folder.matchesBinding(folder.connectionId, folder.path)
+        )
+            return
+        put(target.key, entry.copy(destinationUnavailable = true))
     }
 
     fun recoverDeletedProjectNewChat(
@@ -1667,6 +1675,8 @@ internal class ChatComposerOwner(
                                         SendRequestVariant4DestinationVariant3Kind.NEW_PROJECT,
                                         newProjectOperationId(store.wallMillis()),
                                         choice.projectName,
+                                        connectionId = choice.folder?.connectionId,
+                                        path = choice.folder?.path,
                                     )
                                 choice.projectId != null ->
                                     SendRequestVariant4DestinationVariant2(
@@ -1807,7 +1817,7 @@ internal class ChatComposerOwner(
         target: ComposerTarget,
         failureId: String,
         reset: Boolean,
-        confirmedAccount: String? = null,
+        confirmedAccount: ReviewedRecoveryAccount? = null,
         originalResetKey: String? = null,
     ) {
         val recovery = connection.recovery ?: return
@@ -1821,17 +1831,17 @@ internal class ChatComposerOwner(
         if (previous?.selection == selected && state.hasRejectedContinuation(previous)) return
         val generation = context.generation
         val displayed = context.displayed
-        val expectedAccount =
-            previous?.takeIf { it.selection == selected && it.outcome == null }?.reset?.accountId
-                ?: displayed?.resetAccountId
-        if (reset && expectedAccount == null) return
-        if (confirmedAccount != null && expectedAccount != confirmedAccount) return
         val unconfirmed = previous?.takeIf { it.outcome == null }?.reset
         if (confirmedAccount != null && unconfirmed != null) return
         if (originalResetKey != null && unconfirmed?.idempotencyKey != originalResetKey) return
         if (previous?.submitted == true && previous.selection == selected) return
         if (previous?.reset != null && previous.outcome == null && previous.selection != selected)
             return
+        val expectedResetAccount =
+            if (reset && unconfirmed == null) displayed?.resetAccount else null
+        val expectedAccount = unconfirmed?.accountId ?: expectedResetAccount?.accountId
+        if (reset && expectedAccount == null) return
+        if (confirmedAccount != null && expectedResetAccount != confirmedAccount) return
         val phase =
             when {
                 reset && unconfirmed != null -> RecoveryOperationPhase.CheckingReset
@@ -1846,6 +1856,8 @@ internal class ChatComposerOwner(
                     requireCurrent(op)
                     if (!data.canSend) throw RecoveryUnavailable()
                     if (reset && data.accountId != expectedAccount) throw RecoveryUnavailable()
+                    if (expectedResetAccount != null && data.resetAccount != expectedResetAccount)
+                        throw RecoveryUnavailable()
                     var attempt =
                         mutable.value.entry(target).recovery?.takeIf { it.selection == selected }
                     if (
@@ -1861,7 +1873,7 @@ internal class ChatComposerOwner(
                         attempt = null
                     }
                     if (attempt == null) {
-                        if (reset && data.resetAccountId == null) throw RecoveryUnavailable()
+                        if (reset && data.resetAccount == null) throw RecoveryUnavailable()
                         attempt =
                             ComposerRecovery(
                                 selected,
@@ -1876,7 +1888,7 @@ internal class ChatComposerOwner(
                     ) {
                         // A new explicit choice is safe before input dispatch when no reset was
                         // attempted or noCredit definitively spent nothing. Keep the input UUIDs.
-                        if (data.resetAccountId == null) throw RecoveryUnavailable()
+                        if (data.resetAccount == null) throw RecoveryUnavailable()
                         attempt =
                             attempt.copy(
                                 send = attempt.send ?: newContinuation(data),
@@ -1895,6 +1907,16 @@ internal class ChatComposerOwner(
                             throw RecoveryUnavailable()
                         requireDurableReset(op, attempt)
                         recovery.requireWritable(selected, generation)
+                        if (expectedResetAccount != null) {
+                            val latest = recovery.current(threadId, failureId)
+                            if (
+                                latest == null ||
+                                    latest.selection != selected ||
+                                    latest.generation != generation ||
+                                    latest.displayed?.resetAccount != expectedResetAccount
+                            )
+                                throw RecoveryUnavailable()
+                        }
                         // From this call onward the outcome may be unknown. Never restore the
                         // previous intent after a reset could have reached the provider.
                         op.unsentReset = null
@@ -2324,7 +2346,7 @@ internal class ChatComposerOwner(
         op.connection.publishFirstSendFailure(
             op.key,
             if (unavailable) R.string.composer_project_target_unavailable
-            else R.string.composer_first_send_rejected,
+            else UiR.string.composer_first_send_rejected,
         )
     }
 

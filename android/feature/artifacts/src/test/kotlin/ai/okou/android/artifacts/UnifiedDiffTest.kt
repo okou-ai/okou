@@ -63,6 +63,58 @@ class UnifiedDiffTest {
     }
 
     @Test
+    fun backgroundsGroupOnlyConsecutiveEditsOfTheSameKind() {
+        val patch =
+            listOf(
+                    "--- a/demo",
+                    "+++ b/demo",
+                    "@@ -1,6 +1,6 @@",
+                    "-old",
+                    "-\tvalue",
+                    "+new",
+                    "+value",
+                    " context",
+                    "+isolated",
+                    "",
+                    "+after blank",
+                    "-before marker",
+                    "\\ No newline at end of file",
+                    "-after marker",
+                    "@@ -9 +9,3 @@",
+                    "-last",
+                    "+one",
+                    "+two",
+                    "+three",
+                )
+                .joinToString("\r\n")
+        val code = checkNotNull(prepareCodeForPreview(patch, "diff"))
+        val diff = checkNotNull(code.diff)
+        assertEquals(
+            listOf(
+                DiffLine.File to "--- a/demo",
+                DiffLine.File to "+++ b/demo",
+                DiffLine.Hunk to "@@ -1,6 +1,6 @@",
+                DiffLine.Removed to "-old\n-   value",
+                DiffLine.Added to "+new\n+value",
+                DiffLine.Added to "+isolated",
+                DiffLine.Added to "+after blank",
+                DiffLine.Removed to "-before marker",
+                DiffLine.Removed to "-after marker",
+                DiffLine.Hunk to "@@ -9 +9,3 @@",
+                DiffLine.Removed to "-last",
+                DiffLine.Added to "+one\n+two\n+three",
+            ),
+            diff.bands.map { it.kind to code.displayText.substring(it.start, it.last + 1) },
+        )
+        assertEquals(
+            diff.changes.map { it.offset },
+            diff.bands.filter { it.kind == DiffLine.Hunk }.map { it.start },
+        )
+        val file = diff.changes.first().file
+        assertEquals(7 to 5, file.added to file.removed)
+    }
+
+    @Test
     fun plainUnifiedDiffGroupsNewAndDeletedFilesWithTimestampHeaders() {
         val patch =
             "--- /dev/null\n+++ a file\t2026-10-20\n@@ -0,0 +1 @@\n+hello\n" +

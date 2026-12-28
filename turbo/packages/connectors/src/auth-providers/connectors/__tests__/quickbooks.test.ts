@@ -4,6 +4,7 @@ import {
   buildQuickBooksAuthorizationUrl,
   exchangeQuickBooksCode,
   getQuickBooksSecretName,
+  parseQuickBooksCallback,
   refreshQuickBooksToken,
 } from "../quickbooks/oauth";
 import { server } from "../../__tests__/test-server";
@@ -77,7 +78,7 @@ describe("connector/providers/quickbooks", () => {
         "client-secret",
         "test-code",
         "https://example.com/callback",
-        JSON.stringify({ realmId: "1234567890" }),
+        parseQuickBooksCallback({ realmId: "1234567890" }),
       );
 
       expect(authorization).toBe(`Basic ${btoa("client-id:client-secret")}`);
@@ -96,37 +97,12 @@ describe("connector/providers/quickbooks", () => {
       expect(result.userInfo.email).toBe("test@example.com");
     });
 
-    it("throws when realmId is missing from OAuth callback context", async () => {
-      const tokenHandler = http.post(
-        "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
-        () => {
-          return HttpResponse.json({
-            access_token: "quickbooks-test-token",
-            refresh_token: "quickbooks-refresh-token",
-          });
-        },
-      );
-      const userInfoHandler = http.get(
-        "https://accounts.platform.intuit.com/v1/openid_connect/userinfo",
-        () => {
-          return HttpResponse.json({
-            sub: "intuit-user-123",
-            email: "test@example.com",
-          });
-        },
-      );
-      server.use(tokenHandler, userInfoHandler);
-
-      await expect(
-        exchangeQuickBooksCode(
-          authCodeGrant(),
-          "client-id",
-          "client-secret",
-          "test-code",
-          "https://example.com/callback",
-          undefined,
-        ),
-      ).rejects.toThrow("QuickBooks realmId missing from OAuth callback");
+    it("rejects a missing or empty realmId before exchange", () => {
+      for (const realmId of [undefined, ""]) {
+        expect(() => {
+          return parseQuickBooksCallback({ realmId });
+        }).toThrow("QuickBooks realmId missing from OAuth callback");
+      }
     });
 
     it("throws when no access token in response", async () => {
@@ -145,7 +121,7 @@ describe("connector/providers/quickbooks", () => {
           "client-secret",
           "test-code",
           "https://example.com/callback",
-          JSON.stringify({ realmId: "1234567890" }),
+          parseQuickBooksCallback({ realmId: "1234567890" }),
         ),
       ).rejects.toThrow("No access token in QuickBooks response");
     });
@@ -174,7 +150,7 @@ describe("connector/providers/quickbooks", () => {
           "client-secret",
           "test-code",
           "https://example.com/callback",
-          JSON.stringify({ realmId: "1234567890" }),
+          parseQuickBooksCallback({ realmId: "1234567890" }),
         ),
       ).rejects.toThrow("No user id in QuickBooks user info response");
     });

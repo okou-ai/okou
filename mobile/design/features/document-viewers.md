@@ -109,7 +109,7 @@ semibold header row, selectable cell text, and alternating row shading.
 ### Platform differences (Tabular data previews)
 
 - **Android:**
-  - CSV/TSV files and SQLite table/view detail overlays share one tabular
+  - CSV/TSV files and SQLite table detail overlays share one tabular
     reading, sorting, and filtering contract:
   - **Budgets & truncation:** Render up to `64` columns and `500` rows within a
     `4,000`-cell budget (truncating individual SQLite cell previews at `1,024`
@@ -138,8 +138,11 @@ semibold header row, selectable cell text, and alternating row shading.
   - **CSV & TSV specifics:** Render in the shared Markdown table card (`8dp`
     card inside a hairline `OutlineVariant` border, `15sp` cells with `12dp`
     padding on every side) (`CSV`/`TSV` + `Copy table` fixed header, `64–240dp`
-    columns, horizontal boundary handoff); require at least two complete rows
-    when truncated, and fall back to raw selectable text when empty, malformed,
+    columns, horizontal boundary handoff). Open long tables with the first
+    screen of rows and load more into view as the document scrolls. Keep
+    scrolling continuous. Select all includes every body cell in the current
+    result, even beyond the screen. Require at least two complete rows when
+    truncated, and fall back to raw selectable text when empty, malformed,
     ragged, or over `64` columns.
 - **iOS:**
   - Renders `.csv` files only (`.tsv` files render as plain monospace text)
@@ -158,7 +161,8 @@ Currently implemented on Android.
 
 - For complete JSON (including HAR and GeoJSON), YAML, XML, and TOML, place
   equal-width Material 3 `Source` and `Structure` tabs inside the code card.
-  Start on Source. Keep the language and full-code copy action in both modes.
+  Keep the selected label and indicator in `OnSurface`. Start on Source.
+  Keep the language and full-code copy action in both modes.
   Keep Wrap lines, selection, and Quote in Source. Leave the existing preview
   unchanged for truncated files, invalid syntax, scalar roots, empty documents,
   unsupported constructs, and documents beyond 64 levels or 4,000 nodes.
@@ -200,7 +204,7 @@ Currently implemented on Android.
   (selection is neutral, never amber). Keep the ordinary code/text view without
   a change index for truncated or unrecognized patches.
 - Reserve a bottom bar below the scrolling reading area under a hairline
-  divider: a `TextButton` with an `OnSurface` label and `chevron-down` opens
+  divider: a `TextButton` with an accent label and `chevron-down` opens
   **Jump to change** (showing the selected filename where space allows and
   current position), paired with `Previous change` and `Next change`
   (`chevron-up` / `chevron-down`, disabled at the ends) stepping between hunks
@@ -249,7 +253,11 @@ entry search.
     (`16dp` `folder` glyph in `QuietMark` + relative path section heading in
     `15sp` medium `OnSurface` + segmented file group). Archive rows show a muted
     `20dp` kind glyph in the `28dp` leading slot, the `17sp` name (two lines)
-    over a muted `13sp` size, and a muted `16dp` chevron.
+    over a muted `13sp` size, and a muted `16dp` chevron. The summary, notices,
+    headings, and files scroll together. Opening a directory or filtering it
+    renders only the viewport and nearby rows. Find and entry paging still
+    cover the complete archive. Keep the directory's scroll position while
+    the same remote archive reloads.
   - **Recursive entry browsing:** Tapping any settled entry opens a nested
     continuous viewer sequence (the bar names the entry, reusing standard
     viewers and wide-pane expand/collapse). Entry overflow offers `Find` and
@@ -291,8 +299,8 @@ SQLite media types) on-device across remote artifacts, Markdown-linked
 artifacts, chat attachments, local draft/Mail attachments, and archive entries
 under the `SQLite database` type label (`database`). Enforce a `32 MiB` file
 ceiling, demote non-SQLite `.db` files back to generic `File` / unsupported
-preview, and open strictly read-only without modifying files or executing view
-queries during overview discovery.
+preview, and open strictly read-only without modifying files or running view
+queries.
 
 - **Database overview:** Centered `768dp` reading frame with a single-line
   `bodyMedium` `OnSurfaceVariant` summary (table count, view count when present,
@@ -307,21 +315,36 @@ queries during overview discovery.
   `Databases over 32 MB can’t be previewed`, `Couldn’t open this database`)
   shows no manual retry button and keeps permitted export and `Open with`
   actions available.
-- **Table and view detail:** Tapping a table or view opens a full-bleed (`0dp`
-  stage padding) 2D scrolling overlay using the detail top bar (table/view name,
+- **Views:** Tapping a view opens the `Schema` panel directly. Show
+  `No column details available` when the view's columns cannot be resolved.
+  Dismissing the panel returns to the overview. Views have no row actions.
+- **Table detail:** Tapping a table opens a full-bleed (`0dp` stage padding)
+  2D scrolling overlay using the detail top bar (table name,
   column/row subtitle, wide-pane `maximize-2` / `minimize-2`, `search` `Find`
   when rows are loaded, `info` `Table schema`, and `copy` `Copy table` TSV
-  action with Snackbar confirmation). Follow the shared
-  [tabular data preview rules](#tabular-data-previews) (plus italic
-  `OnSurfaceVariant` `NULL`, `[BLOB, <size>]`, scrolling back to top on sort or
-  filter change, and Back precedence `Schema sheet → close Find → exit wide
-  fullscreen → pop table overlay`). Tapping `Table schema` opens the shared
+  action with Snackbar confirmation). Show a header and rows of cell
+  placeholders while reading the table. Use the stored column count, excluding
+  virtual generated columns, to predict whether the preview will be truncated.
+  If so, reserve the height of the localized notice above
+  the grid. Only display and announce the notice once the page confirms it.
+  Follow the shared
+  [tabular data preview rules](#tabular-data-previews). Use `OnSurfaceVariant`
+  for italic `NULL` and `[BLOB, <size>]` labels, including during text selection.
+  Scroll back to the top on sort or filter change.
+  Back follows the order
+  `Schema sheet → close Find → exit wide fullscreen → pop table overlay`.
+  Tapping `Table schema` opens the shared
   adaptive panel titled `Schema` listing columns (`TYPE · Primary key` when
-  present) and restores focus to `Table schema` on dismiss. Back from table
-  detail restores the overview row's scroll position and keyboard focus.
+  present) and restores focus to `Table schema` on dismiss. Include virtual
+  generated columns in the schema. The grid, Find, and copy include only
+  ordinary and stored generated columns. Back from table detail restores the
+  overview row's scroll position and keyboard focus.
 
 ## Verification
 
+- On Android, check the grid starts at the same height before and after a
+  SQLite table loads, including when the truncation notice wraps. The toolbar
+  stays available and a table within the preview limits has no banner gap.
 - Verify shared Markdown rendering, UTF-8 text and pretty-printed JSON reading,
   on-device CSV 2D tables, and ZIP `32 MiB` / `2,000`-entry limits, macOS
   metadata filtering, traversal rejection, and entry search on both platforms.
@@ -338,8 +361,9 @@ queries during overview discovery.
   - Verify multi-file unified diff grouping, wrapped line highlights,
     `Jump to change` navigation, and incomplete-patch fallback.
   - Verify recursive archive drill-down, excluded package/office formats, safety
-    limits, encrypted/unsafe states, SQLite overview/schema/non-SQLite `.db`
-    demotion, and light/dark + `320dp` / `200%` font layout.
+    limits, encrypted/unsafe states, and light/dark + `320dp` / `200%` font layout.
+  - Verify SQLite overview, schema-only views, stored column previews,
+    disabled virtual tables, and non-SQLite `.db` demotion.
 - On iOS:
   - Verify native Quick Look fallback for Office documents, PDFs, and source
     code files, and `"Preview unavailable"` for non-previewable formats.

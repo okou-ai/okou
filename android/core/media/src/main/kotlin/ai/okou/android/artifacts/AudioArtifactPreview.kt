@@ -3,7 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedFloat
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
@@ -43,13 +43,14 @@ fun AudioArtifactPreview(
             muted = muted,
         )
     val showLoading = rememberPreparationSkeleton(controller.preparing)
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxWidth().heightIn(min = AudioPreviewHeight).testTag("artifact_audio_player"),
         contentAlignment = Alignment.Center,
     ) {
         MediaPlaybackControlBar(
             controller = controller,
             active = active && !paging,
+            layout = rememberPlaybackControlsLayout(constraints.maxWidth),
             showBuffering = showLoading,
         )
     }

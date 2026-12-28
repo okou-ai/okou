@@ -30,7 +30,9 @@ import {
   memberPermissionClientOptions,
   verifyPermissionCallbackThread,
 } from "./permission-action-target.ts";
-import { firewallPermissionMetadataByConnector } from "../firewall-permission-metadata.ts";
+import { builtinConnectorsReloadVersion$ } from "../external/connectors.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
+import { readFirewallPermissionMetadata } from "../firewall-permission-metadata.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import {
   isActiveUserPermissionGrant,
@@ -141,9 +143,11 @@ const internalUserPermissionGrantsReload$ = state(0);
 
 /** Newly approved tools can add names to the member’s catalog. */
 export function permissionMetadataForApproval(connectorSlug: string) {
-  return computed((get) => {
+  return computed(async (get) => {
     get(internalUserPermissionGrantsReload$);
-    return get(firewallPermissionMetadataByConnector({ connectorSlug }));
+    get(builtinConnectorsReloadVersion$);
+    await get(featureSwitches$);
+    return readFirewallPermissionMetadata(get(apiClient$), connectorSlug);
   });
 }
 

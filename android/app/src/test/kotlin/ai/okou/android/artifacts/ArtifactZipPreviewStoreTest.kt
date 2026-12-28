@@ -67,16 +67,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         size: Long = bytes.size.toLong(),
         type: String = "application/vnd.sqlite3",
         body: (() -> MockResponse)? = null,
-    ) =
-        file(
-            id = id,
-            filename = file,
-            bytes = bytes,
-            ref = ref,
-            size = size,
-            contentType = type,
-            body = body,
-        )
+    ) = file(id, file, bytes, ref, size = size, contentType = type, body = body)
 
     private suspend inline fun <reified T : ArtifactContent> ArtifactCatalogModel.await(
         id: String,
@@ -244,6 +235,44 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
     }
 
     @Test
+    fun liveRefreshKeepsTheArchiveReadableUntilAccessIsRevoked() {
+        val id = zipId(19)
+        withArtifactCatalog { api, model ->
+            val store = model.previewStore
+            val routes = ArtifactFileRoutes(api)
+            routes.zip(id, "current.zip", textZip("current.txt" to "current"))
+            routes.installOn()
+            model.select(id)
+            val archive = model.awaitZip(id)
+            val source = checkNotNull(archive.source)
+            val status = AtomicInteger(503)
+            val checks = AtomicInteger()
+            val original = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/$id") {
+                    checks.incrementAndGet()
+                    MockResponse().setResponseCode(status.get())
+                } else original(request)
+            }
+
+            runStep { store.refreshActivePreviews(setOf(CHAT_PERSONAL)) }
+            assertSame(archive, model.observePreview(id).value?.content)
+            assertSame(archive, model.awaitProblem(id, ArtifactProblem.Temporary).content)
+            assertEquals(3, checks.get())
+            assertTrue(store.openRootZipEntry(id, "Archive", archive.index, 0))
+
+            status.set(403)
+            store.refreshActivePreviews()
+            val denied = model.awaitProblem(id, ArtifactProblem.Denied)
+            assertAllNull(denied.content, denied.access)
+            assertTrue(store.overlays.zipEntryStack.isEmpty())
+            runCurrent()
+            assertNull(source.pin())
+            assertEquals(4, checks.get())
+        }
+    }
+
+    @Test
     fun opensAnEquivalentArchiveIndexAfterReinspectionButRejectsChangedEntries() {
         val id = zipId(18)
         val bytes = textZip("current.txt" to "current")
@@ -348,8 +377,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             assertTrue(store.overlays.zipEntryStack.isEmpty())
             assertExtractionDirectoryRemoved(evicted)
 
-            unavailable.value = emptySet()
-            runCurrent()
+            runStep { unavailable.value = emptySet() }
             model.select(null)
             val dismissed = openAndExtract()
             model.select(null)
@@ -530,8 +558,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
             assertNull(model.await<ArtifactContent.PreparedFile>(localId).access?.save)
             assertNull(model.await<ArtifactContent.PreparedFile>(corruptId).access?.save)
-            assertEquals(0, localDownloads.get())
-            assertEquals(0, corruptDownloads.get())
+            assertEachCount(0, localDownloads.get(), corruptDownloads.get())
 
             visit.selectedIndex = 0
             model.select(localId, localItem)
@@ -586,6 +613,42 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             assertEquals(usersTable.key, returnFocus.key)
             model.previewStore.overlays.consumeReturnFocus(returnFocus)
             assertNull(model.previewStore.overlays.returnFocus)
+        }
+    }
+
+    @Test
+    fun liveDatabaseReplacementReleasesOnlyTheOldFileUntilPause() {
+        val id = sqliteId(11)
+        val first = temporary.createSqliteBytes("CREATE TABLE original (id INT)")
+        val second = temporary.createSqliteBytes("CREATE TABLE replacement (id INT)")
+        lateinit var routes: ArtifactFileRoutes
+        withArtifactFileCatalog({
+            routes = this
+            database(id, "first.sqlite", first)
+        }) { model ->
+            model.select(id)
+            val old = model.await<ArtifactContent.Sqlite>(id).content as ArtifactContent.Sqlite
+            routes.file(
+                id,
+                "second.sqlite",
+                second,
+                fileId = "replacement-$id",
+                contentType = "application/vnd.sqlite3",
+            )
+            model.previewStore.refreshActivePreviews()
+            val preview = model.observePreview(id)
+            val updated = preview.first {
+                it?.access?.name == "second.sqlite" && it.content is ArtifactContent.Sqlite
+            }
+            val current = checkNotNull(updated).content as ArtifactContent.Sqlite
+            runCurrent()
+            assertNull(checkNotNull(old.source).pin())
+            assertEquals("replacement", current.index.tables.single().name)
+            assertSame(current, preview.value?.content)
+
+            runStep { model.pause() }
+            assertNull(checkNotNull(current.source).pin())
+            assertNull(preview.value?.content)
         }
     }
 
@@ -721,8 +784,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             )
             assertNotNull(model.previewStore.overlays.sqliteTableOverlay)
 
-            unavailable.value = setOf(CHAT_PERSONAL)
-            runCurrent()
+            runStep { unavailable.value = setOf(CHAT_PERSONAL) }
             assertNull(model.previewStore.overlays.sqliteTableOverlay)
         }
     }

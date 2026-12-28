@@ -65,10 +65,10 @@ private class PreferencesService(private val now: () -> Long) : MemberPreference
         write = defaultWrite
     }
 
-    fun loseWriteResponse(message: String = "response lost") {
+    fun loseWriteResponse() {
         write = { request ->
             val _ = persist(request)
-            throw IOException(message)
+            throw IOException("response lost")
         }
     }
 
@@ -390,8 +390,7 @@ class MemberPreferencesDebugRunTest {
         }
         runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
         val notice = model.notices.value.single()
-        assertTrue(notice.debugRunUnconfirmed)
-        assertTrue(state.busy)
+        assertAllTrue(notice.debugRunUnconfirmed, state.busy)
         model.dismissNotice(notice.order)
         complete(read)
         assertTrue(model.notices.value.isEmpty())
@@ -408,6 +407,10 @@ class MemberPreferencesDebugRunTest {
         val before = state.confirmed
         api.load = { throw offlineError() }
         runStep { model.refreshDebugRun() }
+        advance(5_999)
+        assertNull(state.debugRunRefreshFailure)
+        advance(1)
+        assertReadTimes(0, 3_000, 6_000)
         val failure = checkNotNull(state.debugRunRefreshFailure)
         assertTrue(model.notices.value.isEmpty())
         assertEquals(before, state.confirmed)
@@ -417,6 +420,7 @@ class MemberPreferencesDebugRunTest {
         assertNull(state.debugRunRefreshFailure)
         api.load = { throw offlineError() }
         runStep { model.refreshDebugRun() }
+        advance(6_000)
         model.dismissDebugRunRefreshFailure(failure)
         assertNotNull(state.debugRunRefreshFailure)
         model.stopDebugRunRefresh()
@@ -1048,8 +1052,7 @@ class MemberPreferencesRefreshTest {
         assertTrue(api.requests.isEmpty())
         complete(readGate)
         assertEquals(MemberLocale.EN_US, state.confirmed.locale)
-        assertEquals(1, api.requests.size)
-        assertEquals(1, api.reads)
+        assertEachCount(1, api.requests.size, api.reads)
         complete(writeGate)
         assertEquals(2, api.reads)
         assertEquals(MemberLocale.ZH_HANT, state.confirmed.locale)
@@ -1128,8 +1131,7 @@ class MemberPreferencesRefreshTest {
         advance(599_999)
         assertEquals(0, api.reads)
         advance(1)
-        assertEquals(1, api.reads)
-        assertEquals(1, api.requests.size)
+        assertEachCount(1, api.reads, api.requests.size)
         assertEquals(MemberLocale.JA_JP, state.confirmed.locale)
         assertNull(state.pending)
     }

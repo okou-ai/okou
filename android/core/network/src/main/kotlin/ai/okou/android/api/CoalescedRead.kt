@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
@@ -34,7 +35,13 @@ class CoalescedRead<T : Any>(
     },
 ) {
     private var job: Job? = null
-    private var pending = false
+    private var retryWait: Job? = null
+
+    /**
+     * A refresh received since the last dispatch, available for transfer before a write cancels it.
+     */
+    var pending = false
+        private set
 
     val running: Boolean
         get() = job != null
@@ -53,11 +60,19 @@ class CoalescedRead<T : Any>(
         start()
     }
 
-    fun replace() {
+    /**
+     * Consume queued demand when dispatch was delayed (e.g. waiting for a permit), or transfer it
+     * to an operation that is about to cancel this read.
+     */
+    fun takePending(): Boolean = pending.also { pending = false }
+
+    /** For the same resource, a scheduled retry can serve the new request at its original time. */
+    fun replace(keepScheduledRetry: Boolean = false) {
         if (!canRead()) {
             cancel()
             return
         }
+        if (keepScheduledRetry && job != null && retryWait === job) return
         start()
     }
 
@@ -88,7 +103,18 @@ class CoalescedRead<T : Any>(
                         if (!current()) return@launch
                         var completed: T? = null
                         val error =
-                            retryBoundedRead(canRead = ::current, retryDelay = retryDelay) {
+                            retryBoundedRead(
+                                canRead = ::current,
+                                retryDelay = retryDelay,
+                                awaitRetry = { wait, _ ->
+                                    retryWait = owner
+                                    try {
+                                        delay(wait)
+                                    } finally {
+                                        if (retryWait === owner) retryWait = null
+                                    }
+                                },
+                            ) {
                                 pending = false
                                 try {
                                     completed = read()

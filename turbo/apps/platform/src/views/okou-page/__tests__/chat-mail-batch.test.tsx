@@ -172,6 +172,70 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   expect(location.pathname).toBe(RUN_PATH);
 });
 
+test.each(["collapse", "close"] as const)(
+  "An expanded batch row drops its late MIME preview on %s",
+  async (action) => {
+    const id = batchMailId(1);
+    const draft = batchGmailDraft(1, {
+      attachments: [
+        {
+          filename: "plan.pdf",
+          partId: "2",
+          contentType: "application/pdf",
+          size: 12,
+        },
+      ],
+    });
+    installBatchMailApi(context, [[id, draft]]);
+    const started = context.mocks.deferred<void>();
+    const release = context.mocks.deferred<void>();
+    context.mocks.http.get(
+      /\/api\/mail\/drafts\/[^/]+\/attachments\/[^/]+$/u,
+      async () => {
+        if (!started.settled()) {
+          started.resolve();
+          await release.promise;
+        }
+        return new HttpResponse(new Blob(["%PDF-1.4"]));
+      },
+    );
+    installCapabilityChat({
+      events: completedConversation(
+        batchMailUrl(context, [id], "Proposal review"),
+      ),
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      ...batchMailPageFixture(),
+    });
+    await readyChat();
+    const panel = await openBatch();
+    await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+    expect(within(panel).queryByText("plan.pdf")).toBeNull();
+    click(await findMailButton("Expand all", panel));
+    try {
+      await within(panel).findByText("plan.pdf");
+      await started.promise;
+      if (action === "collapse") {
+        click(await findMailButton("Collapse all", panel));
+      } else {
+        await closeBatch(panel);
+      }
+      await waitFor(() => {
+        expect(screen.queryByText("plan.pdf")).toBeNull();
+      });
+      if (action === "collapse") {
+        click(await findMailButton("Expand all", panel));
+        await findMailButton("Open pdf preview for plan.pdf", panel);
+      }
+    } finally {
+      release.resolve();
+    }
+  },
+);
+
 test("A batch card counts sent and unsent members from the batch read before any draft is read", async () => {
   const ids = [1, 2, 3, 4].map(batchMailId);
   const mailbox = installBatchMailApi(context, [

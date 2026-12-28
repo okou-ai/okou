@@ -84,7 +84,7 @@ private struct PermissionBatchCardContent: View {
         status: status
       )
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("permission-batch-review")
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("permission-batch-card")

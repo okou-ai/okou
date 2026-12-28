@@ -11,7 +11,6 @@
     </plurals>
     <string name="composer_accept_followup">Aceitar sugestão</string>
     <string name="composer_empty_prompt">Como posso ajudar?</string>
-    <string name="composer_first_send_rejected">Não foi possível enviar. Seu rascunho foi mantido.</string>
     <string name="composer_message">Mensagem</string>
     <string name="composer_model_attention">As configurações do modelo precisam de atenção</string>
     <string name="composer_model_settings">Configurações do modelo</string>

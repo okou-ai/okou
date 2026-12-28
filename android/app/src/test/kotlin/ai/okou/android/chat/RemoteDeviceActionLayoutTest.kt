@@ -7,12 +7,11 @@ import ai.okou.android.chat.RemoteDeviceAccessTarget as AccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.remotedevices.RemoteDeviceDuration
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.net.ConnectException
@@ -28,13 +27,9 @@ import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
+internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
     private val animationScale = mutableFloatStateOf(1f)
-    @get:Rule
-    override val compose =
-        createAndroidComposeRule<ComponentActivity>(
-            ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
-        )
+    override val composeEffectContext = TestMotionDurationScale(animationScale)
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val deviceId = "11111111-1111-4111-8111-111111111111"
     private val actionId = "22222222-2222-4222-8222-222222222222"
@@ -106,7 +101,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                             )
                         }
                     }
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                     RemoteDeviceApprovalCard(
                         request(followup = "Continue task"),
                         LocalConversationActionCards.current?.remoteDeviceActions,
@@ -167,8 +162,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         val allow = compose.onApprovalText("Allow for 1 hour").assertIsDisplayed()
         val cancel = compose.onApprovalText("Cancel request").assertIsDisplayed()
         assertStackedActions(allow, cancel)
-        allow.performClick()
-        compose.onApprovalText("Access allowed").assertIsDisplayed()
+        allow.clickAndExpect { compose.onApprovalText("Access allowed").assertIsDisplayed() }
         cancel.assertDoesNotExist()
         assertEquals(listOf(threadId to deviceId), granted)
     }
@@ -205,8 +199,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         val allow = compose.onApprovalText("Allow for 1 hour")
         allow.performClick()
         compose.onApprovalText("Couldn’t allow access.").assertIsDisplayed()
-        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
-        compose.assertStatusColor("Couldn’t allow access.", palette)
+        compose.assertStatusColor("Couldn’t allow access.", OkouLightColors.approvalDestructive)
         compose.emitUnitChange(changes) { devices = emptyList() }
         assertDisplayedWithout(text("Action unavailable"), allow)
     }
@@ -349,8 +342,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         scrollToText("Run commands")
         scrollToText("Run the build")
         scrollToText("Access duration")
-        scrollToText("1 hour").performClick()
-        text("24 hours").performClick()
+        clickThrough(scrollToText("1 hour"), text("24 hours"))
         scrollToText("24 hours")
         val allow = compose.onApprovalText("Allow").assertIsDisplayed()
         val cancel = compose.onApprovalText("Cancel request").assertIsDisplayed()
@@ -374,12 +366,10 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             })
         setApprovalCard(service, request(service = RemoteDeviceService.DESKTOP), changes = changes)
         openCard()
-        compose.onApprovalText("1 hour").performClick()
-        text("24 hours").performClick()
+        clickThrough(compose.onApprovalText("1 hour"), text("24 hours"))
         compose.emitUnitChange(changes) { limits = listOf("1h") }
         compose.onApprovalText("Allow").assertIsNotEnabled()
-        compose.onApprovalText("Access duration").performClick()
-        text("1 hour").performClick()
+        clickThrough(compose.onApprovalText("Access duration"), text("1 hour"))
         compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
     }
 
@@ -537,7 +527,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         compose.onApprovalText(approvalFailed).assertIsDisplayed()
         compose.emitUnitChange(changes) { failDirectory = true }
         assertDisplayed(compose.onApprovalText(approvalFailed), compose.onApprovalText(checkFailed))
-        compose.assertStatusColor(approvalFailed, colors.error)
+        compose.assertStatusColor(approvalFailed, OkouLightColors.approvalDestructive)
         compose.assertStatusColor(checkFailed, colors.onSurfaceVariant)
         compose.emitUnitChange(changes) {
             failDirectory = false
@@ -550,49 +540,49 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
     }
 
     @Test
+    @KeyboardInput
     fun pendingAllowAndContinueRetainKeyboardFocusWhileDisabled() {
         val releaseApprove = CompletableDeferred<Unit>()
         val releaseFirstSend = CompletableDeferred<Unit>()
         val releaseRetrySend = CompletableDeferred<Unit>()
-        compose.withKeyboardInput {
-            completeOnExit(releaseApprove, releaseFirstSend, releaseRetrySend) {
-                val service =
-                    singleDeviceService(
-                        entry = { device() },
-                        approveConnection = { _, _ ->
-                            releaseApprove.await()
-                            ApprovedRemoteDevice(deviceId, "Desktop", true)
-                        },
-                    )
-                var failFirstSend = true
-                val composer = TestChatComposerService {
-                    if (failFirstSend) {
-                        failFirstSend = false
-                        releaseFirstSend.await()
-                        throw ApiFailure.Network(ConnectException("Offline"))
-                    }
-                    releaseRetrySend.await()
-                    AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
+
+        completeOnExit(releaseApprove, releaseFirstSend, releaseRetrySend) {
+            val service =
+                singleDeviceService(
+                    entry = { device() },
+                    approveConnection = { _, _ ->
+                        releaseApprove.await()
+                        ApprovedRemoteDevice(deviceId, "Desktop", true)
+                    },
+                )
+            var failFirstSend = true
+            val composer = TestChatComposerService {
+                if (failFirstSend) {
+                    failFirstSend = false
+                    releaseFirstSend.await()
+                    throw ApiFailure.Network(ConnectException("Offline"))
                 }
-                setApprovalCard(service, request(followup = "Continue"), composer)
-                openCard()
-                compose.onApprovalText("Allow for 1 hour").focusAndClick()
-                compose.onApprovalText("Allowing access…").assertIsNotEnabled().assertIsFocused()
-                releaseApprove.complete(Unit)
-                waitAny(hasText("Sending…") and inApprovalSheet, 5_000)
-                compose.onApprovalText("Sending…").assertIsNotEnabled().assertIsFocused()
-                compose.onApprovalText("Access allowed").assertIsDisplayed()
-                releaseFirstSend.complete(Unit)
-                val continueButton = compose.onApprovalText("Continue")
-                waitAny(hasText("Continue") and inApprovalSheet, 5_000)
-                continueButton.assertIsEnabled().assertIsFocused().performClick()
-                compose.onApprovalText("Sending…").assertIsNotEnabled().assertIsFocused()
-                compose.onApprovalText("Access allowed").assertIsDisplayed()
-                releaseRetrySend.complete(Unit)
-                compose
-                    .onApprovalText(str(UiR.string.conversation_action_followup_sent))
-                    .assertIsDisplayed()
+                releaseRetrySend.await()
+                AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
             }
+            setApprovalCard(service, request(followup = "Continue"), composer)
+            openCard()
+            compose.onApprovalText("Allow for 1 hour").focusAndClick()
+            compose.onApprovalText("Allowing access…").assertIsNotEnabled().assertIsFocused()
+            releaseApprove.complete(Unit)
+            waitAny(hasText("Sending…") and inApprovalSheet, 5_000)
+            compose.onApprovalText("Sending…").assertIsNotEnabled().assertIsFocused()
+            compose.onApprovalText("Access allowed").assertIsDisplayed()
+            releaseFirstSend.complete(Unit)
+            val continueButton = compose.onApprovalText("Continue")
+            waitAny(hasText("Continue") and inApprovalSheet, 5_000)
+            continueButton.assertIsEnabled().assertIsFocused().performClick()
+            compose.onApprovalText("Sending…").assertIsNotEnabled().assertIsFocused()
+            compose.onApprovalText("Access allowed").assertIsDisplayed()
+            releaseRetrySend.complete(Unit)
+            compose
+                .onApprovalText(str(UiR.string.conversation_action_followup_sent))
+                .assertIsDisplayed()
         }
     }
 

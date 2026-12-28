@@ -487,6 +487,21 @@ describe("thin MCP Web adapters", () => {
     expect(JSON.stringify(searchTool?.inputSchema)).toContain("CJK");
     expect(JSON.stringify(searchTool?.outputSchema)).toContain("UTF-16");
 
+    const realtimeTool = tools.find((tool) => {
+      return tool.name === "get_chat_realtime_token";
+    });
+    expect(realtimeTool?.outputSchema).toMatchObject({
+      properties: {
+        keyName: { type: "string" },
+        clientId: { type: "string" },
+        capability: { type: "string" },
+        timestamp: { type: "number" },
+        ttl: { type: "number" },
+        nonce: { type: "string" },
+        mac: { type: "string" },
+      },
+    });
+
     const sendTool = tools.find((tool) => {
       return tool.name === "send_chat_message";
     });
@@ -916,60 +931,85 @@ describe("thin MCP Web adapters", () => {
     });
   });
 
-  it("pf-093 authorizes a device to subscribe to its own workspace through Ably", async () => {
-    const harness = createHarness();
-    const { member, token } = await harness.memberWithToken();
+  it("pf-093 renews subscribe-only workspace access within the OAuth grant", async () => {
+    const issuedAt = Math.floor(now() / 1000) * 1000;
+    mockNow(issuedAt);
+    const { member, issue } = await createHarness().memberWithToken();
+    const token = issue({
+      scope: "okou:chat:read",
+      exp: issuedAt / 1000 + 180,
+    });
     const tokenRequestParams = object({
-      capability: union([
-        string(),
-        record(string(), array(string())),
-      ]).optional(),
-      clientId: string().optional(),
-      timestamp: number().optional(),
-      ttl: number().optional(),
+      capability: union([string(), record(string(), array(string()))]),
+      clientId: string(),
+      timestamp: number(),
+      ttl: number(),
     });
     context.mocks.ably.createTokenRequest.mockImplementation(
       (rawParams: unknown) => {
         const params = tokenRequestParams.parse(rawParams);
         return Promise.resolve({
           keyName: "ably-test-key",
-          clientId: params.clientId ?? member.userId,
+          clientId: params.clientId,
           capability:
             typeof params.capability === "string"
               ? params.capability
-              : JSON.stringify(params.capability ?? {}),
-          timestamp: params.timestamp ?? now(),
-          ttl: params.ttl ?? 60_000,
+              : JSON.stringify(params.capability),
+          timestamp: params.timestamp,
+          ttl: params.ttl,
           nonce: "test-nonce",
           mac: "test-mac",
         });
       },
     );
 
-    const result = await mcpCall(token, "get_chat_realtime_token");
-    expect(result.isError).not.toBeTruthy();
-    const parsed = object({
-      clientId: string(),
-      capability: string(),
-    }).parse(result.structuredContent);
-    expect(parsed.clientId).toBe(member.userId);
-    const capability = JSON.parse(parsed.capability) as Record<
-      string,
-      readonly string[]
-    >;
-    const channels = Object.keys(capability);
-    expect(
-      channels.every((channel) => {
-        return (
-          channel.includes(member.userId) && channel.includes(member.orgId)
-        );
+    const name = "get_chat_realtime_token";
+    const signed = {
+      keyName: "ably-test-key",
+      clientId: member.userId,
+      capability: JSON.stringify({
+        [`user-org:${member.userId}:${member.orgId}`]: ["subscribe"],
+        [`run-output:${member.userId}:${member.orgId}:*`]: ["subscribe"],
       }),
-    ).toBeTruthy();
-    expect(
-      Object.values(capability).every((ops) => {
-        return ops.length === 1 && ops[0] === "subscribe";
-      }),
-    ).toBeTruthy();
+      nonce: "test-nonce",
+      mac: "test-mac",
+    };
+    const first = await mcpCall(token, name);
+    expect(first.isError).not.toBeTruthy();
+    expect(first.structuredContent).toStrictEqual({
+      ...signed,
+      timestamp: issuedAt,
+      ttl: 60_000,
+    });
+
+    mockNow(issuedAt + 30_000);
+    const renewed = await mcpCall(token, name);
+    expect(renewed.structuredContent).toStrictEqual({
+      ...signed,
+      timestamp: issuedAt + 30_000,
+      ttl: 30_000,
+    });
+
+    // With only the two-minute redemption window left, no TTL is safe.
+    mockNow(issuedAt + 60_000);
+    await expect(mcpCall(token, name)).resolves.toMatchObject({
+      isError: true,
+      structuredContent: {
+        error: { code: "UNAUTHORIZED", message: "Authentication required" },
+      },
+    });
+    expect(context.mocks.ably.createTokenRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it("denies realtime discovery and issuance without chat read access", async () => {
+    const { issue } = await createHarness().memberWithToken();
+    const token = issue({ scope: "okou:chat:send" });
+    const name = "get_chat_realtime_token";
+    await expect(listedTools(token)).resolves.not.toContain(name);
+    await expect(
+      mcpRpc(token, "tools/call", { name, arguments: {} }),
+    ).resolves.toHaveProperty("error");
+    expect(context.mocks.ably.createTokenRequest).not.toHaveBeenCalled();
   });
 
   it("pf-094 sends and plays a private WAV through MCP and signed storage URLs", async () => {

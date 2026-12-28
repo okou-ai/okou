@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 
 import { cronCleanupSuggestionsContract } from "@okouai/api-contracts/contracts/cron";
-import { feedContract } from "@okouai/api-contracts/contracts/feed";
-import { expect, test } from "vitest";
+import {
+  feedContract,
+  isPurchasedCreditExpiryEvent,
+} from "@okouai/api-contracts/contracts/feed";
+import { expect, onTestFinished, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -12,14 +15,21 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
+import androidCompatibility from "../../../lib/android-client-compatibility.json";
+import webCompatibility from "../../../lib/web-client-compatibility.json";
 import { mockNow } from "../../../lib/time";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { cronCleanupSuggestionsRoutes } from "../cron-cleanup-suggestions";
 import { feedRoutes } from "../feed";
 import { createBddApi } from "./helpers/api-bdd";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
 import { chargePublicDataUsage } from "./helpers/public-data-charge";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { createRouteMocks } from "./helpers/route-test";
+import { buildSuggestion } from "./helpers/suggestion";
 
 const context = testContext();
 const app = setupApp({
@@ -32,6 +42,14 @@ const app = setupApp({
 });
 const feed = app(feedContract);
 const optIn = { creditExpiry: "1" } as const;
+const android = {
+  "x-client-type": "Android",
+  "x-client-version": androidCompatibility.minimumSupportedVersion,
+} as const;
+const web = {
+  "x-client-type": "App",
+  "x-client-version": webCompatibility.minimumSupportedVersion,
+} as const;
 const day = 86_400_000;
 const purchaseTime = Date.parse("2030-01-01T13:42:00Z");
 const deadline = purchaseTime + 30 * day;
@@ -47,19 +65,15 @@ function headers(owner: Owner) {
 }
 
 async function cards(owner: Owner) {
-  return (
-    (
-      await accept(
-        feed.list({
-          headers: headers(owner),
-          query: { ...optIn, type: "event" },
-        }),
-        [200],
-      )
-    ).body.creditExpiryReminders?.map(({ item }) => {
-      return item;
-    }) ?? []
+  const { body } = await accept(
+    feed.list({
+      headers: headers(owner),
+      extraHeaders: android,
+      query: { type: "event" },
+    }),
+    [200],
   );
+  return body.items.filter(isPurchasedCreditExpiryEvent);
 }
 
 async function deliver() {
@@ -118,11 +132,151 @@ test("pf-309 opens the seven-day delivery window once for each credit owner", as
   await expect(cards(otherWorkspace)).resolves.toStrictEqual([]);
 });
 
+test("pf-309 keeps the first card and unread badge consistent across installed readers", async () => {
+  const { owner } = await purchase(false);
+  mockNow(deadline - 7 * day);
+  await deliver();
+  const session = headers(owner);
+  async function read(
+    extraHeaders: Record<string, string>,
+    query: { creditExpiry?: "1" },
+  ) {
+    const request = { headers: session, extraHeaders, query };
+    const [page, summary] = await Promise.all([
+      accept(feed.list(request), [200]),
+      accept(feed.summary(request), [200]),
+    ]);
+    return { page: page.body, summary: summary.body };
+  }
+
+  const { page, summary } = await read(web, {});
+  const [first] = page.items;
+  expect(first).toMatchObject({
+    content: { eventType: "purchased-credit-expiry" },
+  });
+  expect(page).toStrictEqual({ items: [first], receipts: [] });
+  expect(summary).toStrictEqual({
+    firstItem: first,
+    hasUnread: true,
+    unreadCount: 1,
+  });
+  await expect(read(web, optIn)).resolves.toStrictEqual({ page, summary });
+  await expect(read(android, {})).resolves.toStrictEqual({ page, summary });
+  await expect(read(android, optIn)).resolves.toStrictEqual({ page, summary });
+
+  const ios = { "x-client-type": "iOS", "x-client-version": "0.105.0" };
+  await expect(read(ios, optIn)).resolves.toStrictEqual({
+    page: {
+      items: [],
+      creditExpiryReminders: [{ position: 0, item: first }],
+      receipts: [],
+    },
+    summary: {
+      firstItem: null,
+      firstCreditExpiryReminder: first,
+      hasUnread: true,
+      unreadCount: 1,
+    },
+  });
+
+  const hidden = {
+    page: { items: [], receipts: [] },
+    summary: { firstItem: null, hasUnread: false, unreadCount: 0 },
+  };
+  await expect(
+    read({ ...ios, "x-client-version": "0.78.0" }, {}),
+  ).resolves.toStrictEqual(hidden);
+  await expect(read({ "x-client-type": "CLI" }, optIn)).resolves.toStrictEqual(
+    hidden,
+  );
+  await expect(
+    accept(
+      feed.list({
+        headers: session,
+        extraHeaders: android,
+        query: { type: "suggestion" },
+      }),
+      [200],
+    ),
+  ).resolves.toMatchObject({ body: { items: [] } });
+});
+
+test("pf-309 applies reminder eligibility before paging and counting unread cards", async () => {
+  const { owner } = await purchase(false);
+  mockNow(deadline - 7 * day);
+  const fixture = createChatEventsFixture(context);
+  const actor = fixture.bdd.user(owner);
+  fixture.bdd.acceptStorageWrites();
+  fixture.api.acceptStorageDownloads();
+  fixture.api.acceptTelemetryIngest();
+  await Promise.all([
+    fixture.api.configureRunnerGroup(),
+    fixture.bdd.completeOnboarding(actor),
+    deliver(),
+  ]);
+  const { runId } = await fixture.sendChatRun(actor, {
+    prompt: "Suggest next steps",
+  });
+  const { execution, sandboxHeaders } = await fixture.runExecution(runId);
+  onTestFinished(() => {
+    return fixture.completeChatRunOk(runId, sandboxHeaders);
+  });
+  const agent = {
+    authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+  };
+  const suggestions = [5, 4, 3, 2, 1].map((priority) => {
+    return buildSuggestion({ priority });
+  });
+  await Promise.all(
+    suggestions.map((body) => {
+      return accept(feed.create({ headers: agent, body }), [200]);
+    }),
+  );
+
+  // The read suggestion is fifth without the reminder and sixth with it.
+  const session = headers(owner);
+  await accept(
+    feed.markRead({ headers: session, params: { id: suggestions[4]!.id } }),
+    [200],
+  );
+  const member = { headers: session, extraHeaders: web, query: {} };
+  const legacy = {
+    headers: session,
+    extraHeaders: { "x-client-type": "iOS", "x-client-version": "0.78.0" },
+    query: {},
+  };
+  const [page, summary, oldPage, oldSummary, agentPage] = await Promise.all([
+    accept(feed.list(member), [200]),
+    accept(feed.summary(member), [200]),
+    accept(feed.list(legacy), [200]),
+    accept(feed.summary(legacy), [200]),
+    accept(feed.list({ ...member, headers: agent }), [200]),
+  ]);
+  expect(oldPage.body.items).toMatchObject(suggestions);
+  expect(oldSummary.body).toStrictEqual({
+    firstItem: oldPage.body.items[0],
+    hasUnread: true,
+    unreadCount: 4,
+  });
+  expect(agentPage.body).toStrictEqual(oldPage.body);
+  expect(page.body.items[0]).toMatchObject({
+    content: { eventType: "purchased-credit-expiry" },
+  });
+  expect(page.body.items.slice(1)).toStrictEqual(
+    oldPage.body.items.slice(0, 4),
+  );
+  expect(summary.body).toStrictEqual({
+    firstItem: page.body.items[0],
+    hasUnread: true,
+    unreadCount: 5,
+  });
+});
+
 test("pf-309 counts only supported unread reminders and keeps changes scoped to the credit owner", async () => {
   const { owner, peer } = await purchase(false);
   const summary = () => {
     return accept(
-      feed.summary({ headers: headers(owner), query: optIn }),
+      feed.summary({ headers: headers(owner), extraHeaders: web }),
       [200],
     );
   };
@@ -151,11 +305,11 @@ test("pf-309 counts only supported unread reminders and keeps changes scoped to 
     accept(feed.dismiss({ headers: peerSession, params }), [404]),
   ]);
   await expect(summary()).resolves.toMatchObject({
-    body: { unreadCount: 1, firstCreditExpiryReminder: params },
+    body: { unreadCount: 1, firstItem: params },
   });
   await accept(feed.markRead({ headers: headers(owner), params }), [200]);
   await expect(summary()).resolves.toMatchObject({
-    body: { unreadCount: 0, firstCreditExpiryReminder: params },
+    body: { unreadCount: 0, firstItem: params },
   });
 });
 

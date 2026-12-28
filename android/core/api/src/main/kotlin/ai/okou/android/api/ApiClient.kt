@@ -6,18 +6,15 @@ import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ChatThreadUsageRequest
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.ConditionalThreadDraft
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.DeleteProjectRequest
 import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.FollowupSuggestionRequest
-import ai.okou.android.api.generated.ForYouCardsQuery
-import ai.okou.android.api.generated.ForYouCardsQueryCreditExpiry
 import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
-import ai.okou.android.api.generated.ForYouSummaryQuery
-import ai.okou.android.api.generated.ForYouSummaryQueryCreditExpiry
 import ai.okou.android.api.generated.HistoryCatchUpRequestItem
 import ai.okou.android.api.generated.HistoryRowsQueryVariant1
 import ai.okou.android.api.generated.HistoryRowsQueryVariant2
@@ -41,8 +38,6 @@ import ai.okou.android.api.generated.SaveWorkspaceDraft
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
-import ai.okou.android.api.generated.forYouCards
-import ai.okou.android.api.generated.forYouSummary
 import ai.okou.android.api.generated.historyRows
 import ai.okou.android.api.generated.orgMembers
 import ai.okou.android.chat.HistoryCursor
@@ -52,6 +47,7 @@ import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
 import okhttp3.MultipartBody
@@ -94,14 +90,9 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun runsQueue(): RunsQueue = read { runsQueue(it) }
 
-    suspend fun forYouUnreadCount() = read {
-        forYouSummary(it, ForYouSummaryQuery(creditExpiry = ForYouSummaryQueryCreditExpiry.VALUE_1))
-    }
-        .unreadCount
+    suspend fun forYouUnreadCount() = read { forYouSummary(it) }.unreadCount
 
-    suspend fun forYouCards() = read {
-        forYouCards(it, ForYouCardsQuery(creditExpiry = ForYouCardsQueryCreditExpiry.VALUE_1))
-    }
+    suspend fun forYouCards() = read { forYouCards(it) }
 
     suspend fun markForYouRead(id: String) = write { markForYouRead(it, id) }
 
@@ -166,17 +157,33 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
     suspend fun commitDraft(target: ServerDraftTarget, body: JsonObject): DraftReceipt =
         transport
             .sendWrite(service, 200, renewOnUnauthorized = false) {
-                if (target.threadId != null)
-                    syncThreadDraft(
-                        it,
-                        target.threadId,
-                        OkouJson.decodeFromJsonElement<SaveThreadDraft>(body),
-                    )
-                else
-                    syncWorkspaceDraft(
-                        it,
-                        OkouJson.decodeFromJsonElement<SaveWorkspaceDraft>(body),
-                    )
+                val threadId = target.threadId
+                val sent = body["sent"]
+                when {
+                    threadId == null ->
+                        syncWorkspaceDraft(
+                            it,
+                            OkouJson.decodeFromJsonElement<SaveWorkspaceDraft>(body),
+                        )
+                    sent == JsonPrimitive(true) || sent is JsonPrimitive && sent.isString -> {
+                        // Thread clears and independent replacements require an exact version.
+                        val conditional =
+                            if (sent == JsonPrimitive(true))
+                                JsonObject(body + ("sent" to JsonPrimitive("ifUnchanged")))
+                            else body
+                        commitThreadDraftIfUnchanged(
+                            it,
+                            threadId,
+                            OkouJson.decodeFromJsonElement<ConditionalThreadDraft>(conditional),
+                        )
+                    }
+                    else ->
+                        syncThreadDraft(
+                            it,
+                            threadId,
+                            OkouJson.decodeFromJsonElement<SaveThreadDraft>(body),
+                        )
+                }
             }
             .body() ?: throw ApiFailure.IncompatibleResponse()
 
@@ -295,18 +302,8 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         writeNoContent { deleteThread(it, threadId, eventId) }
     }
 
-    suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
-        write(201) {
-            createProject(
-                it,
-                CreateProjectRequest(
-                    id = projectId,
-                    eventId = projectId,
-                    name = name,
-                    fromThreadId = fromThreadId,
-                ),
-            )
-        }
+    suspend fun createProject(request: CreateProjectRequest) =
+        write(201) { createProject(it, request) }
 
     suspend fun projectDetail(projectId: String) = read { projectDetail(it, projectId) }
 

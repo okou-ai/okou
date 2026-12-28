@@ -1,6 +1,5 @@
 import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
-import { ApiError } from "../../lib/api-error.ts";
 import type {
   RemoteDirectoryDevice,
   RemoteServicePolicy,
@@ -19,7 +18,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@okouai/ui";
-import { toast } from "@okouai/ui/components/ui/sonner";
 import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -117,19 +115,8 @@ export function ServiceChoices({
     return null;
   }
   const { action } = policy;
-  async function change(body: RemoteServiceChange) {
-    const [outcome] = await Promise.allSettled([save(device.id, body, signal)]);
-    if (outcome.status === "rejected" && !signal.aborted) {
-      const error: unknown = outcome.reason;
-      toast.error(
-        t(($) => {
-          return error instanceof ApiError &&
-            error.code === "REVOCATION_PENDING"
-            ? $.remoteDevices.revocationPending
-            : $.remoteDevices.saveFailed;
-        }),
-      );
-    }
+  function change(body: RemoteServiceChange) {
+    return save(device.id, body, signal);
   }
   const durations = accessDurations(device.accessDurations);
   const choices = ["ask", ...durations, "deny"] as const;

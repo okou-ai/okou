@@ -34,27 +34,36 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 
-enum class VoiceTrayPhase {
-    Recording,
-    Converting,
-    Sending,
+/** Everything the tray draws, so a catalog page can show it without a microphone. */
+sealed interface VoiceTray {
+    data class Recording(
+        val waveform: VoiceWaveform,
+        val canSend: Boolean,
+        val canTranscribe: Boolean = true,
+        val live: Boolean = true,
+    ) : VoiceTray
+
+    data object Converting : VoiceTray
+
+    data object Sending : VoiceTray
 }
 
-/** Everything the tray draws, so a catalog page can show it without a microphone. */
-data class VoiceTray(
-    val phase: VoiceTrayPhase,
-    val levels: List<Float> = emptyList(),
-    val lastSampleNanos: Long = 0L,
-    /** The recording may go out as a voice message, rather than only become text. */
-    val canSend: Boolean = false,
-    val live: Boolean = true,
-)
+@Composable
+internal fun RecordingWaveform(waveform: VoiceWaveform, modifier: Modifier, live: Boolean = true) {
+    val samples = waveform.samples
+    OkouLiveWaveform(
+        samples.levels,
+        samples.lastSampleNanos,
+        VoiceLevelMillis,
+        modifier,
+        isLive = live,
+    )
+}
 
 /**
  * iOS `ComposerVoiceInputTray`: it takes the toolbar's place while a recording runs. Discard sits
- * where `+` was, the live waveform fills the middle, and the two ways to keep the recording close
- * the row: an amber send and a bordered check that turns it into text. While the recording is
- * transcribed or sent, a spinner and its caption stand in the same places.
+ * where `+` was and the waveform fills the middle. If neither sending nor dictation is available,
+ * the user can still keep the recording as a draft.
  */
 @Composable
 fun ComposerVoiceTray(
@@ -62,11 +71,11 @@ fun ComposerVoiceTray(
     onDiscard: () -> Unit,
     onSend: () -> Unit,
     onText: () -> Unit,
+    onSaveDraft: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
     val okou = LocalOkouColors.current
-    val recording = tray.phase == VoiceTrayPhase.Recording
     Row(
         modifier
             .fillMaxWidth()
@@ -78,7 +87,7 @@ fun ComposerVoiceTray(
         IconButton(
             onClick = onDiscard,
             // The recording is already on its way; there is nothing left to throw away.
-            enabled = enabled && recording,
+            enabled = enabled && tray is VoiceTray.Recording,
             colors =
                 IconButtonDefaults.iconButtonColors(
                     contentColor = MaterialTheme.colorScheme.onSurface,
@@ -91,18 +100,19 @@ fun ComposerVoiceTray(
                 Modifier.size(OkouIconSize.toolbar),
             )
         }
-        if (recording) {
-            OkouLiveWaveform(
-                tray.levels,
-                tray.lastSampleNanos,
-                VoiceLevelMillis,
+        if (tray is VoiceTray.Recording) {
+            RecordingWaveform(
+                tray.waveform,
                 Modifier.weight(1f).height(OkouControl.waveformHeight),
-                isLive = tray.live,
+                live = tray.live,
             )
-            if (tray.canSend) {
-                WithButtonFocusOutline(okou.onPrimaryAction) {
+            if (tray.canSend || !tray.canTranscribe) {
+                WithButtonFocusOutline(
+                    okou.onPrimaryAction,
+                    rippleColor = okou.primaryActionRipple,
+                ) {
                     FilledIconButton(
-                        onClick = onSend,
+                        onClick = if (tray.canSend) onSend else onSaveDraft,
                         enabled = enabled,
                         shape = CircleShape,
                         colors =
@@ -112,20 +122,28 @@ fun ComposerVoiceTray(
                             ),
                     ) {
                         Icon(
-                            painterResource(UiR.drawable.okou_ic_arrow_upward),
-                            stringResource(R.string.voice_send_recording),
+                            painterResource(
+                                if (tray.canSend) UiR.drawable.okou_ic_arrow_upward
+                                else UiR.drawable.okou_ic_speech_to_text,
+                            ),
+                            stringResource(
+                                if (tray.canSend) R.string.voice_send_recording
+                                else R.string.voice_save_draft,
+                            ),
                             Modifier.size(OkouIconSize.toolbar),
                         )
                     }
                 }
             }
-            ComposerBorderedButton(
-                UiR.drawable.okou_ic_check,
-                stringResource(R.string.voice_transcribe),
-                onText,
-                Modifier.testTag("finish-voice-input"),
-                enabled = enabled,
-            )
+            if (tray.canTranscribe) {
+                ComposerBorderedButton(
+                    UiR.drawable.okou_ic_check,
+                    stringResource(R.string.voice_transcribe),
+                    onText,
+                    Modifier.testTag("finish-voice-input"),
+                    enabled = enabled,
+                )
+            }
         } else {
             OkouCircularProgressIndicator(
                 Modifier.size(OkouIconSize.inline).clearAndSetSemantics {},
@@ -134,7 +152,7 @@ fun ComposerVoiceTray(
             )
             Text(
                 stringResource(
-                    if (tray.phase == VoiceTrayPhase.Converting) R.string.voice_converting
+                    if (tray == VoiceTray.Converting) R.string.voice_converting
                     else R.string.voice_uploading,
                 ),
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },

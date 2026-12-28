@@ -200,7 +200,7 @@ internal class PersonalInstructionsOwner(
     fun discardEdits(connection: Connection, draftRevision: Long): Boolean {
         val state = mutable.value
         if (!connection.current() || state.saveInProgress) return false
-        if (state.draft == null) return true
+        if (state.draft == null || state.read == InstructionsRead.Unavailable) return false
         // The read may settle a journal entry without replacing the user's edit.
         if (state.draftRevision != draftRevision) return false
         replaceDraft(null, state.copy(saveRejected = false))

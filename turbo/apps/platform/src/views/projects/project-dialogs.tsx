@@ -120,7 +120,9 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
   const close = useSet(closeProjectDialog$);
   const completeClose = useSet(completeProjectDialogClose$);
   const cancelPicker = useSet(projectEditorFolderBrowser.reset$);
+  const cancelPathEdit = useSet(projectEditorFolderBrowser.cancelPathEdit$);
   const picking = useGet(projectEditorFolderBrowser.step$) !== "closed";
+  const pathEditing = useGet(projectEditorFolderBrowser.pathEditing$);
   const [creation, create] = useLoadableSet(createProject$);
   const [renaming, rename] = useLoadableSet(renameProject$);
   const signal = useGet(pageSignal$);
@@ -138,7 +140,10 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
     <Dialog
       open={dialog.open}
       onOpenChange={(open, details) => {
-        if (!open && picking) {
+        if (!open && pathEditing && details.reason === "escape-key") {
+          details.cancel();
+          cancelPathEdit();
+        } else if (!open && picking) {
           // Escape and the close button dismiss only the current picker step.
           details.cancel();
           cancelPicker();

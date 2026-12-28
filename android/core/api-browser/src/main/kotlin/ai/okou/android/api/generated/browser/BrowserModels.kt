@@ -276,10 +276,13 @@ object BrowserUserActionApplyRequestValuesItemSerializer :
                 ?: throw SerializationException(
                     "Expected object for BrowserUserActionApplyRequestValuesItem",
                 )
+        if (!value.containsKey("key"))
+            throw SerializationException(
+                "Unknown or ambiguous BrowserUserActionApplyRequestValuesItem variant",
+            )
         val matches =
             listOf(
-                value.containsKey("key") &&
-                    value.containsKey("value") &&
+                value.containsKey("value") &&
                     !value.containsKey("observedValue") &&
                     !value.containsKey("observedColor") &&
                     !value.containsKey("optionIndexes") &&
@@ -292,8 +295,7 @@ object BrowserUserActionApplyRequestValuesItemSerializer :
                     !value.containsKey("observedFingerprint") &&
                     !value.containsKey("operation") &&
                     !value.containsKey("files"),
-                value.containsKey("key") &&
-                    value.containsKey("observedValue") &&
+                value.containsKey("observedValue") &&
                     value.containsKey("value") &&
                     !value.containsKey("observedColor") &&
                     !value.containsKey("optionIndexes") &&
@@ -306,8 +308,7 @@ object BrowserUserActionApplyRequestValuesItemSerializer :
                     !value.containsKey("observedFingerprint") &&
                     !value.containsKey("operation") &&
                     !value.containsKey("files"),
-                value.containsKey("key") &&
-                    value.containsKey("observedColor") &&
+                value.containsKey("observedColor") &&
                     value.containsKey("value") &&
                     !value.containsKey("observedValue") &&
                     !value.containsKey("optionIndexes") &&
@@ -320,8 +321,7 @@ object BrowserUserActionApplyRequestValuesItemSerializer :
                     !value.containsKey("observedFingerprint") &&
                     !value.containsKey("operation") &&
                     !value.containsKey("files"),
-                value.containsKey("key") &&
-                    value.containsKey("optionIndexes") &&
+                value.containsKey("optionIndexes") &&
                     value.containsKey("optionSetFingerprint") &&
                     !value.containsKey("value") &&
                     !value.containsKey("observedValue") &&
@@ -334,8 +334,7 @@ object BrowserUserActionApplyRequestValuesItemSerializer :
                     !value.containsKey("observedFingerprint") &&
                     !value.containsKey("operation") &&
                     !value.containsKey("files"),
-                value.containsKey("key") &&
-                    value.containsKey("checked") &&
+                value.containsKey("checked") &&
                     value.containsKey("observedChecked") &&
                     !value.containsKey("value") &&
                     !value.containsKey("observedValue") &&
@@ -348,8 +347,7 @@ object BrowserUserActionApplyRequestValuesItemSerializer :
                     !value.containsKey("observedFingerprint") &&
                     !value.containsKey("operation") &&
                     !value.containsKey("files"),
-                (value.containsKey("key") &&
-                    value.containsKey("memberIndex") &&
+                (value.containsKey("memberIndex") &&
                     value.containsKey("observedSelectedIndex") &&
                     value.containsKey("groupFingerprint") &&
                     !value.containsKey("value") &&
@@ -376,8 +374,7 @@ object BrowserUserActionApplyRequestValuesItemSerializer :
                                 it.isFinite() && it % 1.0 == 0.0 && it >= -1.0 && it <= 15.0
                             } == true)
                     }),
-                value.containsKey("key") &&
-                    value.containsKey("observedFingerprint") &&
+                value.containsKey("observedFingerprint") &&
                     (value["operation"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("keep", "replace", "clear")
                     } == true &&

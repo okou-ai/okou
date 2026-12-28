@@ -57,18 +57,18 @@ class WorkflowServiceTest {
         }
 
     @Test
-    fun relatedWorkflowsFiltersRequestedIdsAndExcludesOfficialWorkflows() =
+    fun visibleWorkflowsExcludesOfficialWorkflows() =
         withService(
             ("[${summaryJson(workflowId, "release-review", "Release checklist")}," +
                     "${summaryJson(officialId, "official-flow", "Official", official = """{"definitionName":"official-flow","installationState":"installed","definitionLifecycle":"active","readOnly":true}""")}]")
                 .toJsonResponse(),
         ) { server, service ->
-            val related = service.relatedWorkflows(setOf(workflowId, officialId))
+            val visible = service.visibleWorkflows()
             server.assertRequest("GET", "/api/workflows")
-            assertEquals(workflowId, related.single().id)
-            assertEquals("Release checklist", related.single().displayName)
-            assertEquals(WorkflowVisibility.Private, related.single().visibility)
-            assertTrue(related.single().canUse)
+            assertEquals(workflowId, visible.single().id)
+            assertEquals("Release checklist", visible.single().displayName)
+            assertEquals(WorkflowVisibility.Private, visible.single().visibility)
+            assertTrue(visible.single().canUse)
         }
 
     @Test
@@ -185,14 +185,12 @@ class WorkflowServiceTest {
             val ops = service.operations
             assertFalse(ops.workflowAccess(workflowId).canEdit)
             server.assertRequest("GET", "/api/workflows/$workflowId/access")
-            val access =
-                ops.updateWorkflowAccess(
-                    workflowId,
-                    UpdateWorkflowAccessRequest(
-                        UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
-                        UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
-                    ),
+            val request =
+                UpdateWorkflowAccessRequest(
+                    UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
+                    UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
                 )
+            val access = ops.updateWorkflowAccess(workflowId, request)
             assertTrue(access.canEdit)
             val patch = server.requireRequest()
             assertEquals("PATCH", patch.method)
@@ -229,9 +227,7 @@ class WorkflowServiceTest {
         assertEquals(base, same)
         assertEquals(base.hashCode(), same.hashCode())
         assertTrue(base.catalogRefreshing)
-        assertFalse(base.hasDetail)
-        assertFalse(base.isEditing)
-        assertFalse(base.hasUnsavedEdits)
+        assertAllFalse(base.hasDetail, base.isEditing, base.hasUnsavedEdits)
 
         val detail =
             testWorkflowDetail(
@@ -448,8 +444,7 @@ class WorkflowServiceTest {
             val edit = WorkflowEdit.Rule("existing", RuleFields(preset), RuleFields(custom))
             assertEquals(edit.original.updateRequest(), edit.value.updateRequest())
             assertEquals(edit.original.createRequest(), edit.value.createRequest())
-            assertFalse(edit.changed)
-            assertFalse(edit.canSave)
+            assertAllFalse(edit.changed, edit.canSave)
 
             assertTrue(edit.withSchedule(custom.copy(timezone = "UTC")).canSave)
             assertTrue(edit.withSchedule(custom.copy(expression = "0 12 * * *")).canSave)
@@ -541,14 +536,12 @@ class WorkflowServiceTest {
         val initial = checkNotNull(detail("primary").automations.single().editableRule("UTC"))
         val session = WorkflowEditSession.Rule(initial)
         session.calendarId.edit { replace(0, length, "  primary  ") }
-        assertFalse(session.draft.changed)
-        assertFalse(session.draft.canSave)
+        assertAllFalse(session.draft.changed, session.draft.canSave)
 
         assertTrue(session.receiveConfirmed(detail("team@group.calendar.google.com")))
         assertEquals("  primary  ", session.calendarId.text.toString())
         assertEquals("team@group.calendar.google.com", session.draft.original.calendarId)
-        assertTrue(session.draft.changed)
-        assertTrue(session.draft.canSave)
+        assertAllTrue(session.draft.changed, session.draft.canSave)
 
         session.calendarId.edit { replace(0, length, "team@group.calendar.google.com") }
 

@@ -14,7 +14,6 @@ import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessR
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant4Service
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.remotedevices.isAndroidHost
 import ai.okou.android.remotedevices.readHostPresence
 import ai.okou.android.remotedevices.toPolicy
 
@@ -181,8 +180,7 @@ class CanonicalRemoteDeviceActionService(
 
 private fun RemoteDeviceDirectory.toDomain(): RemoteDeviceDirectorySnapshot =
     RemoteDeviceDirectorySnapshot(
-        devices =
-            devices.filterNot { it.isAndroidHost }.map(RemoteDeviceDirectoryDevicesItem::toDomain),
+        devices = devices.map(RemoteDeviceDirectoryDevicesItem::toDomain),
     )
 
 private fun RemoteDeviceDirectoryDevicesItem.toDomain(): RemoteDeviceDirectoryEntry =

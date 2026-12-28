@@ -11,6 +11,9 @@ import ai.okou.android.chat.ComposerTextController as TextController
 import ai.okou.android.feature.composer.R
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.text.TextRange
 import java.io.File
 import kotlinx.coroutines.*
@@ -19,7 +22,6 @@ import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import okhttp3.HttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -43,7 +45,8 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         private val transcript: suspend () -> String? = { null },
         private val clip: suspend () -> ByteArray = { error("Unexpected download") },
     ) : VoiceService {
-        override suspend fun resolve(fileId: String): HttpUrl = error("Unexpected playback")
+        override suspend fun resolve(fileId: String): VoicePlaybackSource =
+            error("Unexpected playback")
 
         override suspend fun readClip(file: File?, fileId: String?): ByteArray = clip()
 
@@ -88,6 +91,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         speech: VoiceService = Speech(),
         playback: ComposerVoicePlayback? = null,
         record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
+        voiceOnly: () -> Boolean = { false },
         onSend: () -> Boolean = { error("Unexpected send") },
     ) =
         VoiceInput(
@@ -96,6 +100,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
             speech,
             playback,
             record = record,
+            voiceOnly = voiceOnly,
             send = onSend,
         )
 
@@ -121,6 +126,47 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class VoiceInputTest : VoiceInputTestFixture() {
+    @Test
+    fun tapSamplesRefreshOnlyTheWaveformAndSurviveDiscardDuringExit() = check { _, _, create ->
+        val model = openModel(create)
+        val voiceOnly = mutableStateOf(false)
+        val release = CompletableDeferred<Unit>()
+        val voice =
+            voiceInput(
+                model,
+                record = {
+                    release.await()
+                    VoiceResult(wave, VoiceAction.Draft)
+                },
+                voiceOnly = { voiceOnly.value },
+            )
+        startVoice(voice)
+        val capture = checkNotNull(voice.capture)
+        val shown = voice.tray() as VoiceTray.Recording
+        val changed = mutableSetOf<String>()
+        val observer = SnapshotStateObserver { it() }
+        observer.start()
+        try {
+            observer.observeReads("tray", { changed.add(it) }) { voice.tray() }
+            observer.observeReads("waveform", { changed.add(it) }) { shown.waveform.samples }
+            Snapshot.withMutableSnapshot { capture.waveform.append(0.25f, 60_000_000L) }
+            assertEquals(setOf("waveform"), changed)
+            Snapshot.withMutableSnapshot { voiceOnly.value = true }
+            assertTrue("tray" in changed)
+            assertFalse((voice.tray() as VoiceTray.Recording).canTranscribe)
+        } finally {
+            observer.stop()
+        }
+        capture.waveform.append(0.75f, 120_000_000L)
+        capture.discard()
+        completeAndRun(release)
+        assertNull(voice.tray())
+        assertTrue(model.attachments().isEmpty())
+        val last = shown.waveform.samples
+        assertEquals(listOf(0.25f, 0.75f), last.levels)
+        assertEquals(120_000_000L, last.lastSampleNanos)
+    }
+
     @Test
     fun webVoiceDraftWithFilesBeforeTheBodySurvivesEditingAndFirstSend() =
         check { service, _, create ->
@@ -254,10 +300,11 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                     record = { release.await() },
                 )
             startVoice(voice, holding = true)
+            assertNull(voice.tray())
             assertFalse(editor.keyboardRequested)
             runStep { release.complete(VoiceResult(wave, VoiceAction.Text)) }
-            assertTrue(voice.converting)
-            assertTrue(editor.keyboardRequested)
+            assertEquals(VoiceTray.Converting, voice.tray())
+            assertAllTrue(voice.converting, editor.keyboardRequested)
             editor.keyboardRequested = false
             settleAfter { transcript.complete("Hello") }
             assertFalse(editor.keyboardRequested)
@@ -413,8 +460,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
 
     @Test
     fun retryingAFailedReleaseUploadsWithoutSending() = check { service, _, create ->
-        var reject = true
-        service.enableAttachments { check(!reject) }
+        service.enableAttachments { error("Initial voice upload failed") }
         val model = openModel(create)
         voiceInput(model, record = waveRecord(VoiceAction.Send)).start(true)
         val failed =
@@ -426,9 +472,18 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         val mixed = model.uiState.value
         assertTrue(mixed.canSend(existing))
         val skip = checkNotNull(mixed.attachmentSkip(existing))
-        reject = false
+
+        val retriedKey = CompletableDeferred<String>()
+        val finishRetry = service.gate()
+        service.setAttachmentService({ _, attachment ->
+            retriedKey.complete(attachment.key)
+            finishRetry.await()
+            voiceReference(attachment.key)
+        })
         model.retryAttachment(clip.key)
-        assertFalse(model.canSend())
+        assertEquals(clip.key, retriedKey.await())
+        assertFalse("Cannot send Notes while the clip is uploading", model.canSend())
+        completeAndRun(finishRetry)
         val ready = model.awaitUploaded()
         assertTrue(ready.canSend(existing))
         assertEquals(clip.key, ready.attachments(existing).single().key)
@@ -532,8 +587,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             checkNotNull(service.drafts.getValue(existingRemote).editableContent())
                 .attachments
                 .single()
-        assertTrue(clip.voice)
-        assertTrue(service.requests.isEmpty())
+        assertAllTrue(clip.voice, service.requests.isEmpty())
         val restored = openIdle(create, replace = true)
         val saved = restored.attachments().single()
         assertEquals(clip, saved.reference)
@@ -703,6 +757,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             val voice = voiceInput(model, project, editor, record = waveRecord(VoiceAction.Send))
             startVoice(voice, holding = true)
             assertTrue(voice.sending)
+            assertEquals(VoiceTray.Sending, voice.tray())
 
             // The workspace keeps this editor mounted while moving the shared draft back Home.
             assertTrue(model.recoverDeletedProjectDraft(project) { it == CHAT_PROJECT })
@@ -718,6 +773,61 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             settleAfter { model.send(home) }
             assertEquals(1, service.firstInputs.size)
         }
+
+    @Test
+    fun enablingVoiceOnlyDuringCaptureKeepsAudioAndBlocksSavedClipConversion() =
+        check { service, _, create ->
+            service.enableAttachments()
+            val model = openModel(create)
+            var voiceOnly = false
+            var requests = 0
+            val voice =
+                voiceInput(
+                    model,
+                    speech =
+                        Speech(
+                            transcript = {
+                                requests++
+                                "Text"
+                            },
+                            clip = {
+                                requests++
+                                wave
+                            },
+                        ),
+                    record = {
+                        voiceOnly = true
+                        VoiceResult(wave, VoiceAction.Text)
+                    },
+                    voiceOnly = { voiceOnly },
+                )
+            startVoice(voice, holding = true, idle = true)
+            val clip = model.awaitUploaded().attachments(existing).single()
+            runStep { voice.convert(clip) }
+            assertEquals(0, requests)
+            assertEquals(listOf(clip), model.attachments())
+            assertFalse(voice.busy)
+        }
+
+    @Test
+    fun voiceOnlyDoesNotStartDirectionDictation() = check { _, _, create ->
+        val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = "card")
+        val model = openModel(create, target)
+        var recorded = false
+        val voice =
+            voiceInput(
+                model,
+                target,
+                record = {
+                    recorded = true
+                    null
+                },
+                voiceOnly = { true },
+            )
+        startVoice(voice, idle = true)
+        assertFalse(recorded)
+        assertFalse(voice.busy)
+    }
 
     @Test
     fun directionDictatesIntoABlankEditorAndOnlyReplacesTheSelection() =
@@ -744,8 +854,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             assertEquals(TextRange(11), editor.selection)
             assertTrue(model.attachments(target).isEmpty())
             assertTrue(model.entry().text.isEmpty())
-            assertTrue(service.requests.isEmpty())
-            assertTrue(service.firstInputs.isEmpty())
+            assertAllTrue(service.requests.isEmpty(), service.firstInputs.isEmpty())
         }
 
     @Test

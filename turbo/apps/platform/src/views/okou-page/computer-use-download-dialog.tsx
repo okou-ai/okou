@@ -1,3 +1,4 @@
+import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
 import { computerAllowance$ } from "../../signals/remote-devices.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
@@ -192,6 +193,7 @@ export function ComputerInstallOptions({
 }
 
 function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
+  const separate = useGet(workspaceComputers$);
   const { t } = useTranslation();
   const allowance = useLastResolved(computerAllowance$);
   if (allowance && allowance.used >= allowance.limit) {
@@ -208,12 +210,22 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
       <DialogHeader>
         <DialogTitle>
           {t(($) => {
-            return $.remoteDevices.addNode;
+            return separate ? $.computers.connect : $.remoteDevices.addNode;
           })}
         </DialogTitle>
       </DialogHeader>
       <DialogBody>
         <ComputerInstallOptions downloadUrl={downloadUrl} />
+        {separate && allowance && (
+          <p className="mt-4 text-xs text-muted-foreground">
+            {t(
+              ($) => {
+                return $.computers.registered;
+              },
+              { used: allowance.used, limit: allowance.limit },
+            )}
+          </p>
+        )}
       </DialogBody>
     </>
   );
@@ -228,7 +240,7 @@ export function AddNodeDialog() {
           <Button
             id="remote-directory-add"
             variant="neutral"
-            className="ml-auto"
+            className="ml-auto max-[360px]:gap-1 max-[360px]:px-2 max-[360px]:text-xs"
           />
         }
       >

@@ -1,4 +1,3 @@
-import { reloadThreadGit$ } from "../projects/project-git.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { panelCollapsed$ } from "./panel-location.ts";
 import {
@@ -1313,11 +1312,14 @@ function planEventTreeUpdates(
   return { next, richPlans };
 }
 
+interface PreparedEventTree {
+  readonly plan: RichEventTreePlan;
+  readonly tree: Root;
+  readonly previews: readonly MarkdownHtmlPreviewSignals[] | undefined;
+}
+
 function collectPendingRichEmbeds(
-  prepared: readonly {
-    readonly plan: RichEventTreePlan;
-    readonly tree: Root;
-  }[],
+  prepared: readonly PreparedEventTree[],
   registries: Pick<
     EventTreeRegistries,
     "chatActionContext" | "mermaidDiagrams" | "patchPreviews"
@@ -1328,8 +1330,8 @@ function collectPendingRichEmbeds(
   const pendingEmbeds: Promise<void>[] = [];
   for (const { plan, tree } of prepared) {
     const mermaidEmbed = mermaidRuntime
-      ? embedMermaidSignals(tree, async (code, index) => {
-          const diagram = await mermaidDiagrams.prepare(code, mermaidRuntime);
+      ? embedMermaidSignals(tree, (code, index) => {
+          const diagram = mermaidDiagrams.prepare(code, mermaidRuntime);
           return plan.body.streaming
             ? diagram
             : {
@@ -1377,11 +1379,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       await Promise.resolve();
       signal.throwIfAborted();
       const pending = get(internalEventTrees$);
-      const prepared: {
-        readonly plan: RichEventTreePlan;
-        readonly tree: Root;
-        readonly previews: readonly MarkdownHtmlPreviewSignals[] | undefined;
-      }[] = [];
+      const prepared: PreparedEventTree[] = [];
       for (const plan of richPlans) {
         const pendingEntry = pending.get(plan.eventId);
         if (
@@ -1466,8 +1464,10 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       if (richPlans.length > 0) {
         await set(parseRichEventTrees$, richPlans, signal);
       }
+      signal.throwIfAborted();
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
+      set(registries.artifactCardSignals.subscribe$, signal);
       set(registries.threadConnectors.subscribe$, signal);
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
@@ -1659,7 +1659,7 @@ function createPagedEventResources({
   const patchPreviews = createPatchPreviewRegistry();
   const imageLoads = createImageLoadRegistry();
 
-  const { eventTrees$, ensureEventTrees$ } = createEventTreeSignals({
+  const trees = createEventTreeSignals({
     chatActionContext,
     gmailTriggers: createGmailTriggerRegistry(receipts$),
     gmailAttachments: createGmailAttachmentRegistry(
@@ -1690,19 +1690,20 @@ function createPagedEventResources({
   });
 
   const { userMessageDocuments$, ensureUserMessageDocuments$ } =
-    createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
+    createUserMessageRenderDocumentSignals(
+      artifactCardSignals,
+      trees.eventTrees$,
+    );
   const eventRenderResources$ = computed((get): ChatEventRenderResources => {
     return {
-      trees: get(eventTrees$),
+      trees: get(trees.eventTrees$),
       userMessageDocuments: get(userMessageDocuments$),
     };
   });
   return {
-    artifactDetails,
-    artifactCardSignals,
     eventRenderResources$,
     ensureUserMessageDocuments$,
-    ensureEventTrees$,
+    ensureEventTrees$: trees.ensureEventTrees$,
     publicSignals: {
       cardInputReceipts$: receipts$,
       cardArtifactDetails: artifactDetails,
@@ -2034,7 +2035,6 @@ function createChatThreadMessagePipeline({
     projections.thinkingIndicators$,
   );
   const renderWindow = createChatRenderWindow({
-    threadId,
     syncRun$: agentActivity.sync$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
@@ -2087,7 +2087,6 @@ function createChatThreadMessagePipeline({
   });
   return {
     scroll,
-    refreshArtifactPreviews$: resources.artifactCardSignals.refresh$,
     resourceCatalog: effects.resourceCatalog,
     markThreadReadIfNeeded$: effects.markThreadReadIfNeeded$,
     imageNavigation: createThreadImageNavigationSignals(
@@ -2209,9 +2208,7 @@ interface RunTrackingDeps {
     | "agentActivity"
     | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
-    | "cardArtifactDetails"
     | "resourceCatalog"
-    | "refreshArtifactPreviews$"
     | "reloadUsage$"
   >;
   subscribeSessionOutput$: Command<void, [AbortSignal]>;
@@ -2341,7 +2338,6 @@ function scrollTargetStartIndex(
 }
 
 interface ChatRenderWindowOptions {
-  readonly threadId: string;
   readonly syncRun$: Command<void, [boolean]>;
   readonly allSemanticChatGroups$: Computed<ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
@@ -2417,7 +2413,6 @@ function createPreloadPreviousRenderWindowForEvent({
  * Only mounted image refs own object URLs.
  */
 function createEnsureVisibleEventTrees({
-  threadId,
   visibleChatGroups$,
   ensureUserMessageDocuments$,
   ensureEventTrees$,
@@ -2425,7 +2420,6 @@ function createEnsureVisibleEventTrees({
   publishRows$,
   initialEventsReady$,
 }: {
-  readonly threadId: string;
   readonly visibleChatGroups$: Computed<ChatEventGroup[]>;
   readonly ensureUserMessageDocuments$: ChatRenderWindowOptions["ensureUserMessageDocuments$"];
   readonly ensureEventTrees$: ChatRenderWindowOptions["ensureEventTrees$"];
@@ -2442,11 +2436,6 @@ function createEnsureVisibleEventTrees({
       const groups = get(visibleChatGroups$);
       signal.throwIfAborted();
       set(syncVisibleRunUsage$, groups);
-      detach(
-        set(reloadThreadGit$, threadId, signal),
-        Reason.Daemon,
-        "Refresh project Git status",
-      );
       const visibleEvents = groups.flatMap((group) => {
         return group.events;
       });
@@ -2463,7 +2452,6 @@ function createEnsureVisibleEventTrees({
 }
 
 function createChatRenderWindow({
-  threadId,
   syncRun$,
   allSemanticChatGroups$,
   threadScrollPosition$,
@@ -2538,7 +2526,6 @@ function createChatRenderWindow({
    * commands. Parsing stays command-driven — reading the window never parses.
    */
   const ensureVisibleEventTrees$ = createEnsureVisibleEventTrees({
-    threadId,
     visibleChatGroups$,
     ensureUserMessageDocuments$,
     ensureEventTrees$,
@@ -2610,29 +2597,12 @@ const onWorkflowsChanged$ = command(
   },
 );
 
-function createArtifactRealtimeHandlers(messages: RunTrackingDeps["messages"]) {
-  const onArtifactCatalogChanged$ = command(({ set }, signal: AbortSignal) => {
-    set(messages.cardArtifactDetails.restartRequests$, signal);
-    set(messages.resourceCatalog.reload$);
-    set(messages.refreshArtifactPreviews$);
-    return Promise.resolve(false);
-  });
-  const onArtifactsChanged$ = command(({ set }) => {
-    set(messages.resourceCatalog.reloadSelectedArtifactDetail$);
-    set(messages.refreshArtifactPreviews$);
-    return Promise.resolve(false);
-  });
-  return { onArtifactCatalogChanged$, onArtifactsChanged$ };
-}
-
 function createRunTracking({
   threadId,
   messages,
   subscribeSessionOutput$,
   subscribeThinkingSummaries$,
 }: RunTrackingDeps) {
-  const artifactHandlers = createArtifactRealtimeHandlers(messages);
-
   const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
     L.debug("subscribeChatThread$ start", { threadId });
     detach(
@@ -2640,7 +2610,6 @@ function createRunTracking({
       Reason.Daemon,
       "Track thread agent activity",
     );
-    set(messages.cardArtifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
 
@@ -2653,9 +2622,9 @@ function createRunTracking({
         threadId,
         invalidations: {
           usage: [messages.reloadUsage$],
+          artifactCatalog: [messages.resourceCatalog.reload$],
         },
         handlers: {
-          ...artifactHandlers,
           onWorkflowsChanged$,
         },
       },
@@ -2916,6 +2885,7 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly chatEvents: ChatEventSignals;
   readonly draft: DraftSignals;
   readonly loadDraft$: Command<Promise<void>, [AbortSignal]>;
+  readonly hasUnsavedChanges$: Computed<boolean> | undefined;
   readonly queueDraftSync$: Command<Promise<void>, [AbortSignal]>;
   readonly modelSelection: ReturnType<typeof createModelSelection>;
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
@@ -2951,6 +2921,7 @@ function createChatThreadComposerSignals(
   );
   return createComposerSignals({
     draft: {
+      hasUnsavedChanges$: options.hasUnsavedChanges$,
       signals: options.draft,
       load$: options.loadDraft$,
       save$: options.queueDraftSync$,
@@ -3026,6 +2997,7 @@ function createThreadComposerSignalsWithContext(
     chatEvents,
     draft,
     loadDraft$,
+    hasUnsavedChanges$: persistence?.hasUnsavedChanges$,
     queueDraftSync$,
     modelSelection,
     messageActions,
@@ -3106,6 +3078,7 @@ export function createInPlaceThreadComposerSignals(
  */
 function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   return {
+    userMessageFolding: scroll.userMessageFolding,
     scrollContainerOnRef$: scroll.scrollContainerOnRef$,
     scrollContentOnRef$: scroll.scrollContentOnRef$,
     scrollContainer$: scroll.scrollContainer$,

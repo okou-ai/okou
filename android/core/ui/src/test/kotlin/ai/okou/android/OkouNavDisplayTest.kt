@@ -480,9 +480,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                     modifier = Modifier.fillMaxSize(),
                     contentKey = { route -> route.substringBefore(':') },
                     onBack = if (stack.size > 1) ({ stack = stack.dropLast(1) }) else null,
-                    transition = { from, to, _ ->
-                        if (from == to) null else WorkspacePageTransition(Direction.Push)
-                    },
+                    transition = { from, to, _ -> if (from == to) null else Direction.Push },
                 ) { route ->
                     val localToken = remember { ++mountCount }
                     retainedCounter = localToken
@@ -537,8 +535,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             val message =
                 "Expected predictive-back commit to continue sliding smoothly from release"
             assertTrue(message, sawIntermediateSlide)
-            compose.mainClock.advanceTimeBy(200)
-            compose.waitForIdle()
+            compose.advanceAndSettle(200)
             assertEquals(initial, pageUnclipped(0))
             assertEquals(Color.Red, capturePixels().sample(0.5f))
             pageNode(1, unmerged = true).assertDoesNotExist()
@@ -647,6 +644,97 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         assertEquals(Lifecycle.State.RESUMED, observedEffective[0])
         assertEquals(true, observedResumed[0])
         assertEquals(true, observedInteractive[0])
+    }
+
+    @Test
+    fun nonAnimatedSceneHandoffPreservesMovedEntryLifecycleOwnerAndInteractivity() {
+        var wide by mutableStateOf(false)
+        val detailOwners = mutableListOf<LifecycleOwner>()
+        var detailPauseCount = 0
+        var detailDisposals = 0
+        var detailSawInactive = false
+        var listMounted = false
+
+        val twoPaneStrategy =
+            object : SceneStrategy<String> {
+                override fun SceneStrategyScope<String>.calculateScene(
+                    entries: List<NavEntry<String>>,
+                ): Scene<String>? {
+                    if (!wide || entries.size < 2) return null
+                    val first = entries[0]
+                    val second = entries[1]
+                    return object : Scene<String> {
+                        override val key: Any = "two-pane"
+                        override val entries: List<NavEntry<String>> = listOf(first, second)
+                        override val previousEntries: List<NavEntry<String>> = emptyList()
+                        override val content: @Composable () -> Unit = {
+                            Row(Modifier.fillMaxSize()) {
+                                Box(Modifier.weight(1f).fillMaxHeight()) { first.Content() }
+                                Box(Modifier.weight(1f).fillMaxHeight()) { second.Content() }
+                            }
+                        }
+                    }
+                }
+            }
+
+        setThemedContent(registerBackInput = false) {
+            val strategies = remember { listOf(twoPaneStrategy) }
+            val stack = if (wide) listOf("list", "detail") else listOf("detail")
+            Box(Modifier.size(300.dp, 240.dp)) {
+                OkouNavDisplay(
+                    backStack = stack,
+                    modifier = Modifier.fillMaxSize(),
+                    contentKey = { it },
+                    sceneStrategies = strategies,
+                    transition = { _, _, _ -> null },
+                ) { entry ->
+                    if (entry == "detail") {
+                        val owner = LocalLifecycleOwner.current
+                        val interactive = LocalDestinationInteractive.current
+                        if (!interactive) detailSawInactive = true
+                        SideEffect { detailOwners += owner }
+                        DisposableEffect(Unit) { onDispose { detailDisposals++ } }
+                        DisposableEffect(owner) {
+                            val observer = LifecycleEventObserver { _, event ->
+                                if (event == Lifecycle.Event.ON_PAUSE) detailPauseCount++
+                            }
+                            owner.lifecycle.addObserver(observer)
+                            onDispose { owner.lifecycle.removeObserver(observer) }
+                        }
+                        Box(Modifier.fillMaxSize().testTag("handoff-detail"))
+                    } else {
+                        DisposableEffect(Unit) {
+                            listMounted = true
+                            onDispose { listMounted = false }
+                        }
+                        Box(Modifier.fillMaxSize().testTag("handoff-list"))
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("handoff-detail").assertIsDisplayed()
+        assertFalse(listMounted)
+        withManualClock {
+            applyOnIdle { wide = true }
+            compose.drawFrame()
+            compose.advanceAndSettle(100)
+            compose.onNodeWithTag("handoff-list").assertIsDisplayed()
+            compose.onNodeWithTag("handoff-detail").assertIsDisplayed()
+            assertTrue(listMounted)
+
+            applyOnIdle { wide = false }
+            compose.drawFrame()
+            compose.advanceAndSettle(100)
+            compose.onNodeWithTag("handoff-detail").assertIsDisplayed()
+            compose.onNodeWithTag("handoff-list", useUnmergedTree = true).assertDoesNotExist()
+            assertFalse(listMounted)
+        }
+
+        assertEquals(1, detailOwners.distinct().size)
+        assertEquals(0, detailPauseCount)
+        assertEquals(0, detailDisposals)
+        assertFalse(detailSawInactive)
     }
 
     private fun pageBounds(tag: String) =
@@ -772,7 +860,7 @@ internal abstract class OkouNavDisplayFixture {
         }
 
     protected fun pushPopTransition(from: Int, to: Int, stackDirection: Direction?) =
-        WorkspacePageTransition(stackDirection ?: if (to > from) Direction.Push else Direction.Pop)
+        stackDirection ?: if (to > from) Direction.Push else Direction.Pop
 
     protected fun setThemedContent(
         registerBackInput: Boolean = true,
@@ -840,18 +928,15 @@ internal abstract class OkouNavDisplayFixture {
     }
 
     protected fun drag(progress: Float, edge: Int = NavigationEvent.EDGE_LEFT) {
-        compose.runOnIdle { startBackDrag(progress, edge) }
-        compose.waitForIdle()
+        compose.updateAndSettle { startBackDrag(progress, edge) }
     }
 
     protected fun cancelBack() {
-        compose.runOnIdle { backInput.backCancelled() }
-        compose.waitForIdle()
+        compose.updateAndSettle { backInput.backCancelled() }
     }
 
     protected fun completeBack() {
-        compose.runOnIdle { backInput.backCompleted() }
-        compose.waitForIdle()
+        compose.updateAndSettle { backInput.backCompleted() }
     }
 
     protected companion object {
@@ -862,18 +947,14 @@ internal abstract class OkouNavDisplayFixture {
 class OkouNavRouteMetadataTest {
     @Test
     fun okouNavRouteChecksRuntimeTypeAndReturnsNullOnMismatch() {
-        val matching =
+        fun entryWithRoute(route: Any) =
             NavEntry(
                 key = "detail",
                 contentKey = "detail",
-                metadata = mapOf(OkouNavRouteMetadataKey to "detail"),
+                metadata = mapOf(OkouNavRouteMetadataKey to route),
             ) {}
-        val mismatched =
-            NavEntry(
-                key = "detail",
-                contentKey = "detail",
-                metadata = mapOf(OkouNavRouteMetadataKey to 42),
-            ) {}
+        val matching = entryWithRoute("detail")
+        val mismatched = entryWithRoute(42)
         val missing = NavEntry(key = "detail", contentKey = "detail") {}
 
         assertEquals("detail", matching.okouNavRoute())

@@ -12,11 +12,11 @@ import { useLastResolved, useLoadable, useSet } from "ccstate-react";
 
 import { now } from "../../lib/time.ts";
 
+import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import {
-  deviceAccessAllowed,
-  mountRemoteDeviceDirectory$,
-} from "../../signals/remote-devices.ts";
-import { computerPanelDevices$ } from "../../signals/remote-device-directory.ts";
+  canOpenBrowserPanel,
+  computerCatalog$,
+} from "../../signals/remote-device-directory.ts";
 
 import { ComputerIdentity } from "./computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
@@ -24,7 +24,6 @@ import {
   OfflineNode,
   useDeviceHost,
   RemoteDevicePolicyControl,
-  useDeviceExpiry,
 } from "./remote-device-directory.tsx";
 
 export function NodeShortcut({
@@ -48,7 +47,7 @@ export function NodeShortcut({
     <ComputerIdentity computer={computer} className="min-w-0 flex-1 py-2" />
   );
   const offline = host?.status === "offline";
-  const dashboard = (
+  const header = canOpenBrowserPanel(device, paired) ? (
     <button
       type="button"
       className="flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover"
@@ -62,6 +61,8 @@ export function NodeShortcut({
     >
       {identity}
     </button>
+  ) : (
+    identity
   );
   return (
     <div className="flex min-w-0 items-center gap-1 px-2">
@@ -71,7 +72,7 @@ export function NodeShortcut({
         </OfflineNode>
       ) : (
         <>
-          {dashboard}
+          {header}
           <NodeActions device={device} connection={paired} time={time}>
             {(tab, Icon, label) => {
               return (
@@ -110,13 +111,8 @@ export function NodeShortcut({
   );
 }
 export function useComposerDevices() {
-  const mount = useSet(mountRemoteDeviceDirectory$);
-  const load = useLoadable(computerPanelDevices$);
-  const devices = useLastResolved(computerPanelDevices$);
+  const load = useLoadable(computerCatalog$);
+  const devices = useLastResolved(computerCatalog$);
   const time = now();
-  const allowed = devices?.filter((device) => {
-    return deviceAccessAllowed(device, time);
-  });
-  const expiry = useDeviceExpiry(allowed);
-  return { mount, load, devices, time, expiry };
+  return { load, devices, time };
 }

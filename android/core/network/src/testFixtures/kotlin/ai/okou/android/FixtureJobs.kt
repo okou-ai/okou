@@ -33,6 +33,16 @@ class LatchGate {
     }
 }
 
+inline fun <T> CountDownLatch.signalAndAwait(awaitResult: () -> T): T {
+    countDown()
+    return awaitResult()
+}
+
+inline fun <T> CompletableDeferred<Unit>.signalAndAwait(awaitResult: () -> T): T {
+    complete(Unit)
+    return awaitResult()
+}
+
 inline fun releaseLatches(vararg latches: CountDownLatch, block: () -> Unit) =
     releaseLatchesResult(*latches, block = block)
 

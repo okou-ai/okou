@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 9 exposes the dialog themes but not the isLightTheme attribute. -->
+    <style name="OkouDialogLight" parent="@android:style/Theme.Material.Light.Dialog" />
+    <style name="OkouDialogDark" parent="@android:style/Theme.Material.Dialog" />
+</resources>

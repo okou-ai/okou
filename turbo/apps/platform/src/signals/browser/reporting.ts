@@ -1,10 +1,25 @@
+import { CdpFault } from "./cdp/errors.ts";
 import { detach, type Reason } from "../utils.ts";
+
+/** Forward the original promise. Resource ownership is recorded on CDP faults. */
+export function detachBrowser(
+  promise: unknown,
+  reason: Reason,
+  description?: string,
+): void {
+  detach(promise, reason, description);
+}
 
 const recoveryOwner = Symbol("browser-recovery-owner");
 
 /** Browser resource recovery owns this failure, including its rejected effects. */
 export function claimBrowserFailure(error: Error): void {
   Object.defineProperty(error, recoveryOwner, { value: true });
+  // Sentry already deduplicates CDP faults throughout their cause chains.
+  // The recovery coordinator owns the only eventual report for this resource.
+  if (error instanceof CdpFault) {
+    error.reported = true;
+  }
 }
 
 export function ownsBrowserFailure(error: unknown): boolean {
@@ -18,24 +33,4 @@ export function ownsBrowserFailure(error: unknown): boolean {
     current = current.cause;
   }
   return false;
-}
-
-async function handleBrowserFailure(promise: Promise<unknown>): Promise<void> {
-  const [result] = await Promise.allSettled([promise]);
-  if (result.status === "rejected" && !ownsBrowserFailure(result.reason)) {
-    throw result.reason;
-  }
-}
-
-/** Handle owned resource failures only at Browser's detached business entries. */
-export function detachBrowser(
-  promise: unknown,
-  reason: Reason,
-  description?: string,
-): void {
-  detach(
-    promise instanceof Promise ? handleBrowserFailure(promise) : promise,
-    reason,
-    description,
-  );
 }

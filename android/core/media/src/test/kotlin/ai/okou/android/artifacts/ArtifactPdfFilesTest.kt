@@ -177,8 +177,7 @@ class ArtifactPdfFilesTest {
                         files.readText(url, imageVersion("shared-v1", url))
                     }
                 first.cancelAndJoin()
-                release.countDown()
-                assertEquals("%PDF-shared", second.await())
+                release.signalAndAwait { assertEquals("%PDF-shared", second.await()) }
                 assertEquals(1, server.requestCount)
             }
         }

@@ -1,5 +1,76 @@
 # Changelog
 
+## [1.59.0](https://github.com/okou-ai/okou/compare/desktop-v1.58.1...desktop-v1.59.0) (2026-12-28)
+
+
+### Features
+
+* open local coding agents from the device panel ([#60333](https://github.com/okou-ai/okou/issues/60333)) ([8e37dba](https://github.com/okou-ai/okou/commit/8e37dba992b3cd4fcf68e9ee0478399b7d7dc1f5))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.58.1](https://github.com/okou-ai/okou/compare/desktop-v1.58.0...desktop-v1.58.1) (2026-12-27)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.58.0](https://github.com/okou-ai/okou/compare/desktop-v1.57.4...desktop-v1.58.0) (2026-12-27)
+
+
+### Features
+
+* **desktop:** open a signed-in web window from the mac status page ([#59648](https://github.com/okou-ai/okou/issues/59648)) ([3e6fac8](https://github.com/okou-ai/okou/commit/3e6fac8b80c286f9df3cab94668e508f4ca83da2))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.57.4](https://github.com/okou-ai/okou/compare/desktop-v1.57.3...desktop-v1.57.4) (2026-12-26)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.57.3](https://github.com/okou-ai/okou/compare/desktop-v1.57.2...desktop-v1.57.3) (2026-12-26)
+
+
+### Refactoring
+
+* **local-agent:** remove legacy hook-based local-agent stack ([#59744](https://github.com/okou-ai/okou/issues/59744)) ([585b8cd](https://github.com/okou-ai/okou/commit/585b8cd4b28e52eb8fa80f13b2d99f548057ac44))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.57.2](https://github.com/okou-ai/okou/compare/desktop-v1.57.1...desktop-v1.57.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **desktop:** open subscription approval pages only on request ([#59921](https://github.com/okou-ai/okou/issues/59921)) ([2b34044](https://github.com/okou-ai/okou/commit/2b340443da4a1343d0922098783caa7a5c31a589))
+* **desktop:** use one project creation id across onboarding retries ([#59925](https://github.com/okou-ai/okou/issues/59925)) ([ebfa9b1](https://github.com/okou-ai/okou/commit/ebfa9b18b05f8846e4ab4ba71f37752c44a07095))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.57.1](https://github.com/okou-ai/okou/compare/desktop-v1.57.0...desktop-v1.57.1) (2026-12-25)
+
+
+### Performance Improvements
+
+* **ci:** decouple mobile design-doc audit and tighten docs/native ci routing ([#59810](https://github.com/okou-ai/okou/issues/59810)) ([7acd92f](https://github.com/okou-ai/okou/commit/7acd92f52bec388b04455bc105fe06ede75a7445))
+
+## [1.57.0](https://github.com/okou-ai/okou/compare/desktop-v1.56.1...desktop-v1.57.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** connect subscriptions and open a local project during mac setup ([#59756](https://github.com/okou-ai/okou/issues/59756)) ([2a845d4](https://github.com/okou-ai/okou/commit/2a845d41e3127cef71f30d0e4939ddc08db78cbd))
+
 ## [1.56.1](https://github.com/okou-ai/okou/compare/desktop-v1.56.0...desktop-v1.56.1) (2026-12-25)
 
 ### Release Dependencies

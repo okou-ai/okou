@@ -1,3 +1,4 @@
+import { hostedPreviewRef } from "@okouai/core/hosted-site-preview";
 import { gmailTriggerLink } from "@okouai/api-contracts/validators/gmail-trigger";
 import { gmailAttachmentRequest } from "@okouai/api-contracts/validators/gmail-attachments";
 import { classifyMessageArtifact as classifyChatAttachment } from "@okouai/api-contracts/validators/message-artifact";
@@ -207,6 +208,10 @@ const OKOU_SHORT_ARTIFACT_ORIGINS: readonly string[] = Object.freeze([
   "https://a.okou.io",
   "https://files.sites.vm7.io",
 ]);
+function isPreviewFileHost(host: string) {
+  const ref = hostedPreviewRef(host);
+  return ref !== undefined && host === `files--${ref}.sites.vm7.io`;
+}
 const PLATFORM_FILE_CDN_HOSTS = [
   "cdn.vm0.io",
   "cdn.okou.io",
@@ -336,7 +341,7 @@ function hasExplicitUrlOrigin(url: string): boolean {
   return /^[a-z][a-z\d+\-.]*:\/\//i.test(url);
 }
 
-function isPlatformFileUrl(url: string): boolean {
+export function isPlatformFileUrl(url: string): boolean {
   const host = browserHost();
   const baseUrl = host ? `https://${host}` : "https://relative.invalid";
   const parsed = tryParseUrl(url, baseUrl);
@@ -351,7 +356,8 @@ function isPlatformFileUrl(url: string): boolean {
     parsed.pathname,
   );
   const isOkouShortArtifactPath =
-    OKOU_SHORT_ARTIFACT_ORIGINS.includes(parsed.origin) &&
+    (OKOU_SHORT_ARTIFACT_ORIGINS.includes(parsed.origin) ||
+      (parsed.protocol === "https:" && isPreviewFileHost(parsed.host))) &&
     parsed.username === "" &&
     parsed.password === "" &&
     (OKOU_SHORT_ARTIFACT_FILE_PATH_PATTERN.test(parsed.pathname) ||
@@ -371,7 +377,10 @@ function isPlatformFileUrl(url: string): boolean {
 
 function hostedSitePublicSlug(hostname: string): string | null {
   const normalizedHostname = hostname.toLowerCase();
-  if (normalizedHostname === "files.sites.vm7.io") {
+  if (
+    normalizedHostname === "files.sites.vm7.io" ||
+    isPreviewFileHost(normalizedHostname)
+  ) {
     return null;
   }
   for (const domain of resolveHostedSiteDomains()) {

@@ -170,7 +170,25 @@ final class ReadingJourneyTests: XCTestCase {
     try assertSidebar(store, id: id, unread: true)
     XCTAssertTrue(fixture.state.value.withLock { $0.writes.isEmpty })
 
-    reader.didDisplayLatest(try XCTUnwrap(reader.currentWindow.readEventID))
+    // A late display notification from the retained chat must not mark it read
+    // while For You owns the detail, even if the sidebar has been hidden.
+    sidebar.arrange(.split(showingList: true))
+    sidebar.openForYou()
+    let deckVisit = sidebar.visit
+    sidebar.arrange(.split(showingList: false))
+    sidebar.arrange(.stack)
+    sidebar.arrange(.split(showingList: true))
+    XCTAssertTrue(sidebar.selectsForYou)
+    XCTAssertEqual(sidebar.visit, deckVisit)
+    let delivery = try XCTUnwrap(reader.currentWindow.readEventID)
+    reader.didDisplayLatest(delivery)
+    await reader.reconcileReadState()
+    try assertSidebar(store, id: id, unread: true)
+    XCTAssertTrue(fixture.state.value.withLock { $0.writes.isEmpty })
+
+    sidebar.setOpen(false)
+    XCTAssertFalse(sidebar.selectsForYou)
+    reader.didDisplayLatest(delivery)
     sidebar.arrange(.stack)
     await reader.reconcileReadState()
     try assertSidebar(store, id: id, unread: false)

@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.*
+import ai.okou.android.feature.signin.R as SignInR
 import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.InputMode
@@ -54,6 +55,30 @@ internal class SessionRootTest : MainActivityComposeFixture {
     }
 
     @Test
+    fun signInRetainsEmailAcrossRecreationAndTransitionsToWorkspace() {
+        updateAuth { state.value = AuthenticationState(initialized = true) }
+        waitText(SignInR.string.sign_in_welcome)
+        desc(string(SignInR.string.sign_in_email))
+            .performScrollTo()
+            .performTextInput("member@example.com")
+        text(SignInR.string.sign_in_continue).assertIsEnabled()
+        tag("chat_list").assertDoesNotExist()
+
+        compose.activityRule.scenario.recreate()
+        waitText(SignInR.string.sign_in_welcome)
+        desc(string(SignInR.string.sign_in_email)).assertTextContains("member@example.com")
+        text(SignInR.string.sign_in_continue).assertIsEnabled()
+
+        updateAuth { state.value = testAuthenticationState() }
+        waitWorkspaceReady("Workspace A")
+        text(SignInR.string.sign_in_welcome).assertDoesNotExist()
+
+        updateAuth { state.value = AuthenticationState(initialized = true) }
+        waitText(SignInR.string.sign_in_welcome)
+        assertMissing(tag("chat_list"), desc("Settings"))
+    }
+
+    @Test
     fun entryScreenShowsPendingInvitationsAndJoinsWorkspace() {
         val invitation = WorkspaceInvitation("inv-1", "org-invited", "Invited Team", "org:member")
         updateAuth {
@@ -65,8 +90,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
         waitText("Join Invited Team")
         text(R.string.auth_create_workspace).assertIsDisplayed()
 
-        text("Join Invited Team").performClick()
-        waitWorkspaceReady("Invited Team")
+        text("Join Invited Team").clickAndExpect { waitWorkspaceReady("Invited Team") }
     }
 
     @Test
@@ -131,8 +155,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
             text(R.string.auth_checking_workspace).assertExists()
             check.press(Key.Enter)
 
-            response.complete(Unit)
-            waitText(R.string.auth_check_failed)
+            response.signalAndAwait { waitText(R.string.auth_check_failed) }
             check.assertIsFocused().assertIsEnabled()
             assertEquals(bounds, check.bounds())
             assertEquals(1, requests.get())
@@ -171,15 +194,13 @@ internal class SessionRootTest : MainActivityComposeFixture {
             }
             text(R.string.auth_check_workspace).performClick()
             text(R.string.auth_checking_workspace).assertIsDisplayed()
-            text(R.string.auth_sign_out).performClick()
-            confirmation.assertIsDisplayed()
+            text(R.string.auth_sign_out).clickAndExpect { confirmation.assertIsDisplayed() }
 
             updateAuth { state.value = state.value.copy(complete = true) }
             compose.waitUntil(5_000) { restartedCheck.isCompleted }
             confirmation.assertIsDisplayed()
 
-            check.complete(Unit)
-            waitText(R.string.auth_check_failed)
+            check.signalAndAwait { waitText(R.string.auth_check_failed) }
             confirmation.assertIsDisplayed()
 
             updateAuth {
@@ -217,8 +238,7 @@ internal class SessionEntryProgressTest : ComposeRuleFixture {
             val title = text(app.getString(R.string.auth_preparing_workspace))
             val bounds = title.displayedBounds()
 
-            advance(250)
-            title.assertIsDisplayed()
+            advanceAndExpect(250) { title.assertIsDisplayed() }
             assertEquals(bounds, title.bounds())
         }
     }

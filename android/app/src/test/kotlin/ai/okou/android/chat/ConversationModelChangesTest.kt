@@ -274,13 +274,25 @@ class ConversationModelChangesTest {
                 "[![]($protected)](https://example.com/notes)"
         val expected =
             "evidence.png [$external]\n\nevidence.png\n\nProtected target\n\nTemporary target\n\n$label"
-        assertEquals(expected, conversationMarkdownForCopy(source, label, granted))
+        assertEquals(
+            expected,
+            conversationMarkdownForCopy(
+                source,
+                label,
+                granted,
+                artifactParser = WorkspaceArtifactParser,
+                copyHooks = replyCopyHooks(label, granted),
+            ),
+        )
+        val grantedProtected = granted + (protected to "protected.png")
         assertEquals(
             "Protected target [${BuildConfig.WEB_ORIGIN.trimEnd('/')}$protected]",
             conversationMarkdownForCopy(
                 "[![Protected target]($external)]($protected)",
                 label,
-                granted + (protected to "protected.png"),
+                grantedProtected,
+                artifactParser = WorkspaceArtifactParser,
+                copyHooks = replyCopyHooks(label, grantedProtected),
             ),
         )
     }

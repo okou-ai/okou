@@ -116,7 +116,9 @@ class PlayUpdateViewsTest {
 
     private val attached = mutableStateOf(true)
 
-    private fun startDownload(play: FakeAppUpdateManager, manager: AppUpdateManager = play) {
+    private val play by lazy { FakeAppUpdateManager(ApplicationProvider.getApplicationContext()) }
+
+    private fun startDownload(manager: AppUpdateManager = play) {
         play.setUpdateAvailable(42)
         compose.setContent {
             val window = retainManagedRetainedValuesStore()
@@ -140,6 +142,12 @@ class PlayUpdateViewsTest {
         }
     }
 
+    private fun checkUpdateAction(message: String, action: String): SemanticsNodeInteraction {
+        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.onNodeWithText("App updates").performClick()
+        return compose.onNodeWithText(action).assertIsEnabled()
+    }
+
     private fun recreateWindow(whileDetached: () -> Unit = {}) {
         compose.runOnIdle { attached.value = false }
         compose.onNodeWithText("App updates").assertDoesNotExist()
@@ -149,28 +157,21 @@ class PlayUpdateViewsTest {
 
     @Test
     fun downloadFailureDuringRecreationOffersAnotherDownload() {
-        val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
-        startDownload(play)
+        startDownload()
         recreateWindow { play.downloadFails() }
-        compose.onNodeWithText("Download failed").assertIsDisplayed()
-        compose.onNodeWithText("App updates").performClick()
-        compose.onNodeWithText("Retry download").assertIsEnabled()
+        checkUpdateAction("Download failed", "Retry download")
     }
 
     @Test
     fun downloadCancellationDuringRecreationReturnsQuietly() {
-        val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
-        startDownload(play)
+        startDownload()
         recreateWindow { play.userCancelsDownload() }
-        compose.onNodeWithText("New version").assertIsDisplayed()
-        compose.onNodeWithText("App updates").performClick()
-        compose.onNodeWithText("Update").assertIsEnabled()
+        checkUpdateAction("New version", "Update")
     }
 
     @Test
     fun installationFailureDuringRecreationOffersACheckAfterPlayAcceptedTheRestart() {
-        val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
-        startDownload(play)
+        startDownload()
         compose.runOnIdle { play.downloadCompletes() }
         compose.onNodeWithText("Install and restart").performClick()
         compose
@@ -182,20 +183,17 @@ class PlayUpdateViewsTest {
             .assertHasNoClickAction()
         compose.runOnIdle { assertTrue(play.isInstallSplashScreenVisible) }
         recreateWindow { play.installFails() }
-        compose.onNodeWithText("Install failed").assertIsDisplayed()
-        compose.onNodeWithText("App updates").performClick()
-        compose.onNodeWithText("Retry check").assertIsEnabled()
+        checkUpdateAction("Install failed", "Retry check")
     }
 
     @Test
     fun recreatedWindowKeepsThePendingRestartAndShowsItsFailure() {
-        val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
         val restart = TaskCompletionSource<Void>()
         val manager =
             object : AppUpdateManager by play {
                 override fun completeUpdate(): Task<Void> = restart.task
             }
-        startDownload(play, manager)
+        startDownload(manager)
         compose.runOnIdle { play.downloadCompletes() }
         compose.onNodeWithText("Install and restart").performClick()
         recreateWindow()
@@ -203,9 +201,7 @@ class PlayUpdateViewsTest {
         compose.runOnIdle {
             restart.setException(InstallException(InstallErrorCode.ERROR_INTERNAL_ERROR))
         }
-        compose.onNodeWithText("Install failed").assertIsDisplayed()
-        compose.onNodeWithText("App updates").performClick()
-        compose.onNodeWithText("Retry check").assertIsEnabled().performClick()
+        checkUpdateAction("Install failed", "Retry check").performClick()
         compose.onNodeWithText("Install and restart").assertIsEnabled()
     }
 

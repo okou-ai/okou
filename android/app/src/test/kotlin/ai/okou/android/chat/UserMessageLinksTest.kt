@@ -8,6 +8,8 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.LinkAnnotation
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TestTimeSource
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,6 +27,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
             ConversationActionContext(CHAT_PERSONAL),
             testLinkActions { link, _ -> opened += link },
             artifacts = null,
+            externalActions = WorkspaceExternalActions(),
             canInvoke = { !sharing },
         ) {
             allowed.value &&
@@ -148,6 +151,63 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
             checkNotNull(oldUrl.linkInteractionListener).onClick(oldUrl)
         }
         assertEquals(2, opened.size)
+    }
+
+    @Test
+    fun reenteringTheRowKeepsOnlyTheExternalLookalikeClickable() {
+        val path = "/browser/actions/invalid"
+        val web = "https://example.org$path"
+        val sentence = "https://app.okou.ai$path <$web>"
+        val entry = message("""{"type":"text","text":"$sentence"}""")
+        val visible = mutableStateOf(true)
+        compose.setOkouContent {
+            if (visible.value) ConversationMessageRow(entry, userActions = actions)
+        }
+
+        fun openOnlyLink() {
+            val node = unmergedText(sentence).fetchSemanticsNode()
+            val body = node.config[SemanticsProperties.Text].first()
+            val range = body.getLinkAnnotations(0, body.length).single()
+            assertEquals(web, body.text.substring(range.start, range.end))
+            compose.runOnIdle {
+                checkNotNull(range.item.linkInteractionListener).onClick(range.item)
+            }
+        }
+        openOnlyLink()
+        compose.runOnIdle { visible.value = false }
+        unmergedText(sentence).assertDoesNotExist()
+        compose.runOnIdle { visible.value = true }
+        openOnlyLink()
+        assertEquals(listOf(conversationLink(web), conversationLink(web)), opened)
+    }
+
+    @Test
+    fun allowsComputerLinkGatesOnlyFreshConfirmedDirectoriesAndUnavailableFailure() {
+        val clock = TestTimeSource()
+        val device =
+            RemoteDeviceItem(id = CHAT_PROJECT, displayName = "MacBook Pro", accessAllowed = true)
+        assertTrue(RemoteDeviceDirectoryUiState().allowsComputerLink(CHAT_IN_PROJECT))
+
+        val confirmedAt = clock.markNow()
+        val fresh =
+            RemoteDeviceDirectoryUiState(
+                devices = listOf(device),
+                directoryConfirmedAt = confirmedAt,
+            )
+        assertTrue(fresh.allowsComputerLink(CHAT_PROJECT))
+        assertTrue(fresh.allowsComputerLink(CHAT_PROJECT.uppercase()))
+        assertFalse(fresh.allowsComputerLink(CHAT_IN_PROJECT))
+
+        // Invalidated snapshots clear directoryConfirmedAt while keeping previous devices visible.
+        val invalidated = fresh.copy(directoryConfirmedAt = null)
+        assertTrue(invalidated.allowsComputerLink(CHAT_IN_PROJECT))
+
+        // Expired snapshots also avoid failing closed before the next refresh.
+        clock += 11.minutes
+        assertTrue(fresh.allowsComputerLink(CHAT_IN_PROJECT))
+
+        val unavailable = invalidated.copy(directoryFailure = RemoteDeviceReadFailure.Unavailable)
+        assertFalse(unavailable.allowsComputerLink(CHAT_PROJECT))
     }
 
     private fun message(parts: String): ConversationMessage {

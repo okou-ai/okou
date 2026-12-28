@@ -8,7 +8,6 @@
     <string name="composer_mention_unavailable">部分引用暫時無法使用</string>
     <string name="composer_mention_resource_item">%1$s，%2$s</string>
     <string name="composer_mention_chat_item">%1$s，對話</string>
-    <string name="composer_mention_project_item">%1$s，專案</string>
     <string name="composer_suggestions_dismiss">關閉建議</string>
     <string name="composer_chrome_profiles">Chrome 個人資料</string>
     <string name="composer_chrome_apply">套用</string>

@@ -43,11 +43,9 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
         check { service, store, create ->
             val model = openIdle(create)
             model.editVisualization(existing) { charts }
-            model.open(home)
-            advanceUntilIdle()
+            settleAfter { model.open(home) }
             assertNull(model.uiState.value.visualization(home))
-            model.editVisualization(home) { report }
-            advanceUntilIdle()
+            settleAfter { model.editVisualization(home) { report } }
             assertFalse(model.canSend(home))
             assertFalse(model.canSend())
             val actual = model.uiState.value.visualization(ComposerTarget(projectId = CHAT_PROJECT))
@@ -58,14 +56,12 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                     home.key to DraftVisualization(report),
                 )
             assertEquals(expected, store.journal().visualizations)
-            assertTrue(service.drafts.isEmpty())
-            assertTrue(service.requests.isEmpty())
+            assertAllTrue(service.drafts.isEmpty(), service.requests.isEmpty())
 
             service.draftRead = { throw networkError() }
             val reopened = openIdle(create, replace = true)
             assertEquals(charts, reopened.uiState.value.visualization(existing))
-            reopened.editVisualization(existing) { VisualizationSelection() }
-            advanceUntilIdle()
+            settleAfter { reopened.editVisualization(existing) { VisualizationSelection() } }
             val expectedMap = mapOf(home.key to DraftVisualization(report))
             assertEquals(expectedMap, store.journal().visualizations)
             assertTrue(service.drafts.isEmpty())
@@ -78,12 +74,10 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Planning")
             val body = listOf(textDraftPart("Compare "), chat.messagePart(), file.draftPart())
             val model = openIdle(create)
-            model.editVisualization(existing) { report }
-            advanceUntilIdle()
+            settleAfter { model.editVisualization(existing) { report } }
             assertTrue(service.drafts.isEmpty())
             service.drafts[remote] = plainDraftDocument("Compare ", listOf(file), body)
-            model.open(existing)
-            advanceUntilIdle()
+            settleAfter { model.open(existing) }
             assertEquals(report, model.uiState.value.visualization(existing))
             assertEquals(body, service.drafts[remote]?.messageParts())
             assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Quote")))
@@ -93,8 +87,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             assertEquals("Quote", draft.feedbackBlocks.single().quote)
             assertEquals(chat, draft.textGaps.first().mentions.single().target)
             assertEquals(listOf(file), draft.attachments)
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             val expected =
                 wireMessage(
                     listOf(context(webReport)) +
@@ -126,24 +119,19 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             val model = openModel(create)
             model.editVisualization(existing) { charts }
             model.editVisualization(existing) { VisualizationSelection() }
-            read.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { read.complete(Unit) }
             assertEquals("Web", model.entry().text)
             assertTrue(commits.isEmpty())
-            model.edit(existing, "Edited")
-            advanceUntilIdle()
+            settleAfter { model.edit(existing, "Edited") }
             assertEquals(listOf(textDraftPart("Edited")), commits.single().messageParts())
             model.editVisualization(existing) { charts }
-            save.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { save.complete(Unit) }
             assertEquals(1, commits.size)
             assertEquals(charts, model.uiState.value.visualization(existing))
             val response = service.holdWrite { AcceptedInput(CHAT_PERSONAL) }
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             model.editVisualization(existing) { report }
-            response.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { response.complete(Unit) }
             val expectedList = listOf(JsonPrimitive(false), JsonPrimitive(true))
             assertEquals(expectedList, commits.map { it["sent"] })
             assertEquals(emptyList<JsonObject>(), commits.last().messageParts())
@@ -167,14 +155,11 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             response.await()
             service.drafts[target] = plainDraftDocument("From Web")
         }
-        model.edit(existing, "Saved")
-        advanceUntilIdle()
+        settleAfter { model.edit(existing, "Saved") }
         assertEquals("Saved", service.saves.single().second)
         model.editVisualization(existing) { report }
-        model.open(existing)
-        runCurrent()
-        response.complete(Unit)
-        advanceUntilIdle()
+        runStep { model.open(existing) }
+        settleAfter { response.complete(Unit) }
         assertEquals("From Web", model.entry().text)
         assertEquals(report, model.uiState.value.visualization(existing))
         assertEquals(plainDraftDocument("From Web"), service.drafts[remote])
@@ -191,8 +176,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 val model = openIdle(create)
                 assertEquals(ComposerSync.Unsupported, model.sync())
                 model.edit(existing, "Local")
-                model.editVisualization(existing) { charts }
-                advanceUntilIdle()
+                settleAfter { model.editVisualization(existing) { charts } }
                 assertEquals(protected, service.drafts[remote])
                 assertEquals("Local", model.entry().text)
                 assertNull(model.uiState.value.visualization(existing))
@@ -207,8 +191,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             val model = openIdle(create)
             model.editVisualization(existing) { report }
             val response = service.holdWrite { AcceptedInput(CHAT_PERSONAL) }
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             assertNull(model.uiState.value.visualization(existing))
             assertEquals(report, model.messages().single().visualization)
             val reopened = openIdle(create, replace = true)
@@ -226,8 +209,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 editAndSend(model, existing, "Trend")
                 assertNull(model.uiState.value.visualization(existing))
                 if (pickAgain) model.editVisualization(existing) { report }
-                response.complete(Unit)
-                advanceUntilIdle()
+                settleAfter { response.complete(Unit) }
                 val expected = report.takeIf { pickAgain }
                 assertEquals(expected, model.uiState.value.visualization(existing))
                 assertEquals(expected, store.journal().visualizations[existing.key]?.selection)
@@ -245,12 +227,10 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             assertEquals(report, preview.visualization)
             assertEquals("Trend", preview.text)
             model.editVisualization(existing) { charts }
-            response.complete(Unit)
-            runCurrent()
+            runStep { response.complete(Unit) }
             assertEquals(TextDisposition.Rejected, model.messages().single().disposition)
             service.write = { AcceptedInput(CHAT_PERSONAL) }
-            model.retryRejectedSend(CHAT_PERSONAL, preview.eventId)
-            advanceUntilIdle()
+            settleAfter { model.retryRejectedSend(CHAT_PERSONAL, preview.eventId) }
             val original = service.requests.first()
             assertEquals(listOf(original, original), service.requests)
             val expected = wireMessage(listOf(context(webReport), textDraftPart("Trend")))
@@ -271,8 +251,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                     model.editVisualization(home) { charts }
                     model.editVisualization(home) { next }
                 }
-                response.complete(Unit)
-                advanceUntilIdle()
+                settleAfter { response.complete(Unit) }
                 assertEquals("Trend", model.entry(home).text)
                 assertEquals((next ?: report).nonEmpty(), model.uiState.value.visualization(home))
             }
@@ -287,8 +266,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             val project = ComposerTarget(projectId = CHAT_PROJECT)
             model.open(project)
             model.editVisualization(project) { charts }
-            response.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { response.complete(Unit) }
             val created = ComposerTarget(service.firstInputs.single().clientThreadId)
             assertNull(model.uiState.value.visualization(created))
             assertEquals(charts, model.uiState.value.visualization(project))
@@ -313,10 +291,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             model.editVisualization(home) { report }
             editAndSend(model, home, "First")
             model.editVisualization(home) { charts }
-            read.complete(Unit)
-            runCurrent()
-            response.complete(Unit)
-            advanceUntilIdle()
+            runStep { read.complete(Unit) }
+            settleAfter { response.complete(Unit) }
             val request = service.firstInputs.single()
             val expected = wireMessage(listOf(context(webReport), textDraftPart("First")))
             assertEquals(expected, request.userMessage)

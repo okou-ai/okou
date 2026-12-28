@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.mockwebserver.MockResponse
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -68,7 +69,7 @@ class ArtifactLinkPanelTest {
     fun privateWebsiteCopyDismissesTheSharePanelOnlyOnSuccess(): Unit =
         ArtifactsTestApi().use { api ->
             val confirmedAddress = "https://launch.example.com/"
-            val clipboard = ArtifactsTestClipboard()
+            val clipboard = RecordingClipboard()
             setupPrivateWebsite(
                 api,
                 "10000000-1000-4000-8000-000000000003",
@@ -80,33 +81,35 @@ class ArtifactLinkPanelTest {
             compose.awaitText(confirmedAddress)
             val panel = compose.tag("artifact_share_link_panel")
             val copy = compose.text("Copy link")
-            val buttonBounds = copy.getUnclippedBoundsInRoot()
-            val error = compose.text("Couldn’t copy link.")
+            // Only successful copies have SDK-specific feedback.
+            val systemFeedback = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            if (systemFeedback) {
+                val buttonBounds = copy.getUnclippedBoundsInRoot()
+                val error = compose.text("Couldn’t copy link.")
+                compose.runOnIdle { clipboard.rejection = CancellationException("Copy cancelled") }
+                copy.performClick()
+                panel.assertIsDisplayed()
+                error.assertDoesNotExist()
 
-            compose.runOnIdle { clipboard.rejection = CancellationException("Copy cancelled") }
-            copy.performClick()
-            panel.assertIsDisplayed()
-            error.assertDoesNotExist()
-
-            compose.runOnIdle {
-                clipboard.rejection = SecurityException("Clipboard write rejected")
+                compose.runOnIdle {
+                    clipboard.rejection = SecurityException("Clipboard write rejected")
+                }
+                copy.performClick()
+                panel.assertIsDisplayed()
+                error.assertIsDisplayed()
+                compose.text(confirmedAddress).assertIsDisplayed()
+                compose.tag("artifact_action_feedback").assertDoesNotExist()
+                assertEquals(buttonBounds, copy.getUnclippedBoundsInRoot())
+                assertNull(runBlocking { clipboard.getClipEntry() })
+                compose.runOnIdle { clipboard.rejection = null }
             }
-            copy.performClick()
-            panel.assertIsDisplayed()
-            error.assertIsDisplayed()
-            compose.text(confirmedAddress).assertIsDisplayed()
-            compose.tag("artifact_action_feedback").assertDoesNotExist()
-            assertEquals(buttonBounds, copy.getUnclippedBoundsInRoot())
-            assertNull(runBlocking { clipboard.getClipEntry() })
 
-            compose.runOnIdle { clipboard.rejection = null }
             copy.performClick()
             panel.assertDoesNotExist()
-            val copied = runBlocking { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text }
-            assertEquals(confirmedAddress, copied?.toString())
+            assertEquals(confirmedAddress, clipboard.clipText())
             val confirmation = compose.text("Link copied. Only you and invited people can open it.")
-            if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
-            else confirmation.assertDoesNotExist()
+            if (systemFeedback) confirmation.assertDoesNotExist()
+            else confirmation.assertIsDisplayed()
         }
 
     @Test
@@ -172,6 +175,53 @@ class ArtifactLinkPanelTest {
             compose.waitUntil(5_000) { cancelled.isCompleted }
             compose.tag("artifact_share_link_panel").assertIsDisplayed()
             compose.tag("artifact_action_feedback").assertDoesNotExist()
+        }
+
+    @Test
+    fun menuKeepsManageAccessAvailableWhenRecheckingAnUnconfirmedSiteSaveFails(): Unit =
+        ArtifactsTestApi().use { api ->
+            val id = "10000000-1000-4000-8000-000000000009"
+            val address = "https://launch.example.com/"
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
+            api.onVisibility(id) { sitePolicy(id, "private", null, address) }
+            val model = model(api)
+            val source = ArtifactLinkSource.SiteAlias("fixture", id, id)
+            val catalog =
+                ArtifactLinkSource.Website(
+                    "https://fixture.okou.app/".toHttpUrl(),
+                    id,
+                    artifactId = id,
+                )
+            setLinkControls(id, source, "Launch site", model)
+            val favorite = compose.runOnIdle { model.linkEditor(source) }
+            val writer = compose.runOnIdle { model.linkEditor(catalog).also { it.refresh() } }
+            awaitMainIdle {
+                favorite.state.value.usable != null && writer.state.value.usable != null
+            }
+
+            val rechecks = AtomicInteger()
+            api.onVisibility(id) { request ->
+                if (request.method == "PATCH") MockResponse().setResponseCode(500)
+                else {
+                    rechecks.incrementAndGet()
+                    MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                }
+            }
+            compose.runOnIdle {
+                writer.select(ArtifactAudience.PUBLIC)
+                writer.save()
+            }
+            awaitMainIdle { favorite.state.value.accessUnconfirmed }
+            openOverflow()
+            awaitMainIdle { rechecks.get() > 0 && favorite.state.value.canEdit }
+            compose.awaitText("Couldn’t confirm access.")
+            compose.text("Copy link").assertDoesNotExist()
+            compose.text("Manage access").assertIsEnabled().performClick()
+            compose.awaitText("Last confirmed access · Invited people")
+
+            api.onVisibility(id) { sitePolicy(id, "public", null, address) }
+            compose.text("Save").assertIsEnabled().performClick()
+            compose.awaitText("Current access · Anyone with the link")
         }
 
     @Test

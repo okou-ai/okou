@@ -26,7 +26,6 @@ import ai.okou.android.designsystem.components.content.OkouPreviewState
 import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -244,7 +243,7 @@ private fun ColumnScope.ResultStyles() {
         OkouResultCard(
             title = "results.csv",
             detail = "CSV · 18 KB",
-            icon = ArtifactsR.drawable.okou_ic_table_chart,
+            icon = UiR.drawable.okou_ic_table_chart,
             onClick = {},
         )
     }

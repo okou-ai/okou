@@ -35,6 +35,7 @@ public final class Preferences {
     return true
   }
 
+  func object(_ key: String) -> [String: JSONValue]? { values[key]?.object }
   public func bool(_ key: String) -> Bool { values[key]?.bool == true }
   public func number(_ key: String) -> Double? { values[key]?.number }
   public func string(_ key: String) -> String? { values[key]?.string }

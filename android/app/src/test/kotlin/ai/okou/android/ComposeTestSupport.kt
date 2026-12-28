@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.push.NotificationDestination
@@ -16,7 +15,7 @@ import android.os.*
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.inputmethod.*
+import android.view.inputmethod.InputConnection
 import android.view.inspector.WindowInspector
 import androidx.activity.*
 import androidx.annotation.StringRes
@@ -44,14 +43,18 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
 import org.robolectric.*
@@ -171,6 +174,19 @@ internal interface ComposeRuleFixture {
         dialog.onBackPressedDispatcher.onBackPressed()
     }
 
+    fun SemanticsNodeInteraction.assertFocusedWhenDialogGainsFocus() {
+        assertIsNotFocused()
+        onIdle(::dispatchDialogWindowFocus)
+        assertIsFocused()
+    }
+
+    fun assertDestructiveDialogColors(confirm: String, dark: Boolean) {
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
+        val action = hasAnyAncestor(hasClickAction() and isEnabled() and hasAnyAncestor(isDialog()))
+        unmergedNode(hasText(confirm) and action).assertTextColor(colors.error)
+        unmergedNode(hasText("Cancel") and action).assertTextColor(colors.primary)
+    }
+
     fun clickBack() {
         desc("Back").performClick()
     }
@@ -196,6 +212,14 @@ internal interface ComposeRuleFixture {
     ) {
         visible.assertIsDisplayed()
         assertMissing(*absent)
+    }
+
+    fun assertMissingThenDisplayed(
+        absent: SemanticsNodeInteraction,
+        visible: SemanticsNodeInteraction,
+    ) {
+        absent.assertDoesNotExist()
+        visible.assertIsDisplayed()
     }
 
     fun SemanticsNodeInteraction.clickAndSettle() {
@@ -283,6 +307,35 @@ internal interface ComposeRuleFixture {
     ) = compose.waitUntil(description, timeoutMillis) { compose.runOnIdle(condition) }
 }
 
+internal inline fun <T> ComposeRuleFixture.advanceAndExpect(millis: Long, expectation: () -> T): T {
+    advance(millis)
+    return expectation()
+}
+
+internal inline fun <T> ComposeRuleFixture.clickBackAndExpect(expectation: () -> T): T {
+    clickBack()
+    return expectation()
+}
+
+internal inline fun <T> AndroidComposeTestRule<*, *>.pressBackAndExpect(expectation: () -> T): T {
+    pressSystemBack()
+    return expectation()
+}
+
+/** Keep the observation on the calling test thread after Compose settles. */
+internal inline fun <T> ComposeTestRule.expectAfterIdle(expectation: () -> T): T {
+    waitForIdle()
+    return expectation()
+}
+
+internal inline fun <T> SemanticsNodeInteraction.replaceTextAndExpect(
+    text: String,
+    expectation: () -> T,
+): T {
+    performTextReplacement(text)
+    return expectation()
+}
+
 // Cache reads resume on Android's paused main looper, outside the Compose test clock.
 internal fun ComposeRuleFixture.waitMainIdle(
     timeoutMillis: Long = 10_000,
@@ -303,19 +356,78 @@ internal fun ComposeRuleFixture.waitMainIdle(
         condition()
     }
 
+internal fun ComposeRuleFixture.waitMainNode(
+    matcher: Matcher,
+    timeoutMillis: Long = 10_000,
+) = waitMainIdle(timeoutMillis) { hasAny(matcher) }
+
+internal fun ComposeRuleFixture.waitMainTag(name: String) = waitMainNode(hasTestTag(name))
+
+internal fun ComposeRuleFixture.waitMainText(
+    value: String,
+    substring: Boolean = false,
+    timeoutMillis: Long = 10_000,
+) = waitMainNode(hasText(value, substring = substring), timeoutMillis)
+
 internal interface MainActivityComposeFixture : ComposeRuleFixture {
     override val compose: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-internal abstract class ActivityComposeFixture : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-}
+@Target(AnnotationTarget.FUNCTION) internal annotation class KeyboardInput
 
 @RunWith(RobolectricTestRunner::class)
-internal abstract class MainActivityFixture : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+internal abstract class ActivityLaunchFixture<A : ComponentActivity>(
+    private val createRule:
+        (ComposeUiTestConfig) -> AndroidComposeTestRule<ActivityScenarioRule<A>, A>,
+) : ComposeRuleFixture {
+    protected open val composeEffectContext: CoroutineContext = EmptyCoroutineContext
+
+    final override lateinit var compose: AndroidComposeTestRule<ActivityScenarioRule<A>, A>
+        private set
+
+    // JUnit supplies the method annotations when applying rules, before @Before and Activity
+    // launch.
+    @get:Rule
+    val launchActivity = TestRule { base, description ->
+        val mode =
+            if (description.getAnnotation(KeyboardInput::class.java) != null) InputMode.Keyboard
+            else InputMode.Touch
+        compose = createRule(ComposeUiTestConfig(composeEffectContext, inputMode = mode))
+        compose.apply(base, description)
+    }
+}
+
+@Config(sdk = [35])
+internal abstract class ActivityComposeFixture :
+    ActivityLaunchFixture<ComponentActivity>({ createAndroidComposeRule<ComponentActivity>(it) })
+
+internal abstract class MainActivityFixture :
+    ActivityLaunchFixture<MainActivity>({ createAndroidComposeRule<MainActivity>(it) }),
+    MainActivityComposeFixture
+
+abstract class SettingsTestApplication : TestOkouApplication() {
+    internal val transport = ChatListApiFixture()
+    internal val settings = SettingsApiFixture(transport)
+    internal val fixtureReady = CountDownLatch(1)
+
+    override fun onCreate() {
+        // MainActivity can warm history and read settings before the test method runs.
+        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
+        chatService = transport.service
+        recoveryService = transport.service
+        super.onCreate()
+    }
+}
+
+internal abstract class SettingsRootFixture : MainActivityFixture() {
+    protected abstract val app: SettingsTestApplication
+
+    @After
+    fun closeTransport() {
+        val application = app
+        application.fixtureReady.countDown()
+        application.transport.use { compose.activityRule.scenario.close() }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -330,11 +442,11 @@ abstract class AppFilesFixture {
     @get:Rule val temporary = TemporaryFolder()
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-internal abstract class ActivityFileFixture : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+internal abstract class ActivityFileFixture : ActivityComposeFixture(), DraftComposerFixture {
+    override val draftContext
+        get() = compose.activity
+
+    @get:Rule override val temporary = TemporaryFolder()
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -382,17 +494,6 @@ internal fun MainActivityComposeFixture.tapUnavailableWorkspaceNotification() {
 internal fun MainActivityComposeFixture.str(@StringRes id: Int, vararg args: Any) =
     compose.activity.getString(id, *args)
 
-internal fun testInputModeManager(
-    mode: () -> InputMode,
-    acceptRequests: (InputMode) -> Boolean = { it == mode() },
-): InputModeManager =
-    object : InputModeManager {
-        override val inputMode: InputMode
-            get() = mode()
-
-        override fun requestInputMode(inputMode: InputMode) = acceptRequests(inputMode)
-    }
-
 internal fun inTag(tag: String) = hasAnyAncestor(hasTestTag(tag))
 
 internal fun stateDesc(value: String) =
@@ -410,13 +511,6 @@ internal fun hasFindMatchCount(count: Int): Matcher =
     stateDesc(if (count == 1) "1 matching message" else "$count matching messages")
 
 internal val WorkspaceKeyboardInputModeManager = keyboardInputModeManager()
-
-internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
-    .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
-    withTouchMode(false) {
-        if (recreate) activityRule.scenario.recreate()
-        block()
-    }
 
 internal inline fun withTestFontScale(
     scale: Float,
@@ -551,14 +645,7 @@ internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int
     var matches = 0
     for (y in 0 until height) {
         for (x in 0 until width) {
-            val pixel = this[x, y]
-            if (
-                abs(pixel.red - expected.red) <= tolerance &&
-                    abs(pixel.green - expected.green) <= tolerance &&
-                    abs(pixel.blue - expected.blue) <= tolerance &&
-                    abs(pixel.alpha - expected.alpha) <= tolerance
-            )
-                matches++
+            if (isColorClose(this[x, y], expected, tolerance)) matches++
         }
     }
     return matches
@@ -582,6 +669,12 @@ internal fun SemanticsNodeInteraction.copyTable() {
 
 private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
 
+/** Resolve the expected node or state after dispatching the click. */
+internal inline fun <T> SemanticsNodeInteraction.clickAndExpect(expectation: () -> T): T {
+    performClick()
+    return expectation()
+}
+
 internal fun SemanticsNodeInteraction.scrollAndClick() = performScrollTo().performClick()
 
 internal fun SemanticsNodeInteraction.scrollAndAssertDisplayed() =
@@ -602,6 +695,31 @@ internal fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 internal fun SemanticsNodeInteraction.displayedBounds() = assertIsDisplayed().bounds()
 
 internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
+
+/** Both fixtures end with a stopped turn. Earlier action bars are above the card. */
+internal fun ComposeRuleFixture.assertStoppedTurnClearance(): Matcher {
+    val stopped = hasTestTag("conversation_stopped")
+    val header = hasTestTag("conversation_reply_header") and inTag("message_$HISTORY_LAST_EVENT")
+    val actions = hasTestTag("conversation_reply_actions")
+    val nodes = compose.onAllNodes(header or stopped or actions).fetchSemanticsNodes()
+    // boundsInRoot walks the placed layout. positionInRoot can reuse a cached offset from
+    // before the reply header appeared. Check the heights so clipping cannot hide a gap.
+    val rowId = onIdle {
+        val title = nodes.single(header::matches)
+        val card = nodes.single(stopped::matches)
+        val bounds = card.boundsInRoot
+        val row = nodes.single { actions.matches(it) && it.boundsInRoot.top >= bounds.bottom }
+        val bar = row.boundsInRoot
+        assertEquals(card.size.height.toFloat(), bounds.height, 0f)
+        assertEquals(row.size.height.toFloat(), bar.height, 0f)
+        with(compose.density) {
+            assertEquals(8.dp, (bounds.top - title.boundsInRoot.bottom).toDp())
+            assertEquals(8.dp, (bar.top - bounds.bottom).toDp())
+        }
+        row.id
+    }
+    return Matcher("stopped turn reply actions") { it.id == rowId }
+}
 
 internal fun SemanticsNodeInteraction.focus(
     assertSuccess: Boolean = true,
@@ -731,15 +849,6 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
 internal fun MainActivityComposeFixture.closeAndDrainReadyJobs(timeoutMillis: Long = 10_000) =
     compose.closeAndDrainReadyJobs(timeoutMillis)
 
-internal class TestMotionDurationScale(private val state: MutableFloatState) : MotionDurationScale {
-    constructor(initial: Float = 1f) : this(mutableFloatStateOf(initial))
-
-    override var scaleFactor by state
-
-    val scaleState: FloatState
-        get() = state
-}
-
 /** Simulate the Android recomposer publishing the system scale on first access. */
 internal class InitialSystemScale(private val scale: MutableFloatState, private val system: Float) :
     MotionDurationScale {
@@ -753,21 +862,6 @@ internal class InitialSystemScale(private val scale: MutableFloatState, private 
             }
             return scale.floatValue
         }
-}
-
-internal class TestImeController {
-    @Volatile
-    var connection: InputConnection? = null
-        private set
-
-    val interceptor = PlatformTextInputInterceptor { request, _ ->
-        connection = request.createInputConnection(EditorInfo())
-        try {
-            awaitCancellation()
-        } finally {
-            connection = null
-        }
-    }
 }
 
 internal inline fun withQualifiers(block: () -> Unit) {
@@ -818,16 +912,6 @@ internal fun dispatchImeInsets(
 internal fun Context.clipboardManager(): ClipboardManager =
     checkNotNull(getSystemService(ClipboardManager::class.java))
 
-internal fun isColorClose(
-    actual: Color,
-    expected: Color,
-    tolerance: Float = FOCUS_OUTLINE_COLOR_TOLERANCE,
-): Boolean =
-    abs(expected.red - actual.red) <= tolerance &&
-        abs(expected.green - actual.green) <= tolerance &&
-        abs(expected.blue - actual.blue) <= tolerance &&
-        abs(expected.alpha - actual.alpha) <= tolerance
-
 internal fun assertColorClose(
     actual: Color,
     expected: Color,
@@ -855,42 +939,8 @@ internal fun ComposeContentTestRule.setOkouContent(
     content: @Composable () -> Unit,
 ) = setContent { OkouTheme(dark = dark, content = content) }
 
-internal inline fun MainActivityComposeFixture.withLargeText(scale: Float = 2f, block: () -> Unit) =
-    withTestFontScale(scale, recreate = { compose.activityRule.scenario.recreate() }) {
-        assertEquals(scale, compose.activity.resources.configuration.fontScale, 0f)
-        block()
-    }
-
-internal fun testConfirmedChat(
-    id: String = CHAT_PERSONAL,
-    title: String? = "Chat",
-    projectId: String? = null,
-    sortAt: String = CHAT_DATE,
-    createdAt: String = sortAt,
-    pinnedAt: String? = null,
-    pinOrder: String? = null,
-    archived: Boolean = false,
-    hidden: Boolean? = null,
-    muted: Boolean? = false,
-    selectedModel: String? = null,
-    serviceTier: ChatArchiveChatThreadsItemServiceTier? = null,
-): ConfirmedChat =
-    ConfirmedChat(
-        id = id,
-        projectId = projectId,
-        title = title,
-        sortAt = sortAt,
-        createdAt = createdAt,
-        updatedAt = sortAt,
-        pinnedAt = pinnedAt,
-        pinOrder = pinOrder,
-        archived = archived,
-        hidden = hidden,
-        muted = muted,
-        renamedAt = null,
-        selectedModel = selectedModel,
-        serviceTier = serviceTier,
-    )
+internal fun MainActivityComposeFixture.assertFontScale(scale: Float) =
+    assertEquals(scale, compose.activity.resources.configuration.fontScale, 0f)
 
 @Composable
 internal fun TestChatListScreen(
@@ -907,6 +957,8 @@ internal fun TestChatListScreen(
     chatActionsEnabled: Boolean = true,
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
+    composerState: State<ComposerState>? = null,
+    manageChat: ((WorkspaceRenameTarget.Chat, Boolean) -> Unit)? = null,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     var management by remember(chatActionsEnabled) { mutableStateOf<ChatManagement?>(null) }
@@ -924,14 +976,15 @@ internal fun TestChatListScreen(
     }
     ChatListScreen(
         state = state,
-        draftIds = rememberChatDraftIds(state.threads, null, state.draftListReadOrder),
+        draftIds = rememberChatDraftIds(state.threads, composerState, state.draftListReadOrder),
         open = open,
         provisionalChats = state.acceptedNewChats,
         openProvisional = {},
         performRowAction = performRowAction,
         moveFocus = null,
         onMoveFocusFinished = {},
-        manageChat = { target, restore -> management = ChatManagement(target, restore) },
+        manageChat =
+            manageChat ?: { target, restore -> management = ChatManagement(target, restore) },
         renameProject = { _, _ -> },
         setProjectArchived = { _, _ -> false },
         stepProject = { _, _ -> false },

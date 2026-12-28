@@ -1,6 +1,6 @@
 import {
   newGmailTrigger,
-  enableGmailTrigger,
+  authorizeGmail$,
   gmailEnableTarget$,
   selectGmailEnable$,
   type GmailSelection,
@@ -506,7 +506,6 @@ export const setEditingWorkflowAutomation$ = command(
 export const workflowAutomationCreateDialog$ = computed((get) => {
   return get(internalWorkflowAutomationCreateDialog$)?.kind ?? null;
 });
-
 export const createdWorkflowWebhookAutomation$ = computed((get) => {
   return get(internalCreatedWorkflowWebhookAutomation$);
 });
@@ -528,6 +527,9 @@ export const setWorkflowAutomationCreateDialog$ = command(
       get(internalCreatedWorkflowWebhookAutomation$) !== null
     ) {
       set(reloadWorkflows$);
+    }
+    if (dialog === "gmail-new-message" || dialog === "gmail-label-applied") {
+      set(newGmailTrigger.open$);
     }
     set(
       internalWorkflowAutomationCreateDialog$,
@@ -821,7 +823,7 @@ export const createWorkflowAutomation$ = command(
     const client = get(apiClient$)(workflowAutomationsContract);
     const eventType = body.kind === "event" ? body.eventType : undefined;
     const query = selection
-      ? await set(newGmailTrigger.authorize$, selection, signal)
+      ? await set(authorizeGmail$, selection, signal)
       : undefined;
     signal.throwIfAborted();
     if (
@@ -1022,14 +1024,15 @@ export const setWorkflowAutomationEnabled$ = command(
     signal: AbortSignal,
   ) => {
     const client = get(apiClient$)(workflowAutomationsContract);
+    const target = input.selection ? get(gmailEnableTarget$) : null;
+    if (input.selection && target?.automationId !== input.automationId) {
+      return;
+    }
     const query = input.selection
-      ? await set(enableGmailTrigger.authorize$, input.selection, signal)
+      ? await set(authorizeGmail$, input.selection, signal)
       : undefined;
     signal.throwIfAborted();
-    if (
-      query === null ||
-      (input.selection && get(gmailEnableTarget$) !== input.automationId)
-    ) {
+    if (query === null || (target && get(gmailEnableTarget$) !== target)) {
       return;
     }
     const request = input.enabled
@@ -1054,7 +1057,7 @@ export const setWorkflowAutomationEnabled$ = command(
       }
       throw new Error(result.body.error.message);
     }
-    if (input.selection && get(gmailEnableTarget$) === input.automationId) {
+    if (target && get(gmailEnableTarget$) === target) {
       set(selectGmailEnable$, null);
     }
     set(reloadWorkflows$);

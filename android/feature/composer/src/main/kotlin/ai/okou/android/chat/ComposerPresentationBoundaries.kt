@@ -116,8 +116,8 @@ interface ComposerAttachmentPreviews {
 }
 
 /**
- * Host-supplied first-send destination picker and new-project name dialog. The editor owns chip
- * layout, draft synchronization, send blocking while open, and focus/IME restoration.
+ * Host-supplied first-send destination picker and new-project form. The editor owns chip layout,
+ * draft synchronization, send blocking while open, and focus/IME restoration.
  */
 @Stable
 interface ComposerDestinationPicker {
@@ -137,7 +137,9 @@ interface ComposerDestinationPicker {
     @Composable
     fun Overlay(
         selected: DraftSendDestination,
+        unavailable: Boolean,
         visible: Boolean,
+        onFolderAccessLost: (ProjectFolder) -> Unit,
         onSelect: (DraftSendDestination) -> Unit,
     )
 }
@@ -181,5 +183,7 @@ interface ComposerVoicePlayback {
         onRetry: (() -> Unit)?,
     )
 }
+
+val LocalComposerVoiceOnly = staticCompositionLocalOf { false }
 
 val LocalComposerVoicePlayback = staticCompositionLocalOf<ComposerVoicePlayback?> { null }

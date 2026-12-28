@@ -11,7 +11,6 @@ import ai.okou.android.chat.ConversationHistoryModel as HistoryModel
 import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryCursor as Cursor
 import ai.okou.android.httpStatusResponse
-import androidx.test.core.app.ApplicationProvider
 import java.io.*
 import java.net.ConnectException
 import java.util.UUID
@@ -26,180 +25,6 @@ import okio.GzipSink
 import okio.buffer
 import org.junit.*
 import org.junit.Assert.*
-
-internal suspend fun ChatCacheStore.Lease.warmBaselineFor(threadId: String) =
-    historyBaselines(listOf(threadId)).getValue(threadId)
-
-internal suspend fun HistoryModel.denyWarmRead(baseline: HistoryWarmBaseline) =
-    forgetWarmedHistory(baseline, httpError(403))
-
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-internal abstract class ConversationHistoryTestFixture : AppFilesFixture() {
-    protected val stores = mutableListOf<ChatCacheStore>()
-    protected val identity =
-        WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace", "member")
-
-    protected fun cache(root: File = temporary.newFolder()) =
-        ChatCacheStore(ApplicationProvider.getApplicationContext(), root).also { stores += it }
-
-    @After fun close() = runBlocking { stores.forEach { it.close() } }
-
-    protected fun row(
-        id: String = HISTORY_LAST_EVENT,
-        seq: Long = 37,
-        thread: String = CHAT_PERSONAL,
-        type: String = "output.message",
-        payload: String = "{\"content\":\"reply\"}",
-        revoke: String? = null,
-    ) = testHistoryEvent(id, seq, thread, type, payload, revoke = revoke)
-
-    protected fun checkpoint(thread: String = CHAT_PERSONAL) =
-        Checkpoint(thread, listOf(row(thread = thread)), Cursor(HISTORY_LAST_EVENT, 37))
-
-    protected fun thread(id: String = CHAT_PERSONAL): ConfirmedChat =
-        Json.decodeFromString<ChatArchive>(
-                """{"chatThreads":[{"id":"$id","projectId":"project-original","title":"History thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}]}""",
-            )
-            .chatThreads
-            .single()
-
-    protected open class Service(
-        var onThreadDetail: (suspend (String) -> ThreadDetail)? = null,
-        var onSuggestFollowup: (suspend (String, String) -> Followup?)? = null,
-    ) : TestChatService() {
-        val requested = mutableListOf<Cursor>()
-        val marked = CompletableDeferred<Unit>()
-        var markCount = 0
-        var threadStatus: Int? = null
-        var rowsRead: suspend (String, Cursor) -> HistoryPage = { id, cursor ->
-            if (cursor.seqId == 0L)
-                HistoryPage(
-                    listOf(testHistoryEvent(thread = id)),
-                    Cursor(HISTORY_LAST_EVENT, 37),
-                    false,
-                )
-            else emptyPage(cursor)
-        }
-
-        override suspend fun threadDetail(threadId: String): ThreadDetail {
-            onThreadDetail?.let {
-                return it(threadId)
-            }
-            threadStatus?.let { throw httpError(it) }
-            return ThreadDetail(null)
-        }
-
-        override suspend fun historySnapshot(threadId: String): HistorySnapshot {
-            threadStatus?.let { throw httpError(it, "CHAT_THREAD_NOT_FOUND") }
-            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
-        }
-
-        override suspend fun historyRows(threadId: String, cursor: Cursor): HistoryPage {
-            threadStatus?.let { throw httpError(it, "CHAT_THREAD_NOT_FOUND") }
-            requested += cursor
-            return rowsRead(threadId, cursor)
-        }
-
-        var onMarkRead: suspend () -> ReadState = { defaultMarkRead() }
-
-        override suspend fun markRead(threadId: String, throughEventId: String?): ReadState =
-            onMarkRead()
-
-        fun defaultMarkRead(): ReadState {
-            markCount++
-            val _ = marked.complete(Unit)
-            return ReadState(CHAT_DATE)
-        }
-
-        override suspend fun suggestFollowup(threadId: String, userEventId: String): Followup? {
-            onSuggestFollowup?.let {
-                return it(threadId, userEventId)
-            }
-            return super.suggestFollowup(threadId, userEventId)
-        }
-    }
-
-    protected suspend fun TestScope.withHistoryModel(
-        service: ConversationHistoryService = Service(),
-        lease: ChatCacheStore.Lease = cache().open(identity) { true },
-        onFailure: (Exception) -> Unit = {},
-        onRead: () -> Unit = {},
-        precedingReadWrite: (String) -> Job? = { null },
-        wallMillis: () -> Long = System::currentTimeMillis,
-        recentTimelineBudget: Long? = null,
-        runUsageService: ConversationRunUsageService? = null,
-        gates: List<CompletableDeferred<Unit>> = emptyList(),
-        block: suspend (HistoryModel, ChatCacheStore.Lease) -> Unit,
-    ): HistoryModel {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        var model: HistoryModel? = null
-        try {
-            val activeModel =
-                if (recentTimelineBudget != null)
-                    HistoryModel(
-                        service,
-                        lease,
-                        backgroundScope,
-                        { true },
-                        onFailure,
-                        onRead,
-                        dispatcher,
-                        precedingReadWrite = precedingReadWrite,
-                        wallMillis = wallMillis,
-                        recentTimelineBudget = recentTimelineBudget,
-                        runUsageService = runUsageService,
-                    )
-                else
-                    HistoryModel(
-                        service,
-                        lease,
-                        backgroundScope,
-                        { true },
-                        onFailure,
-                        onRead,
-                        dispatcher,
-                        precedingReadWrite = precedingReadWrite,
-                        wallMillis = wallMillis,
-                        runUsageService = runUsageService,
-                    )
-            model = activeModel
-            block(activeModel, lease)
-        } finally {
-            for (gate in gates) {
-                val _ = gate.complete(Unit)
-            }
-            model?.close()
-            lease.close()
-        }
-        return checkNotNull(model)
-    }
-
-    protected fun openLease(
-        store: ChatCacheStore = cache(),
-        scope: WorkspaceIdentity = identity,
-    ): ChatCacheStore.Lease = store.open(scope) { true }
-
-    protected fun HistoryModel.openVisit(
-        threadId: String = CHAT_PERSONAL,
-    ): ConversationReadSession {
-        open(thread(threadId))
-        return beginCurrentVisit(threadId)
-    }
-
-    protected suspend fun HistoryModel.openReadyVisit() =
-        openVisit().also { awaitPhase(HistoryPhase.Ready) }
-
-    protected suspend fun HistoryModel.openReady(
-        threadId: String = CHAT_PERSONAL,
-    ): ConversationUiState {
-        open(thread(threadId))
-        return uiState.first { it.thread?.id == threadId && it.phase == HistoryPhase.Ready }
-    }
-
-    protected fun HistoryModel.beginCurrentVisit(
-        threadId: String = CHAT_PERSONAL,
-    ): ConversationReadSession = checkNotNull(beginVisit(threadId, state.generation))
-}
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() {
@@ -617,8 +442,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             assertEquals(expected, attempts.map { it - start })
             assertEquals(HistoryPhase.Loading, model.state.phase)
             model.endVisit(visit)
-            advanceAndRun(96_000)
-            assertEquals(9, attempts.size)
+            expectAfter(96_000) { assertEquals(9, attempts.size) }
             assertNull(model.state.readRound)
         }
     }
@@ -634,10 +458,10 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         }
         val snapshotStarts = mutableListOf<Long>()
         val service =
-            object : ConversationHistoryService by fixture.service {
+            object : ConversationHistoryService by fixture.service.conversation {
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot {
                     snapshotStarts += testScheduler.currentTime
-                    return fixture.service.historySnapshot(threadId)
+                    return fixture.service.conversation.historySnapshot(threadId)
                 }
             }
         withHistoryModel(service, lease = openLease(scope = fixture.identity)) { model, lease ->
@@ -688,7 +512,9 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 GzipSink(compressed).buffer().use { it.writeUtf8("$wire\n") }
                 MockResponse().setHeader("Content-Encoding", "gzip").setBody(compressed)
             }
-            val result = ConversationHistorySync(fixture.service).synchronize(CHAT_PERSONAL, null)
+            val result =
+                ConversationHistorySync(fixture.service.conversation)
+                    .synchronize(CHAT_PERSONAL, null)
             assertEquals(listOf(HISTORY_LAST_EVENT), result.rows.map { it.id })
             assertEquals(Cursor(HISTORY_LAST_EVENT, 37), result.cursor)
             val requests = List(4) { fixture.server.requireRequest() }
@@ -709,7 +535,8 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             fixture.historyArchive = { MockResponse().setBody(wire) }
             assertThrows(ApiFailure.IncompatibleResponse::class.java) {
                 runBlocking {
-                    ConversationHistorySync(fixture.service).synchronize(CHAT_PERSONAL, null)
+                    ConversationHistorySync(fixture.service.conversation)
+                        .synchronize(CHAT_PERSONAL, null)
                 }
             }
         }
@@ -722,7 +549,8 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             fixture.stubSnapshot()
             fixture.historyArchive = { MockResponse().setBody("$wire\n") }
             val checkpoint =
-                ConversationHistorySync(fixture.service).synchronize(CHAT_PERSONAL, null)
+                ConversationHistorySync(fixture.service.conversation)
+                    .synchronize(CHAT_PERSONAL, null)
             val root = temporary.newFolder()
             val first = cache(root)
             openLease(first, fixture.identity).saveHistory(checkpoint, 100)
@@ -987,8 +815,9 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             assertEquals(ChatListSource.Cache, revisited.source)
             assertNull(revisited.confirmation)
             val visit = checkNotNull(model.beginVisit(CHAT_PERSONAL, revisited.generation))
-            visit.confirmDisplayed(checkNotNull(original.confirmation))
-            assertEquals(original.confirmation.cursor, started.await())
+            val confirmation = checkNotNull(original.confirmation)
+            visit.confirmDisplayed(confirmation)
+            assertEquals(confirmation.cursor, started.await())
             assertEquals(0, service.markCount)
 
             response.completeExceptionally(IOException("history unavailable"))
@@ -1055,12 +884,12 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 
             model.open(thread("first"))
             assertNull(model.state.transcript)
-            assertNotNull(model.uiState.first { it.transcript != null }.transcript)
+            model.uiState.first { it.transcript != null }
             model.awaitPhase(HistoryPhase.Ready)
 
             model.open(thread("oversized"))
             assertNull(model.state.transcript)
-            assertNotNull(model.uiState.first { it.transcript != null }.transcript)
+            model.uiState.first { it.transcript != null }
         }
     }
 
@@ -1091,8 +920,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 onThreadDetail = { id ->
                     if (id == CHAT_PERSONAL)
                         withContext(NonCancellable) {
-                            detailStarted.complete(Unit)
-                            requestGate.release.await()
+                            detailStarted.signalAndAwait { requestGate.release.await() }
                             throw httpError(404, "CHAT_THREAD_NOT_FOUND")
                         }
                     ThreadDetail(CHAT_DATE)
@@ -1241,8 +1069,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(0, service.markCount)
             visit.confirmCurrent(model)
             runStep { service.marked.await() }
-            assertEquals(1, service.markCount)
-            assertEquals(1, indicators)
+            assertEachCount(1, service.markCount, indicators)
             visit.close()
             service.threadStatus = 404
             model.refresh()
@@ -1350,8 +1177,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             val first = model.openVisit()
             model.uiState.first { it.source == ChatListSource.Cache }
             assertEquals(HISTORY_RUN, model.output.target.value?.runId)
-            held.complete(Unit)
-            model.awaitPhase(HistoryPhase.Ready)
+            held.signalAndAwait { model.awaitPhase(HistoryPhase.Ready) }
             assertEquals(HISTORY_RUN, model.output.target.value?.runId)
             val second = model.beginCurrentVisit()
             val target = model.output.target.value
@@ -1522,13 +1348,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             runStep { visit.confirmDisplayed(expected) }
             assertEquals(1, service.markCount)
             assertNull(visit.pendingAutomaticRead)
-            advanceAndRun(2_999)
-            assertEquals(1, service.markCount)
-            advanceAndRun(1)
-            assertEquals(2, service.markCount)
+            expectAfter(2_999) { assertEquals(1, service.markCount) }
+            expectAfter(1) { assertEquals(2, service.markCount) }
             preceding = explicit
-            advanceAndRun(3_000)
-            assertEquals(2, service.markCount)
+            expectAfter(3_000) { assertEquals(2, service.markCount) }
             assertNull(visit.pendingAutomaticRead)
             assertEquals(HistoryReadState.Idle, visit.readState.value)
         }
@@ -1577,8 +1400,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(0, publications)
             assertEquals(HistoryReadState.Idle, next.readState.value)
 
-            firstGate.release.complete(Unit)
-            nextGate.started.await()
+            firstGate.release.signalAndAwait { nextGate.started.await() }
             assertEquals(1, publications)
             assertEquals(2, service.markCount)
             assertEquals(HistoryReadState.Pending, next.readState.value)
@@ -1611,29 +1433,24 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(1, detailAttempts)
             assertEquals(ChatReadPhase.Loading, model.state.detailPhase)
 
-            advanceAndRun(1_999)
-            assertEquals(1, detailAttempts)
-            advanceAndRun(1)
-            assertEquals(2, detailAttempts)
+            runStep { model.invalidateDetail(CHAT_PERSONAL) }
+            expectAfter(1_999) { assertEquals(1, detailAttempts) }
+            expectAfter(1) { assertEquals(2, detailAttempts) }
 
-            advanceAndRun(2_999)
-            assertEquals(2, detailAttempts)
-            advanceAndRun(1)
-            assertEquals(3, detailAttempts)
+            runStep { model.invalidateDetail() }
+            expectAfter(2_999) { assertEquals(2, detailAttempts) }
+            expectAfter(1) { assertEquals(3, detailAttempts) }
             assertEquals(ChatReadPhase.Ready, model.state.detailPhase)
             assertEquals(CHAT_DATE, model.state.detail?.lastReadAt)
 
             denyDetail = true
             model.refresh()
             model.awaitPhase(HistoryPhase.Missing)
-            advanceAndRun(5_000)
-            assertEquals(4, detailAttempts)
+            expectAfter(5_000) { assertEquals(4, detailAttempts) }
             assertEquals(HistoryPhase.Missing, model.state.phase)
         }
     }
 }
-
-private fun emptyPage(cursor: Cursor): HistoryPage = HistoryPage(emptyList(), cursor, false)
 
 private val HistoryModel.state: ConversationUiState
     get() = uiState.value
@@ -1657,10 +1474,6 @@ private fun ChatListApiFixture.stubSnapshot() {
 private suspend fun assertIncompatible(message: String, block: suspend () -> Unit) {
     expectFailure<ApiFailure.IncompatibleResponse>(message) { block() }
 }
-
-private suspend fun HistoryModel.awaitPhase(
-    phase: HistoryPhase,
-): ConversationUiState = uiState.first { it.phase == phase }
 
 private suspend fun HistoryModel.refreshReady(): ConversationUiState {
     refresh()

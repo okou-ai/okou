@@ -17,6 +17,7 @@ BOUNDARIES = frozenset(
         Path("feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt"),
         Path("feature/composer/src/main/kotlin/ai/okou/android/state/ComposerSavedState.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt"),
+        Path("feature/conversation/src/main/kotlin/ai/okou/android/state/ConversationSavedState.kt"),
         Path("feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt"),
         Path("feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt"),
         Path("feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt"),

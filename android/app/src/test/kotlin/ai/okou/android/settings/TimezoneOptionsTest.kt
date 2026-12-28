@@ -29,13 +29,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS")
 class TimezoneOptionsTest {
+    private val utcName by lazy {
+        ApplicationProvider.getApplicationContext<Context>()
+            .getString(UiR.string.settings_timezone_utc)
+    }
+    private val january = Instant.parse("2026-01-15T12:00:00Z").toEpochMilli()
+
     @Test
     fun timezoneOrderAccountsForDaylightSavingAndSortsEqualOffsetsByCity() {
-        val utcName =
-            ApplicationProvider.getApplicationContext<Context>()
-                .getString(UiR.string.settings_timezone_utc)
-        val atMillis = Instant.parse("2026-01-15T12:00:00Z").toEpochMilli()
-        val winter = timezoneOptions("Europe/London", Locale.US, utcName, atMillis)
+        val winter = timezoneOptions("Europe/London", Locale.US, utcName, january)
         val summer =
             timezoneOptions(
                 "Europe/London",
@@ -64,7 +66,9 @@ class TimezoneOptionsTest {
         val canonical = TimeZone.getCanonicalID(saved)
         val options = timezoneOptions(saved, Locale.SIMPLIFIED_CHINESE, "协调世界时")
         assertTrue(options.any { it.id == "Pacific/Chatham" })
-        assertTrue(options.any { it.id == "Etc/UTC" })
+        val utc = options.single { it.id == "Etc/UTC" }
+        assertEquals("协调世界时", utc.name)
+        assertEquals(0, utc.offsetMinutes)
         val matching = options.filter { TimeZone.getCanonicalID(it.id) == canonical }
         assertEquals(saved, matching.single().id)
         assertEquals("加德满都", matching.single().name)
@@ -73,10 +77,6 @@ class TimezoneOptionsTest {
     @Test
     @Config(sdk = [28, 35])
     fun storePrepareMatchesPureOptionsAcrossCanonicalAliasesUtcAndUnknownZones() = runBlocking {
-        val utcName =
-            ApplicationProvider.getApplicationContext<Context>()
-                .getString(UiR.string.settings_timezone_utc)
-        val winter = Instant.parse("2026-01-15T12:00:00Z").toEpochMilli()
         val store = TimezoneOptionStore(Dispatchers.Default)
 
         val cases =
@@ -91,51 +91,46 @@ class TimezoneOptionsTest {
                 "Custom/Unknown",
             )
         for (zoneId in cases) {
-            val expected = timezoneOptions(zoneId, Locale.US, utcName, winter)
-            val prepared = store.prepare(zoneId, Locale.US, utcName, winter)
+            val expected = timezoneOptions(zoneId, Locale.US, utcName, january)
+            assertTrue(zoneId, expected.any { it.id == zoneId })
+            val prepared = store.prepare(zoneId, Locale.US, utcName, january)
             assertEquals("Mismatch for $zoneId", expected, prepared)
-            assertSame(prepared, store.getIfValid(zoneId, Locale.US, utcName, winter))
+            assertSame(prepared, store.getIfValid(zoneId, Locale.US, utcName, january))
         }
         // Any canonical zone shares the same cached list within the constant-offset window.
-        val canonicalLondon = store.getIfValid("Europe/London", Locale.US, utcName, winter)
-        val canonicalTokyo = store.getIfValid("Asia/Tokyo", Locale.US, utcName, winter + 3_600_000L)
+        val canonicalLondon = store.getIfValid("Europe/London", Locale.US, utcName, january)
+        val canonicalTokyo =
+            store.getIfValid("Asia/Tokyo", Locale.US, utcName, january + 3_600_000L)
         assertNotNull(canonicalLondon)
         assertSame(canonicalLondon, canonicalTokyo)
     }
 
     @Test
     fun storeDropsStaleOffsetPeriodsAndLocalesAcrossDstBoundaries() = runBlocking {
-        val utcEn =
-            ApplicationProvider.getApplicationContext<Context>()
-                .getString(UiR.string.settings_timezone_utc)
         val store = TimezoneOptionStore(Dispatchers.Default)
         val beforeFallback = Instant.parse("2026-10-25T00:59:59.999Z").toEpochMilli()
         val atFallback = Instant.parse("2026-10-25T01:00:00.000Z").toEpochMilli()
 
-        val firstHour = store.prepare("Europe/London", Locale.US, utcEn, beforeFallback)
+        val firstHour = store.prepare("Europe/London", Locale.US, utcName, beforeFallback)
         assertEquals(60, firstHour.first { it.id == "Europe/London" }.offsetMinutes)
-        assertSame(firstHour, store.getIfValid("Europe/London", Locale.US, utcEn, beforeFallback))
-        assertNull(store.getIfValid("Europe/London", Locale.US, utcEn, atFallback))
+        assertSame(firstHour, store.getIfValid("Europe/London", Locale.US, utcName, beforeFallback))
+        assertNull(store.getIfValid("Europe/London", Locale.US, utcName, atFallback))
 
-        val secondHour = store.prepare("Europe/London", Locale.US, utcEn, atFallback)
+        val secondHour = store.prepare("Europe/London", Locale.US, utcName, atFallback)
         assertEquals(0, secondHour.first { it.id == "Europe/London" }.offsetMinutes)
-        assertNull(store.getIfValid("Europe/London", Locale.US, utcEn, beforeFallback))
-        assertSame(secondHour, store.getIfValid("Europe/London", Locale.US, utcEn, atFallback))
+        assertNull(store.getIfValid("Europe/London", Locale.US, utcName, beforeFallback))
+        assertSame(secondHour, store.getIfValid("Europe/London", Locale.US, utcName, atFallback))
 
         val zhLocale = Locale.forLanguageTag("zh-Hans")
         val zh = store.prepare("Asia/Shanghai", zhLocale, "协调世界时", atFallback)
         assertEquals("上海", zh.first { it.id == "Asia/Shanghai" }.name)
         assertEquals(timezoneOptions("Asia/Shanghai", zhLocale, "协调世界时", atFallback), zh)
-        assertNull(store.getIfValid("Europe/London", Locale.US, utcEn, atFallback))
+        assertNull(store.getIfValid("Europe/London", Locale.US, utcName, atFallback))
         assertSame(zh, store.getIfValid("Asia/Shanghai", zhLocale, "协调世界时", atFallback))
     }
 
     @Test
     fun storeRunsOffMainThreadAndDoesNotPublishWhenCancelled() = runBlocking {
-        val utcEn =
-            ApplicationProvider.getApplicationContext<Context>()
-                .getString(UiR.string.settings_timezone_utc)
-        val winter = Instant.parse("2026-01-15T12:00:00Z").toEpochMilli()
         val dispatched = CountDownLatch(1)
         val release = CountDownLatch(1)
         val finished = CountDownLatch(1)
@@ -164,7 +159,7 @@ class TimezoneOptionsTest {
             val job =
                 launch(Dispatchers.Unconfined) {
                     try {
-                        store.prepare("Asia/Shanghai", Locale.US, utcEn, winter)
+                        store.prepare("Asia/Shanghai", Locale.US, utcName, january)
                     } catch (_: CancellationException) {
                         caughtCancellation = true
                     }
@@ -176,7 +171,7 @@ class TimezoneOptionsTest {
             assertTrue(finished.await(5, TimeUnit.SECONDS))
             assertTrue(caughtCancellation)
             assertFalse(ranOnMain.get())
-            assertNull(store.getIfValid("Asia/Shanghai", Locale.US, utcEn, winter))
+            assertNull(store.getIfValid("Asia/Shanghai", Locale.US, utcName, january))
         } finally {
             release.countDown()
             executor.shutdownNow()

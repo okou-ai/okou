@@ -271,13 +271,11 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
                 phase: String,
                 requireNonNegativeTop: Boolean = false,
             ): List<Dp> {
-                compose.runOnIdle { content.value = content.value.copy(message = message) }
-                compose.waitForIdle()
+                compose.updateAndSettle { content.value = content.value.copy(message = message) }
                 val offsets = mutableListOf<Dp>()
                 return buildList {
                     repeat(6) {
-                        compose.mainClock.advanceTimeByFrame()
-                        compose.waitForIdle()
+                        compose.drawFrame()
                         val bounds = surface.bounds()
                         add(bounds.bottom - bounds.top)
                         val reason =
@@ -291,8 +289,7 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
                     }
                 }
                     .also {
-                        compose.mainClock.advanceTimeBy(300)
-                        compose.waitForIdle()
+                        compose.advanceAndSettle(300)
                         val settled = surface.bounds()
                         val endTopOffset = textNode.bounds().top - settled.top
                         val low = minOf(startTopOffset, endTopOffset).value - 2f

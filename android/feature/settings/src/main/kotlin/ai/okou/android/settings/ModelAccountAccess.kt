@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.retryUnexecutedWrite
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -65,28 +66,41 @@ internal class ModelAccountAccess(
     val prompt = mutable.asStateFlow()
     private var work: Job? = null
     private var codes: Channel<String>? = null
-    private var awaitingReceipt = false
+    private var pendingSend: AtomicBoolean? = null
 
     fun reconcileAccounts() {
         val current = mutable.value ?: return
-        val accounts = settings().accounts.value
-        val id = current.account?.id
-        if (accounts == null || (!awaitingReceipt && id != null && accounts.none { it.id == id })) {
-            dismiss()
-        }
+        val accounts = settings().accounts.value ?: return dismiss()
+        val reviewed = current.account ?: return
+        if (accounts.any { it.matchesReviewedAccount(reviewed) }) return
+        // Retire a stale attempt during token lookup, but keep an in-flight request's receipt.
+        val pending = pendingSend
+        if (pending == null || pending.compareAndSet(true, false)) dismiss()
     }
 
-    // A realtime refresh can remove the target before its own disconnect or replacement returns.
-    private suspend fun confirmChange(write: suspend () -> Boolean): Boolean =
-        retryUnexecutedWrite(canWrite = authorized) {
-            awaitingReceipt = true
+    private suspend fun confirmChange(
+        session: ModelAccountSession? = null,
+        write: suspend (beforeWrite: () -> Unit) -> Boolean,
+    ): Boolean =
+        retryUnexecutedWrite(
+            canWrite = authorized,
+            // Only interrupt backoff. An in-flight completion can still return a valid receipt.
+            awaitRetired = session?.let { it::awaitExpiry },
+        ) {
+            session?.checkActive()
+            // Reconciliation on Main and dispatch on IO compete for this attempt only.
+            val pending = AtomicBoolean(true)
+            pendingSend = pending
             var confirmed = false
             try {
-                confirmed = write()
+                confirmed = write {
+                    if (!pending.compareAndSet(true, false))
+                        throw CancellationException("Account changed before submission")
+                }
                 confirmed
             } finally {
                 currentCoroutineContext().ensureActive()
-                awaitingReceipt = false
+                pendingSend = null
                 if (!confirmed) reconcileAccounts()
             }
         }
@@ -109,18 +123,23 @@ internal class ModelAccountAccess(
             var session: ModelAccountSession? = null
             try {
                 val created =
-                    retryUnexecutedWrite(canWrite = authorized) { service.start(provider, id) }
+                    retryUnexecutedWrite(canWrite = authorized) {
+                        service.start(provider, id, clock)
+                    }
                 session = created
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return@launch
                 val pending = start.copy(phase = LinkPhase.Waiting, session = created)
                 mutable.value = pending
-                val expiresAt = clock() + created.expiresIn * 1000
                 val completed =
-                    if (created.interval != null) {
-                        poll(created, expiresAt, created.interval * 1000)
-                    } else {
-                        awaitCode(pending, created, expiresAt)
+                    try {
+                        if (created.interval != null) {
+                            poll(created, created.interval * 1000)
+                        } else {
+                            awaitCode(pending, created)
+                        }
+                    } catch (_: ModelAccountSession.Expired) {
+                        false
                     }
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return@launch
@@ -145,13 +164,12 @@ internal class ModelAccountAccess(
 
     private suspend fun poll(
         session: ModelAccountSession,
-        expiresAt: Long,
         interval: Long,
     ): Boolean {
         while (authorized()) {
-            delay(minOf(interval, expiresAt - clock()))
-            if (!authorized() || clock() >= expiresAt) return false
-            if (confirmChange { service.poll(session) }) return true
+            delay(minOf(interval, session.remainingMillis))
+            if (confirmChange(session) { beforeWrite -> service.poll(session, beforeWrite) })
+                return true
         }
         return false
     }
@@ -159,19 +177,18 @@ internal class ModelAccountAccess(
     private suspend fun awaitCode(
         pending: AccountPrompt.Link,
         session: ModelAccountSession,
-        expiresAt: Long,
     ): Boolean {
         val input = Channel<String>()
         codes = input
         try {
             while (authorized()) {
                 val code =
-                    withTimeoutOrNull(expiresAt - clock()) { input.receive() } ?: return false
-                if (!authorized() || clock() >= expiresAt) return false
+                    withTimeoutOrNull(session.remainingMillis) { input.receive() } ?: return false
+                if (!authorized() || session.remainingMillis <= 0) return false
                 mutable.value = pending.copy(phase = LinkPhase.Submitting)
                 try {
-                    return confirmChange {
-                        service.submit(session, code)
+                    return confirmChange(session) { beforeWrite ->
+                        service.submit(session, code, beforeWrite)
                         true
                     }
                 } catch (failure: ApiFailure.Http) {
@@ -205,14 +222,15 @@ internal class ModelAccountAccess(
     }
 
     fun disconnect() {
+        reconcileAccounts()
         val request = mutable.value as? AccountPrompt.Disconnect ?: return
         if (request.pending || !available()) return
         val id = request.account.id
         mutable.value = request.copy(pending = true, failed = false)
         work = scope.launch {
             try {
-                confirmChange {
-                    service.disconnect(id)
+                confirmChange { beforeWrite ->
+                    service.disconnect(id, beforeWrite)
                     true
                 }
                 currentCoroutineContext().ensureActive()
@@ -232,7 +250,8 @@ internal class ModelAccountAccess(
 
     fun dismiss() {
         mutable.value = null
-        awaitingReceipt = false
+        pendingSend?.set(false)
+        pendingSend = null
         work?.cancel()
         work = null
     }

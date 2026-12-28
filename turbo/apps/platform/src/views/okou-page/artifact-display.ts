@@ -264,8 +264,8 @@ export function artifactTitleLink(
     : null;
 }
 
-function hostedSiteSubtitle(
-  meta: ArtifactTitleMetadata,
+export function hostedSiteSubtitle(
+  meta: Pick<ArtifactTitleMetadata, "aliasUrl" | "createdAt">,
   generatedTime: Intl.DateTimeFormat,
 ): string {
   const updated = i18n.t(

@@ -7,11 +7,12 @@ import {
   DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
 } from "@okouai/ui";
-import { useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { Plus, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import type { ComposerAddMenuItem } from "./composer-add-menu.tsx";
 import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
@@ -24,9 +25,16 @@ export function useGoogleDrivePickerMenuItem(signals: ComposerSignals) {
     temporaryAccounts: [],
     selectedId: undefined,
   };
-  const choose = useSet(signals.googleDrivePicker.choose$);
+  const chooseFiles = useSet(signals.googleDrivePicker.choose$);
   const selection = useLoadable(signals.googleDrivePicker.selection$);
   const signal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
+  // Only files accepted by the picker outlive this composer.
+  const choose = (id: string | null) => {
+    return () => {
+      detach(chooseFiles(id, rootSignal, signal), Reason.DomCallback);
+    };
+  };
   const row = {
     id: "google-drive-picker",
     Icon: BrandGoogleDrive,
@@ -51,13 +59,7 @@ export function useGoogleDrivePickerMenuItem(signals: ComposerSignals) {
       label: t(($) => {
         return $.chat.attachments.googleDrivePicker.switchAccount;
       }),
-      ...(selectedId
-        ? {
-            onSelect: () => {
-              detach(choose(selectedId, signal), Reason.DomCallback);
-            },
-          }
-        : {}),
+      ...(selectedId ? { onSelect: choose(selectedId) } : {}),
       ...(current ? { current } : {}),
     },
     submenu: (
@@ -71,12 +73,7 @@ export function useGoogleDrivePickerMenuItem(signals: ComposerSignals) {
                 value={account.connectionId}
                 closeOnClick
                 title={account.externalEmail}
-                onClick={() => {
-                  detach(
-                    choose(account.connectionId, signal),
-                    Reason.DomCallback,
-                  );
-                }}
+                onClick={choose(account.connectionId)}
               >
                 <UserRound
                   className="text-muted-foreground"
@@ -103,9 +100,7 @@ export function useGoogleDrivePickerMenuItem(signals: ComposerSignals) {
                 value={account.id}
                 closeOnClick
                 title={account.email}
-                onClick={() => {
-                  detach(choose(account.id, signal), Reason.DomCallback);
-                }}
+                onClick={choose(account.id)}
               >
                 <UserRound
                   className="text-muted-foreground"
@@ -118,11 +113,7 @@ export function useGoogleDrivePickerMenuItem(signals: ComposerSignals) {
           })}
         </DropdownMenuRadioGroup>
         {hasAccounts && <DropdownMenuSeparator />}
-        <DropdownMenuItem
-          onClick={() => {
-            detach(choose(null, signal), Reason.DomCallback);
-          }}
-        >
+        <DropdownMenuItem onClick={choose(null)}>
           <Plus className="text-muted-foreground" aria-hidden="true" />
           {hasAccounts
             ? t(($) => {

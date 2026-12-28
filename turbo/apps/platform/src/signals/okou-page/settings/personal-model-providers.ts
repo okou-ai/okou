@@ -9,6 +9,7 @@ import {
   resetPersonalCodexSubscriptionUsage$ as resetPersonalCodexSubscriptionUsageRequest$,
 } from "../../external/personal-model-providers.ts";
 import { i18n } from "../../../i18n/index.ts";
+import { now } from "../../../lib/time.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 
 // ---------------------------------------------------------------------------
@@ -86,6 +87,44 @@ export const personalConfiguredProviders$ = computed(async (get) => {
       return aActive ? -1 : 1;
     }
     return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+  });
+});
+
+// Only the Models table estimates remaining quota. Keep cached observations
+// intact for account selection, rate-limit recovery and reset controls.
+type Usage = NonNullable<ModelProviderResponse["subscriptionUsage"]>;
+
+export const settingsProviders$ = computed(async (get) => {
+  const accounts = await get(personalConfiguredProviders$);
+  const time = now();
+  function project<T extends Usage["fiveHour"]>(window: T): T {
+    if (
+      !window?.resetAt ||
+      (window.remainingPercent === null && window.usedPercent === null)
+    ) {
+      return window;
+    }
+    return Date.parse(window.resetAt) <= time
+      ? { ...window, usedPercent: 0, remainingPercent: 100 }
+      : window;
+  }
+
+  return accounts.map((account) => {
+    const previous = account.subscriptionUsageBeforeReset;
+    const usage = previous ?? account.subscriptionUsage;
+    if (!usage || account.needsReconnect) {
+      return account;
+    }
+    return {
+      ...account,
+      subscriptionUsageCachedAt:
+        previous?.observedAt ?? account.subscriptionUsageCachedAt,
+      subscriptionUsage: {
+        fiveHour: project(usage.fiveHour),
+        weekly: project(usage.weekly),
+        modelWindows: usage.modelWindows?.map(project),
+      },
+    };
   });
 });
 

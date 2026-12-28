@@ -20,13 +20,13 @@ class GmailAttachmentRenderingTest {
                 blocks = listOf(HistoryBlock(HistoryBlockKind.Text, source)),
                 interactiveLinks = true,
                 requireUrlTerminator = streaming,
-                actionContext =
-                    ConversationActionContext(
-                        thread,
+                actionContext = ConversationActionContext(thread),
+                messageId = id,
+                externalActions =
+                    WorkspaceExternalActions(
                         gmailAttachmentsEnabled = enabled,
                         gmailTriggersEnabled = enabled,
                     ),
-                messageId = id,
             )
             .startsWithCard
 
@@ -57,9 +57,9 @@ class GmailAttachmentRenderingTest {
         assertFalse(renders(link, streaming = true))
         assertFalse(renders(link, id = null))
         assertFalse(renders(link, id = "temporary"))
-        val context =
-            ConversationActionContext(
-                thread,
+        val context = ConversationActionContext(thread)
+        val externalActions =
+            WorkspaceExternalActions(
                 gmailAttachmentsEnabled = true,
                 gmailTriggersEnabled = true,
             )
@@ -75,14 +75,17 @@ class GmailAttachmentRenderingTest {
             return ReplyMarkdown(
                     blocks,
                     interactiveLinks = true,
-                    actionContext = context.forReply(message),
+                    actionContext = context,
                     messageId = event,
+                    externalActions = externalActions,
+                    isOutputReply = message.isOutputReply(),
+                    hasSourceSeqId = message.sourceSeqId != null,
                 )
                 .parsed
                 .any { markdown ->
                     markdown.hasAction {
-                        it.payload is ConversationActionBlock.GmailTrigger ||
-                            it.payload is ConversationActionBlock.GmailAttachment
+                        it.payload is ExternalConversationActionBlock.GmailTrigger ||
+                            it.payload is ExternalConversationActionBlock.GmailAttachment
                     }
                 }
         }

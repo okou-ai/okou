@@ -1,24 +1,34 @@
 import { command } from "ccstate";
 import { animationFrame, delay } from "signal-timers";
 import { IN_VITEST } from "../../env.ts";
-import { detach, onRef, Reason, resetSignal } from "../utils.ts";
+import { detach, onRef, Reason, resetSignal, throwIfAbort } from "../utils.ts";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const CLIPS = "video[data-preview-url]";
 const HOLIDAY_WEBSITES = "[data-holiday-websites]";
 
-async function playPreview(video: HTMLVideoElement, url: string) {
+async function playPreview(
+  video: HTMLVideoElement,
+  url: string,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
   video.dataset.active = "";
   if (!video.hasAttribute("src")) {
     video.src = url;
   }
   const [playback] = await Promise.allSettled([video.play()]);
+  signal?.throwIfAborted();
   if (playback.status === "rejected") {
     const error: unknown = playback.reason;
-    // Scrolling out while play() is pending interrupts the request. A browser
-    // blocking autoplay or an unusable asset should leave the poster alone.
-    if (error instanceof DOMException && error.name === "AbortError") {
-      return;
+    // A newer hover or scroll owns an interrupted play. Only the browser's
+    // autoplay and unsupported-media denials should retire a preview.
+    throwIfAbort(error);
+    if (
+      !(error instanceof DOMException) ||
+      (error.name !== "NotAllowedError" && error.name !== "NotSupportedError")
+    ) {
+      throw error;
     }
     delete video.dataset.playing;
     delete video.dataset.active;
@@ -186,7 +196,7 @@ export const startAmbientClip$ = command(
     await delay(IN_VITEST ? 0 : 200, { signal });
     signal.throwIfAborted();
     if (video.isConnected && video.dataset.previewUrl) {
-      await playPreview(video, video.dataset.previewUrl);
+      await playPreview(video, video.dataset.previewUrl, signal);
     }
   },
 );

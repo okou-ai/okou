@@ -8,15 +8,21 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.feature.browser.R as BrowserR
+import ai.okou.android.restoreFocusIfKeyboard
+import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,10 +91,23 @@ fun BrowserUserActionCard(
             },
     ) { close ->
         val loaded = entry ?: return@ConversationApprovalCard
+        val focus = remember(request) { BrowserSheetFocus() }
+        // Detaching a focused Check can make Android assign default focus to Close. Block
+        // that re-entry only during detachment, leaving navigation open during the refresh.
+        val detachingCheck =
+            focus.checkFocused &&
+                loaded.canContinue &&
+                loaded.operation == BrowserActionOperation.Reading
         ConversationApprovalSheet(
             title = loaded.action?.title ?: stringResource(BrowserR.string.browser_input_title),
             onDismiss = close,
-            footer = { BrowserActionButtons(loaded, model, close) },
+            modifier =
+                Modifier.onFocusChanged { focus.sheetFocused = it.hasFocus }
+                    .focusProperties {
+                        if (detachingCheck) onEnter = { cancelFocusChange() }
+                    }
+                    .focusGroup(),
+            footer = { BrowserActionButtons(loaded, model, focus, close) },
         ) {
             note?.let { ConversationApprovalStatus(it) }
             loaded.action?.let { BrowserActionFacts(it) }
@@ -157,10 +176,16 @@ private fun browserActionNote(entry: BrowserActionEntry): ActionStatusNote? =
                 }
     }
 
+private class BrowserSheetFocus {
+    var sheetFocused by mutableStateOf(false)
+    var checkFocused by mutableStateOf(false)
+}
+
 @Composable
 private fun BrowserActionButtons(
     entry: BrowserActionEntry,
     model: BrowserUserActionModel,
+    sheet: BrowserSheetFocus,
     close: () -> Unit,
 ) {
     val request = entry.request
@@ -190,21 +215,38 @@ private fun BrowserActionButtons(
     val pending =
         if (showCheck) entry.operation == BrowserActionOperation.Reading
         else entry.followup == FollowupState.Sending
-    // The two treatments are separate focus nodes; a finished check hands its focus to Continue.
+    val enabled = interactive && entry.operation == null && (showCheck || entry.canContinue)
+    val input = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
-    var focused by remember { mutableStateOf(false) }
-    val keepFocus = remember(showCheck) { focused }
-    LaunchedWhenInteractive(showCheck) { if (keepFocus) focus.requestFocus() }
+    var checkRequested by remember(request) { mutableStateOf(false) }
+    // Capture the handoff before Check detaches. A queued refresh can keep Continue disabled.
+    val returnRequested = remember(showCheck) { sheet.checkFocused || checkRequested }
+    val focusElsewhere = sheet.sheetFocused && !sheet.checkFocused
+    if (checkRequested && entry.operation == null) SideEffect { checkRequested = false }
+    LaunchedWhenInteractive(showCheck, enabled = enabled) {
+        if (returnRequested && !focusElsewhere) focus.restoreFocusIfKeyboard(input)
+    }
     ConversationApprovalActions {
-        OkouActionButton(
-            label = if (pending) pendingLabel else idleLabel,
-            onClick = { if (showCheck) model.check(request) else model.continueRequest(request) },
-            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
-            enabled = interactive && entry.operation == null && (showCheck || entry.canContinue),
-            // Checking status is not a commit: the web's outline card action.
-            treatment = if (showCheck) OkouActionTreatment.Outline else OkouActionTreatment.Primary,
-            layoutLabels = listOf(idleLabel, pendingLabel),
-            pending = pending,
-        )
+        // Keep focus while checking, but give Continue its own focus target.
+        key(showCheck) {
+            OkouActionButton(
+                label = if (pending) pendingLabel else idleLabel,
+                onClick = {
+                    if (showCheck) {
+                        checkRequested = true
+                        model.check(request)
+                    } else model.continueRequest(request)
+                },
+                modifier =
+                    Modifier.focusRequester(focus).onFocusChanged {
+                        sheet.checkFocused = showCheck && it.isFocused
+                    },
+                enabled = enabled,
+                treatment =
+                    if (showCheck) OkouActionTreatment.Outline else OkouActionTreatment.Primary,
+                layoutLabels = listOf(idleLabel, pendingLabel),
+                pending = pending,
+            )
+        }
     }
 }

@@ -138,8 +138,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
         val chart = "/artifacts/frames0001.png"
         val earlier = "| Result |\n| --- |\n| [Clip]($earlierClip) |\n\n[Details]($footer)"
         withReply(earlier, "[Frames]($chart)") {
-            text("Details").performClick()
-            awaitVisit(listOf(chart, footer), 1)
+            text("Details").clickAndExpect { awaitVisit(listOf(chart, footer), 1) }
             tag("conversation_reply_summary").performClick()
             text("Clip").performFirstLinkClick()
             awaitVisit(listOf(earlierClip, footer), 0)
@@ -147,25 +146,26 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
         val clip = "/artifacts/recording1.mp4"
-        compose.withKeyboardInput(recreate = true) {
-            withReply("Preparing", "[Info](https://example.org) [Clip]($clip) [Replay]($clip)") {
-                partialText("Replay").performFirstLinkClick()
-                val (visit, key) = awaitVisit(listOf(clip), 0)
-                assertEquals("Replay", visit.entries.single().description)
-                compose.runOnIdle {
-                    replies += reply("final", "Ready")
-                    linkRestoreKey = key.removePrefix("link/")
-                }
-                assertRestoredLinkFocused(hasText("Info Clip Replay"), index = 1)
+
+        withReply("Preparing", "[Info](https://example.org) [Clip]($clip) [Replay]($clip)") {
+            partialText("Replay").performFirstLinkClick()
+            val (visit, key) = awaitVisit(listOf(clip), 0)
+            assertEquals("Replay", visit.entries.single().description)
+            compose.runOnIdle {
+                replies += reply("final", "Ready")
+                linkRestoreKey = key.removePrefix("link/")
             }
+            assertRestoredLinkFocused(hasText("Info Clip Replay"), index = 1)
         }
     }
 
     @Test
-    fun newReplyRefocusesMovedCardWithoutExpandingEarlierMessages() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun newReplyRefocusesMovedCardWithoutExpandingEarlierMessages() {
         val clip = "/artifacts/recording1.mp4"
         val chart = "/artifacts/frames0001.png"
         ChatListApiFixture().use { api ->
@@ -183,7 +183,8 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun movedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun movedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() {
         val clip = "/artifacts/recording1.mp4"
         val excerpt = "$clip#t=30"
         ChatListApiFixture().use { api ->
@@ -196,13 +197,13 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             }
             card("Full recording").assertIsFocused()
             tag("message_latest").assertDoesNotExist()
-            card("Full recording").performClick()
-            awaitVisit(listOf(clip), 0)
+            card("Full recording").clickAndExpect { awaitVisit(listOf(clip), 0) }
         }
     }
 
     @Test
-    fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() {
         val first = "/artifacts/recordinan.mp4"
         val second = "/artifacts/recordinc0.mp4"
         ChatListApiFixture().use { api ->
@@ -244,8 +245,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(key))
             text("Download").assertIsDisplayed()
-            card("Clip").performClick()
-            awaitVisit(listOf(archive, chart, clip), 2)
+            card("Clip").clickAndExpect { awaitVisit(listOf(archive, chart, clip), 2) }
         }
     }
 
@@ -302,33 +302,32 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun changingClockFormatWhilePreviewIsOpenKeepsFocusOnTheOriginalVideo() {
         val clip = "/artifacts/clip000001.mp4"
         val other = "/artifacts/clip000002.mp4"
         val time = """<time datetime="2026-02-02T18:30:00Z">start</time>"""
-        compose.withKeyboardInput(recreate = true) {
-            withReply("Preparing", "| Clips |\n| --- |\n| $time [A]($clip) [B]($other) |") {
-                text("6:30 PM A B").performFirstLinkClick()
-                val (_, key) = awaitVisit(listOf(clip, other), 0)
-                compose.runOnIdle { clock = clock.copy(pattern = "HH:mm") }
-                // B now occupies A's old position in the displayed text.
-                val cell = hasText("18:30 A B")
-                waitExists(cell, 5_000)
-                compose.runOnIdle { linkRestoreKey = key.removePrefix("link/") }
-                assertRestoredLinkFocused(cell, index = 0)
-            }
+
+        withReply("Preparing", "| Clips |\n| --- |\n| $time [A]($clip) [B]($other) |") {
+            text("6:30 PM A B").performFirstLinkClick()
+            val (_, key) = awaitVisit(listOf(clip, other), 0)
+            compose.runOnIdle { clock = clock.copy(pattern = "HH:mm") }
+            // B now occupies A's old position in the displayed text.
+            val cell = hasText("18:30 A B")
+            waitExists(cell, 5_000)
+            compose.runOnIdle { linkRestoreKey = key.removePrefix("link/") }
+            assertRestoredLinkFocused(cell, index = 0)
         }
     }
 
     private fun withReply(
         earlier: String,
         latest: String,
-        streaming: Boolean = false,
         block: () -> Unit,
     ): Unit =
         ChatListApiFixture().use { api ->
-            showReply(api, earlier, latest, streaming = streaming)
+            showReply(api, earlier, latest)
             block()
         }
 
@@ -358,16 +357,17 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
                 OkouTheme {
                     ConversationMessageRow(
                         conversationTurns(replies, emptySet()).messages.single(),
-                        artifactActions =
+                        artifacts =
                             ChatArtifactActions(
-                                open = { _, _ -> error("Expected a reply preview") },
-                                restoreKey = restoreKey,
-                                restored = { restoreKey = null },
-                                threadId = "thread",
-                                images = images,
-                                openPreview = { visit, key -> opened = visit to key },
-                                mediaGalleryEnabled = mediaGalleryEnabled,
-                            ),
+                                    open = { _, _ -> error("Expected a reply preview") },
+                                    restoreKey = restoreKey,
+                                    restored = { restoreKey = null },
+                                    threadId = "thread",
+                                    images = images,
+                                    openPreview = { visit, key -> opened = visit to key },
+                                    mediaGalleryEnabled = mediaGalleryEnabled,
+                                )
+                                .toConversationPresentation(),
                         links =
                             ConversationLinkActions(
                                 open = { _, _ -> error("Artifact left the reply") },

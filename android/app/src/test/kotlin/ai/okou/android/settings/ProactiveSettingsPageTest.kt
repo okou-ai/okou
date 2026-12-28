@@ -53,16 +53,16 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun firstDisplayAndReturnKeepSettingsScrollAndKeyboardFocus() {
         val fixture = app.proactive
         val release = CountDownLatch(1)
         fixture.beforeMorningRead = { check(release.await(10, TimeUnit.SECONDS)) }
         releaseLatches(release) {
-            withKeyboardProactiveReturn(
+            withProactiveReturn(
                 beforeEnter = { assertTrue(fixture.reads.isEmpty()) },
                 afterReturn = {
-                    clickBack()
-                    desc("Settings").assertIsDisplayed()
+                    clickBackAndExpect { desc("Settings").assertIsDisplayed() }
                 },
             ) {
                 assertDisplayed(title, "These settings apply in “Workspace A”.")
@@ -80,6 +80,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun sourceSwitchesLoadInOrderAndKeepKeyboardFocusThroughRollbackAndBack() {
         val read = CountDownLatch(1)
         val write = CountDownLatch(1)
@@ -88,7 +89,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         fixture.beforeSourceWriteResponse = { check(write.await(10, TimeUnit.SECONDS)) }
         fixture.sourceWriteStatus = 400
         releaseLatches(read, write) {
-            withKeyboardProactiveReturn {
+            withProactiveReturn {
                 waitForNode(switchMatcher("Morning Brief"))
                 awaitFixtureRead("feed-sources")
                 val sourceTitles = listOf("What’s new", "Offers", "System updates")
@@ -115,85 +116,82 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun missingTimezoneOpensTheCurrentSelectionAndSavesAStandardRegionOutsideTheOldList() {
         val fixture = app.proactive
         fixture.morningNeedsTimezone = true
-        compose.withKeyboardInput {
-            openProactive()
-            waitForNode(switchMatcher("Morning Brief")).assertIsNotEnabled().assertIsOff()
-            val trigger = text("Time zone").assertIsDisplayed().focusAndEnter()
-            val matcher =
-                hasText("Time zone") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
-            val heading = node(matcher)
-            val headingBounds = heading.displayedBounds()
-            awaitTimezoneChoice("Shanghai (UTC+8)")
-                .assertIsDisplayed()
-                .assertIsSelected()
-                .assertIsFocused()
-            node(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-                .performScrollToKey(kathmandu)
-            assertEquals(headingBounds, heading.bounds())
-            val choice = timezoneChoice("Kathmandu (UTC+5:45)").focus()
-            fixture.morningNeedsTimezone = false
-            choice.press(Key.Enter)
-            waitIdle { app.snapshotApiPreferences().values.any { it.timezone == kathmandu } }
-            val morning = waitForNode(switchMatcher("Morning Brief", enabled = true))
-            trigger.assertDoesNotExist()
-            morning.assertIsFocused()
-            assertTrue(fixture.writes.isEmpty())
-        }
+
+        openProactive()
+        waitForNode(switchMatcher("Morning Brief")).assertIsNotEnabled().assertIsOff()
+        val trigger = text("Time zone").assertIsDisplayed().focusAndEnter()
+        val matcher =
+            hasText("Time zone") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        val heading = node(matcher)
+        val headingBounds = heading.displayedBounds()
+        awaitTimezoneChoice("Shanghai (UTC+8)")
+            .assertIsDisplayed()
+            .assertIsSelected()
+            .assertIsFocused()
+        node(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToKey(kathmandu)
+        assertEquals(headingBounds, heading.bounds())
+        val choice = timezoneChoice("Kathmandu (UTC+5:45)").focus()
+        fixture.morningNeedsTimezone = false
+        choice.press(Key.Enter)
+        waitIdle { app.snapshotApiPreferences().values.any { it.timezone == kathmandu } }
+        val morning = waitForNode(switchMatcher("Morning Brief", enabled = true))
+        trigger.assertDoesNotExist()
+        morning.assertIsFocused()
+        assertTrue(fixture.writes.isEmpty())
     }
 
     @Test
+    @KeyboardInput
     fun confirmingTimezoneReturnsFocusToSuggestionsWhenOnlySuggestionsNeededIt() {
         val fixture = app.proactive
         fixture.suggestionsEnabled = true
         fixture.cardsEnabled = true
         fixture.suggestionsNeedsTimezone = true
-        compose.withKeyboardInput {
-            openProactive()
-            waitForNode(hasText("Time zone")).focusAndEnter()
-            fixture.suggestionsNeedsTimezone = false
-            confirmFocusedShanghaiTimezone()
-            node(switchMatcher("Suggestions")).assertIsFocused()
-        }
+
+        openProactive()
+        waitForNode(hasText("Time zone")).focusAndEnter()
+        fixture.suggestionsNeedsTimezone = false
+        confirmFocusedShanghaiTimezone()
+        node(switchMatcher("Suggestions")).assertIsFocused()
     }
 
     @Test
+    @KeyboardInput
     fun confirmingTimezoneReturnsFocusToMorningBriefWhenSuggestionsDisappears() {
         val fixture = app.proactive
         fixture.suggestionsNeedsTimezone = true
-        compose.withKeyboardInput {
-            openProactive()
-            val morning = switchMatcher("Morning Brief")
-            waitForNode(morning)
-            waitForNode(hasText("Time zone")).focusAndEnter()
-            fixture.suggestionsEligible = false
-            confirmFocusedShanghaiTimezone()
-            node(switchMatcher("Suggestions")).assertDoesNotExist()
-            node(morning).assertIsFocused()
-        }
+
+        openProactive()
+        val morning = switchMatcher("Morning Brief")
+        waitForNode(morning)
+        waitForNode(hasText("Time zone")).focusAndEnter()
+        fixture.suggestionsEligible = false
+        confirmFocusedShanghaiTimezone()
+        node(switchMatcher("Suggestions")).assertDoesNotExist()
+        node(morning).assertIsFocused()
     }
 
     @Test
+    @KeyboardInput
     fun confirmingTimezoneRestoresFocusWhenMorningBriefFinishesLoadingAfterSuggestionsDisappears() {
         val fixture = app.proactive
         val release = CountDownLatch(1)
         fixture.suggestionsNeedsTimezone = true
         fixture.beforeMorningRead = { check(release.await(10, TimeUnit.SECONDS)) }
         releaseLatches(release) {
-            compose.withKeyboardInput {
-                openProactive()
-                val morning = switchMatcher("Morning Brief")
-                val trigger = waitForNode(hasText("Time zone"))
-                node(morning).assertDoesNotExist()
-                trigger.focusAndEnter()
-                fixture.suggestionsEligible = false
-                confirmFocusedShanghaiTimezone()
-                assertMissing(node(switchMatcher("Suggestions")), node(morning))
-                release.countDown()
-                waitForNode(morning).assertIsFocused()
-            }
+            openProactive()
+            val morning = switchMatcher("Morning Brief")
+            val trigger = waitForNode(hasText("Time zone"))
+            node(morning).assertDoesNotExist()
+            trigger.focusAndEnter()
+            fixture.suggestionsEligible = false
+            confirmFocusedShanghaiTimezone()
+            assertMissing(node(switchMatcher("Suggestions")), node(morning))
+            release.signalAndAwait { waitForNode(morning).assertIsFocused() }
         }
     }
 
@@ -206,28 +204,25 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun reopeningTimezonePickerRestoresScrollAndKeyboardFocusAcrossDismissals() {
         app.proactive.morningNeedsTimezone = true
-        compose.withKeyboardInput {
-            openProactive()
-            waitForNode(switchMatcher("Morning Brief"))
-            val trigger = text("Time zone").assertIsDisplayed().focusAndEnter()
-            awaitTimezoneChoice("Shanghai (UTC+8)")
-                .assertIsDisplayed()
-                .assertIsSelected()
-                .assertIsFocused()
-            node(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToIndex(0)
-            pressDialogBack()
-            trigger.assertIsFocused()
 
-            trigger.press(Key.Enter)
-            timezoneChoice("Shanghai (UTC+8)")
-                .assertIsDisplayed()
-                .assertIsSelected()
-                .assertIsFocused()
-            pressDialogBack()
-            trigger.assertIsFocused()
-        }
+        openProactive()
+        waitForNode(switchMatcher("Morning Brief"))
+        val trigger = text("Time zone").assertIsDisplayed().focusAndEnter()
+        awaitTimezoneChoice("Shanghai (UTC+8)")
+            .assertIsDisplayed()
+            .assertIsSelected()
+            .assertIsFocused()
+        node(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToIndex(0)
+        pressDialogBack()
+        trigger.assertIsFocused()
+
+        trigger.press(Key.Enter)
+        timezoneChoice("Shanghai (UTC+8)").assertIsDisplayed().assertIsSelected().assertIsFocused()
+        pressDialogBack()
+        trigger.assertIsFocused()
     }
 
     @Test
@@ -326,8 +321,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
             openProactive()
             waitForNode(switchMatcher("Morning Brief", enabled = true)).performClick().assertIsOn()
             assertTrue(requestGate.started.await(5, TimeUnit.SECONDS))
-            clickBack()
-            waitExists(hasText("Default model") and hasClickAction())
+            clickBackAndExpect { waitExists(hasText("Default model") and hasClickAction()) }
 
             requestGate.release.countDown()
             waitForNode(hasText(str(SettingsR.string.settings_morning_brief_save_failed)))
@@ -348,26 +342,27 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     }
 
     @Test
-    fun partialSuggestionsSheetFocusesFirstOptionOnlyInKeyboardMode() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun partialSuggestionsSheetFocusesFirstOptionOnlyInKeyboardMode() {
         app.proactive.cardsEnabled = true
         openProactive()
         waitForNode(hasText("Partially enabled")).performClick()
         text("Turn both on").assertDisplayedAndFocused()
     }
 
-    private fun withKeyboardProactiveReturn(
+    private fun withProactiveReturn(
         beforeEnter: () -> Unit = {},
         afterReturn: () -> Unit = {},
         block: () -> Unit,
-    ) = compose.withKeyboardInput {
+    ) {
+
         openOverview()
         beforeEnter()
         val entry = text(title).performScrollTo().focus()
         val entryBounds = entry.assertIsFocused().bounds()
         entry.press(Key.Enter)
         block()
-        clickBack()
-        entry.assertIsFocused().assertIsDisplayed()
+        clickBackAndExpect { entry.assertIsFocused().assertIsDisplayed() }
         assertEquals(entryBounds, entry.bounds())
         afterReturn()
     }

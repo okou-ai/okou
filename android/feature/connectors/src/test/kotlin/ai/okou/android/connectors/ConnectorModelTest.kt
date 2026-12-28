@@ -27,6 +27,7 @@ internal abstract class ConnectorModelTestFixture {
 
     protected suspend fun withMainModel(
         main: CoroutineDispatcher,
+        transportDispatcher: CoroutineDispatcher = Dispatchers.IO,
         configure: (ConnectorApiFixture) -> Unit = {},
         includeGrantExamples: Boolean = false,
         includeStravaExample: Boolean = false,
@@ -42,7 +43,11 @@ internal abstract class ConnectorModelTestFixture {
         },
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ): Unit =
-        ConnectorApiFixture(includeGrantExamples, includeStravaExample = includeStravaExample)
+        ConnectorApiFixture(
+                includeGrantExamples,
+                includeStravaExample = includeStravaExample,
+                transportDispatcher = transportDispatcher,
+            )
             .use { fixture ->
                 configure(fixture)
                 Dispatchers.setMain(main)
@@ -168,6 +173,11 @@ internal abstract class ConnectorModelTestFixture {
         setOpen(true)
     }
 
+    protected fun ConnectorModel.invalidateTarget(
+        target: Target,
+        accountAccessChanged: Boolean = false,
+    ) = invalidateRealtime(setOf(target), accountAccessChanged, resync = false)
+
     protected suspend fun ConnectorModel.awaitProblem(problem: Problem) = await {
         it.action?.problem == problem && !it.action.busy
     }
@@ -267,8 +277,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 assertEquals(Duration.ZERO, dispatch.elapsedNow())
 
                 clock += 1.seconds
-                initialGate.release.countDown()
-                retryGate.started.awaitReady()
+                initialGate.release.signalAndAwait { retryGate.started.awaitReady() }
                 assertEquals(dispatch, model.uiState.value.matches?.entries?.startedAt)
                 assertEquals(1.seconds, dispatch.elapsedNow())
 
@@ -332,8 +341,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             assertEquals(restored.detail, model.uiState.value.detail)
 
             model.enterDirectoryTab(ConnectorDirectoryScope.All)
-            assertNull(model.uiState.value.browse.data)
-            assertNull(model.uiState.value.connected.data)
+            assertAllNull(model.uiState.value.browse.data, model.uiState.value.connected.data)
             assertEquals(restored.detail, model.uiState.value.detail)
 
             model.hidePermissions()
@@ -342,9 +350,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             assertNull(model.uiState.value.permissionGrants.data)
             model.reopen()
             val expired = model.uiState.value
-            assertNull(expired.browse.data)
-            assertNull(expired.connected.data)
-            assertNull(expired.detail.data)
+            assertAllNull(expired.browse.data, expired.connected.data, expired.detail.data)
             assertTrue(expired.accountsFor(CONNECTOR_CALENDAR).isEmpty())
 
             model.resume()
@@ -461,8 +467,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 val replacement = model.await { it.detail.startedAt != null }
                 assertTrue(pending.detail.startedAt !== replacement.detail.startedAt)
                 reply.countDown()
-                val loaded = model.await { it.detail.data?.entry?.slug == "slack" }
-                assertNull(loaded.detail.startedAt)
+                assertNull(model.await { it.detail.data?.entry?.slug == "slack" }.detail.startedAt)
             }
         }
     }
@@ -480,14 +485,12 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             model.select(gmailTarget)
             assertEquals("gmail", model.uiState.value.detail.data?.entry?.slug)
             val unavailable = model.await { it.detail.failure != null }
-            assertNull(unavailable.detail.data)
-            assertNull(unavailable.permissions.data)
+            assertAllNull(unavailable.detail.data, unavailable.permissions.data)
 
             model.select(slackTarget)
             model.pause()
             model.select(gmailTarget)
-            assertNull(model.uiState.value.detail.data)
-            assertNull(model.uiState.value.permissions.data)
+            assertAllNull(model.uiState.value.detail.data, model.uiState.value.permissions.data)
             assertEquals(ConnectorReadFailure.Unavailable, model.uiState.value.detail.failure)
             assertEquals(ConnectorReadFailure.Unavailable, model.uiState.value.permissions.failure)
         }
@@ -672,8 +675,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         ) { fixture, model ->
             assertNull(model.await { it.browse.failureRound != null }.browse.data)
             resumeWithGatedDiscovery(fixture, model) { pending ->
-                assertNull(pending.browse.failure)
-                assertNull(pending.browse.data)
+                assertAllNull(pending.browse.failure, pending.browse.data)
             }
             assertNull(model.await { it.browse.data != null }.browse.failureRound)
         }
@@ -732,8 +734,9 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 it.rejectCustomConnectorsStatus = 403
             },
         ) { fixture, model, releaseGates ->
-            // Queue trailing refreshes on all three directory slots before 403 arrives.
+            // Resync must preserve all three in-flight denials and stop their queued reads.
             model.enterDirectoryTab(ConnectorDirectoryScope.All)
+            model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
             releaseGates()
 
             val settled = model.await {
@@ -744,8 +747,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     it.connected.startedAt == null &&
                     it.customConnectors.startedAt == null
             }
-            assertNull(settled.browse.data)
-            assertNull(settled.connected.data)
+            assertAllNull(settled.browse.data, settled.connected.data)
             assertNull(settled.customConnectors.data)
             assertEquals(1, fixture.defaultDiscoveryRequests.get())
             assertEquals(1, fixture.overviewRequests.get())
@@ -783,6 +785,104 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
+    @Test
+    fun cancellingAuthorizationCoalescesAccountChangesReceivedDuringTheAttempt() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            repeat(2) { model.invalidateTarget(calendarTarget) }
+
+            dismissAndVerifyCalendarRefresh(fixture, model, readsBeforeDismissal = 1)
+        }
+
+    @Test
+    fun cancellingAuthorizationResumesInterruptedAccountRefreshesWithExistingData() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            val started = CountDownLatch(2)
+            val release = CountDownLatch(1)
+            fixture.overviewReplyStarted = started
+            fixture.overviewReplyGate = release
+            fixture.onAccountListReply = { started.signalAndAwait { release.await() } }
+            releaseLatches(release) {
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                model.invalidateTarget(calendarTarget)
+                started.awaitReady()
+                model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
+            }
+
+            dismissAndVerifyCalendarRefresh(fixture, model, readsBeforeDismissal = 2)
+        }
+
+    private suspend fun dismissAndVerifyCalendarRefresh(
+        fixture: ConnectorApiFixture,
+        model: ConnectorModel,
+        readsBeforeDismissal: Int,
+    ) {
+        val pending = model.uiState.value
+        assertNotNull(pending.currentAccount(CONNECTOR_CALENDAR_PRIMARY))
+        assertEquals(2, pending.connected.data?.get(calendarTarget)?.accounts?.size)
+        assertEachCount(
+            readsBeforeDismissal,
+            fixture.scopedAccountReads(),
+            fixture.overviewRequests.get(),
+        )
+
+        model.dismissAction()
+
+        val refreshed = model.await {
+            it.connected.confirmedAt != pending.connected.confirmedAt &&
+                it.accounts.data?.singleOrNull()?.id == CONNECTOR_CALENDAR_SECONDARY
+        }
+        assertAllNull(refreshed.action, refreshed.currentAccount(CONNECTOR_CALENDAR_PRIMARY))
+        val remaining = refreshed.accountsFor(calendarTarget).single()
+        assertEquals(CONNECTOR_CALENDAR_SECONDARY, remaining.id)
+        assertEquals(
+            remaining.id,
+            refreshed.connected.data?.get(calendarTarget)?.accounts?.singleOrNull()?.id,
+        )
+        assertEachCount(
+            readsBeforeDismissal + 1,
+            fixture.scopedAccountReads(),
+            fixture.overviewRequests.get(),
+        )
+        assertEquals(1, fixture.oauthStartRequests.get())
+    }
+
+    @Test
+    fun cancellingAuthorizationAfterAnotherServiceChangesOnlyRefreshesTheOverview() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.await {
+                it.accountsFor(slackTarget).singleOrNull()?.status == AccountStatus.Reauthorize
+            }
+            model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
+            fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
+            model.invalidateTarget(slackTarget)
+            model.dismissAction()
+
+            val updated = model.await { it.connected.data?.containsKey(slackTarget) == false }
+            assertEquals(2, updated.accountsFor(calendarTarget).size)
+            assertEquals(1, fixture.scopedAccountReads())
+            assertEquals(2, fixture.overviewRequests.get())
+        }
+
+    @Test
+    fun switchingServicesDuringAuthorizationRefreshesTheOverviewWithoutReopeningTheOldList() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            model.invalidateTarget(calendarTarget)
+            model.select(slackTarget)
+
+            val updated = model.await {
+                it.accounts.data?.singleOrNull()?.id == CONNECTOR_SLACK_ACCOUNT &&
+                    it.connected.data?.get(calendarTarget)?.accounts?.size == 1
+            }
+            assertEquals(slackTarget, updated.target)
+            assertNull(updated.action)
+            assertEachCount(1, fixture.scopedAccountReads(), fixture.scopedAccountReads("slack"))
+            assertEquals(2, fixture.overviewRequests.get())
+        }
+
     @Test
     fun cancellingAuthorizationResumesDirectoryAndReopenedDetailReads() {
         val reply = CountDownLatch(1)
@@ -1174,6 +1274,38 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
 }
 
 internal class ConnectorNativeAuthorizationReturnTest : ConnectorModelTestFixture() {
+    @Test
+    fun onlyTheMatchingLinkSubmitsTheProofAndDuplicateLinksOnlyCheckTheReceipt() =
+        withModel("gmail") { fixture, model ->
+            model.startBrowserAuth(open = true, verifyUrl = true)
+            val ticket = "t".repeat(43)
+            assertFalse(
+                model.onNativeAuthorizationReturn("99999999-9999-4999-8999-999999999999", ticket),
+            )
+            assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT, ticket))
+            model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT, ticket)
+            assertEquals(
+                CONNECTOR_GMAIL_ACCOUNT,
+                model.awaitAuthorized().action?.target?.connectionId,
+            )
+            assertEquals(listOf(ticket), fixture.oauthReturnTickets.toList())
+            assertTrue(fixture.oauthCompletionRequests.get() >= 1)
+        }
+
+    @Test
+    fun aDeniedBrowserReturnAllowsANewStartInsteadOfVerifyingAnImpossibleReceipt() =
+        withModel("gmail") { fixture, model ->
+            fixture.denyBrowserReturn = true
+            model.startBrowserAuth(open = true)
+            val ticket = "t".repeat(43)
+            assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT, ticket))
+            val failed = model.awaitProblem(Problem.Failed)
+            assertNull(failed.action?.authorization)
+            assertFalse(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT, ticket))
+            assertEquals(listOf(ticket), fixture.oauthReturnTickets.toList())
+            assertEquals(0, fixture.oauthCompletionRequests.get())
+        }
+
     @Test
     fun nativeAuthorizationReturnWakesImmediateReceiptCheckOnlyForMatchingAttempt() =
         withModel("gmail") { fixture, model ->

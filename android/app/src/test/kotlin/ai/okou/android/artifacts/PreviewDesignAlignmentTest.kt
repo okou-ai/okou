@@ -43,22 +43,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     private fun waitOne(matcher: SemanticsMatcher) = waitExists(matcher, 5_000)
 
-    private fun withMediaPlayers(
-        players: FakeMediaPlayerRegistry = FakeMediaPlayerRegistry(),
-        manualClock: Boolean = false,
-        block: (FakeMediaPlayerRegistry) -> Unit,
-    ) {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        app.mediaPlayerFactory = players.factory()
-        if (manualClock) compose.mainClock.autoAdvance = false
-        try {
-            block(players)
-        } finally {
-            if (manualClock) compose.mainClock.autoAdvance = true
-            app.mediaPlayerFactory = null
-        }
-    }
-
     private fun withArtifactCatalog(
         customize: (ChatListApiFixture) -> Unit = {},
         block: (ArtifactApiFixture, CatalogModel) -> Unit,
@@ -130,8 +114,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     private fun triggerErrorAndRecover(players: FakeMediaPlayerRegistry, replace: () -> Unit) {
         val playLabel = string(MediaR.string.artifact_play)
         val previewFailedLabel = string(MediaR.string.artifact_preview_unavailable)
-        desc(playLabel).performClick()
-        waitIdle(5_000) { players.current != null }
+        desc(playLabel).clickAndExpect { waitIdle(5_000) { players.current != null } }
         onIdle { checkNotNull(players.current).emitGenericError() }
         waitOne(hasText(previewFailedLabel))
         onIdle(replace)
@@ -159,57 +142,55 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         File(temporary.root, name).apply { writeBytes(bytes) }
 
     @Test
-    fun audioBufferingKeepsControlsMountedPreservesFocusAndShowsBufferingRingAfter250ms() =
-        compose.withKeyboardInput {
-            withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
-                players ->
-                val url = "https://cdn.example.test/briefing.mp3"
-                val source = mediaArtifactSource("aud-1", "Briefing", url, video = false)
-                setInteractiveContent(withLifecycle = true) {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
-                        AudioArtifactPreview(
-                            source,
-                            active = true,
-                            playerOpened = remember { mutableStateOf(false) },
-                            playbackPosition = remember { mutableLongStateOf(0L) },
-                            onPlaybackFailure = {},
-                        )
-                    }
+    @KeyboardInput
+    fun audioBufferingKeepsControlsMountedPreservesFocusAndShowsBufferingRingAfter250ms() {
+        withFakeMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
+            players ->
+            val url = "https://cdn.example.test/briefing.mp3"
+            val source = mediaArtifactSource("aud-1", "Briefing", url, video = false)
+            setInteractiveContent(withLifecycle = true) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    AudioArtifactPreview(
+                        source,
+                        active = true,
+                        playerOpened = remember { mutableStateOf(false) },
+                        playbackPosition = remember { mutableLongStateOf(0L) },
+                        onPlaybackFailure = {},
+                    )
                 }
-                advanceFrameAndIdle()
-                desc(string(MediaR.string.artifact_play)).performClick()
-                advanceAndIdle(100L)
-                val pauseButton = desc(string(MediaR.string.artifact_pause))
-                pauseButton.assertIsDisplayed()
-                pauseButton.focus()
-                pauseButton.assertIsFocused()
-                val boundsBefore = tag("artifact_audio_player").bounds()
-                tag("artifact_audio_buffering").assertDoesNotExist()
-                advanceAndIdle(250L)
-                assertPoliteLiveRegion(
-                    "artifact_audio_buffering",
-                    string(MediaR.string.artifact_preview_loading),
-                )
-                val bufferingNode = tag("artifact_audio_buffering").fetchSemanticsNode()
-                val pauseNode = pauseButton.fetchSemanticsNode()
-                val slotSiblings = checkNotNull(pauseNode.parent).children.map { it.id }
-                assertTrue(
-                    "Expected buffering indicator behind Play/Pause for TalkBack Explore-by-Touch",
-                    slotSiblings.indexOf(bufferingNode.id) in
-                        0 until slotSiblings.indexOf(pauseNode.id),
-                )
-                pauseButton.assertDisplayedAndFocused()
-                desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
-                assertEquals(boundsBefore, tag("artifact_audio_player").bounds())
-                pauseButton.performClick()
-                advanceFrameAndIdle()
-                assertFalse(checkNotNull(players.current).playWhenReady)
             }
+            advanceFrameAndIdle()
+            desc(string(MediaR.string.artifact_play)).performClick()
+            advanceAndIdle(100L)
+            val pauseButton = desc(string(MediaR.string.artifact_pause))
+            pauseButton.assertIsDisplayed()
+            pauseButton.focus()
+            pauseButton.assertIsFocused()
+            val boundsBefore = tag("artifact_audio_player").bounds()
+            tag("artifact_audio_buffering").assertDoesNotExist()
+            advanceAndIdle(250L)
+            val contentDescription = string(MediaR.string.artifact_preview_loading)
+            assertPoliteLiveRegion("artifact_audio_buffering", contentDescription)
+            val bufferingNode = tag("artifact_audio_buffering").fetchSemanticsNode()
+            val pauseNode = pauseButton.fetchSemanticsNode()
+            val slotSiblings = checkNotNull(pauseNode.parent).children.map { it.id }
+            assertTrue(
+                "Expected buffering indicator behind Play/Pause for TalkBack Explore-by-Touch",
+                slotSiblings.indexOf(bufferingNode.id) in
+                    0 until slotSiblings.indexOf(pauseNode.id),
+            )
+            pauseButton.assertDisplayedAndFocused()
+            desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
+            assertEquals(boundsBefore, tag("artifact_audio_player").bounds())
+            pauseButton.performClick()
+            advanceFrameAndIdle()
+            assertFalse(checkNotNull(players.current).playWhenReady)
         }
+    }
 
     @Test
     fun videoEdgeOverlayRendersAboveControlsBarWithoutOverlapAt200PercentFontScale() =
-        withMediaPlayers(FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)) { _ ->
+        withFakeMediaPlayers(FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)) { _ ->
             val url = "https://cdn.example.test/clip.mp4"
             val source = mediaArtifactSource("vid-edge", "Long clip", url, video = true)
             renderVideoPage(
@@ -255,9 +236,9 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             val title = tag("artifact_preview_title")
             waitForTextOnMain(fixture.summary.title)
             title.assertIsDisplayed().assertTextEquals(fixture.summary.title)
-            compose.runOnIdle { threadState.value = CHAT_PERSONAL }
+            onIdle { threadState.value = CHAT_PERSONAL }
             waitForTextOnMain(fixture.summary.title)
-            compose.runOnIdle {
+            onIdle {
                 linkState.value =
                     ChatAttachmentReference("att-1", "report.txt", "text/plain")
                         .attachmentPreviewId()
@@ -403,7 +384,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     @Test
     fun videoViewerRecoversOnReplacementLocalFileAndUsesVideoUnavailableForUnavailableProblem() =
-        withMediaPlayers { players ->
+        withFakeMediaPlayers { players ->
             val firstFile = tempFile("first.mp4", 1, 2)
             val secondFile = tempFile("second.mp4", 3, 4)
             val firstSource = ViewerMediaSource.Local(LocalFileState.Ready(firstFile))
@@ -422,8 +403,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     @Test
     fun videoBufferingShowsPoliteBufferingRingOnControlsDuringInitialAndMidPlaybackRebuffering() =
-        withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) { players
-            ->
+        withFakeMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
+            players ->
             val url = "https://cdn.example.test/stream.mp4"
             val source = mediaArtifactSource("vid-buf", "Stream clip", url, video = true)
             val pauseLabel = string(MediaR.string.artifact_pause)
@@ -434,16 +415,14 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             assertDisplayed(tag("artifact_video_controls"), desc(pauseLabel))
             tag("artifact_video_buffering").assertDoesNotExist()
             advanceAndIdle(250L)
-            assertPoliteLiveRegion(
-                "artifact_video_buffering",
-                string(MediaR.string.artifact_preview_loading),
-            )
+            val contentDescription = string(MediaR.string.artifact_preview_loading)
+            assertPoliteLiveRegion("artifact_video_buffering", contentDescription)
             desc(pauseLabel).assertIsDisplayed()
-            compose.runOnIdle { checkNotNull(players.current).emitReady() }
+            onIdle { checkNotNull(players.current).emitReady() }
             advanceFrameAndIdle()
             tag("artifact_video_buffering").assertDoesNotExist()
             // Mid-playback/seek rebuffering shows the same delayed polite indicator on controls.
-            compose.runOnIdle { checkNotNull(players.current).emitBuffering() }
+            onIdle { checkNotNull(players.current).emitBuffering() }
             advanceAndIdle(100L)
             tag("artifact_video_buffering").assertDoesNotExist()
             advanceAndIdle(250L)
@@ -453,7 +432,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     @Test
     fun hybridArtifactAudioResetsFailureOnReplacementLocalFileAndShowsLoadingSkeletonDuringLocalCheck() =
-        withMediaPlayers { players ->
+        withFakeMediaPlayers { players ->
             val firstFile = tempFile("first.m4a", 1, 2)
             val secondFile = tempFile("second.m4a", 3, 4)
             val checkStarted = CountDownLatch(1)
@@ -461,8 +440,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             val blockingFile =
                 object : File(temporary.root, "slow.m4a") {
                     override fun isFile(): Boolean {
-                        checkStarted.countDown()
-                        releaseCheck.await(5, TimeUnit.SECONDS)
+                        checkStarted.signalAndAwait { releaseCheck.await(5, TimeUnit.SECONDS) }
                         return true
                     }
 
@@ -612,7 +590,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             val sourceUnavailable = string(MediaR.string.artifact_preview_source_unavailable)
             val accessDenied = string(MediaR.string.artifact_access_denied)
             fun showVisit(id: String, title: String, kind: ArtifactKind, errorText: String) {
-                compose.runOnIdle { visitState.value = singleVisit(id, title, kind) }
+                onIdle { visitState.value = singleVisit(id, title, kind) }
                 waitForTextOnMain(errorText)
             }
             fun clickMenuSource(menuDesc: String, expectedCount: Int) {

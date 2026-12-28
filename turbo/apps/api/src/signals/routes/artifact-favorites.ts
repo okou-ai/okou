@@ -98,6 +98,13 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const query = get(queryOf(artifactFavoritesContract.list));
+  // A retired Project filter must never widen to the whole workspace.
+  if (query.projectId) {
+    return {
+      status: 200 as const,
+      body: { projectId: query.projectId, favorites: [], nextCursor: null },
+    };
+  }
   const result = await set(
     listArtifactFavorites$,
     {
@@ -112,10 +119,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   return result
     ? {
         status: 200 as const,
-        body: {
-          ...result,
-          ...(query.projectId ? { projectId: query.projectId } : {}),
-        },
+        body: result,
       }
     : badRequestMessage("Favorite cursor does not match this query");
 });

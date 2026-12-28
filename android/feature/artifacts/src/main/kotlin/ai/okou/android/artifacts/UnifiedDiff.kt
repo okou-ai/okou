@@ -88,7 +88,18 @@ internal fun indexUnifiedDiff(source: String, displayText: String): UnifiedDiff?
         val end = displayText.indexOf('\n', start).let { if (it < 0) displayText.length else it }
         offset = end + 1
         fun mark(kind: DiffLine) {
-            bands.add(DiffBand(start, end - 1, kind))
+            val previous = bands.lastOrNull()
+            // Adjacent edits have just one LF after the inclusive last offset. Headers
+            // keep their own bounds so a jump can mark exactly one of them.
+            if (
+                (kind == DiffLine.Added || kind == DiffLine.Removed) &&
+                    previous?.kind == kind &&
+                    start == previous.last + 2
+            ) {
+                bands[bands.lastIndex] = DiffBand(previous.start, end - 1, kind)
+            } else {
+                bands.add(DiffBand(start, end - 1, kind))
+            }
         }
 
         val file = section

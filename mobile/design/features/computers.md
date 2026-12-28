@@ -17,11 +17,11 @@ card per computer (borderless `CardFill` on Android; `Card` on
 `GroupedBackground` on iOS; `20`-unit radius, `10` apart, `12` padding and
 spacing):
 
-- **Header row (opens detail):** A `56`-wide computer illustration without a
-  tile (a display for shared computers and unknown software, a Mac mini
-  illustration when the display name contains `mac mini` or the standard Mac
-  illustration for other Okou Desktop Macs, a server for Okou Node, or a
-  `smartphone` glyph for a linked Android host), the name on at most two lines,
+- **Header row (opens detail):** A `56`-wide device illustration without a
+  tile (a phone illustration for a linked Android host, a display for shared
+  computers and unknown software, a Mac mini illustration when the display name
+  contains `mac mini` or the standard Mac illustration for other Okou Desktop
+  Macs, or a server for Okou Node), the name on at most two lines,
   the muted status line after a
   `6`-unit dot (`Success` green when online, muted otherwise, omitted for shared
   computers), and a trailing chevron.
@@ -37,10 +37,124 @@ spacing):
   and a primary filled `Connect a computer` button (or the workspace computer
   limit notice when full).
 
-A linked Android host uses the `smartphone` glyph in the directory and detail
-header. It counts toward the owner's device limit. Show presence, last seen,
-rename, and delete; keep desktop/terminal sessions, New chat, computer updates,
-sharing, and general computer access controls off the phone entry.
+A linked Android host uses the phone illustration in the directory and detail
+header (small icon slots such as search results and notifications keep the
+monochrome `smartphone` glyph). It counts toward the owner's device limit. Show
+presence, last seen, rename, and delete. Show the owner's
+[agent access policy](#agent-access-policy) when provided and offer **Stop
+network access** while forwarding is active. Keep desktop and terminal sessions,
+computer updates, and sharing off the phone entry.
+
+### This phone on Android
+
+Show **This phone** in its own top section above **My computers** in the
+unfiltered `All` and `My computers` lists in every Android build, driven by
+local installation state without waiting for workspace readiness or the remote
+directory. It uses no slot until registration. While the top **This phone**
+section is shown, keep this installation's card in place across unlinked,
+linked, online, paused, offline, and unlinking states (showing the server name
+when linked or the device model before linking, and showing the agent access
+summary line whenever an active grant applies), exclude only this installation's
+owned Android host from **My computers** below (leaving any other linked Android
+phones in **My computers**), and annotate a finite **My computers** quota as
+`used / limit · includes this phone` while this phone occupies a slot. When
+searching, collapse the top section and match this phone inside **My computers**
+with the `· This phone` label; hide it in `Shared with me`. A matching name or a
+shared row never gets local controls. The active workspace is implicit.
+
+- The grouped detail header uses the phone illustration, device name, local status
+  and actions. Only a ready host is online. A connecting host can be
+  cancelled. A reconnecting host stays stoppable. Keep the filled **Go
+  offline** and outlined **Pause** actions together, stacked for narrow
+  layouts and large text. Pausing retains the original deadline.
+- Confirm the first slot use in a sheet. Duration defaults to one hour, with
+  30 minutes and four hours as alternatives. If a refreshed directory confirms
+  another client removed this phone, ask again before using a new slot. Keep
+  the open detail on this phone when its ID changes. Once removal is confirmed,
+  stop any session or pending start for the removed device, dismiss any open
+  unlink confirmation and hide both **Unlink** actions and the slot note.
+  Later refreshes without the old device must let a newly confirmed start
+  proceed. A failed or superseded directory read preserves the last confirmed
+  link state. The connection group shows the
+  local cutoff time and live connection count. Choosing another duration
+  resets the cutoff from now. Going online grants no access. Keep revocation
+  available while identifying this phone and afterwards. Offer new access
+  durations once this phone's link state is known and healthy. Show
+  **File access** with the folder count or **None added** even while offline.
+  Explain that local network access is unavailable. Omit the local Android
+  version row.
+- Ask for notification permission on activation. Background sessions show
+  status, cutoff and **Go offline** in a private notification. Explain that
+  dismissing it takes this phone offline immediately. While starting, show
+  **Cancel** and explain that dismissal cancels the start. Dismissal on
+  supported systems and blocking notifications for Okou or **This phone**
+  end the session. If the notification cannot be shown, offer an explicit in-app
+  session that ends when the last window leaves the foreground. If this
+  choice needs a slot confirmation, the sheet explains that leaving the
+  app or locking the screen takes the phone offline.
+- Only when online with a background session and Android explicitly reports
+  a background restriction, replace the usual background note below the
+  controls with **Background activity restricted**. Explain the risk of
+  disconnection. **Open settings** opens Okou's app info. **Not now** folds
+  the warning into **Background activity · Restricted** in **Connection** for
+  this session, including pauses and reconnects. That row opens a sheet
+  recommending **Optimized** first. Mention **Unrestricted** and its battery
+  cost only for recurring disconnects. Leave device-wide Battery Saver alone.
+  Recheck on return. Keep the previous presentation if still restricted and
+  remove both entry points otherwise. Never restart or extend a session or
+  change access as a result of visiting settings.
+- Going offline needs no confirmation. It retains the link and slot. The
+  inline **Unlink** action in the offline slot note opens the same destructive
+  confirmation as the overflow menu. On cancellation, return keyboard focus
+  to the entry that opened the dialog once it is available again. Cancel the
+  return if the phone is no longer linked or the user focuses another control
+  in the list or detail pane while waiting.
+  Keep a failed removal retryable. Remove the entry only after confirmed
+  deletion. If the phone then fails to clear its saved link, keep the detail
+  open and retry only local cleanup.
+  Switching workspaces, signing out and expiry end the session. Opening the
+  page never restarts it.
+
+#### File access on this phone
+
+- While reading folders, show the grouped folder layout and reserve the
+  bottom action area. Keep the chevron slot at the end of each row and
+  move the access value below the folder source on narrow cards or at
+  large text sizes, just as in the loaded list.
+- Open **File access** from the local phone detail. Use the grouped settings
+  page and standard Back action. For an empty list, show the Okou carrying a
+  folder illustration, a brief explanation and **Add folder**. With folders,
+  show each name, storage provider and access level, keep **Add folder** below
+  the list and omit the illustration. Use text with icons for unavailable
+  locations. Allow long labels and large text to wrap. While offline or
+  paused, explain that access has stopped and link back to **This phone**.
+  When online, link to **Agent access** for a confirmed ask or block policy.
+- If the folder list fails to load, show `Couldn’t load folders` above one
+  `Try again` button. Keep individual folder errors with the affected action.
+- If a shared folder keeps its system permission after a rename, show its
+  new name on refresh. Keep the same access settings and ongoing transfers.
+- **Add folder** opens the Android folder picker. Confirm the folder and its
+  subtree in an Okou sheet before sharing. Cancelling either step leaves
+  existing access intact. Reject duplicates and parent/child overlaps. An
+  authorized agent can only use these folders when the phone is online.
+  Selecting a folder grants no chat access by itself.
+- Offer **Read only** at confirmation and in folder details. Default to read
+  and write when the system grants it and files can be replaced atomically.
+  Explain that agents can read, edit and replace files, create and rename
+  files and folders, move them between writable selections on the same
+  storage, and permanently delete folders with their contents. This uses
+  the existing read and write choice. When storage cannot support
+  atomic writes, show a locked read-only row with the reason. Enabling read-only
+  stops pending changes and leaves reads available. Show ongoing reads and
+  writes on the folder and in its sheet.
+- Keep an inaccessible folder in the list. For lost permission, **Select
+  again** requires the original folder and retains the read-only choice.
+  For temporary storage failures, offer **Retry**. **Remove folder** works
+  offline and with lost permission. Confirm that transfers stop and files
+  stay on the phone. Leave other workspaces' selections intact.
+- Pausing, going offline, expiry and leaving the workspace stop transfers.
+  The selection persists on this installation for this workspace until
+  removal or unlinking. The chat file picker remains separate.
 
 ### Platform differences (Catalog)
 
@@ -58,11 +172,14 @@ sharing, and general computer access controls off the phone entry.
     [secondary-filter menu](../shared/components.md#search-bars-and-filters),
     tinting the filter button when narrowed to `My computers` or
     `Shared with me`.
-  - **Default `All` (blank query):** Shows `My computers` (`used / limit`), then
-    `Shared with me`, then [Okou Cloud Computers](#okou-cloud-computers). While
-    computers load or fail, the skeleton or failure stands in their place above
-    the cloud card. Hides Okou Cloud Computers when a search query is active or
-    scope is narrowed.
+  - **Default `All` (blank query):** Shows `This phone`, then `My computers`
+    (`used / limit`, or `used / limit · includes this phone` when this phone is
+    linked), then `Shared with me`, then
+    [Okou Cloud Computers](#okou-cloud-computers). While computers load or fail,
+    the skeleton or failure stands in their place between `This phone` and the
+    cloud card. Hides `This phone` when a search query is active or scope is
+    narrowed to `Shared with me`, and hides Okou Cloud Computers whenever a
+    search query is active or scope is narrowed.
   - Card status also displays `Update available` or `Updating…` when applicable.
   - **Additional empty states:** `No shared computers` when `Shared with me` is
     empty (offering tonal `Show all computers` to reset scope to `All`), and
@@ -178,7 +295,7 @@ search query is empty: a Material filled card at the large (`20dp`) radius in
   a `TonalFill` card at the `16dp` chat radius, a muted `16dp` `clock` glyph,
   and one `bodySmall` muted sentence, never a colored fill:
   `All cloud computers are busy. New messages wait until a slot opens.`
-- **Manage limit** is an ink (`OnSurface`) text action, never amber.
+- **Manage limit** uses the shared [text button](../shared/components.md#tool-directories-and-actions) style.
 - **My active chats:** List the current member’s locally synchronized running
   chats below the Cloud Computers card (staying visible even while cloud
   concurrency is loading or failed) with the count beside the heading. Each
@@ -230,6 +347,11 @@ probes.
 ### Platform differences (Computer detail)
 
 - **Android:**
+  - Show the loading picture, name, status and session action area in the
+    same inset card as the computer identity. Reserve one line for the name
+    and one for the status badge, including its dot. Measure both session
+    buttons at the current text size, including when they stack.
+    Keep their labels and actions hidden until the computer is available.
   - Full screen on phone with
     [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
     right pane on wide two-pane layouts with `Select a computer` placeholder
@@ -240,6 +362,10 @@ probes.
     `Running` spinner with `Updating…` in flight).
   - `Sharing` in `Connection details` opens the editable
     [Sharing panel](#sharing-rename-and-delete) when the member may change it.
+  - When returning to `Update`, `Sharing`, or the access row, wait until the
+    original control is enabled before restoring keyboard focus. Cancel the
+    return if the action disappears or the user focuses another control in
+    either pane.
   - `Manage computer` menu lists `New chat` and `System usage`, a separator,
     then `Rename computer` and destructive `Delete computer` for owned
     computers.
@@ -309,7 +435,10 @@ probes.
 - Choosing a duration first advances the sheet/panel to `Allow agent access?`:
   the computer, the duration, and what the agent will be able to do. Only
   `Confirm access` grants it; `Choose a different duration` and Back return to
-  the choices.
+  the choices. On Android, restore keyboard focus to the selected duration
+  if it is still offered. If the choices are temporarily disabled, wait
+  until they are enabled again. After applying a choice, return keyboard focus
+  to the access row once the save finishes.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not.
 - **Android:** Surfaces workspace duration limit rejections
@@ -390,15 +519,55 @@ iOS, outdated computers surface the Help card message
 
 ## Verification
 
+- On Android, check the computer picture keeps its position on cold opens in
+  both pane sizes. With large text, check that a one-line name and status
+  keep the stacked Desktop and Terminal actions in place. Check folder
+  loading gives way to the list or empty state.
 - Verify `My computers` (`used / limit`) above `Shared with me`, recent-access
   sorting within each section, owned host live
   presence probing (never probing shared hosts), isolated per-host degradation,
-  the `20`-radius computer card (including the Mac mini vs. standard Mac
-  illustrations), Android host (`smartphone` glyph, hidden
-  session/access/sharing controls), `Connect a computer` baseline checking with
+  the `20`-radius computer card (including the Mac mini, standard Mac, display,
+  server, and phone illustrations), Android host (phone illustration, owner
+  access policy and network revocation where applicable, no desktop, terminal,
+  or sharing controls; on Android, fixed top `This phone` section independent of
+  workspace readiness, filtering only this phone from `My computers`, and
+  `used / limit · includes this phone` when linked), `Connect a computer`
+  baseline checking with
   `No new computer found. Check the workspace and try again.`, two-step
   `Allow agent access?` duration confirmation (reverification on grants only),
   and strict `Shared with me` read-only gating on both Android and iOS.
+- On Android, go back from the duration review with both Back and
+  `Choose a different duration`. Check the originating row with a keyboard
+  and verify that touch leaves it unfocused. Neither action grants access.
+- In a two-pane layout, open access with search still focused behind the
+  dialog. Cancel and verify that focus returns to the access row. Then move
+  focus to search while access is being saved and verify it stays there when
+  the write finishes. Repeat with search already focused behind the dialog.
+  Move to a category tab during the save and verify the tab keeps focus.
+  With no matching computers, repeat the move to the empty state's
+  `Clear search` button and verify it keeps focus when the save finishes.
+- On Android, cancel an update while the action is temporarily disabled.
+  Check that focus returns when `Update` becomes available again. Repeat
+  after moving focus to Back and verify that Back keeps focus. With sharing
+  still saving, move from `Computer access` to `Stop network access` within
+  the detail page. Check that focus stays on the latter when the save finishes.
+- On Android, check empty, populated and unavailable folder states on a narrow
+  screen with large text. Retry a failed list read. Cancel at the picker and at
+  confirmation. Rename a shared folder without losing permission, return and
+  check its name and access level.
+  Reopen it, verify read-only behavior, renew lost permission and remove it
+  during a transfer. Verify its original documents remain intact.
+- On Android, open a cached phone before its local identity resolves. Verify
+  revocation stays available and grant durations appear once the link state
+  is known and healthy, including for this phone.
+- Verify the notification explains dismissal while starting, online and
+  reconnecting. Check the restriction warning, **Not now**, the settings
+  sheet and return with and without a restriction. Check that the warning
+  and row are absent while paused, reconnecting, in-app only or offline.
+- On Android, remove this phone from another client with the unlink dialog open.
+  Verify that a failed refresh keeps **Go online** available without the old
+  management actions. Reconnect on the same page and check that revocation,
+  rename, and unlink affect the replacement device.
 - On Android: verify `Computers` catalog entry, `All` / `My computers` /
   `Shared with me` scope filter, Okou Cloud Computers KPIs/bar/busy callout/
   `My active chats`, and independent partial failure without blocking linked
@@ -409,7 +578,7 @@ iOS, outdated computers surface the Help card message
   pause cleanup), `New chat`, rotation while editing name or sharing audience,
   remote/manual software updates, `Sharing` expansion-only reverification,
   `Rename computer`, `Delete computer`, and `320dp` / `200%` / light & dark /
-  RTL layouts (no amber outside a primary commit, green online dot, centered
+  RTL layouts (accented `Manage limit`, green online dot, centered
   identity card, stacked session buttons at large font sizes).
 - On iOS: verify Settings → Connections → `Computers` and Composer `+` →
   `Computers` entry, offline `Check connection` /

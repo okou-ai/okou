@@ -183,8 +183,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
 
     @Test
     fun returningToTheConfirmedFrequencyFollowsRefreshUnlessItsInputWasEdited() = workflowTest {
-        val initial = openRule(service.intervalRule(3600))
-        val editing = editRule(initial)
+        val editing = editRule(openRule(service.intervalRule(3600)))
         editing.selectFrequency(RuleFrequency.Daily)
         refreshRule(service.intervalRule(7200))
         assertEquals(RuleFrequency.Daily, editing.draft.value.schedule.frequency)
@@ -246,8 +245,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
                             "UTC",
                         ),
                 )
-        val initial = openRule(once("09"))
-        val editing = editRule(initial)
+        val editing = editRule(openRule(once("09")))
         fun pick(time: String) {
             editing.editSchedule { it.copy(time = time) }
         }

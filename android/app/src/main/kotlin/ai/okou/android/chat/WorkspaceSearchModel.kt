@@ -75,8 +75,6 @@ data class SearchMessageHit(
     val sentAt: Long? = null,
 )
 
-internal data class SearchMessageAnchor(val sequence: Long, val range: IntRange?)
-
 data class SearchWorkflowHit(
     val id: String,
     val name: String,

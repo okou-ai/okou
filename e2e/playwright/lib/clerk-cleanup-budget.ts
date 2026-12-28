@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
-import { getGlobalDispatcher } from "undici";
+import { Dispatcher1Wrapper, getGlobalDispatcher } from "undici";
 
 interface CleanupBudget {
   readonly signal: AbortSignal;
@@ -100,7 +100,12 @@ export async function fetchClerkRequest(
       return true;
     };
   });
-  const options = { ...init, signal, dispatcher };
+  // Node 22's built-in fetch still uses the v1 dispatcher callbacks.
+  const options = {
+    ...init,
+    signal,
+    dispatcher: new Dispatcher1Wrapper(dispatcher),
+  };
   return await fetch(url, options);
 }
 

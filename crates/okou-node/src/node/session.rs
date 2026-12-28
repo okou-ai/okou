@@ -116,7 +116,7 @@ impl Interactive {
         policy: &SessionPolicy,
         scope: &str,
         open: &OpenPayload,
-    ) -> Option<uuid::Uuid> {
+    ) -> Option<super::ticket::StreamGrant> {
         let StreamAuthorization::Ticket(ticket) = open.authorization.as_ref()? else {
             return None;
         };
@@ -132,7 +132,7 @@ impl Interactive {
             return None;
         }
         state.consumed.insert(grant.jti, grant.exp);
-        Some(grant.jti)
+        Some(grant)
     }
 }
 
@@ -333,6 +333,17 @@ async fn serve_session(
         } else {
             Vec::new()
         },
+        fs_features: if policy.claims().allows(super::ticket::SCOPE_FS)
+            && ctx.services().contains(&super::ticket::SCOPE_FS)
+        {
+            super::files::FEATURES
+                .iter()
+                .copied()
+                .map(String::from)
+                .collect()
+        } else {
+            Vec::new()
+        },
         chrome_tab_group_title: policy.claims().allows(super::ticket::SCOPE_CHROME),
         services,
         session_http: true,
@@ -502,7 +513,11 @@ async fn serve_stream(
         }
     };
     if ctx.kind == NodeKind::Android {
-        return ctx.handlers.serve(target, &mut stream).await;
+        // authorize_stream checked ticket expiry. A transfer survives ordinary reauthentication.
+        return ctx
+            .handlers
+            .serve(target, stream, policy.access_deadline())
+            .await;
     }
     match target {
         Target::Tcp { host, port } => {
@@ -580,14 +595,18 @@ async fn serve_stream(
                 slot.send(stream);
                 return Ok(());
             }
-            let Some(id) = interactive.authorize(&ctx, &policy, scope, &open).await else {
+            let Some(grant) = interactive.authorize(&ctx, &policy, scope, &open).await else {
                 reject(&mut stream, "unauthorized", "Invalid interactive grant").await;
                 return Ok(());
             };
             if scope == super::ticket::SCOPE_TERMINAL {
                 write_json(&mut stream, &Control::Opened).await?;
+                if grant.is_agent() {
+                    return super::terminal::agent::serve(stream, &ctx).await;
+                }
                 return super::terminal::serve(stream, &ctx.terminals).await;
             }
+            let id = grant.jti;
             let mut enabled = ctx.native_screen.subscribe();
             if !*enabled.borrow_and_update() {
                 reject(&mut stream, "refused", "Screen unavailable").await;

@@ -26,6 +26,18 @@ internal fun TestScope.advanceAndRun(millis: Long) {
     runCurrent()
 }
 
+/** Observe the tasks queued for this instant without advancing virtual time. */
+internal inline fun <T> TestScope.expectCurrent(expectation: () -> T): T {
+    runCurrent()
+    return expectation()
+}
+
+/** Include tasks scheduled exactly at the new virtual time. */
+internal inline fun <T> TestScope.expectAfter(millis: Long, expectation: () -> T): T {
+    advanceAndRun(millis)
+    return expectation()
+}
+
 internal fun runChatApiTest(block: suspend TestScope.(ChatListApiFixture) -> Unit) = runTest {
     ChatListApiFixture().use { block(it) }
 }

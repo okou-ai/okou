@@ -136,13 +136,14 @@ internal class SentAttachmentTest : ActivityFileFixture() {
 
     private fun actions(model: CatalogModel, open: (ArtifactPreviewVisit) -> Unit) =
         ChatArtifactActions(
-            open = { _, _ -> error("Expected a message gallery") },
-            restoreKey = null,
-            restored = {},
-            images = model.inlineImages,
-            threadId = CHAT_PERSONAL,
-            openPreview = { visit, _ -> open(visit) },
-        )
+                open = { _, _ -> error("Expected a message gallery") },
+                restoreKey = null,
+                restored = {},
+                images = model.inlineImages,
+                threadId = CHAT_PERSONAL,
+                openPreview = { visit, _ -> open(visit) },
+            )
+            .toConversationPresentation()
 
     @Test
     fun originalInMemoryAndOnDiskIsNeverReusedOnReplacementFailureRetryOrReopen() {
@@ -156,9 +157,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                     }
                 runBlocking { api.service.artifacts.cacheUploadedVisual(original, staged) }
                 val preview =
-                    ComposerMessagePreview(
+                    ConversationLocalMessage(
                         "input",
-                        CHAT_PERSONAL,
                         "",
                         attachmentFiles = mapOf(original.id to staged),
                     )
@@ -213,7 +213,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
     }
 
     @Test
-    fun keyboardRetryReturnsFocusToTheImageWithoutOpeningIt() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun keyboardRetryReturnsFocusToTheImageWithoutOpeningIt() {
         withFiles { _, model ->
             val row = ConversationMessage(message(part))
             val actions = actions(model) { error("Retry opened the viewer") }
@@ -231,45 +232,45 @@ internal class SentAttachmentTest : ActivityFileFixture() {
     }
 
     @Test
-    fun keyboardReturnKeepsFocusOnTheMessageWhenOnlyTheFilenameRemains() =
-        compose.withKeyboardInput {
-            withFiles { _, model ->
-                denied.set(false)
-                var row by mutableStateOf(ConversationMessage(message(part)))
-                var openedKey: String? = null
-                var restoreKey by mutableStateOf<String?>(null)
-                compose.setOkouContent {
-                    val chatArtifactActions =
-                        ChatArtifactActions(
+    @KeyboardInput
+    fun keyboardReturnKeepsFocusOnTheMessageWhenOnlyTheFilenameRemains() {
+        withFiles { _, model ->
+            denied.set(false)
+            var row by mutableStateOf(ConversationMessage(message(part)))
+            var openedKey: String? = null
+            var restoreKey by mutableStateOf<String?>(null)
+            compose.setOkouContent {
+                val chatArtifactActions =
+                    ChatArtifactActions(
                             open = { _, key -> openedKey = key },
                             restoreKey = restoreKey,
                             restored = { restoreKey = null },
                             images = model.inlineImages,
                             threadId = CHAT_PERSONAL,
                         )
-                    ConversationMessageRow(row, chatArtifactActions)
-                }
-                waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
-                val tile = desc(marked.filename)
-                tile.focus()
-                tile.press(Key.Enter)
-                compose.runOnIdle {
-                    row = ConversationMessage(message(part.replace("\"marked\"", "null")))
-                    restoreKey = checkNotNull(openedKey)
-                }
-                text(original.filename).assertHasNoClickAction()
-                compose.waitForIdle()
-                assertNull(restoreKey)
-                tag("message_body_${row.message.id}", useUnmergedTree = true).assertIsFocused()
-                assertEquals(listOf(marked.id), requests.toList())
+                        .toConversationPresentation()
+                ConversationMessageRow(row, chatArtifactActions)
             }
+            waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
+            val tile = desc(marked.filename)
+            tile.focus()
+            tile.press(Key.Enter)
+            compose.runOnIdle {
+                row = ConversationMessage(message(part.replace("\"marked\"", "null")))
+                restoreKey = checkNotNull(openedKey)
+            }
+            text(original.filename).assertHasNoClickAction()
+            compose.expectAfterIdle { assertNull(restoreKey) }
+            tag("message_body_${row.message.id}", useUnmergedTree = true).assertIsFocused()
+            assertEquals(listOf(marked.id), requests.toList())
         }
+    }
 
     private fun showGallery(
         model: CatalogModel,
         parts: String,
         wide: Boolean,
-        preview: ComposerMessagePreview? = null,
+        preview: ConversationLocalMessage? = null,
     ) {
         attachRobolectricDisplay(compose.activity)
         denied.set(false)
@@ -381,9 +382,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 val staged = temporary.newFile(marked.filename).apply { writeBytes(png) }
                 runBlocking { api.service.artifacts.cacheUploadedVisual(marked, staged) }
                 val pending =
-                    ComposerMessagePreview(
+                    ConversationLocalMessage(
                         "input",
-                        CHAT_PERSONAL,
                         "",
                         sending = true,
                         attachments = listOf(marked),
@@ -400,8 +400,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 waitExists(hasTestTag("artifact_image_loading_skeleton"), useUnmergedTree = true)
                 tag("artifact_image_transform", useUnmergedTree = true).assertDoesNotExist()
                 assertNull(model.observePreview(marked.attachmentPreviewId()).value?.access)
-                viewer.countDown()
-                waitExists(hasText("Try again"))
+                viewer.signalAndAwait { waitExists(hasText("Try again")) }
                 compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
                 waitExists(hasContentDescription("Try again"))
@@ -410,8 +409,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 waitIdle("pending thumbnail authorization", 5_000) { requests.size >= 3 }
                 tag(content, useUnmergedTree = true).assertDoesNotExist()
                 tag("chat_attachment_local_image", useUnmergedTree = true).assertDoesNotExist()
-                tile.countDown()
-                waitExists(hasTestTag(content), useUnmergedTree = true)
+                tile.signalAndAwait { waitExists(hasTestTag(content), useUnmergedTree = true) }
                 assertEquals(List(3) { marked.id }, requests.toList())
             }
         }
@@ -423,8 +421,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         val thumbnail = hasTestTag("chat_attachment_image_content")
         waitExists(thumbnail, useUnmergedTree = true)
         denied.set(true)
-        desc(marked.filename).performClick()
-        waitExists(hasText("Try again"))
+        desc(marked.filename).clickAndExpect { waitExists(hasText("Try again")) }
         val id = marked.attachmentPreviewId()
         assertNull(model.observePreview(id).value?.access?.save)
         denied.set(false)
@@ -438,8 +435,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         val beforeBack = requests.size
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitExists(thumbnail, useUnmergedTree = true)
-        assertTrue(beforeBack >= 4)
-        assertTrue(requests.size > beforeBack)
+        assertAllTrue(beforeBack >= 4, requests.size > beforeBack)
         assertEquals(setOf(marked.id), requests.toSet())
     }
 
@@ -498,8 +494,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         assertTrue(requests.size > beforeRestore)
         val beforeRetry = requests.size
         denied.set(false)
-        text("Try again").performClick()
-        waitExists(image, useUnmergedTree = true)
+        text("Try again").clickAndExpect { waitExists(image, useUnmergedTree = true) }
         assertTrue(requests.size > beforeRetry)
         val beforeBack = requests.size
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }

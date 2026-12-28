@@ -9,10 +9,6 @@
     <string name="conversation_reset_done">Codex का इस्तेमाल रीसेट हो गया</string>
     <string name="conversation_reset_nothing">रीसेट करने के लिए कोई इस्तेमाल नहीं था।</string>
     <string name="conversation_reset_already_redeemed">यह रीसेट अनुरोध पहले ही इस्तेमाल किया जा चुका है।</string>
-    <string name="options_action_select_option">विकल्प</string>
-    <string name="options_action_confirmed">चयन सबमिट किया गया</string>
-    <string name="options_action_read_failed">इस अनुरोध की जाँच नहीं हो सकी। आप फिर भी सबमिट कर सकते हैं।</string>
-    <string name="options_action_write_failed">आपका चयन सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।</string>
     <string name="gmail_attachment_title">Gmail अटैचमेंट जोड़ें</string>
     <string name="gmail_attachment_hint">सेव की हुई फ़ाइल चुनें और भेजने से पहले चैट में जाँचें।</string>
     <string name="gmail_run_attachment_approve">एक बार अनुमति दें और आगे बढ़ें</string>
@@ -22,7 +18,6 @@
     <string name="gmail_run_attachment_review">Okou इन फ़ाइलों को Gmail से डाउनलोड करके इसी चैट में काम जारी रखेगा। निजी कॉपियाँ सिर्फ़ अगले रन के लिए, ज़्यादा से ज़्यादा 24 घंटे तक उपलब्ध होंगी।</string>
     <string name="gmail_run_attachment_submitted">फ़ाइलें एक रन के लिए भेजी गईं।</string>
     <string name="gmail_run_attachment_title">Gmail के अटैचमेंट पढ़ें?</string>
-    <string name="gmail_run_attachment_scope">सिर्फ़ इस रन के लिए</string>
     <string name="gmail_run_attachment_unavailable">फ़ाइलें नहीं मिल सकीं। Gmail खाता, भेजने वाला, फ़ाइलों के नाम और आकार (कुल 25 MB तक) जाँचें।</string>
     <string name="gmail_run_attachment_from">प्रेषक: %1$s</string>
     <string name="gmail_trigger_title">Gmail ट्रिगर</string>

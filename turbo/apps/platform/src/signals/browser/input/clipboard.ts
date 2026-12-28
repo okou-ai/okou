@@ -3,9 +3,11 @@ import {
   createDeferredPromise,
   detach,
   Reason,
+  throwIfAbort,
   type DeferredPromise,
 } from "../../utils.ts";
 import { writeToClipboard } from "../../okou-page/clipboard.ts";
+import { CdpFault } from "../cdp/errors.ts";
 import { clipboardTextLimit } from "./selection.ts";
 import type { InputBinding, InputIngress } from "./ingress.ts";
 import type { NativeInputPort } from "./port.ts";
@@ -27,7 +29,6 @@ interface CopyAttempt extends ClipboardOrigin {
   readonly data: DeferredPromise<Blob>;
   readonly binding: InputBinding;
   readonly text: string | null;
-  readonly failed: boolean;
 }
 
 /** Clipboard snapshots and their original input identity are private atoms. */
@@ -128,7 +129,6 @@ function createClipboardObservation(
     if (!attempt) {
       return;
     }
-    set(attempt$, { ...attempt, failed: true });
     if (attempt.text !== null) {
       set(internalRecovery$, {
         input: attempt.input,
@@ -168,29 +168,6 @@ function createClipboardTransfer(observation: ClipboardObservation) {
     failed$,
     synchronize$,
   } = observation;
-  const writeData$ = command(
-    async (
-      { get, set },
-      data: DeferredPromise<Blob>,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      // The write starts synchronously, before this command first yields.
-      const [result] = await Promise.allSettled([
-        writeClipboardData(data.promise),
-      ]);
-      if (signal.aborted) {
-        return;
-      }
-      if (result.status === "fulfilled") {
-        if (get(attempt$)?.data === data) {
-          set(attempt$, null);
-          set(internalRecovery$, null);
-        }
-      } else {
-        set(failed$, data);
-      }
-    },
-  );
   const readSelection$ = command(
     async (
       { get, set },
@@ -205,6 +182,15 @@ function createClipboardTransfer(observation: ClipboardObservation) {
         }
         return;
       }
+      // A failed read must release ClipboardItem's consumer even when the
+      // browser has already denied local clipboard permission.
+      using _supply = {
+        [Symbol.dispose]: () => {
+          if (!data.settled()) {
+            data.reject(new DOMException("Copy cancelled", "AbortError"));
+          }
+        },
+      };
       const selection = set(binding.selection$, owner, signal);
       // The session increments its clipboard epoch synchronously when admitting
       // this read. Retain that epoch, not the pre-admission copy gesture epoch.
@@ -219,29 +205,12 @@ function createClipboardTransfer(observation: ClipboardObservation) {
       // The trusted copy gesture adopts its admission epoch before native
       // reconciliation can retire stale clipboard state.
       set(synchronize$);
-      const [reply] = await Promise.allSettled([selection]);
-      if (signal.aborted) {
-        return;
-      }
+      const result = await selection;
+      signal.throwIfAborted();
       const attempt = set(currentAttempt$, data);
       if (!attempt) {
-        if (!data.settled()) {
-          data.reject(new DOMException("Copy cancelled", "AbortError"));
-        }
         return;
       }
-      if (reply.status === "rejected") {
-        if (!data.settled()) {
-          data.reject(new Error("Selection unavailable"));
-        }
-        set(attempt$, null);
-        set(
-          binding.clipboardError$,
-          "Copy could not be completed. Select the text and try again.",
-        );
-        return;
-      }
-      const result = reply.value;
       if (result.status !== "ok" || !result.text) {
         set(attempt$, null);
         if (!data.settled()) {
@@ -268,22 +237,58 @@ function createClipboardTransfer(observation: ClipboardObservation) {
       if (!data.settled()) {
         data.resolve(new Blob([result.text], { type: "text/plain" }));
       }
-      if (attempt.failed) {
-        set(failed$, data);
-      }
     },
   );
-  return { writeData$, readSelection$ };
+  const transfer$ = command(
+    async (
+      { get, set },
+      binding: InputBinding,
+      data: DeferredPromise<Blob>,
+      signal: AbortSignal,
+    ) => {
+      // Start both sides in the trusted gesture. Permission can fail before
+      // the remote selection arrives, in which case its text is recoverable.
+      const [write, read] = await Promise.allSettled([
+        writeClipboardData(data.promise),
+        set(readSelection$, binding, data, signal),
+      ]);
+      signal.throwIfAborted();
+      if (read.status === "rejected") {
+        throwIfAbort(read.reason);
+        if (!(read.reason instanceof CdpFault)) {
+          throw read.reason;
+        }
+        if (set(currentAttempt$, data)) {
+          set(attempt$, null);
+          set(
+            binding.clipboardError$,
+            "Copy could not be completed. Select the text and try again.",
+          );
+        }
+        return;
+      }
+      if (get(attempt$)?.data !== data) {
+        return;
+      }
+      if (write.status === "rejected") {
+        throwIfAbort(write.reason);
+        set(failed$, data);
+        return;
+      }
+      set(attempt$, null);
+      set(internalRecovery$, null);
+    },
+  );
+  return transfer$;
 }
 
 function createClipboardActions(
   observation: ClipboardObservation,
-  transfer: ReturnType<typeof createClipboardTransfer>,
+  transfer$: ReturnType<typeof createClipboardTransfer>,
   ingress: InputIngress,
   composing$: Computed<boolean>,
 ) {
   const { attempt$, recovery$, reset$, focused$ } = observation;
-  const { writeData$, readSelection$ } = transfer;
   const paste$ = command(({ get, set }, event: ClipboardEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -338,15 +343,11 @@ function createClipboardActions(
         epoch: get(binding.target.clipboardEpoch$),
         transition: get(binding.target.transition$),
         text: null,
-        failed: false,
       });
-      // Both operations start inside the trusted browser event. The remote read
-      // never delays invocation of the local clipboard permission boundary.
-      detach(set(writeData$, data, signal), Reason.DomCallback, "browser copy");
       detach(
-        set(readSelection$, binding, data, signal),
+        set(transfer$, binding, data, signal),
         Reason.DomCallback,
-        "browser selection",
+        "browser copy",
       );
     },
   );

@@ -1,4 +1,4 @@
-import { command, computed, state } from "ccstate";
+import { command, computed } from "ccstate";
 import type {
   ModelProviderResponse,
   ModelProviderType,
@@ -11,7 +11,6 @@ import {
   subscriptionUsageWindows,
 } from "../../lib/subscription-usage-windows.ts";
 import { reloadThirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
-import { detach, Reason } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import {
   accountMenuCodexResetDialog$,
@@ -36,8 +35,6 @@ export interface AccountMenuSubscriptionUsageRow {
   readonly resetCredits?: number | null;
   readonly resetCreditsNextExpiresAt?: string | null;
 }
-
-export type AccountMenuSubscriptionUsageRowsCacheKey = string | null;
 
 /** The rail follows connection, account-switch, and usage invalidations directly. */
 export const sidebarSubscriptionUsage$ = computed(async (get) => {
@@ -65,112 +62,30 @@ export const ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS = [
   readonly label: string;
 }[];
 
-interface AccountMenuSubscriptionUsageRowsCache {
-  readonly key: AccountMenuSubscriptionUsageRowsCacheKey;
-  readonly rows: readonly AccountMenuSubscriptionUsageRow[] | null;
-}
-
-const internalAccountMenuSubscriptionUsageRowsRequestId$ = state(0);
-const internalAccountMenuSubscriptionUsageRowsRefreshPromise$ =
-  state<Promise<void> | null>(null);
-const internalAccountMenuSubscriptionUsageRowsCache$ =
-  state<AccountMenuSubscriptionUsageRowsCache>({
-    key: null,
-    rows: null,
-  });
-
-export const accountMenuSubscriptionUsageRowsCache$ = computed((get) => {
-  return get(internalAccountMenuSubscriptionUsageRowsCache$);
-});
-
-export const accountMenuSubscriptionUsageRowsRefreshPromise$ = computed(
-  (get) => {
-    return get(internalAccountMenuSubscriptionUsageRowsRefreshPromise$);
-  },
-);
-
-export const reloadAccountMenuSubscriptionUsageRows$ = command(
-  (
-    { get, set },
-    key: AccountMenuSubscriptionUsageRowsCacheKey,
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    const requestId =
-      get(internalAccountMenuSubscriptionUsageRowsRequestId$) + 1;
-    set(internalAccountMenuSubscriptionUsageRowsRequestId$, requestId);
-
-    const promise = (async () => {
-      set(reloadThirdPartySubscriptions$);
-      const providers = await get(personalConfiguredProviders$);
-      signal.throwIfAborted();
-      if (
-        get(internalAccountMenuSubscriptionUsageRowsRequestId$) !== requestId
-      ) {
-        return;
-      }
-      const rows = accountMenuSubscriptionUsageRows(providers);
-      set(internalAccountMenuSubscriptionUsageRowsCache$, { key, rows });
-    })();
-
-    set(internalAccountMenuSubscriptionUsageRowsRefreshPromise$, promise);
-
-    return promise;
-  },
-);
-
 export const refreshAccountMenuOnOpen$ = command(
-  (
-    { set },
-    args: {
-      readonly showSubscriptionEntry: boolean;
-      readonly linkingEnabled: boolean;
-      readonly subscriptionRowsCacheKey: AccountMenuSubscriptionUsageRowsCacheKey;
-    },
-    signal: AbortSignal,
-  ): void => {
-    // Refresh credit balances every time the menu opens so the displayed
-    // remaining credits reflect the latest usage.
-    detach(
-      set(reloadAccountMenuCreditBalances$, signal),
-      Reason.DomCallback,
-      "reload account menu credit balances",
-    );
-    if (args.showSubscriptionEntry) {
-      if (args.linkingEnabled) {
-        set(reloadThirdPartySubscriptions$);
-      }
-      return;
-    }
-
-    detach(
-      set(
-        reloadAccountMenuSubscriptionUsageRows$,
-        args.subscriptionRowsCacheKey,
-        signal,
-      ),
-      Reason.DomCallback,
-      "reload account menu subscriptions",
-    );
+  ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(reloadThirdPartySubscriptions$);
+    return set(reloadAccountMenuCreditBalances$, signal);
   },
 );
 
 export const confirmAccountMenuCodexUsageReset$ = command(
-  async (
-    { get, set },
-    key: AccountMenuSubscriptionUsageRowsCacheKey,
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, signal: AbortSignal) => {
     const dialog = get(accountMenuCodexResetDialog$);
     await set(resetPersonalCodexSubscriptionUsage$, signal);
-    await set(reloadAccountMenuSubscriptionUsageRows$, key, signal);
+    signal.throwIfAborted();
+    // The reset command invalidates this query. Keep confirmation locked
+    // until the replacement usage is ready.
+    await get(sidebarSubscriptionUsage$);
+    signal.throwIfAborted();
     if (get(accountMenuCodexResetDialog$) === dialog) {
       set(setAccountMenuCodexResetDialog$, { ...dialog, open: false });
     }
   },
 );
 
-export function accountMenuSubscriptionUsageRows(
+function accountMenuSubscriptionUsageRows(
   providers: readonly ModelProviderResponse[],
 ): readonly AccountMenuSubscriptionUsageRow[] {
   return ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.flatMap((definition) => {

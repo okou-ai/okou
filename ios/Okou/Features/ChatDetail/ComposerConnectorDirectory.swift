@@ -145,14 +145,14 @@ private struct ComposerConnectorDirectoryContent: View {
         }
         .contentShape(Rectangle())
       }
-      .buttonStyle(.plain)
+      .okouPlainButtonStyle()
       if !added {
         Button {
           store.connect(connector)
         } label: {
           OkouAddIndicator(isAdded: false)
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle(.circle)
         .accessibilityLabel("Connect \(connector.label)")
         .accessibilityIdentifier("connect-\(connector.slug)")
       }

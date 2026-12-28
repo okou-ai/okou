@@ -509,6 +509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     else {
       throw DesktopFailure("invalid_package", "Native app package is incomplete")
     }
+    try DesktopChat.smokeTest()
     let proof: JSONValue = .object([
       "bundleId": .string(Bundle.main.bundleIdentifier!), "native": .bool(true),
       "version": .string(

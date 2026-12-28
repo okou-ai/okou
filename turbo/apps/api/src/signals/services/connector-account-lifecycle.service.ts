@@ -329,10 +329,15 @@ function builtinConnection(
   };
 }
 
+interface ConnectorAccountProjectionOptions {
+  readonly includeIntegrationManaged?: boolean;
+}
+
 function customConnection(
   row: ConnectorAccountRow,
   markers: ReadonlySet<string>,
   now: Date,
+  options?: ConnectorAccountProjectionOptions,
 ): Omit<
   ConnectorAccountConnection,
   "missingRequiredFields" | "configuredFieldKeys"
@@ -341,7 +346,8 @@ function customConnection(
     row.customConnectorId === null ||
     row.definitionAuthMode === null ||
     row.definitionStorageVersion === null ||
-    isIntegrationManagedCustomConnectorProviderAdapter(row.providerAdapter)
+    (!options?.includeIntegrationManaged &&
+      isIntegrationManagedCustomConnectorProviderAdapter(row.providerAdapter))
   ) {
     return null;
   }
@@ -400,6 +406,7 @@ function projectConnection(
   snapshot: ConnectorRuntimeAuthLookup | null,
   now: Date,
   scopeCheck?: { readonly gmailFilters: boolean },
+  options?: ConnectorAccountProjectionOptions,
 ): ConnectorAccountConnection | null {
   if (!connectorAuthMethodIdSchema.safeParse(row.authMethod).success) {
     return null;
@@ -409,7 +416,7 @@ function projectConnection(
   }
   const markers = new Set(row.fieldKeys);
   const setup = customAccountSetup(row, markers);
-  const connection = customConnection(row, markers, now);
+  const connection = customConnection(row, markers, now, options);
   return connection
     ? { ...connection, ...connectorAccountStatus(connection, setup) }
     : null;
@@ -716,13 +723,20 @@ export function connectorAccount(
   scope$: Computed<
     ConnectorAccountScope | null | Promise<ConnectorAccountScope | null>
   >,
+  options?: ConnectorAccountProjectionOptions,
 ): Computed<Promise<ConnectorAccountConnection | null>> {
   const rows$ = connectorAccountBatchRows(scope$);
   const authLookup$ = connectorAccountAuthLookup(rows$);
   return computed(async (get) => {
     const [row] = await get(rows$);
     return row
-      ? projectConnection(row, await get(authLookup$), nowDate())
+      ? projectConnection(
+          row,
+          await get(authLookup$),
+          nowDate(),
+          undefined,
+          options,
+        )
       : null;
   });
 }
@@ -730,10 +744,17 @@ export function connectorAccount(
 function projectAccounts(
   rows: readonly ConnectorAccountRow[],
   snapshot: ConnectorRuntimeAuthLookup | null,
+  options?: ConnectorAccountProjectionOptions,
 ) {
   const now = nowDate();
   return rows.flatMap((row) => {
-    const connection = projectConnection(row, snapshot, now);
+    const connection = projectConnection(
+      row,
+      snapshot,
+      now,
+      undefined,
+      options,
+    );
     return connection ? [connection] : [];
   });
 }
@@ -743,11 +764,12 @@ export function connectorAccountsByIds(
     | null
     | Promise<ConnectorAccountBatchScope | null>
   >,
+  options?: ConnectorAccountProjectionOptions,
 ): Computed<Promise<readonly ConnectorAccountConnection[]>> {
   const rows$ = connectorAccountBatchRows(scope$);
   const authLookup$ = connectorAccountAuthLookup(rows$);
   return computed(async (get) => {
-    return projectAccounts(await get(rows$), await get(authLookup$));
+    return projectAccounts(await get(rows$), await get(authLookup$), options);
   });
 }
 

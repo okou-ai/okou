@@ -56,14 +56,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -272,25 +270,178 @@ fun pdfSearchChunks(pageCount: Int, chunkSize: Int = PDF_SEARCH_CHUNK_SIZE): Lis
     }
 }
 
-internal fun collectPdfSearchChunkMatches(
+internal data class PdfPageSearchMatches(
+    val pageNum: Int,
+    val matches: List<PdfSearchMatch>,
+)
+
+internal class PdfPageMatchGroup(
+    val pageNum: Int,
+    val startIndex: Int,
+    val matches: List<PdfSearchMatch>,
+) {
+    val endIndexExclusive: Int
+        get() = startIndex + matches.size
+}
+
+internal class PdfSearchResults
+private constructor(
+    private val pageGroups: List<PdfPageMatchGroup>,
+    val pageGroupCount: Int,
+    val size: Int,
+) {
+    val lastIndex: Int
+        get() = size - 1
+
+    fun isEmpty(): Boolean = size == 0
+
+    fun isNotEmpty(): Boolean = size > 0
+
+    fun matchAt(index: Int): PdfSearchMatch? {
+        val group = pageGroupForMatchIndex(index) ?: return null
+        return group.matches[index - group.startIndex]
+    }
+
+    fun pageGroupForMatchIndex(index: Int): PdfPageMatchGroup? {
+        if (index !in 0 until size) return null
+        var low = 0
+        var high = pageGroupCount - 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val group = pageGroups[mid]
+            when {
+                index < group.startIndex -> high = mid - 1
+                index >= group.endIndexExclusive -> low = mid + 1
+                else -> return group
+            }
+        }
+        return null
+    }
+
+    fun forEachPageGroupInRange(
+        startPage: Int,
+        endPageInclusive: Int,
+        action: (PdfPageMatchGroup) -> Unit,
+    ) {
+        if (pageGroupCount == 0 || startPage > endPageInclusive) return
+        var groupIndex = firstPageGroupAtOrAfter(startPage)
+        while (groupIndex < pageGroupCount) {
+            val group = pageGroups[groupIndex]
+            if (group.pageNum > endPageInclusive) break
+            action(group)
+            groupIndex += 1
+        }
+    }
+
+    private fun firstPageGroupAtOrAfter(targetPage: Int): Int {
+        var low = 0
+        var high = pageGroupCount
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (pageGroups[mid].pageNum < targetPage) {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return low
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PdfSearchResults) return false
+        if (size == 0 && other.size == 0) return true
+        return pageGroups === other.pageGroups &&
+            pageGroupCount == other.pageGroupCount &&
+            size == other.size
+    }
+
+    override fun hashCode(): Int {
+        if (size == 0) return 0
+        var result = System.identityHashCode(pageGroups)
+        result = 31 * result + pageGroupCount
+        result = 31 * result + size
+        return result
+    }
+
+    companion object {
+        val Empty: PdfSearchResults = PdfSearchResults(emptyList(), pageGroupCount = 0, size = 0)
+
+        fun snapshot(
+            pageGroups: List<PdfPageMatchGroup>,
+            pageGroupCount: Int,
+            size: Int,
+        ): PdfSearchResults =
+            if (size == 0) {
+                Empty
+            } else {
+                PdfSearchResults(
+                    pageGroups = pageGroups,
+                    pageGroupCount = pageGroupCount,
+                    size = size,
+                )
+            }
+    }
+}
+
+internal class PdfSearchResultsBuilder {
+    private val pageGroups = ArrayList<PdfPageMatchGroup>()
+    private var totalMatches = 0
+    private var lastPageNum = -1
+
+    fun appendPages(pages: List<PdfPageSearchMatches>): PdfSearchResults {
+        for (page in pages) {
+            require(page.matches.isNotEmpty()) { "Page ${page.pageNum} matches must not be empty" }
+            require(page.pageNum > lastPageNum) {
+                "Pages must be appended in ascending order: ${page.pageNum} <= $lastPageNum"
+            }
+            pageGroups.add(
+                PdfPageMatchGroup(
+                    pageNum = page.pageNum,
+                    startIndex = totalMatches,
+                    matches = page.matches,
+                ),
+            )
+            totalMatches += page.matches.size
+            lastPageNum = page.pageNum
+        }
+        return snapshot()
+    }
+
+    fun snapshot(): PdfSearchResults =
+        PdfSearchResults.snapshot(
+            pageGroups = pageGroups,
+            pageGroupCount = pageGroups.size,
+            size = totalMatches,
+        )
+}
+
+internal fun collectPdfSearchChunkPages(
     pageRange: IntRange,
     results: SparseArray<List<PageMatchBounds>>,
-): List<PdfSearchMatch> {
+): List<PdfPageSearchMatches> {
     if (pageRange.isEmpty()) return emptyList()
     return buildList {
         for (page in pageRange) {
-            val pageMatches = results.get(page).orEmpty()
-            for (match in pageMatches) {
+            val pageResults = results.get(page) ?: continue
+            var pageMatches: ArrayList<PdfSearchMatch>? = null
+            for (match in pageResults) {
                 if (match.bounds.isNotEmpty()) {
-                    add(PdfSearchMatch(pageNum = page, bounds = match.bounds))
+                    if (pageMatches == null) {
+                        pageMatches = ArrayList(pageResults.size)
+                    }
+                    pageMatches.add(PdfSearchMatch(pageNum = page, bounds = match.bounds))
                 }
+            }
+            if (pageMatches != null) {
+                add(PdfPageSearchMatches(pageNum = page, matches = pageMatches))
             }
         }
     }
 }
 
 internal fun buildScopedPdfHighlights(
-    matches: List<PdfSearchMatch>,
+    results: PdfSearchResults,
     activeIndex: Int,
     firstVisiblePage: Int,
     visiblePagesCount: Int,
@@ -298,20 +449,40 @@ internal fun buildScopedPdfHighlights(
     matchColor: Int = PdfHighlightMatchColor,
     activeColor: Int = PdfHighlightActiveColor,
 ): List<Highlight> {
-    if (matches.isEmpty() || pageCount <= 0) return emptyList()
-    val visibleStart = (firstVisiblePage - 1).coerceAtLeast(0)
+    if (results.isEmpty() || pageCount <= 0) return emptyList()
+    val lastPage = (pageCount - 1).toLong()
+    val visibleStart = (firstVisiblePage.toLong() - 1L).coerceAtLeast(0L).toInt()
     val visibleEnd =
-        (firstVisiblePage + visiblePagesCount.coerceAtLeast(1) + 1).coerceAtMost(pageCount - 1)
-    val activePage = matches.getOrNull(activeIndex)?.pageNum
+        (firstVisiblePage.toLong() + visiblePagesCount.coerceAtLeast(1).toLong() + 1L)
+            .coerceAtMost(lastPage)
+            .toInt()
+    val visibleEmpty = visibleStart > visibleEnd
+    val activeGroup = results.pageGroupForMatchIndex(activeIndex)
+    val activePage = activeGroup?.pageNum
+    val activeInVisible =
+        !visibleEmpty && activePage != null && activePage in visibleStart..visibleEnd
+    val activeBefore = activeGroup?.takeIf {
+        !activeInVisible && (visibleEmpty || it.pageNum < visibleStart)
+    }
+    val activeAfter = activeGroup?.takeIf { !activeInVisible && activeBefore == null }
     return buildList {
-        matches.forEachIndexed { index, match ->
-            if (match.pageNum in visibleStart..visibleEnd || match.pageNum == activePage) {
-                val color = if (index == activeIndex) activeColor else matchColor
+        fun appendGroup(group: PdfPageMatchGroup) {
+            val baseIndex = group.startIndex
+            val matches = group.matches
+            for (offset in matches.indices) {
+                val color = if (baseIndex + offset == activeIndex) activeColor else matchColor
+                val match = matches[offset]
                 for (rect in match.bounds) {
                     add(Highlight(PdfRect(match.pageNum, rect), color))
                 }
             }
         }
+
+        if (activeBefore != null) appendGroup(activeBefore)
+        if (!visibleEmpty) {
+            results.forEachPageGroupInRange(visibleStart, visibleEnd) { appendGroup(it) }
+        }
+        if (activeAfter != null) appendGroup(activeAfter)
     }
 }
 
@@ -356,8 +527,6 @@ class PreviewFindController {
     var pendingRestoreTriggerFocus by mutableStateOf(false)
         private set
 
-    private var restoreTriggerFocusOnClose = false
-
     fun bind(owner: Any, findMode: PreviewFindMode) {
         bindingOwner = owner
         mode = findMode
@@ -370,9 +539,8 @@ class PreviewFindController {
         }
     }
 
-    fun open(restoreTriggerFocus: Boolean = false) {
+    fun open() {
         if (mode == null) return
-        restoreTriggerFocusOnClose = restoreTriggerFocus
         pendingRestoreTriggerFocus = false
         focusOnOpen = true
         isOpen = true
@@ -384,15 +552,13 @@ class PreviewFindController {
         focusOnOpen = false
         resetSearchState()
         if (bindingOwner == null) mode = null
-        if (restoreTriggerFocusOnClose) pendingRestoreTriggerFocus = true
-        restoreTriggerFocusOnClose = false
+        pendingRestoreTriggerFocus = true
     }
 
     fun disable() {
         bindingOwner = null
         mode = null
         pendingRestoreTriggerFocus = false
-        restoreTriggerFocusOnClose = false
         if (!isOpen) return
         isOpen = false
         focusOnOpen = false
@@ -563,6 +729,33 @@ private data class SingleTextFindState(
     val matches: TextFindMatches,
 )
 
+// Plain text and code previews have only syntax spans. Markdown keeps its richer annotations
+// through applyTextFindHighlights.
+private class SingleTextFindHighlights(
+    private val text: String,
+    syntax: List<AnnotatedString.Range<SpanStyle>>,
+    matches: List<IntRange>,
+    matchStyle: SpanStyle,
+    private val activeStyle: SpanStyle,
+) {
+    private val firstMatch = syntax.size
+    private val spans =
+        ArrayList<AnnotatedString.Range<SpanStyle>>(syntax.size + matches.size).apply {
+            addAll(syntax)
+            for (range in matches) {
+                add(AnnotatedString.Range(matchStyle, range.first, range.last + 1))
+            }
+        }
+
+    fun withActiveMatch(index: Int): AnnotatedString {
+        // AnnotatedString retains this list, so earlier results must keep their own snapshot.
+        val result = ArrayList(spans)
+        val position = firstMatch + index
+        result[position] = spans[position].copy(item = activeStyle)
+        return AnnotatedString(text, spanStyles = result)
+    }
+}
+
 @Composable
 internal fun rememberSingleTextFind(
     searchText: String,
@@ -615,18 +808,36 @@ internal fun rememberSingleTextFind(
         }
     val activeMatchIndex = if (activeFind != null) activeFind.activeMatchIndex else -1
     val shownText =
-        remember(baseText, currentMatches, activeMatchIndex, colors, okou) {
-            if (currentMatches.isEmpty()) {
-                baseText
-            } else {
+        if (activeMatchIndex in currentMatches.indices) {
+            val highlights =
+                remember(baseText, findQuery, currentMatches, colors, okou) {
+                    SingleTextFindHighlights(
+                        text = baseText.text,
+                        syntax = baseText.spanStyles,
+                        matches = currentMatches,
+                        matchStyle =
+                            SpanStyle(
+                                background = colors.secondaryContainer,
+                                color = colors.onSecondaryContainer,
+                            ),
+                        activeStyle =
+                            SpanStyle(
+                                background = okou.primaryAction,
+                                color = okou.primaryActionLabel,
+                            ),
+                    )
+                }
+            remember(highlights, activeMatchIndex) { highlights.withActiveMatch(activeMatchIndex) }
+        } else {
+            remember(baseText, currentMatches, colors, okou) {
                 applyTextFindHighlights(
                     base = baseText,
                     matches = currentMatches,
-                    activeIndex = activeMatchIndex,
+                    activeIndex = -1,
                     matchBackground = colors.secondaryContainer,
                     matchForeground = colors.onSecondaryContainer,
                     activeBackground = okou.primaryAction,
-                    activeForeground = okou.onPrimaryAction,
+                    activeForeground = okou.primaryActionLabel,
                 )
             }
         }
@@ -707,12 +918,7 @@ fun PreviewFindToolbarHost(
     resetKey: Any? = null,
     toolbar: @Composable (onFind: (() -> Unit)?) -> Unit,
 ) {
-    val inputModeManager = LocalInputModeManager.current
-    val onFind: (() -> Unit)? =
-        if (find.canFind) {
-            { find.open(restoreTriggerFocus = inputModeManager.inputMode == InputMode.Keyboard) }
-        } else null
-    PreviewPullLock(find.isOpen)
+    val onFind = if (find.canFind) find::open else null
     Box(Modifier.fillMaxWidth().contentFade(target = find.isOpen, resetKey = resetKey)) {
         if (find.isOpen && find.mode != null) {
             PreviewFindBar(

@@ -25,7 +25,6 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
-import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
@@ -50,8 +49,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -89,6 +90,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -129,11 +131,11 @@ internal fun WorkflowRuleRow(
     state: WorkflowState,
     actionsEnabled: Boolean,
     timezone: String,
-    onEdit: (WorkflowEdit.Rule, Boolean) -> Unit,
+    onEdit: (WorkflowEdit.Rule) -> Unit,
     restoreEditorFocus: Boolean,
     onEditorFocusRestored: () -> Unit,
     onToggle: (WorkflowAutomation) -> Unit,
-    onDelete: () -> Unit,
+    onDelete: () -> Boolean,
     onViewConnection: ((String, String?) -> Unit)?,
     restoreConnectionFocus: Boolean,
     onConnectionFocusRestored: () -> Unit,
@@ -240,8 +242,8 @@ internal fun WorkflowRuleRow(
                 enabled = enabled,
                 restoreFocus = restoreEditorFocus,
                 onFocusRestored = onEditorFocusRestored,
-            ) { focused ->
-                onEdit(editable, focused)
+            ) {
+                onEdit(editable)
             }
         var deleting by remember(rule.id) { mutableStateOf(false) }
         WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, title)) { close ->
@@ -375,13 +377,13 @@ internal fun WorkflowEditorAction(
     enabled: Boolean,
     restoreFocus: Boolean,
     onFocusRestored: () -> Unit,
-    onEdit: (Boolean) -> Unit,
+    onEdit: () -> Unit,
 ) {
     val actionFocus = rememberWorkflowReturnFocus(restoreFocus, enabled, onFocusRestored)
     WorkflowAction(
         stringResource(label),
-        { onEdit(actionFocus.keyboardFocused) },
-        actionFocus.modifier,
+        onEdit,
+        Modifier.focusRequester(actionFocus),
         enabled = enabled,
     )
 }
@@ -467,7 +469,6 @@ private fun workflowTimestamp(time: String, zone: ZoneId?): String {
 
 @Composable
 internal fun WorkflowEditor(
-    detail: WorkflowDetail,
     editing: WorkflowEditSession,
     state: WorkflowState,
     model: WorkflowModel,
@@ -480,7 +481,8 @@ internal fun WorkflowEditor(
     onConnectionFocusRestored: () -> Unit,
     now: () -> kotlin.time.Instant = Clock.System::now,
 ) {
-    val editor = editing.draft
+    val status = WorkflowEditStatus(state, editing)
+    val editor = status.draft
     val horizontalPadding = workspaceDetailHorizontalInset(wide)
     val activeRule = editor as? WorkflowEdit.Rule
     val schedule = activeRule?.value?.takeIf { it.trigger == EditableTrigger.Schedule }?.schedule
@@ -494,7 +496,7 @@ internal fun WorkflowEditor(
             deadline <= rememberExpiryClock(listOf(deadline), now) -> R.string.workflow_future_time
             else -> null
         }
-    val status = WorkflowEditStatus(state, detail, editor)
+    val detail = status.detail
     val available = status.available
     val file = editor as? WorkflowEdit.File
     val readOnly = state.viewingFile
@@ -649,7 +651,7 @@ internal fun WorkflowEditor(
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     else MaterialTheme.colorScheme.error,
                             )
-                            if (detail.completeFiles() == null)
+                            if (!state.filesComplete)
                                 WorkflowNotice(R.string.workflow_files_missing)
                         }
                     }
@@ -710,7 +712,7 @@ internal fun WorkflowEditor(
             }
             if (!readOnly && activeRule == null && !state.contentEditable)
                 WorkflowNotice(R.string.workflow_edit_unavailable)
-            else WorkflowEditorWriteFeedback(editor, issue?.failure)
+            else WorkflowEditorWriteFeedback(editor, issue)
             if (readOnly) {
                 OkouActionButton(
                     stringResource(UiR.string.settings_cancel),
@@ -797,7 +799,7 @@ private fun WorkflowEdit.hasSameInput(other: WorkflowEdit): Boolean =
     }
 
 @Composable
-private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowWriteFailure?) {
+private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, issue: WorkflowWriteIssue?) {
     val reservedLabel =
         when (editor) {
             is WorkflowEdit.File,
@@ -805,7 +807,7 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowW
             is WorkflowEdit.Rule -> R.string.workflow_create_uncertain.takeIf { editor.id == null }
         }
     val message =
-        when (failure) {
+        when (issue?.failure) {
             WorkflowWriteFailure.UncertainCreate -> R.string.workflow_create_uncertain
             WorkflowWriteFailure.Conflict -> R.string.workflow_write_conflict
             WorkflowWriteFailure.Network,
@@ -823,8 +825,7 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowW
                 stringResource(message),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color =
-                    if (failure == WorkflowWriteFailure.UncertainCreate) colors.onSurfaceVariant
-                    else colors.error,
+                    if (issue?.confirmedFailure == true) colors.error else colors.onSurfaceVariant,
                 style = style,
             )
         }
@@ -1396,14 +1397,18 @@ private class WorkflowFieldFocus(
     // Take a new restore target on reattachment or after dismissing the discard dialog.
     private var pending = editing.focusTarget.takeUnless { discarding || returningFromConnection }
 
-    fun restore(input: TextFieldState, requester: FocusRequester) {
+    fun restore(input: TextFieldState, requester: FocusRequester, afterDiscard: Boolean): Boolean {
         val retained =
             (pending as? WorkflowEditSession.FocusTarget.Field)?.takeIf { it.field === input }
-                ?: return
-        if (requester.restoreFocusIfKeyboard(inputMode)) {
+                ?: return false
+        val restored =
+            if (afterDiscard) requester.requestFocus()
+            else requester.restoreFocusIfKeyboard(inputMode)
+        if (restored) {
             input.restoreFormSelection(retained.range)
             pending = null
         }
+        return restored
     }
 
     fun restoreControl(control: WorkflowRuleControl, requester: FocusRequester) {
@@ -1494,8 +1499,22 @@ private fun WorkflowField(
             if (singleLine) TextFieldLineLimits.SingleLine
             else TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
     )
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = fieldFocus.discarding && WindowInsets.isImeVisible
+    var keyboardBeforeDiscard by remember(input) { mutableStateOf<Boolean?>(null) }
     LaunchedWhenInteractive(input, fieldFocus) {
-        if (!fieldFocus.discarding) fieldFocus.restore(input, requester)
+        if (fieldFocus.discarding) {
+            keyboardBeforeDiscard = imeVisible
+        } else {
+            val visible = keyboardBeforeDiscard
+            keyboardBeforeDiscard = null
+            if (
+                fieldFocus.restore(input, requester, afterDiscard = visible != null) &&
+                    visible != null
+            ) {
+                if (visible) keyboard?.show() else keyboard?.hide()
+            }
+        }
     }
     LaunchedWhileInteractive(input, fieldFocus) {
         if (!fieldFocus.discarding) {

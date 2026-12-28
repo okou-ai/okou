@@ -60,17 +60,14 @@ internal class WorkspaceNavigationRoutesTest {
                 .map(WorkspaceDetailRoute::key)
 
         // Chat A (from HubArtifact) -> Resources(A) -> Chat B keeps [Hub, Chat A, Resources(A)].
-        val resourcesEntry =
-            ConversationLinkReturn(
-                WorkspaceNavigation(
-                    target = WorkspaceTarget.Chat("chat-a"),
-                    chatResourcesId = "chat-a",
-                    artifacts = ArtifactsDestination(sourceId = "chat-a"),
-                ),
-                "chat-a",
-                source,
-                fromPreview = true,
+        val navigation =
+            WorkspaceNavigation(
+                target = WorkspaceTarget.Chat("chat-a"),
+                chatResourcesId = "chat-a",
+                artifacts = ArtifactsDestination(sourceId = "chat-a"),
             )
+        val resourcesEntry =
+            ConversationLinkReturn(navigation, "chat-a", source, fromPreview = true)
         assertEquals(
             listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
             ancestorKeys(resourcesEntry) { WorkspaceDetailPage.Resources(it.threadId) },
@@ -237,9 +234,9 @@ internal class WorkspaceNavigationRoutesTest {
 
     @Test
     fun anOldCallbackCannotClearANewReturnToTheSameRow() {
-        val returnFocus = DirectoryReturnFocus().apply { returningFrom("row", InputMode.Keyboard) }
+        val returnFocus = DirectoryReturnFocus().apply { returningFrom("row") }
         val first = checkNotNull(returnFocus.pending)
-        returnFocus.returningFrom("row", InputMode.Keyboard)
+        returnFocus.returningFrom("row")
         val latest = checkNotNull(returnFocus.pending)
 
         returnFocus.finish(first)
@@ -250,13 +247,15 @@ internal class WorkspaceNavigationRoutesTest {
     @Test
     fun touchReturnTracksARefreshingRowWithoutRequestingFocus() {
         val returns = DirectoryReturnFocus()
-        returns.returningFrom("row", InputMode.Touch, keyboardOnly = false)
+        returns.returningFrom("row")
         val request = checkNotNull(returns.pending)
         val row = DirectoryReturnFocus.RowPosition("row", 3)
+        var mode = InputMode.Touch
+        val input = testInputModeManager({ mode })
         fun restore(refreshRow: DirectoryReturnFocus.RowPosition?) {
             returns.restore(
                 request,
-                InputMode.Touch,
+                input,
                 requestFocus = { error("Touch should not focus the row") },
                 requestFallback = { error("Touch should not focus the fallback") },
                 refreshRow = refreshRow,
@@ -266,6 +265,7 @@ internal class WorkspaceNavigationRoutesTest {
         restore(row)
         assertSame(request, returns.pending)
         assertSame(row, request.refreshRow)
+        mode = InputMode.Keyboard
         restore(null)
         assertNull(returns.pending)
     }
@@ -278,8 +278,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(expected, conversationBrowserSessionUrl("thread-1", "https://app.okou.ai/"))
         val encoded = conversationBrowserSessionUrl("../other?x=1#frag", "https://app.okou.ai")
         assertEquals(listOf("browsers", "../other?x=1#frag"), encoded.pathSegments)
-        assertNull(encoded.encodedQuery)
-        assertNull(encoded.fragment)
+        assertAllNull(encoded.encodedQuery, encoded.fragment)
     }
 
     @Test
@@ -356,8 +355,7 @@ internal class WorkspaceNavigationRoutesTest {
 
         val unknownPicker =
             picker(DefaultModelState(record = null, options = options), inheritedState)
-        assertFalse(unknownPicker.selectionKnown)
-        assertFalse(unknownPicker.enabled)
+        assertAllFalse(unknownPicker.selectionKnown, unknownPicker.enabled)
     }
 
     @Test

@@ -507,7 +507,7 @@ export function CreditBalanceSection() {
   };
 
   const goToBuyCredits = () => {
-    openBuyCredits("credit_balance", signal);
+    detach(openBuyCredits("credit_balance", signal), Reason.DomCallback);
   };
 
   const usagePackCreditCard = <UsagePackCreditCard isAdmin={isAdmin} />;
@@ -534,7 +534,7 @@ export function CreditBalanceSection() {
         data-testid="credit-balance-see-usage"
         className="flex w-fit items-center gap-1.5 rounded-md px-1 py-0.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
         onClick={() => {
-          setActiveSection("usage-records", signal);
+          detach(setActiveSection("usage-records", signal), Reason.DomCallback);
         }}
       >
         {t(($) => {

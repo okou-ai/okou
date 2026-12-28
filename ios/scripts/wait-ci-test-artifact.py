@@ -49,7 +49,13 @@ def github_api(path, *, output=None, timeout=30):
                 return None
         except HTTPError as exc:
             exc.close()
-            if not delay or (exc.code != 429 and exc.code < 500):
+            # Only the selected product ZIP can be temporarily missing after listing.
+            retryable = (
+                exc.code == 429
+                or exc.code >= 500
+                or (output is not None and exc.code == 404)
+            )
+            if not delay or not retryable:
                 raise RuntimeError(f"GitHub returned HTTP {exc.code}") from None
         except (URLError, OSError, http.client.HTTPException) as exc:
             if not delay:

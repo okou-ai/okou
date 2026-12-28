@@ -14,26 +14,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
-internal fun historyWithInput(
-    threadId: String,
-    eventId: String,
-    outcome: Delivery = Delivery.Sent,
-) =
-    ConversationUiState(
-        thread = testConfirmedChat(threadId),
-        transcript =
-            HistoryTranscript(
-                listOf(
-                    HistoryMessage(eventId, null, HistoryRole.User, emptyList(), sourceSeqId = 1),
-                ),
-                HistoryExecution.Idle,
-                0,
-                persistedIds = setOf(eventId),
-                pendingInputIds = if (outcome == Delivery.Sent) setOf(eventId) else emptySet(),
-                inputReceipts = mapOf(eventId to outcome),
-            ),
-    )
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatActionContinuationTest {
     // The same assistant events and wire IDs are exercised through the Web page tests.
@@ -74,7 +54,8 @@ class ChatActionContinuationTest {
         val link =
             "https://app.okou.ai/connectors/github/reconnect/f0000000-0000-4000-8000-000000000022?threadId=$thread&callbackPrompt=Continue+account+maintenance"
         val block =
-            classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
+            classifyConversationActionUrl(link, context)
+                as ExternalConversationActionBlock.Connector
         val actual = connectorConversationId(block, "review-copy/0")
         assertEquals("9148b345-42a2-3383-bf30-32e5410143d0", actual)
     }
@@ -92,7 +73,8 @@ class ChatActionContinuationTest {
             )
         for ((link, webId) in links) {
             val block =
-                classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
+                classifyConversationActionUrl(link, context)
+                    as ExternalConversationActionBlock.Connector
             val id = connectorConversationId(block, "capability-first-assistant/0")
             assertEquals(webId, id)
             val prompt = checkNotNull(block.request.prompt)
@@ -128,10 +110,8 @@ class ChatActionContinuationTest {
         assertEquals(Followup.Rejected, Followup.Sent.reconcile(Delivery.Rejected))
         assertEquals(Followup.Rejected, Followup.Rejected.reconcile(Delivery.Sent))
         assertEquals(Followup.Revoked, Followup.Revoked.reconcile(Delivery.Sent))
-        assertTrue(Followup.Idle.canSend)
-        assertTrue(Followup.Failed.canSend)
-        assertFalse(Followup.Sending.canSend)
-        assertFalse(Followup.Sent.canSend)
+        assertAllTrue(Followup.Idle.canSend, Followup.Failed.canSend)
+        assertAllFalse(Followup.Sending.canSend, Followup.Sent.canSend)
     }
 
     @Test
@@ -140,14 +120,12 @@ class ChatActionContinuationTest {
         val emissions = mutableListOf<Followup>()
         val plain = state.observeEntry("first", Followup.Idle)
         val plainJob = backgroundScope.launch { plain.collect { emissions += it } }
-        runCurrent()
-        assertEquals(listOf(Followup.Idle), emissions)
+        expectCurrent { assertEquals(listOf(Followup.Idle), emissions) }
 
         runStep { state.value = mapOf("second" to Followup.Sending) }
         assertEquals(listOf(Followup.Idle), emissions)
 
-        state.value = mapOf("first" to Followup.Sent, "second" to Followup.Failed)
-        runCurrent()
+        runStep { state.value = mapOf("first" to Followup.Sent, "second" to Followup.Failed) }
         assertEquals(listOf(Followup.Idle, Followup.Sent), emissions)
         plainJob.cancel()
 
@@ -159,12 +137,10 @@ class ChatActionContinuationTest {
                 entry.reconcile(snapshot?.transcript?.inputReceipts?.get(actionId))
             }
         val reconciledJob = backgroundScope.launch { withHistory.collect { reconciled += it } }
-        runCurrent()
-        assertEquals(listOf(Followup.Sent), reconciled)
+        expectCurrent { assertEquals(listOf(Followup.Sent), reconciled) }
 
         state.value = state.value + ("second" to Followup.Sent)
-        history.value = historyWithInput(thread, "other-event", Delivery.Rejected)
-        runCurrent()
+        runStep { history.value = historyWithInput(thread, "other-event", Delivery.Rejected) }
         assertEquals(listOf(Followup.Sent), reconciled)
 
         runStep { history.value = historyWithInput(thread, actionId, Delivery.Revoked) }
@@ -277,8 +253,7 @@ class ChatActionContinuationTest {
             val readStarted = CompletableDeferred<Unit>()
             val readBlocked = CompletableDeferred<InputObservation>()
             api.observe = { _, _ ->
-                readStarted.complete(Unit)
-                readBlocked.await()
+                readStarted.signalAndAwait { readBlocked.await() }
             }
             runStep { model.onChatChanges(ChatChanges(resync = true)) }
             assertTrue(readStarted.isCompleted)
@@ -308,8 +283,7 @@ class ChatActionContinuationTest {
             assertTrue(model.open(questionForm))
             model.edit(questionForm, "name", JsonPrimitive("Ada"))
             val labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
-            model.submit(questionForm, labels = labels)
-            runCurrent()
+            runStep { model.submit(questionForm, labels = labels) }
 
             val acceptWrite = api.writes.single()
             assertTrue(
@@ -328,8 +302,7 @@ class ChatActionContinuationTest {
             activateReady(declineForm)
             val chatQuestionAnswerLabels =
                 ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
-            model.decline(declineForm, labels = chatQuestionAnswerLabels)
-            runCurrent()
+            runStep { model.decline(declineForm, labels = chatQuestionAnswerLabels) }
             val declineWrite = api.writes.last()
             assertTrue(declineWrite.prompt.orEmpty().contains(""""action":"decline"}"""))
             val declineParts = checkNotNull(declineWrite.userMessage).parts

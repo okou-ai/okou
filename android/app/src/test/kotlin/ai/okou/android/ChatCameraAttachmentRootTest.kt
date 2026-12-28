@@ -38,6 +38,8 @@ import org.robolectric.annotation.*
     application = ComposerRootApplication::class,
 )
 internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
+    private val uploadedNames = CopyOnWriteArrayList<String>()
+
     private val sampleJpeg: ByteArray by lazy {
         ByteArrayOutputStream()
             .also { out ->
@@ -114,8 +116,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             awaitMainMatch(hasTestTag("for_you_entry")).performClick()
             // The dock's capsule under the front card opens the direction editor.
             waitMainTag("for_you_direction")
-            tag("for_you_direction").performClick()
-            waitMainTag("chat-options-button")
+            tag("for_you_direction").clickAndExpect { waitMainTag("chat-options-button") }
             block(forYouApp, scenario)
         }
     }
@@ -225,8 +226,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     }
 
     private fun capturePhotoBeforeProcessDeath(
-        uploadedNames: MutableList<String>,
-        configureAuth: (TestAuthentication) -> Unit = {},
+        configureAuth: (TestAuthentication) -> Unit,
     ): Pair<Bundle, Int> {
         app.enableAttachmentFixture(uploadedNames)
         configureAuth(app.authentication as TestAuthentication)
@@ -267,8 +267,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     private fun openNewChat() {
         waitMainNode(hasText("New Message"))
-        text("New Message").performClick()
-        waitMainTag("chat-options-button")
+        text("New Message").clickAndExpect { waitMainTag("chat-options-button") }
     }
 
     private fun launchCameraFromOptions() {
@@ -333,7 +332,6 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun takingPhotoWritesViaFileProviderAttachesUploadsAndDeletesTempFile() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         val uploadedTypes = CopyOnWriteArrayList<String>()
         app.enableAttachmentFixture(uploadedNames, uploadedTypes)
         withNewChatScenario { scenario ->
@@ -374,8 +372,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun missingCameraActivityDeletesTempFileAndShowsUnavailableSnackbar() = withNewChatScenario {
-        tag("chat-options-button").performClick()
-        assertCameraUnavailableNotice()
+        tag("chat-options-button").clickAndExpect { assertCameraUnavailableNotice() }
     }
 
     @Test
@@ -429,8 +426,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
                     }
                     created
                 }
-                tag("chat-options-button").performClick()
-                assertCameraUnavailableNotice()
+                tag("chat-options-button").clickAndExpect { assertCameraUnavailableNotice() }
             }
         }
     }
@@ -444,25 +440,28 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         waitMainIdle { captureDirCount(forYouApp) == 0 }
     }
 
-    @Test
-    fun capturedPhotoSurvivesProcessDeathDuringColdStartAndUploadsAfterVerification() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
+    private fun recreateWithPendingPhoto(
+        permissions: List<String> = emptyList(),
+        refreshed: MembershipAccess? = null,
+        verify: (MainActivity, Int, CompletableDeferred<Unit>) -> Unit,
+    ) {
         val auth = app.authentication as TestAuthentication
+        val cached = MembershipAccess("org-a", "org:member", permissions)
         val (savedState, requestCode) =
-            capturePhotoBeforeProcessDeath(uploadedNames) {
-                it.state.value =
-                    testAuthenticationState()
-                        .copy(
-                            membershipAccess =
-                                listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                        )
+            capturePhotoBeforeProcessDeath {
+                it.state.value = testAuthenticationState().copy(membershipAccess = listOf(cached))
             }
-        // Hold workspace verification in the recreated process so OpeningWorkspace stays Cached /
-        // CheckingAccess while the camera result is delivered.
         val refreshGate = CompletableDeferred<Unit>()
+        if (refreshed != null) auth.refreshedMembership = { refreshed }
         auth.refreshAction = { refreshGate.await() }
         withRecreatedActivity(savedState, onBeforeDestroy = { refreshGate.complete(Unit) }) {
-            activity ->
+            verify(it, requestCode, refreshGate)
+        }
+    }
+
+    @Test
+    fun capturedPhotoSurvivesProcessDeathDuringColdStartAndUploadsAfterVerification() =
+        recreateWithPendingPhoto { activity, requestCode, refreshGate ->
             activity.dispatchResult(requestCode, Activity.RESULT_OK)
             waitMainIdle {
                 val state = activity.sessionModel().uiState.value
@@ -473,34 +472,17 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
                     true && captureDirCount() == 0
             }
             assertTrue(uploadedNames.isEmpty())
-            refreshGate.complete(Unit)
-            waitMainIdle { uploadedNames.size == 1 }
+            refreshGate.signalAndAwait { waitMainIdle { uploadedNames.size == 1 } }
             val filename = uploadedNames.single()
-            assertNotNull(filename)
             desc(filename).assertIsDisplayed()
         }
-    }
 
     @Test
-    fun capturedPhotoSurvivesWorkspaceReauthorizationAfterProcessDeath() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
-        val auth = app.authentication as TestAuthentication
-        val (savedState, requestCode) =
-            capturePhotoBeforeProcessDeath(uploadedNames) {
-                it.state.value =
-                    testAuthenticationState()
-                        .copy(
-                            membershipAccess =
-                                listOf(MembershipAccess("org-a", "org:member", listOf("old"))),
-                        )
-            }
-        // Return updated membership access during refresh so SessionModel retires the cached
-        // composer and replaces it for the same workspace.
-        val refreshGate = CompletableDeferred<Unit>()
-        auth.refreshedMembership = { MembershipAccess("org-a", "org:admin", emptyList()) }
-        auth.refreshAction = { refreshGate.await() }
-        withRecreatedActivity(savedState, onBeforeDestroy = { refreshGate.complete(Unit) }) {
-            activity ->
+    fun capturedPhotoSurvivesWorkspaceReauthorizationAfterProcessDeath() =
+        recreateWithPendingPhoto(
+            permissions = listOf("old"),
+            refreshed = MembershipAccess("org-a", "org:admin", emptyList()),
+        ) { activity, requestCode, refreshGate ->
             waitMainIdle {
                 activity.sessionModel().uiState.value.opening is OpeningWorkspace.Cached
             }
@@ -522,11 +504,9 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             desc(filename).assertIsDisplayed()
             assertEquals(0, captureDirCount())
         }
-    }
 
     @Test
     fun staleComposerDefersPendingCapturedPhotoUntilReplacementAcceptsIt() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         app.enableAttachmentFixture(uploadedNames)
         withIsolatedComposers(false, true) { identity, composers, scenario ->
             val (retiredComposer, activeComposer) = composers
@@ -567,10 +547,9 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun workspaceChangeAfterProcessDeathDiscardsPendingCaptureWithoutAttaching() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         val auth = app.authentication as TestAuthentication
         val (savedState, requestCode) =
-            capturePhotoBeforeProcessDeath(uploadedNames) {
+            capturePhotoBeforeProcessDeath {
                 it.available =
                     listOf(
                         WorkspaceMembership("org-a", "Workspace A", "org:member"),
@@ -589,7 +568,6 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun inFlightSignOutDiscardsPendingCaptureWithoutAttaching() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         app.enableAttachmentFixture(uploadedNames)
         val auth = app.authentication as TestAuthentication
         val signOutGate = CompletableDeferred<Unit>()
@@ -698,46 +676,3 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         }
     }
 }
-
-internal fun ComposerRootApplication.enableAttachmentFixture(
-    uploadedNames: MutableList<String>,
-    uploadedTypes: MutableList<String> = mutableListOf(),
-    extension: String? = "jpg",
-) {
-    val delegate = composerService
-    val suffix = extension?.let { ".$it" }.orEmpty()
-    val uploads =
-        stubAttachmentService(
-            upload = { file, attachment ->
-                uploadedNames += attachment.filename
-                uploadedTypes += attachment.contentType
-                ChatAttachmentReference(
-                    attachment.key,
-                    attachment.filename,
-                    attachment.contentType,
-                    file.length(),
-                    "/artifacts/${attachment.key.replace("-", "")}$suffix",
-                )
-            },
-        ) { _, text, attachments ->
-            fixture.drafts["/api/chat-drafts/composer"] = plainDraftDocument(text, attachments)
-        }
-    composerService =
-        object : ChatComposerService by delegate {
-            override val attachmentService: ChatAttachmentService = uploads
-        }
-}
-
-internal fun ComposeRuleFixture.waitMainNode(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-) = waitMainIdle(timeoutMillis) { hasAny(matcher) }
-
-internal fun ComposeRuleFixture.waitMainTag(name: String, timeoutMillis: Long = 10_000) =
-    waitMainNode(hasTestTag(name), timeoutMillis)
-
-internal fun ComposeRuleFixture.waitMainText(
-    value: String,
-    substring: Boolean = false,
-    timeoutMillis: Long = 10_000,
-) = waitMainNode(hasText(value, substring = substring), timeoutMillis)

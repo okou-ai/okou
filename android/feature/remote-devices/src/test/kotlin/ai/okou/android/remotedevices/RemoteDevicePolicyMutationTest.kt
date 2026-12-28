@@ -31,13 +31,15 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
+    private val device = ownedDevice()
+    private val deviceId = "11111111-1111-4111-8111-111111111111"
+
     @Test
     fun changePolicyUsesControlOrMacTargetAndRefreshesDirectory() = runHarness { h ->
         val controlDevice = ownedDevice(id = "dev-control")
         val macDevice = ownedDevice(id = "dev-mac", unifiedAccess = true)
         openWith(h, controlDevice, macDevice)
-        h.model.changePolicy(controlDevice.id, Allow(RemoteDeviceDuration.HOURS_24))
-        runCurrent()
+        runStep { h.model.changePolicy(controlDevice.id, Allow(RemoteDeviceDuration.HOURS_24)) }
         runStep { h.model.changePolicy(macDevice.id, StopNetwork) }
         val expected =
             listOf(
@@ -52,13 +54,11 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun policyLimitRejectionRefreshesDirectoryAndEmitsAccessLimitFeedback() = runHarness { h ->
-        val device = ownedDevice()
         h.service.setServiceAccessHandler = { _, _, _ ->
             throw httpError(403, "COMPUTER_ACCESS_LIMIT", message = "Too long")
         }
         openWith(h, device)
-        h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.ALWAYS))
-        runCurrent()
+        runStep { h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.ALWAYS)) }
         assertEquals(2, h.service.listCalls)
         val expectedList = listOf(DetailFeedback(device.id, FeedbackKind.AccessLimit))
         assertEquals(expectedList, h.ui.detailFeedback.map { it.value })
@@ -66,7 +66,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun policyRevocationPendingAndGenericFailureEmitDistinctFeedback() = runHarness { h ->
-        val device = ownedDevice()
         openWith(h, device)
         h.service.setServiceAccessHandler = { _, _, _ ->
             throw httpError(503, "REVOCATION_PENDING", message = "Pending")
@@ -85,7 +84,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun sharingExpansionRequiresReverificationWhileNarrowingDoesNot() = runHarness { h ->
-        val device = ownedDevice()
         openWith(h, device)
         val membersA = Members(listOf("u-1"))
         val membersAB = Members(listOf("u-1", "u-2"))
@@ -120,7 +118,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
     @Test
     fun saveSharingFailureReturnsInlineRevocationPendingOrGenericFailureWithoutPaneFeedback() =
         runHarness { h ->
-            val device = ownedDevice()
             openWith(h, device)
             h.service.setSharingHandler = { _, _ ->
                 throw httpError(503, "REVOCATION_PENDING", message = "Pending")
@@ -157,7 +154,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
     @Test
     fun policyMutationAfterCloseInvalidatesDirectorySnapshotWithoutBackgroundRead() =
         runHarness { h ->
-            val device = ownedDevice()
             val policyGate = CompletableDeferred<Unit>()
             h.service.setServiceAccessHandler = { _, _, _ -> policyGate.await() }
             openWith(h, device)
@@ -172,7 +168,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
     @Test
     fun policyAndSharingRetryUnexecuted429WithoutRepeatingReverificationAndRefreshOn404() =
         runHarness { h ->
-            val device = ownedDevice()
             openWith(h, device)
             assertEquals(1, h.service.listCalls)
             var policyAttempts = 0
@@ -213,11 +208,9 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun reverificationConnectionFailureDoesNotRetryPromptOrExecuteWrite() = runHarness { h ->
-        val device = ownedDevice()
         h.service.reverifyHandler = { throw ApiFailure.Network(ConnectException("offline")) }
         openWith(h, device)
-        h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.HOUR_1))
-        runCurrent()
+        runStep { h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.HOUR_1)) }
         advanceTimeBy(10_000)
         runCurrent()
         assertEquals(1, h.service.reverifyCalls)
@@ -234,12 +227,10 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun saveSharingReverificationCancellationReturnsCancelledSilently() = runHarness { h ->
-        val device = ownedDevice()
         h.service.reverifyHandler = { throw CancellationException("reverify cancelled") }
         openWith(h, device)
         assertEquals(Cancelled, saveSharingAndRun(h, device.id, Organization))
-        assertTrue(h.service.sharingCalls.isEmpty())
-        assertTrue(h.ui.detailFeedback.isEmpty())
+        assertAllTrue(h.service.sharingCalls.isEmpty(), h.ui.detailFeedback.isEmpty())
     }
 
     @Test
@@ -254,6 +245,28 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
         assertEquals(expected, computersReturnRowPosition(all, true, key, showConnect = true))
         val position = RowPosition(key, 1)
         assertEquals(position, computersReturnRowPosition(all, true, key, showConnect = false))
+        // With the top This phone section (heading + card), this phone sits at 1 and remote rows
+        // shift by 2.
+        assertEquals(
+            RowPosition(computerRowKey(ThisPhoneId), 1),
+            computersReturnRowPosition(
+                all,
+                showCloudCard = true,
+                key = computerRowKey(ThisPhoneId),
+                showConnect = true,
+                showPhone = true,
+            ),
+        )
+        assertEquals(
+            RowPosition(key, 4),
+            computersReturnRowPosition(
+                all,
+                showCloudCard = true,
+                key = key,
+                showConnect = true,
+                showPhone = true,
+            ),
+        )
     }
 
     @Test
@@ -262,7 +275,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             server,
             service,
             _ ->
-            val deviceId = "11111111-1111-4111-8111-111111111111"
             val nodeId = "33333333-3333-4333-8333-333333333333"
             val phoneId = "44444444-4444-4444-8444-444444444444"
             server.enqueueCode(
@@ -284,6 +296,8 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             assertEquals(listOf(false, false, true), devices.map { it.isAndroidHost })
             val phone = devices.last()
             assertNull(phone.software)
+            assertEquals(true, phone.isLinkedComputer)
+            assertEquals(false, phone.copy(connections = emptyList()).isLinkedComputer)
             assertEquals(false, phone.canShare)
             assertEquals(false, ComputerMode.entries.any { it.supportedBy(phone) })
             val state =
@@ -301,7 +315,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             server,
             service,
             reverifyCount ->
-            val deviceId = "11111111-1111-4111-8111-111111111111"
             val hostId = "22222222-2222-4222-8222-222222222222"
             server.enqueueCode(200, """{"desktop":"1.5.0","node":"0.9.1"}""")
             val releases = service.releases()
@@ -337,7 +350,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             server,
             service,
             reverifyCount ->
-            val deviceId = "11111111-1111-4111-8111-111111111111"
             service.reverify()
             assertEquals(1, reverifyCount())
             // Allow request body encodes target service, action, and duration without
@@ -395,8 +407,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.openWith(h: DirectoryFixture.Harness, vararg devices: RemoteDeviceItem) {
     h.service.listDevicesHandler = { devices.toList() }
-    h.model.setOpen(open = true, catalogOpen = true)
-    runCurrent()
+    runStep { h.model.setOpen(open = true, catalogOpen = true) }
 }
 
 private fun TestScope.mutationResult(
@@ -425,8 +436,7 @@ internal fun TestScope.saveSharingAndRun(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.assert429RetriesOnce(attempts: () -> Int, start: () -> Unit) {
-    start()
-    runCurrent()
+    runStep { start() }
     assertEquals(1, attempts())
     advanceTimeBy(1_000)
     runCurrent()

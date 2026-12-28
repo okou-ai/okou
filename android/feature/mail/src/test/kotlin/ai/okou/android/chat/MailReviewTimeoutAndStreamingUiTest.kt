@@ -316,6 +316,8 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
                 5_000,
             )
             node(hasText("Send 2") and !inPanel).assertIsNotEnabled()
+            node(hasText("Email draft unavailable") and !inPanel).assertIsDisplayed()
+            text("Second outlook", substring = true).assertDoesNotExist()
             node(hasText("Cancel") and !inPanel).performClick()
 
             // Ready sibling fourthId remains selected and thirdId stays selectable without GETs.

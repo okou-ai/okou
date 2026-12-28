@@ -189,7 +189,8 @@ fun <T : Any> WorkspaceFilterRow(
                         }
                     },
                     modifier =
-                        Modifier.then(optionModifier(option))
+                        LocalListPaneFocusObserver.current
+                            .then(optionModifier(option))
                             .semantics { this.role = role }
                             .bringIntoViewRequester(reveal.getValue(option))
                             .onFocusChanged {

@@ -1,3 +1,5 @@
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
@@ -40,6 +42,7 @@ import {
   mockChatGeometry,
   requiredElement,
   messageOffset,
+  messageAnchor,
 } from "./chat-conversation-locator-test-helpers.ts";
 // Render real diagrams so a skipped page cannot silently decode the test image.
 vi.mock("@okouai/mermaid-lite", async () => {
@@ -212,6 +215,7 @@ async function openPagedHistory(
     return 600;
   },
   width?: () => number,
+  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
 ) {
   mockChatGeometry(height, 100, width);
   context.mocks.api(chatThreadEventsContract.catchUp, ({ body, respond }) => {
@@ -235,7 +239,7 @@ async function openPagedHistory(
     });
   });
   mockChatLifecycle(context, { threadId: RUN_THREAD_ID, chatEvents: events });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches });
   return requiredElement("[data-scroll-container]");
 }
 
@@ -246,11 +250,69 @@ function expectTail(pane: HTMLElement) {
 }
 
 function jumpToHistoryOffset(pane: HTMLElement, top: number) {
+  // Happy DOM does not emit a scroll event after programmatic scrollTop
+  // updates, so deliver the settled offset before the reader wheel gesture.
+  fireEvent.scroll(pane);
   fireEvent.wheel(pane, { deltaY: top - pane.scrollTop });
   pane.scrollTop = top;
   fireEvent.scroll(pane);
   fireEvent(pane, new Event("scrollend"));
 }
+
+test("A long sent message stays uncollapsed when folding is disabled", async () => {
+  mockChatGeometry();
+  const text = "Please review these meeting notes. ".repeat(50).trim();
+  const chatEvents = conversationEvents(5);
+  chatEvents[4] = { ...chatEvents[4]!, content: text };
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID, chatEvents });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.CollapseLongUserMessages]: false },
+  });
+  await screen.findByText("Locator answer 5");
+  const pane = requiredElement("[data-scroll-container]");
+  await expectTail(pane);
+  const message = messageAnchor(text, pane);
+  expect(queryFastControl("button", "Show full message", message)).toBeNull();
+  expect(message).toHaveTextContent(text);
+});
+
+test("A long sent message expands and restores the reader's place when folding is enabled", async () => {
+  mockChatGeometry();
+  const text = "Please review these meeting notes. ".repeat(50).trim();
+  const chatEvents = conversationEvents(5);
+  chatEvents[4] = { ...chatEvents[4]!, content: text };
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID, chatEvents });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.CollapseLongUserMessages]: true },
+  });
+  await screen.findByText("Locator answer 5");
+  const pane = requiredElement("[data-scroll-container]");
+  await expectTail(pane);
+  const message = messageAnchor(text, pane);
+  const show = "Show full message";
+  jumpToHistoryOffset(pane, 880);
+  const start = messageOffset(text, pane);
+  const open = await findFastControl("button", show, message);
+  expect(open).toHaveAttribute("aria-expanded", "false");
+  click(open);
+  const close = await findFastControl("button", "Collapse", message);
+  expect(close).toHaveAttribute("aria-expanded", "true");
+  expect(message).toHaveTextContent(text);
+  jumpToHistoryOffset(pane, 1200);
+  expect(messageOffset(text, pane)).toBeLessThan(start);
+  click(close);
+  await waitFor(() => {
+    expect(messageOffset(text, pane)).toBe(start);
+    expect(queryFastControl("button", show, message)).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+});
 
 test.each([19, 20])(
   "Opening a %i-group transcript pins its latest answer",
@@ -433,6 +495,48 @@ test("A tall transcript fills its visible history and remains pinned when a new 
   expect(transcript.queryByText("Locator answer 1")).toBeNull();
 });
 
+test("A Gmail card is still actionable when the original lookup finishes after scrolling back", async () => {
+  const url = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice.pdf`;
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    webFilesContract.gmailAttachmentAccess,
+    async ({ respond }) => {
+      if (started.settled()) {
+        return respond(200, { kind: "submitted" });
+      }
+      started.resolve();
+      await release.promise;
+      return respond(200, { kind: "ready" });
+    },
+  );
+  const events = pagedTurns(28, {
+    turn: 28,
+    markdown: `[Review attachments](${url})`,
+  });
+  const pane = await openPagedHistory(events, undefined, undefined, {
+    [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+  });
+  const transcript = within(pane);
+  await transcript.findByText("invoice.pdf");
+  await expectTail(pane);
+  await started.promise;
+  try {
+    jumpToHistoryOffset(pane, 0);
+    await transcript.findByText("Locator question 1");
+    expect(transcript.queryByText("invoice.pdf")).toBeNull();
+    jumpToHistoryOffset(pane, pane.scrollHeight - pane.clientHeight);
+    await transcript.findByText("invoice.pdf");
+  } finally {
+    release.resolve();
+  }
+  const approve = await findFastControl("button", "Allow once and continue");
+  await waitFor(() => {
+    expect(approve).toBeEnabled();
+  });
+  expect(transcript.queryByText("Files submitted for one run.")).toBeNull();
+});
+
 test("Jumping through resized history discards page heights measured at the previous width", async () => {
   // Of seven equal pages, the initial viewport mounts the last two.
   let width = 800;
@@ -446,7 +550,6 @@ test("Jumping through resized history discards page heights measured at the prev
   const after = requiredElement('[data-transcript-spacer="after"]', pane);
   const initialEstimate = before.getBoundingClientRect().height;
   const estimatedPageHeight = initialEstimate / 5;
-  fireEvent.scroll(pane);
   jumpToHistoryOffset(pane, 0);
   await transcript.findByText("Locator question 1");
   await waitFor(() => {
@@ -582,7 +685,6 @@ test("A late response from the previous chat leaves the current history and its 
     await screen.findByText("Locator answer 16");
     const pane = requiredElement("[data-scroll-container]");
     await expectTail(pane);
-    fireEvent.scroll(pane);
     jumpToHistoryOffset(pane, 0);
     await within(pane).findByText("Locator question 1");
   } finally {

@@ -97,7 +97,7 @@ private struct ChatModelPickerButtonContent: View {
     Button(action: action) {
       OkouComposerModelMark(mark: mark)
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .accessibilityIdentifier("chat-model-picker")
     .overlay(alignment: .topTrailing) {
       if hasError {
@@ -415,15 +415,15 @@ private struct ChatModelPickerContent: View {
         let rows = configuration.models.filter {
           ($0.selectedModel == nil ? "built-in" : $0.providerType) == type
         }
-        if !rows.isEmpty {
+        if let first = rows.first {
           Section {
             ForEach(rows) { row in modelRow(row, configuration: configuration) }
           } header: {
-            // Allowance lives on the Subscriptions page; the header only names the provider.
             if let provider = PersonalSubscriptionType(rawValue: type) {
+              let label = configuration.providerLabels[first.provider]
               HStack(spacing: OkouSpace.sm) {
                 SubscriptionBrandIcon(type: provider)
-                Text(providerTitle(provider))
+                Text(verbatim: label ?? providerTitle(provider))
               }
               .okouSectionHeader()
             }
@@ -546,6 +546,7 @@ private struct ModelChoiceButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     // Keep the confirmed choices readable while conflicting mutations are disabled.
     configuration.label.opacity(configuration.isPressed ? 0.65 : 1)
+      .okouHoverEffect()
   }
 }
 

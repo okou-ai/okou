@@ -16,11 +16,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,7 +39,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -73,6 +77,28 @@ val WorkspaceDetailMaxContentWidth = 720.dp
 fun workspaceDetailHorizontalInset(wide: Boolean): Dp = if (wide) 32.dp else 20.dp
 
 fun workspaceDetailTopPadding(wide: Boolean): Dp = if (wide) 24.dp else 16.dp
+
+/**
+ * Keep the observers mounted across modal dismissal. A scroll group stays focused when its children
+ * exchange focus, so observe both the page and the content inside the scroll group.
+ */
+@Composable
+fun WorkspaceDetailColumn(
+    scroll: ScrollState,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.(scrollingBody: Modifier) -> Unit,
+) {
+    val focus = LocalPaneFocus.current ?: remember { PaneFocus() }
+    val body =
+        Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
+            .fillMaxWidth()
+            .verticalScroll(scroll)
+            .then(focus.observer)
+            .pageBottomInset()
+    CompositionLocalProvider(LocalPaneFocus provides focus) {
+        Column(modifier.then(focus.observer)) { content(body) }
+    }
+}
 
 @Composable
 fun WorkspaceDetailEmptyPlaceholder(

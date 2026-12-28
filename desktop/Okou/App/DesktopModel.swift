@@ -9,7 +9,14 @@ struct DesktopConfiguration: Decodable {
   let platformUrl: URL
   let clerkPublishableKey: String
   let product: String
-  var apiURL: URL { ServiceOrigin.api(for: platformUrl) }
+  var isDevelopmentPreview: Bool {
+    Bundle.main.bundleIdentifier == "ai.okou.desktop.dev" && clerkPublishableKey.hasPrefix("pk_test_")
+  }
+  var usePreviewGateway: Bool {
+    guard isDevelopmentPreview, let host = platformUrl.host else { return false }
+    return ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_GATEWAY_FOR"] == host
+  }
+  var apiURL: URL { ServiceOrigin.api(for: platformUrl, usePreviewGateway: usePreviewGateway) }
   static func load() throws -> DesktopConfiguration {
     guard let url = Bundle.main.url(forResource: "desktop-runtime-config", withExtension: "json")
     else {
@@ -75,16 +82,8 @@ final class DesktopModel: ObservableObject {
       helper: Self.helpersDirectoryURL.appendingPathComponent("okou-node"),
       support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
   }
+  @Published private(set) var onboarding: DesktopOnboarding?
   @Published var antigravityAvailable = false
-  @Published var localCodingAgentsAvailable = false
-  @Published var localAgentHooks: LocalAgentHooksHealth?
-  @Published var localAgentHooksBusy = false
-  @Published var localAgentHooksNotice: String?
-  @Published var localAgentHooksError: String?
-  private var localAgentHooksTask: Task<Void, Never>?
-  private var localAgentHooksRevision = 0
-  private lazy var localAgentHooksManager = LocalAgentHooksManager(
-    helpersDirectory: Self.helpersDirectoryURL)
   @Published var subscriptionSyncing = false
   @Published var subscriptionSyncMessage: String?
   @Published var subscriptionSyncError: String?
@@ -109,6 +108,8 @@ final class DesktopModel: ObservableObject {
   let version: String
   let deviceName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
   private var host: HostRuntime!
+  private let chat: DesktopChat
+  private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
   private var wantsOnline: Bool { sessionCoordinator.wantsOnline }
   private var sessionStarted = false
@@ -182,12 +183,12 @@ final class DesktopModel: ObservableObject {
       appVersion: version)
     chromeNode = node
     var previewCredential: String?
-    if Bundle.main.bundleIdentifier == "ai.okou.desktop.dev",
-      configuration.clerkPublishableKey.hasPrefix("pk_test_")
-    {
+    if configuration.isDevelopmentPreview {
       previewCredential = ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_BYPASS"]
       unsetenv("OKOU_PREVIEW_API_BYPASS")
     }
+    chat = DesktopChat(
+      previewCredential: previewCredential, usePreviewGateway: configuration.usePreviewGateway)
     api = APIClient(
       baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId
@@ -233,11 +234,12 @@ final class DesktopModel: ObservableObject {
         self.didChange?()
       })
     sessionCoordinator = DesktopSessionCoordinator(
-      source: ClerkSessionSource(), api: api,
+      source: clerkSession, api: api,
       stopHost: { [weak self] in await self?.host.stop() },
       onChange: { [weak self] state in
         guard let self else { return }
         let identityChanged = self.lastSessionIdentity != state.identity
+        if identityChanged || !state.canAuthenticateHost { self.chat.stop() }
         let lostComputers = self.computersAvailable && !state.computersAvailable
         self.computersAvailable = state.computersAvailable
         if identityChanged || lostComputers || !state.canAuthenticateHost {
@@ -250,10 +252,8 @@ final class DesktopModel: ObservableObject {
         self.email = state.email
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
+        self.updateOnboarding(state, identityChanged: identityChanged)
         self.antigravityAvailable = state.antigravityAvailable
-        let gainedLocalCodingAgents =
-          !self.localCodingAgentsAvailable && state.localCodingAgentsAvailable
-        self.localCodingAgentsAvailable = state.localCodingAgentsAvailable
         self.configureChrome(available: state.chromeAvailable && state.signedIn)
         self.error = state.error
         if identityChanged || !state.antigravityAvailable {
@@ -262,17 +262,6 @@ final class DesktopModel: ObservableObject {
           self.subscriptionSyncing = false
           self.subscriptionSyncMessage = nil
           self.subscriptionSyncError = nil
-        }
-        if identityChanged || !state.localCodingAgentsAvailable {
-          self.localAgentHooksRevision += 1
-          self.localAgentHooksTask?.cancel()
-          self.localAgentHooksTask = nil
-          self.localAgentHooksBusy = false
-          self.localAgentHooks = nil
-          self.localAgentHooksNotice = nil
-          self.localAgentHooksError = nil
-        } else if gainedLocalCodingAgents && self.windowMode == .settings {
-          self.refreshLocalAgentHooks()
         }
         if state.updateRequired {
           self.compatibilityRevision += 1
@@ -372,6 +361,8 @@ final class DesktopModel: ObservableObject {
   }
   private func beginRequiredUpgrade() {
     guard compatibility.required else { return }
+    onboarding?.stop()
+    onboarding = nil
     computers.reset()
     if drainTask == nil { drainTask = Task { await host.stop() } }
     upgradePhase = .checking
@@ -431,6 +422,29 @@ final class DesktopModel: ObservableObject {
       reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) },
       onAccess: { [weak inventory = computers.inventory] id in inventory?.recordAccess(to: id) })
   }
+  private func updateOnboarding(_ state: DesktopSessionState, identityChanged: Bool) {
+    let available = state.canAuthenticateHost && state.onboardingAvailable && !compatibility.required
+    if identityChanged || !available || antigravityAvailable != state.antigravityAvailable {
+      onboarding?.stop()
+      onboarding = nil
+    }
+    guard available, onboarding == nil, let identity = state.identity else { return }
+    onboarding = DesktopOnboarding(
+      preferences: preferences, owner: identity, googleAvailable: state.antigravityAvailable,
+      api: api, platform: configuration.platformUrl,
+      token: { [weak self] refresh in
+        guard let self, self.lastSessionIdentity == identity, self.onboarding != nil else {
+          throw CancellationError()
+        }
+        return try await self.sessionToken(forceRefresh: refresh)
+      },
+      currentHost: { [weak self] in
+        guard let self, self.ready, self.runtime.status == "online" else { return nil }
+        return self.runtime.hostId
+      },
+      open: { NSWorkspace.shared.open($0) })
+  }
+
   func synchronizeSession() async {
     guard sessionStarted else { return }
     // On wake, reflect grants that expired during sleep before waiting for the network.
@@ -439,7 +453,6 @@ final class DesktopModel: ObservableObject {
     didChange?()
     await sessionCoordinator.synchronize()
     await host.refreshAccessState()
-    refreshLocalAgentHooks()
   }
   func setAccess(_ option: ServiceAccessOption) {
     guard !accessUpdating else { return }
@@ -494,7 +507,34 @@ final class DesktopModel: ObservableObject {
       }
     }
   }
+  /// Only the Status page button changes destination. The menu still opens Desktop.
+  func openOkou(project: DesktopOnboarding?, onOpened: @escaping () -> Void) {
+    guard let identity = sessionCoordinator.state.webChatIdentity else {
+      if let project {
+        project.openOkou()
+      } else if NSWorkspace.shared.open(configuration.platformUrl) {
+        onOpened()
+      } else {
+        error = String(localized: "Couldn’t open Okou. Check your default browser and try again.")
+      }
+      return
+    }
+    func openChat(_ destination: URL, _ didOpen: @escaping () -> Void) {
+      chat.open(
+        identity: identity, destination: destination, source: clerkSession,
+        onOpened: didOpen,
+        onFailure: { [weak self] in
+          self?.error = String(localized: "Couldn’t open the Okou chat window.")
+        })
+    }
+    if let project {
+      project.openOkou(inChat: openChat)
+    } else {
+      openChat(configuration.platformUrl, onOpened)
+    }
+  }
   func signOut() {
+    chat.stop()
     computers.reset()
     perform {
       self.showWorkspaces = false
@@ -509,6 +549,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func switchWorkspace() {
+    chat.stop()
     computers.reset()
     perform {
       self.sessionCoordinator.setOnlineIntent(false)
@@ -689,119 +730,10 @@ final class DesktopModel: ObservableObject {
       }
     }
   }
-  func refreshLocalAgentHooks() {
-    guard localCodingAgentsAvailable, !localAgentHooksBusy else { return }
-    localAgentHooksRevision += 1
-    let revision = localAgentHooksRevision
-    localAgentHooksTask?.cancel()
-    let manager = localAgentHooksManager
-    localAgentHooksTask = Task { [weak self] in
-      guard let self else { return }
-      do {
-        let health = try await manager.status()
-        guard !Task.isCancelled, self.localAgentHooksRevision == revision,
-          self.localCodingAgentsAvailable
-        else { return }
-        self.localAgentHooks = health
-        self.localAgentHooksError = nil
-        if health.allReady { self.localAgentHooksNotice = nil }
-        await self.chromeNode.refreshLocalAgentHooks()
-      } catch is CancellationError {
-        return
-      } catch {
-        // Silent on background probe if bundled helper is unavailable in dev runs.
-      }
-      guard !Task.isCancelled, self.localAgentHooksRevision == revision,
-        self.localCodingAgentsAvailable
-      else { return }
-      self.localAgentHooksTask = nil
-      self.didChange?()
-    }
-  }
-
-  func enableLocalAgentHooks() {
-    guard localCodingAgentsAvailable, !localAgentHooksBusy else { return }
-    localAgentHooksRevision += 1
-    let revision = localAgentHooksRevision
-    localAgentHooksBusy = true
-    localAgentHooksError = nil
-    localAgentHooksNotice = nil
-    didChange?()
-    localAgentHooksTask?.cancel()
-    let manager = localAgentHooksManager
-    localAgentHooksTask = Task { [weak self] in
-      guard let self else { return }
-      defer {
-        if self.localAgentHooksRevision == revision {
-          self.localAgentHooksBusy = false
-          self.localAgentHooksTask = nil
-          self.didChange?()
-        }
-      }
-      do {
-        let result = try await manager.install()
-        guard !Task.isCancelled, self.localAgentHooksRevision == revision,
-          self.localCodingAgentsAvailable
-        else { return }
-        self.localAgentHooks = result.health
-        if result.codexNeedsManualTrust {
-          self.localAgentHooksNotice = String(
-            localized: "Codex may ask you to approve Okou once next time it starts.")
-        }
-        await self.chromeNode.refreshLocalAgentHooks()
-      } catch is CancellationError {
-        return
-      } catch {
-        guard !Task.isCancelled, self.localAgentHooksRevision == revision,
-          self.localCodingAgentsAvailable
-        else { return }
-        self.localAgentHooksError = error.localizedDescription
-      }
-    }
-  }
-
-  func disableLocalAgentHooks() {
-    guard localCodingAgentsAvailable, !localAgentHooksBusy else { return }
-    localAgentHooksRevision += 1
-    let revision = localAgentHooksRevision
-    localAgentHooksBusy = true
-    localAgentHooksError = nil
-    localAgentHooksNotice = nil
-    didChange?()
-    localAgentHooksTask?.cancel()
-    let manager = localAgentHooksManager
-    localAgentHooksTask = Task { [weak self] in
-      guard let self else { return }
-      defer {
-        if self.localAgentHooksRevision == revision {
-          self.localAgentHooksBusy = false
-          self.localAgentHooksTask = nil
-          self.didChange?()
-        }
-      }
-      do {
-        let health = try await manager.uninstall()
-        guard !Task.isCancelled, self.localAgentHooksRevision == revision,
-          self.localCodingAgentsAvailable
-        else { return }
-        self.localAgentHooks = health
-        await self.chromeNode.refreshLocalAgentHooks()
-      } catch is CancellationError {
-        return
-      } catch {
-        guard !Task.isCancelled, self.localAgentHooksRevision == revision,
-          self.localCodingAgentsAvailable
-        else { return }
-        self.localAgentHooksError = error.localizedDescription
-      }
-    }
-  }
-
   func setWindowMode(_ mode: WindowMode) {
     guard windowMode != mode, mode == .status || canShow(mode) else { return }
     windowMode = mode
     if mode == .logs { remoteActivityWatcher.refresh() }
-    if mode == .settings { refreshLocalAgentHooks() }
     didChange?()
   }
   func setLogsSidebarWidth(_ width: CGFloat) {
@@ -854,6 +786,9 @@ final class DesktopModel: ObservableObject {
     }
   }
   func shutdown() async {
+    chat.stop()
+    onboarding?.stop()
+    onboarding = nil
     computers.reset()
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
@@ -865,9 +800,6 @@ final class DesktopModel: ObservableObject {
     permissionEvents = nil
     subscriptionSyncTask?.cancel()
     subscriptionSyncTask = nil
-    localAgentHooksRevision += 1
-    localAgentHooksTask?.cancel()
-    localAgentHooksTask = nil
     accessTickerTask?.cancel()
     accessTickerTask = nil
     remoteActivityWatcher.stop()

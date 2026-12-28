@@ -1,4 +1,7 @@
+import { antigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
 import { authContract } from "../contracts/auth";
+import { claudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
+import { codexDeviceAuthContract } from "../contracts/codex-device-auth";
 import {
   computerUseHostsContract,
   computerUseSessionHostsContract,
@@ -10,7 +13,9 @@ import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { orgContract } from "../contracts/org-routes";
 import { personalModelProvidersMainContract } from "../contracts/personal-model-providers";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
+import { projectsContract } from "../contracts/projects";
 import { remoteDevicesContract } from "../contracts/remote-devices";
+import { thirdPartySubscriptionsMainContract } from "../contracts/third-party-subscriptions";
 
 export interface SwiftRouteLike {
   readonly method?: unknown;
@@ -118,4 +123,28 @@ export const swiftRouteBindings = [
     swiftName: "personalModelProviderUpsert",
     route: personalModelProvidersMainContract.upsert,
   },
+  {
+    swiftName: "personalSubscriptions",
+    route: thirdPartySubscriptionsMainContract.list,
+  },
+  { swiftName: "codexSignIn", route: codexDeviceAuthContract.start },
+  { swiftName: "codexComplete", route: codexDeviceAuthContract.complete },
+  { swiftName: "codexCancel", route: codexDeviceAuthContract.cancel },
+  { swiftName: "claudeSignIn", route: claudeCodeDeviceAuthContract.start },
+  { swiftName: "claudeComplete", route: claudeCodeDeviceAuthContract.complete },
+  { swiftName: "claudeCancel", route: claudeCodeDeviceAuthContract.cancel },
+  {
+    swiftName: "antigravitySignIn",
+    route: antigravityDeviceAuthContract.start,
+  },
+  {
+    swiftName: "antigravityComplete",
+    route: antigravityDeviceAuthContract.complete,
+  },
+  {
+    swiftName: "antigravityCancel",
+    route: antigravityDeviceAuthContract.cancel,
+  },
+  { swiftName: "projects", route: projectsContract.list },
+  { swiftName: "createProject", route: projectsContract.create },
 ] as const satisfies readonly SwiftRouteBinding[];

@@ -2,6 +2,10 @@ import {
   accessDurations,
   type ComputerAccessDuration,
 } from "@okouai/api-contracts/validators/computer-access";
+import type {
+  RemoteDeviceConnectionKind,
+  RemoteDirectoryDevice,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import type { remoteApprovalScope } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   serviceGroupLabel,
@@ -25,18 +29,16 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Laptop } from "lucide-react";
+import { Laptop, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   closeRemoteDeviceApprovalLink$,
-  mountRemoteDeviceApprovalLink$,
   remoteDeviceApprovalLink$,
   remoteDeviceApprovalLinkSignals$,
   type ApprovalStep,
   type RemoteDeviceApprovalSignals,
 } from "../../signals/chat-page/remote-device-approval-block.ts";
-import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { AllowDurationButton } from "./components/allow-duration.tsx";
@@ -125,6 +127,7 @@ function RemoteDeviceApprovalActions({
 
 function RemoteDeviceApprovalLayout({
   presentation,
+  kind,
   summaryTitle,
   granted,
   title,
@@ -137,6 +140,7 @@ function RemoteDeviceApprovalLayout({
   actions,
 }: {
   readonly presentation: "inline" | "dialog";
+  readonly kind?: RemoteDeviceConnectionKind;
   readonly summaryTitle: string;
   readonly granted: boolean;
   readonly title: string;
@@ -189,7 +193,13 @@ function RemoteDeviceApprovalLayout({
     <ChatActionCard data-testid="remote-device-approval-card">
       <ChatActionCardBody
         aria-busy={busy}
-        icon={<Laptop size={22} aria-hidden />}
+        icon={
+          kind === "android" ? (
+            <Smartphone size={22} aria-hidden />
+          ) : (
+            <Laptop size={22} aria-hidden />
+          )
+        }
         title={
           showSkeleton ? (
             <Skeleton className="h-5 w-48 max-w-full" />
@@ -257,6 +267,10 @@ function useApprovalCopy(
       };
 }
 
+function approvalDeviceKind(device: RemoteDirectoryDevice | undefined) {
+  return device?.connections[0]?.kind;
+}
+
 function approvalStep(
   hasDevice: boolean,
   allowed: boolean,
@@ -280,7 +294,6 @@ export function RemoteDeviceApprovalCard({
   readonly signals: RemoteDeviceApprovalSignals;
   readonly presentation?: "inline" | "dialog";
 }) {
-  const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(signals.status$);
   const lastStatus = useLastResolved(signals.status$);
   const statusData = load.state === "hasData" ? load.data : lastStatus;
@@ -322,22 +335,20 @@ export function RemoteDeviceApprovalCard({
     />
   );
   return (
-    <>
-      <span hidden ref={monitor} />
-      <RemoteDeviceApprovalLayout
-        presentation={presentation}
-        title={title}
-        summaryTitle={summaryTitle}
-        granted={allowed}
-        reason={signals.action.reason}
-        scope={description}
-        refreshing={refreshing}
-        showSkeleton={loading && !device}
-        busy={refreshing || pending}
-        error={error}
-        actions={actions}
-      />
-    </>
+    <RemoteDeviceApprovalLayout
+      presentation={presentation}
+      kind={approvalDeviceKind(device)}
+      title={title}
+      summaryTitle={summaryTitle}
+      granted={allowed}
+      reason={signals.action.reason}
+      scope={description}
+      refreshing={refreshing}
+      showSkeleton={loading && !device}
+      busy={refreshing || pending}
+      error={error}
+      actions={actions}
+    />
   );
 }
 
@@ -345,49 +356,46 @@ export function RemoteDeviceApprovalLinkDialog() {
   const { t } = useTranslation();
   const link = useGet(remoteDeviceApprovalLink$);
   const signals = useGet(remoteDeviceApprovalLinkSignals$);
-  const mount = useSet(mountRemoteDeviceApprovalLink$);
   const close = useSet(closeRemoteDeviceApprovalLink$);
   if (!link) {
     return null;
   }
   return (
-    <>
-      <span key={link.originalUrl} hidden ref={mount} />
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) {
-            close();
-          }
-        }}
-      >
-        <DialogContent maxWidth="md">
-          {"invalid" in link ? (
-            <DialogHeader>
-              <DialogTitle>
-                {t(($) => {
-                  return $.remoteDevices.approval;
-                })}
-              </DialogTitle>
-              <DialogDescription>
-                {t(($) => {
-                  return $.authorization.permissionBatch.invalid;
-                })}
-              </DialogDescription>
-            </DialogHeader>
-          ) : signals?.action.originalUrl === link.originalUrl ? (
-            <RemoteDeviceApprovalCard signals={signals} presentation="dialog" />
-          ) : (
-            <DialogHeader>
-              <DialogTitle>
-                {t(($) => {
-                  return $.remoteDevices.approval;
-                })}
-              </DialogTitle>
-            </DialogHeader>
-          )}
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog
+      key={link.originalUrl}
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          close();
+        }
+      }}
+    >
+      <DialogContent maxWidth="md">
+        {"invalid" in link ? (
+          <DialogHeader>
+            <DialogTitle>
+              {t(($) => {
+                return $.remoteDevices.approval;
+              })}
+            </DialogTitle>
+            <DialogDescription>
+              {t(($) => {
+                return $.authorization.permissionBatch.invalid;
+              })}
+            </DialogDescription>
+          </DialogHeader>
+        ) : signals?.action.originalUrl === link.originalUrl ? (
+          <RemoteDeviceApprovalCard signals={signals} presentation="dialog" />
+        ) : (
+          <DialogHeader>
+            <DialogTitle>
+              {t(($) => {
+                return $.remoteDevices.approval;
+              })}
+            </DialogTitle>
+          </DialogHeader>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

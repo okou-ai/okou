@@ -164,6 +164,7 @@ const handleChatDatabaseRealtimeMessage$ = command(
       : null;
     if (threadId !== null && get(chatThreadMetaMap$).has(threadId)) {
       const syncThroughSeqId = chatThreadMessageSyncThroughSeqId(payload);
+      set(reloadThreadGit$, threadId);
       detach(
         set(
           syncActiveChatEvents$,
@@ -189,10 +190,8 @@ const handleChatRunFinished$ = command(
   async ({ set }, payload: unknown, signal: AbortSignal): Promise<boolean> => {
     signal.throwIfAborted();
     const { threadId } = chatRunFinishedSchema.parse(payload);
-    await Promise.all([
-      set(reloadThreadGit$, threadId, signal),
-      set(catchUpChatEventsInDatabase$, [threadId], signal),
-    ]);
+    set(reloadThreadGit$, threadId);
+    await set(catchUpChatEventsInDatabase$, [threadId], signal);
     signal.throwIfAborted();
     return false;
   },

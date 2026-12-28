@@ -63,7 +63,8 @@ visible and manageable with its existing permissions.
   into two groups—`Only me` above `Workspace shared`—omitting empty groups. Each
   workflow is its own card, the connector catalog's
   ([Catalog cards](connectors.md#catalog-cards)): `8dp` apart, `44dp` logo tile,
-  name, supporting lines, `16dp` chevron; skeletons are the same card. Show
+  name, supporting lines, `16dp` chevron. The Android loading card reserves
+  one line for the purpose and one for visibility and trigger. Show
   purpose, visibility, and trigger per row (single-trigger icons:
   schedule/calendar `calendar`, chat `message-square`, Gmail `mail`, other
   events `zap`; generic `workflow` for manual or mixed triggers, listing mixed
@@ -107,10 +108,9 @@ visible and manageable with its existing permissions.
   text, and `Automations`, each preserving scroll position with
   [150ms tab body fade](../shared/motion.md#in-place-transitions)). The tab row
   keeps Material's tabs, drawn in ink: selected label and indicator
-  `OnSurface`, unselected labels `OnSurfaceVariant` (never amber, which is kept
-  for a commit). Section headings inside a tab (`Instructions`, `Automations`)
-  use the shared section header (`titleSmall`, `15sp` Medium `OnSurface`), with
-  their tonal action at the trailing edge.
+  `OnSurface`, unselected labels `OnSurfaceVariant`. Section headings inside a
+  tab (`Instructions`, `Automations`) use the shared section header (`titleSmall`,
+  `15sp` Medium `OnSurface`), with their tonal action at the trailing edge.
 - **`Use in chat`:** Pinned filled bottom `Button` inserting an editable
   command into the new-chat draft (never auto-sending; surviving rotation while
   in flight, cancelling if leaving the workflow, restoring the prior tab on
@@ -141,7 +141,9 @@ Currently implemented on Android. The owner opens the detail overflow and
 selects `Sharing`. Present one choice among `Only me`, workspace viewers, and
 workspace editors. Explain that unsharing removes other members’ access. Keep
 the selection when the role refreshes and disable Save until the current role is
-known and the selection differs. If the save response is lost, keep the choice
+known and the selection differs. If the selection or confirmed access changes
+before a Save tap is handled, ignore that tap and keep the dialog open.
+If the save response is lost, keep the choice
 and wait for a fresh confirmation before allowing another change. The previous
 visibility alone cannot confirm that the workflow is still private.
 Confirmed sharing updates the detail and catalog together.
@@ -190,7 +192,7 @@ segments, `..`, backslashes, the generated root `SKILL.md`, file and
 directory conflicts, and names over 255 UTF-8 bytes. Limit the resulting set
 to 500 files and 5 MiB of content. A replacement frees the previous file’s
 slot and bytes. Explain a failed import beside `Add file`, including when no
-system picker is available.
+system picker is available or the file is not from an external provider.
 
 Confirm replacement or deletion against the reviewed path and text. Show
 the existing path and selectable text before replacement. Canceling returns
@@ -335,13 +337,23 @@ apart and `8dp` from the bar's top and bottom, with no line above them.
 
 ## Verification
 
+- Check the Android loading cards against a workflow with a short purpose
+  and a single status line. Longer content can grow the card.
 - On Android: change sharing among all three roles. Downgrade and restore an
   editor with unsaved changes. Verify owner actions stay unavailable to
   non-owners.
 - On Android: open files as viewer and editor. Check narrow screens and large
-  text, picker cancellation, invalid text, reserved paths, byte limits,
-  same-size changes, and incomplete reads. Confirm that editing instructions
-  leaves files intact and editing one file preserves newly edited siblings.
+  text, picker cancellation, rejected imports, invalid text, reserved paths,
+  byte limits, same-size changes, and incomplete reads. Confirm that editing
+  instructions leaves files intact and editing one file preserves newly
+  edited siblings.
+- On Android, cancel Discard using touch and a hardware keyboard. Verify the
+  field selection and keyboard visibility. Refresh to a matching draft and
+  check that Discard closes without leaving the editor. Check that a refused
+  action does not signal success and a write failure appears above the actions.
+  Check the same rate limit during the file read and the update. The read
+  failure uses muted text, while a rejected update uses red. Keep an
+  unconfirmed result muted.
 - On Android: reject and confirm owner deletion from the catalog and a chat
   trigger. Check the original chat, command list, and personal rules after
   navigation.
@@ -365,7 +377,7 @@ apart and `8dp` from the bar's top and bottom, with no line above them.
 - On Android: cancel, reject, and confirm deletion with sibling rules present.
   Check the detail, directory, and chat after each outcome and after a lost
   response.
-- On Android: verify no amber outside `Use in chat` and `Save`: ink tabs,
+- On Android: verify filled `Use in chat` and `Save` actions, neutral tabs,
   green / quiet status dots that always carry a label, and the warning
   `triangle-alert` attention label (with ink text), in light and dark themes.
 - On iOS: verify workflow invocation from the composer `/` menu and Workspace

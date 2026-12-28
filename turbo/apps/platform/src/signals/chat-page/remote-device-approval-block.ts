@@ -29,12 +29,10 @@ import {
   replaceSearchParams$,
   searchParams$,
 } from "../route.ts";
-import { onRef } from "../utils.ts";
 import {
   deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
-  subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
 import { directoryRevision$ } from "../remote-device-directory.ts";
 import { computers$ } from "../computer-signals.ts";
@@ -248,10 +246,7 @@ function createRemoteDeviceApprovalSignals(
     set(cancelled$, true);
     // Inline cards and the linked dialog can refer to the same device.
     // Only the approval that owns the current URL may dismiss it.
-    if (
-      get(linkSignals$)?.action === action &&
-      get(remoteDeviceApprovalLink$)?.originalUrl === action.originalUrl
-    ) {
+    if (get(remoteDeviceApprovalLinkSignals$)?.action === action) {
       set(closeRemoteDeviceApprovalLink$);
     }
   });
@@ -355,7 +350,6 @@ export function createRemoteDeviceApprovalRegistry(
     (action) => {
       return createRemoteDeviceApprovalSignals(action, receipts$);
     },
-    subscribeRemoteDevicesChanged$,
   );
 }
 
@@ -374,34 +368,15 @@ export const remoteDeviceApprovalLink$ = computed((get) => {
     : ({ invalid: true, originalUrl: params.toString() } as const);
 });
 
-const linkSignals$ = state<RemoteDeviceApprovalSignals | null>(null);
-export const remoteDeviceApprovalLinkSignals$ = computed((get) => {
-  return get(linkSignals$);
-});
-
-export const mountRemoteDeviceApprovalLink$ = onRef(
-  command(({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
+export const remoteDeviceApprovalLinkSignals$ = computed(
+  (get): RemoteDeviceApprovalSignals | null => {
     const action = get(remoteDeviceApprovalLink$);
     const thread = get(currentLeftThread$);
     if (!thread || !action || "invalid" in action) {
-      return;
+      return null;
     }
-    const signals = createRemoteDeviceApprovalSignals(
-      action,
-      thread.cardInputReceipts$,
-    );
-    set(subscribeRemoteDevicesChanged$, signal);
-    set(linkSignals$, signals);
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(linkSignals$) === signals) {
-          set(linkSignals$, null);
-        }
-      },
-      { once: true },
-    );
-  }),
+    return createRemoteDeviceApprovalSignals(action, thread.cardInputReceipts$);
+  },
 );
 
 export const closeRemoteDeviceApprovalLink$ = command(({ get, set }) => {

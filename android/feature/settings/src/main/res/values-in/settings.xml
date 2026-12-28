@@ -150,6 +150,7 @@
     <string name="settings_auto_model_detail">Okou memilih model yang tersedia</string>
     <string name="settings_model_plan_restricted">Dibatasi paket</string>
     <string name="settings_model_fast_usage">Fast mode menggunakan %1$s× kuota langganan ChatGPT Anda.</string>
+    <string name="settings_model_fast_usage_generic">Fast mode menggunakan lebih banyak kuota langganan Anda.</string>
     <string name="settings_model_save_failed">Perubahan model default tidak dapat dikonfirmasi.</string>
     <string name="settings_model_effort">Tingkat penalaran</string>
     <string name="settings_model_effort_low">Rendah</string>
@@ -314,4 +315,5 @@
     <string name="settings_model_speed">Kecepatan</string>
     <string name="settings_model_speed_standard">Standar</string>
     <string name="settings_model_speed_fast">Cepat</string>
+    <string name="settings_model_speed_ultrafast">Supercepat</string>
 </resources>

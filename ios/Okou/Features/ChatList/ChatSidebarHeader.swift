@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChatSidebarHeader: View {
+  @Namespace private var controls
   let store: WorkspaceStore
   @Environment(\.accountWorkspaces) private var memberships
   let authentication: AuthenticationService
@@ -26,7 +27,7 @@ struct ChatSidebarHeader: View {
   /// The workspace name fades as rows scroll under the bar. The glass controls stay visible.
   var body: some View {
     let sidebar = store.sidebarInteraction
-    let canCollapse = sidebar.layout == .columns && sidebar.hasListColumn
+    let canCollapse = sidebar.hasListColumn && sidebar.layout != .book
     HStack(spacing: OkouSpace.md) {
       workspaceSwitcher
       // A named filter and the collapse button leave too little room for a readable title.
@@ -35,22 +36,32 @@ struct ChatSidebarHeader: View {
       } else {
         workspaceTitle
       }
-      ChatListFilterMenu(
-        store: store, selection: threadFilter, hasUnreadChats: hasUnreadChats,
-        markingAllRead: markingAllRead, updatingChats: updatingChats, needsUpgrade: needsUpgrade,
-        newProject: newProject
-      )
-      .fixedSize(horizontal: true, vertical: false)
-      .modifier(OkouGlassControl(shape: .capsule))
-      if canCollapse {
-        Button(action: sidebar.toggleList) {
-          OkouToolbarIcon("panel-left-close")
-            .flipsForRightToLeftLayoutDirection(true)
-            .modifier(OkouGlassControl(shape: .circle))
+      GlassEffectContainer(spacing: 0) {
+        HStack(spacing: 0) {
+          ChatListFilterMenu(
+            store: store, selection: threadFilter, hasUnreadChats: hasUnreadChats,
+            markingAllRead: markingAllRead, updatingChats: updatingChats,
+            needsUpgrade: needsUpgrade,
+            newProject: newProject
+          )
+          .fixedSize(horizontal: true, vertical: false)
+          .okouHoverEffect(.capsule)
+          .modifier(OkouGlassControl(shape: .capsule))
+          .glassEffectUnion(id: "list-actions", namespace: controls)
+          if canCollapse {
+            Button(action: sidebar.toggleList) {
+              OkouToolbarIcon("panel-left-close")
+                .flipsForRightToLeftLayoutDirection(true)
+                .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+                .contentShape(Rectangle())
+            }
+            .okouPlainButtonStyle(.capsule)
+            .modifier(OkouGlassControl(shape: .capsule))
+            .glassEffectUnion(id: "list-actions", namespace: controls)
+            .accessibilityLabel("Hide sidebar")
+            .accessibilityIdentifier("hide-sidebar")
+          }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Hide sidebar")
-        .accessibilityIdentifier("hide-sidebar")
       }
     }
     .frame(minHeight: headerHeight)
@@ -99,7 +110,9 @@ struct ChatSidebarHeader: View {
       )
       .accessibilityHidden(true)
     }
+    // Give the menu trigger its own highlight instead of relying on a Button style.
     .buttonStyle(.plain)
+    .okouHoverEffect(.circle)
     .disabled(authentication.isSwitchingWorkspace || (memberships ?? []).isEmpty)
     .accessibilityLabel("Workspace: \(workspaceName)")
   }

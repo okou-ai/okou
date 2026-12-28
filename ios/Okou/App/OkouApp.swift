@@ -485,11 +485,13 @@ private struct NewChatSubmissionCover: ViewModifier {
   let store: WorkspaceStore
   let conversation: ConversationStore?
   @ResolvedValue private var shell: WorkspaceStore.Shell?
+  @ResolvedValue private var models: ChatModelStore.Snapshot?
 
   init(store: WorkspaceStore, conversation: ConversationStore?) {
     self.store = store
     self.conversation = conversation
     _shell = ResolvedValue(store.shellValue)
+    _models = ResolvedValue(store.modelStore.snapshotValue)
   }
 
   func body(content: Content) -> some View {
@@ -500,7 +502,8 @@ private struct NewChatSubmissionCover: ViewModifier {
       .overlay {
         if let submission, submission.isPresenting {
           NewChatSubmissionView(
-            submission: submission, conversation: conversation, webURL: store.webURL
+            submission: submission, conversation: conversation, webURL: store.webURL,
+            showsReplyAvatars: (models ?? store.modelStore.snapshot).showsReplyAvatars
           )
           .id(submission.message.id)
           .background { OkouColor.background.ignoresSafeArea() }

@@ -7,6 +7,7 @@ import {
   type CustomConnectorHttpResponse,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import {
   click,
@@ -981,7 +982,9 @@ const MANAGED_CONNECTION_ID = "f7000000-0000-4000-a000-000000000a41";
 const ACCOUNT_LIST_ERROR = "Ordinary connector accounts are unavailable";
 const ACCOUNT_LOOKUP_ERROR = "Connector account not found";
 
-function managedWorkspace(updatedAt: string): CustomConnectorHttpResponse {
+function managedWorkspace(
+  updatedAt: string | null,
+): CustomConnectorHttpResponse {
   return customConnector({
     id: "f7000000-0000-4000-a000-000000000a40",
     slug: "_managed-workspace",
@@ -1001,10 +1004,14 @@ function managedWorkspace(updatedAt: string): CustomConnectorHttpResponse {
       scopes: [],
       authorizationParams: {},
     },
-    connected: true,
-    connectedAccountId: MANAGED_CONNECTION_ID,
-    connectedAccountUpdatedAt: updatedAt,
-    missingRequiredFields: [],
+    ...(updatedAt === null
+      ? { connected: false, missingRequiredFields: ["oauth"] }
+      : {
+          connected: true,
+          connectedAccountId: MANAGED_CONNECTION_ID,
+          connectedAccountUpdatedAt: updatedAt,
+          missingRequiredFields: [],
+        }),
     configuredFieldKeys: [],
   });
 }
@@ -1061,6 +1068,83 @@ test("Preserve the feishu managed default connection lifecycle", async () => {
   ).toBeInTheDocument();
   expect(screen.queryByText(ACCOUNT_LIST_ERROR)).toBeNull();
   expect(screen.queryByText(ACCOUNT_LOOKUP_ERROR)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("An exact custom reconnect landing page reconnects a managed feishu connector", async () => {
+  const connector = managedWorkspace(null);
+  const server = { connector };
+  const account = customConnectorAccount(connector.id, {
+    id: MANAGED_CONNECTION_ID,
+    authMethod: "oauth",
+    externalUsername: "Ethan",
+    connectionStatus: "reconnect-required",
+    reconnectReason: "authorization_expired_or_revoked",
+  });
+  const attemptId = crypto.randomUUID();
+  const completions = mockOAuthCompletions(context);
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [server.connector] });
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, query, respond }) => {
+      expect(params.connectionId).toBe(MANAGED_CONNECTION_ID);
+      expect(query).toMatchObject({
+        kind: "custom",
+        customConnectorId: connector.id,
+      });
+      return respond(200, account);
+    },
+  );
+  const authUrl = "https://accounts.feishu.cn/open-apis/authen/v1/authorize";
+  const reconnectIntent = context.mocks.deferred<unknown>();
+  context.mocks.api(
+    customConnectorOAuth2Contract.start,
+    ({ params, body, respond }) => {
+      expect(params.id).toBe(connector.id);
+      reconnectIntent.resolve(body.account);
+      return respond(200, {
+        result: "authorization",
+        oauthAttemptId: attemptId,
+        authorizationUrl: authUrl,
+      });
+    },
+  );
+  const authWindow = context.mocks.browser.authWindow();
+  const destination = { href: "about:blank" };
+  Object.defineProperty(authWindow, "location", { value: destination });
+  context.mocks.browser.open(authWindow);
+
+  await setupPage({
+    context,
+    path: `/connectors/custom:${connector.id}/reconnect/${MANAGED_CONNECTION_ID}`,
+  });
+  await expect(
+    screen.findByRole("heading", { name: "Managed workspace" }),
+  ).resolves.toBeInTheDocument();
+  expect(screen.getByText("Ethan")).toBeInTheDocument();
+
+  const reconnect = await findAction("button", "Reconnect");
+  reconnect.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect(reconnectIntent.promise).resolves.toStrictEqual({
+    intent: "reconnect",
+    connectionId: MANAGED_CONNECTION_ID,
+  });
+  await waitFor(() => {
+    expect(destination.href).toBe(authUrl);
+  });
+
+  await expect(findAction("button", "Reconnecting...")).resolves.toBeDisabled();
+
+  server.connector = managedWorkspace("2026-03-02T00:00:00.000Z");
+  account.connectionStatus = "connected";
+  account.reconnectReason = null;
+  completions.set(attemptId, MANAGED_CONNECTION_ID);
+  authWindow.close();
+
+  await expect(screen.findByText("Connected")).resolves.toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

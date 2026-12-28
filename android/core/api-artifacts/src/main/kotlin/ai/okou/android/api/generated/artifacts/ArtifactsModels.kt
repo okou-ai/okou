@@ -217,6 +217,24 @@ data class ArtifactCatalog(
 )
 
 @Serializable
+data class ArtifactMentionResultsArtifactsItemSourceChatThread(
+    val `id`: String,
+    val `title`: String?,
+)
+
+@Serializable
+data class ArtifactMentionResultsArtifactsItem(
+    val `id`: String,
+    val `title`: String,
+    val `sourceChatThread`: ArtifactMentionResultsArtifactsItemSourceChatThread,
+)
+
+@Serializable
+data class ArtifactMentionResults(
+    val `artifacts`: List<ArtifactMentionResultsArtifactsItem>,
+)
+
+@Serializable
 enum class ArtifactMentionCandidatesArtifactsItemKind {
     @SerialName("file") FILE,
     @SerialName("hosted-site") HOSTED_SITE,

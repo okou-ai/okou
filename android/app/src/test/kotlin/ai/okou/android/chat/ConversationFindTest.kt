@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.chat.ConversationFindVisit as FindVisit
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.input.InputMode
 import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.*
@@ -26,7 +25,7 @@ class ConversationFindTest {
             event.id,
             event.runId,
             role,
-            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+            textBlocks(text),
             streaming = streaming,
         )
 
@@ -46,9 +45,20 @@ class ConversationFindTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         visit.commitQuery(query)
         backgroundScope.launch(dispatcher) {
-            if (timeFormats != null)
-                visit.search(dispatcher = dispatcher, timeFormats = timeFormats)
-            else visit.search(dispatcher = dispatcher)
+            if (timeFormats != null) {
+                visit.search(
+                    dispatcher = dispatcher,
+                    timeFormats = timeFormats,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
+                )
+            } else {
+                visit.search(
+                    dispatcher = dispatcher,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
+                )
+            }
         }
         runCurrent()
         return visit
@@ -85,8 +95,7 @@ class ConversationFindTest {
         assertEquals(event.id, visit.results?.single()?.id)
 
         timeFormats.value = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "HH:mm")
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         commitAndRun(visit, "10:30")
         assertEquals("At 10:30.", visit.results?.single()?.text)
     }
@@ -192,14 +201,12 @@ class ConversationFindTest {
             }
         runCurrent()
         Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, rows, false, null) }
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         first.cancel()
         backgroundScope.launch(dispatcher) {
             visit.search(dispatcher = dispatcher, htmlPreviewEnabled = false)
         }
-        runCurrent()
-        assertEquals(html, visit.results?.single()?.text)
+        expectCurrent { assertEquals(html, visit.results?.single()?.text) }
         val actual = transcript.messages.copyText("Image", null, null, htmlPreviewEnabled = false)
         assertEquals(html, actual)
     }
@@ -303,18 +310,16 @@ class ConversationFindTest {
         runCurrent()
         selection = OptionsText(row.threadId, mapOf(request.requestId to "two"))
         Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, listOf(row), false, null) }
-        runCurrent()
-        assertEquals("Plan Long Hidden detail", visit.results?.single()?.text)
+        expectCurrent { assertEquals("Plan Long Hidden detail", visit.results?.single()?.text) }
         visit.open(checkNotNull(visit.results).single())
         assertEquals(row.id, visit.target?.id)
         assertEquals("1", visit.target?.markdownBlockPath)
         first.cancel()
 
         selection = OptionsText(row.threadId)
-        visit.returnToResults(InputMode.Touch)
+        visit.returnToResults()
         backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) { selection } }
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         commitAndRun(visit, "First preview")
         assertEquals("Plan Brief First preview", visit.results?.single()?.text)
     }
@@ -387,6 +392,8 @@ class ConversationFindTest {
                     imageNames = emptyMap(),
                     keyword = keyword,
                     actionContext = context,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
                 )
 
             assertTrue(find("connectors/accounts").isEmpty())

@@ -121,7 +121,7 @@ test("chat-composer-mentions-011 Tab inserts the second highlighted chat and clo
   await inserted(editor, "Zeta launch notes");
 });
 const hint =
-  '[data-composer-query-hint*="Search chats, projects and computers"]';
+  '[data-composer-query-hint*="Search chats, artifacts and computers"]';
 test.each([
   ["chat-composer-mentions-004", false],
   ["chat-composer-mentions-005", true],

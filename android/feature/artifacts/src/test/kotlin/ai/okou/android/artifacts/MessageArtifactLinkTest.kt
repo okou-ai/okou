@@ -8,6 +8,33 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
+internal fun previewWithAccess(
+    id: String,
+    title: String = "doc.txt",
+    kind: ArtifactKind = ArtifactKind.File,
+    url: String = "https://cdn.okou.io/doc.txt",
+    type: String = "text/plain",
+    accessName: String = title,
+    fileId: String? = "file-1",
+    artifactId: String? = null,
+    info: ArtifactInfo? = null,
+    problem: Problem? = null,
+) =
+    ArtifactPreviewState(
+        id = id,
+        item = ArtifactItem(id, title, kind, null),
+        info = info,
+        access =
+            ArtifactAccess(
+                url = url.toHttpUrl(),
+                type = type,
+                name = accessName,
+                fileId = fileId,
+                artifactId = artifactId,
+            ),
+        problem = problem,
+    )
+
 class MessageArtifactLinkTest {
     private val prodWeb = "https://app.okou.ai"
     private val prodApi = "https://api.okou.ai"
@@ -29,34 +56,6 @@ class MessageArtifactLinkTest {
         assertEquals(first, expected, key)
         assertEquals("$first vs $second", key, parseMessageArtifact(second)?.identityKey)
     }
-
-    private fun previewWithAccess(
-        id: String,
-        title: String = "doc.txt",
-        kind: ArtifactKind = ArtifactKind.File,
-        url: String = "https://cdn.okou.io/doc.txt",
-        type: String = "text/plain",
-        accessName: String = title,
-        fileId: String? = "file-1",
-        artifactId: String? = null,
-        info: ArtifactInfo? = null,
-        problem: Problem? = null,
-    ) =
-        ArtifactPreviewState(
-            id = id,
-            item = ArtifactItem(id, title, kind, null),
-            info = info,
-            access =
-                ArtifactAccess(
-                    url = url.toHttpUrl(),
-                    type = type,
-                    name = accessName,
-                    linkSource = null,
-                    fileId = fileId,
-                    artifactId = artifactId,
-                ),
-            problem = problem,
-        )
 
     @Test
     fun canonicalReferencesKeepIdentityAcrossTrustedPlatformOrigins() {

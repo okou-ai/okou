@@ -17,7 +17,7 @@
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_okou_idle_avatar" />
+            android:src="@drawable/okou_ic_idle_avatar" />
 
         <LinearLayout
             android:layout_width="0dp"

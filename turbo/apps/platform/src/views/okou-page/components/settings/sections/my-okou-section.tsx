@@ -1,4 +1,4 @@
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,7 +12,6 @@ import {
 } from "@okouai/ui";
 import {
   myOkouSignals$,
-  myOkouSectionRef$,
   type MyOkouSignals,
 } from "../../../../../signals/my-okou.ts";
 import {
@@ -31,8 +30,16 @@ export function MyOkouSection() {
   const { t } = useTranslation();
   const tab = useGet(myOkouTab$);
   const setTab = useSet(setMyOkouTab$);
+  const signal = useGet(settingsActionSignal$);
   return (
-    <Tabs value={tab} onValueChange={setTab}>
+    <Tabs
+      value={tab}
+      onValueChange={(tab) => {
+        if (signal && (tab === "proactive" || tab === "instructions")) {
+          detach(setTab(tab, signal), Reason.DomCallback);
+        }
+      }}
+    >
       <TabsList
         aria-label={t(($) => {
           return $.myOkou.title;
@@ -60,12 +67,12 @@ export function MyOkouSection() {
 }
 
 function InstructionsSection() {
-  const signals = useLoadable(myOkouSignals$);
-  const sectionRef = useSet(myOkouSectionRef$);
+  const signals = useGet(myOkouSignals$);
+
   return (
-    <section ref={sectionRef}>
-      {signals.state === "hasData" ? (
-        <PersonalInstructions signals={signals.data} />
+    <section>
+      {signals ? (
+        <PersonalInstructions signals={signals} />
       ) : (
         <LoadingInstructions />
       )}

@@ -212,7 +212,7 @@ private fun SeparatedRows(content: @Composable () -> Unit) {
 
 /**
  * iOS `OkouApprovalDetailRow`: a key-value row that wraps a long value instead of clipping it — the
- * title in body text on one line, the value trailing in `trailingValue` (or monospaced footnote),
+ * title in body text on one line, the value trailing in `approvalValue` (or monospaced footnote),
  * selectable, both on the first baseline.
  */
 @Composable
@@ -250,7 +250,7 @@ fun OkouApprovalDetailRow(
                     if (monospaced) {
                         MaterialTheme.typography.bodySmall.copy(fontFamily = OkouMonoFontFamily)
                     } else body,
-                color = okou.trailingValue,
+                color = okou.approvalValue,
                 textAlign = TextAlign.End,
             )
         }
@@ -293,21 +293,9 @@ enum class OkouApprovalTone {
     Muted,
 }
 
-/** The color of [tone] in the current theme. */
-@Composable
-fun OkouApprovalTone.color(): Color {
-    val okou = LocalOkouColors.current
-    return when (this) {
-        OkouApprovalTone.Success -> okou.success
-        OkouApprovalTone.Warning -> okou.warning
-        OkouApprovalTone.Destructive -> okou.tokens.destructive
-        OkouApprovalTone.Muted -> okou.tokens.mutedForeground
-    }
-}
-
 /**
  * iOS `OkouApprovalStatusRow`: a prominent status line inside a grouped approval sheet — a 16 dp
- * glyph and a medium Subheadline message, both in the tone's color, selectable.
+ * glyph and a selectable medium Subheadline message in a readable shade of the same tone.
  */
 @Composable
 fun OkouApprovalStatusRow(
@@ -316,7 +304,14 @@ fun OkouApprovalStatusRow(
     modifier: Modifier = Modifier,
     tone: OkouApprovalTone = OkouApprovalTone.Muted,
 ) {
-    val color = tone.color()
+    val okou = LocalOkouColors.current
+    val (iconColor, textColor) =
+        when (tone) {
+            OkouApprovalTone.Success -> okou.success to okou.approvalSuccess
+            OkouApprovalTone.Warning -> okou.warning to okou.approvalWarning
+            OkouApprovalTone.Destructive -> okou.tokens.destructive to okou.approvalDestructive
+            OkouApprovalTone.Muted -> okou.tokens.mutedForeground to okou.tokens.mutedForeground
+        }
     val style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
     Row(
         modifier
@@ -330,8 +325,10 @@ fun OkouApprovalStatusRow(
             painterResource(icon),
             contentDescription = null,
             modifier = Modifier.size(OkouIconSize.inline),
-            tint = color,
+            tint = iconColor,
         )
-        SelectionContainer(Modifier.weight(1f)) { Text(message, style = style, color = color) }
+        SelectionContainer(Modifier.weight(1f)) {
+            Text(message, style = style, color = textColor)
+        }
     }
 }

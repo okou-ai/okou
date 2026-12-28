@@ -11,6 +11,9 @@ import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.core.ui.R as UiR
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
@@ -18,25 +21,23 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.view.DragEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputContentInfo
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
@@ -52,8 +53,8 @@ import java.io.InputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
-import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.rules.TemporaryFolder
 
 fun failingInputStream(): InputStream =
     object : InputStream() {
@@ -122,6 +123,95 @@ class AttachmentMetadataProvider(
     }
 }
 
+fun findAndroidComposeView(root: View): View {
+    if (root.javaClass.simpleName == "AndroidComposeView") return root
+    if (root is ViewGroup) {
+        for (index in 0 until root.childCount) {
+            val found = runCatching { findAndroidComposeView(root.getChildAt(index)) }.getOrNull()
+            if (found != null) return found
+        }
+    }
+    error("AndroidComposeView not found")
+}
+
+private fun buildDragEvent(
+    action: Int,
+    x: Float,
+    y: Float,
+    description: ClipDescription?,
+    clipData: ClipData?,
+): DragEvent {
+    val method =
+        DragEvent::class
+            .java
+            .declaredMethods
+            .filter { it.name == "obtain" && it.parameterCount >= 7 }
+            .maxBy { it.parameterCount }
+    method.isAccessible = true
+    var intIndex = 0
+    var floatIndex = 0
+    val args =
+        method.parameterTypes.map { type ->
+            when (type) {
+                Int::class.javaPrimitiveType -> if (intIndex++ == 0) action else 0
+                Float::class.javaPrimitiveType ->
+                    when (floatIndex++) {
+                        0 -> x
+                        1 -> y
+                        else -> 0f
+                    }
+                Boolean::class.javaPrimitiveType -> false
+                ClipDescription::class.java -> description
+                ClipData::class.java -> clipData
+                else -> null
+            }
+        }
+    return method.invoke(null, *args.toTypedArray()) as DragEvent
+}
+
+fun focusedInputConnection(
+    activity: Activity,
+    editorInfo: EditorInfo = EditorInfo(),
+): InputConnection =
+    checkNotNull(
+        checkNotNull(activity.window.decorView.findFocus()).onCreateInputConnection(editorInfo),
+    )
+
+fun InputConnection.commitImage(uri: Uri, label: String = "img", flags: Int = 0): Boolean =
+    commitContent(
+        InputContentInfo(uri, ClipDescription(label, arrayOf("image/png")), null),
+        flags,
+        null,
+    )
+
+fun dropPdf(
+    activity: Activity,
+    node: SemanticsNode,
+    item: ClipData.Item,
+): Boolean {
+    val center =
+        node.layoutInfo.coordinates.localToWindow(
+            Offset(node.size.width / 2f, node.size.height / 2f),
+        )
+    val description = ClipDescription("drop", arrayOf("application/pdf"))
+    val composeView = findAndroidComposeView(activity.window.decorView)
+    return dispatchDrop(composeView, center, description, ClipData(description, item))
+}
+
+private fun dispatchDrop(
+    composeView: View,
+    center: Offset,
+    description: ClipDescription,
+    clip: ClipData,
+): Boolean {
+    fun send(action: Int, data: ClipData? = null) =
+        composeView.dispatchDragEvent(buildDragEvent(action, center.x, center.y, description, data))
+    send(DragEvent.ACTION_DRAG_STARTED)
+    send(DragEvent.ACTION_DRAG_ENTERED)
+    send(DragEvent.ACTION_DRAG_LOCATION)
+    return send(DragEvent.ACTION_DROP, clip).also { send(DragEvent.ACTION_DRAG_ENDED) }
+}
+
 fun stubAttachmentService(
     upload: suspend (File, DraftChatAttachment) -> ChatAttachmentReference,
     save: suspend (ServerDraftTarget, String, List<ChatAttachmentReference>) -> Unit,
@@ -130,7 +220,7 @@ fun stubAttachmentService(
         override suspend fun uploadChatAttachment(
             file: File,
             attachment: DraftChatAttachment,
-            progress: (Long) -> Unit,
+            progress: (Int) -> Unit,
         ) = upload(file, attachment)
 
         override suspend fun saveAttachmentDraft(
@@ -156,7 +246,7 @@ open class FakeDraftComposerService(
     override val templateService: ComposerTemplateService? = null,
     override val voiceService: VoiceService? =
         object : VoiceService {
-            override suspend fun resolve(fileId: String): HttpUrl =
+            override suspend fun resolve(fileId: String): VoicePlaybackSource =
                 error("Unexpected voice playback")
 
             override suspend fun readClip(file: File?, fileId: String?): ByteArray =
@@ -206,21 +296,21 @@ val DefaultComposerFixtureIdentity =
 
 fun emptyComposerMentionDirectory(): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
-        override fun observe(destination: MentionDestination) =
+        override fun observe() =
             ComposerMentionCatalogObservation(
                 initial = ComposerMentionCatalog(),
                 updates = emptyFlow(),
-                currentProject = { null },
             )
-
-        override fun containsProject(target: ComposerMentionTarget.Project) = false
 
         override fun containsChat(target: ComposerMentionTarget.Chat) = false
     }
 
-fun withDraftComposer(
-    context: Context,
-    root: File,
+interface DraftComposerFixture {
+    val draftContext: Context
+    val temporary: TemporaryFolder
+}
+
+fun DraftComposerFixture.withDraftComposer(
     draft: EditableComposerDraft = EditableComposerDraft(),
     wrapService: (ChatComposerService) -> ChatComposerService = { it },
     workspaceFiles: ComposerWorkspaceFiles? = null,
@@ -233,7 +323,7 @@ fun withDraftComposer(
     val viewModels = ViewModelStore()
     var testError: Throwable? = null
     try {
-        val store = ComposerJournalStore(context, root).also { journal = it }
+        val store = ComposerJournalStore(draftContext, temporary.root).also { journal = it }
         // Seed the tested attachment into the journal so ChatComposerOwner.restoreJournal()
         // retains its cache file when pruning unreferenced attachment files.
         assertEquals(
@@ -268,7 +358,6 @@ fun withDraftComposer(
                                         ComposerMentions(
                                             directory = emptyComposerMentionDirectory(),
                                             loadComputers = null,
-                                            loadArtifacts = null,
                                             invalidations = emptyFlow(),
                                             authorized = it.authorized,
                                             sessionFailure = it.onFailure,
@@ -321,28 +410,23 @@ fun ChatComposerModel.writeStagedBytes(key: String, bytes: ByteArray): File =
 
 @Stable
 class FakeComposerModelControls(
-    mark: ComposerModelMark = ComposerModelMark.Default,
     label: String = "Auto",
-    selectionKnown: Boolean = true,
-    visible: Boolean = true,
     enabled: Boolean = true,
     opens: Boolean = true,
     needsAttention: Boolean = false,
     catalogUnavailable: Boolean = false,
-    hasPicker: Boolean = true,
     listPageTitle: String = "Choose model",
-    override val optionsOwner: Any? = Any(),
     var sendPolicy: DraftModelPolicy? = null,
 ) : ComposerModelControls {
-    override var mark by mutableStateOf(mark)
+    override val optionsOwner = Any()
+    override val mark = ComposerModelMark.Default
     override var label by mutableStateOf(label)
-    override var selectionKnown by mutableStateOf(selectionKnown)
-    override var visible by mutableStateOf(visible)
+    override val selectionKnown = true
+    override val visible = true
     override var enabled by mutableStateOf(enabled)
     override var opens by mutableStateOf(opens)
     override var needsAttention by mutableStateOf(needsAttention)
     override var catalogUnavailable by mutableStateOf(catalogUnavailable)
-    override var hasPicker by mutableStateOf(hasPicker)
     override var listPageTitle by mutableStateOf(listPageTitle)
 
     val optionsVisibilityEvents = mutableListOf<Boolean>()
@@ -517,7 +601,9 @@ class FakeComposerDestinationPicker(
     @Composable
     override fun Overlay(
         selected: DraftSendDestination,
+        unavailable: Boolean,
         visible: Boolean,
+        onFolderAccessLost: (ProjectFolder) -> Unit,
         onSelect: (DraftSendDestination) -> Unit,
     ) {
         if (!visible || !openState) return
@@ -565,12 +651,10 @@ class FakeComposerDestinationPicker(
 
 @Stable
 class FakeComposerConversationHost(
-    canStop: Boolean = false,
-    stopping: Boolean = false,
     followup: String? = null,
 ) : ComposerConversationHost {
-    override var canStop by mutableStateOf(canStop)
-    override var stopping by mutableStateOf(stopping)
+    override var canStop by mutableStateOf(false)
+    override var stopping by mutableStateOf(false)
     override var followup by mutableStateOf(followup)
 
     var stopCalls = 0
@@ -593,8 +677,6 @@ class FakeComposerConversationHost(
 @Stable
 class FakeComposerVoicePlayback : ComposerVoicePlayback {
     private var captureOwner by mutableStateOf<Any?>(null)
-    var stopPlaybackCalls = 0
-        private set
 
     override val isRecording: Boolean
         get() = captureOwner != null
@@ -609,7 +691,6 @@ class FakeComposerVoicePlayback : ComposerVoicePlayback {
 
     override fun stopPlayback() {
         captureOwner = null
-        stopPlaybackCalls++
     }
 
     @Composable

@@ -311,14 +311,7 @@ fun ConnectorDetailHost(
                 ) {
                     when (selected) {
                         is ConnectorTarget.Builtin -> {
-                            val catalog =
-                                state.matches
-                                    ?.takeIf { it.filter == filter }
-                                    ?.entries
-                                    ?.data
-                                    ?.entries
-                                    ?.find { it.target == selected }
-                                    ?: state.browse.data?.entries?.find { it.target == selected }
+                            val catalog = state.builtinCatalogEntry(selected, filter)
                             val connected = state.visibleConnected?.get(selected)?.entry
                             if (connectedOnly && connected != null) {
                                 catalog?.copy(icon = connected.icon) ?: connected

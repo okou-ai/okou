@@ -4,6 +4,7 @@ import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.rememberReadOnlyPreviewMarkdown
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.visibleChat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -20,7 +21,7 @@ internal fun rememberArtifactPreviewActions(
         ArtifactPreviewActions(
             attachmentsLabel = MediaR.string.chat_attachments,
             replyContentLabel = R.string.artifact_scope_reply_content,
-            unavailableChatLabel = R.string.conversation_link_unavailable,
+            unavailableChatLabel = ConversationR.string.conversation_link_unavailable,
             returnPreviewLabel = R.string.artifact_return_preview,
             resolveSourceChat = { id ->
                 threads.visibleChat(id)?.let { ArtifactSourceChat(it.id, it.title) }

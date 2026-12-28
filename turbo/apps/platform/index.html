@@ -93,6 +93,14 @@
             if (controller.signal.aborted) {
               return false;
             }
+            // An upgrade or session change can arrive during a debounced write. Keep a
+            // copyable plain-text fallback in this window until the user reloads.
+            const desktopDrafts = window.okouDesktop
+              ? Array.from(
+                  document.querySelectorAll('[contenteditable="true"].tiptap'),
+                  (editor) => editor.innerText,
+                ).filter(Boolean)
+              : [];
             controller.abort(
               new DOMException(
                 sessionChanged ? "Session changed" : "Client upgrade required",
@@ -136,7 +144,7 @@
             } catch (_) {
               shouldAutoReload = false;
             }
-            if (shouldAutoReload) {
+            if (shouldAutoReload && desktopDrafts.length === 0) {
               return true;
             }
             const skeleton = document.getElementById("app-bootstrap-skeleton");
@@ -173,6 +181,16 @@
               if (reloadButton) {
                 if (sessionPrompt?.refresh) {
                   reloadButton.textContent = sessionPrompt.refresh;
+                }
+                for (const text of desktopDrafts) {
+                  const copy = document.createElement("textarea");
+                  copy.readOnly = true;
+                  copy.value = text;
+                  copy.setAttribute(
+                    "aria-label",
+                    "Copy your draft before refreshing",
+                  );
+                  reloadButton.before(copy);
                 }
                 reloadButton.addEventListener(
                   "click",

@@ -36,7 +36,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.testTag
 
 @Composable
@@ -191,7 +190,7 @@ internal fun WorkspaceChatListPane(
                     snackbar,
                     Modifier.testTag("chat_list_feedback"),
                     restorePaneFocus = { threadId ->
-                        listUndoFocus.returningFrom(threadId.orEmpty(), InputMode.Keyboard)
+                        listUndoFocus.returningFrom(threadId.orEmpty())
                     },
                 )
             },

@@ -29,14 +29,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
@@ -82,16 +80,14 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
 @Composable
 internal fun WorkspaceProfileButtonHost(state: WorkspaceState, updateAvailable: Boolean) {
     val chrome = state.chrome
-    var focused by remember { mutableStateOf(false) }
     val label = stringResource(R.string.settings)
     val version = stringResource(UiR.string.updates_needed)
     OkouUnreadBadge(visible = updateAvailable) {
         Surface(
-            onClick = { state.actions.openSettings(focused) },
+            onClick = state.actions::openSettings,
             modifier =
                 Modifier.size(OkouControl.minimumTarget)
                     .focusRequester(chrome.settingsFocus)
-                    .onFocusChanged { focused = it.isFocused }
                     .testTag("workspace_settings")
                     .semantics {
                         contentDescription = label
@@ -120,9 +116,7 @@ internal fun WorkspaceSearchButtonHost(state: WorkspaceState, frame: WorkspaceFr
         contentDescription = stringResource(R.string.chat_search_short),
         onClick = state.actions::openSearch,
         modifier =
-            Modifier.focusRequester(chrome.searchEntryFocus)
-                .onFocusChanged { chrome.searchEntryFocused = it.isFocused }
-                .testTag("workspace_search_entry"),
+            Modifier.focusRequester(chrome.searchEntryFocus).testTag("workspace_search_entry"),
     )
     LaunchedWhenInteractive(frame.chatFromWorkflows, chrome.restoreSearchFocus) {
         if (chrome.restoreSearchFocus) {
@@ -244,7 +238,7 @@ internal fun WorkspaceListPaneHost(
                         active =
                             interactive &&
                                 hub.hubSelectedArtifactId == null &&
-                                frame.workflowRoute.id == null &&
+                                hub.hubSelectedWorkflowId == null &&
                                 hub.hubSelectedConnectorTarget == null &&
                                 !hub.hubCreatingCustomConnector &&
                                 hub.hubSelectedComputerId == null,
@@ -298,6 +292,7 @@ internal fun WorkspaceListPaneHost(
                 artifactSelectedId = hub.hubSelectedArtifactId,
                 workflows = models.workflows,
                 workflowRoute = frame.workflowRoute,
+                workflowSelectedId = hub.hubSelectedWorkflowId,
                 workflowPosition = chrome.workflowDirectoryPosition,
                 workflowReturnFocus = frame.workflowReturnFocus,
                 workflowDirectoryAnnouncements = chrome.directoryReadAnnouncements,

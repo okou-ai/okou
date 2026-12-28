@@ -152,6 +152,7 @@
     <string name="settings_auto_model_detail">Okou उपलब्ध मॉडल चुनता है</string>
     <string name="settings_model_plan_restricted">प्लान द्वारा प्रतिबंधित</string>
     <string name="settings_model_fast_usage">Fast mode आपकी ChatGPT सदस्यता सीमा का %1$s× इस्तेमाल करता है।</string>
+    <string name="settings_model_fast_usage_generic">Fast mode आपकी सदस्यता सीमा का ज़्यादा इस्तेमाल करता है।</string>
     <string name="settings_model_save_failed">डिफ़ॉल्ट मॉडल में बदलाव की पुष्टि नहीं हो पाई।</string>
     <string name="settings_model_effort">सोचने का स्तर</string>
     <string name="settings_model_effort_low">कम</string>
@@ -316,4 +317,5 @@
     <string name="settings_model_speed">गति</string>
     <string name="settings_model_speed_standard">मानक</string>
     <string name="settings_model_speed_fast">तेज़</string>
+    <string name="settings_model_speed_ultrafast">बेहद तेज़</string>
 </resources>

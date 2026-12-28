@@ -365,16 +365,11 @@ fun listOnlyModel(
 
 /** Pure in-memory list/project/unread cache for list-only tests without Room or SQLite. */
 class InMemoryChatListCache : ChatListCache, ProjectListCache {
-    private var epoch = 1L
     var chats: CachedChats? = null
     var projects: CachedProjects? = null
     var unread: CachedUnread? = null
-    var failChatSaves = false
-    var failProjectSaves = false
-    var failUnreadSaves = false
 
-    override val databaseEpoch: Long
-        get() = epoch
+    override val databaseEpoch = 1L
 
     override suspend fun load(): CachedChats? = chats
 
@@ -384,12 +379,11 @@ class InMemoryChatListCache : ChatListCache, ProjectListCache {
     override suspend fun saveWithEpoch(checkpoint: ChatCheckpoint, confirmedAt: Long): Long? {
         checkpoint.validate()
         require(confirmedAt > 0)
-        if (failChatSaves) return null
         val existing = chats
         if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId)
             return null
-        chats = CachedChats(checkpoint, confirmedAt, epoch)
-        return epoch
+        chats = CachedChats(checkpoint, confirmedAt, databaseEpoch)
+        return databaseEpoch
     }
 
     override suspend fun renewChatConfirmation(saved: CachedChats) {
@@ -404,7 +398,6 @@ class InMemoryChatListCache : ChatListCache, ProjectListCache {
     override suspend fun loadUnread(): CachedUnread? = unread
 
     override suspend fun saveUnread(snapshot: CachedUnread): Boolean {
-        if (failUnreadSaves) return false
         unread = snapshot
         return true
     }
@@ -417,7 +410,6 @@ class InMemoryChatListCache : ChatListCache, ProjectListCache {
     override suspend fun saveProjectsWithEpoch(checkpoint: Checkpoint, confirmedAt: Long): Long? {
         checkpoint.validate()
         require(confirmedAt > 0)
-        if (failProjectSaves) return null
         val existing = projects
         if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId)
             return null
@@ -427,9 +419,9 @@ class InMemoryChatListCache : ChatListCache, ProjectListCache {
                 confirmedAt = confirmedAt,
                 hasArchiveMetadata = true,
                 rows = replayProjects(checkpoint),
-                databaseEpoch = epoch,
+                databaseEpoch = databaseEpoch,
             )
-        return epoch
+        return databaseEpoch
     }
 
     suspend fun saveProjectCheckpoint(
@@ -466,7 +458,7 @@ open class FakeChatListService : ChatListService {
     var pinReorderWrite: (suspend (String, String, String) -> Unit)? = null
     var projectSnapshotRead: (suspend () -> ProjectSnapshot)? = null
     var projectEventsRead: (suspend (Long) -> ProjectEvents)? = null
-    var createProjectWrite: (suspend (String, String, String?) -> ConfirmedProject)? = null
+    var createProjectWrite: (suspend (CreateProjectRequest) -> ConfirmedProject)? = null
     var projectDetailRead: (suspend (String) -> ConfirmedProject)? = null
     var deleteProjectWrite: (suspend (String, String) -> Unit)? = null
 
@@ -520,9 +512,8 @@ open class FakeChatListService : ChatListService {
     override suspend fun projectEvents(since: Long) =
         projectEventsRead?.invoke(since) ?: EmptyProjectEvents
 
-    override suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
-        createProjectWrite?.invoke(projectId, name, fromThreadId)
-            ?: error("Unexpected Project creation")
+    override suspend fun createProject(request: CreateProjectRequest) =
+        createProjectWrite?.invoke(request) ?: error("Unexpected Project creation")
 
     override suspend fun projectDetail(projectId: String) =
         projectDetailRead?.invoke(projectId) ?: error("Unexpected Project lookup")

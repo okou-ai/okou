@@ -266,6 +266,14 @@ final class ThreadActionsFixture: Sendable {
       return parentResponse(state: state)
     case "/api/feature-switches/enabled":
       return ChatHTTPResponse(body: "{\"enabled\":[]}")
+    case "/api/projects/snapshot":
+      return ChatHTTPResponse(
+        body: """
+          {"projects":[{"id":"\(Self.project)","name":"Research","createdAt":"\(Self.date)",
+          "updatedAt":"\(Self.date)"}],"latestEventId":null,"latestSeqId":0}
+          """)
+    case "/api/projects/events":
+      return try .emptyProjectChanges(request)
     case "/api/chat-threads/snapshot":
       return ChatHTTPResponse.threadSnapshot(
         archive:

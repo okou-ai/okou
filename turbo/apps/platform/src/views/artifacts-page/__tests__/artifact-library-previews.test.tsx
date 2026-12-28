@@ -91,13 +91,14 @@ test("renders titles before batched covers and displays appended-page covers", a
       within(card).getByTestId("artifact-catalog-thumbnail"),
     ).toHaveAttribute("src", `https://covers.example.test/${ids[2]}.png`);
   });
-  expect(batches).toContainEqual(ids.slice(2));
+  expect(batches).toStrictEqual([ids.slice(0, 2), ids.slice(2)]);
 });
 
-test("cancels an inactive cover batch without resolving its covers individually", async () => {
+test("ignores an inactive cover batch without resolving its covers individually", async () => {
   const entries = createEntries();
   const pending = createDeferredPromise<void>(context.signal);
-  const started = createDeferredPromise<Request>(context.signal);
+  const started = createDeferredPromise<void>(context.signal);
+  const replied = context.mocks.deferred<void>();
   const nextCategory = context.mocks.deferred<void>();
   const nextCategoryRequested = context.mocks.deferred<void>();
   const individuallyResolved: string[] = [];
@@ -125,10 +126,11 @@ test("cancels an inactive cover batch without resolving its covers individually"
   );
   context.mocks.api(
     artifactLibraryPreviewsContract.resolve,
-    async ({ body, request, respond }) => {
+    async ({ body, respond }) => {
       if (body.artifactIds[0] === ids[0]) {
-        started.resolve(request);
+        started.resolve();
         await pending.promise;
+        replied.resolve();
       }
       return respond(200, {
         previews: body.artifactIds.map((artifactId) => {
@@ -150,7 +152,7 @@ test("cancels an inactive cover batch without resolving its covers individually"
     await expect(
       findArtifactAction("cover-0.png"),
     ).resolves.toBeInTheDocument();
-    const previous = await started.promise;
+    await started.promise;
     const images = queryAllByRoleFast("tab").find((tab) => {
       return tab.textContent?.trim() === "Images";
     });
@@ -159,9 +161,7 @@ test("cancels an inactive cover batch without resolving its covers individually"
     }
     click(images);
     await nextCategoryRequested.promise;
-    await waitFor(() => {
-      expect(previous.signal.aborted).toBeTruthy();
-    });
+    expect(screen.queryByText("cover-0.png")).toBeNull();
     nextCategory.resolve();
     await expect(
       findArtifactAction("cover-1.png"),
@@ -172,8 +172,15 @@ test("cancels an inactive cover batch without resolving its covers individually"
         within(current).getByTestId("artifact-catalog-thumbnail"),
       ).toHaveAttribute("src", `https://covers.example.test/${ids[1]}.png`);
     });
+    pending.resolve();
+    await replied.promise;
+    expect(
+      within(current).getByTestId("artifact-catalog-thumbnail"),
+    ).toHaveAttribute("src", `https://covers.example.test/${ids[1]}.png`);
     expect(individuallyResolved).toStrictEqual([]);
   } finally {
-    pending.resolve();
+    if (!pending.settled()) {
+      pending.resolve();
+    }
   }
 });

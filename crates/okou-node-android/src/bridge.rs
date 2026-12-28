@@ -93,8 +93,40 @@ pub fn network_change(id: i64) {
     }
 }
 
+// An outbound JNI call or inbound file stream shares the same opaque job namespace.
+// Dropping a session must also unregister its still-pending requests.
+pub(crate) struct Job {
+    pub id: i64,
+    token: CancellationToken,
+}
+
+impl Job {
+    pub fn register() -> Self {
+        static NEXT: AtomicI64 = AtomicI64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let token = CancellationToken::new();
+        registry().jobs.insert(id, token.clone());
+        Self { id, token }
+    }
+
+    pub async fn run<T>(self, operation: impl Future<Output = T>) -> Option<T> {
+        tokio::select! {
+            biased;
+            _ = self.token.cancelled() => None,
+            result = operation => Some(result),
+        }
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        registry().jobs.remove(&self.id);
+    }
+}
+
 pub fn cancel(id: i64) {
-    if let Some(token) = registry().jobs.remove(&id) {
+    let job = registry().jobs.remove(&id);
+    if let Some(token) = job {
         token.cancel();
     }
 }
@@ -123,7 +155,6 @@ pub fn launch(
     callback: JObject,
     operation: impl Future<Output = Result<Reply>> + Send + 'static,
 ) -> JniResult<i64> {
-    static NEXT: AtomicI64 = AtomicI64::new(1);
     let Ok(runtime) = RUNTIME.as_ref() else {
         env.throw_new(
             jni_str!("java/lang/IllegalStateException"),
@@ -133,19 +164,15 @@ pub fn launch(
     };
     let vm = env.get_java_vm()?;
     let callback = env.new_global_ref(callback)?;
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let token = CancellationToken::new();
-    registry().jobs.insert(id, token.clone());
+    let job = Job::register();
+    let id = job.id;
     runtime.spawn(async move {
-        let result = tokio::select! {
-            biased;
-            _ = token.cancelled() => return,
-            result = operation => result,
+        let Some(result) = job.run(operation).await else {
+            return;
         };
         // If cancellation wins after acquisition Kotlin's resume handler
         // releases the transferred handle. No native errors or credentials
         // are forwarded to the app.
-        registry().jobs.remove(&id);
         let (handle, bytes) = match result {
             Ok(Reply { resource, bytes }) => {
                 let handle = if let Some(resource) = resource {

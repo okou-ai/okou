@@ -126,8 +126,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             return opacity
         }
         fun advance(millis: Long) {
-            compose.mainClock.advanceTimeBy(millis)
-            compose.waitForIdle()
+            advanceAndSettle(millis)
         }
         fun startFade(show: Boolean): Float {
             var previous = opacityAtCurrentPhase()
@@ -392,8 +391,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             setDestination(project, appliedDestination, "Research")
             advance(48)
             val returning = hint.assertHasClickAction().fetchSemanticsNode().boundsInRoot
-            assertTrue(returning.bottom > initial.bottom)
-            assertTrue(returning.bottom < exiting.bottom)
+            assertAllTrue(returning.bottom > initial.bottom, returning.bottom < exiting.bottom)
             advance(200)
             assertEquals(initial, hint.fetchSemanticsNode().boundsInRoot)
         }
@@ -546,8 +544,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             settlePopupMotion()
             assertTrue(abs(popupNode.bottomInWindow() - restingBottom) <= 1f)
         }
-        text("/second").performClick()
-        assertEquals(1, clicks)
+        text("/second").clickAndExpect { assertEquals(1, clicks) }
     }
 
     @Test
@@ -623,7 +620,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val workflowState = ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(workflow)))
         val workflowCandidates =
             WorkflowCandidates(all = listOf(WorkflowMatch(workflow, emptyList(), rank = 0)))
-        val mentionTarget = ComposerMentionTarget.Project("proj-1", "Design")
+        val mentionTarget = ComposerMentionTarget.Artifact("artifact-1", "Design")
         val mentionCandidates = listOf(MentionCandidate(mentionTarget, position = 0, match = null))
         compose.setOkouContent {
             Column {
@@ -650,30 +647,29 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             }
         }
         text("/release-check").assertIsDisplayed().assertHasNoClickAction()
-        desc("Design, Project").assertIsDisplayed().assertHasNoClickAction()
-        assertFalse(workflowClicks > 0)
-        assertFalse(mentionClicks > 0)
+        desc("Design, Artifact").assertIsDisplayed().assertHasNoClickAction()
+        assertAllFalse(workflowClicks > 0, mentionClicks > 0)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h820dp")
     fun returningToTouchClearsTheKeyboardMentionIndicator() {
         var keyboard by mutableStateOf(true)
-        val project = ComposerMentionTarget.Project("proj-1", "Design")
+        val artifact = ComposerMentionTarget.Artifact("artifact-1", "Design")
         setScaledContent {
             val input =
                 if (keyboard) WorkspaceKeyboardInputModeManager else LocalInputModeManager.current
             CompositionLocalProvider(LocalInputModeManager provides input) {
                 ComposerMentionRows(
                     source = ComposerMentionSource(emptyList(), emptyList()),
-                    candidates = listOf(MentionCandidate(project, position = 0, match = null)),
+                    candidates = listOf(MentionCandidate(artifact, position = 0, match = null)),
                     position = rememberLazyListState(),
-                    highlighted = project,
+                    highlighted = artifact,
                     focusableRows = false,
                 ) {}
             }
         }
-        val row = desc("Design, Project")
+        val row = desc("Design, Artifact")
         row.assertIsSelected()
         compose.runOnIdle { keyboard = false }
         row.assertIsDisplayed().assertIsNotSelected()
@@ -800,7 +796,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     }
 
     private fun setScaledContent(content: @Composable () -> Unit) = compose.setOkouContent {
-        CompositionLocalProvider(LocalPlatformAnimationScale provides motion.scaleState) {
+        CompositionLocalProvider(LocalPlatformAnimationScale provides motion.state) {
             content()
         }
     }
@@ -839,8 +835,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         }
 
     private fun settlePopupMotion() {
-        compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong() + 32)
-        compose.waitForIdle()
+        advanceAndSettle(OkouMotion.pressMillis.toLong() + 32)
     }
 
     private fun SemanticsNodeInteraction.bottomInWindow(): Float =

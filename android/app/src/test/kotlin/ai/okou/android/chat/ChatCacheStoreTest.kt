@@ -1,14 +1,15 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.ChatReplayFixture.event
+import ai.okou.android.ChatReplayFixture.eventsJson
+import ai.okou.android.ChatReplayFixture.time
+import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.*
 import androidx.sqlite.SQLiteStatement
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.sqlite.execSQL
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
@@ -20,37 +21,8 @@ import org.junit.Assert.*
 
 private const val SECOND_EVENT = "77777777-7777-4777-8777-777777777777"
 
-class ChatCacheStoreTest : AppFilesFixture() {
-    private val identity =
-        WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+class ChatCacheStoreTest : ChatCacheStoreFixture() {
     private val json = Json { ignoreUnknownKeys = true }
-    private val caches = mutableListOf<ChatCacheStore>()
-
-    private fun cache(root: File = temporary.newFolder()) =
-        ChatCacheStore(ApplicationProvider.getApplicationContext(), root).also { caches += it }
-
-    @After fun closeCaches() = runBlocking { caches.forEach { it.close() } }
-
-    private suspend fun <T> ChatCacheStore.withLease(
-        owner: WorkspaceIdentity = identity,
-        block: suspend (ChatCacheStore.Lease) -> T,
-    ): T = open(owner) { true }.use { block(it) }
-
-    private suspend fun ChatCacheStore.withLeaseAndCloseStore(
-        owner: WorkspaceIdentity = identity,
-        block: suspend (ChatCacheStore.Lease) -> Unit,
-    ) {
-        try {
-            withLease(owner, block)
-        } finally {
-            close()
-        }
-    }
-
-    private fun execSql(root: File, vararg statements: String): Unit =
-        BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
-            statements.forEach { db.execSQL(it) }
-        }
 
     private fun checkpoint(events: String = chatEventWire()): ChatCheckpoint {
         val page = json.decodeFromString<ChatEvents>("""{"events":[$events],"hasMore":false}""")
@@ -163,13 +135,9 @@ class ChatCacheStoreTest : AppFilesFixture() {
     fun upgradingVersionTwoPreservesChatAndProjectCache() = runTest {
         val root = temporary.newFolder()
         val tail = decodeChatEvents(renamedEvent())
+        val chatArchive = ChatArchive(shuffledSnapshotRows())
         val original =
-            ChatCheckpoint(
-                ChatArchive(shuffledSnapshotRows()),
-                ChatCursor(CHAT_EVENT, 17),
-                tail,
-                tail.last().cursor(),
-            )
+            ChatCheckpoint(chatArchive, ChatCursor(CHAT_EVENT, 17), tail, tail.last().cursor())
         val projects = projectCheckpoint(project("Example"))
         cache(root).withLeaseAndCloseStore {
             it.save(original, 1234)
@@ -195,10 +163,8 @@ class ChatCacheStoreTest : AppFilesFixture() {
         cache(root).withLeaseAndCloseStore {
             val chats = checkNotNull(it.load())
             assertEquals(original, chats.checkpoint)
-            assertEquals(
-                original.archive.chatThreads.map { row -> row.id },
-                chats.checkpoint.archive.chatThreads.map { row -> row.id },
-            )
+            val expected = original.archive.chatThreads.map { row -> row.id }
+            assertEquals(expected, chats.checkpoint.archive.chatThreads.map { row -> row.id })
             assertEquals(1234L, chats.confirmedAt)
             val savedProjects = checkNotNull(it.loadProjects())
             assertEquals(projects, savedProjects.checkpoint)
@@ -216,14 +182,11 @@ class ChatCacheStoreTest : AppFilesFixture() {
             val prefix = ConfirmedArtifactCatalog(ArtifactPage(listOf(first), "page-2"), 3_000)
             val all = prefix.copy(page = ArtifactPage(listOf(first, second), null))
             val empty = ConfirmedArtifactCatalog(ArtifactPage(emptyList(), null), 4_000)
-            val confirmedRelatedChatRead =
-                ConfirmedRelatedChatRead(
-                    listOf(
-                        RelatedChatResource(CHAT_PROJECT, "Related chat", CHAT_DATE, true),
-                    ),
-                    4_000,
+            val items =
+                listOf(
+                    RelatedChatResource(CHAT_PROJECT, "Related chat", CHAT_DATE, true),
                 )
-            val relations = ConfirmedRelatedChats(created = confirmedRelatedChatRead)
+            val relations = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(items, 4_000))
             val workflows =
                 ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
             cache(root).withLeaseAndCloseStore { lease ->
@@ -232,7 +195,7 @@ class ChatCacheStoreTest : AppFilesFixture() {
                 lease.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix)
                 lease.saveArtifactCatalog(CHAT_PROJECT, empty, appendedTo = null)
                 lease.saveRelatedResources(CHAT_PERSONAL, relations)
-                lease.saveWorkflowResources(CHAT_PERSONAL, workflows)
+                lease.saveWorkflowResources(workflows)
             }
             val reopened = cache(root)
             for (owner in
@@ -243,19 +206,20 @@ class ChatCacheStoreTest : AppFilesFixture() {
                 )) reopened.withLease(owner) { lease ->
                 assertNull("$owner", lease.loadArtifactCatalog(CHAT_PERSONAL))
                 assertNull("$owner", lease.loadRelatedResources(CHAT_PERSONAL))
-                assertNull("$owner", lease.loadWorkflowResources(CHAT_PERSONAL))
+                assertNull("$owner", lease.loadWorkflowResources())
             }
             reopened.withLease(identity.copy(sessionId = "new")) { lease ->
                 assertEquals(all, lease.loadArtifactCatalog(CHAT_PERSONAL))
                 assertEquals(relations, lease.loadRelatedResources(CHAT_PERSONAL))
-                assertEquals(workflows, lease.loadWorkflowResources(CHAT_PERSONAL))
-                assertNull(lease.loadWorkflowResources(CHAT_PROJECT))
+                assertEquals(workflows, lease.loadWorkflowResources())
                 lease.saveRelatedResources(CHAT_PERSONAL, null)
                 assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
-                assertEquals(workflows, lease.loadWorkflowResources(CHAT_PERSONAL))
+                assertEquals(workflows, lease.loadWorkflowResources())
                 lease.deleteRelatedResources(CHAT_PERSONAL)
                 assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
-                assertNull(lease.loadWorkflowResources(CHAT_PERSONAL))
+                assertEquals(workflows, lease.loadWorkflowResources())
+                lease.saveWorkflowResources(null)
+                assertNull(lease.loadWorkflowResources())
                 assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
                 lease.invalidateArtifactCatalogs(setOf(second.id))
                 assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
@@ -275,16 +239,20 @@ class ChatCacheStoreTest : AppFilesFixture() {
         val workflows =
             ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
         val related = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(emptyList(), 6_000))
-        cache(root).withLeaseAndCloseStore { it.saveWorkflowResources(CHAT_PERSONAL, workflows) }
+        cache(root).withLeaseAndCloseStore {
+            it.saveRelatedResources(CHAT_PERSONAL, related)
+            it.saveWorkflowResources(workflows)
+        }
         execSql(root, "UPDATE chat_related_resources SET payload = '{'")
 
         cache(root).withLeaseAndCloseStore {
+            assertNull(it.loadRelatedResources(CHAT_PERSONAL))
+            assertEquals(workflows, it.loadWorkflowResources())
             it.saveRelatedResources(CHAT_PERSONAL, related)
-            it.saveWorkflowResources(CHAT_PERSONAL, workflows)
         }
         cache(root).withLease {
             assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
-            assertEquals(workflows, it.loadWorkflowResources(CHAT_PERSONAL))
+            assertEquals(workflows, it.loadWorkflowResources())
         }
     }
 
@@ -359,26 +327,48 @@ class ChatCacheStoreTest : AppFilesFixture() {
     @Test
     fun fullTailCursorAndReferencesReopenTogetherAndRetainDeferredProjectMembership() = runTest {
         val root = temporary.newFolder()
-        val event =
-            chatEventWire(kind = "project_updated", extra = ",\"projectId\":\"$CHAT_PROJECT\"")
-        val deferred = checkpoint(event)
+        val projectUpdate =
+            event(17, "project_updated", extra = ""","projectId":"$CHAT_PROJECT"""", at = time(1))
+        val savedHost =
+            event(
+                18,
+                "computer_use_host_updated",
+                extra = ""","cloudBrowserEnabled":false""",
+                at = time(2),
+            )
+        val deferred = checkpoint("$projectUpdate,$savedHost")
         cache(root).withLeaseAndCloseStore { it.save(deferred, 1234) }
         cache(root).withLeaseAndCloseStore(identity.copy(sessionId = "renewed-session")) { lease ->
             val saved = checkNotNull(lease.load())
-            assertEquals(deferred.cursor, saved.checkpoint.cursor)
+            assertEquals(deferred, saved.checkpoint)
+            assertEquals(ChatCursor(uuid(18), 18), saved.checkpoint.cursor)
             assertEquals(1234L, saved.confirmedAt)
             ChatListApiFixture().use { fixture ->
+                val currentHost =
+                    event(
+                        24,
+                        "computer_use_host_updated",
+                        extra = ""","cloudBrowserEnabled":true""",
+                        at = time(3),
+                    )
                 fixture.events = {
-                    """{"events":[${secondEvent()}],"hasMore":false}""".toJsonResponse()
+                    eventsJson(secondEvent(), currentHost).toJsonResponse()
                 }
                 val confirmed =
-                    ChatListSync(fixture.service).synchronize(saved.checkpoint).checkpoint
-                assertEquals(CHAT_PROJECT, replayChats(confirmed).single().projectId)
-                assertEquals(CHAT_PERSONAL, replayChats(confirmed).single().id)
+                    ChatListSync(fixture.service.chatList).synchronize(saved.checkpoint).checkpoint
+                val row = replayChats(confirmed).single()
+                assertEquals(CHAT_PERSONAL, row.id)
+                assertEquals(CHAT_PROJECT, row.projectId)
+                assertEquals(time(1), row.updatedAt)
+                assertEquals(ChatCursor(uuid(24), 24), confirmed.cursor)
                 lease.save(confirmed, 2345)
             }
         }
-        cache(root).withLease { assertEquals(23L, checkNotNull(it.load()).checkpoint.cursor.seqId) }
+        cache(root).withLease {
+            val restored = checkNotNull(it.load()).checkpoint
+            assertEquals(ChatCursor(uuid(24), 24), restored.cursor)
+            assertEquals(time(1), replayChats(restored).single().updatedAt)
+        }
     }
 
     @Test
@@ -492,14 +482,11 @@ class ChatCacheStoreTest : AppFilesFixture() {
             store.withLease {
                 val saved = checkNotNull(it.load())
                 assertEquals(rebased, saved.checkpoint)
-                assertEquals(
-                    rebasedRows.map { row -> row.id },
-                    saved.checkpoint.archive.chatThreads.map { row -> row.id },
-                )
-                assertEquals(
-                    "New title",
-                    replayChats(saved.checkpoint).first { row -> row.id == CHAT_PERSONAL }.title,
-                )
+                val expected = rebasedRows.map { row -> row.id }
+                assertEquals(expected, saved.checkpoint.archive.chatThreads.map { row -> row.id })
+                val actual =
+                    replayChats(saved.checkpoint).first { row -> row.id == CHAT_PERSONAL }.title
+                assertEquals("New title", actual)
             }
         }
     }
@@ -508,15 +495,9 @@ class ChatCacheStoreTest : AppFilesFixture() {
     fun failedTransactionKeepsPreviousSnapshotTailCursorAndReferences() = runTest {
         val root = temporary.newFolder()
         val store = cache(root)
-        val initialTail =
-            decodeChatEvents(
-                chatEventWire(
-                    id = "88888888-8888-4888-8888-888888888888",
-                    seq = 18,
-                    kind = "renamed",
-                    title = "Before failure",
-                ),
-            )
+        val rawEvents =
+            renamedChatWire("88888888-8888-4888-8888-888888888888", 18, "Before failure")
+        val initialTail = decodeChatEvents(rawEvents)
         val original =
             ChatCheckpoint(
                 ChatArchive(shuffledSnapshotRows()),
@@ -542,10 +523,8 @@ class ChatCacheStoreTest : AppFilesFixture() {
             assertTrue(runCatching { lease.save(replacement, 2345) }.isFailure)
             val saved = checkNotNull(lease.load())
             assertEquals(original, saved.checkpoint)
-            assertEquals(
-                original.archive.chatThreads.map { row -> row.id },
-                saved.checkpoint.archive.chatThreads.map { row -> row.id },
-            )
+            val expected = original.archive.chatThreads.map { row -> row.id }
+            assertEquals(expected, saved.checkpoint.archive.chatThreads.map { row -> row.id })
             assertEquals(1234L, saved.confirmedAt)
         }
     }

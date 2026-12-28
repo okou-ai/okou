@@ -9,7 +9,6 @@
     </plurals>
     <string name="composer_accept_followup">提案を使う</string>
     <string name="composer_empty_prompt">何をお手伝いしましょうか？</string>
-    <string name="composer_first_send_rejected">送信できませんでした。下書きは保持されています。</string>
     <string name="composer_message">メッセージ</string>
     <string name="composer_model_attention">モデル設定を確認してください</string>
     <string name="composer_model_settings">モデル設定</string>

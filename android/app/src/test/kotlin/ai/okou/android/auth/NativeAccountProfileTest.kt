@@ -4,6 +4,8 @@ import ai.okou.android.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -110,17 +112,15 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
     fun securityAndManageAccountUseTheFullHeightAndBackRestoresCompactActions() {
         val lifecycle = mutableStateOf(Lifecycle.State.RESUMED)
         fun pauseAndResume() {
-            compose.runOnIdle { lifecycle.value = Lifecycle.State.STARTED }
-            compose.runOnIdle { lifecycle.value = Lifecycle.State.RESUMED }
+            onIdle { lifecycle.value = Lifecycle.State.STARTED }
+            onIdle { lifecycle.value = Lifecycle.State.RESUMED }
         }
 
         compose.setSystemThemedContent {
             Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("viewport")) {
                 ScopedEntryLifecycleOwner(lifecycle.value) {
-                    OkouNavDisplay(
-                        backStack = listOf("settings", "account"),
-                        onBack = { error("Back left the profile") },
-                    ) { page ->
+                    val backStack = listOf("settings", "account")
+                    OkouNavDisplay(backStack, onBack = { error("Back left the profile") }) { page ->
                         if (page == "account") NativeAccountProfile {}
                     }
                 }
@@ -136,14 +136,14 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
 
         // A late release must neither dismiss the overview nor give it priority over Security.
         val input = DirectNavigationEventInput()
-        compose.runOnIdle {
+        onIdle {
             compose.activity.navigationEventDispatcher.addInput(input)
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f)
             input.backProgressed(event)
         }
         pauseAndResume()
-        compose.runOnIdle {
+        onIdle {
             input.backCompleted()
             compose.activity.navigationEventDispatcher.removeInput(input)
         }
@@ -158,13 +158,13 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         pauseAndResume()
         assertEquals(bottom, devices.fetchSemanticsNode().boundsInRoot.bottom, 1f)
         compose.onNode(lastDevice).assertIsDisplayed()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        onIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(addTop, row("addAccount").fetchSemanticsNode().boundsInRoot.top, 1f)
 
         row("manageAccount").performClick()
         val details = compose.onNode(hasScrollToIndexAction())
         assertEquals(bottom, details.fetchSemanticsNode().boundsInRoot.bottom, 1f)
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        onIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(addTop, row("addAccount").fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
@@ -174,7 +174,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         val palette = OkouColorPalette.DEEP_LAGOON
         compose.setContent { OkouTheme(dark.value, palette) { NativeAccountProfile {} } }
         for (mode in listOf(true, false)) {
-            compose.runOnIdle { dark.value = mode }
+            onIdle { dark.value = mode }
             val security = row("security").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val add = row("addAccount").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val end = row("signOut").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -199,46 +199,63 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h640dp")
-    fun largeWrappedNameAndSecondAccountKeepAllSessionRowsReachable() =
-        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            val app = compose.activity.application as AccountProfileApplication
-            val name = "Taylor Morgan Cameron Walker"
-            app.profile.value = app.profile.value.copy(firstName = name, username = "taylor")
-            val first = app.accounts.value.first()
-            app.accounts.value = listOf(first, first.copy(id = "two"))
-            compose.setSystemThemedContent { NativeAccountProfile {} }
-            assertTrue(text(name).textLayoutResult().lineCount > 1)
-            for (id in
-                listOf("manageAccount", "security", "switchAccount", "addAccount", "signOut")) {
-                row(id).scrollAndAssertDisplayed().assertHeightIsAtLeast(48.dp)
-            }
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w320dp-h640dp")
+    fun largeWrappedNameAndSecondAccountKeepAllSessionRowsReachable() {
+        val app = compose.activity.application as AccountProfileApplication
+        val name = "Taylor Morgan Cameron Walker"
+        app.profile.value = app.profile.value.copy(firstName = name, username = "taylor")
+        val first = app.accounts.value.first()
+        app.accounts.value = listOf(first, first.copy(id = "two"))
+        compose.setSystemThemedContent { NativeAccountProfile {} }
+        assertTrue(text(name).textLayoutResult().lineCount > 1)
+        for (id in listOf("manageAccount", "security", "switchAccount", "addAccount", "signOut")) {
+            row(id).scrollAndAssertDisplayed().assertHeightIsAtLeast(48.dp)
         }
+    }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h640dp")
-    fun profileEditorKeepsTheFocusedFieldAndSaveReachableAboveTheKeyboard() =
-        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            compose.setSystemThemedContent { NativeAccountProfile {} }
-            text(compose.activity.getString(ClerkR.string.edit_profile)).scrollAndClick()
-            val field = compose.onAllNodes(hasSetTextAction()).assertCountEquals(2).onLast()
-            field.scrollAndClick().assertIsFocused()
-            val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
-            val imeHeight = with(compose.density) { 320.dp.roundToPx() }
-            compose.runOnIdle { dispatchImeInsets(compose.activity.window.decorView, imeHeight) }
-
-            val save = text(compose.activity.getString(ClerkR.string.save))
-            save.assertIsEnabled().assertHasClickAction()
-            val keyboardTop = window.bottom - imeHeight
-            for (control in listOf(field, save)) {
-                val bounds = control.scrollAndAssertDisplayed().fetchSemanticsNode().boundsInRoot
-                val message = "Clipped target at $bounds"
-                assertTrue(message, bounds.height >= with(compose.density) { 48.dp.toPx() })
-                val diagnostic = "Target at $bounds overlaps keyboard at $keyboardTop"
-                assertTrue(diagnostic, bounds.bottom <= keyboardTop)
+    fun profileSaveUsesTheReadableWebAccentEvenInCitrusSpark() {
+        compose.setContent {
+            OkouTheme(dark = false, palette = OkouColorPalette.CITRUS_SPARK) {
+                NativeAccountProfile {}
             }
-            field.assertIsFocused()
         }
+        text(compose.activity.getString(ClerkR.string.edit_profile)).scrollAndClick()
+        val label = compose.activity.getString(ClerkR.string.save)
+        val button = text(label).scrollAndAssertDisplayed().pixels()
+        assertTrue(
+            "Save uses the Web brand text color",
+            Color(0xFF6F6720).toArgb() in button.buffer,
+        )
+        assertEquals(
+            Color(0xFFFDFDFB),
+            unmergedText(label).textLayoutResult().layoutInput.style.color,
+        )
+    }
+
+    @Test
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w320dp-h640dp")
+    fun profileEditorKeepsTheFocusedFieldAndSaveReachableAboveTheKeyboard() {
+        compose.setSystemThemedContent { NativeAccountProfile {} }
+        text(compose.activity.getString(ClerkR.string.edit_profile)).scrollAndClick()
+        val field = compose.onAllNodes(hasSetTextAction()).assertCountEquals(2).onLast()
+        field.scrollAndClick().assertIsFocused()
+        val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val imeHeight = with(compose.density) { 320.dp.roundToPx() }
+        onIdle { dispatchImeInsets(compose.activity.window.decorView, imeHeight) }
+
+        val save = text(compose.activity.getString(ClerkR.string.save))
+        save.assertIsEnabled().assertHasClickAction()
+        val keyboardTop = window.bottom - imeHeight
+        for (control in listOf(field, save)) {
+            val bounds = control.scrollAndAssertDisplayed().fetchSemanticsNode().boundsInRoot
+            val message = "Clipped target at $bounds"
+            assertTrue(message, bounds.height >= with(compose.density) { 48.dp.toPx() })
+            val diagnostic = "Target at $bounds overlaps keyboard at $keyboardTop"
+            assertTrue(diagnostic, bounds.bottom <= keyboardTop)
+        }
+        field.assertIsFocused()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w640dp-h360dp-land")
@@ -249,15 +266,13 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         val manage = row("manageAccount").performScrollTo()
         val position = manage.bounds().top
         manage.performClick()
-        compose
-            .onNodeWithContentDescription(compose.activity.getString(ClerkR.string.back))
-            .assertIsDisplayed()
+        desc(compose.activity.getString(ClerkR.string.back)).assertIsDisplayed()
         node(hasScrollToIndexAction()).assertIsDisplayed()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        onIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(0, dismissals)
         assertEquals(position, manage.bounds().top)
         row("security").scrollAndAssertDisplayed()
         tag("clerk.dismissButton").scrollAndClick()
-        compose.runOnIdle { assertEquals(1, dismissals) }
+        onIdle { assertEquals(1, dismissals) }
     }
 }

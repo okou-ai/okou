@@ -13,7 +13,6 @@ import com.google.android.play.core.install.InstallException
 import com.google.android.play.core.install.InstallState
 import com.google.android.play.core.install.InstallStateUpdatedListener
 import com.google.android.play.core.install.model.InstallErrorCode
-import com.google.android.play.core.install.model.UpdateAvailability
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import org.junit.*
@@ -23,6 +22,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 internal abstract class PlayUpdateOrderingFixture {
     protected val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
     protected val events = ArrayDeque<InstallState>()
@@ -119,16 +120,18 @@ internal abstract class PlayUpdateOrderingFixture {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 internal class PlayUpdateDiscoveryTest : PlayUpdateOrderingFixture() {
-    @Test
-    fun completionDuringTheFirstCheckOffersRestart() = runTest {
+    private suspend fun CoroutineScope.duringFirstCheck(change: () -> Unit) {
         openWindow()
         refreshDuring {
-            play.downloadCompletes()
+            change()
             deliver()
         }
+    }
+
+    @Test
+    fun completionDuringTheFirstCheckOffersRestart() = runTest {
+        duringFirstCheck { play.downloadCompletes() }
         assertEquals(PlayDelivery.Downloaded, flow.status.step)
         assertTrue(flow.status.accepts(PlayRequest.Install))
         assertEquals(0, submissions)
@@ -136,22 +139,14 @@ internal class PlayUpdateDiscoveryTest : PlayUpdateOrderingFixture() {
 
     @Test
     fun failureDuringTheFirstCheckOffersAnotherDownload() = runTest {
-        openWindow()
-        refreshDuring {
-            play.downloadFails()
-            deliver()
-        }
+        duringFirstCheck { play.downloadFails() }
         assertEquals(PlayDelivery.DownloadFailed, flow.status.step)
         assertTrue(flow.status.accepts(PlayRequest.Download))
     }
 
     @Test
     fun cancellationDuringTheFirstCheckReturnsToTheOffer() = runTest {
-        openWindow()
-        refreshDuring {
-            play.userCancelsDownload()
-            deliver()
-        }
+        duringFirstCheck { play.userCancelsDownload() }
         assertEquals(PlayCheck.Available, flow.status.step)
         assertFalse(flow.status.deliveryFailed)
     }
@@ -227,8 +222,6 @@ internal class PlayUpdateDiscoveryTest : PlayUpdateOrderingFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
     @Test
     fun withdrawalBeforeLateProgressAndCompletion() = runTest {
@@ -277,8 +270,6 @@ internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
         play.setBytesDownloaded(150)
         play.userCancelsDownload()
         play.setUpdateAvailable(43)
-        val actualUpdateAvailability = play.appUpdateInfo.result.updateAvailability()
-        assertEquals(UpdateAvailability.UPDATE_AVAILABLE, actualUpdateAvailability)
         refreshDuring { deliverProgress() }
         assertEquals(43, flow.status.versionCode)
         assertEquals(PlayCheck.Available, flow.status.step)

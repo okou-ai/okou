@@ -1,5 +1,6 @@
 package ai.okou.android.designsystem.components.listsandrows
 
+import ai.okou.android.OkouMeasuredSkeletonLine
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.components.statusandfeedback.scaledWithBody
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +59,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -196,23 +199,23 @@ fun OkouGroupedItem(
  * iOS `okouSectionHeader()`: subheadline medium (15 sp) in the text colour, sentence case. Over an
  * inset group it sits on the row text's 16 dp edge, as an iOS `List` places it; outside a list
  * ([inset] 0) it keeps its container's edge. A provider heading leads with its logo, which keeps
- * the muted colour.
+ * the muted colour. A null [text] reserves one title line without announcing a heading.
  */
 @Composable
 fun OkouSectionHeader(
-    text: String,
+    text: String?,
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     inset: Dp = OkouListDefaults.RowEdge,
 ) {
-    val color = MaterialTheme.colorScheme.onSurface
-    val style = MaterialTheme.typography.titleSmall
-    val edge = Modifier.padding(horizontal = inset)
+    val edge = modifier.padding(horizontal = inset)
+    val header =
+        if (text == null) edge else edge.semantics(mergeDescendants = leading != null) { heading() }
     if (leading == null) {
-        Text(text, modifier.then(edge).semantics { heading() }, color = color, style = style)
+        OkouSectionTitle(text, header)
     } else {
         Row(
-            modifier.then(edge).semantics(mergeDescendants = true) { heading() },
+            header,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
@@ -221,8 +224,21 @@ fun OkouSectionHeader(
             ) {
                 leading()
             }
-            Text(text, color = color, style = style)
+            OkouSectionTitle(text)
         }
+    }
+}
+
+@Composable
+private fun OkouSectionTitle(text: String?, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.titleSmall
+    if (text == null) {
+        // At large font scales a rendered title can be taller than its nominal line height.
+        ProvideTextStyle(style) {
+            OkouMeasuredSkeletonLine(1f, rememberTextMeasurer(), modifier.width(96.dp))
+        }
+    } else {
+        Text(text, modifier, color = MaterialTheme.colorScheme.onSurface, style = style)
     }
 }
 

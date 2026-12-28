@@ -62,8 +62,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
             // Sample the whole push, whatever its curve: both pages share the edges on the way.
             val shared =
                 (1..12).count {
-                    advance(32)
-                    assertNoBackdrop("${it * 32} ms into the push")
+                    advanceAndExpect(32) { assertNoBackdrop("${it * 32} ms into the push") }
                     bothPagesReachTheEdges()
                 }
             assertTrue("The push was never caught between its pages", shared > 0)

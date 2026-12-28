@@ -1,8 +1,10 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.share.rejectedPickerUris
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import coil3.BitmapImage
 import coil3.ImageLoader
@@ -15,6 +17,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.*
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
@@ -46,6 +49,22 @@ internal class CustomConnectorIconNormalizerTest {
             CustomConnectorIconResult.Failure(error),
             normalizeCustomConnectorIconBytes(bytes, mime),
         )
+
+    @Test
+    fun rejectsPrivatePickerImagesBeforeProbingAndAcceptsAnExternalPng() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        for (uri in rejectedPickerUris(context)) {
+            assertEquals(
+                CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable),
+                normalizeCustomConnectorIcon(context, uri),
+            )
+        }
+        val external = Uri.parse("content://com.external.photos/icon.png")
+        shadowOf(context.contentResolver)
+            .registerInputStream(external, encodeBitmap(64, 64).inputStream())
+        val result = normalizeCustomConnectorIcon(context, external)
+        assertTrue(result is CustomConnectorIconResult.Success)
+    }
 
     @Test
     fun normalizesNonSquarePngAndJpegToCentered256PngDataUrl() {

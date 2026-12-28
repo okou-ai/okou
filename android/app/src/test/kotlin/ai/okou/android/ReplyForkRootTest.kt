@@ -2,33 +2,14 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
-import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.*
-
-class ReplyForkTestApplication : TestOkouApplication() {
-    internal val fixture = ComposerApiFixture(simulateHistory = false)
-
-    val readDrafts = CountDownLatch(1)
-
-    override fun onCreate() {
-        val disk = Dispatchers.IO.limitedParallelism(1)
-        disk.dispatch(EmptyCoroutineContext) { readDrafts.await() }
-        journalStore = ComposerJournalStore(this, dispatcher = disk)
-        DefaultModelApiFixture(fixture.chats)
-        SettingsApiFixture(fixture.chats)
-        chatService = fixture.service
-        recoveryService = fixture.service
-        composerService = fixture.service
-        super.onCreate()
-    }
-}
 
 @Config(
     sdk = [35],
@@ -75,8 +56,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         back.commit()
         node(actions).assertIsDisplayed()
         node(fork).assertDisplayedAndClick()
-        text("Fork from here").performClick()
-        assertDisplayed("Forked from Personal chat")
+        text("Fork from here").clickAndExpect { assertDisplayed("Forked from Personal chat") }
     }
 
     /** A clip that failed to upload offers to try again instead of playing. */
@@ -111,7 +91,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             checkNotNull(composer.addVoice(DraftInput(key), encodeVoiceWav(ShortArray(3200), 3200)))
         }
         val play =
-            hasContentDescription(str(R.string.voice_play)) and
+            hasContentDescription(str(ConversationR.string.voice_play)) and
                 hasAnyAncestor(isDialog()) and
                 isEnabled()
         awaitMatch(play).assertIsDisplayed()
@@ -125,8 +105,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         node(fork).assertDoesNotExist()
         val editor = hasTestTag("message_input") and hasSetTextAction()
         node(editor).performTextInput("Keep my notes")
-        app.readDrafts.countDown()
-        waitExists(fork)
+        app.readDrafts.signalAndAwait { waitExists(fork) }
         val card = hasTestTag("chat_input_card")
         val sourceBounds = node(card).bounds()
         clickThrough(node(fork), text("Fork from here"))
@@ -155,8 +134,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         app.fixture.beforeListReturn = { if (it) releaseList.await() }
         val send = hasContentDescription("Send")
         releaseLatches(releaseList) {
-            node(send and sheet).performClick()
-            waitExists(hasText("New chat created"))
+            node(send and sheet).clickAndExpect { waitExists(hasText("New chat created")) }
             val wire = app.fixture.created.single()
             assertEquals(JsonPrimitive(HISTORY_RUN), wire["sourceRunId"])
             assertEquals(JsonPrimitive("output"), wire["sourceEventId"])
@@ -164,8 +142,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             assertEquals(JsonPrimitive("claude-test"), wire["model"])
             node(editor).assertTextContains("Keep my notes")
             assertDisplayed("Native history reply")
-            text("Open").performClick()
-            waitExists(hasText("Try another approach"))
+            text("Open").clickAndExpect { waitExists(hasText("Try another approach")) }
             val mic = hasContentDescription(str(ComposerR.string.voice_record)) and isEnabled()
             node(mic).assertIsDisplayed()
             node(editor).performTextInput("Follow up")
@@ -209,8 +186,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         waitExists(popup)
 
         // Tapping the sheet header outside the composer card dismisses the suggestion popup.
-        node(hasText("Forked from Personal chat") and sheet).performClick()
-        waitGone(popup)
+        node(hasText("Forked from Personal chat") and sheet).clickAndExpect { waitGone(popup) }
         assertDisplayed("Fork chat")
         node(editor).assertTextContains("@")
     }

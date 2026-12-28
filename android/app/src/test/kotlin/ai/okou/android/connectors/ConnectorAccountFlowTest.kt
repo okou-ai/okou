@@ -77,7 +77,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun directoryControlsKeepKeyboardFocusWhenCachedResultsRefresh() = withKeyboard {
+    @KeyboardInput
+    fun directoryControlsKeepKeyboardFocusWhenCachedResultsRefresh() {
         withCalendar { fixture, model ->
             // The hero card keeps 20dp under its actions; the Accounts heading follows 16dp below.
             val addTouch = text("Add account").fetchSemanticsNode().touchBoundsInRoot
@@ -108,8 +109,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             search.performTextReplacement("Missing service")
             click("Clear search")
             search.assertIsFocused()
-            filter.performClick()
-            text("Connected only").assertIsSelected()
+            filter.clickAndExpect { text("Connected only").assertIsSelected() }
             click("Meetings")
             search.performTextReplacement("calendar")
             val calendar = compose.awaitNode(hasTestTag(CAL_TAG))
@@ -124,7 +124,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun emptyConnectedScopeReturnsFocusToTheFilter() = withKeyboard {
+    @KeyboardInput
+    fun emptyConnectedScopeReturnsFocusToTheFilter() {
         withDirectory(awaitCalendar = true, configure = { it.removeAllAccounts() }) { _, _ ->
             filter("Connected only")
             compose.waitText("No accounts connected yet")
@@ -135,7 +136,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun wideDirectoryChangesKeepTheSelectedPreviewUntilTheDetailResponds() = withKeyboard {
+    @KeyboardInput
+    fun wideDirectoryChangesKeepTheSelectedPreviewUntilTheDetailResponds() {
         val restoration = StateRestorationTester(compose)
         withDirectory(
             listWidth = 180,
@@ -144,8 +146,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             configure = { it.omittedFromDefaultBrowse = setOf("gmail") },
         ) { fixture, _ ->
             val search = tag(SEARCH_TAG)
-            search.performTextReplacement("gmail")
-            compose.waitTag(GMAIL_TAG)
+            search.replaceTextAndExpect("gmail") { compose.waitTag(GMAIL_TAG) }
             val gmailDetail = node(hasText("Gmail") and inTag("connector-detail"))
             fixture.denyCatalogDetail = true
             withLatch({ fixture.detailReplyGate = it }) {
@@ -154,8 +155,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 gmail.press(Key.Enter)
                 gmail.assertIsSelected().assertIsFocused()
                 gmailDetail.assertIsDisplayed()
-                search.performTextReplacement("calendar")
-                compose.waitTag(CAL_TAG)
+                search.replaceTextAndExpect("calendar") { compose.waitTag(CAL_TAG) }
                 gmail.assertDoesNotExist()
                 gmailDetail.assertIsDisplayed()
                 filter("Connected only", "Meetings")
@@ -169,8 +169,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             compose.waitText("Couldn’t load connectors.")
             gmailDetail.assertDoesNotExist()
             fixture.denyCatalogDetail = false
-            tag(CAL_TAG).performClick()
-            compose.waitText("Permission update required")
+            tag(CAL_TAG).clickAndExpect { compose.waitText("Permission update required") }
             gmailDetail.assertDoesNotExist()
         }
     }
@@ -230,8 +229,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             permissions.fetchSemanticsNode().touchBoundsInRoot.height >=
                 with(compose.density) { 48.dp.toPx() },
         )
-        permissions.performClick()
-        compose.waitText("读取邮件")
+        permissions.clickAndExpect { compose.waitText("读取邮件") }
         assertMissing(NET_FAIL)
     }
 
@@ -251,8 +249,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     @Test
     fun firstPermissionReadFailureAnnouncesTheErrorAndKeepsBack() = withDirectory { fixture, _ ->
         compose.waitText("Gmail")
-        tag(GMAIL_TAG).performClick()
-        compose.waitText("Permissions")
+        tag(GMAIL_TAG).clickAndExpect { compose.waitText("Permissions") }
         fixture.denyPermissionReads = true
         click("Permissions")
         compose
@@ -267,8 +264,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     fun unavailableServicePermissionsCanCloseAfterTheirLaunchControlDisappears() =
         withDirectory(configure = { it.authorizeGmail() }) { fixture, model ->
             compose.waitText("Gmail")
-            tag(GMAIL_TAG).performClick()
-            compose.waitText("gmail@example.com")
+            tag(GMAIL_TAG).clickAndExpect { compose.waitText("gmail@example.com") }
             compose.waitText("Permissions")
             click("Permissions")
             compose.waitText("读取邮件")
@@ -281,8 +277,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             assertMissing("Permissions")
             back()
             filter("Connected only")
-            tag(GMAIL_TAG).performClick()
-            assertDisplayed("Couldn’t load connectors.")
+            tag(GMAIL_TAG).clickAndExpect { assertDisplayed("Couldn’t load connectors.") }
         }
 
     @Test
@@ -302,8 +297,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             compose.waitText("Gmail")
             tag(SEARCH_TAG).performTextReplacement("gmail@example.com")
-            tag(GMAIL_TAG).assertIsDisplayed()
-            tag(CAL_TAG).assertDoesNotExist()
+            assertDisplayedWithout(tag(GMAIL_TAG), tag(CAL_TAG))
         }
 
     @Test
@@ -332,7 +326,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun reauthorizationKeepsTheSelectedAccountFromLoadingThroughReturn() = withKeyboard {
+    @KeyboardInput
+    fun reauthorizationKeepsTheSelectedAccountFromLoadingThroughReturn() {
         withDirectory(awaitCalendar = true) { fixture, _ ->
             val updatePermissions = sheet("Update permissions")
             withLatch({ fixture.detailReplyGate = it }) {
@@ -347,7 +342,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             compose.waitText("Continue to provider")
             click("Cancel")
-            updatePermissions.assertIsEnabled().assertIsFocused()
+            updatePermissions.assertIsEnabled().assertFocusedWhenDialogGainsFocus()
             updatePermissions.performClick()
             click("Continue to provider")
             compose.waitText("Check authorization")
@@ -356,10 +351,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             val reopenBounds = reopen.bounds()
             val check = text("Check authorization")
             val checkBounds = check.bounds()
-            assertTrue(reopenBounds.top >= cancelBounds.top)
-            assertTrue(checkBounds.top >= reopenBounds.top)
-            reopen.assertEnabledAndClick()
-            check.assertIsEnabled()
+            assertAllTrue(reopenBounds.top >= cancelBounds.top, checkBounds.top >= reopenBounds.top)
+            reopen.assertIsEnabled().clickAndExpect { check.assertIsEnabled() }
             fixture.reauthorizeCalendar()
             withLatch({ fixture.oauthCompletionReplyGate = it }) { releaseReceipt ->
                 withLatch({ fixture.calendarReadbackReplyGate = it }) {
@@ -378,7 +371,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             compose.waitText("Rename")
             sheetShown("协作日历", "team@example.com", "Rename")
-            sheet("Reconnect").assertDisplayedAndFocused()
+            sheet("Reconnect").assertIsDisplayed().assertFocusedWhenDialogGainsFocus()
             assertMissing("Permission update required")
         }
     }
@@ -387,8 +380,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     fun deniedMethodsKeepTheAuthorizationPanelAndReturnToTheAccount() =
         withDirectory(awaitCalendar = true) { fixture, _ ->
             fixture.denyCatalogDetail = true
-            tag(CAL_TAG).performClick()
-            compose.waitText("Permission update required")
+            tag(CAL_TAG).clickAndExpect { compose.waitText("Permission update required") }
             click("协作日历", "Update permissions")
             assertDisplayed("Update permissions · Google Calendar")
             sheet("Couldn’t load connectors.").assertIsDisplayed().assert(politeLiveRegion)
@@ -415,18 +407,14 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         assertMissing("Enter an account name.")
         val input = tag("connector-input").performClick()
         val save = text("Save")
-        input.performTextReplacement("  工作日历  ")
-        save.assertIsNotEnabled()
-        input.performTextReplacement("   ")
-        save.assertIsNotEnabled()
+        input.replaceTextAndExpect("  工作日历  ") { save.assertIsNotEnabled() }
+        input.replaceTextAndExpect("   ") { save.assertIsNotEnabled() }
         assertDisplayed("Enter an account name.")
         input.assertIsFocused()
-        input.performTextReplacement("x".repeat(256))
-        save.assertIsNotEnabled()
+        input.replaceTextAndExpect("x".repeat(256)) { save.assertIsNotEnabled() }
         assertDisplayed("The account name exceeds the character limit of 255.")
         input.performTextReplacement("  Meeting calendar  ")
-        save.performClick()
-        compose.waitText("Meeting calendar")
+        save.clickAndExpect { compose.waitText("Meeting calendar") }
     }
 
     @Test
@@ -464,8 +452,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             fixture.failAccountReads = true
             click("Save")
             compose.waitText("Couldn’t save. Your changes are kept.")
-            text("Cancel").assertEnabledAndClick()
-            assertMissing("Rename account")
+            text("Cancel").assertIsEnabled().clickAndExpect { assertMissing("Rename account") }
             enabled("Rename")
             compose.waitText("工作日历")
             fixture.failAccountReads = false
@@ -485,20 +472,19 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             val save = text("Save").assertIsEnabled()
             assertMissing(NET_FAIL)
             fixture.rejectConnection = true
-            save.performClick()
-            compose.waitText(NET_FAIL)
+            save.clickAndExpect { compose.waitText(NET_FAIL) }
             input.assertIsFocused()
             compose.waitText("Meeting calendar")
             save.assertIsEnabled()
             fixture.rejectConnection = false
-            save.performClick()
-            awaitNode(hasText("Rename") and isEnabled())
+            save.clickAndExpect { awaitNode(hasText("Rename") and isEnabled()) }
             sheetShown("Meeting calendar")
             assertEquals(1, fixture.renameRequests.get())
         }
 
     @Test
-    fun disconnectKeepsFeedbackInTheConfirmationAndReturnsToTheSelectedAccount() = withKeyboard {
+    @KeyboardInput
+    fun disconnectKeepsFeedbackInTheConfirmationAndReturnsToTheSelectedAccount() {
         withCalendar { fixture, _ ->
             awaitNode(hasText("Add account") and isEnabled())
             click("工作日历")
@@ -508,20 +494,18 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             val confirm = confirmNode("Disconnect account")
             val cancel = confirmNode("Cancel")
             val impact = "2 chats have explicitly selected this account."
-            trigger.assertEnabledAndClick()
-            compose.waitText(impact)
+            trigger.assertIsEnabled().clickAndExpect { compose.waitText(impact) }
             fixture.rejectConnection = true
-            confirm.assertEnabledAndClick()
-            compose.waitText(NET_FAIL)
+            confirm.assertIsEnabled().clickAndExpect { compose.waitText(NET_FAIL) }
             compose.onAllNodes(hasText(NET_FAIL)).assertCountEquals(1)
             confirmNode(NET_FAIL).assertIsDisplayed()
-            cancel.assertEnabledAndClick()
-            trigger.assertIsEnabled().assertIsFocused()
+            cancel.assertIsEnabled().clickAndExpect {
+                trigger.assertIsEnabled().assertFocusedWhenDialogGainsFocus()
+            }
             assertMissing(NET_FAIL)
             assertEquals(0, fixture.disconnectRequests.get())
             fixture.rejectConnection = false
-            trigger.performClick()
-            compose.waitText(impact)
+            trigger.clickAndExpect { compose.waitText(impact) }
             withLatch({ fixture.disconnectReplyGate = it }) {
                 confirm.assertEnabledAndClick()
                 val submitting = "Submitting…"
@@ -532,14 +516,14 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             waitGone(hasText("工作日历"))
             assertDisplayed("协作日历")
+            text("Add account").assertIsFocused()
             assertEquals(1, fixture.disconnectRequests.get())
         }
     }
 
     private fun withCalendar(exercise: (ConnectorApiFixture, ConnectorModel) -> Unit) =
         withDirectory(awaitCalendar = true) { fixture, model ->
-            tag(CAL_TAG).performClick()
-            compose.waitText("Permission update required")
+            tag(CAL_TAG).clickAndExpect { compose.waitText("Permission update required") }
             exercise(fixture, model)
         }
 
@@ -558,8 +542,6 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             if (awaitCalendar) compose.waitText("Google Calendar")
             exercise(fixture, model)
         }
-
-    private fun withKeyboard(exercise: () -> Unit) = compose.withKeyboardInput(block = exercise)
 }
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)

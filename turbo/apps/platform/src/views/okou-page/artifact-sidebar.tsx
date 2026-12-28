@@ -1,6 +1,7 @@
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
-import type { ArtifactDeletionOrigin } from "../../signals/artifact-deletion-origin.ts";
+import { ownedAttachment$ } from "../../signals/artifact-deletion.ts";
+import type { CatalogArtifactDetail } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
@@ -64,9 +65,8 @@ type ArtifactSidebarProps = {
 };
 
 type ArtifactSidebarContentProps = {
-  readonly viewerOnly?: boolean;
+  readonly catalogDetail?: CatalogArtifactDetail;
   actionsPending?: boolean;
-  artifactId?: string;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
   artifactRef: ArtifactRef;
   readOwner$?: ArtifactDownloadSyncTarget["readOwner$"];
@@ -80,8 +80,6 @@ type ArtifactSidebarContentProps = {
   markdownSelection?: ArtifactMarkdownSelection;
   onBack?: () => void;
   onClose: () => void;
-  /** The surface deleting the artifact; it decides what follows. */
-  deletionOrigin: ArtifactDeletionOrigin;
   syncTarget?: ArtifactDownloadSyncTarget;
   text$?: TextPreviewComputed;
   threadId?: string;
@@ -128,7 +126,6 @@ export function ArtifactSidebar({
             : undefined
         }
         onClose={onClose}
-        deletionOrigin={{ kind: "thread-sidebar", threadId: thread.threadId }}
         text$={artifactRef.text$}
         threadId={thread.threadId}
       />
@@ -145,10 +142,32 @@ function useMarkdownArtifactSelection(
   return splitView && !fullscreen ? selection : undefined;
 }
 
+function useSidebarDeletion(
+  catalog: CatalogArtifactDetail | undefined,
+  id: string | undefined,
+) {
+  const attachment = useLoadable(ownedAttachment$);
+  if (catalog) {
+    return {
+      pending: false,
+      target:
+        catalog.accessRole === "editor" || catalog.isOwner === false
+          ? undefined
+          : catalog,
+    };
+  }
+  return {
+    pending: !!id && attachment.state === "loading",
+    target:
+      attachment.state === "hasData" && attachment.data?.id === id
+        ? (attachment.data ?? undefined)
+        : undefined,
+  };
+}
+
 export function ArtifactSidebarContent({
-  viewerOnly = false,
+  catalogDetail,
   actionsPending = false,
-  artifactId,
   artifactKind,
   artifactRef,
   readOwner$,
@@ -162,7 +181,6 @@ export function ArtifactSidebarContent({
   markdownSelection,
   onBack,
   onClose,
-  deletionOrigin,
   syncTarget: providedSyncTarget,
   text$,
   threadId,
@@ -183,13 +201,19 @@ export function ArtifactSidebarContent({
   const { url, kind } = artifactRef;
   const file = item?.file;
   const filename = file ? file.filename : artifactRef.filename;
-  const { title, subtitle, titleLink } = useArtifactTitle(kind, filename, file);
+  const { title, subtitle, titleLink } = useArtifactTitle(
+    kind,
+    filename,
+    file,
+    catalogDetail,
+  );
   const displayKind = artifactKind ?? file?.artifactKind;
   const target =
     providedSyncTarget ??
     (file ? artifactSidebarSyncTarget({ file, threadId }) : undefined);
   const syncTarget = target && readOwner$ ? { ...target, readOwner$ } : target;
-  const id = artifactId ?? syncTarget?.artifactId;
+  const id = catalogDetail?.id ?? syncTarget?.artifactId;
+  const deletion = useSidebarDeletion(catalogDetail, id);
   return (
     <FullscreenPanel
       fullscreen={fullscreen}
@@ -207,15 +231,13 @@ export function ArtifactSidebarContent({
       }
     >
       <ArtifactSidebarHeader
-        actionsPending={actionsPending}
-        artifactId={viewerOnly ? undefined : id}
+        actionsPending={actionsPending || deletion.pending}
         sharePending={share.state === "loading"}
         managementAction={
           <ArtifactDeleteButton
             artifactId={id}
             favoriteUrl={url}
-            origin={deletionOrigin}
-            menu
+            target={deletion.target}
           />
         }
         shareUrl={shareUrl}
@@ -261,7 +283,6 @@ export function ArtifactSidebarContent({
 function ArtifactSidebarHeader({
   imagePosition,
   actionsPending,
-  artifactId,
   sharePending,
   managementAction,
   shareUrl,
@@ -281,7 +302,6 @@ function ArtifactSidebarHeader({
   onClose,
 }: {
   actionsPending: boolean;
-  artifactId?: string;
   sharePending: boolean;
   managementAction: ReactNode;
   shareUrl?: string | null;
@@ -343,7 +363,6 @@ function ArtifactSidebarHeader({
       </div>
       <ArtifactSidebarActions
         actionsPending={actionsPending}
-        artifactId={artifactId}
         sharePending={sharePending}
         managementAction={managementAction}
         shareUrl={shareUrl}
@@ -364,7 +383,6 @@ function ArtifactSidebarHeader({
 
 function ArtifactSidebarActions({
   actionsPending,
-  artifactId,
   sharePending,
   managementAction,
   shareUrl,
@@ -380,7 +398,6 @@ function ArtifactSidebarActions({
   url,
 }: {
   actionsPending: boolean;
-  artifactId?: string;
   sharePending: boolean;
   managementAction: ReactNode;
   shareUrl?: string | null;
@@ -399,7 +416,6 @@ function ArtifactSidebarActions({
     <div className="flex shrink-0 items-center gap-1">
       <ArtifactPreviewActionGroup
         key={url}
-        artifactId={artifactId}
         metadataPending={actionsPending}
         shareAvailable={shareAvailable}
         sharePending={sharePending}

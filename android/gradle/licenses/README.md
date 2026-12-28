@@ -56,3 +56,11 @@ Apache 2.0 option. `iroh-BSD3.txt` preserves the additional
 `tokio.txt` is the identical MIT license shipped by
 [tokio 1.55.0](https://github.com/tokio-rs/tokio/blob/5fb19a83dcd29e63fbd1c185c3a478607b67bd67/tokio/LICENSE)
 and [tokio-util 0.7.20](https://github.com/tokio-rs/tokio/blob/5ec9e6b8d5a7111fe9cd35a637bd8b4e4eb1e483/tokio-util/LICENSE).
+
+The shared file index also links [ignore 0.4.35](https://crates.io/crates/ignore/0.4.35)
+under its MIT option and [nucleo-matcher 0.3.1](https://crates.io/api/v1/crates/nucleo-matcher/0.3.1/download)
+under MPL 2.0. Their license files come from the locked crate archives. The
+matcher entry links to the exact unmodified source archive in both build
+variants. When upgrading, verify the download against the Cargo lockfile
+checksum. If covered files change, publish the corresponding source and
+update the notice and link before distributing the app.

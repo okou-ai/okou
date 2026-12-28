@@ -2,7 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.RecoveryApiFixture as RecoveryApi
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.api.generated.HistorySnapshot
+import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -82,7 +86,7 @@ internal class RecoveryUiHarness(
     val open: () -> Unit,
 ) {
     val composerLink =
-        ConversationComposerLink().apply {
+        WorkspaceConversationComposerHost().apply {
             bindEditor({ composer.takeUnless { cards.hasOpenPanel } }, null)
         }
 }
@@ -136,11 +140,18 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                 wrapApi(api)
                 val activeLease = cacheStore.open(api.identity) { true }.also { lease = it }
                 val activeHistory =
-                    ConversationHistoryModel(api.service, activeLease, scope, { true }, {}, {})
+                    ConversationHistoryModel(
+                            api.service.conversation,
+                            activeLease,
+                            scope,
+                            { true },
+                            {},
+                            {},
+                        )
                         .also { history = it }
                 val controls =
                     RunControlsModel(
-                            api.service,
+                            api.service.conversation,
                             RunControlOwners(),
                             api.identity,
                             activeHistory,
@@ -153,7 +164,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                         .also { owners.put("recovery", it) }
                 val composer =
                     ChatComposerModel(
-                            api.service,
+                            api.service.composer,
                             journalStore,
                             api.identity,
                             { true },
@@ -206,34 +217,6 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     }
 }
 
-internal fun projectEvents(
-    events: List<HistoryEvent>,
-    threadId: String = CHAT_PERSONAL,
-    cursor: HistoryCursor =
-        events.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: HistoryCursor(),
-): HistoryTranscript = projectHistory(HistoryCheckpoint(threadId, events, cursor))
-
-internal fun projectEvents(
-    vararg events: HistoryEvent,
-    threadId: String = CHAT_PERSONAL,
-): HistoryTranscript = projectEvents(events.toList(), threadId = threadId)
-
-internal fun testReply(
-    text: String,
-    id: String = "reply",
-    runId: String? = null,
-    streaming: Boolean = false,
-    sourceSeqId: Long? = null,
-) =
-    HistoryMessage(
-        id,
-        runId,
-        HistoryRole.Assistant,
-        listOf(HistoryBlock(HistoryBlockKind.Text, text)),
-        streaming = streaming,
-        sourceSeqId = sourceSeqId,
-    )
-
 internal fun promptInputHistoryEvent(id: String, threadId: String, text: String): HistoryEvent =
     HistoryEvent.decode(promptEventWire(id, 1, text, thread = threadId, run = null))
 
@@ -284,3 +267,27 @@ internal suspend inline fun ChatCacheStore.useCache(block: (ChatCacheStore) -> U
         withContext(NonCancellable) { close() }
     }
 }
+
+internal fun directHistoryService(
+    onFollowup: (() -> ConversationFollowup)? = null,
+    onMarkRead: suspend (String, String?) -> ReadState = { _, _ -> ReadState(CHAT_DATE) },
+    rows: suspend (String, HistoryCursor) -> HistoryPage,
+) =
+    object : ConversationHistoryService {
+        override suspend fun suggestFollowup(threadId: String, userEventId: String) =
+            onFollowup?.invoke()
+
+        override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+        override suspend fun historyArchive(url: String): List<HistoryEvent> =
+            error("No archive for this fixture")
+
+        override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+            rows(threadId, cursor)
+
+        override suspend fun markRead(threadId: String, throughEventId: String?) =
+            onMarkRead(threadId, throughEventId)
+    }

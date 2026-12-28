@@ -36,6 +36,9 @@ import ai.okou.android.api.generated.mail.SendMailDraftsResponseResultsItemOutco
 import ai.okou.android.api.parseHttpsUrl
 import android.net.Uri
 import java.io.File
+import java.io.IOException
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -47,6 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.ResponseBody
+import okio.Buffer
 import retrofit2.Response
 
 enum class MailDraftProvider {
@@ -241,10 +245,41 @@ fun MailDraft.hasRecipients(): Boolean = to.isNotEmpty() || cc.isNotEmpty() || b
 fun MailReviewDraft.hasRecipients(): Boolean =
     to.isNotEmpty() || cc.isNotEmpty() || bcc.isNotEmpty()
 
+private fun GmailReviewState?.forReconciledStatus(
+    previous: MailDraftStatus,
+    next: MailDraftStatus,
+    knownReview: GmailReviewState? = null,
+): GmailReviewState? =
+    when {
+        next == MailDraftStatus.DELETED ->
+            (knownReview ?: this).takeIf { it == GmailReviewState.TRASHED }
+        next == previous -> this
+        else -> takeIf { it == GmailReviewState.READY }
+    }
+
 internal fun MailReviewDraft.withStatus(
     status: MailDraftStatus,
-    detailAvailable: Boolean = this.detailAvailable,
-): MailReviewDraft = copy(status = status, detailAvailable = detailAvailable)
+    detailAvailable: Boolean =
+        if (status == MailDraftStatus.DELETED) false else this.detailAvailable,
+    knownReview: GmailReviewState? = null,
+): MailReviewDraft =
+    copy(
+        status = status,
+        detailAvailable = detailAvailable,
+        gmailReview = gmailReview.forReconciledStatus(this.status, status, knownReview),
+    )
+
+internal fun MailDraft.withStatus(
+    status: MailDraftStatus,
+    detailAvailable: Boolean =
+        if (status == MailDraftStatus.DELETED) false else this.detailAvailable,
+    knownReview: GmailReviewState? = null,
+): MailDraft =
+    copy(
+        status = status,
+        detailAvailable = detailAvailable,
+        gmailReview = gmailReview.forReconciledStatus(this.status, status, knownReview),
+    )
 
 fun MailDraft.toReviewDraft(): MailReviewDraft =
     MailReviewDraft(
@@ -310,9 +345,13 @@ interface MailDraftService {
 
     suspend fun delete(id: String)
 
-    suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray
+    /** Returns a complete inline part in a fresh buffer owned by the caller. */
+    suspend fun part(id: String, partId: String, maxBytes: Long): Buffer
 
-    suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long)
+    /**
+     * Returns the SHA-256 of the downloaded bytes. The part route does not pin a message revision.
+     */
+    suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long): String
 }
 
 /**
@@ -393,16 +432,30 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
         transport.writeNoContent(service) { deleteMailDraft(it, id) }
     }
 
-    override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
-        readPart(id, partId, maxBytes) { it.bytes() }
+    override suspend fun part(id: String, partId: String, maxBytes: Long): Buffer =
+        readPart(id, partId, maxBytes) { body ->
+            val buffer = Buffer()
+            val expected = body.contentLength()
+            val read = body.source().readAll(buffer)
+            if (expected != -1L && read != expected) {
+                throw IOException("Expected $expected bytes for mail part but received $read")
+            }
+            buffer
+        }
 
-    override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
+    override suspend fun downloadPart(
+        id: String,
+        partId: String,
+        file: File,
+        maxBytes: Long,
+    ): String =
         withContext(transport.dispatcher) {
-            file.outputStream().use { output ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            DigestOutputStream(file.outputStream(), digest).use { output ->
                 readPart(id, partId, maxBytes) { body -> body.byteStream().copyTo(output) }
             }
+            digest.digest().toHexString()
         }
-    }
 
     private suspend fun reviewMailDraftBatch(id: String, onItem: suspend (MailReviewItem) -> Unit) {
         coroutineScope {

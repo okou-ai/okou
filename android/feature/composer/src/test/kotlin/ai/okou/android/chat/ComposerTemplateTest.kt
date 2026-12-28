@@ -59,8 +59,7 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
             val service = ComposerTemplateService({ builtins }, { custom })
             val catalog =
                 ComposerTemplateCatalog(service, this, { true }, {}, { categories.await() })
-            catalog.show()
-            runCurrent()
+            runStep { catalog.show() }
             val partial = catalog.state
             assertFalse(partial.complete)
             assertTrue(partial.matching("Poster").isEmpty())
@@ -98,8 +97,7 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
                 {},
                 { categories },
             )
-        catalog.show()
-        advanceUntilIdle()
+        settleAfter { catalog.show() }
         val previous = catalog.state.workspace.items.single()
         val deck = catalog.state.builtins.items.first()
         val poster = builtins.choices().single { it.title == "Poster" }
@@ -115,16 +113,14 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
         assertFalse(catalog.available(previous))
         assertTrue(catalog.available(replacement))
         denied = true
-        catalog.refreshWorkspace()
-        advanceUntilIdle()
+        settleAfter { catalog.refreshWorkspace() }
         assertTrue(catalog.state.workspace.failed)
         assertFalse(catalog.available(replacement))
         assertTrue(catalog.available(deck))
         catalog.close()
         assertTrue(catalog.state.builtins.items.isEmpty())
         categories = true
-        catalog.show()
-        advanceUntilIdle()
+        settleAfter { catalog.show() }
         assertTrue(catalog.available(poster))
         current = false
         assertFalse(catalog.available(deck))
@@ -149,8 +145,7 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
             val result =
                 web.atSelection(TextRange(first.start, first.end)).insertTemplate(replacement)
             assertEquals(web.text, result.content.text)
-            model.edit(existing, result.content)
-            advanceUntilIdle()
+            settleAfter { model.edit(existing, result.content) }
             val expectedList = listOf(lookalike, replacement.messagePart(), part("b"))
             assertEquals(expectedList, service.drafts[remote]?.messageParts())
             val reopened = openIdle(create, replace = true)
@@ -171,18 +166,15 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
             model.editVisualization(existing) { preference }
             val deck = builtins.choices().first().reference(pptx = true, theme = "warm-sand")
             val edit = ComposerInlineContent("For !").atSelection(TextRange(4)).insertTemplate(deck)
-            model.edit(existing, edit.content.replaceRange(0, 3, "Use"))
-            advanceUntilIdle()
+            settleAfter { model.edit(existing, edit.content.replaceRange(0, 3, "Use")) }
             assertTrue(service.requests.isEmpty())
             assertEquals(preference, model.uiState.value.visualization(existing))
             service.write = { throw httpError(422) }
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             val rejected = model.messages().single()
             assertEquals(TextDisposition.Rejected, rejected.disposition)
             service.write = { AcceptedInput(CHAT_PERSONAL) }
-            model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
-            advanceUntilIdle()
+            settleAfter { model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId) }
             val original = service.requests.first()
             assertEquals(listOf(original, original), service.requests)
             val part =

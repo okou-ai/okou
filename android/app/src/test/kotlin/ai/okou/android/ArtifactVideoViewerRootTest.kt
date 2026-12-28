@@ -1,13 +1,11 @@
 package ai.okou.android
 
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
 import java.io.File
-import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
@@ -114,8 +112,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 else -> base(request)
             }
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         awaitPosterlessVideos(1)
@@ -126,8 +123,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         swipePager(left = true)
         waitExists(hasContentDescription("second-doc.mp4"))
         assertNoPlayer(players)
-        desc("Back to artifact preview").performClick()
-        waitExists(hasText("Launch notes"))
+        desc("Back to artifact preview").clickAndExpect { waitExists(hasText("Launch notes")) }
         assertEquals(0, players.activeCount)
     }
 
@@ -274,13 +270,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val filename = "Voice brief.mp3"
         val prompt =
             """{"userMessage":{"version":1,"parts":[{"type":"file","fileId":"launch-audio-403","filenameSnapshot":"$filename","contentType":"audio/mpeg"}]}}"""
-        val input =
-            historyEventWire(
-                "77777777-7777-4777-8777-777777777771",
-                17,
-                type = "input.prompt",
-                payload = prompt,
-            )
+        val input = promptPayloadWire("77777777-7777-4777-8777-777777777771", 17, prompt)
         api.setChatHistory(input, completedEventWire())
         val grants = AtomicInteger(0)
         interceptCommands { request, respond ->
@@ -361,8 +351,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture).apply { install() }
         app.fixture.historyReply = reply
         interceptCommands { request, base -> extraHandler(request) ?: base(request) }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         text("Review release copy and assets").performClick()
     }
 
@@ -402,11 +391,9 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 .toJsonResponse()
         }
         assertMissing(text("Preview only"), desc("Share file"))
-        desc("More actions").performClick()
-        awaitText("Details")
+        desc("More actions").clickAndExpect { awaitText("Details") }
         assertMissing("Open with", "Save file")
-        text("Details").performClick()
-        awaitText("Access")
+        text("Details").clickAndExpect { awaitText("Access") }
         awaitText("Preview only")
         compose.runOnIdle {
             val sheet = checkNotNull(ShadowDialog.getLatestDialog())
@@ -461,8 +448,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
         listOf("Expand preview" to "Collapse preview", "Collapse preview" to "Expand preview")
             .forEach { (action, next) ->
-                desc(action).performClick()
-                waitExists(hasContentDescription(next))
+                desc(action).clickAndExpect { waitExists(hasContentDescription(next)) }
                 waitIdle("player ready after $action") { players.current != null }
                 assertEquals(
                     "position after $action",
@@ -497,8 +483,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 hasContentDescription("Demo clip.mp4") and inTag("chat-message-attachments")
             waitExists(videoTile)
             assertDisplayed(node(videoTile), text("Voice memo.mp3"))
-            compose.waitForIdle()
-            assertEquals(0, pendingApp.remoteMediaRequests.get())
+            compose.expectAfterIdle { assertEquals(0, pendingApp.remoteMediaRequests.get()) }
             node(videoTile).performClick()
             val videoPlayer = assertLocalPlayer(expectedVideo = true, pendingApp.videoFile)
             swipePager(left = true)
@@ -514,79 +499,6 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                     ?.disposition == TextDisposition.Accepted
             }
         }
-}
-
-abstract class PendingChatAttachmentApplication(private val tempPrefix: String) :
-    ChatListApplication() {
-    protected lateinit var directory: File
-    protected lateinit var store: ComposerJournalStore
-    internal val pending = CountDownLatch(1)
-    internal val accept = CountDownLatch(1)
-    protected val identity =
-        WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
-
-    protected abstract fun seedPendingAttachments()
-
-    protected open fun handleExtraCommand(request: RecordedRequest): MockResponse? = null
-
-    protected open fun buildAcceptedHistory(event: String, message: JsonElement): List<String> =
-        listOf(
-            historyEventWire(
-                event,
-                40,
-                type = "input.prompt",
-                payload = """{"userMessage":$message}""",
-            ),
-            completedEventWire(),
-        )
-
-    protected open fun deleteStagedFiles() = Unit
-
-    override fun onCreate() {
-        super.onCreate()
-        composerService = fixture.service
-        directory = Files.createTempDirectory(cacheDir.toPath(), tempPrefix).toFile()
-        store = ComposerJournalStore(this, directory)
-        journalStore = store
-        seedPendingAttachments()
-        val previous = fixture.commandResponse
-        fixture.commandResponse = { request ->
-            handleExtraCommand(request)
-                ?: if (
-                    request.method == "POST" &&
-                        request.requestUrl?.encodedPath == "/api/chat/events"
-                ) {
-                    val body = parseJsonObject(request.body.clone().readUtf8())
-                    val event = body.str("clientEventId")
-                    val message = body.getValue("userMessage")
-                    pending.countDown()
-                    check(accept.await(10, TimeUnit.SECONDS))
-                    fixture.setHistoryEvents(CHAT_PERSONAL, buildAcceptedHistory(event, message))
-                    """{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""".toJsonResponse(201)
-                } else {
-                    previous(request)
-                }
-        }
-    }
-
-    internal fun closeJournal() {
-        runBlocking { store.close() }
-        deleteStagedFiles()
-        check(directory.deleteRecursively())
-    }
-}
-
-internal inline fun <reified A : PendingChatAttachmentApplication> ArtifactCatalogRootTestFixture
-    .withPendingAttachmentApp(vararg extraLatches: CountDownLatch, noinline block: (A) -> Unit) {
-    val pendingApp = app as A
-    runWithCleanups(
-        { pendingApp.accept.countDown() },
-        { extraLatches.forEach(CountDownLatch::countDown) },
-        { compose.runOnIdle { compose.activity.viewModelStore.clear() } },
-        { pendingApp.closeJournal() },
-    ) {
-        block(pendingApp)
-    }
 }
 
 class ChatPendingMediaApplication : PendingChatAttachmentApplication("pending-media-") {
@@ -681,16 +593,4 @@ private fun ArtifactCatalogRootTestFixture.assertPausedAt(
     val player = checkNotNull(players.current)
     assertEquals(positionMs, player.currentPosition)
     assertTrue(!player.isPlaying)
-}
-
-private fun ArtifactCatalogRootTestFixture.openCatalogVideo(
-    fixture: ArtifactApiFixture,
-    awaitPlay: Boolean = true,
-) {
-    app.responseGate.countDown()
-    awaitText(fixture.sourceTitle)
-    openArtifactsHub()
-    selectArtifactFilter("Files")
-    clickAfter(fixture.video.title)
-    if (awaitPlay) waitExists(hasContentDescription("Play"))
 }

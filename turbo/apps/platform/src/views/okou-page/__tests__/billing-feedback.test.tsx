@@ -520,7 +520,24 @@ test("translated other feedback requires text and sends the localized answer", a
   });
 });
 
-test("the queue upgrade attributes its plan and member-pack Stripe checkout", async () => {
+async function openQueueOffers() {
+  await setupPage({ context, path: "/?pnl_type=queue", host: "app.okou.ai" });
+  const drawer = await screen.findByRole("complementary", {
+    name: "All Okou Computers are busy",
+  });
+  const manage = await waitFor(() => {
+    return button("Manage computers", drawer);
+  });
+  click(manage);
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await waitFor(() => {
+    expect(button("Add cloud computers", settings)).toBeEnabled();
+  });
+  click(button("Add cloud computers", settings));
+  return await screen.findByRole("dialog", { name: "Add cloud computers" });
+}
+
+test("the queue upgrade attributes its Team checkout to the queue", async () => {
   const telemetry = prepareBilling();
   context.mocks.data.orgMembers({
     members: [
@@ -537,11 +554,11 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
   });
   installQueuePageFixture(context, {
     role: "admin",
-    billing: billingStatus({ ...freeBilling(), concurrencyLimit: 1 }),
+    billing: billingStatus({ ...freeBilling(), concurrencyLimit: 2 }),
     queue: queueResponse({
       tier: "limited-free-1",
-      limit: 1,
-      active: 1,
+      limit: 2,
+      active: 2,
       available: 0,
       memberUsage: [],
     }),
@@ -564,14 +581,11 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
       });
     },
   );
-  await setupPage({ context, path: "/?pnl_type=queue", host: "app.okou.ai" });
-  const drawer = await screen.findByRole("complementary", {
-    name: "All Okou Computers are busy",
-  });
+  const offers = await openQueueOffers();
   await waitFor(() => {
-    return expect(button("Upgrade to Pro", drawer)).toBeEnabled();
+    return expect(button("Upgrade to Team", offers)).toBeEnabled();
   });
-  click(button("Upgrade to Pro", drawer));
+  click(button("Upgrade to Team", offers));
   await waitFor(() => {
     return expect(
       telemetry.events.some((event) => {
@@ -590,6 +604,7 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
     expect(events[0]?.properties).toMatchObject({
       billing_attempt_id: entry?.properties?.billing_attempt_id,
       entry_point: "queue_upgrade",
+      target_tier: "team",
       checkout_kind: "usage_pack",
       plan_version: "usage_pack",
     });
@@ -681,15 +696,12 @@ test.each([false, true])(
         return respond(200, { url: body.successUrl });
       },
     );
-    await setupPage({ context, path: "/?pnl_type=queue", host: "app.okou.ai" });
-    const drawer = await screen.findByRole("complementary", {
-      name: "All Okou Computers are busy",
-    });
+    const offers = await openQueueOffers();
     await fill(
-      await within(drawer).findByRole("textbox", { name: "Quantity" }),
+      await within(offers).findByRole("textbox", { name: "Quantity" }),
       "1",
     );
-    click(button("Increase active limit · $5/month", drawer));
+    click(button("Increase active limit · $5/month", offers));
     if (reviewAvailable) {
       const review = await screen.findByRole("dialog", {
         name: "Review cloud computer purchase",

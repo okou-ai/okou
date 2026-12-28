@@ -310,6 +310,8 @@ private fun UserModels.toDomain(): UserModelCatalog =
     UserModelCatalog(
         preference = preference.toDomain(),
         models = models.map { it.toDomain() },
+        providerLabels =
+            providerClis.orEmpty().mapValues { (_, cli) -> "${cli.name} ${cli.version}" },
     )
 
 private fun UserModelsPreference.toDomain(): DefaultModelPreference =

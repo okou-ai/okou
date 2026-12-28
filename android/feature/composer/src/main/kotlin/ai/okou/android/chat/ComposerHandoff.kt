@@ -5,16 +5,17 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/**
- * Insert a preset into an already reconciled draft, retaining the original layout when available.
- */
-fun EditableComposerDraft.prependSuggestion(
-    suggestion: ComposerDraft,
+/** Join the saved draft and independent input in wire order, optionally adding a new preset. */
+internal fun EditableComposerDraft.combineHandoff(
+    suggestion: ComposerDraft?,
     originalParts: List<JsonObject>?,
     separateEdits: EditableComposerDraft?,
 ): EditableComposerDraft? {
-    val preset = suggestion.structuredContent() ?: return null
-    val suggested = preset.attachments.map { it.restoredAttachment() }
+    val suggested =
+        if (suggestion == null) emptyList()
+        else
+            suggestion.structuredContent()?.attachments?.map { it.restoredAttachment() }
+                ?: return null
     // Only the same row restored locally and remotely shares a key. Retain repeated uploads.
     val (clips, files) =
         (suggested + attachments + separateEdits?.attachments.orEmpty())
@@ -22,28 +23,22 @@ fun EditableComposerDraft.prependSuggestion(
             .partition { it.voice }
     if (clips.size > MaxVoiceClips) return null
     val references = files.mapNotNull { it.reference }
+    val destination = originalParts ?: handoffParts()
     val existing = buildList {
-        addAll(originalParts ?: handoffParts())
+        addAll(destination)
         if (separateEdits != null) {
             val extra = separateEdits.handoffParts()
-            if (text.isNotEmpty() && extra.startsWithInlineBodyText()) add(textDraftPart("\n\n"))
-            addAll(extra)
+            val trailing = if (hasFeedback) normalizedTextGaps().last().text else text
+            if (trailing.isNotEmpty() && extra.startsWithInlineBodyText())
+                add(textDraftPart("\n\n"))
+            addSuggestionParts(extra, destination)
         }
     }
-    val keepSource = existing.any(JsonObject::isMessageSource)
     val parts = buildList {
-        for (part in checkNotNull(suggestion.messageParts())) {
-            // A message can carry one source. Keep the destination draft's source.
-            if (keepSource && part.isMessageSource()) {
-                add(
-                    buildJsonObject {
-                        put("type", "additional_info")
-                        put("text", "Suggested action source context: $part")
-                    },
-                )
-            } else add(part)
+        if (suggestion != null) {
+            addSuggestionParts(checkNotNull(suggestion.messageParts()), existing)
+            if (existing.startsWithInlineBodyText()) add(textDraftPart("\n\n"))
         }
-        if (existing.startsWithInlineBodyText()) add(textDraftPart("\n\n"))
         addAll(existing)
     }
         .filterNot { it.stringField("type") == "voice" }
@@ -52,13 +47,31 @@ fun EditableComposerDraft.prependSuggestion(
     return copy(
         text = content.text,
         dirty = true,
-        revision = revision + 1,
+        revision = if (suggestion == null) revision else revision + 1,
         attachments = files + clips,
         structuredParts = content.structuredParts,
         mentions = content.mentions,
         feedbackBlocks = content.feedbackBlocks,
         textGaps = content.textGaps,
     )
+}
+
+// A message can carry one source. Keep the destination draft's source.
+private fun MutableList<JsonObject>.addSuggestionParts(
+    parts: List<JsonObject>,
+    destination: List<JsonObject>,
+) {
+    val keepSource = destination.any(JsonObject::isMessageSource)
+    for (part in parts) {
+        if (keepSource && part.isMessageSource()) {
+            add(
+                buildJsonObject {
+                    put("type", "additional_info")
+                    put("text", "Suggested action source context: $part")
+                },
+            )
+        } else add(part)
+    }
 }
 
 private fun EditableComposerDraft.handoffParts() =
@@ -200,25 +213,6 @@ internal fun EditableComposerDraft.withoutFilePart(key: String): EditableCompose
     return copy(
         structuredParts = layout.filterNot { it == part && copies.removeFirstOrNull()?.key == key },
     )
-}
-
-fun List<JsonObject>.withDraftFiles(
-    files: List<ChatAttachmentReference>,
-): List<JsonObject> {
-    val uploads = files.filterNot { it.voice }.map { it.draftPart() }
-    val positions =
-        uploads.indices.groupBy { uploads[it] }.mapValues { (_, rows) -> ArrayDeque(rows) }
-    val matched = BooleanArray(uploads.size)
-    return buildList {
-        for (part in this@withDraftFiles) {
-            if (part.stringField("type") == "file") {
-                val row = positions[part]?.removeFirstOrNull() ?: continue
-                matched[row] = true
-            }
-            add(part)
-        }
-        uploads.forEachIndexed { index, part -> if (!matched[index]) add(part) }
-    }
 }
 
 internal fun ComposerInlineContent.joinHandoff(

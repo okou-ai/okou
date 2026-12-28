@@ -3,7 +3,6 @@ package ai.okou.android.push
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import android.util.Log
 import java.io.IOException
@@ -12,13 +11,16 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -44,6 +46,7 @@ sealed interface PushRegistrationState {
  */
 class AndroidPushRegistrar(
     private val authentication: Authentication,
+    private val updatesRequired: StateFlow<Boolean?>,
     private val store: AndroidPushStore,
     private val service: AndroidPushService,
     private val tokenProvider: PushTokenProvider,
@@ -127,11 +130,9 @@ class AndroidPushRegistrar(
     fun start() {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
-            authentication.state
-                .distinctUntilChangedBy(AuthenticationState::pushSessionKey)
-                .collect {
-                    requestSync(cancelInFlight = true)
-                }
+            authentication.pushSessions(updatesRequired).collect { (_, required) ->
+                if (required == false) requestSync(cancelInFlight = true) else cancelPendingSync()
+            }
         }
     }
 
@@ -139,11 +140,35 @@ class AndroidPushRegistrar(
         requestSync(cancelInFlight = false)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun onNewToken(token: String) {
-        if (token.isBlank()) return
+        if (token.isBlank() || updatesRequired.value == true) return
         latestToken.set(token)
-        withTimeoutOrNull(authWaitTimeoutMillis) { authentication.awaitInitialized() }
-        requestSync(cancelInFlight = true).join()
+        // FCM keeps the process alive for this callback. Wait here so restoring the session
+        // cannot cancel the wait by replacing the registration worker.
+        withTimeoutOrNull(authWaitTimeoutMillis) {
+            updatesRequired
+                .filterNotNull()
+                .mapLatest { required -> if (required) null else authentication.awaitInitialized() }
+                .first()
+        }
+        var worker = requestSync(cancelInFlight = true)
+        while (worker != null) {
+            worker.join()
+            if (!worker.isCancelled) return
+            worker = synchronized(jobLock) { syncJob?.takeIf { it.isActive } }
+        }
+    }
+
+    private fun cancelPendingSync(signingOut: NativeSession? = null) {
+        val previous =
+            synchronized(jobLock) {
+                if (signingOut != null)
+                    signingOutSession = signingOut.userId to signingOut.sessionId
+                resyncRequested = false
+                syncJob.also { syncJob = null }
+            }
+        previous?.cancel()
     }
 
     /**
@@ -152,55 +177,10 @@ class AndroidPushRegistrar(
      * POST, while never trapping offline users from signing out.
      */
     suspend fun unregisterForSignOut(session: NativeSession) {
-        val target = session.userId to session.sessionId
-        val previous =
-            synchronized(jobLock) {
-                signingOutSession = target
-                resyncRequested = false
-                syncJob.also { syncJob = null }
-            }
-        previous?.cancel()
+        cancelPendingSync(signingOut = session)
         withTimeoutOrNull(signOutTimeoutMillis) {
             operationMutex.withLock {
-                val record = store.read()
-                if (!record.hasRegistrationFor(apiOrigin, session.userId, session.sessionId)) {
-                    return@withLock
-                }
-                val (installationId, revision) =
-                    try {
-                        store.nextMutation()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: IOException) {
-                        return@withLock
-                    }
-                try {
-                    service.unregister(
-                        session,
-                        PushUnregistrationRequest(installationId, revision),
-                    )
-                    store.clearBindingForSession(
-                        apiOrigin,
-                        session.userId,
-                        session.sessionId,
-                        revision,
-                    )
-                    mutableState.value = PushRegistrationState.Idle
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: ApiFailure.Http) {
-                    if (error.status == 409) {
-                        store.clearBindingForSession(
-                            apiOrigin,
-                            session.userId,
-                            session.sessionId,
-                            revision,
-                        )
-                        mutableState.value = PushRegistrationState.Idle
-                    }
-                } catch (_: Exception) {
-                    // Server-side Clerk session validation and local userId checks remain active.
-                }
+                if (unregisterIfBound(session)) mutableState.value = PushRegistrationState.Idle
             }
         }
     }
@@ -218,10 +198,11 @@ class AndroidPushRegistrar(
         if (cleared) requestSync(cancelInFlight = false)
     }
 
-    private fun requestSync(cancelInFlight: Boolean): Job {
+    private fun requestSync(cancelInFlight: Boolean): Job? {
         val previous: Job?
         val active: Job
         synchronized(jobLock) {
+            if (updatesRequired.value != false) return null
             val current = syncJob
             if (!cancelInFlight && current?.isActive == true) {
                 resyncRequested = true
@@ -272,6 +253,7 @@ class AndroidPushRegistrar(
 
     suspend fun syncNow() {
         operationMutex.withLock {
+            if (updatesRequired.value != false) return
             // Read the live auth snapshot after acquiring the mutex so a queued sync cannot act on
             // a session that already signed out or switched accounts.
             val snapshot = authentication.state.value
@@ -294,7 +276,10 @@ class AndroidPushRegistrar(
             }
 
             syncActiveSession(session, snapshotKey)
-            if (authentication.state.value.pushSessionKey() == snapshotKey) {
+            if (
+                updatesRequired.value == false &&
+                    authentication.state.value.pushSessionKey() == snapshotKey
+            ) {
                 diagnostics?.recordRegistration(session, mutableState.value)
             }
         }
@@ -306,9 +291,11 @@ class AndroidPushRegistrar(
 
         val targetApplicationId = applicationId
         val available = targetApplicationId != null && tokenProvider.isAvailable()
+        if (updatesRequired.value != false) return
         mutablePushAvailable.value = available
         if (targetApplicationId != null && !notificationsEnabled()) {
-            unregisterWhenDisabled(session)
+            val _ = unregisterIfBound(session)
+            if (updatesRequired.value != false) return
             mutableState.value =
                 if (available) PushRegistrationState.PermissionDenied
                 else PushRegistrationState.Unavailable
@@ -321,6 +308,7 @@ class AndroidPushRegistrar(
 
         val token = resolveToken() ?: return
         val record = store.read()
+        if (updatesRequired.value != false) return
         val confirmed = record.confirmed
         if (
             confirmed != null &&
@@ -350,6 +338,7 @@ class AndroidPushRegistrar(
             }
 
         try {
+            if (updatesRequired.value != false) return
             service.register(
                 session,
                 PushRegistrationRequest(
@@ -359,6 +348,7 @@ class AndroidPushRegistrar(
                     applicationId = targetApplicationId,
                 ),
             )
+            if (updatesRequired.value != false) return
             if (authentication.state.value.pushSessionKey() != snapshotKey) {
                 if (authentication.state.value.session == null) {
                     mutableState.value = PushRegistrationState.Idle
@@ -379,6 +369,7 @@ class AndroidPushRegistrar(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            if (updatesRequired.value != false) return
             val status = (error as? ApiFailure.Http)?.status
             when (status) {
                 400 -> latestToken.compareAndSet(token, null)
@@ -395,10 +386,13 @@ class AndroidPushRegistrar(
         }
     }
 
-    private suspend fun unregisterWhenDisabled(session: NativeSession) {
+    private suspend fun unregisterIfBound(session: NativeSession): Boolean {
         val record = store.read()
-        if (!record.hasRegistrationFor(apiOrigin, session.userId, session.sessionId)) {
-            return
+        if (
+            updatesRequired.value != false ||
+                !record.hasRegistrationFor(apiOrigin, session.userId, session.sessionId)
+        ) {
+            return false
         }
         val (installationId, revision) =
             try {
@@ -406,20 +400,21 @@ class AndroidPushRegistrar(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: IOException) {
-                return
+                return false
             }
+        if (updatesRequired.value != false) return false
         try {
             service.unregister(session, PushUnregistrationRequest(installationId, revision))
-            store.clearBindingForSession(apiOrigin, session.userId, session.sessionId, revision)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: ApiFailure.Http) {
-            if (error.status == 409) {
-                store.clearBindingForSession(apiOrigin, session.userId, session.sessionId, revision)
-            }
+            if (error.status != 409) return false
         } catch (_: Exception) {
             // Keep attempted/confirmed state so a later foreground sync retries DELETE.
+            return false
         }
+        store.clearBindingForSession(apiOrigin, session.userId, session.sessionId, revision)
+        return true
     }
 
     private suspend fun resolveToken(): String? {

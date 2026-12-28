@@ -1,39 +1,30 @@
-import { command, computed, state } from "ccstate";
-import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import { createConnectorPermissionsSignals } from "./connector-permissions.ts";
+import { command, computed } from "ccstate";
+import {
+  connectorSlugSchema,
+  type ConnectorSlug,
+} from "@okouai/api-contracts/contracts/connector-identity";
+import { pathname$, replaceSearchParams$, searchParams$ } from "../../route.ts";
+import { ROUTES } from "../../route-paths.ts";
 
-const managedConnectorAccessSlugState$ = state<ConnectorSlug | null>(null);
+const PARAM = "connectorPermissions";
 
 export const managedConnectorAccessSlug$ = computed((get) => {
-  return get(managedConnectorAccessSlugState$);
+  if (get(pathname$) !== ROUTES.connectors) {
+    return null;
+  }
+  return (
+    connectorSlugSchema.safeParse(get(searchParams$).get(PARAM)).data ?? null
+  );
 });
 
-export const openConnectorAccessManagement$ = command(
-  ({ get, set }, connectorSlug: ConnectorSlug, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    set(closeConnectorAccessManagement$);
-    set(managedConnectorAccessSlugState$, connectorSlug);
-    const next = get(managedConnectorAccessSignals$);
-    if (next) {
-      set(next.open$, signal);
+export const setConnectorAccessManagement$ = command(
+  ({ get, set }, slug: ConnectorSlug | null) => {
+    const params = new URLSearchParams(get(searchParams$));
+    if (slug) {
+      params.set(PARAM, slug);
+    } else {
+      params.delete(PARAM);
     }
+    set(replaceSearchParams$, params);
   },
 );
-
-export const closeConnectorAccessManagement$ = command(({ get, set }) => {
-  const current = get(managedConnectorAccessSignals$);
-  if (current) {
-    set(current.close$);
-  }
-  set(managedConnectorAccessSlugState$, null);
-});
-
-export const managedConnectorAccessSignals$ = computed((get) => {
-  const connectorSlug = get(managedConnectorAccessSlug$);
-  return connectorSlug
-    ? createConnectorPermissionsSignals(
-        { target: { kind: "builtin", connectorSlug }, label: connectorSlug },
-        closeConnectorAccessManagement$,
-      )
-    : null;
-});

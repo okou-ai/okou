@@ -8,7 +8,6 @@
     <string name="composer_mention_unavailable">Einige Verweise sind nicht verfügbar</string>
     <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, Chat</string>
-    <string name="composer_mention_project_item">%1$s, Projekt</string>
     <string name="composer_suggestions_dismiss">Vorschläge schließen</string>
     <string name="composer_chrome_profiles">Chrome-Profile</string>
     <string name="composer_chrome_apply">Übernehmen</string>

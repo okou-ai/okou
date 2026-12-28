@@ -4,7 +4,6 @@ import { command, computed, type Command } from "ccstate";
 import { captureSubscriptionLinkingEvent } from "../../lib/posthog.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
-import { openSettingsDialogAt$ } from "./settings/settings-dialog.ts";
 import { openClaudeCodeDeviceAuthDialogPersonal$ } from "./settings/claude-code-device-auth.ts";
 import { openCodexDeviceAuthDialogPersonal$ } from "./settings/codex-device-auth.ts";
 
@@ -69,26 +68,21 @@ export const connectSubscriptionLinkingProvider$ = command(
   },
 );
 
-/** Release the model picker before either destination takes focus. */
+/** Release the model picker before the provider sign-in takes focus. */
 export const chooseModelSubscription$ = command(
   async (
     { set },
     setPickerOpen$: Command<void, [boolean]>,
-    provider: LinkableSubscriptionProvider | null,
+    provider: LinkableSubscriptionProvider,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
     set(setPickerOpen$, false);
-    if (provider) {
-      await set(
-        connectSubscriptionLinkingProvider$,
-        "composer_model_panel",
-        provider,
-        signal,
-      );
-      return;
-    }
-    set(trackSubscriptionLinkingOpened$, "composer_model_panel");
-    await set(openSettingsDialogAt$, "model", signal);
+    await set(
+      connectSubscriptionLinkingProvider$,
+      "composer_model_panel",
+      provider,
+      signal,
+    );
   },
 );

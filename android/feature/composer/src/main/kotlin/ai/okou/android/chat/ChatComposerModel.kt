@@ -215,8 +215,8 @@ class ChatComposerModel(
     fun confirmRecoveryReset(
         target: ComposerTarget,
         failureId: String,
-        accountId: String,
-    ) = owner.recover(connection, target, failureId, reset = true, confirmedAccount = accountId)
+        account: ReviewedRecoveryAccount,
+    ) = owner.recover(connection, target, failureId, reset = true, confirmedAccount = account)
 
     fun checkRecoveryReset(target: ComposerTarget, failureId: String, key: String) =
         owner.recover(connection, target, failureId, reset = true, originalResetKey = key)
@@ -352,6 +352,9 @@ class ChatComposerModel(
 
     fun addVoice(input: DraftInput, wav: ByteArray) = owner.addVoice(connection, input, wav)
 
+    internal fun addVoice(input: DraftInput, wav: ByteArray, upload: VoiceOpusUpload?) =
+        owner.addVoice(connection, input, wav, upload)
+
     internal fun addCapturedPhoto(
         selection: DraftInput,
         file: File,
@@ -395,6 +398,9 @@ class ChatComposerModel(
 
     fun selectDestination(target: ComposerTarget, destination: DraftSendDestination) =
         owner.selectDestination(connection, target, destination)
+
+    internal fun revokeDestinationFolder(target: ComposerTarget, folder: ProjectFolder) =
+        owner.revokeDestinationFolder(connection, target, folder)
 
     fun recoverDeletedProjectDraft(
         target: ComposerTarget,

@@ -18,6 +18,22 @@ class ChatCommandBindingsTest {
         get() = fixture.json
 
     @Test
+    fun threadDraftWritesKeepConditionalAndBooleanValuesDistinct() {
+        for (sent in
+            listOf(
+                JsonPrimitive("ifUnchanged"),
+                JsonPrimitive("replaceIfUnchanged"),
+                JsonPrimitive(true),
+                JsonPrimitive(false),
+            )) {
+            val body = JsonObject(mapOf("sent" to sent, "draftUserMessage" to JsonNull))
+            val write = json.decodeFromJsonElement<ConditionalThreadDraft>(body)
+            assertEquals(body, json.encodeToJsonElement(write))
+        }
+        fixture.assertDecodeFails<ConditionalThreadDraftSent>(JsonPrimitive("true"))
+    }
+
+    @Test
     fun creationKeepsOmittedNullAndExplicitSelectionsDistinct() {
         for (name in listOf("createDefaults", "createAuto", "createPinned")) {
             val value = json.decodeFromJsonElement<CreateThreadRequest>(fixture.wire(name))
@@ -30,8 +46,7 @@ class ChatCommandBindingsTest {
         val expected = JsonObject(fixture.wire("createDefaults").jsonObject + ("model" to JsonNull))
         assertEquals(expected, json.encodeToJsonElement(explicitAuto))
         val created = json.decodeFromJsonElement<CreatedThread>(fixture.wire("created"))
-        assertNull(created.selectedModel)
-        assertNull(created.serviceTier)
+        assertAllNull(created.selectedModel, created.serviceTier)
         assertEquals(fixture.wire("created"), json.encodeToJsonElement(created))
     }
 
@@ -168,15 +183,13 @@ class ChatCommandBindingsTest {
     fun decodesGeneratedApiErrorAndUpgradeRequiredEnvelopes() = runTest {
         val wireError =
             Json.encodeToString(ApiError(ApiErrorError(message = "Try again", code = "FIXTURE")))
-        val androidUpgradeRequired =
-            AndroidUpgradeRequired(
-                error =
-                    AndroidUpgradeRequiredError(
-                        code = AndroidUpgradeRequiredErrorCode.ANDROID_UPDATE_REQUIRED,
-                        message = "Please update",
-                    ),
-                minimumSupportedVersion = "1.4.0",
+        val requiredError =
+            AndroidUpgradeRequiredError(
+                code = AndroidUpgradeRequiredErrorCode.ANDROID_UPDATE_REQUIRED,
+                message = "Please update",
             )
+        val androidUpgradeRequired =
+            AndroidUpgradeRequired(error = requiredError, minimumSupportedVersion = "1.4.0")
         val wireUpgrade = Json.encodeToString(androidUpgradeRequired)
         withMockApiTransport(tokens = { "token" }, version = "1.2.3") { server, transport ->
             server.enqueue(MockResponse().setResponseCode(503).setBody(wireError))

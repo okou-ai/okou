@@ -5,7 +5,6 @@ import {
 } from "@okouai/api-contracts/validators/computer-version";
 
 import { REMOTE_GUIDE } from "./remote-guide";
-import { createRemoteLocalAgentCommand } from "./remote-local-agent";
 import { randomUUID } from "node:crypto";
 import { isIPv6, type Server } from "node:net";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -135,11 +134,6 @@ async function resolveConnection(
 
 async function updateComputer(id: string) {
   const device = await resolveConnection(id, true);
-  if (device.kind === "android") {
-    throw new Error(
-      "Remote update is unavailable on Android. Update the app on the phone.",
-    );
-  }
   if (device.sharedWithMe) {
     throw new Error("Only the owner can update a Desktop or Node connection.");
   }
@@ -473,10 +467,16 @@ function displayAccess(device: ResolvedConnection) {
 }
 
 function daemonService(connection: ResolvedConnection) {
+  const supportsResources =
+    !connection.sharedWithMe &&
+    (connection.services === undefined ||
+      connection.services.some((item) => {
+        return item.service === "resources";
+      }));
   return {
-    service: connection.sharedWithMe
-      ? ("shared-control" as const)
-      : ("control" as const),
+    service: supportsResources
+      ? ("control" as const)
+      : ("shared-control" as const),
   };
 }
 
@@ -724,7 +724,7 @@ export function createRemoteCommand(): Command {
           console.log(describeConnection(device));
         }
         console.log(
-          "Use --connection-id for exec, upload, download, resources, local-agent and pipe. Request Control with okou remote request-access <id>. For TCP forwarding only, add --service network. Respect deny.",
+          "Use --connection-id for exec, upload, download, resources and pipe. Request Control with okou remote request-access <id>. For TCP forwarding only, add --service network. Respect deny.",
         );
       }),
     );
@@ -1052,19 +1052,6 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
         },
       ),
     );
-
-  remote.addCommand(
-    createRemoteLocalAgentCommand({
-      connectionIdHelp,
-      parseReason,
-      resolveAuthorizedControl: async (connectionId, label) => {
-        const resolved = await resolveConnection(connectionId);
-        assertDeviceAccess(resolved, "exec");
-        assertCapability("computer-use:shell:write", label);
-        return { id: resolved.id, ...daemonService(resolved) };
-      },
-    }),
-  );
 
   remote
     .command("pipe")

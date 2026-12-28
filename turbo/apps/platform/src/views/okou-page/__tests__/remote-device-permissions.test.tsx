@@ -201,7 +201,7 @@ test("deletes a device from the detail footer only after confirming", async () =
   await waitFor(() => {
     return expect(deleted).toStrictEqual([deviceId]);
   });
-  await screen.findByText("No remote devices yet.");
+  await screen.findByRole("heading", { name: "Connect your first device" });
   expect(window.location.search).toBe("?scope=remote-control");
 });
 
@@ -445,7 +445,7 @@ test("the visible directory refreshes when a Desktop installation pairs", async 
   });
 
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await screen.findByText("No remote devices yet.");
+  await screen.findByRole("heading", { name: "Connect your first device" });
   await waitFor(() => {
     expect(
       context.mocks.ably.hasSubscription("computerUseHostsChanged"),
@@ -922,7 +922,7 @@ async function setupSharedMachine(terminal: boolean, desktop = false) {
     });
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  click(await findFastControl("tab", /Devices shared with me/));
+  click(await findFastControl("tab", /Shared with me/));
   await screen.findByText("Shared machine");
   return user;
 }
@@ -1095,3 +1095,77 @@ test.each(["offline", "denied"])(
     expect(queryFastControl("button", "Allow for 1 hour", dialog)).toBeNull();
   },
 );
+
+test("approves Control access on an Android phone from a chat approval card", async () => {
+  const link = new URL(authorizationLink(crypto.randomUUID()));
+  link.searchParams.set("remoteService", "control");
+  const requests: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Pixel",
+          accessAllowed: requests.length > 0,
+          accessExpiresAt: null,
+          supportsTunnelV3: true,
+          serviceSessions: true,
+          connections: [
+            {
+              id: deviceId,
+              kind: "android",
+              displayName: "Pixel",
+              lastSeenAt: null,
+            },
+          ],
+          services: [
+            {
+              service: "exec",
+              action: requests.length > 0 ? "allow" : "ask",
+              expiresAt: null,
+            },
+            {
+              service: "fs",
+              action: requests.length > 0 ? "allow" : "ask",
+              expiresAt: null,
+            },
+            { service: "forward", action: "ask", expiresAt: null },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      requests.push(body);
+      return respond(204);
+    },
+  );
+  mockResourceHost();
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "android-request",
+        role: "assistant",
+        content: link.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  await within(card).findByText("Allow Okou to access Pixel?");
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Allowed");
+  expect(requests).toStrictEqual([
+    {
+      service: "control",
+      action: "approve",
+      threadId: context.resourceId,
+    },
+  ]);
+});

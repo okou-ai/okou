@@ -70,22 +70,33 @@ internal fun workflowPathError(
     return null
 }
 
+internal fun workflowFileByteCount(text: String): Long? =
+    text.takeIf { it.isWorkflowText() }?.utf8Size()
+
 // Metadata records UTF-8 bytes. A replacement frees its previous slot and bytes.
-internal fun WorkflowEdit.File.fitsFileLimits(files: List<WorkflowDetailFilesItem>): Boolean {
+internal fun WorkflowEditSession.File.fitsFileLimits(
+    files: List<WorkflowDetailFilesItem>,
+): Boolean {
     val bytes = byteCount ?: return false
+    val destination = draft.path
     var count = 1
     var remaining = MAX_WORKFLOW_BYTES.toLong()
     for (file in files) {
-        if (file.path == path) continue
+        if (file.path == destination) continue
         count++
         remaining -= file.size.toLong()
     }
     return count <= MAX_WORKFLOW_FILES && bytes <= remaining
 }
 
+internal fun WorkflowDetail.completeFiles() = completeWorkflowFiles(files, fileContents)
+
 // The API replaces all attachments. A metadata-only response must never empty a bundle.
-internal fun WorkflowDetail.completeFiles(): List<WorkflowDetailFileContentsItem>? {
-    val metadata = files ?: return null
+internal fun completeWorkflowFiles(
+    metadata: List<WorkflowDetailFilesItem>?,
+    fileContents: List<WorkflowDetailFileContentsItem>?,
+): List<WorkflowDetailFileContentsItem>? {
+    if (metadata == null) return null
     val bodies = fileContents.orEmpty()
     if (bodies.size != metadata.size) return null
     val paths = bodies.mapTo(mutableSetOf()) { it.path }

@@ -7,14 +7,16 @@ import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -80,12 +82,61 @@ object OkouComposerSurfaceDefaults {
         CachedShapes[(expansion.coerceIn(0f, 1f) * ShapeSteps).roundToInt()]
 
     @Composable
-    fun expansion(expanded: Boolean, spec: AnimationSpec<Float>? = null): State<Float> =
-        animateFloatAsState(
-            if (expanded) 1f else 0f,
-            animationSpec = if (rememberReducedMotion()) snap() else spec ?: OkouMotion.composer(),
-            label = "Composer surface",
-        )
+    internal fun motion(expanded: Boolean, send: SendMotion? = null): ComposerSurfaceMotion {
+        val surface = remember(send) { ComposerSurfaceMotion(expanded, send) }
+        val reducedMotion = rememberReducedMotion()
+        // A new send interrupts editing. Landing must not interrupt a new edit.
+        LaunchedEffect(surface, send?.departures, expanded, reducedMotion) {
+            surface.moveTo(expanded, reducedMotion)
+        }
+        return surface
+    }
+}
+
+/** A send owns the fold until the editor reopens. Only a new send can take it back. */
+internal class ComposerSurfaceMotion(expanded: Boolean, private val send: SendMotion?) {
+    private var lastDeparture = 0
+    private var followingSend by mutableStateOf(false)
+    private var editing by mutableStateOf<ComposerTransition?>(null)
+    private val progress = mutableFloatStateOf(if (expanded) 1f else 0f)
+    private var local by progress
+
+    val transition: ComposerTransition?
+        get() = if (followingSend) send?.flight?.composer else editing
+
+    val expansion = { transition?.expansion ?: local }
+
+    suspend fun moveTo(open: Boolean, reducedMotion: Boolean) {
+        val end = if (open) 1f else 0f
+        // The draft can survive takeoff for a composition. Wait for it to clear before
+        // interpreting an open target as the reader resuming editing.
+        if (send?.flight != null && (lastDeparture != send.departures || followingSend && !open)) {
+            lastDeparture = send.departures
+            followingSend = true
+            editing = null
+            local = end
+            return
+        }
+        // During a handoff animate both the expansion and the height from the last placement.
+        // Outside a handoff the ordinary surface animates just its expansion.
+        if (!reducedMotion && transition != null) {
+            editing = send?.composerTransition(progress)
+            local = 0f
+        }
+        followingSend = false
+        val target = if (editing != null) 1f else end
+        if (!reducedMotion && local != target) {
+            animate(local, target, animationSpec = OkouMotion.composer()) { value, _ ->
+                local = value
+            }
+        }
+        editing = null
+        local = end
+    }
+
+    fun placed(expansion: Float, height: Int) {
+        send?.placeComposer(expansion, height)
+    }
 }
 
 /**
@@ -162,6 +213,7 @@ internal fun OkouComposerSurfaceLayout(
     expansion: () -> Float,
     open: Boolean,
     modifier: Modifier = Modifier,
+    motion: ComposerSurfaceMotion? = null,
     openTop: Dp = OkouComposerSurfaceDefaults.OpenTop,
     openBottom: Dp = OkouComposerSurfaceDefaults.OpenBottom,
     compactContentHeight: Dp = 0.dp,
@@ -262,12 +314,19 @@ internal fun OkouComposerSurfaceLayout(
                     maxOf(content.height, openContentHeightPx.coerceAtMost(contentMaxHeight)) +
                     openBottomPx,
             )
+        val transitionHeight =
+            motion?.transition?.measure(open, if (open) openHeight else compactHeight)
         val height =
-            lerp(compactHeight, openHeight, fraction)
-                .coerceIn(
-                    constraints.minHeight,
-                    constraints.maxHeight,
-                )
+            when {
+                transitionHeight == null -> lerp(compactHeight, openHeight, fraction)
+                open -> transitionHeight
+                // A tall keyboard can switch to the capsule while the toolbar is still
+                // below the editor. Keep room for the new text and the remaining insets.
+                else -> {
+                    val paddedHeight = openTopPx + content.height + openBottomPx
+                    maxOf(transitionHeight, lerp(compactHeight, paddedHeight, fraction))
+                }
+            }.coerceIn(constraints.minHeight, constraints.maxHeight)
         // At one line a taller (larger text) editor keeps its actions on the bottom edge.
         val inset = lerp(0, toolbarInset, fraction)
         val bar =
@@ -276,6 +335,7 @@ internal fun OkouComposerSurfaceLayout(
                 it.measure(Constraints(barWidth, barWidth, 0, constraints.maxHeight))
             }
         layout(width, height) {
+            motion?.placed(fraction, height)
             val contentY =
                 lerp(
                     ((compactHeight - content.height) / 2).coerceAtLeast(0),
@@ -340,14 +400,14 @@ fun OkouComposerSurface(
     bottomBar: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val expansion = OkouComposerSurfaceDefaults.expansion(expanded)
+    val expansion = OkouComposerSurfaceDefaults.motion(expanded).expansion
     val okou = LocalOkouColors.current
     OkouComposerSurfaceLayout(
-        expansion = { expansion.value },
+        expansion = expansion,
         open = expanded,
         modifier =
             modifier.okouComposerSurface(
-                expansion = { expansion.value },
+                expansion = expansion,
                 fill = okou.composerFill,
             ),
         leading = leading,

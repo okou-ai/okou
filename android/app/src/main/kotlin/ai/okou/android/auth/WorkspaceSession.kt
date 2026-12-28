@@ -4,35 +4,14 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.OkouJson
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatchedMessageRole
-import ai.okou.android.api.generated.CreateConversationShareRequest
-import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
-import ai.okou.android.api.generated.FollowupSuggestionStatus
-import ai.okou.android.api.generated.InputStatusVariant1
-import ai.okou.android.api.generated.InputStatusVariant2
-import ai.okou.android.api.generated.InputStatusVariant2Status
-import ai.okou.android.api.generated.InputStatusVariant3
-import ai.okou.android.api.generated.InputStatusVariant3Status
 import ai.okou.android.api.generated.OrgMembersMembersItemRole
 import ai.okou.android.api.generated.Organization
-import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
-import ai.okou.android.api.generated.ReorderProjectRequest
-import ai.okou.android.api.generated.RunActivitySummaryStatus
-import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.SendRequestVariant4
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
-import ai.okou.android.api.uploadChatAttachment
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.artifacts.ArtifactWorkspaceResources
@@ -41,28 +20,19 @@ import ai.okou.android.artifacts.RelatedChatResource
 import ai.okou.android.artifacts.WorkflowResource
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
+import ai.okou.android.chat.CanonicalChatComposerService
+import ai.okou.android.chat.CanonicalChatListService
+import ai.okou.android.chat.CanonicalConversationService
 import ai.okou.android.chat.CanonicalRealtimeService
 import ai.okou.android.chat.CanonicalRemoteDeviceActionService
-import ai.okou.android.chat.CanonicalVoiceService
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatHistoryWarmingService
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ChromeProfileDiscovery
-import ai.okou.android.chat.ComposerTemplateService
 import ai.okou.android.chat.ComposerWorkspaceFile
 import ai.okou.android.chat.ComputerChromeProfile
-import ai.okou.android.chat.ConversationFollowup
-import ai.okou.android.chat.ConversationFollowupKind
 import ai.okou.android.chat.ConversationRunUsageService
 import ai.okou.android.chat.ConversationShareService
-import ai.okou.android.chat.DraftChatAttachment
-import ai.okou.android.chat.HistoryBatch
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.ResponseFeedbackService
@@ -70,18 +40,10 @@ import ai.okou.android.chat.RunControlService
 import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.chat.SearchMessageHit
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.TextDisposition
-import ai.okou.android.chat.VoiceService
 import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.WorkspaceFileSearch
 import ai.okou.android.chat.WorkspaceSearchService
-import ai.okou.android.chat.asConfirmedProject
 import ai.okou.android.chat.markdownTimeFormat
-import ai.okou.android.chat.readHistoryNdjson
-import ai.okou.android.chat.saveComposerDraft
-import ai.okou.android.chat.toHistoryBatch
-import ai.okou.android.chat.toHistoryPage
 import ai.okou.android.chat.workspaceSearchMessageExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
@@ -95,6 +57,7 @@ import ai.okou.android.remotedevices.CloudComputersMemberUsage
 import ai.okou.android.remotedevices.CloudComputersUsage
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.RemoteDeviceWorkspaceResources
+import ai.okou.android.remotedevices.ThisPhone
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.settings.BuiltInToolsService
 import ai.okou.android.settings.CanonicalWorkspaceSettingsService
@@ -104,34 +67,26 @@ import ai.okou.android.settings.WorkspaceSettingsService
 import ai.okou.android.workflows.WorkflowService
 import ai.okou.android.workflows.workflowDisplayTitle
 import java.io.Closeable
-import java.io.File
-import java.io.IOException
-import java.io.InputStream
 import java.util.Locale
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromStream
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 interface WorkspaceSession :
     Closeable,
-    ChatListService,
-    ChatHistoryWarmingService,
     PersonalInstructionsService,
     MemberPreferencesService,
     WorkspaceSettingsService,
-    ChatComposerService,
     RealtimeService,
-    RunControlService,
     WorkspaceSearchService,
     AssistantRecoveryService {
+    val chatList: ChatListService
     val artifacts: ArtifactService
+    val composer: ChatComposerService
+    val conversation: RunControlService
+    val historyWarming: ChatHistoryWarmingService
     val conversationSharing: ConversationShareService?
         get() = null
 
@@ -183,7 +138,7 @@ interface WorkspaceSession :
     val chromeProfileDiscovery: ChromeProfileDiscovery?
         get() = null
 
-    val androidNodeHost: AndroidNodeHostController?
+    val thisPhone: ThisPhone?
         get() = null
 
     suspend fun organization(): Organization
@@ -265,11 +220,9 @@ class CanonicalWorkspaceSession
 private constructor(
     private val core: WorkspaceSessionCore,
     private val hostVisibility: AppHostVisibilityTracker?,
-    override val responseFeedback: ResponseFeedbackService?,
+    responseFeedback: ResponseFeedbackService?,
 ) :
     WorkspaceSession,
-    ChatAttachmentService,
-    ConversationShareService,
     WorkspaceSettingsService by core.settingsService,
     MemberPreferencesService by core.preferencesService,
     PersonalInstructionsService by core.instructionsService,
@@ -309,22 +262,6 @@ private constructor(
             api,
             workflowService::enableAutomationIfDisabled,
         )
-    }
-
-    override val attachmentService: ChatAttachmentService
-        get() = this
-
-    override val templateService =
-        ComposerTemplateService(
-            builtins = { api.read { builtinTemplates(it) } },
-            workspace = { api.read { userTemplates(it) } },
-        )
-
-    override val conversationSharing: ConversationShareService
-        get() = this
-
-    override val conversationRunUsage = ConversationRunUsageService { threadId, runIds ->
-        api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
     }
 
     override val proactivePreferences: ProactivePreferencesService
@@ -398,26 +335,29 @@ private constructor(
             .map { ComputerChromeProfile(it.profileId, it.name) }
     }
 
-    override val androidNodeHost: AndroidNodeHostController =
-        AndroidNodeHostController.create(
-            contextProvider = imageContext,
-            transport = transport,
-            workspaceStorageKey = identity.workspaceStorageKey(),
+    override val thisPhone =
+        ThisPhone(
+            AndroidNodeHostController.create(
+                contextProvider = imageContext,
+                transport = transport,
+                workspaceStorageKey = identity.workspaceStorageKey(),
+            ),
         )
-    private val hostVisibilityRegistration = hostVisibility?.attach {
-        androidNodeHost.requestBackgroundStop()
-    }
+    private val hostVisibilityRegistration = hostVisibility?.attach(thisPhone::onBackgrounded)
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
-    override val voiceService: VoiceService =
-        CanonicalVoiceService(api, transfers, allowLoopbackCleartext = BuildConfig.DEBUG)
+    override val chatList: ChatListService = CanonicalChatListService(api, transfers)
+    private val conversationService =
+        CanonicalConversationService(api, transfers, chatList, responseFeedback)
+    override val conversation: RunControlService = conversationService
+    override val historyWarming: ChatHistoryWarmingService = conversationService
+    override val conversationSharing: ConversationShareService = conversationService
+    override val conversationRunUsage: ConversationRunUsageService = conversationService
     private val browserServices =
         ai.okou.android.chat.CanonicalBrowserServices(
             transport,
             transfers,
-            ai.okou.android.chat.BrowserInputFileSource(
-                resolver = { imageContext().contentResolver },
-            ),
+            ai.okou.android.chat.BrowserInputFileSource(imageContext),
             allowLoopbackCleartext = BuildConfig.DEBUG,
         )
     override val browserAuthorizations: ai.okou.android.chat.BrowserAuthorizationService
@@ -455,8 +395,8 @@ private constructor(
                     }
                 }
 
-            override suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
-                workflowService.relatedWorkflows(ids).map {
+            override suspend fun visibleWorkflows(): List<WorkflowResource> =
+                workflowService.visibleWorkflows().map {
                     WorkflowResource(it.id, workflowDisplayTitle(it.name, it.displayName))
                 }
 
@@ -483,20 +423,13 @@ private constructor(
             },
         )
 
-    override suspend fun chatSnapshot() = api.chatSnapshot()
-
-    override suspend fun createConversationShare(
-        threadId: String,
-        request: CreateConversationShareRequest,
-    ) = api.createConversationShare(threadId, request)
-
-    override suspend fun conversationShareVisibility(id: String) =
-        api.conversationShareVisibility(id)
-
-    override suspend fun updateConversationShareVisibility(
-        id: String,
-        request: UpdateConversationShareVisibilityRequest,
-    ) = api.updateConversationShareVisibility(id, request)
+    override val composer =
+        CanonicalChatComposerService(
+            api,
+            transfers,
+            allowLoopbackCleartext = BuildConfig.DEBUG,
+            onUploaded = artifacts::cacheUploadedVisual,
+        )
 
     override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
         val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = null, limit = 25)
@@ -546,221 +479,6 @@ private constructor(
         }
     }
 
-    override suspend fun chatEvents(since: Long?) = api.chatEvents(since)
-
-    override suspend fun indicators() = api.indicators()
-
-    override suspend fun newChatReady(): Boolean = api.onboardingStatus().hasOrg
-
-    override suspend fun createThread(request: CreateThreadRequest) = api.createThread(request)
-
-    override suspend fun composerDraft(target: ServerDraftTarget) = api.composerDraft(target)
-
-    override suspend fun projectSkills(projectId: String) = api.read {
-        projectSkills(it, projectId)
-    }
-
-    override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
-        api.saveComposerDraft(target, text)
-
-    override suspend fun commitDraft(target: ServerDraftTarget, document: JsonObject) =
-        api.commitDraft(target, document)
-
-    override suspend fun saveComposerDocument(target: ServerDraftTarget, document: JsonObject) =
-        api.saveComposerDocument(target, document)
-
-    override suspend fun saveAttachmentDraft(
-        target: ServerDraftTarget,
-        text: String,
-        attachments: List<ChatAttachmentReference>,
-    ) = api.saveComposerDraft(target, text, attachments)
-
-    override suspend fun uploadChatAttachment(
-        file: File,
-        attachment: DraftChatAttachment,
-        progress: (Long) -> Unit,
-    ): ChatAttachmentReference {
-        val uploaded =
-            uploadChatAttachment(
-                api,
-                transfers,
-                file,
-                attachment.filename,
-                attachment.contentType,
-                checkNotNull(attachment.size),
-                requirePrivateArtifact = attachment.voice,
-                progress = progress,
-            )
-        artifacts.cacheUploadedVisual(uploaded, file)
-        return uploaded
-    }
-
-    override suspend fun sendInput(request: SendRequestVariant1) = api.sendInput(request)
-
-    override suspend fun sendFirstInput(request: SendRequestVariant4) = api.sendInput(request)
-
-    override suspend fun sendControl(request: SendRequest) = api.sendInput(request)
-
-    override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
-        val observed = api.inputStatus(threadId, eventId)
-        val result =
-            when (observed) {
-                is InputStatusVariant1 ->
-                    InputObservation(observed.threadId, observed.eventId, TextDisposition.Consumed)
-                is InputStatusVariant2 ->
-                    InputObservation(
-                        observed.threadId,
-                        observed.eventId,
-                        when (observed.status) {
-                            InputStatusVariant2Status.COMPLETED -> TextDisposition.Completed
-                            InputStatusVariant2Status.FAILED -> TextDisposition.Failed
-                            InputStatusVariant2Status.CANCELLED -> TextDisposition.Cancelled
-                        },
-                    )
-                is InputStatusVariant3 ->
-                    InputObservation(
-                        observed.threadId,
-                        observed.eventId,
-                        when (observed.status) {
-                            InputStatusVariant3Status.QUEUED -> TextDisposition.Queued
-                            InputStatusVariant3Status.REJECTED -> TextDisposition.Rejected
-                            InputStatusVariant3Status.REVOKED -> TextDisposition.Revoked
-                            InputStatusVariant3Status.UNAVAILABLE -> null
-                        },
-                    )
-            }
-        if (result.threadId != threadId || result.eventId != eventId)
-            throw ApiFailure.IncompatibleResponse()
-        return result
-    }
-
-    override suspend fun projectSnapshot() = api.projectSnapshot()
-
-    override suspend fun projectEvents(since: Long) = api.projectEvents(since)
-
-    override suspend fun historySnapshot(threadId: String) = api.historySnapshot(threadId)
-
-    override suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>): HistoryBatch =
-        withContext(Dispatchers.Default) { api.historyCatchUp(cursors).toHistoryBatch() }
-
-    override suspend fun threadDetail(threadId: String) = api.threadDetail(threadId)
-
-    override suspend fun summarizeRunActivity(threadId: String, runId: String): String? {
-        val summary = api.summarizeRunActivity(threadId, runId)
-        if (summary.runId != runId) throw ApiFailure.IncompatibleResponse()
-        return summary.messages
-            .firstOrNull { it.text.isNotBlank() }
-            ?.text
-            .takeIf { summary.status == RunActivitySummaryStatus.AVAILABLE }
-    }
-
-    override suspend fun suggestFollowup(
-        threadId: String,
-        userEventId: String,
-    ): ConversationFollowup? {
-        val suggestion =
-            try {
-                api.suggestFollowup(threadId, userEventId)
-            } catch (refused: ApiFailure.Http) {
-                // An inaccessible thread or key has no follow-up. Authentication still fails.
-                if (refused.status == 403 || refused.status == 404) return null
-                throw refused
-            }
-        if (suggestion.status != FollowupSuggestionStatus.AVAILABLE) return null
-        val followup = suggestion.followup ?: return null
-        return ConversationFollowup(
-            followup.prompt,
-            when (followup.kind) {
-                FollowupSuggestionFollowupKind.TALK -> ConversationFollowupKind.Talk
-                FollowupSuggestionFollowupKind.GENERATE -> ConversationFollowupKind.Generate
-                FollowupSuggestionFollowupKind.WORKFLOW -> ConversationFollowupKind.Workflow
-                FollowupSuggestionFollowupKind.EMAIL -> ConversationFollowupKind.Email
-            },
-        )
-    }
-
-    override suspend fun markRead(threadId: String, throughEventId: String?) =
-        api.markRead(threadId, throughEventId)
-
-    override suspend fun markUnread(threadId: String) = api.markUnread(threadId)
-
-    override suspend fun markAllRead() = api.markAllRead()
-
-    override suspend fun setMuted(threadId: String, muted: Boolean, eventId: String) =
-        api.setMuted(threadId, muted, eventId)
-
-    override suspend fun setArchived(threadId: String, archived: Boolean, eventId: String) =
-        api.setArchived(threadId, archived, eventId)
-
-    override suspend fun deleteThread(threadId: String, eventId: String) =
-        api.deleteThread(threadId, eventId)
-
-    override suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
-        api.createProject(projectId, name, fromThreadId).asConfirmedProject(projectId)
-
-    override suspend fun projectDetail(projectId: String) =
-        api.projectDetail(projectId).asConfirmedProject(projectId)
-
-    override suspend fun renameProject(projectId: String, name: String, eventId: String) =
-        api.renameProject(projectId, name, eventId).asConfirmedProject(projectId)
-
-    override suspend fun setProjectArchived(projectId: String, archived: Boolean, eventId: String) {
-        api.setProjectArchived(projectId, archived, eventId).asConfirmedProject(projectId)
-    }
-
-    override suspend fun reorderProject(projectId: String, request: ReorderProjectRequest) =
-        api.reorderProject(projectId, request)
-
-    override suspend fun moveThreadToProject(
-        threadId: String,
-        projectId: String?,
-        eventId: String,
-    ) = api.moveThreadToProject(threadId, projectId, eventId)
-
-    override suspend fun deleteProject(projectId: String, eventId: String) =
-        api.deleteProject(projectId, eventId)
-
-    override suspend fun renameThread(threadId: String, title: String, eventId: String) =
-        api.renameThread(threadId, title, eventId)
-
-    override suspend fun setThreadModel(threadId: String, request: SetThreadModelRequest) =
-        api.setThreadModel(threadId, request)
-
-    override suspend fun setPinned(threadId: String, pinOrder: String?, eventId: String) =
-        api.setPinned(threadId, pinOrder, eventId)
-
-    override suspend fun reorderPinnedThread(threadId: String, pinOrder: String, eventId: String) =
-        api.reorderPinnedThread(threadId, pinOrder, eventId)
-
-    override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage =
-        withContext(Dispatchers.Default) { api.historyRows(threadId, cursor).toHistoryPage() }
-
-    override suspend fun historyArchive(url: String): List<HistoryEvent> =
-        downloadArchive(url, ::readHistoryNdjson)
-
-    override suspend fun chatArchive(url: String): ChatArchive = archive(url)
-
-    override suspend fun projectArchive(url: String): ProjectArchive = archive(url)
-
-    @OptIn(ExperimentalSerializationApi::class)
-    private suspend inline fun <reified T> archive(url: String): T =
-        downloadArchive(url) { OkouJson.decodeFromStream<T>(it) }
-
-    private suspend fun <T> downloadArchive(url: String, read: (InputStream) -> T): T =
-        withContext(Dispatchers.IO) {
-            val address = url.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
-            try {
-                transfers.download(address, read)
-            } catch (error: IOException) {
-                if (error is SignedTransferHttpException) throw error
-                throw ApiFailure.Network(error)
-            } catch (_: SerializationException) {
-                throw ApiFailure.IncompatibleResponse()
-            } catch (_: IllegalArgumentException) {
-                throw ApiFailure.IncompatibleResponse()
-            }
-        }
-
     override suspend fun organization(): Organization {
         val organization = api.organization()
         if (organization.id != identity.workspaceId) throw ApiFailure.Unauthenticated()
@@ -769,7 +487,7 @@ private constructor(
 
     override fun close() {
         hostVisibilityRegistration?.close()
-        androidNodeHost.close()
+        thisPhone.close()
         artifacts.clearUploadedVisuals()
         artifacts.images.close()
         artifacts.pdfs.close()

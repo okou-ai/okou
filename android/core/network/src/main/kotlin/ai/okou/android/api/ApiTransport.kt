@@ -83,6 +83,7 @@ class ApiTransport(
     callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
     private val onUpdateRequired: (RequiredUpdate) -> Unit = {},
     allowLoopbackCleartext: Boolean = false,
+    readTimeout: Duration? = null,
 ) : Closeable {
     class Service<S : Any> internal constructor(internal val reads: S, internal val writes: S)
 
@@ -130,7 +131,7 @@ class ApiTransport(
                     )
                 }
                 .build()
-        readHttp = http.forCanonicalReads()
+        readHttp = http.forCanonicalReads(readTimeout)
         writeRetrofit =
             Retrofit.Builder()
                 .baseUrl(origin)

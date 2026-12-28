@@ -14,16 +14,18 @@ struct ConversationTimeline {
   }
 
   func rows(
-    _ contents: [ConversationCollectionRow.Content], items: [ConversationItem], latestRunID: String?
-  )
-    -> [ConversationCollectionRow]
-  {
+    _ contents: [ConversationCollectionRow.Content], items: [ConversationItem],
+    latestRunID: String?,
+    showsReplyAvatars: Bool
+  ) -> [ConversationCollectionRow] {
     let messages = Dictionary(uniqueKeysWithValues: items.compactMap(\.message).map { ($0.id, $0) })
     var rows = contents.map { ConversationCollectionRow(content: $0) }
     var starts: [DayStart] = []
     var avatar: Int?
     // A late output from an older run may be the last row delivered to the collection.
     func setAvatar(_ index: Int?, for runID: String?) {
+      guard showsReplyAvatars else { return }
+      if let index { rows[index].showsAvatar = true }
       if latestRunID == nil || runID == nil || runID == latestRunID { avatar = index }
     }
     func record(_ date: Date, at row: Int, inside share: String? = nil) {
@@ -40,17 +42,19 @@ struct ConversationTimeline {
         for (offset, message) in group.messages.enumerated() {
           record(message.createdAt, at: index, inside: offset == 0 ? nil : message.id)
         }
-      case .work(let section, _, _, _):
+      case .work(let section, _, _):
         // A work header belongs to its visible answer, even when the prompt was yesterday.
         if let answer = messages[section.anchorMessageID] {
           setAvatar(index, for: answer.runID)
           record(answer.createdAt, at: index)
+        } else {
+          rows[index].showsAvatar = showsReplyAvatars
         }
-      case .message(let message, let showsAvatar, _, _, _, let workHistory, _, _):
+      case .message(let message, let startsGroup, _, _, _, let workHistory, _, _):
         if message.role == .user {
           setAvatar(nil, for: message.runID)
           record(message.createdAt, at: index)
-        } else if !workHistory && showsAvatar {
+        } else if !workHistory && startsGroup {
           setAvatar(index, for: message.runID)
           record(message.createdAt, at: index)
         }
@@ -58,11 +62,17 @@ struct ConversationTimeline {
         setAvatar(index, for: message.runID)
         record(message.createdAt, at: index)
       case .footer(_, true), .finished(_, true):
-        avatar = index
+        setAvatar(index, for: nil)
       default: break
       }
     }
     if let avatar { rows[avatar].animatesAvatar = true }
+    return insertingDates(starts, in: &rows)
+  }
+
+  private func insertingDates(_ starts: [DayStart], in rows: inout [ConversationCollectionRow])
+    -> [ConversationCollectionRow]
+  {
     let today = calendar.startOfDay(for: now)
     let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
     let showsToday = starts.contains { $0.day == yesterday }

@@ -4,16 +4,15 @@ import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ConversationActionCards as Cards
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.httpStatusResponse
 import android.content.Intent
-import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -34,13 +33,9 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
-internal class ConversationHandoffCardTest : ComposeRuleFixture {
+internal class ConversationHandoffCardTest : ActivityComposeFixture() {
     private val animationScale = mutableFloatStateOf(1f)
-    @get:Rule
-    override val compose =
-        createAndroidComposeRule<ComponentActivity>(
-            ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
-        )
+    override val composeEffectContext = TestMotionDurationScale(animationScale)
     private val threadId = "10000000-0000-7000-8000-000000000001"
     private val authorizationId = "11111111-1111-4111-8111-111111111111"
     private val consentUrl =
@@ -64,8 +59,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 val card = tag("conversation_handoff")
                 card.assertIsDisplayed().assertHasNoClickAction()
                 val height = card.bounds().height
-                approve.countDown()
-                compose.waitForCardText("Approved · Continuing")
+                approve.signalAndAwait { compose.waitForCardText("Approved · Continuing") }
                 assertEquals(height, card.bounds().height)
                 compose.openApproval("conversation_handoff")
                 compose.onApprovalText("Approved · Continuing").assertIsDisplayed()
@@ -126,7 +120,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             }
             val failed = "Couldn’t send the follow-up."
             compose.waitForCardText(failed)
-            compose.assertStatusColor(failed, colors.error)
+            compose.assertStatusColor(failed, OkouLightColors.approvalDestructive)
             text("Continue").assertIsEnabled()
             val beforeResume = reads.get()
             compose.reenterForeground()
@@ -159,8 +153,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 compose.waitForCardText("Checking request…")
                 text("Open in Link").assertIsNotEnabled()
                 compose.onApprovalText("Couldn’t check authorization.").assertDoesNotExist()
-                releaseRefresh.countDown()
-                compose.waitForCardText("Approved · Continuing")
+                releaseRefresh.signalAndAwait { compose.waitForCardText("Approved · Continuing") }
             }
         }
     }
@@ -386,27 +379,27 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         }
 
     @Test
-    fun dismissingAccountReviewReturnsKeyboardFocusToOriginatingAction() =
-        compose.withKeyboardInput {
-            withBankingCards(
-                content = { cards ->
-                    CompositionLocalProvider(LocalConversationBrowserUnavailable provides {}) {
-                        ConversationCardOverlayHost(cards)
-                        BankingConversationCard(bankingBlock, "message")
-                    }
-                },
-            ) {
-                val card = hasTestTag("banking-action-card") and hasClickAction()
-                compose.waitUntilAtLeastOneExists(
-                    card and hasText("Select accounts to allow", substring = true),
-                    5_000,
-                )
-                node(card).focus().assertIsFocused().press(Key.Enter)
-                compose.waitForCardText("Allow selected accounts")
-                compose.closeApproval()
-                node(card).assertIsFocused()
-            }
+    @KeyboardInput
+    fun dismissingAccountReviewReturnsKeyboardFocusToOriginatingAction() {
+        withBankingCards(
+            content = { cards ->
+                CompositionLocalProvider(LocalConversationBrowserUnavailable provides {}) {
+                    ConversationCardOverlayHost(cards)
+                    BankingConversationCard(bankingBlock, "message")
+                }
+            },
+        ) {
+            val card = hasTestTag("banking-action-card") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(
+                card and hasText("Select accounts to allow", substring = true),
+                5_000,
+            )
+            node(card).focus().assertIsFocused().press(Key.Enter)
+            compose.waitForCardText("Allow selected accounts")
+            compose.closeApproval()
+            node(card).assertIsFocused()
         }
+    }
 
     @Test
     fun bankingLinksStayInlineInTablesAndPromoteInProse() {
@@ -555,7 +548,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         compose.setContent {
             val cards =
                 viewModel(viewModelStoreOwner = owner) { Cards.forTesting(build = buildStores) }
-            CompositionLocalProvider(LocalConversationActionCards provides cards) {
+            CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                 OkouTheme(dark = false) { content(cards) }
             }
         }

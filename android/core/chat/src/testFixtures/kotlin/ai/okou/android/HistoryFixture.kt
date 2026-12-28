@@ -60,6 +60,9 @@ fun completedEventWire(
     createdAt: String = CHAT_DATE,
 ) = historyEventWire(id, seq, thread, "run.completed", "null", run = run, createdAt = createdAt)
 
+fun promptPayloadWire(id: String, seq: Long, payload: String, run: String? = HISTORY_RUN) =
+    historyEventWire(id, seq, type = "input.prompt", payload = payload, run = run)
+
 fun promptPartsPayload(parts: String) = """{"userMessage":{"version":1,"parts":[$parts]}}"""
 
 fun promptEventWire(

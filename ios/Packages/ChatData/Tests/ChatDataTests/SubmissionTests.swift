@@ -106,17 +106,30 @@ final class SubmissionTests: XCTestCase {
     XCTAssertEqual(fields["chatThreadSortEventId"]?.string, eventIdentity(19))
   }
 
-  func testExplicitCloudBrowserSelectionClearsThePreviousHost() async throws {
+  func testOlderFirstInputReplaysItsSavedBrowserFieldsAndIdentities() async throws {
+    let threadID = ChatProjects.operationID()
+    let body = Data(
+      """
+      {"clientThreadId":"\(threadID)","destination":{"kind":"outside"},"model":null,
+      "chatThreadEventId":"\(eventIdentity(1))","chatThreadSortEventId":"\(eventIdentity(2))",
+      "clientEventId":"\(eventIdentity(3))","prompt":"visit","hasTextContent":true,
+      "userMessage":{"version":1,"parts":[{"type":"text","text":"visit"}]},
+      "computerUseHostId":null,"cloudBrowserEnabled":true}
+      """.utf8)
+    let saved = """
+      {"threadID":"\(threadID)","eventID":"\(eventIdentity(3))","body":"\(body.base64EncodedString())",
+      "selection":{},"access":{"cloudBrowserEnabled":true}}
+      """
+    let restored = try JSONDecoder().decode(ChatFirstInput.self, from: Data(saved.utf8))
     let trace = RequestEvidence()
     let api = trace.server { req in
       try req.require("POST", "/api/chat/events")
-      return try .init(json: ["threadId": fixtureThread])
+      return try .init(json: ["threadId": threadID])
     }
-    _ = try await api.commands.send(
-      threadID: fixtureThread, text: "visit", computerAccess: .init(cloudBrowserEnabled: true))
-    let body = try trace.single().fields()
-    XCTAssertEqual(body["computerUseHostId"], .null)
-    XCTAssertEqual(body["cloudBrowserEnabled"], .bool(true))
+    let thread = try await api.commands.sendFirstInput(restored)
+    XCTAssertEqual(chatRequestBody(try trace.single()), body)
+    XCTAssertEqual(thread.id, threadID)
+    XCTAssertTrue(thread.cloudBrowserEnabled)
   }
 
   func testAFileOnlyMessageKeepsOneCopyOfAnAlreadyRestoredUpload() async throws {

@@ -6,16 +6,13 @@ import ai.okou.android.artifacts.ArtifactFilter as Filter
 import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationLinkSource as LinkSource
-import android.os.Parcel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.setTextAndSelectAll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextRange
@@ -53,7 +50,14 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 val current = rememberState()
                 SideEffect { holder = current }
             }
-            if (throughParcel) ThroughParcel(transform, capture) else capture()
+            if (throughParcel) {
+                TransformSavedState(
+                    { parcelRoundTrip(transform(it), javaClass.classLoader) },
+                    capture,
+                )
+            } else {
+                capture()
+            }
         }
         ParcelHarness(restoration) { holder }.block()
     }
@@ -91,7 +95,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 target = WorkspaceTarget.Chat("thread"),
                 settings = SettingsDestination.CreditBalance,
                 search = SearchRoute.OpenBeforeLink,
-                artifacts = ArtifactsDestination("source", "result", PreviewMode.Presentation),
+                artifacts = ArtifactsDestination("source", "result", PreviewMode.HostedWeb),
                 chatResourcesId = "resources",
                 chatArtifactLink = "https://example.com/" + "x".repeat(520),
                 chatArtifactFocusKey = "artifact:result",
@@ -107,7 +111,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 "workflow",
                 WorkflowTab.Automations,
                 WorkflowScope.Shared,
-                WorkflowDraftReturn(WorkflowDraftAction.Use, true),
+                WorkflowDraftAction.Use,
                 "workflow:row",
                 src,
             )
@@ -225,14 +229,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 previewOffsetPx = 72,
                 expanded = true,
             )
-        val capturedFindMaps = mutableListOf<Map<*, *>>()
-        withParcel(
-            rememberState = { rememberConversationFindHost() to rememberConversationCodeVisit() },
-            transform = { saved ->
-                if (saved is Map<*, *> && "threadId" in saved) capturedFindMaps += saved
-                saved
-            },
-        ) {
+        withParcel({ rememberConversationFindHost() to rememberConversationCodeVisit() }) {
             mutate { (host, codeState) ->
                 host.visit =
                     findVisit(
@@ -255,7 +252,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                         .also {
                             it.returnFocus.returningFrom(
                                 "return",
-                                InputMode.Keyboard,
                                 previousIndex = 7,
                                 rowOffset = 13,
                             )
@@ -277,7 +273,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertTrue(find.needsSnapshot)
                 val f = checkNotNull(find.returnFocus.pending)
                 assertEquals("return", f.rowKey)
-                assertEquals(InputMode.Keyboard, f.inputMode)
                 assertEquals(7, f.previousIndex)
                 assertEquals(13, f.rowOffset)
                 val t = checkNotNull(find.target)
@@ -296,11 +291,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                     )
                 host.visit =
                     findVisit(conversationFindTarget).also {
-                        it.returnFocus.returningFrom(
-                            "touch-return",
-                            InputMode.Touch,
-                            keyboardOnly = false,
-                        )
+                        it.returnFocus.returningFrom("result")
                     }
             }
             restore { (host, _) ->
@@ -308,10 +299,10 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertFalse(find.focusOnEntry)
                 assertFalse(find.restoreActionsFocus)
                 assertNull(find.focusedResult)
-                val touchReturn = checkNotNull(find.returnFocus.pending)
-                assertEquals("touch-return", touchReturn.rowKey)
-                assertEquals(InputMode.Touch, touchReturn.inputMode)
-                assertEquals(false, capturedFindMaps.last()["returnByKeyboard"])
+                val pending = checkNotNull(find.returnFocus.pending)
+                assertEquals("result", pending.rowKey)
+                assertNull(pending.previousIndex)
+                assertNull(pending.rowOffset)
                 val t = checkNotNull(find.target)
                 assertEquals("run", t.id)
                 assertEquals("block", t.markdownBlockPath)
@@ -356,7 +347,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             listOf(
                 "focusedResult",
                 "returnKey",
-                "returnByKeyboard",
                 "restoreActionsFocus",
                 "focusOnEntry",
                 "hasTarget",
@@ -395,7 +385,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 presentation.selectedId = "slides-1"
                 presentation.catalogOpening = ArtifactCatalogOpening(demoQuery)
                 pptx.selectedId = "pptx-1"
-                pptx.catalogOpening = demoOpening(PreviewMode.Presentation)
+                pptx.catalogOpening = demoOpening(PreviewMode.HostedWeb)
             }
             restore { pages ->
                 val (video, avatar, presentation, pptx) = pages
@@ -406,7 +396,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(DirectoryOpeningRow(5, 24), video.openingRow)
                 assertEquals(imageOpening.copy(mode = PreviewMode.Video), video.catalogOpening)
                 assertEquals(demoOpening(PreviewMode.Video), avatar.catalogOpening)
-                assertEquals(demoOpening(PreviewMode.Presentation), presentation.catalogOpening)
+                assertEquals(demoOpening(PreviewMode.HostedWeb), presentation.catalogOpening)
                 assertEquals(demoOpening(PreviewMode.Standard), pptx.catalogOpening)
             }
         }
@@ -481,7 +471,9 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
 
     @Test
     fun composerDestinationPanelRoundTripsThroughParcelAndDropsOversizedInput() {
-        val raw = "  " + "x".repeat(ProjectNameLimit + 1) + "  "
+        val name = "x".repeat(ProjectNameLimit + 1)
+        val raw = "\uFEFF $name  "
+        val folder = ProjectFolder("computer", "/home/设计 + notes", "/home", "Laptop")
         withParcel({ rememberComposerDestinationPanel("new:") }) {
             mutate { it.value = ComposerDestinationPanel.Picker }
             restore { panel ->
@@ -491,14 +483,19 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                         restoreFocus = false,
                         initialName = raw,
                         initialSelection = TextRange(2, 6),
+                        initialFolder = folder,
+                        initiallyRevoked = true,
                     )
                 editor.field.submitProjectName()
                 panel.value = ComposerDestinationPanel.NewProject(editor)
             }
             restore { panel ->
-                val f = (panel.value as ComposerDestinationPanel.NewProject).editor.field
+                val editor = (panel.value as ComposerDestinationPanel.NewProject).editor
+                assertEquals(folder, editor.folder)
+                assertTrue(editor.revoked)
+                val f = editor.field
                 assertEquals(raw, f.input.text.toString())
-                assertEquals(raw.trim(), f.overlongSubmission)
+                assertEquals(name, f.overlongSubmission)
                 assertEquals(TextRange(2, 6), f.input.selection)
                 assertEquals(TextRange(2, 6), f.focusedSelection)
                 val initialName = "x".repeat(ComposerProjectNameInputLimit + 1)
@@ -507,28 +504,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             }
             restore { assertNull(it.value) }
         }
-    }
-
-    @Test
-    fun cardsComposedDuringUncommittedSwipesDoNotFillSavedState() {
-        var neighbors by mutableStateOf(1..240)
-        compose.setContent {
-            val positions = rememberForYouCardPositions()
-            SideEffect { positions.open("selected") }
-            positions.Content("selected") { rememberScrollState() }
-            // Batch the adjacent pages that would be composed and discarded across deck refreshes.
-            for (page in neighbors) {
-                val id = "00000000-0000-4000-8000-${page.toString().padStart(12, '0')}"
-                key(id) {
-                    positions.Content(id) {
-                        rememberScrollState()
-                        rememberSavedNullableEnum<ForYouFocusReturn>()
-                    }
-                }
-            }
-        }
-        compose.runOnIdle { neighbors = IntRange.EMPTY }
-        compose.runOnIdle { verifySavedState(compose.activity) }
     }
 
     @Test
@@ -650,7 +625,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 Button(
                     onClick = {
                         host.visit.restoreQuery("ok")
-                        host.visit.returnToResult(oversizedSearchKey, InputMode.Keyboard)
+                        host.visit.returnToResult(oversizedSearchKey)
                         route =
                             WorkflowsRoute(
                                 mode = WorkflowsMode.Chat,
@@ -718,28 +693,4 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             }
             restore { assertNull(it.value) }
         }
-
-    @Composable
-    private fun ThroughParcel(transform: (Any?) -> Any?, content: @Composable () -> Unit) {
-        val parent = checkNotNull(LocalSaveableStateRegistry.current)
-        val registry =
-            remember(parent) {
-                object : SaveableStateRegistry by parent {
-                    override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                        parent.registerProvider(key) { parcelRoundTrip(transform(valueProvider())) }
-                }
-            }
-        CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
-    }
-
-    private fun parcelRoundTrip(value: Any?): Any? {
-        val parcel = Parcel.obtain()
-        return try {
-            parcel.writeValue(value)
-            parcel.setDataPosition(0)
-            parcel.readValue(javaClass.classLoader)
-        } finally {
-            parcel.recycle()
-        }
-    }
 }

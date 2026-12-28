@@ -1,18 +1,19 @@
 import { command, computed, state } from "ccstate";
-import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
-import {
-  UNKNOWN_PERMISSION_GRANT,
-  type FirewallPolicyValue,
-} from "@okouai/connectors/firewall-contracts";
-import { connectorPermissionDraftChanges } from "./permission-grant-save.ts";
+import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
+import { accept } from "../../../lib/accept.ts";
+import { apiClient$ } from "../../api-client.ts";
+import { authenticatedSessionGuard$ } from "../../auth.ts";
+import { reverify$ } from "../../reverification.ts";
 import {
   activeUserPermissionGrantSnapshot,
-  supportsUnknownEndpoints,
+  permissionChangeRequiresVerification,
 } from "../../user-permission-grants.ts";
-import type {
-  PermissionDrawerSnapshot,
-  PermissionDrawerSession,
-} from "./permission-drawer-session.ts";
+import {
+  managedConnectorAccessSlug$,
+  setConnectorAccessManagement$,
+} from "./connector-access-management.ts";
+import { connectorPermissionDraftChanges } from "./permission-grant-save.ts";
+import type { PermissionDrawerSnapshot } from "./permission-drawer-session.ts";
 import {
   clearPermissionDraftInheritedExpiration,
   createEmptyPermissionDraftIntent,
@@ -36,21 +37,15 @@ interface PermissionDrawerUiState {
   readonly scrolled: boolean;
 }
 
-interface InitialPermissionDrawerUiState {
-  readonly draft?: PermissionDraftIntent;
-  readonly search?: string;
-}
-
 function emptyPermissionDrawerUiState(
   key: PermissionDrawerSnapshot | null,
-  initial?: InitialPermissionDrawerUiState,
 ): PermissionDrawerUiState {
   return {
     key,
-    draft: initial?.draft ?? createEmptyPermissionDraftIntent(),
+    draft: createEmptyPermissionDraftIntent(),
     expandedGroups: new Set(),
     visibleCounts: {},
-    search: initial?.search ?? "",
+    search: "",
     scrolled: false,
   };
 }
@@ -58,11 +53,8 @@ function emptyPermissionDrawerUiState(
 export function permissionDrawerUiStateForKey(
   current: PermissionDrawerUiState,
   key: PermissionDrawerSnapshot,
-  initial?: InitialPermissionDrawerUiState,
 ): PermissionDrawerUiState {
-  return current.key === key
-    ? current
-    : emptyPermissionDrawerUiState(key, initial);
+  return current.key === key ? current : emptyPermissionDrawerUiState(key);
 }
 
 const internalPermissionDrawerUiState$ = state<PermissionDrawerUiState>(
@@ -77,7 +69,6 @@ const updatePermissionDrawerState$ = command(
   (
     { get, set },
     key: PermissionDrawerSnapshot,
-    initial: InitialPermissionDrawerUiState | undefined,
     updater: (
       current: PermissionDrawerUiState,
     ) => Partial<PermissionDrawerUiState>,
@@ -85,7 +76,6 @@ const updatePermissionDrawerState$ = command(
     const current = permissionDrawerUiStateForKey(
       get(internalPermissionDrawerUiState$),
       key,
-      initial,
     );
     set(internalPermissionDrawerUiState$, { ...current, ...updater(current) });
   },
@@ -177,13 +167,8 @@ function applyPermissionDrawerDraftEdit(
 }
 
 export const editPermissionDrawerDraft$ = command(
-  (
-    { set },
-    key: PermissionDrawerSnapshot,
-    edit: PermissionDrawerDraftEdit,
-    initial?: InitialPermissionDrawerUiState,
-  ) => {
-    set(updatePermissionDrawerState$, key, initial, (current) => {
+  ({ set }, key: PermissionDrawerSnapshot, edit: PermissionDrawerDraftEdit) => {
+    set(updatePermissionDrawerState$, key, (current) => {
       return {
         draft: applyPermissionDrawerDraftEdit(current.draft, edit, key),
       };
@@ -192,13 +177,8 @@ export const editPermissionDrawerDraft$ = command(
 );
 
 export const togglePermissionDrawerGroup$ = command(
-  (
-    { set },
-    key: PermissionDrawerSnapshot,
-    category: string,
-    initial?: InitialPermissionDrawerUiState,
-  ) => {
-    set(updatePermissionDrawerState$, key, initial, (current) => {
+  ({ set }, key: PermissionDrawerSnapshot, category: string) => {
+    set(updatePermissionDrawerState$, key, (current) => {
       const expandedGroups = new Set(current.expandedGroups);
       if (expandedGroups.has(category)) {
         expandedGroups.delete(category);
@@ -216,9 +196,8 @@ export const showMorePermissionDrawerRows$ = command(
     key: PermissionDrawerSnapshot,
     rowKey: string,
     pageSize: number,
-    initial?: InitialPermissionDrawerUiState,
   ) => {
-    set(updatePermissionDrawerState$, key, initial, (current) => {
+    set(updatePermissionDrawerState$, key, (current) => {
       return {
         visibleCounts: {
           ...current.visibleCounts,
@@ -230,13 +209,8 @@ export const showMorePermissionDrawerRows$ = command(
 );
 
 export const setPermissionDrawerSearch$ = command(
-  (
-    { set },
-    key: PermissionDrawerSnapshot,
-    search: string,
-    initial?: InitialPermissionDrawerUiState,
-  ) => {
-    set(updatePermissionDrawerState$, key, initial, (current) => {
+  ({ set }, key: PermissionDrawerSnapshot, search: string) => {
+    set(updatePermissionDrawerState$, key, (current) => {
       const visibleCounts = { ...current.visibleCounts };
       delete visibleCounts.permissions;
       return { search, visibleCounts };
@@ -245,112 +219,65 @@ export const setPermissionDrawerSearch$ = command(
 );
 
 export const setPermissionDrawerScrolled$ = command(
-  (
-    { set },
-    key: PermissionDrawerSnapshot,
-    scrolled: boolean,
-    initial?: InitialPermissionDrawerUiState,
-  ) => {
-    set(updatePermissionDrawerState$, key, initial, () => {
+  ({ set }, key: PermissionDrawerSnapshot, scrolled: boolean) => {
+    set(updatePermissionDrawerState$, key, () => {
       return { scrolled };
     });
   },
 );
 
-export const resetPermissionDrawerState$ = command(({ set }) => {
+export const dismissPermissionDrawer$ = command(({ set }) => {
   set(internalPermissionDrawerUiState$, emptyPermissionDrawerUiState(null));
+  set(setConnectorAccessManagement$, null);
 });
 
-/** Leaves the drawer: its edits are discarded with its owner's surface. */
-export const dismissPermissionDrawer$ = command(
-  ({ set }, session: PermissionDrawerSession) => {
-    set(resetPermissionDrawerState$);
-    set(session.close$);
-  },
-);
-
-function drawerChanges(
-  { metadata, grants }: PermissionDrawerSnapshot,
-  intent: PermissionDraftIntent,
-) {
-  const snapshot = activeUserPermissionGrantSnapshot(grants ?? []);
-  return {
-    metadata,
-    initialPolicies: snapshot.policies ?? {},
-    initialGrants: snapshot.grants,
-    intent,
-  };
-}
-
-// Resolve bulk edits against the names the member saw. Never extend an old
-// group or connector edit to a tool that arrived during the refresh.
-export const refreshPermissionDrawer$ = command(
-  ({ get, set }, after: PermissionDrawerSnapshot) => {
+export const applyPermissionDrawer$ = command(
+  async ({ get, set }, key: PermissionDrawerSnapshot, signal: AbortSignal) => {
+    const { metadata, grants } = key;
     const current = get(internalPermissionDrawerUiState$);
-    const before = current.key;
-    if (!before || before.owner !== after.owner) {
+    if (current.key !== key) {
       return;
     }
-    const changes = connectorPermissionDraftChanges(
-      drawerChanges(before, current.draft),
-    );
-    const names = new Set(
-      after.metadata.permissions.map(({ name }) => {
-        return name;
-      }),
-    );
-    const permissionPolicies: Record<string, FirewallPolicyValue> = {};
-    const permissionExpirations: Record<string, UserPermissionGrantExpiresIn> =
-      {};
-    let unknownPolicy: PermissionDraftIntent["unknownPolicy"];
-    let unknownExpiration: PermissionDraftIntent["unknownExpiration"];
-    for (const grant of changes.grants) {
-      if (
-        grant.permission === UNKNOWN_PERMISSION_GRANT &&
-        supportsUnknownEndpoints(after.metadata)
-      ) {
-        unknownPolicy = grant.action;
-        unknownExpiration = grant.expiresIn;
-      } else if (names.has(grant.permission)) {
-        permissionPolicies[grant.permission] = grant.action;
-        if (grant.expiresIn) {
-          permissionExpirations[grant.permission] = grant.expiresIn;
-        }
-      }
+    const snapshot = activeUserPermissionGrantSnapshot(grants);
+    const changes = connectorPermissionDraftChanges({
+      metadata,
+      initialPolicies: snapshot.policies ?? {},
+      initialGrants: snapshot.grants,
+      intent: current.draft,
+    });
+    const assertCurrent = await get(authenticatedSessionGuard$);
+    signal.throwIfAborted();
+    if (
+      permissionChangeRequiresVerification(changes) &&
+      !(await set(reverify$, signal))
+    ) {
+      return;
     }
-    set(internalPermissionDrawerUiState$, {
-      ...current,
-      key: after,
-      draft: {
-        ...createEmptyPermissionDraftIntent(),
-        resetPending: current.draft.resetPending,
-        permissionPolicies,
-        permissionExpirations,
-        unknownPolicy,
-        unknownExpiration,
+    signal.throwIfAborted();
+    assertCurrent();
+    const connectorSlug = metadata.connectorSlug;
+    if (
+      get(internalPermissionDrawerUiState$).key !== key ||
+      get(managedConnectorAccessSlug$) !== connectorSlug
+    ) {
+      return;
+    }
+    const client = get(apiClient$)(connectorPermissionsContract, {
+      getTokenGuard: () => {
+        return assertCurrent;
       },
     });
-  },
-);
-
-export const applyPermissionDrawer$ = command(
-  async (
-    { get, set },
-    session: PermissionDrawerSession,
-    key: PermissionDrawerSnapshot,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (!key.grants) {
-      throw new Error("Permission drawer has no grants to save against");
-    }
-    const intent = permissionDrawerUiStateForKey(
-      get(internalPermissionDrawerUiState$),
-      key,
-    ).draft;
-    const saved = await set(session.save$, drawerChanges(key, intent), signal);
+    await accept(
+      client.apply({
+        body: { target: { kind: "builtin", connectorSlug }, ...changes },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
     signal.throwIfAborted();
-    if (saved) {
-      set(dismissPermissionDrawer$, session);
+    if (get(internalPermissionDrawerUiState$).key === key) {
+      set(dismissPermissionDrawer$);
     }
   },
 );

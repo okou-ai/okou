@@ -87,10 +87,10 @@ test("A failed save leaves the selected format available for sending", async () 
 });
 
 test.each([
-  { changeWorkspace: false, outcome: "saves the newest preference last" },
+  { changeWorkspace: false, outcome: "starts both saves without waiting" },
   {
     changeWorkspace: true,
-    outcome: "discards the previous workspace's queued choice",
+    outcome: "keeps the next workspace independent",
   },
 ])(
   "Switching again updates immediately and $outcome",
@@ -123,7 +123,9 @@ test.each([
       click(trigger);
       click(await screen.findByRole("option", { name: "Web slides" }));
       expect(trigger).toHaveTextContent("Web slides");
-      expect(writes).toStrictEqual(["pptx"]);
+      await waitFor(() => {
+        expect(writes).toStrictEqual(["pptx", "html"]);
+      });
       if (changeWorkspace) {
         act(() => {
           context.mocks.clerk().organization({
@@ -141,7 +143,9 @@ test.each([
       click(await screen.findByRole("option", { name: "PowerPoint" }));
     }
     await waitFor(() => {
-      expect(writes).toStrictEqual(["pptx", changeWorkspace ? "pptx" : "html"]);
+      expect(writes).toStrictEqual(
+        changeWorkspace ? ["pptx", "html", "pptx"] : ["pptx", "html"],
+      );
     });
   },
 );

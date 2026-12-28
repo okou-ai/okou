@@ -8,7 +8,6 @@ import {
 } from "ccstate";
 import {
   createDeferredPromise,
-  isAbortError,
   Reason,
   resetSignal,
   setLoop,
@@ -241,19 +240,6 @@ function recoveryMode(
   return manualMode ?? (progress.status === "failed" ? progress.mode : null);
 }
 
-function attemptError(
-  result: PromiseSettledResult<void>,
-  current: Extract<RecoveryProgress, { status: "failed" }>,
-  pending: boolean,
-): ViewerError {
-  return result.status === "fulfilled" ||
-    pending ||
-    isAbortError(result.reason) ||
-    current.mode === null
-    ? current.error
-    : diagnostic(result.reason);
-}
-
 function sameScope(scope: RecoveryScope, view: RecoveryView): boolean {
   return (
     scope.nodes === view.nodes &&
@@ -454,13 +440,13 @@ function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
           set(graph.finish$, { status: "terminal", error: lastError });
           return;
         }
-        const [result] = await Promise.allSettled([
-          set(mode === "image" ? ports.retryImage$ : ports.reconnect$, signal),
-        ]);
+        await set(
+          mode === "image" ? ports.retryImage$ : ports.reconnect$,
+          signal,
+        );
         signal.throwIfAborted();
         set(assertCurrent$, operation, signal);
         let afterAttempt = get(graph.progress$);
-        const pendingAfterAttempt = afterAttempt.status === "pending";
         // Success or cancellation ends one native attempt, not a still-current
         // logical episode whose compatible resources are becoming ready.
         while (afterAttempt.status === "pending") {
@@ -472,7 +458,7 @@ function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
           set(graph.finish$, { status: "restored" });
           return;
         }
-        lastError = attemptError(result, afterAttempt, pendingAfterAttempt);
+        lastError = afterAttempt.error;
         if (!lastError.transient || afterAttempt.mode === null) {
           set(graph.finish$, { status: "terminal", error: lastError });
           return;

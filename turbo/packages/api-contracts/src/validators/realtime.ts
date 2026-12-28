@@ -38,8 +38,6 @@ export function chatThreadEstimatesChangedEvent(threadId: string): string {
   return `chatThreadEstimatesChanged:${threadId}`;
 }
 
-export const userExportChangedTopic = "userExportChanged";
-
 export function mailDraftChangedEvent(mailDraftId: string): string {
   return `mailDraftChanged:${mailDraftId}`;
 }

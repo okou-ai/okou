@@ -140,14 +140,12 @@ class LivePagerPageTest : CoreUiContentFixture() {
         }
 
         compose.waitForIdle()
-        compose.runOnIdle { assertTrue(bottomFocus.requestFocus()) }
-        compose.waitForIdle()
+        compose.updateAndSettle { assertTrue(bottomFocus.requestFocus()) }
         assertTrue("Expected inner vertical scroll to advance", verticalScroll.value > 0)
         assertEquals(0, pager.currentPage)
         assertEquals(0f, pager.currentPageOffsetFraction, 1e-4f)
 
-        compose.runOnIdle { assertTrue(endFocus.requestFocus()) }
-        compose.waitForIdle()
+        compose.updateAndSettle { assertTrue(endFocus.requestFocus()) }
         assertTrue("Expected inner horizontal scroll to advance", horizontalScroll.value > 0)
         assertEquals(0, pager.currentPage)
         assertEquals(0f, pager.currentPageOffsetFraction, 1e-4f)
@@ -237,15 +235,13 @@ class LivePagerPageTest : CoreUiContentFixture() {
         compose.onNodeWithTag("page_0").assertIsFocused()
 
         // Moving to page 1 lets page 1 claim focus without page 0's clearFocus wiping it.
-        compose.runOnIdle { runBlocking { pager.scrollToPage(1) } }
-        compose.waitForIdle()
+        compose.updateAndSettle { runBlocking { pager.scrollToPage(1) } }
         compose.onNodeWithTag("page_1").assertIsFocused()
         assertFalse(page0Focused)
         compose.runOnIdle { assertFalse(focus0.requestFocus()) }
 
         // Moving to page 2 (which does not request focus) clears page 1's lingering focus.
-        compose.runOnIdle { runBlocking { pager.scrollToPage(2) } }
-        compose.waitForIdle()
+        compose.updateAndSettle { runBlocking { pager.scrollToPage(2) } }
         assertFalse(page1Focused)
         compose.onNodeWithTag("page_2").assertIsNotFocused()
     }
@@ -278,8 +274,7 @@ class LivePagerPageTest : CoreUiContentFixture() {
         assertEquals(1, firstRuns)
         assertEquals(0, secondRuns)
 
-        compose.runOnIdle { enabled = true }
-        compose.waitForIdle()
+        compose.updateAndSettle { enabled = true }
         assertEquals(1, firstRuns)
         assertEquals(1, secondRuns)
     }

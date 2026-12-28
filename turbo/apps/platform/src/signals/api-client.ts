@@ -22,6 +22,7 @@ import type {
 } from "@okouai/api-contracts/client/types";
 import { getCapturedPreviewBypassForTarget } from "../lib/preview-bypass-cookie.ts";
 import { resolveApiBaseForTarget } from "./api-base.ts";
+import { throwIfAbort } from "./utils.ts";
 import {
   createAuthedContractClient,
   type RequestAuth,
@@ -51,8 +52,12 @@ export interface ApiClientOptions {
 
 // Match exact contract operations, including the cursor-only POST for event
 // catch-up. A new route (even a GET) must be reviewed before it can be replayed.
-const recoverableReads: readonly ClientRoute[] = Object.freeze([
+const recoverableQueries: readonly ClientRoute[] = Object.freeze([
   chatThreadsContract.indicators,
+  workflowsCollectionContract.composer,
+  modelsV2Contract.list,
+]);
+const recoverableReads: readonly ClientRoute[] = Object.freeze([
   chatThreadsContract.snapshot,
   chatThreadsContract.events,
   chatThreadEventsContract.rows,
@@ -60,11 +65,9 @@ const recoverableReads: readonly ClientRoute[] = Object.freeze([
   chatThreadEventsContract.catchUp,
   projectsContract.snapshot,
   projectsContract.events,
-  workflowsCollectionContract.composer,
   workflowsCollectionContract.recent,
   chatThreadDraftContract.get,
   composerDraftContract.get,
-  modelsV2Contract.list,
 ]);
 
 function createRequestAuth(
@@ -82,12 +85,12 @@ function createRequestAuth(
     const clerk = await clerkPromise;
     signal?.throwIfAborted();
     const owner = canRecover ? authenticatedSessionKey(clerk) : null;
-    const read = () => {
+    const readCurrentToken = () => {
       return options?.getToken
         ? options.getToken(signal)
         : readToken(clerk, signal);
     };
-    const token = await read();
+    const token = await readCurrentToken();
     if (!owner || !token) {
       return { token };
     }
@@ -104,20 +107,26 @@ function createRequestAuth(
         validate,
         async refresh() {
           // Clerk often rotates the token while the browser is waiting.
-          const [current] = await Promise.allSettled([read()]);
+          const read = async () => {
+            const current = await readCurrentToken();
+            validate();
+            if (current !== token) {
+              return current;
+            }
+            if (options?.refreshToken) {
+              return await options.refreshToken(owner);
+            }
+            return await readToken(clerk, signal, { refreshOwner: owner });
+          };
+          // Recovery is optional only after an explicit expired-token 401.
+          // Preserve that denial if Clerk is offline, never after cancellation.
+          const [recovery] = await Promise.allSettled([read()]);
           validate();
-          if (current.status === "rejected") {
+          if (recovery.status === "rejected") {
+            throwIfAbort(recovery.reason);
             return null;
           }
-          if (current.value !== token) {
-            return current.value;
-          }
-          if (options?.refreshToken) {
-            return await options.refreshToken(owner);
-          }
-          return await readToken(clerk, signal, {
-            refreshOwner: owner,
-          });
+          return recovery.value;
         },
       },
     };
@@ -148,6 +157,7 @@ export const apiClient$ = computed((get) => {
     const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
     return createAuthedContractClient(contract, {
       recoverableReads,
+      recoverableQueries,
       getAuth: createRequestAuth(clerk, readToken, options),
       getTokenGuard: options?.getTokenGuard,
       baseUrl: apiBaseUrl,

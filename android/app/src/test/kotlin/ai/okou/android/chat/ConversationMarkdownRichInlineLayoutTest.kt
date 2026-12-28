@@ -137,7 +137,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         }
         val body = compose.onNodeWithText("ألوان", substring = true, useUnmergedTree = true)
         body.assertIsDisplayed().assertSwatches(2)
-        compose.runOnIdle { dark = true }
+        onIdle { dark = true }
         body.assertIsDisplayed().assertSwatches(2)
         compose.onNodeWithText("بحث", substring = true).assertIsDisplayed().assertSwatches(1)
     }
@@ -200,12 +200,15 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             HistoryMarkdown(
                 source,
                 MaterialTheme.typography.bodyLarge,
-                artifacts = testArtifactActions { link, _ -> openedArtifacts += link },
+                artifacts =
+                    testArtifactActions { link, _ -> openedArtifacts += link }
+                        .toConversationPresentation(),
                 messageId = "reply",
                 artifactTurnKey = "reply",
                 links = linkActions { openedLinks += it },
                 requireUrlTerminator = true,
                 actionContext = ConversationActionContext(threadId),
+                externalActions = WorkspaceExternalActions(),
             )
         }
         text("$artifact<br").assertIsDisplayed()
@@ -249,12 +252,12 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 }
             }
         }
-        compose.runOnIdle {
+        onIdle {
             assertEquals(-1, offsetAtPositioning)
             ready.value = true
         }
         text("Launch").assertIsDisplayed().assertIsNotFocused()
-        compose.runOnIdle {
+        onIdle {
             assertTrue(target.positioned)
             assertEquals(0, offsetAtPositioning)
             assertTrue(horizontal.value > 0)
@@ -262,7 +265,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
     }
 
     @Test
-    fun keyboardFindFocusesOnlyTheMatchingNestedParagraph() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun keyboardFindFocusesOnlyTheMatchingNestedParagraph() {
         val sibling = "Build passed"
         val match = "Confirm the release owner."
         val source = "1. Review the rollout\n   - $sibling\n   - $match\n2. Notify the team"
@@ -289,7 +293,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             }
         }
         waitExists(hasText("Title"), 5_000)
-        compose.runOnIdle { assertEquals(listOf(replyHeights.last()), replyHeights) }
+        onIdle { assertEquals(listOf(replyHeights.last()), replyHeights) }
     }
 
     @Test
@@ -358,7 +362,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
 
     private fun copyTable(index: Int = 0) {
         val table = compose.onAllNodes(hasTableCopy)[index]
-        compose.runOnIdle { table.copyTable() }
+        onIdle { table.copyTable() }
     }
 
     @Test
@@ -448,8 +452,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val markdown =
             "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |"
         showTable(markdown, testArtifactActions { link, _ -> opened = link })
-        compose
-            .onNodeWithContentDescription("Preview Map", substring = true)
+        desc("Preview Map", substring = true)
             .assertIsDisplayed()
             .assertWidthIsEqualTo(200.dp)
             .assertHeightIsEqualTo(180.dp)
@@ -486,7 +489,14 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         compose.setOkouContent {
             CompositionLocalProvider(LocalConversationCopy provides copy) {
                 val style = MaterialTheme.typography.bodyLarge
-                HistoryMarkdown(source, style, artifacts, "reply", "turn", links = links)
+                HistoryMarkdown(
+                    source,
+                    style,
+                    artifacts?.toConversationPresentation(),
+                    "reply",
+                    "turn",
+                    links = links,
+                )
             }
         }
     }

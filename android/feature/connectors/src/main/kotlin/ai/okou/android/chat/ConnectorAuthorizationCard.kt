@@ -13,6 +13,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -153,12 +154,14 @@ fun ConnectorConversationAuthorizationHost(model: ConnectorAuthorizationCardStor
             panel.connectionId,
             model::closeAuthorization,
             presented = panel.presented,
+            accessLost = panel.accessLost,
         )
     } else {
         CustomConnectorAuthorizationHost(
             model.customAuthorization,
             model::closeAuthorization,
             presented = panel.presented,
+            accessLost = panel.accessLost,
         )
     }
 }
@@ -170,6 +173,7 @@ fun ConnectorAccountAuthorizationHost(
     connectionId: String?,
     close: () -> Unit,
     presented: Boolean = true,
+    accessLost: State<Boolean>? = null,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { authorization.pause() }
@@ -211,5 +215,6 @@ fun ConnectorAccountAuthorizationHost(
         accountsFailed = accountsFailed,
         loadingStartedAt = state.detail.startedAt ?: state.accounts.startedAt,
         contentKey = slug to connectionId,
+        accessLost = accessLost,
     )
 }

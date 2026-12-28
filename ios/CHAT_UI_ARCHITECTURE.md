@@ -203,7 +203,9 @@ per pass and keeping at most twelve alive. A row change during preparation keeps
 running measurements that still cover most of their rows and measures only the
 rows they do not, then publishes the latest rows once all of them are measured.
 It samples settled layout and caches pixel-rounded heights by presentation
-revision, container width, and content-size category. The collection uses those
+revision, reading column width, and content-size category. The collection
+keeps its full scroll surface and centers the cells with section insets. Changing
+only those insets reuses the measured rows. The collection uses those
 sizes with automatic self-sizing disabled. Reused cells keep their settled
 heights when they reenter the viewport.
 Pending snapshots and asynchronous attachment height changes wait until scrolling
@@ -220,7 +222,7 @@ for mounted message rows and verifies the position on subsequent display frames.
 The collection accepts only markers inside the current native cell for that message. Marker
 readiness and geometry publish reading-position changes on a display frame even
 when the scroll metrics have not changed. Capture waits until the measured
-snapshot matches the native viewport width and content-size category, so a
+snapshot matches the reading column width and content-size category, so a
 transition's intermediate geometry cannot overwrite the saved position. It restores
 that offset after a snapshot or attachment resize. The collection first
 materializes the identified row and the anchor corrects its offset on the next

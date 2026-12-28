@@ -73,6 +73,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun restoredWideFileImageKeepsItsOpeningScopeInsetsAndBackFocus() =
         assertRestoredWideFilePreview(
@@ -87,6 +88,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         )
 
     @Test
+    @KeyboardInput
     fun restoredImageKeepsBackFocusedDuringItsInitialRead() =
         assertRestoredMediaInitialRead(
             createFixture = { ArtifactApiFixture(it, imageDownloadAllowed = true) },
@@ -105,6 +107,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         )
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun restoredWideFileVideoKeepsItsOpeningScopeInsetsAndBackFocus() =
         assertRestoredWideFilePreview(
@@ -122,6 +125,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         )
 
     @Test
+    @KeyboardInput
     fun restoredVideoKeepsBackFocusedAndSkeletonBoundsDuringInitialRead() =
         assertRestoredMediaInitialRead(
             createFixture = { ArtifactApiFixture(it, includeVideo = true) },
@@ -144,6 +148,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         )
 
     @Test
+    @KeyboardInput
     fun restoredPresentationKeepsBackFocusAndLoadingThroughTheScopedRead(): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
@@ -151,64 +156,61 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             val grantResponse = CountDownLatch(1)
             fixture.beforeSitePreview = { check(grantResponse.await(10, TimeUnit.SECONDS)) }
             var model by mutableStateOf<ArtifactCatalogModel?>(null)
-            compose.withKeyboardInput {
-                releaseLatches(grantResponse) {
-                    compose.setOkouContent {
-                        SearchArtifactPreviewHost(
-                            model = model,
-                            searchArtifactId = fixture.slides.id,
-                            openingMode = ArtifactPreviewMode.Presentation,
+
+            releaseLatches(grantResponse) {
+                compose.setOkouContent {
+                    SearchArtifactPreviewHost(
+                        model = model,
+                        searchArtifactId = fixture.slides.id,
+                        openingMode = ArtifactPreviewMode.HostedWeb,
+                    )
+                }
+                val loading = tag("artifact_preview_loading")
+                advance(ContentReadFeedbackDelayMillis + 48)
+                loading.assertIsDisplayed()
+                val back = desc("Close artifact preview")
+                back.focus().assertIsFocused()
+
+                compose.runWithManualClock {
+                    compose.runOnIdle {
+                        model = owner
+                        Snapshot.sendApplyNotifications()
+                    }
+                    val mountedPreview = compose.onAllNodesWithTag("artifact_preview")
+                    // Mount the scoped body before a replacement loading deadline could elapse.
+                    compose.mainClock.advanceTimeUntil(128) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        mountedPreview.fetchSemanticsNodes().isNotEmpty()
+                    }
+                    loading.assertIsDisplayed()
+                    back.assertIsFocused()
+
+                    waitMainIdle { fixture.requestedSiteGrants.isNotEmpty() }
+                    grantResponse.countDown()
+                    waitMainIdle {
+                        owner.observePreview(fixture.slides.id).value?.content is
+                            ArtifactContent.HostedWeb
+                    }
+                    advanceAndExpect(32) { loading.assertIsDisplayed() }
+
+                    compose.runOnIdle {
+                        val view =
+                            compose.activity.window.decorView.allViews
+                                .filterIsInstance<WebView>()
+                                .single()
+                        view.webViewClient.onPageCommitVisible(
+                            view,
+                            checkNotNull(shadowOf(view).lastLoadedUrl),
                         )
                     }
-                    val loading = tag("artifact_preview_loading")
-                    advance(ContentReadFeedbackDelayMillis + 48)
-                    loading.assertIsDisplayed()
-                    val back = desc("Close artifact preview")
-                    back.focus().assertIsFocused()
-
-                    compose.runWithManualClock {
-                        compose.runOnIdle {
-                            model = owner
-                            Snapshot.sendApplyNotifications()
-                        }
-                        val mountedPreview = compose.onAllNodesWithTag("artifact_preview")
-                        // Mount the scoped body before a replacement loading deadline could elapse.
-                        compose.mainClock.advanceTimeUntil(128) {
-                            shadowOf(Looper.getMainLooper()).idle()
-                            mountedPreview.fetchSemanticsNodes().isNotEmpty()
-                        }
-                        loading.assertIsDisplayed()
-                        back.assertIsFocused()
-
-                        waitMainIdle { fixture.requestedSiteGrants.isNotEmpty() }
-                        grantResponse.countDown()
-                        waitMainIdle {
-                            owner.observePreview(fixture.slides.id).value?.content is
-                                ArtifactContent.HostedPresentation
-                        }
-                        advance(32)
-                        loading.assertIsDisplayed()
-
-                        compose.runOnIdle {
-                            val view =
-                                compose.activity.window.decorView.allViews
-                                    .filterIsInstance<WebView>()
-                                    .single()
-                            view.webViewClient.onPageCommitVisible(
-                                view,
-                                checkNotNull(shadowOf(view).lastLoadedUrl),
-                            )
-                        }
-                    }
-                    loading.assertDoesNotExist()
                 }
+                loading.assertDoesNotExist()
             }
         }
 
     private fun assertLoadingThenRecovery(loading: SemanticsNodeInteraction, fail: () -> Unit) {
         loading.assertDoesNotExist()
-        advance(ContentReadFeedbackDelayMillis + 48)
-        loading.assertIsDisplayed()
+        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { loading.assertIsDisplayed() }
         compose.runOnIdle(fail)
         assertDisplayedWithout(text("Workspace recovery"), loading)
     }
@@ -252,8 +254,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         use.assertIsDisplayed().assertIsNotEnabled()
         assertLoadingThenRecovery(tag("workflow_loading")) { failed = true }
         use.assertIsNotEnabled()
-        back.performClick()
-        tag("workflow_directory").assertIsDisplayed()
+        back.clickAndExpect { tag("workflow_directory").assertIsDisplayed() }
     }
 
     @Test
@@ -357,18 +358,15 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         assertEquals(heading.left + 16.dp, turn.bounds().left)
         assertOlderRows()
 
-        query.performTextReplacement("draft Launch")
-        waitSearchText("No matching messages")
+        query.replaceTextAndExpect("draft Launch") { waitSearchText("No matching messages") }
         assertMissing("Only searches loaded messages")
         compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
-        query.performTextReplacement("  LAUNCH  ")
-        waitSearchNode(hasFindMatchCount(4))
+        query.replaceTextAndExpect("  LAUNCH  ") { waitSearchNode(hasFindMatchCount(4)) }
         assertDisplayed("Today", "Yesterday")
         assertOlderRows()
         compose.onAllNodes(hasText("Launch Checklist.txt"))[1].performClick()
         compose.runOnIdle { assertEquals(first, visit.target?.id) }
-        clickBack()
-        assertTrue(closed)
+        clickBackAndExpect { assertTrue(closed) }
     }
 
     @Test
@@ -415,8 +413,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             }
 
             waitSearchText("Unavailable")
-            text(fixture.checklist.title).assertDoesNotExist()
-            text(fixture.summary.title).assertIsDisplayed()
+            assertMissingThenDisplayed(text(fixture.checklist.title), text(fixture.summary.title))
             query.assertTextContains("bu").assertIsFocused()
         }
 
@@ -459,17 +456,14 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                     shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
                     compose.waitUntil(5_000) { searchGate.started.count == 0L }
                     ime.runConnection { setComposingRegion(0, committed.length) }
-                    searchGate.release.countDown()
-                    waitSearchText(fixture.summary.title)
+                    searchGate.release.signalAndAwait { waitSearchText(fixture.summary.title) }
                     text(fixture.checklist.title).assertDoesNotExist()
                     assertTrue(fixture.catalogQueries.contains("file" to committed))
                     assertTrue(fixture.catalogQueries.none { it.second == "Product" })
 
-                    desc("Clear search").performClick()
-                    waitSearchText(fixture.checklist.title)
+                    desc("Clear search").clickAndExpect { waitSearchText(fixture.checklist.title) }
                     query.assertIsFocused()
-                    tag("artifact_type_filter").performClick()
-                    text("Files").assertIsSelected()
+                    tag("artifact_type_filter").clickAndExpect { text("Files").assertIsSelected() }
                 }
             }
         }
@@ -486,70 +480,69 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
     ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = createFixture(api).apply { install() }
-            compose.withKeyboardInput {
-                val warm = artifactOwner(api, "warm$ownerSuffix")
-                val scoped = artifactOwner(api, "scoped$ownerSuffix")
-                var model by mutableStateOf<ArtifactCatalogModel?>(warm)
-                val restoration = StateRestorationTester(compose)
-                restoration.setContent {
-                    // Restoring the Activity saves warm state before releasing the scoped owner.
-                    DisposableEffect(Unit) { onDispose { model = null } }
-                    OkouTheme(false) {
-                        WorkspaceHubStandalone(
-                            initialType = WorkspaceSearchType.Artifacts,
-                            listWidth = 360,
-                            artifacts = model,
-                        )
-                    }
+
+            val warm = artifactOwner(api, "warm$ownerSuffix")
+            val scoped = artifactOwner(api, "scoped$ownerSuffix")
+            var model by mutableStateOf<ArtifactCatalogModel?>(warm)
+            val restoration = StateRestorationTester(compose)
+            restoration.setContent {
+                // Restoring the Activity saves warm state before releasing the scoped owner.
+                DisposableEffect(Unit) { onDispose { model = null } }
+                OkouTheme(false) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Artifacts,
+                        listWidth = 360,
+                        artifacts = model,
+                    )
                 }
-                clickThrough(tag("artifact_type_filter"), text("Files"))
-                val title = openedTitle(fixture)
-                tag("chat_search_query").performTextReplacement(title)
-                val artifact = hasTestTag("artifact_row") and hasText(title)
-                compose.waitUntilExactlyOneExists(artifact, 10_000)
-                node(artifact).performClick()
-                val expand = hasContentDescription(expandDescription)
-                awaitInitialOpen(expand)
-                val back = desc("Back to artifacts")
-                back.assertIsDisplayed()
-                val startingBack = back.bounds()
-                val scope = tag("artifact_preview_title")
-                scope.assertTextEquals(title)
-                val startingScope = scope.bounds()
-                tag("artifact_type_filter").performClick()
-                compose.onNode(hasText("All") and hasAnyAncestor(isPopup())).performClick()
-                tag("chat_search_query").performTextReplacement("checklist")
-                val matcher = hasTestTag("artifact_row") and hasText(fixture.checklist.title)
-                compose.waitUntilExactlyOneExists(matcher, 10_000)
-                restoration.emulateSavedInstanceStateRestore()
-
-                // Until the file is read again, the bar names the list it was opened from.
-                scope.assertTextEquals("Files")
-                val restoredScope = scope.bounds()
-                assertEquals(startingScope.left, restoredScope.left)
-                assertEquals(startingScope.top, restoredScope.top)
-                assertEquals(startingBack, back.bounds())
-                node(expand).assertDoesNotExist()
-                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                tag(skeletonTag).assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(skeletonHeight)
-                tag("artifact_preview_loading").assertDoesNotExist()
-                back.requestAndAssertFocus()
-                compose.runOnIdle { model = scoped }
-                awaitScopedReady()
-                back.assertIsFocused()
-                scope.assertTextEquals(title)
-                assertEquals(startingScope, scope.bounds())
-                assertEquals(startingBack, back.bounds())
-                node(expand).assertIsDisplayed()
-
-                restoration.emulateSavedInstanceStateRestore()
-                back.performClick()
-                tag("artifact_type_filter").assert(stateDesc("Files"))
-                tag("chat_search_query").assertTextEquals(title)
-                compose.runOnIdle { model = scoped }
-                compose.waitUntilExactlyOneExists(artifact, 10_000)
-                node(artifact).assertIsFocused()
             }
+            clickThrough(tag("artifact_type_filter"), text("Files"))
+            val title = openedTitle(fixture)
+            tag("chat_search_query").performTextReplacement(title)
+            val artifact = hasTestTag("artifact_row") and hasText(title)
+            compose.waitUntilExactlyOneExists(artifact, 10_000)
+            node(artifact).performClick()
+            val expand = hasContentDescription(expandDescription)
+            awaitInitialOpen(expand)
+            val back = desc("Back to artifacts")
+            back.assertIsDisplayed()
+            val startingBack = back.bounds()
+            val scope = tag("artifact_preview_title")
+            scope.assertTextEquals(title)
+            val startingScope = scope.bounds()
+            tag("artifact_type_filter").performClick()
+            compose.onNode(hasText("All") and hasAnyAncestor(isPopup())).performClick()
+            tag("chat_search_query").performTextReplacement("checklist")
+            val matcher = hasTestTag("artifact_row") and hasText(fixture.checklist.title)
+            compose.waitUntilExactlyOneExists(matcher, 10_000)
+            restoration.emulateSavedInstanceStateRestore()
+
+            // Until the file is read again, the bar names the list it was opened from.
+            scope.assertTextEquals("Files")
+            val restoredScope = scope.bounds()
+            assertEquals(startingScope.left, restoredScope.left)
+            assertEquals(startingScope.top, restoredScope.top)
+            assertEquals(startingBack, back.bounds())
+            node(expand).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+            tag(skeletonTag).assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(skeletonHeight)
+            tag("artifact_preview_loading").assertDoesNotExist()
+            back.requestAndAssertFocus()
+            compose.runOnIdle { model = scoped }
+            awaitScopedReady()
+            back.assertIsFocused()
+            scope.assertTextEquals(title)
+            assertEquals(startingScope, scope.bounds())
+            assertEquals(startingBack, back.bounds())
+            node(expand).assertIsDisplayed()
+
+            restoration.emulateSavedInstanceStateRestore()
+            back.performClick()
+            tag("artifact_type_filter").assert(stateDesc("Files"))
+            tag("chat_search_query").assertTextEquals(title)
+            compose.runOnIdle { model = scoped }
+            compose.waitUntilExactlyOneExists(artifact, 10_000)
+            node(artifact).assertIsFocused()
         }
 
     private fun assertRestoredMediaInitialRead(
@@ -565,30 +558,29 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             val fixture = createFixture(api).apply { install() }
             val gate = CountDownLatch(1)
             installGate(api, fixture, gate)
-            compose.withKeyboardInput {
-                releaseLatches(gate) {
-                    val owner = artifactOwner(api)
-                    var model by mutableStateOf<ArtifactCatalogModel?>(null)
-                    compose.setOkouContent {
-                        SearchArtifactPreviewHost(model, artifactId(fixture), openingMode)
-                    }
-                    advance(ContentReadFeedbackDelayMillis + 48)
-                    val loading = tag(skeletonTag)
-                    loading.assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(skeletonHeight)
-                    val startupBounds = loading.bounds()
-                    tag("artifact_preview_loading").assertDoesNotExist()
-                    compose.runOnIdle { model = owner }
-                    waitTag("artifact_preview")
-                    waitTag(skeletonTag)
-                    assertEquals(startupBounds, loading.bounds())
 
-                    val back = desc("Close artifact preview")
-                    back.focus().assertIsFocused()
-                    gate.countDown()
-
-                    awaitReady()
-                    back.assertIsFocused()
+            releaseLatches(gate) {
+                val owner = artifactOwner(api)
+                var model by mutableStateOf<ArtifactCatalogModel?>(null)
+                compose.setOkouContent {
+                    SearchArtifactPreviewHost(model, artifactId(fixture), openingMode)
                 }
+                advance(ContentReadFeedbackDelayMillis + 48)
+                val loading = tag(skeletonTag)
+                loading.assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(skeletonHeight)
+                val startupBounds = loading.bounds()
+                tag("artifact_preview_loading").assertDoesNotExist()
+                compose.runOnIdle { model = owner }
+                waitTag("artifact_preview")
+                waitTag(skeletonTag)
+                assertEquals(startupBounds, loading.bounds())
+
+                val back = desc("Close artifact preview")
+                back.focus().assertIsFocused()
+                gate.countDown()
+
+                awaitReady()
+                back.assertIsFocused()
             }
         }
 

@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import coil3.Extras
 import coil3.ImageLoader
 import coil3.decode.Decoder
+import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.getExtra
 import coil3.gif.AnimatedImageDecoder
@@ -33,22 +35,81 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.SequenceInputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okio.FileSystem
 
 private const val MAX_FTYP_BOX_BYTES = 512
 
+/**
+ * Snapshot of a readable regular file already classified as animated so
+ * [GatedAnimatedImageDecoderFactory] can skip a duplicate probe when decoding the same unchanged
+ * file.
+ */
+class VerifiedAnimatedImage
+internal constructor(
+    private val path: Path,
+    private val size: Long,
+    private val lastModified: FileTime,
+    private val fileKey: Any?,
+) {
+    internal fun matches(source: ImageSource): Boolean {
+        if (source.fileSystem != FileSystem.SYSTEM) return false
+        val file = source.fileOrNull()?.toFile() ?: return false
+        return readAnimatedImageIdentity(file) == this
+    }
+
+    override fun equals(other: Any?): Boolean =
+        this === other ||
+            (other is VerifiedAnimatedImage &&
+                path == other.path &&
+                size == other.size &&
+                lastModified == other.lastModified &&
+                fileKey == other.fileKey)
+
+    override fun hashCode(): Int {
+        var result = path.hashCode()
+        result = 31 * result + size.hashCode()
+        result = 31 * result + lastModified.hashCode()
+        result = 31 * result + (fileKey?.hashCode() ?: 0)
+        return result
+    }
+}
+
+internal data class AnimatedImageClassification(
+    val isAnimated: Boolean,
+    val verified: VerifiedAnimatedImage? = null,
+) {
+    companion object {
+        val Static = AnimatedImageClassification(isAnimated = false)
+    }
+}
+
+internal val LocalAnimatedImageClassifier =
+    staticCompositionLocalOf<(File) -> AnimatedImageClassification> { ::classifyAnimatedImage }
+
 private val allowAnimatedImageKey = Extras.Key(default = false)
+private val verifiedAnimatedImageKey = Extras.Key<VerifiedAnimatedImage?>(default = null)
 
 /** Decode a fresh drawable for playback even when a static preview is already cached. */
-fun ImageRequest.Builder.allowAnimatedImage(): ImageRequest.Builder = apply {
+fun ImageRequest.Builder.allowAnimatedImage(
+    verified: VerifiedAnimatedImage? = null,
+): ImageRequest.Builder = apply {
     extras[allowAnimatedImageKey] = true
+    extras[verifiedAnimatedImageKey] = verified
     repeatCount(AnimatedImageDecoder.ENCODED_LOOP_COUNT)
     memoryCachePolicy(CachePolicy.DISABLED)
 }
 
 val Options.allowAnimatedImage: Boolean
     get() = getExtra(allowAnimatedImageKey)
+
+internal val Options.verifiedAnimatedImage: VerifiedAnimatedImage?
+    get() = getExtra(verifiedAnimatedImageKey)
 
 /** Leave previews and non-animated sources to Coil's other decoders. */
 class GatedAnimatedImageDecoderFactory(
@@ -59,8 +120,52 @@ class GatedAnimatedImageDecoderFactory(
         options: Options,
         imageLoader: ImageLoader,
     ): Decoder? {
-        if (!options.allowAnimatedImage || !isAnimated(result)) return null
+        if (!options.allowAnimatedImage) return null
+        val verified = options.verifiedAnimatedImage
+        if (verified?.matches(result.source) != true && !isAnimated(result)) return null
         return AnimatedImageDecoder(result.source, options)
+    }
+}
+
+/**
+ * Classifies [file] once and returns a [VerifiedAnimatedImage] when it is animated and remains
+ * unchanged across the probe. Returns `null` for static, unreadable, or concurrently modified
+ * files.
+ */
+fun verifyAnimatedImage(file: File): VerifiedAnimatedImage? = classifyAnimatedImage(file).verified
+
+internal fun classifyAnimatedImage(file: File): AnimatedImageClassification =
+    classifyAnimatedImage(file, ::isAnimatedImage)
+
+internal fun classifyAnimatedImage(
+    file: File,
+    probe: (File) -> Boolean,
+): AnimatedImageClassification {
+    val before = readAnimatedImageIdentity(file) ?: return AnimatedImageClassification.Static
+    if (!probe(file)) return AnimatedImageClassification.Static
+    val after = readAnimatedImageIdentity(file)
+    return AnimatedImageClassification(
+        isAnimated = true,
+        verified = after?.takeIf { it == before },
+    )
+}
+
+private fun readAnimatedImageIdentity(file: File): VerifiedAnimatedImage? {
+    if (!file.isFile || !file.canRead()) return null
+    return try {
+        val realPath = file.toPath().toRealPath()
+        val attributes = Files.readAttributes(realPath, BasicFileAttributes::class.java)
+        if (!attributes.isRegularFile) return null
+        VerifiedAnimatedImage(
+            path = realPath,
+            size = attributes.size(),
+            lastModified = attributes.lastModifiedTime(),
+            fileKey = attributes.fileKey(),
+        )
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
     }
 }
 
@@ -139,12 +244,16 @@ fun AnimatedImageBadge(modifier: Modifier = Modifier) {
     }
 }
 
-private fun isAnimatedSource(result: SourceFetchResult): Boolean {
-    val file = result.source.fileOrNull()?.toFile()?.takeIf { it.isFile }
+fun isAnimatedSource(result: SourceFetchResult): Boolean {
+    val file = result.source.takeIf { it.fileSystem == FileSystem.SYSTEM }?.fileOrNull()?.toFile()
     return if (file != null) {
         isAnimatedImage(file)
     } else {
-        isAnimatedImage(result.source.source().peek().inputStream())
+        try {
+            isAnimatedImage(result.source.source().peek().inputStream())
+        } catch (_: IOException) {
+            false
+        }
     }
 }
 

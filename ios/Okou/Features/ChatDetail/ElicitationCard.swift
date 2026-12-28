@@ -130,7 +130,7 @@ private struct ElicitationReview: View {
           ChatCardSummary(
             title: form.heading, icon: "file-text", subtitle: form.source, status: summaryStatus)
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
         .accessibilityHint("Review and answer this form")
         .accessibilityIdentifier("elicitation-review")
       } else {

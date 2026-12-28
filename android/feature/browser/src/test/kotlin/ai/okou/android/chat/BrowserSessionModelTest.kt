@@ -38,8 +38,7 @@ class BrowserSessionModelTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val attempt = reads.incrementAndGet()
                     if (attempt == holdAttempt) {
-                        entered.complete(Unit)
-                        assertTrue(release.await(10, TimeUnit.SECONDS))
+                        entered.signalAndAwait { assertTrue(release.await(10, TimeUnit.SECONDS)) }
                     }
                     return response(attempt)
                 }
@@ -265,8 +264,7 @@ class BrowserSessionModelTest {
             changes.emit(ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD)))
             held.entered.await()
             changes.emit(ChatChanges(resync = true))
-            held.release.countDown()
-            model.awaitEntry { it.failed }
+            held.release.signalAndAwait { model.awaitEntry { it.failed } }
             runCurrent()
             assertNull(model.state.value[BROWSER_TEST_THREAD]?.summary)
             assertFailures(failures)
@@ -608,7 +606,7 @@ class BrowserSessionModelTest {
             assertEquals(2, inFlightReads)
             setReceipt(id = inFlightId)
             release(holdInFlightRead, settle = true)
-            assertEquals(authEntry(Sent, inFlightId), observed(inFlight))
+            assertEquals(AuthEntry(Authorized, followup = Sent), observed(inFlight))
         }
     }
 

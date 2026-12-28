@@ -3,15 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.generated.ProjectSkills
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.targetUnavailable
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -27,10 +24,34 @@ internal class ComposerSkillCatalog(
     private val onFailure: (Exception) -> Unit,
     clock: TimeSource = MemorySnapshotClock,
 ) {
-    private class Entry(initial: ComposerSkills?) {
-        val state = MutableStateFlow(initial)
+    private inner class Entry(project: SkillProject) {
+        val state = MutableStateFlow(initial(project))
         var readers = 0
-        var request: Job? = null
+        val request: CoalescedRead<ComposerSkills.Loaded> =
+            CoalescedRead(
+                scope = scope,
+                canRead = { readers > 0 && authorized() },
+                read = { read(project.id).toSuggestions(project.id) },
+                onSuccess = { result ->
+                    if (!request.pending) {
+                        cache.put(project, result)
+                        state.value = result
+                    }
+                },
+                isAccessDenied = { it is ApiFailure && it.targetUnavailable() },
+                onFailure = { failure, denied ->
+                    val previous = state.value as? ComposerSkills.Loaded
+                    if (failure.isWorkspaceSessionFailure() || denied) {
+                        cache.remove(project)
+                        state.value =
+                            if (failure is ApiFailure.Http && failure.status == 404) null
+                            else ComposerSkills.Failed
+                    } else {
+                        state.value = previous?.copy(refreshFailed = true) ?: ComposerSkills.Failed
+                    }
+                },
+                onSessionFailure = onFailure,
+            )
     }
 
     private val cache = TimedLruSnapshots<SkillProject, ComposerSkills.Loaded>(8, clock)
@@ -42,7 +63,7 @@ internal class ComposerSkillCatalog(
                 // Personal skills can affect several projects. Like Web, refresh mounted readers.
                 if (change.workspaceSkills) cache.clear()
                 if (change.workspaceSkills || change.resync) {
-                    active.forEach { (project, entry) -> refresh(project, entry) }
+                    active.values.forEach { it.request.refresh() }
                 }
             }
         }
@@ -60,14 +81,14 @@ internal class ComposerSkillCatalog(
 
     fun observe(project: SkillProject): Flow<ComposerSkills?> = flow {
         if (!authorized()) return@flow
-        val entry = active.getOrPut(project) { Entry(initial(project)) }
+        val entry = active.getOrPut(project) { Entry(project) }
         try {
-            if (entry.readers++ == 0) refresh(project, entry)
+            if (entry.readers++ == 0) entry.request.join()
             emitAll(entry.state)
         } finally {
             if (--entry.readers == 0) {
                 active.remove(project)
-                entry.request?.cancel()
+                entry.request.cancel()
             }
         }
     }
@@ -75,35 +96,6 @@ internal class ComposerSkillCatalog(
     fun contains(project: SkillProject, target: ComposerMentionTarget.WorkspaceSkill): Boolean {
         val latest = active[project]?.state?.value as? ComposerSkills.Loaded ?: return false
         return authorized() && latest.skills.any { it.target == target }
-    }
-
-    private fun refresh(project: SkillProject, entry: Entry) {
-        entry.request?.cancel()
-        entry.request = scope.launch {
-            val result =
-                try {
-                    readWithBoundedRetry(authorized) { read(project.id) }.toSuggestions(project.id)
-                } catch (failure: ApiFailure) {
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized()) return@launch
-                    val previous = entry.state.value as? ComposerSkills.Loaded
-                    if (failure.isWorkspaceSessionFailure() || failure.targetUnavailable()) {
-                        cache.remove(project)
-                        entry.state.value =
-                            if (failure is ApiFailure.Http && failure.status == 404) null
-                            else ComposerSkills.Failed
-                        if (failure.isWorkspaceSessionFailure()) onFailure(failure)
-                    } else {
-                        entry.state.value =
-                            previous?.copy(refreshFailed = true) ?: ComposerSkills.Failed
-                    }
-                    return@launch
-                }
-            currentCoroutineContext().ensureActive()
-            if (!authorized()) return@launch
-            cache.put(project, result)
-            entry.state.value = result
-        }
     }
 }
 

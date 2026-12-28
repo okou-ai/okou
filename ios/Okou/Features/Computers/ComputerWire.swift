@@ -193,7 +193,7 @@ struct ComputerChannel: Sendable {
     try await write(Data(request.utf8))
   }
 
-  func openFileSearch() async throws {
+  func openFiles() async throws {
     _ = try await exchange(["target": "svc:control", "operation": "fs"], expecting: "opened")
   }
 

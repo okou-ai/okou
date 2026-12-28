@@ -19,12 +19,69 @@ data class ModelAccountQuota(
     val modelLabel: String? = null,
 )
 
+data class ParsedQuotaWindow(
+    val remaining: Double?,
+    val resetAt: Instant?,
+    val rawResetAt: String?,
+    val windowSeconds: Double?,
+    val modelKey: String? = null,
+    val modelLabel: String? = null,
+) {
+    val isExhausted: Boolean
+        get() = remaining == 0.0
+}
+
+data class ParsedSubscriptionUsage(
+    val fiveHour: ParsedQuotaWindow?,
+    val weekly: ParsedQuotaWindow?,
+    val modelWindows: List<ParsedQuotaWindow>,
+) {
+    fun modelWindow(family: String): ParsedQuotaWindow? {
+        val target = family.trim().lowercase()
+        if (target.isEmpty()) return null
+        return modelWindows.singleOrNull {
+            it.modelKey == target || it.modelLabel?.lowercase() == target
+        }
+    }
+}
+
 private fun remaining(available: Double?, used: Double?): Double? =
     (available ?: used?.let { 100 - it })?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
 
-private fun parseReset(value: String?): Instant? = value?.let {
-    Instant.parseOrNull(it)
+fun parseQuotaResetAt(value: String?): Instant? = value?.let { Instant.parseOrNull(it) }
+
+private fun SubscriptionQuotaWindow.parse(): ParsedQuotaWindow {
+    val parsedReset = parseQuotaResetAt(resetAt)
+    return ParsedQuotaWindow(
+        remaining = remaining(remainingPercent, usedPercent),
+        resetAt = parsedReset,
+        rawResetAt = resetAt?.takeIf { parsedReset != null },
+        windowSeconds = windowSeconds,
+    )
 }
+
+private fun SubscriptionModelWindow.parseOrNull(): ParsedQuotaWindow? {
+    val trimmedLabel = label.trim().takeIf(String::isNotEmpty) ?: return null
+    val parsedReset = parseQuotaResetAt(resetAt)
+    return ParsedQuotaWindow(
+        remaining = remaining(remainingPercent, usedPercent),
+        resetAt = parsedReset,
+        rawResetAt = resetAt?.takeIf { parsedReset != null },
+        windowSeconds = windowSeconds,
+        modelKey = key.trim().lowercase().takeIf(String::isNotEmpty),
+        modelLabel = trimmedLabel,
+    )
+}
+
+private fun SubscriptionUsage.parsed(): ParsedSubscriptionUsage =
+    ParsedSubscriptionUsage(
+        fiveHour = fiveHour?.parse(),
+        weekly = weekly?.parse(),
+        modelWindows = modelWindows.orEmpty().mapNotNull { it.parseOrNull() },
+    )
+
+fun ModelAccountSubscription.parsedSubscriptionUsage(): ParsedSubscriptionUsage? =
+    subscriptionUsage?.parsed()
 
 fun ModelAccountSubscription.availableResetCredits(): Long? = subscriptionResetCredits?.takeIf {
     subscriptionResetSupported == true && !needsReconnect && it > 0L
@@ -35,7 +92,7 @@ private val resetCreditExpiringSoonWindow = 24.hours
 fun ModelAccountSubscription.resetCreditExpiresAt(
     nowMillis: Long,
 ): Instant? =
-    parseReset(subscriptionResetCreditsNextExpiresAt)?.takeIf {
+    parseQuotaResetAt(subscriptionResetCreditsNextExpiresAt)?.takeIf {
         it.toEpochMilliseconds() > nowMillis
     }
 
@@ -49,7 +106,7 @@ fun ModelAccountSubscription.resetClockDeadlines(
 ): List<Instant> = buildList {
     quotas.mapNotNullTo(this) { it.resetAt }
     if (availableResetCredits() != null) {
-        parseReset(subscriptionResetCreditsNextExpiresAt)?.let { expiresAt ->
+        parseQuotaResetAt(subscriptionResetCreditsNextExpiresAt)?.let { expiresAt ->
             add(expiresAt - resetCreditExpiringSoonWindow)
             add(expiresAt)
         }
@@ -57,20 +114,19 @@ fun ModelAccountSubscription.resetClockDeadlines(
 }
 
 fun ModelAccountSubscription.quotas(): List<ModelAccountQuota> {
-    val week = subscriptionUsage?.weekly
-    val short = subscriptionUsage?.fiveHour
-    val weekRemaining = remaining(week?.remainingPercent, week?.usedPercent)
-    val weekReset = parseReset(week?.resetAt)
+    val usage = parsedSubscriptionUsage()
+    val week = usage?.weekly
+    val short = usage?.fiveHour
+    val weekRemaining = week?.remaining
+    val weekReset = week?.resetAt
     val quotas = buildList {
         if (short != null) {
-            val remaining = remaining(short.remainingPercent, short.usedPercent)
-            val reset = parseReset(short.resetAt)
-            if (remaining != null || reset != null || weekRemaining == 0.0) {
+            if (short.remaining != null || short.resetAt != null || weekRemaining == 0.0) {
                 add(
                     ModelAccountQuota(
                         QuotaPeriod.Short,
-                        if (weekRemaining == 0.0) 0.0 else remaining,
-                        reset,
+                        if (weekRemaining == 0.0) 0.0 else short.remaining,
+                        short.resetAt,
                         short.windowSeconds,
                     ),
                 )
@@ -79,25 +135,22 @@ fun ModelAccountSubscription.quotas(): List<ModelAccountQuota> {
         if (week != null && (weekRemaining != null || weekReset != null)) {
             add(ModelAccountQuota(QuotaPeriod.Week, weekRemaining, weekReset, week.windowSeconds))
         }
-        for (model in subscriptionUsage?.modelWindows.orEmpty()) {
-            val label = model.label.trim().takeIf(String::isNotEmpty) ?: continue
-            val remaining = remaining(model.remainingPercent, model.usedPercent)
-            val reset = parseReset(model.resetAt)
-            if (remaining != null || reset != null || weekRemaining == 0.0) {
+        for (model in usage?.modelWindows.orEmpty()) {
+            if (model.remaining != null || model.resetAt != null || weekRemaining == 0.0) {
                 add(
                     ModelAccountQuota(
                         period = QuotaPeriod.ModelWeek,
-                        remaining = if (weekRemaining == 0.0) 0.0 else remaining,
-                        resetAt = reset,
+                        remaining = if (weekRemaining == 0.0) 0.0 else model.remaining,
+                        resetAt = model.resetAt,
                         windowSeconds = model.windowSeconds,
-                        modelLabel = label,
+                        modelLabel = model.modelLabel,
                     ),
                 )
             }
         }
     }
     if (quotas.isNotEmpty()) return quotas
-    val reset = parseReset(subscriptionNextResetAt) ?: return emptyList()
+    val reset = parseQuotaResetAt(subscriptionNextResetAt) ?: return emptyList()
     return listOf(
         when (subscriptionResetPeriod) {
             "weekly" -> ModelAccountQuota(QuotaPeriod.Week, null, reset)

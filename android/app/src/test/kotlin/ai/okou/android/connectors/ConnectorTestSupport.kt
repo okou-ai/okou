@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.*
 import androidx.test.ext.junit.rules.ActivityScenarioRule
+import java.util.concurrent.CountDownLatch
 import kotlin.time.TimeSource
 import kotlinx.coroutines.job
 import org.robolectric.Shadows.shadowOf
@@ -37,12 +38,7 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
         val store = ViewModelStore()
         val model = runOnUiThread {
             store.testModel {
-                ConnectorModel(
-                    fixture.service,
-                    { true },
-                    clock = clock,
-                    snapshotClock = snapshotClock,
-                ) { error ->
+                ConnectorModel(fixture.service, { true }, clock, snapshotClock) { error ->
                     if (!allowSessionFailures)
                         throw AssertionError("Unexpected session failure", error)
                 }
@@ -137,8 +133,8 @@ internal fun ComposeTestRule.waitTag(tag: String, timeoutMillis: Long = 10_000) 
     waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis)
 
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeTestRule.waitGoneTag(tag: String, timeoutMillis: Long = 10_000) =
-    waitUntilDoesNotExist(hasTestTag(tag), timeoutMillis)
+internal fun ComposeTestRule.waitGoneTag(tag: String) =
+    waitUntilDoesNotExist(hasTestTag(tag), 10_000)
 
 internal fun ComposeTestRule.popupItem(label: String): SemanticsNodeInteraction =
     onNode(hasText(label) and hasAnyAncestor(isPopup()))
@@ -160,4 +156,15 @@ internal fun ComposeTestRule.selectPopupOption(
 internal fun ComposeTestRule.pauseAndResume(model: ConnectorModel): Unit = runOnIdle {
     model.pause()
     model.resume()
+}
+
+internal fun withAccountsGate(fixture: ConnectorApiFixture, block: () -> Unit) {
+    val gate = CountDownLatch(1)
+    fixture.accountsReplyGate = gate
+    try {
+        block()
+    } finally {
+        fixture.accountsReplyGate = null
+        gate.countDown()
+    }
 }

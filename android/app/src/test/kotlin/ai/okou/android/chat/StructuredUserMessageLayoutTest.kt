@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.designsystem.foundations.OkouLightColors
+import ai.okou.android.feature.conversation.R as ConversationR
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.compose.foundation.*
@@ -127,7 +127,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             UserMessageActions(
                 ConversationActionContext(CHAT_PERSONAL),
                 triggerLinks({ true }) { opened += it },
-                testArtifactActions { id, _ -> artifacts += id },
+                testArtifactActions { id, _ -> artifacts += id }.toConversationPresentation(),
             ) {
                 true
             }
@@ -143,7 +143,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val expected = listOf(url, "Artifact $urlTitle", "Project Android")
         assertEquals(expected, links.map { spoken.text.substring(it.start, it.end) })
         assertTrue(opened.isEmpty() && artifacts.isEmpty())
-        compose.runOnIdle {
+        onIdle {
             for (range in links) checkNotNull(range.item.linkInteractionListener)
                 .onClick(range.item)
         }
@@ -171,8 +171,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val voice = desc("Play voice recording").assertIsDisplayed().assert(hasClickAction())
         val notes = text("Meeting notes").assertIsDisplayed().assertHasNoClickAction()
         val bounds = voice.bounds()
-        assertTrue(bounds.height >= 48.dp)
-        assertTrue(bounds.width <= 272.dp)
+        assertAllTrue(bounds.height >= 48.dp, bounds.width <= 272.dp)
         assertTrue(bounds.bottom <= notes.bounds().top)
     }
 
@@ -211,8 +210,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         }
         val compactWidth = tag("message_body_${compact.message.id}").bounds().width
         val widerWidth = tag("message_body_wider-bubble").bounds().width
-        assertTrue(compactWidth < 260.dp)
-        assertTrue(widerWidth > 280.dp)
+        assertAllTrue(compactWidth < 260.dp, widerWidth > 280.dp)
     }
 
     @Test
@@ -237,15 +235,12 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val entry = ConversationMessage(projectHistory(historyCheckpoint).messages.single())
         compose.setSystemThemedContent { ConversationMessageRow(entry) }
         unmergedText("Hello").assertIsDisplayed()
-        compose
-            .onNodeWithText("insufficient_credits", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
+        text("insufficient_credits", substring = true, useUnmergedTree = true).assertDoesNotExist()
         unmergedTag("message_delivery_failure").assertIsDisplayed()
-        compose
-            .onNode(
+        node(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
-                    compose.activity.getString(R.string.history_rejected),
+                    compose.activity.getString(ConversationR.string.history_rejected),
                 ),
                 useUnmergedTree = true,
             )
@@ -393,7 +388,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         }
         val label = rawText("See Artifact Weekly")
         for (choice in listOf(OkouColorPalette.DEEP_LAGOON, OkouColorPalette.BERRY_BLUSH)) {
-            compose.runOnIdle { palette.value = choice }
+            onIdle { palette.value = choice }
             val colors = resolvePalette(choice, dark = true)
             val pixels = label.pixels()
             assertTrue(pixels.containsColor(colors.secondaryContainer))
@@ -473,8 +468,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val messageBounds = compose.onNodeWithTag("message_$id").bounds()
         val cap = messageBounds.width * .85f + 1.dp
         assertTrue(sourceBounds.left >= messageBounds.right - cap)
-        assertTrue(sourceBounds.width <= cap + 8.dp)
-        assertTrue(bubbleBounds.width <= cap)
+        assertAllTrue(sourceBounds.width <= cap + 8.dp, bubbleBounds.width <= cap)
         source.assertTouchHeightIsEqualTo(48.dp)
         val label = "Event trigger · $title"
         val labelBounds = unmergedText(label).bounds()
@@ -491,14 +485,14 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             assertEquals(style.lineHeight, layout.layoutInput.style.lineHeight)
         }
         source.performTouchInput { down(Offset(right - 2f, centerY)) }
-        compose.runOnIdle { assertEquals(null, opened) }
+        onIdle { assertEquals(null, opened) }
         source.performTouchInput { cancel() }
-        compose.runOnIdle { assertEquals(null, opened) }
+        onIdle { assertEquals(null, opened) }
         source.performTouchInput {
             down(Offset(right - 2f, centerY))
             up()
         }
-        compose.runOnIdle {
+        onIdle {
             assertEquals(ConversationLink.Workflow(WORKFLOW_RELEASE), opened)
             available.value = false
         }
@@ -587,40 +581,40 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val labelBounds = rawText("Scheduled trigger · $title").bounds()
         assertEquals(36.dp, sourceBounds.right - labelBounds.right)
         assertEquals(28.dp, labelBounds.left - bubbleBounds.left)
-        compose.runOnIdle { available.value = false }
+        onIdle { available.value = false }
         val staticBounds = source.bounds()
         assertEquals(bubbleBounds.left, staticBounds.left)
     }
 
     @Test
-    fun focusedTriggerRetainsFocusWhenBecomingUnavailableWithoutGrabbingUnfocusedTrigger() =
-        compose.withKeyboardInput {
-            val focusedId = HISTORY_RUN
-            val unfocusedId = "22222222-2222-4222-8222-222222222222"
-            val focusedEntry = workflowTriggerMessage(focusedId, "First", "First body")
-            val unfocusedEntry = workflowTriggerMessage(unfocusedId, "Second", "Second body")
-            val available = mutableStateOf(true)
-            compose.setOkouContent {
-                Column(Modifier.width(412.dp).padding(horizontal = 24.dp)) {
-                    val links = triggerLinks(available = { available.value })
-                    ConversationMessageRow(focusedEntry, links = links)
-                    ConversationMessageRow(unfocusedEntry, links = links)
-                    Box(Modifier.size(16.dp).focusable().testTag("other_focus"))
-                }
+    @KeyboardInput
+    fun focusedTriggerRetainsFocusWhenBecomingUnavailableWithoutGrabbingUnfocusedTrigger() {
+        val focusedId = HISTORY_RUN
+        val unfocusedId = "22222222-2222-4222-8222-222222222222"
+        val focusedEntry = workflowTriggerMessage(focusedId, "First", "First body")
+        val unfocusedEntry = workflowTriggerMessage(unfocusedId, "Second", "Second body")
+        val available = mutableStateOf(true)
+        compose.setOkouContent {
+            Column(Modifier.width(412.dp).padding(horizontal = 24.dp)) {
+                val links = triggerLinks(available = { available.value })
+                ConversationMessageRow(focusedEntry, links = links)
+                ConversationMessageRow(unfocusedEntry, links = links)
+                Box(Modifier.size(16.dp).focusable().testTag("other_focus"))
             }
-            val focusedTag = "trigger_source_$focusedId"
-            val unfocusedTag = "trigger_source_$unfocusedId"
-            val focusedNode = tag(focusedTag)
-            val unfocusedNode = tag(unfocusedTag)
-            focusedNode.focus(assertSuccess = false).assertIsFocused()
-            unfocusedNode.assertIsNotFocused()
-            compose.runOnIdle { available.value = false }
-            node(hasTestTag(focusedTag) and hasClickAction()).assertDoesNotExist()
-            focusedNode.assertIsFocused()
-            unfocusedNode.assert(isNotFocusable())
-            tag("other_focus").focus(assertSuccess = false).assertIsFocused()
-            focusedNode.assert(isNotFocusable())
         }
+        val focusedTag = "trigger_source_$focusedId"
+        val unfocusedTag = "trigger_source_$unfocusedId"
+        val focusedNode = tag(focusedTag)
+        val unfocusedNode = tag(unfocusedTag)
+        focusedNode.focus(assertSuccess = false).assertIsFocused()
+        unfocusedNode.assertIsNotFocused()
+        onIdle { available.value = false }
+        node(hasTestTag(focusedTag) and hasClickAction()).assertDoesNotExist()
+        focusedNode.assertIsFocused()
+        unfocusedNode.assert(isNotFocusable())
+        tag("other_focus").focus(assertSuccess = false).assertIsFocused()
+        focusedNode.assert(isNotFocusable())
+    }
 
     @Test
     fun narrowEndAlignedInlineActionAlignsContentToEndEdgeWithinMinimumTouchWidth() {
@@ -656,7 +650,11 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         rtl: Boolean = false,
     ) = compose.setOkouContent {
         val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        CompositionLocalProvider(
+            LocalLayoutDirection provides direction,
+            LocalConversationVisualizationSummary provides
+                ConversationVisualizationFormatter { it.summary() },
+        ) {
             ConversationMessageRow(entry, findHighlight = findHighlight)
         }
     }

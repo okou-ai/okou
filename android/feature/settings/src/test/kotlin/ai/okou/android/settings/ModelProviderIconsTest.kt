@@ -31,33 +31,25 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     @After fun closeOwner() = scope.cancel()
 
     @Test
-    fun imageToolCatalogCoversEveryVendorWithLoadableDrawables() {
-        val expected = ImageToolVendor.entries.toSet()
-        assertEquals(expected, publicImageToolOptions.mapNotNull { it.vendor }.toSet())
-        for (option in imageToolOptions.filter { it.showWhenSaved }) {
-            val vendor = checkNotNull(option.vendor) { "Missing vendor for ${option.id}" }
-            assertNotNull(compose.activity.getDrawable(imageToolVendorIcon(vendor)))
-        }
-    }
-
-    @Test
-    fun modelListGroupsModelsUnderTheirCompanyAtEveryFontSize() {
+    fun modelListShowsVersionedGroupsAndKeepsUnversionedProvidersAtEveryFontSize() {
         val width = mutableIntStateOf(400)
         val fontScale = mutableFloatStateOf(1.0f)
         val choices =
             listOf(
-                modelChoice("gpt-5.6-sol", "GPT 5.6 Sol", ModelProvider.CODEX),
+                modelChoice("gpt-5.6-sol", "GPT 5.6 Sol", ModelProvider.CODEX, "Codex 1.4.0"),
                 modelChoice("claude-sonnet-5", "Claude Sonnet 5", ModelProvider.CLAUDE),
                 modelChoice(
                     "gemini-4-neon",
                     "Gemini 4 Neon",
                     ModelProvider.ANTIGRAVITY,
+                    "Antigravity 1.6.2",
                     reconnectRequired = true,
                 ),
                 modelChoice(
                     "gpt-pro-restricted",
                     "GPT Pro Restricted",
                     ModelProvider.CODEX,
+                    "Codex 1.4.0",
                     canSelect = false,
                 ),
             )
@@ -72,7 +64,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                     choices = choices,
                     selectedId = selectedId.value,
                     effort = null,
-                    fast = false,
+                    speed = ModelSpeed.Standard,
                     select = { selectedId.value = it },
                     selectEffort = {},
                     selectFast = {},
@@ -90,7 +82,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             assertEquals(label, 16f, (textLeft - row.getUnclippedBoundsInRoot().left).value, 1f)
             assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
         }
-        for (company in listOf("ChatGPT / Codex", "Claude Code", "Google AI")) compose
+        for (company in listOf("Codex 1.4.0", "Claude Code", "Antigravity 1.6.2")) compose
             .onNode(hasText(company) and isHeading())
             .assertExists()
         compose
@@ -113,7 +105,79 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     }
 
     @Test
+    fun speedPickerShowsUltrafastWithoutCheckingStandardAndDispatchesStandardOrFast() {
+        val choice =
+            DefaultModelChoice(
+                id = "gpt-6-astra",
+                label = "GPT 6 Astra",
+                canSelect = true,
+                efforts = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
+                defaultEffort = ModelEffort.MEDIUM,
+                fastMultiplier = 2.5,
+                supportsFast = true,
+                supportsUltrafast = true,
+                provider = ModelProvider.CODEX,
+            )
+        val speed = mutableStateOf(ModelSpeed.Ultrafast)
+        val picks = mutableListOf<Boolean>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                val focused = remember { mutableStateOf<String?>(null) }
+                val backFocus = remember { FocusRequester() }
+                ModelPickerContent(
+                    page = ModelPickerPage.Settings,
+                    openPage = {},
+                    choices = listOf(choice),
+                    selectedId = choice.id,
+                    effort = ModelEffort.MEDIUM,
+                    speed = speed.value,
+                    select = {},
+                    selectEffort = {},
+                    selectFast = { picks += it },
+                    focusedModel = focused,
+                    backFocus = backFocus,
+                )
+            }
+        }
+        val inPopup = hasAnyAncestor(isPopup())
+        val standardOption = hasText("Standard") and inPopup
+        val fastOption = hasText("Fast") and inPopup
+        val speedRow = compose.onNodeWithTag("chat-model-speed")
+        fun awaitPopupClosed() {
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(standardOption).fetchSemanticsNodes().isEmpty()
+            }
+        }
+
+        speedRow.assertTextContains("Ultrafast")
+        speedRow.performClick()
+        compose.onNode(standardOption).assertIsNotSelected()
+        compose.onNode(fastOption).assertIsNotSelected()
+        compose.onAllNodes(hasText("Ultrafast") and inPopup).assertCountEquals(0)
+
+        compose.onNode(standardOption).performClick()
+        awaitPopupClosed()
+        compose.runOnIdle { assertEquals(listOf(false), picks.toList()) }
+
+        speedRow.performClick()
+        compose.onNode(fastOption).assertIsNotSelected().performClick()
+        awaitPopupClosed()
+        compose.runOnIdle { assertEquals(listOf(false, true), picks.toList()) }
+
+        compose.runOnIdle { speed.value = ModelSpeed.Standard }
+        speedRow.assertTextContains("Standard")
+        speedRow.performClick()
+        compose.onNode(standardOption).assertIsSelected()
+        compose.onNode(fastOption).assertIsNotSelected()
+    }
+
+    @Test
     fun imageModelPickerRendersLeadingVendorIconsForAllPublicAndLegacyModels() {
+        val vendors = ImageToolVendor.entries.toSet()
+        assertEquals(vendors, publicImageToolOptions.mapNotNull { it.vendor }.toSet())
+        for (option in imageToolOptions.filter { it.showWhenSaved }) {
+            assertNotNull("Missing vendor for ${option.id}", option.vendor)
+        }
         renderBuiltInTools(currentImage = "fal-ai/flux-pro/v1.1", paidModels = true)
         text("Image generation model").assertIsEnabled().performClick()
         val list = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
@@ -217,8 +281,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         val weeklyBar = text("Weekly limit").getUnclippedBoundsInRoot()
         val fableBar = text("Fable weekly limit").getUnclippedBoundsInRoot()
         // As iOS draws allowances: one full-width meter per row, shortest window first.
-        assertTrue(shortBar.bottom <= weeklyBar.top)
-        assertTrue(fableBar.top >= weeklyBar.bottom)
+        assertAllTrue(shortBar.bottom <= weeklyBar.top, fableBar.top >= weeklyBar.bottom)
         assertEquals(shortBar.left, weeklyBar.left)
         assertEquals(shortBar.left, fableBar.left)
         assertEquals(shortBar.right, weeklyBar.right)
@@ -474,6 +537,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         id: String,
         label: String,
         provider: ModelProvider,
+        providerLabel: String? = null,
         canSelect: Boolean = true,
         reconnectRequired: Boolean = false,
     ) =
@@ -486,6 +550,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             fastMultiplier = null,
             reconnectRequired = reconnectRequired,
             provider = provider,
+            providerLabel = providerLabel,
         )
 
     private fun dialogSelectable(title: String) =

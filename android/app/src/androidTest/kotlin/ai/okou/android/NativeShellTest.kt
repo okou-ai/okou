@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.graphics.*
 import android.os.Build
 import android.util.Log
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
@@ -49,25 +50,23 @@ class NativeShellTest {
     @Test
     fun manualAppearanceRestoresWithANewActivityOwnerAndNativeBars() =
         onIsolatedDevice("appearance") {
+            val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
+            mode.nightMode = UiModeManager.MODE_NIGHT_YES
             launch()
-            var systemDark = false
-            requireNotNull(scenario).onActivity { systemDark = isNight(it) }
-            val manual =
-                if (systemDark) SettingsR.string.appearance_light
-                else SettingsR.string.appearance_dark
+            awaitWindowAppearance(light = false)
             device.openChatListSettings(app)
             openAppearance()
             awaitSelectable(SettingsR.string.appearance_system)
-            selectAppearance(manual)
-            awaitBars(light = systemDark)
+            selectAppearance(SettingsR.string.appearance_light)
+            awaitWindowAppearance(light = true)
             closeActivity()
             launch()
-            awaitBars(light = systemDark)
+            awaitWindowAppearance(light = true)
             device.openChatListSettings(app)
             openAppearance()
-            awaitSelected(manual)
+            awaitSelected(SettingsR.string.appearance_light)
             selectAppearance(SettingsR.string.appearance_system)
-            awaitBars(light = !systemDark)
+            awaitWindowAppearance(light = false)
         }
 
     @Test
@@ -76,8 +75,13 @@ class NativeShellTest {
             val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
             launch()
-            awaitActivity("Android initial light configuration applies") { !isNight(it) }
-            awaitBars(light = true)
+            var initialActivity: MainActivity? = null
+            awaitActivity("Android initial light configuration applies") {
+                initialActivity = it
+                !isNight(it)
+            }
+            val expectedActivity = checkNotNull(initialActivity)
+            awaitWindowAppearance(light = true)
             device.openChatListSettings(app)
             openAppearance()
             awaitSelected(SettingsR.string.appearance_system)
@@ -87,13 +91,26 @@ class NativeShellTest {
                 reveal(label(id), app.getString(id))
             }
             mode.nightMode = UiModeManager.MODE_NIGHT_YES
-            awaitActivity("Android night configuration applies") { isNight(it) }
+            awaitActivity("Android night configuration applies in place") {
+                it === expectedActivity && isNight(it)
+            }
             revealSystemAppearance()
-            awaitBars(light = false)
+            awaitWindowAppearance(light = false)
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
-            awaitActivity("Android light configuration applies") { !isNight(it) }
+            awaitActivity("Android light configuration applies in place") {
+                it === expectedActivity && !isNight(it)
+            }
             revealSystemAppearance()
-            awaitBars(light = true)
+            awaitWindowAppearance(light = true)
+
+            // System and Light look identical until the device changes again.
+            openAppearance()
+            selectAppearance(SettingsR.string.appearance_light)
+            mode.nightMode = UiModeManager.MODE_NIGHT_YES
+            awaitActivity("Only the device switches to dark after choosing Light") {
+                it === expectedActivity && isNight(app) && !isNight(it)
+            }
+            awaitWindowAppearance(light = true)
             device.pressBackKey()
             device.awaitChatList(app)
         }
@@ -123,6 +140,12 @@ class NativeShellTest {
                 }
             }
             launch()
+            var initialActivity: MainActivity? = null
+            awaitActivity("Initial MainActivity resumed before language change") {
+                initialActivity = it
+                true
+            }
+            val expectedInitialActivity = checkNotNull(initialActivity)
             device.openChatListSettings(app)
             openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
             option(SettingsR.string.palette_blue_horizon).click()
@@ -133,8 +156,9 @@ class NativeShellTest {
             }
             openPicker(SettingsR.string.language_en_us, SettingsR.string.language_en_us)
             option(SettingsR.string.language_zh_hant).click()
-            awaitActivity("Traditional Chinese is applied by Android") {
-                it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
+            awaitActivity("Traditional Chinese is applied by Android after recreation") {
+                it !== expectedInitialActivity &&
+                    it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
             }
             reveal(app.pkgText("藍色地平線"), "藍色地平線")
             closeActivity()
@@ -327,11 +351,14 @@ class NativeShellTest {
             device.hasObject(appearanceOption(id).checked(true).enabled(true))
         }
 
-    private fun awaitBars(light: Boolean) =
-        awaitActivity("Native system bars follow the resolved app appearance") { activity ->
-            val controller =
-                WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            controller.isAppearanceLightStatusBars == light &&
+    private fun awaitWindowAppearance(light: Boolean) =
+        awaitActivity("Selection toolbar theme and system bars follow app appearance") { activity ->
+            val window = activity.window
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            val isLight = TypedValue()
+            window.context.theme.resolveAttribute(android.R.attr.isLightTheme, isLight, true) &&
+                (isLight.data != 0) == light &&
+                controller.isAppearanceLightStatusBars == light &&
                 controller.isAppearanceLightNavigationBars == light
         }
 
@@ -378,8 +405,8 @@ class NativeShellTest {
     private fun await(description: String, check: () -> Boolean) =
         device.assertEventually(description) { check() }
 
-    private fun isNight(activity: MainActivity): Boolean =
-        activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+    private fun isNight(context: Context): Boolean =
+        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
 
     /** Capture before cleanup; preserve every primary/diagnostic/restoration failure. */
@@ -567,18 +594,20 @@ internal class NativeCaseScope(
     fun chooseSearchType(id: Int) {
         val type = app.pkgText(id)
         val first = app.pkgText(UiR.string.chat_search_all)
+        val scroll = ComposeScroll(device)
         val choice =
             checkNotNull(
                 device.waitFor {
                     try {
-                        val current = findObject(type)
-                        if (current != null && current.visibleBounds.right < displayWidth) {
+                        val current = findCurrent(type)
+                        val bounds = current?.visibleBounds
+                        if (bounds != null && !bounds.isEmpty && bounds.right < displayWidth) {
                             return@waitFor current
                         }
                         val row =
-                            generateSequence(findObject(first)) { it.parent }
+                            generateSequence(current ?: findObject(first)) { it.parent }
                                 .firstOrNull { it.isScrollable }
-                        val _ = row?.scroll(Direction.RIGHT, 0.5f)
+                        if (row != null) scroll.swipe(row, Direction.RIGHT)
                     } catch (_: StaleObjectException) {
                         // Read the row again in its new position.
                     }
@@ -593,10 +622,6 @@ internal class NativeCaseScope(
     fun openArtifactFile(title: String) {
         desc(R.string.chat_search_short).click()
         chooseSearchType(R.string.chat_search_artifacts)
-        desc(ArtifactsR.string.artifact_type_filter).click()
-        val filesFilter = app.pkgText(ArtifactsR.string.artifact_filter_files)
-        text(ArtifactsR.string.artifact_filter_files).click()
-        check(device.waitGone(filesFilter)) { "Artifact filter menu did not close" }
         clickArtifactRow(title)
     }
 
@@ -616,7 +641,7 @@ internal class NativeCaseScope(
                     row.click()
                     true
                 } catch (_: StaleObjectException) {
-                    // Re-query the row if a filter update or return scroll replaces its node.
+                    // Re-query the row if a catalog update or return scroll replaces its node.
                     false
                 }
             },
@@ -789,7 +814,7 @@ internal fun UiDevice.revealSetting(
     val selector = app.pkgSelector().scrollable(true)
     // The first choice can leave the lazy list after a swipe.
     if (inPicker) selector.hasDescendant(app.pkgSelector().checkable(true))
-    val scroll = SettingsScroll(this)
+    val scroll = ComposeScroll(this)
     val barTop = navigationBarTop(scenario)
     var direction = if (inPicker) Direction.DOWN else Direction.UP
     return requireNotNull(
@@ -807,7 +832,7 @@ internal fun UiDevice.revealSetting(
                 // The overview can retain a scroll. Search back to the top first.
                 if (direction == Direction.UP && !container.canScroll(Direction.UP))
                     direction = Direction.DOWN
-                if (container.canScroll(direction)) scroll.swipe(container, direction, 0.8f)
+                if (container.canScroll(direction)) scroll.swipe(container, direction)
             } catch (_: StaleObjectException) {
                 // Re-read the current window within the same deadline.
             }
@@ -834,30 +859,37 @@ internal fun UiObject2.canScroll(direction: Direction): Boolean {
     return accessibilityNodeInfo.actionList.any { it.id == actionId }
 }
 
-/** One search in the Settings overview or a choice sheet. Callers refresh the tree each pass. */
-internal class SettingsScroll(private val device: UiDevice) {
+/** One search in a scrollable Compose container. Callers refresh the tree each pass. */
+private class ComposeScroll(private val device: UiDevice) {
     private val label = By.text(Pattern.compile(".+"))
     private var previousPosition: Pair<String?, Rect>? = null
 
-    fun swipe(container: UiObject2, direction: Direction, fraction: Float): Boolean {
+    fun swipe(container: UiObject2, direction: Direction) {
         // Compose can move without the event UiObject2.scroll waits for. Only send another
         // gesture once the first visible label or its bounds have changed.
-        val first = container.findObject(label) ?: return false
+        val first = container.findObject(label) ?: return
         val position = first.text to first.visibleBounds
-        if (position == previousPosition) return false
+        if (position == previousPosition) return
         val bounds = container.visibleBounds
-        if (bounds.isEmpty) return false
-        // Center the drag within the same 10% top and bottom margins as UiObject2.scroll.
-        val offset = (bounds.height() * 0.4f * fraction).roundToInt()
-        val top = Point(bounds.centerX(), bounds.centerY() - offset)
-        val bottom = Point(bounds.centerX(), bounds.centerY() + offset)
-        val (start, end) = if (direction == Direction.DOWN) bottom to top else top to bottom
+        if (bounds.isEmpty) return
+        val x = bounds.centerX()
+        val y = bounds.centerY()
+        val (start, end) =
+            if (direction == Direction.RIGHT) {
+                val offset = bounds.width() / 4
+                Point(x + offset, y) to Point(x - offset, y)
+            } else {
+                // Cover 80% of the span between the settings list's 10% gesture margins.
+                val offset = (bounds.height() * 0.4f * 0.8f).roundToInt()
+                val top = Point(x, y - offset)
+                val bottom = Point(x, y + offset)
+                if (direction == Direction.DOWN) bottom to top else top to bottom
+            }
         // Finish the same touch in place to avoid flinging past the row.
         check(device.swipe(arrayOf(start, end, end), 10)) {
-            "Settings swipe failed: $start to $end in $bounds"
+            "Swipe failed: $start to $end in $bounds"
         }
         previousPosition = position
-        return true
     }
 }
 

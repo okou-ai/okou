@@ -20,8 +20,11 @@ import { command, computed, type Computed } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { personalModelProviderAccountRevision$ } from "../external/third-party-subscriptions.ts";
-import { findUserModel, userModels$ } from "../external/user-models.ts";
+import {
+  subscriptionReload$,
+  findUserModel,
+  userModels$,
+} from "../external/user-models.ts";
 import { resetPersonalCodexAccountSubscriptionUsage$ } from "../okou-page/settings/personal-model-providers.ts";
 import { textToMessageDocument } from "../okou-page/user-message-document-codec.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
@@ -458,7 +461,7 @@ function createFailureAccountsComputed(
 ): Computed<Promise<readonly ModelProviderResponse[]>> {
   return computed(async (get) => {
     get(latestFailureEventId$);
-    get(personalModelProviderAccountRevision$);
+    get(subscriptionReload$);
     const result = await accept(
       get(apiClient$)(thirdPartySubscriptionsMainContract).list(),
       [200],

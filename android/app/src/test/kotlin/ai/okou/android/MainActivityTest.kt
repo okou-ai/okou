@@ -2,14 +2,11 @@ package ai.okou.android
 
 import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.chatlist.R as ChatListR
-import ai.okou.android.preferences.resetApplicationLocale
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.core.app.LocaleManagerCompat
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
@@ -50,10 +47,8 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
         val actualColor = unmergedText("Sign out").textLayoutResult().layoutInput.style.color
         assertEquals(destructive, actualColor)
-        signOut.performClick()
-        text("Sign out of Okou?").assertIsDisplayed()
-        text("Cancel").performClick()
-        signOut.assertIsFocused()
+        signOut.clickAndExpect { text("Sign out of Okou?").assertIsDisplayed() }
+        text("Cancel").clickAndExpect { signOut.assertIsFocused() }
         onIdle { assertTrue(auth.state.value.session?.active == true) }
     }
 
@@ -150,26 +145,5 @@ internal class MainActivityTest : MainActivityComposeFixture {
         readable("English")
         text("Language").scrollAndClick()
         readable("日本語")
-    }
-
-    @Test
-    @Config(sdk = [28])
-    fun applicationLanguageChangesUseTheNativeCompatibilityPathAndRecreateTheList() {
-        try {
-            desc("Chats").assertExists()
-            compose.openChatListSettings()
-            text("Language").scrollAndClick()
-            text("日本語").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-            compose.waitForIdle()
-            compose.activityRule.scenario.recreate()
-            text("設定").assertExists()
-            val actual = LocaleManagerCompat.getApplicationLocales(compose.activity)[0]?.language
-            assertEquals("ja", actual)
-            assertEquals("en", LocaleManagerCompat.getSystemLocales(compose.activity)[0]?.language)
-            onIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            desc(compose.activity.getString(ChatListR.string.chat_list_title)).assertExists()
-        } finally {
-            compose.runOnUiThread { resetApplicationLocale() }
-        }
     }
 }

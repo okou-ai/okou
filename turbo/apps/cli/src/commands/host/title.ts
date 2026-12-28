@@ -5,6 +5,7 @@ import {
   hostedSiteTitleSchema,
 } from "@okouai/api-contracts/contracts/host";
 import { updateHostedSiteTitle } from "../../lib/api/domains/host";
+import { siteLabelForApi } from "../../lib/host/hosted-site-label";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 
 interface TitleOptions {
@@ -41,7 +42,7 @@ Notes:
       ) => {
         const input = site.trim();
         const slug = input.includes("://")
-          ? new URL(input).hostname.split(".")[0]
+          ? await siteLabelForApi(new URL(input).hostname)
           : input;
         const result = await updateHostedSiteTitle(
           hostedSitePublicSlugSchema.parse(slug),

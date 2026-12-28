@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Shader as AndroidShader
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -18,20 +17,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
 /** Controls and content edges on the grouped ground of Settings. */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class GroupedGroundTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+class GroupedGroundTest : CoreUiActivityFixture() {
 
     private fun pixels(tag: String): PixelMap =
         compose.onNodeWithTag(tag).captureToImage().toPixelMap()

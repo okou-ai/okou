@@ -558,7 +558,7 @@ describe("custom connector URL diagnostics", () => {
             "Missing required configuration: clientSecret",
           );
           expect(output()).toContain(
-            "[Connectors](http://localhost:3000/connectors)",
+            `Connect Acme Search: okou connector search ${managed.slug} --limit 1 --callback-prompt "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"`,
           );
         }
       }
@@ -580,6 +580,128 @@ describe("custom connector URL diagnostics", () => {
       expect(output()).not.toContain("managed-client-must-not-appear");
     },
   );
+
+  it("directs an unadmitted managed feishu connector to its custom connect landing page", async () => {
+    const managed = customConnector({
+      id: CUSTOM_ID,
+      slug: "_feishu-11111111-1111-4111-8111-111111111111",
+      displayName: "Feishu-Okou",
+      authMode: "oauth",
+      connected: false,
+      missingRequiredFields: ["oauth"],
+      configuredFieldKeys: [],
+      oauthConfig: {
+        providerAdapter: "feishu",
+        clientId: "cli_feishu_app",
+        authorizationUrl:
+          "https://accounts.feishu.cn/open-apis/authen/v1/authorize",
+        tokenUrl: "https://open.feishu.cn/open-apis/authen/v2/oauth/token",
+        tokenEndpointAuthMethod: "client_secret_post",
+        pkceMethod: "none",
+        scopes: [],
+        authorizationParams: {},
+      },
+    });
+    writeRunConnectorAccountContext(contextPath, []);
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
+    server.use(
+      http.get(`${ORIGIN}/api/custom-connectors/${CUSTOM_ID}`, () => {
+        return HttpResponse.json(managed);
+      }),
+      stubRunConnectorAccountInventory({ accounts: [] }, ORIGIN),
+    );
+    stubDiagnostic({
+      outcome: "target-unavailable",
+      reason: "not-admitted",
+      target: TARGET,
+    });
+
+    await expect(check()).rejects.toThrow("process.exit called");
+    expect(output()).toContain(
+      `[Connect Feishu-Okou](http://localhost:3000/connectors/${managed.slug}/connect)`,
+    );
+
+    log.mockClear();
+    process.exitCode = undefined;
+    await check("--json");
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(output())).toMatchObject({
+      actions: [
+        {
+          kind: "link",
+          url: `http://localhost:3000/connectors/${managed.slug}/connect`,
+          supportsCallback: true,
+        },
+        {
+          kind: "command",
+          command: expect.stringContaining("okou connector check"),
+        },
+      ],
+    });
+  });
+
+  it("directs a reconnect-required managed feishu connector to its exact custom reconnect landing page", async () => {
+    const managed = customConnector({
+      id: CUSTOM_ID,
+      slug: "_feishu-11111111-1111-4111-8111-111111111111",
+      displayName: "Feishu-Okou",
+      authMode: "oauth",
+      connected: false,
+      missingRequiredFields: ["oauth"],
+      configuredFieldKeys: [],
+      oauthConfig: {
+        providerAdapter: "feishu",
+        clientId: "cli_feishu_app",
+        authorizationUrl:
+          "https://accounts.feishu.cn/open-apis/authen/v1/authorize",
+        tokenUrl: "https://open.feishu.cn/open-apis/authen/v2/oauth/token",
+        tokenEndpointAuthMethod: "client_secret_post",
+        pkceMethod: "none",
+        scopes: [],
+        authorizationParams: {},
+      },
+    });
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
+    server.use(
+      http.get(`${ORIGIN}/api/custom-connectors/${CUSTOM_ID}`, () => {
+        return HttpResponse.json(managed);
+      }),
+      stubRunConnectorAccountInspection([
+        {
+          ...account("reconnect-required"),
+          displayName: null,
+          externalUsername: "Ethan",
+          reconnectReason: "authorization_expired_or_revoked",
+          supportsReconnectCard: true,
+        },
+      ]),
+    );
+
+    await check();
+    expect(output()).toContain(
+      "Reconnect reason: authorization_expired_or_revoked",
+    );
+    expect(output()).toContain(
+      `[Reconnect Feishu-Okou (@Ethan)](http://localhost:3000/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID})`,
+    );
+
+    log.mockClear();
+    await check("--json");
+    expect(JSON.parse(output())).toMatchObject({
+      allowedInChat: false,
+      actions: [
+        {
+          kind: "link",
+          url: `http://localhost:3000/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID}`,
+          supportsCallback: true,
+        },
+        {
+          kind: "command",
+          command: expect.stringContaining("okou connector check"),
+        },
+      ],
+    });
+  });
 
   it("keeps unavailable run context separate from current custom connection metadata", async () => {
     vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");

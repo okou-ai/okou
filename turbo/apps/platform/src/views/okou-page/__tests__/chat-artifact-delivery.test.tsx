@@ -157,10 +157,12 @@ test.each([
     const browser = context.mocks.browser.blobDownload();
     const analytics = context.mocks.posthog();
     const navigation = context.mocks.browser.locationAssign();
+    const id = crypto.randomUUID();
     const viewer = await openMessageFile(
       context,
       artifactFile(filename, {
-        url: "https://api.okou.ai/api/web/file-url?file_id=" + filename,
+        id,
+        url: "https://api.okou.ai/api/web/file-url?file_id=" + id,
         contentType,
       }),
       { host: "app.okou.ai" },

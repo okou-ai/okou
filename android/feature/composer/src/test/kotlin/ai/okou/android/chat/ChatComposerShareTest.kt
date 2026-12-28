@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ComposerTarget as Target
+import ai.okou.android.share.SharePackageManagerShadow
 import android.content.*
 import android.content.pm.*
 import android.net.Uri
@@ -101,10 +102,9 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             val unreadable =
                 store.registerAttachment("gone.pdf", failingInputStream(), "com.external.missing")
             val oversized = Uri.parse("content://com.external.big/video.mp4")
-            registerStubProvider(
-                "com.external.big",
-                AttachmentMetadataProvider("video/mp4", "video.mp4", MaxChatAttachmentBytes + 1),
-            )
+            val provider =
+                AttachmentMetadataProvider("video/mp4", "video.mp4", MaxChatAttachmentBytes + 1)
+            registerStubProvider("com.external.big", provider)
 
             val composer = openIdle(model, Target())
             composer.receiveShare("", listOf(oversized, unreadable))
@@ -258,12 +258,19 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    @Config(shadows = [SharePackageManagerShadow::class])
     fun mixedMultiItemClipAttachesFilesAndLeavesTextItemUnconsumed() {
         val authority = "com.external.receive.mixed"
         val image = Uri.parse("content://$authority/chart.png")
         val pdf = Uri.parse("content://$authority/notes.pdf")
         val types = mapOf("chart.png" to "image/png", "notes.pdf" to "application/pdf")
         registerTypedProvider(authority, types)
+        val packages = shadowOf(app.packageManager) as SharePackageManagerShadow
+        packages.resetCounts()
+        assertRejected(ClipData.newPlainText("text", "Review these files"))
+        assertEquals(0, packages.providerQueries)
+        assertTrue(packages.resolutions.isEmpty())
+
         val clip =
             clip(
                 "mixed",
@@ -275,8 +282,19 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
 
         val partition = partitionReceivedClipData(app, clip)
         assertEquals(listOf(image, pdf), partition.attachments.map { it.uri })
+        assertEquals(
+            listOf("image/png", "application/pdf"),
+            partition.attachments.map { it.providerMimeProbe?.rawType },
+        )
         assertEquals(setOf(1, 2), partition.consumedItemIndices)
         assertNull(partition.attachments.first().clipMimeHint)
+        assertEquals(1, packages.providerQueries)
+        assertEquals(listOf(authority), packages.resolutions)
+
+        val next = partitionReceivedClipData(app, clip)
+        assertEquals(partition, next)
+        assertEquals(2, packages.providerQueries)
+        assertEquals(listOf(authority, authority), packages.resolutions)
     }
 
     @Test
@@ -296,9 +314,8 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     fun plainTextAndWebUrlsAreLeftUntouched() {
         assertRejected(ClipData.newPlainText("text", "Just plain text"))
         for (url in listOf("https://example.com/report.pdf", "http://example.com/image.png")) {
-            assertRejected(
-                clip(ClipDescription.MIMETYPE_TEXT_URILIST, ClipData.Item(Uri.parse(url))),
-            )
+            val message = clip(ClipDescription.MIMETYPE_TEXT_URILIST, ClipData.Item(Uri.parse(url)))
+            assertRejected(message)
         }
     }
 
@@ -495,8 +512,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
 
     private fun assertRejected(clip: ClipData) {
         val partition = partitionReceivedClipData(app, clip)
-        assertTrue(partition.attachments.isEmpty())
-        assertTrue(partition.consumedItemIndices.isEmpty())
+        assertAllTrue(partition.attachments.isEmpty(), partition.consumedItemIndices.isEmpty())
     }
 
     private fun singleHint(clip: ClipData): String? =
@@ -509,6 +525,38 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 override fun getType(uri: Uri): String? = types[uri.lastPathSegment]
             },
         )
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@Config(qualifiers = "en-rUS")
+internal class ChatComposerShareOrderingTest : ChatComposerModelTestFixture() {
+    @Test
+    fun textOnlyShareWaitsBehindInFlightAttachmentShareInArrivalOrder() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val firstUri = store.registerAttachment("first.png", "first-image")
+            val composer = openIdle(create, Target())
+
+            gate.holdingNextRead(
+                start = { runStep { composer.receiveShare("First share", listOf(firstUri)) } },
+            ) {
+                runStep { composer.receiveShare("Second share", emptyList()) }
+                assertEquals("", composer.uiState.value.entry(Target()).text)
+                assertTrue(composer.uiState.value.attachments(Target()).isEmpty())
+                assertFalse(composer.uiState.value.canSend(Target()))
+            }
+
+            val ready = composer.uiState.first { it.canSend(Target()) }
+            advanceUntilIdle()
+            assertEquals("First share\n\nSecond share", ready.entry(Target()).text)
+            assertEquals(listOf("first.png"), ready.attachments(Target()).map { it.filename })
+            assertEquals(
+                "First share\n\nSecond share",
+                service.drafts[ServerDraftTarget()]?.editableContent()?.text,
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -644,42 +692,39 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
     @Test
     fun wildcardAndNullProviderTypeReuseTypeProbeAndPreserveWildcardPrecedence() =
         check { _, store, _ ->
-            val compatAuthority = "com.external.receive.reuse.wildcard.ok"
-            val compatUri = Uri.parse("content://$compatAuthority/sticker")
-            val compatProvider = AttachmentMetadataProvider("image/*", "sticker", 64L)
-            registerStubProvider(compatAuthority, compatProvider)
-            val compatPartition =
-                partitionReceivedClipData(app, clip("image/webp", ClipData.Item(compatUri)))
-            val compatResolved =
-                store.readAttachmentMetadataSources(compatPartition.attachments).single().second
-            assertEquals("image/webp", compatResolved.attachment.contentType)
-            assertEquals("sticker.webp", compatResolved.attachment.filename)
-            assertFalse(compatResolved.sniffStagedImage)
-            compatProvider.assertReads(types = 1, streams = 1, queries = 1)
+            suspend fun resolve(
+                suffix: String,
+                name: String,
+                providerType: String?,
+                clipType: String?,
+            ) = run {
+                val authority = "com.external.receive.reuse.$suffix"
+                val uri = Uri.parse("content://$authority/$name")
+                val provider = AttachmentMetadataProvider(providerType, name, 64L)
+                registerStubProvider(authority, provider)
+                val incoming =
+                    if (clipType == null) ClipData.newRawUri(name, uri)
+                    else clip(clipType, ClipData.Item(uri))
+                val partition = partitionReceivedClipData(app, incoming)
+                val result =
+                    store.readAttachmentMetadataSources(partition.attachments).single().second
+                provider.assertReads(types = 1, streams = 1, queries = 1)
+                result
+            }
 
-            val mismatchAuthority = "com.external.receive.reuse.wildcard.mismatch"
-            val mismatchUri = Uri.parse("content://$mismatchAuthority/capture.pdf")
-            val mismatchProvider = AttachmentMetadataProvider("image/*", "capture.pdf", 64L)
-            registerStubProvider(mismatchAuthority, mismatchProvider)
-            val mismatchPartition =
-                partitionReceivedClipData(app, clip("text/plain", ClipData.Item(mismatchUri)))
-            val mismatchResolved =
-                store.readAttachmentMetadataSources(mismatchPartition.attachments).single().second
-            assertEquals("application/octet-stream", mismatchResolved.attachment.contentType)
-            assertEquals("capture.pdf", mismatchResolved.attachment.filename)
-            assertTrue(mismatchResolved.sniffStagedImage)
-            mismatchProvider.assertReads(types = 1, streams = 1, queries = 1)
+            val compatible = resolve("wildcard.ok", "sticker", "image/*", "image/webp")
+            assertEquals("image/webp", compatible.attachment.contentType)
+            assertEquals("sticker.webp", compatible.attachment.filename)
+            assertFalse(compatible.sniffStagedImage)
 
-            val nullAuthority = "com.external.receive.reuse.nulltype"
-            val nullUri = Uri.parse("content://$nullAuthority/raw")
-            val nullProvider = AttachmentMetadataProvider(null, "raw", 64L)
-            registerStubProvider(nullAuthority, nullProvider)
-            val nullPartition = partitionReceivedClipData(app, ClipData.newRawUri("raw", nullUri))
-            val nullResolved =
-                store.readAttachmentMetadataSources(nullPartition.attachments).single().second
-            assertEquals("application/octet-stream", nullResolved.attachment.contentType)
-            assertTrue(nullResolved.sniffStagedImage)
-            nullProvider.assertReads(types = 1, streams = 1, queries = 1)
+            val mismatch = resolve("wildcard.mismatch", "capture.pdf", "image/*", "text/plain")
+            assertEquals("application/octet-stream", mismatch.attachment.contentType)
+            assertEquals("capture.pdf", mismatch.attachment.filename)
+            assertTrue(mismatch.sniffStagedImage)
+
+            val untyped = resolve("nulltype", "raw", null, null)
+            assertEquals("application/octet-stream", untyped.attachment.contentType)
+            assertTrue(untyped.sniffStagedImage)
         }
 
     @Test

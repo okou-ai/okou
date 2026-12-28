@@ -8,7 +8,6 @@
     <string name="composer_mention_unavailable">Beberapa referensi tidak tersedia</string>
     <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, chat</string>
-    <string name="composer_mention_project_item">%1$s, proyek</string>
     <string name="composer_suggestions_dismiss">Tutup saran</string>
     <string name="composer_chrome_profiles">Profil Chrome</string>
     <string name="composer_chrome_apply">Terapkan</string>

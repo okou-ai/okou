@@ -3,7 +3,7 @@ import { command, type Command } from "ccstate";
 import type { Element, Root } from "hast";
 import { isFilePatch } from "../lib/git-diff.ts";
 import { theme$ } from "./theme.ts";
-import { onRef } from "./utils.ts";
+import { onRef, throwIfAbort } from "./utils.ts";
 
 export interface PatchPreviewSignals {
   readonly patch: string;
@@ -113,6 +113,7 @@ export async function preparePatchPreview(
   }
   const [result] = await Promise.allSettled([parsePatch(patch)]);
   if (result.status === "rejected") {
+    throwIfAbort(result.reason);
     // Incomplete hunks must stay readable without repairing their counts.
     return null;
   }

@@ -36,6 +36,7 @@ import {
 import {
   FEISHU_OAUTH_SCOPES,
   FEISHU_TENANT_SCOPES,
+  feishuSetupOAuthScopes,
 } from "@okouai/api-contracts/validators/feishu-connect";
 import {
   surfaceVariants,
@@ -671,8 +672,9 @@ function FeishuRedirectStep({ data }: { data: FeishuSetupData | null }) {
 
 function FeishuPermissionsStep({ data }: { data: FeishuSetupData | null }) {
   const { t } = useTranslation();
-  const provider = feishuPlatformName(useGet(feishuPlatform$));
-  const scopes = data?.oauthScopes ?? FEISHU_OAUTH_SCOPES;
+  const platform = useGet(feishuPlatform$);
+  const provider = feishuPlatformName(platform);
+  const scopes = data?.oauthScopes ?? feishuSetupOAuthScopes(platform);
   const scopeImportJson = JSON.stringify(
     {
       scopes: {

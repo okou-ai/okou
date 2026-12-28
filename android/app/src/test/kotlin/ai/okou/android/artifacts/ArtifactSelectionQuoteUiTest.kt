@@ -6,9 +6,11 @@ import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.state.*
 import android.os.Looper
 import androidx.compose.foundation.text.contextmenu.data.*
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuDropdownProvider
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.*
@@ -78,7 +80,6 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         content: ArtifactContent.Text,
         sourceChatId: String? = null,
         contentType: String = "text/plain",
-        problem: ArtifactProblem? = null,
     ): ArtifactPreviewState {
         val item = Item(id, filename, Kind.File, null)
         val resource =
@@ -92,7 +93,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         val info = ArtifactInfo(item = item, sourceChatId = sourceChatId, resource = resource)
         val url = "https://cdn.okou.io/$filename".toHttpUrl()
         val access = ArtifactAccess(url = url, type = contentType, name = filename, fileId = fileId)
-        return ArtifactPreviewState(id, item, info, access, content = content, problem = problem)
+        return ArtifactPreviewState(id, item, info, access, content = content)
     }
 
     private fun awaitTextNode(text: String, substring: Boolean = false) =
@@ -186,6 +187,35 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         }
 
     @Test
+    fun markdownPreviewKeepsLinkAndQuoteColorsAcrossTheSelection() {
+        val quoted = mutableListOf<ComposerFeedbackSelection>()
+        val target = recordingQuoteTarget("file-md-1", "report.md", "art-md-1", quoted)
+        val preview =
+            markdownPreview(
+                "art-md-1",
+                "report.md",
+                "file-md-1",
+                "Intro paragraph\n\nRead [guide](https://example.org/guide)\n\n> Details",
+            )
+        val provider =
+            renderArtifactPreview(
+                { preview },
+                target = { target },
+                documentActions = markdownDocumentActions(),
+            )
+        val menu = selectAll(provider, longClickMenu(provider, "Intro")).second
+        val paragraph = unmergedText("Read guide").pixels()
+        val quote = unmergedText("Details")
+        val highlight = OkouLightColors.textSelection.backgroundColor
+        assertTrue(paragraph.containsColor(highlight))
+        assertTrue(paragraph.containsColor(OkouLightColors.scheme.tertiary, .06f))
+        assertTrue(quote.pixels().containsColor(highlight))
+        quote.assertTextColor(OkouLightColors.scheme.onSurfaceVariant)
+        invokeMenuItem(provider, menu.single { it.key == MenuKeys.Quote })
+        assertEquals("Intro paragraph\nRead guide\nDetails", quoted.single().quote)
+    }
+
+    @Test
     fun markdownPreviewPrioritizesQuoteAfterCopyAndPreservesSelectAllAndProcessText() {
         registerProcessTextActivity()
         val quoted = mutableListOf<ComposerFeedbackSelection>()
@@ -204,15 +234,13 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         }
         assertTrue(copyIndex >= 0)
         assertEquals(copyIndex + 1, quoteIndex)
-        assertTrue(selectAllIndex > quoteIndex)
-        assertTrue(translateIndex > selectAllIndex)
+        assertAllTrue(selectAllIndex > quoteIndex, translateIndex > selectAllIndex)
         assertFalse(items.any { it.key == MenuKeys.Fork })
         invokeMenuItem(provider, items[quoteIndex])
         val selectionQuote = quoted.single()
         assertEquals(1, acceptedCount)
         assertEquals(target.source, selectionQuote.source)
-        assertNull(selectionQuote.eventId)
-        assertNull(selectionQuote.range)
+        assertAllNull(selectionQuote.eventId, selectionQuote.range)
         assertTrue(selectionQuote.quote.isNotEmpty())
     }
 
@@ -294,6 +322,60 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         )
         tag("artifact_text_truncation_notice").assertIsDisplayed()
         assertQuoteWorks("timeout", forbiddenHeader = "Showing the first")
+    }
+
+    private fun csvPreviewWithExpectedBody(): Pair<ArtifactPreviewState, String> {
+        val rows = (1..100).map { listOf("Item ${it.toString().padStart(3, '0')}", "Value $it") }
+        val table = ArtifactStructuredText.Table("CSV", listOf(listOf("Item", "Value")) + rows)
+        val preview =
+            artifactPreview(
+                "art-csv",
+                "metrics.csv",
+                "file-csv",
+                ArtifactContent.Text(
+                    table.rows.joinToString("\n") { it.joinToString(",") },
+                    structured = table,
+                ),
+                contentType = "text/csv",
+            )
+        return preview to rows.flatten().joinToString("\n")
+    }
+
+    @Test
+    fun csvSelectAllQuotesTheWholeBodyIncludingRowsBeyondTheFirstScreen() {
+        val (preview, body) = csvPreviewWithExpectedBody()
+        val quotes = mutableListOf<ComposerFeedbackSelection>()
+        val target = recordingQuoteTarget("file-csv", "metrics.csv", "art-csv", quotes)
+        val provider = renderArtifactPreview({ preview }, target = { target })
+        val menu = longClickMenu(provider, "Item 001")
+        val expanded = selectAll(provider, menu).second
+        invokeMenuItem(provider, expanded.single { it.key == MenuKeys.Quote })
+        assertEquals(body, quotes.single().quote)
+    }
+
+    @Test
+    fun csvMouseSelectAllWithoutPriorSelectionCopiesTheWholeBody() {
+        val (preview, body) = csvPreviewWithExpectedBody()
+        val dropdown = CapturingToolbarProvider()
+        renderWithContextMenu {
+            CompositionLocalProvider(LocalTextContextMenuDropdownProvider provides dropdown) {
+                TestArtifactPreview(preview)
+            }
+        }
+        fun choose(key: Any) {
+            partialText("Item 001").performMouseInput { click(button = MouseButton.Secondary) }
+            waitMainIdle(5_000) { dropdown.dataProvider != null }
+            val action = readMenuItems(dropdown).single { it.key == key }
+            updateAndSettle {
+                action.onClick.invoke(FakeSession())
+                dropdown.dismiss()
+            }
+        }
+        partialText("Item 100").assertDoesNotExist()
+        resetClipboard()
+        choose(TextContextMenuKeys.SelectAllKey)
+        choose(TextContextMenuKeys.CopyKey)
+        assertEquals(body, awaitClipboardUpdate())
     }
 
     @Test
@@ -607,8 +689,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         val sendEntered = CountDownLatch(1)
         withComposerModel { fixture, composer ->
             fixture.beforeSendReturn = {
-                sendEntered.countDown()
-                holdSend.await(5, TimeUnit.SECONDS)
+                sendEntered.signalAndAwait { holdSend.await(5, TimeUnit.SECONDS) }
             }
             releaseLatches(holdSend) {
                 compose.runOnUiThread { composer.open(ComposerTarget()) }
@@ -743,9 +824,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
             compose.runOnIdle { staleQuoteItem.onClick.invoke(session) }
             assertTrue(session.closed)
             assertNull(composer.uiState.value.draft(ComposerTarget(threadId = CHAT_PERSONAL)))
-            assertEquals(0, chatAccepted)
-            assertEquals(0, modifierAccepted)
-            assertEquals(0, pdfAccepted)
+            assertEachCount(0, chatAccepted, modifierAccepted, pdfAccepted)
         }
 
     @Test

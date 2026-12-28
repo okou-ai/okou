@@ -1,4 +1,6 @@
 import { routeSessionChanged$ } from "./route.ts";
+import { subscribeRemoteDeviceStatus$ } from "./remote-devices.ts";
+import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
 import { clerk$, clerkUser$, setupClerk$, type SessionChange } from "./auth.ts";
@@ -13,13 +15,20 @@ import {
 } from "./chat-page/chat-thread-event-sourcing.ts";
 import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
 import {
+  invalidateSubscriptions$,
   invalidateUserModels$,
   setupUserModelsRealtime$,
 } from "./external/user-models.ts";
-import { setupBillingRealtime$ } from "./okou-page/billing.ts";
+import {
+  invalidateBillingStatus$,
+  setupBillingRealtime$,
+} from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
-import { subscribeForYouSources$ } from "./okou-page/for-you-sources.ts";
+import {
+  resetForYouFeedVersion$,
+  subscribeForYouSources$,
+} from "./okou-page/for-you-sources.ts";
 import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
 import { subscribeSlackChanged$ } from "./okou-page/slack.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
@@ -29,7 +38,6 @@ import {
   releaseSessionTunnels$,
 } from "./node-tunnel-transport.ts";
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
-import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
 import { setupServiceStatus$ } from "./instatus-status.ts";
 import { setupRealtime$ } from "./realtime.ts";
 import { detach, Reason } from "./utils.ts";
@@ -52,13 +60,17 @@ const runAppRealtimeDaemons$ = command(
     set(setupBillingRealtime$, signal);
     set(setupUserModelsRealtime$, signal);
     set(subscribeCustomTemplatesChanged$, signal);
-    set(subscribeProjectArtifactCandidates$, signal);
     set(setupProjectGit$, signal);
+    set(subscribeRemoteDeviceStatus$, signal);
+    set(subscribeProjectSkillsRealtime$, signal);
   },
 );
 
 const onSessionChanged$ = command(({ set }, change: SessionChange) => {
+  set(resetForYouFeedVersion$);
   set(invalidateUserModels$);
+  set(invalidateSubscriptions$);
+  set(invalidateBillingStatus$);
   set(refreshBuiltinTemplateCatalog$);
   if (change !== "initial") {
     set(releaseSessionTunnels$);

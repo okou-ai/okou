@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.WorkspacePageDirection as Direction
-import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.*
 import ai.okou.android.state.*
 import android.graphics.Bitmap
@@ -51,8 +50,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     modifier = Modifier.size(320.dp, 240.dp),
                     contentKey = { it.depth },
                     transition = { from, to, _ ->
-                        val direction = if (from.depth < to.depth) Direction.Push else Direction.Pop
-                        WorkspacePageTransition(direction)
+                        if (from.depth < to.depth) Direction.Push else Direction.Pop
                     },
                 ) { current ->
                     Box(Modifier.fillMaxSize()) { Text(current.title) }
@@ -69,11 +67,9 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             show(Page(0, "Batch"), Page(1, "Sent email"))
             text("Sent email").assertExists()
             show(Page(0, "Batch"))
-            advance(32)
-            unmergedText("Sent email").assertExists()
+            advanceAndExpect(32) { unmergedText("Sent email").assertExists() }
             unmergedText("Draft").assertDoesNotExist()
-            advance(480)
-            unmergedText("Sent email").assertDoesNotExist()
+            advanceAndExpect(480) { unmergedText("Sent email").assertDoesNotExist() }
             val _ = text("Batch").assertExists()
         }
     }
@@ -105,12 +101,10 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 childDetail.value = true
             }
             pumpFrames(1)
-            advance(48)
-            text("Outer Detail").assertExists()
+            advanceAndExpect(48) { text("Outer Detail").assertExists() }
             assertMissing("Child A", "Child B")
             assertEquals(0, innerTransitions)
-            advance(480)
-            text("Outer Detail").assertExists()
+            advanceAndExpect(480) { text("Outer Detail").assertExists() }
             assertEquals(0, innerTransitions)
         }
     }
@@ -146,11 +140,9 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         compose.runWithManualClock {
             // Reversible navigation retains saved state across mid-flight and settled return.
             toggle.performClick()
-            advance(48)
-            assertMissing("Count 1")
+            advanceAndExpect(48) { assertMissing("Count 1") }
             toggle.performClick()
-            advance(480)
-            text("Count 1").assertExists()
+            advanceAndExpect(480) { text("Count 1").assertExists() }
             roundTrip()
             text("Count 1").assertExists()
             // Closing a page evicts its saved state once the exiting layer detaches.
@@ -221,48 +213,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val message =
                 "Expected pop opaque exiting detail right of ${settled.center}, saw $moving"
             assertTrue(message, moving.center > settled.center && moving.strength > 0.98f)
-            advance(480)
-            assertSettled(isDetail = false)
-        }
-    }
-
-    @Test
-    fun aPreviewRisesOverItsSourceAndAnInterruptedOneLeavesDownward() {
-        val preview = mutableStateOf(false)
-        compose.setOkouContent {
-            OkouNavDisplay(
-                backStack = if (preview.value) listOf(false, true) else listOf(false),
-                modifier = Modifier.size(240.dp).testTag("viewport"),
-                transition = { _, opening, _ ->
-                    artifactPreviewTransition(if (opening) Direction.Push else Direction.Pop)
-                },
-            ) { opened ->
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(if (opened) Color.Blue else Color.Red)
-                        .testTag(if (opened) "viewer" else "source")
-                        .clickable {},
-                )
-            }
-        }
-        compose.runWithManualClock {
-            assertEquals(Color.Red, pixels("viewport").center())
-            compose.runOnIdle { preview.value = true }
-            // The page covers the middle on its way up, while its source still shows above it.
-            val opening = transitionFrame("viewport") { it.blue > 0.95f }
-            assertEquals(0f, opening[opening.width / 2, 0].blue)
-            assertEquals(Color.Blue, opening[0, opening.height - 1])
-            assertEquals(Color.Blue, opening[opening.width - 1, opening.height - 1])
-            tag("source").assertDoesNotExist()
-            compose.runOnIdle { preview.value = false }
-            advanceFrame()
-            tag("viewer").assertDoesNotExist()
-            advance(48)
-            val leaving = pixels("viewport")
-            assertEquals(0f, leaving[leaving.width / 2, 0].blue)
-            assertEquals(Color.Blue, leaving[leaving.width / 2, leaving.height - 1])
-            advance(480)
-            assertEquals(Color.Red, pixels("viewport").center())
+            advanceAndExpect(480) { assertSettled(isDetail = false) }
         }
     }
 
@@ -293,8 +244,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 motion.scaleFactor = 0f
                 sharing.value = false
             }
-            advance(32)
-            assertEquals(Color.Red, pixels("viewport").center())
+            advanceAndExpect(32) { assertEquals(Color.Red, pixels("viewport").center()) }
             assertEquals(bounds, actions.bounds())
             tag("share actions").assertDoesNotExist()
         }
@@ -329,8 +279,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         val workflows = tag("search_type_Workflows").performScrollTo()
         compose.runWithManualClock {
             workflows.performClick()
-            advance(32)
-            workflows.assertIsSelected()
+            advanceAndExpect(32) { workflows.assertIsSelected() }
             assertTrue(pixels("viewport").center().green in 0.02f..0.4f)
             val initialMeasurements = compose.runOnIdle { measurements }
             advance(48)
@@ -338,8 +287,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             assertEquals(initialMeasurements, compose.runOnIdle { measurements })
             assertEquals(fieldBounds, field.bounds())
             field.performTextReplacement("release")
-            advance(32)
-            assertEquals(Color.Red, pixels("viewport").center())
+            advanceAndExpect(32) { assertEquals(Color.Red, pixels("viewport").center()) }
             val artifacts = tag("search_type_Artifacts")
             compose.runOnIdle {
                 motion.scaleFactor = 0f
@@ -347,8 +295,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 // The held clock does not deliver a write made outside of composition by itself.
                 Snapshot.sendApplyNotifications()
             }
-            advance(32)
-            artifacts.assertIsSelected()
+            advanceAndExpect(32) { artifacts.assertIsSelected() }
             assertEquals(Color.Blue, pixels("viewport").center())
         }
     }
@@ -566,7 +513,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             enabled = enabled,
             transition = { _, to, _ ->
                 onTransition()
-                WorkspacePageTransition(if (to) Direction.Push else Direction.Pop)
+                if (to) Direction.Push else Direction.Pop
             },
             content = content,
         )

@@ -63,6 +63,7 @@ fun OkouConfirmationDialog(
                 securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
             ),
     ) {
+        SyncOkouDialogAppearance(edgeToEdge = false)
         BoxWithConstraints {
             val compact = with(LocalDensity.current) { maxHeight < 16.sp.toDp() * 12 }
             val margin = if (compact) 12.dp else 24.dp

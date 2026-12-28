@@ -2,13 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
 import ai.okou.android.rememberDestinationResumed
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -19,8 +19,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 
 data class ComposerWorkspaceFolder(val host: String, val root: String)
@@ -56,8 +54,6 @@ data class WorkspaceMentions(
     val current: () -> Boolean = { false },
 )
 
-private class WorkspaceFolderVisit(val folder: ComposerWorkspaceFolder)
-
 private val pendingSearch = WorkspaceMentions(status = UiR.string.chat_search_loading)
 private val searching = WorkspaceMentions(status = R.string.composer_paths_searching)
 
@@ -81,35 +77,17 @@ internal fun workspaceMentions(
 
     // A cached inline snapshot can predate support for the Project's connection and root.
     // Resolve once for this token, independently of subsequent keystrokes.
-    val visit = remember(editor, projectId, start) { mutableStateOf<WorkspaceFolderVisit?>(null) }
-    var discovery by remember(visit) { mutableStateOf(pendingSearch) }
-    LaunchedWhileInteractive(visit) {
-        source.invalidations
-            .onStart { emit(Unit) }
-            .collectLatest {
-                visit.value = null
-                discovery = pendingSearch
-                try {
-                    val folder =
-                        readWithBoundedRetry(source.authorized) { source.resolveFolder(projectId) }
-                    currentCoroutineContext().ensureActive()
-                    if (
-                        source.authorized() &&
-                            folder != null &&
-                            isStrictUuid(folder.host) &&
-                            folder.root.startsWith('/')
-                    ) {
-                        visit.value = WorkspaceFolderVisit(folder)
-                    } else {
-                        discovery = WorkspaceMentions()
-                    }
-                } catch (error: Exception) {
-                    discovery = source.failure(error)
-                }
+    val visit =
+        key(editor, projectId, start) {
+            mentionRead(source.invalidations, source.authorized, source.onFailure) {
+                source.resolveFolder(projectId)
             }
-    }
-    val currentVisit = visit.value ?: return discovery
-    val folder = currentVisit.folder
+        }
+    val currentVisit = visit.value ?: return pendingSearch
+    if (currentVisit.result.isFailure)
+        return WorkspaceMentions(status = R.string.composer_paths_unavailable)
+    val folder = currentVisit.result.getOrNull() ?: return WorkspaceMentions()
+    if (!isStrictUuid(folder.host) || !folder.root.startsWith('/')) return WorkspaceMentions()
     if (query == null) return pendingSearch
     val latestQuery by rememberUpdatedState(query)
     var rows by remember(currentVisit, query) { mutableStateOf(searching) }

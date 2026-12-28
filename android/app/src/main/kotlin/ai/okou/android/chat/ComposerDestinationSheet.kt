@@ -31,15 +31,19 @@ private const val CREATE_DESTINATION_KEY = "create"
 internal fun rememberWorkspaceComposerDestination(
     targetKey: String,
     projects: State<List<ConfirmedProject>>,
+    computers: @Composable () -> ProjectComputers?,
 ): ComposerDestinationPicker {
     val panel = rememberComposerDestinationPanel(targetKey)
-    return remember(panel, projects) { WorkspaceComposerDestinationPicker(panel, projects) }
+    return remember(panel, projects, computers) {
+        WorkspaceComposerDestinationPicker(panel, projects, computers)
+    }
 }
 
 @Stable
 private class WorkspaceComposerDestinationPicker(
     private val panel: MutableState<ComposerDestinationPanel?>,
     private val projects: State<List<ConfirmedProject>>,
+    private val computers: @Composable () -> ProjectComputers?,
 ) : ComposerDestinationPicker {
     override val isOpen: Boolean
         get() = panel.value != null
@@ -83,7 +87,9 @@ private class WorkspaceComposerDestinationPicker(
     @Composable
     override fun Overlay(
         selected: DraftSendDestination,
+        unavailable: Boolean,
         visible: Boolean,
+        onFolderAccessLost: (ProjectFolder) -> Unit,
         onSelect: (DraftSendDestination) -> Unit,
     ) {
         if (!visible) return
@@ -103,15 +109,21 @@ private class WorkspaceComposerDestinationPicker(
                                 ProjectCreationEditor(
                                     restoreFocus = false,
                                     initialName = selected.projectName.orEmpty(),
+                                    initialFolder = selected.folder,
+                                    initiallyRevoked = unavailable && selected.folder != null,
                                 ),
                             )
                     },
                 )
             is ComposerDestinationPanel.NewProject ->
-                CreateProjectNameDialog(
+                ProjectDestinationDialog(
                     active.editor,
-                    create = {
-                        onSelect(DraftSendDestination(projectName = it))
+                    computers = if (active.editor.needsComputers) computers() else null,
+                    selectedName = selected.projectName,
+                    selectedFolder = selected.folder,
+                    onFolderAccessLost = onFolderAccessLost,
+                    select = { name, folder ->
+                        onSelect(DraftSendDestination(projectName = name, folder = folder))
                         panel.value = null
                     },
                     dismiss = { panel.value = null },

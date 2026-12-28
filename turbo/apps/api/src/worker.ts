@@ -34,6 +34,10 @@ import { consumeChatLaunch$ } from "./signals/services/chat-launch-tail.service"
 import { getDatasetName } from "./signals/external/axiom";
 import { settleIncludingAbort } from "./signals/utils";
 
+import { VoiceUpload as VoiceUploadHandler } from "./lib/voice-upload";
+
+export class VoiceUpload extends VoiceUploadHandler {}
+
 interface WorkerBindings extends StorageBindings {
   readonly HYPERDRIVE: Hyperdrive;
   readonly CHAT_LAUNCH_PRODUCER?: string;

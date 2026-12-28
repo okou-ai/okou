@@ -1,6 +1,6 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.chat.codeDisplayText
+import ai.okou.android.chat.codeTabWidth
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -87,27 +87,46 @@ internal fun documentStructure(language: String, source: String): DocumentStruct
     return builder.nodes.takeIf { it.isNotEmpty() }?.let(::DocumentStructure)
 }
 
+// Only tabs change the distance between normalized source and display offsets. The column
+// counts code points and resets each line, while extra UTF-16 units accumulate across lines.
+private class TabOffsets(source: String) {
+    private val positions = IntArray(source.count { it == '\t' })
+    private val extra = IntArray(positions.size + 1)
+
+    init {
+        var column = 0
+        var tab = 0
+        source.forEachIndexed { index, char ->
+            when (char) {
+                '\n' -> column = 0
+                '\t' -> {
+                    val width = codeTabWidth(column)
+                    positions[tab] = index
+                    extra[tab + 1] = extra[tab] + width - 1
+                    column += width
+                    tab++
+                }
+                else -> if (!char.isLowSurrogate()) column++
+            }
+        }
+    }
+
+    fun displayOffset(position: Int): Int {
+        // TOML can visit nodes out of source order. Count tabs strictly before this position.
+        val index = positions.binarySearch(position)
+        return position + extra[if (index < 0) -index - 1 else index]
+    }
+}
+
 internal class StructureBuilder(val source: String) {
     val nodes = mutableListOf<DocumentNode>()
     private val lines = buildList {
         add(0)
         source.forEachIndexed { i, c -> if (c == '\n') add(i + 1) }
     }
-    private val displayedLines: List<Int>? =
-        if ('\t' !in source) null
-        else
-            buildList {
-                add(0)
-                codeDisplayText(source).forEachIndexed { i, c -> if (c == '\n') add(i + 1) }
-            }
+    private val tabs = if ('\t' in source) TabOffsets(source) else null
 
     fun offset(line: Int, column: Int): Int = source.offsetByCodePoints(lines[line], column)
-
-    private fun displayOffset(position: Int): Int {
-        val displayed = displayedLines ?: return position
-        val line = lines.binarySearch(position).let { if (it < 0) -it - 2 else it }
-        return displayed[line] + codeDisplayText(source.substring(lines[line], position)).length
-    }
 
     fun add(
         parent: DocumentNode?,
@@ -118,7 +137,8 @@ internal class StructureBuilder(val source: String) {
         copy: () -> String,
     ): DocumentNode {
         require(nodes.size < MaxStructureNodes)
-        val node = DocumentNode(parent, label, value, displayOffset(start), segment, copy)
+        val displayStart = tabs?.displayOffset(start) ?: start
+        val node = DocumentNode(parent, label, value, displayStart, segment, copy)
         require(node.depth < MaxStructureDepth)
         if (parent != null) parent.childCount++
         nodes += node
@@ -135,6 +155,7 @@ internal fun keySegment(key: String): String =
 // Keep slices into that text so duplicate names, escape spelling and numeric precision survive
 // copy.
 private fun StructureBuilder.formattedJson() {
+    val source = this.source
     if (source == "{}" || source == "[]" || source.first() !in "{[") return
     var position = 2
     fun children(parent: DocumentNode?, array: Boolean) {

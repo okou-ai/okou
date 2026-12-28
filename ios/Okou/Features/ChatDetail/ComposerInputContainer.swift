@@ -78,6 +78,7 @@ final class ComposerFollowupHint: UIView {
     useFill.addSubview(usePressed)
     useFill.addSubview(useLabel)
     useButton.addSubview(useFill)
+    useButton.enableOkouPointerInteraction()
     useButton.configurationUpdateHandler = { [weak usePressed] button in
       usePressed?.isHidden = !button.isHighlighted
     }

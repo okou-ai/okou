@@ -375,7 +375,7 @@ async function startCustomConnectorOAuth(
       apiBase: "api",
     }).start({
       params: { id },
-      body: { account },
+      body: { account, completion: { mode: "web" } },
       fetchOptions: { signal },
     }),
     [200],

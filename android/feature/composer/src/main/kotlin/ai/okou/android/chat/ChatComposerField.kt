@@ -8,13 +8,11 @@ import ai.okou.android.OkouHaptic
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.composer.R
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberOkouHaptics
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerOptionsPage
@@ -26,7 +24,6 @@ import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.supportsWorkspacePanes
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.contentReceiver
@@ -178,7 +175,9 @@ internal class ComposerTextController(
         return content.atSelection(editor.selection, composition)
     }
 
-    private fun pendingEdit() = pending?.takeIf { it.externalRevision == editor.externalRevision }
+    private fun pendingEdit() = pending?.takeIf {
+        it.externalRevision == editor.externalRevision.intValue
+    }
 
     fun liveMentions(committed: List<ComposerInlineMention>): List<ComposerInlineMention> {
         liveMentionsRevision
@@ -226,7 +225,9 @@ internal class ComposerTextController(
             if (this.changes.changeCount == 0) return@InputTransformation
             val edit =
                 pendingEdit()
-                    ?: committedContent()?.let { ComposerInputEdit(it, editor.externalRevision) }
+                    ?: committedContent()?.let {
+                        ComposerInputEdit(it, editor.externalRevision.intValue)
+                    }
             // A refresh can reach the model one frame before the field adopts its text.
             if (edit == null || !edit.content.text.contentEquals(originalText)) {
                 revertAllChanges()
@@ -266,7 +267,7 @@ internal class ComposerTextController(
         val content = edit.resolve(current)
         if (
             content == null ||
-                editor.externalRevision != edit.externalRevision ||
+                editor.externalRevision.intValue != edit.externalRevision ||
                 editor.text != content.text
         ) {
             if (edit.content.mentions.isNotEmpty() || current.mentions.isNotEmpty())
@@ -303,8 +304,7 @@ private class ComposerSurfaceMetrics(
     val horizontalInset: Dp,
     val canOpen: Boolean,
     val surfaceOpen: Boolean,
-    val surfaceExpansion: () -> Float,
-    val ownExpansion: () -> Float,
+    val surfaceMotion: ComposerSurfaceMotion,
     val textAlignment: Alignment,
     val textStyle: TextStyle,
     val lineHeight: Dp,
@@ -540,11 +540,13 @@ fun ChatComposerField(
     )
     destinationPicker?.Overlay(
         selected = selectedDestination,
+        unavailable = entry.destinationUnavailable,
         visible =
             canChooseDestination &&
                 state.hasDraft &&
                 dismissOverlaysToken == 0 &&
                 !dismissChatOptions,
+        onFolderAccessLost = { model.revokeDestinationFolder(target, it) },
         onSelect = { model.selectDestination(target, it) },
     )
     val editorDescription =
@@ -766,6 +768,7 @@ fun ChatComposerField(
         sendMotion?.takeOff(
             plainText = state.attachments.isEmpty() && mentions.isEmpty() && !state.hasFeedback,
             opensConversation = target.threadId == null,
+            singleLineDraft = if (shortWindow) current.entry(target).text else null,
         )
         haptics(OkouHaptic.Send)
         focus.clearFocus()
@@ -1129,27 +1132,11 @@ private fun rememberComposerSurfaceMetrics(
             (hasText ||
                 hasFeedback ||
                 tray == null && (anyEditorFocused || keepEditorOpen || hasSuggestionTarget))
-    val ownExpansion =
-        OkouComposerSurfaceDefaults.expansion(
-            surfaceOpen,
-            if (sendMotion?.flight?.hasDeparture == true) OkouMotion.send() else null,
-        )
-    // A send folds the surface on the same progress that carries its text.
-    val surfaceExpansion = {
-        if (sendMotion?.flight == null) ownExpansion.value
-        else sendMotion.composerExpansion(surfaceOpen)
-    }
-    val latestExpansion by rememberUpdatedState(surfaceExpansion)
-    val textAlignment = remember { composerTextAlignment { latestExpansion() } }
-    val reducedMotion = rememberReducedMotion()
-    val trayTarget = if (tray != null) 1f else 0f
-    val trayAnimated = animateFloatAsState(trayTarget, OkouMotion.composer(), label = "Voice tray")
-    val trayProgress = { if (reducedMotion) trayTarget else trayAnimated.value }
-    val trayGone by remember { derivedStateOf { trayAnimated.value == 0f } }
-    val shownTray =
-        retainLivePageContent(tray != null, tray).takeIf {
-            tray != null || !trayGone && !reducedMotion
-        }
+    val surfaceMotion = OkouComposerSurfaceDefaults.motion(surfaceOpen, sendMotion)
+    val textAlignment = remember(surfaceMotion) { composerTextAlignment(surfaceMotion.expansion) }
+    val trayProgress = rememberComposerSlotProgress(tray != null, "Voice tray")
+    val trayGone by remember(trayProgress) { derivedStateOf { trayProgress.value == 0f } }
+    val shownTray = retainLivePageContent(tray != null, tray).takeIf { tray != null || !trayGone }
     // Open, the editor keeps at least two lines (iOS); at one line it fills the capsule. The
     // surface moves between the two on its own progress.
     val compactTextHeight =
@@ -1178,8 +1165,7 @@ private fun rememberComposerSurfaceMetrics(
         horizontalInset = horizontalInset,
         canOpen = canOpen,
         surfaceOpen = surfaceOpen,
-        surfaceExpansion = surfaceExpansion,
-        ownExpansion = { ownExpansion.value },
+        surfaceMotion = surfaceMotion,
         textAlignment = textAlignment,
         textStyle = textStyle,
         lineHeight = lineHeight,
@@ -1191,7 +1177,7 @@ private fun rememberComposerSurfaceMetrics(
         maximumTextHeight = maximumTextHeight,
         tray = tray,
         shownTray = shownTray,
-        trayProgress = trayProgress,
+        trayProgress = { trayProgress.value },
     )
 }
 
@@ -1223,7 +1209,7 @@ private fun ComposerSurfaceBody(
                 end = metrics.horizontalInset,
             )
             .composerBottomGap(
-                metrics.surfaceExpansion,
+                metrics.surfaceMotion.expansion,
                 compact = metrics.bottomInset,
                 open = if (metrics.canOpen && !metrics.wide) OkouSpace.sm else metrics.bottomInset,
             )
@@ -1498,6 +1484,7 @@ private fun ComposerInputCard(
                     onDiscard = { controls.voice?.input?.capture?.discard() },
                     onSend = { controls.voice?.input?.capture?.finish(VoiceAction.Send) },
                     onText = { controls.voice?.input?.capture?.finish(VoiceAction.Text) },
+                    onSaveDraft = { controls.voice?.input?.capture?.finish(VoiceAction.Draft) },
                     enabled = metrics.tray != null && controls.interactive,
                 )
             }
@@ -1505,6 +1492,7 @@ private fun ComposerInputCard(
     Box(
         Modifier.fillMaxWidth()
             .onGloballyPositioned {
+                wiring.sendMotion?.placeComposerCard(it)
                 val position = it.positionInWindow()
                 val x = position.x.roundToInt()
                 val y = position.y.roundToInt()
@@ -1518,7 +1506,7 @@ private fun ComposerInputCard(
             .testTag("chat_input_card")
             // The iOS composer surface: a capsule at one line, 28 dp corners open.
             .okouComposerSurface(
-                expansion = metrics.surfaceExpansion,
+                expansion = metrics.surfaceMotion.expansion,
                 fill = okouColors.composerFill,
             ),
     ) {
@@ -1531,6 +1519,7 @@ private fun ComposerInputCard(
                 expansion = { 1f },
                 open = true,
                 modifier = Modifier.fillMaxWidth(),
+                motion = metrics.surfaceMotion,
                 openTop = 0.dp,
                 openBottom = FeedbackToolbarHeight,
                 contentInset = 0.dp,
@@ -1566,9 +1555,10 @@ private fun ComposerInputCard(
             }
         } else {
             OkouComposerSurfaceLayout(
-                expansion = metrics.surfaceExpansion,
+                expansion = metrics.surfaceMotion.expansion,
                 open = metrics.surfaceOpen,
                 modifier = Modifier.fillMaxWidth(),
+                motion = metrics.surfaceMotion,
                 // The editor pads its own text; the text keeps the iOS 17 / 62 dp.
                 openTop = OkouComposerSurfaceDefaults.OpenTop - metrics.textPadding,
                 openBottom = OkouComposerSurfaceDefaults.OpenBottom - metrics.textPadding,
@@ -1628,12 +1618,15 @@ private fun ComposerInputCard(
                         placeholderModifier = Modifier.sendHint(wiring.sendMotion),
                         placeholderLines =
                             if (controls.suggestion != null && metrics.surfaceOpen) 2 else 1,
-                        editorModifier =
+                        editorModifier = { scroll ->
                             Modifier.sendSource(
                                 wiring.sendMotion,
-                                expansion = metrics.ownExpansion,
-                                text = { wiring.controller.textLayout() },
-                            ),
+                                wiring.controller.editor.externalRevision,
+                                scroll,
+                            ) {
+                                wiring.controller.textLayout()
+                            }
+                        },
                     )
                     if (wiring.restoreFocusOnResize) {
                         LaunchedWhenInteractive(wiring.editorFocus) {

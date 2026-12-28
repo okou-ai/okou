@@ -7,6 +7,16 @@ import type { ClientDescriptor } from "./types";
 export const artifactMentionCandidatesContract: ClientDescriptor<
   typeof OriginalArtifactMentionCandidatesContract
 > = {
+  search: {
+    method: "GET",
+    path: "/api/artifact-mention-candidates",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+    },
+  },
   list: {
     method: "GET",
     path: "/api/chat-threads/:id/artifact-mention-candidates",

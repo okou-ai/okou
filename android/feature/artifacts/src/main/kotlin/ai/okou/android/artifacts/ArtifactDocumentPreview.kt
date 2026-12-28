@@ -20,8 +20,8 @@ import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.state.rememberPageStateHolder
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Intent
@@ -124,7 +124,7 @@ fun ArtifactDocumentHost(
             overlay = linked,
             chatReturn = actions.chatReturn.takeIf { root },
             standalone = standalone.takeIf { root },
-            findStore = if (root) rootFind else remember(current) { PreviewFindStore() },
+            findStore = linked?.findStore ?: rootFind,
             allowQuote = root || actions.forwardQuoteToDocumentOverlay,
             textSelectionModifier = actions.textSelectionModifier,
             pdfSelectionQuote = actions.pdfSelectionQuote,
@@ -136,7 +136,7 @@ fun ArtifactDocumentHost(
     }
     val interactive = LocalDestinationInteractive.current
     val overlay = retainLivePageContent(interactive, model.previewStore.documentOverlay)
-    val rootReading = rememberArtifactPageHolder()
+    val rootReading = rememberPageStateHolder()
     PreviewOverlayHost(
         overlays = model.previewStore.overlays,
         markdown = actions.markdown(),
