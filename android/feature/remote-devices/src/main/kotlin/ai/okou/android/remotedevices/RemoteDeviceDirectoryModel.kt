@@ -279,8 +279,8 @@ class RemoteDeviceDirectoryModel(
             isAccessDenied = Throwable::isAuthorizationLostFailure,
         )
 
-    private val orgMembersRead =
-        CoalescedRead<List<WorkspaceMemberSummary>>(
+    private val orgMembersRead: CoalescedRead<List<WorkspaceMemberSummary>> =
+        CoalescedRead(
             scope = viewModelScope,
             canRead = {
                 val current = editor
@@ -299,7 +299,11 @@ class RemoteDeviceDirectoryModel(
                 }
             },
             read = { service.orgMembers() },
+            // A resync during the last failed attempt must not restart the retry budget.
+            rerunPendingOnFailure = false,
             onSuccess = { members ->
+                // An invalidated list can drop a valid selection during reconciliation.
+                if (orgMembersRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
                 mutableState.update {
                     it.copy(
@@ -1054,8 +1058,7 @@ class RemoteDeviceDirectoryModel(
         if (invalidation.resync || invalidation.cloudUsage) {
             cloudRead.refresh()
         }
-        // A resync during the last member attempt must not queue another retry budget.
-        if (invalidation.resync) orgMembersRead.join()
+        if (invalidation.resync) orgMembersRead.refresh()
     }
 
     private fun expireStaleSnapshotsOnEntry(enteringCatalog: Boolean) {

@@ -122,6 +122,33 @@ internal class ComputerSharingMemberReadTest : ComputerSharingFixture() {
     }
 
     @Test
+    fun resyncDuringRefreshKeepsSelectionUntilTheNewMemberListArrives() = runHarness { h ->
+        val device = ownedDevice(sharing = Members(listOf(alice.userId)))
+        val session = openSharing(h, device)
+        session.toggle(bob.userId, true)
+
+        val older = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        h.service.orgMembersHandler = { older.await() }
+        resync(h)
+        val latest = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        h.service.orgMembersHandler = { latest.await() }
+        repeat(2) { resync(h) }
+        assertEquals(2, h.service.orgMemberCalls)
+
+        // Reconciling this superseded list would discard Bob from the draft.
+        runStep { older.complete(listOf(me, alice)) }
+        assertEquals(setOf(alice.userId, bob.userId), session.form.selectedIds)
+        assertTrue(h.ui.orgMembersLoading)
+
+        runStep { latest.complete(listOf(me, alice, bob, carol)) }
+        assertEquals(setOf(alice.userId, bob.userId, carol.userId), session.visible)
+        assertEquals(setOf(alice.userId, bob.userId), session.form.selectedIds)
+        assertTrue(session.form.canSave)
+        assertFalse(h.ui.orgMembersLoading)
+        assertEquals(3, h.service.orgMemberCalls)
+    }
+
+    @Test
     fun resyncAndQuickResumeShareTheMemberRetryDeadlineAndBudget() = runHarness { h ->
         openSharing(h, ownedDevice()) { throw httpError(429, retryAfter = 9) }
         advanceTimeBy(1_000)
