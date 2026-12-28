@@ -140,6 +140,7 @@ internal class DesktopSurfaceTest {
             targets.configure(both, output)
         }
         more.performClick()
+        compose.onNodeWithText("Privacy screen").assertDoesNotExist()
         compose.onNodeWithText("Displays").performClick()
         compose.onNodeWithText("Display 2\n180 × 320").assertExists()
 
@@ -164,6 +165,35 @@ internal class DesktopSurfaceTest {
             output.writeNext(wire)
             assertArrayEquals(byteArrayOf(4, 0, 0, 0, 3), wire.sent)
         }
+    }
+
+    @Test
+    fun privacyPanelKeepsConfirmedStateWhileTheMacRestartsCapture() {
+        val session = DesktopSession()
+        val targets = session.targets
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, false)
+        val first = DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true)))
+        targets.configure(first, sender)
+        targets.enablePrivacy()
+        targets.present(sender, spec, first)
+        compose.setOkouContent { ViewerMenu(null, session) { error("Unexpected reconnect") } }
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Privacy screen").performClick()
+        val toggle = compose.onNodeWithText("Cover Mac displays")
+        val black = compose.onNodeWithText("Black screen")
+        toggle.assertIsOff()
+        black.performScrollTo().performClick()
+        compose.runOnIdle { targets.configure(first.copy(epoch = 2), sender) }
+        compose.onNodeWithText("Waiting for the remote Mac…").assertExists()
+        toggle.assertIsOff().assertIsNotEnabled()
+        black.assertIsNotSelected()
+        compose.runOnIdle { targets.receivePrivacy(PrivacyStyle.Black, PrivacyEvent.Applied) }
+        black.assertIsSelected()
+        toggle.assertIsOn().performScrollTo().performClick()
+        compose.runOnIdle { targets.receivePrivacy(PrivacyStyle.Black, PrivacyEvent.Unavailable) }
+        toggle.assertIsOn().assertIsEnabled()
+        compose.onNodeWithText("Couldn’t change Privacy screen on the remote Mac.").assertExists()
     }
 
     @Test

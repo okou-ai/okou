@@ -9,9 +9,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.job
 
 /** User choices outlive the stream. Grants, input and samples belong to a single attempt. */
-internal class DesktopPreferences {
+internal class DesktopPreferences(val privacy: PrivacyPreference = PrivacyPreference()) {
     var control = true
     var resolution = CaptureLimit.FullHd
+}
+
+/** A confirmed choice survives closing the viewer, within this workspace and computer only. */
+internal class PrivacyPreference {
+    @Volatile var style = PrivacyStyle.Off
 }
 
 internal enum class ComputerSessionOrigin {
@@ -38,6 +43,7 @@ internal class ComputerViewerState {
     class Recovery(attempt: Attempt, val reason: ViewerFailure) : Page(attempt)
 
     private val mutable = MutableStateFlow<Page?>(null)
+    private val privacyScreens = mutableMapOf<String, PrivacyPreference>()
     val page = mutable.asStateFlow()
     private var connection: Job? = null
 
@@ -49,7 +55,9 @@ internal class ComputerViewerState {
     ) {
         val previous = page.value?.attempt?.takeIf { it.deviceId == deviceId }
         val history = previous?.history ?: TerminalHistory()
-        val desktop = previous?.desktop ?: DesktopPreferences()
+        val desktop =
+            previous?.desktop
+                ?: DesktopPreferences(privacyScreens.getOrPut(deviceId, ::PrivacyPreference))
         if (limit != null) desktop.resolution = limit
         replace(Verifying(Attempt(deviceId, mode, origin, history, desktop)))
     }
