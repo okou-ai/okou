@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.4](https://github.com/okou-ai/okou/compare/runner-remote-v0.38.3...runner-remote-v0.38.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** keep completion independent of telemetry and avoid replaying uncertain batches ([#60493](https://github.com/okou-ai/okou/issues/60493)) ([6325673](https://github.com/okou-ai/okou/commit/6325673c16abb1e680f9d6430c3e16b55a0547e0))
+
 ## [0.38.3](https://github.com/okou-ai/okou/compare/runner-remote-v0.38.2...runner-remote-v0.38.3) (2026-12-28)
 
 ## [0.38.2](https://github.com/okou-ai/okou/compare/runner-remote-v0.38.1...runner-remote-v0.38.2) (2026-12-25)

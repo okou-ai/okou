@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.224.2](https://github.com/okou-ai/okou/compare/android-v0.224.1...android-v0.224.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** honor history retry delays across visits and queued updates ([#60389](https://github.com/okou-ai/okou/issues/60389)) ([915ef79](https://github.com/okou-ai/okou/commit/915ef795d96ff2056c9ebdc8d7bda10477063679))
+* **android:** retire acknowledged chat edits after snapshot compaction ([#60385](https://github.com/okou-ai/okou/issues/60385)) ([fe8f0f9](https://github.com/okou-ai/okou/commit/fe8f0f9f45e1d6ccd89fe921e0965accee148873))
+
 ## [0.224.1](https://github.com/okou-ai/okou/compare/android-v0.224.0...android-v0.224.1) (2026-12-28)
 
 

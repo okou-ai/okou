@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.146.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.5...guest-agent-v0.146.6) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** keep completion independent of telemetry and avoid replaying uncertain batches ([#60493](https://github.com/okou-ai/okou/issues/60493)) ([6325673](https://github.com/okou-ai/okou/commit/6325673c16abb1e680f9d6430c3e16b55a0547e0))
+
 ## [0.146.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.4...guest-agent-v0.146.5) (2026-12-25)
 
 

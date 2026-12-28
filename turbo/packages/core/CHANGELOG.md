@@ -17,6 +17,26 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1045.0](https://github.com/okou-ai/okou/compare/core-v8.1044.0...core-v8.1045.0) (2026-12-28)
+
+
+### Features
+
+* **app:** clarify native fallback and off copy for image generation ([#60520](https://github.com/okou-ai/okou/issues/60520)) ([5f678ca](https://github.com/okou-ai/okou/commit/5f678ca4c40464327748716a49e872dad2ddc4a3))
+* **app:** fill presentation preview area behind staff feature switch ([#59716](https://github.com/okou-ai/okou/issues/59716)) ([4811662](https://github.com/okou-ai/okou/commit/4811662ce13ccc05fe1e35679a31dac3f5abb089))
+
+
+### Bug Fixes
+
+* **platform:** stop automatic redials after a bad local bridge reply ([#60476](https://github.com/okou-ai/okou/issues/60476)) ([d282363](https://github.com/okou-ai/okou/commit/d282363bbd2dba7178f8f62d86cb70f45a647e40))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.2
+
 ## [8.1044.0](https://github.com/okou-ai/okou/compare/core-v8.1043.0...core-v8.1044.0) (2026-12-28)
 
 
