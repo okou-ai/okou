@@ -232,8 +232,9 @@ internal class OkouShimmerTest {
     }
 
     @Test
-    fun nestedCreatedDestinationReleasesSharedShimmerClockWhileHostStaysResumed() {
+    fun hidingShimmerKeepsTheSpinnerInANestedThemeRunning() {
         var destinationLifecycle by mutableStateOf(Lifecycle.State.CREATED)
+        var showSpinner by mutableStateOf(false)
 
         val clock = compose.setAnimationContent {
             LiveTransitionLayer(
@@ -250,6 +251,7 @@ internal class OkouShimmerTest {
                     )
                 }
             }
+            if (showSpinner) OkouTheme(dark = true) { OkouRunningSpinner() }
         }
 
         compose.withManualClock {
@@ -259,7 +261,15 @@ internal class OkouShimmerTest {
             compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
             assertNotEquals(0L, clock.frameMillisState.longValue)
 
+            stepSnapshot { showSpinner = true }
+            clock.assertSubscribers(3)
             stepSnapshot { destinationLifecycle = Lifecycle.State.CREATED }
+            clock.assertSubscribers(1)
+            val frame = clock.frameMillisState.longValue
+            compose.drawFrame()
+            assertTrue("Spinner clock stopped", clock.frameMillisState.longValue > frame)
+
+            stepSnapshot { showSpinner = false }
             clock.assertSubscribers(0)
         }
         compose.waitForIdle()

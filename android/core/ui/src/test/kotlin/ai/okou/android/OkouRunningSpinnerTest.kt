@@ -53,32 +53,6 @@ internal class OkouRunningSpinnerTest : CoreUiActivityFixture() {
         }
     }
 
-    @Test
-    fun nestedOkouThemeReusesParentAnimationClockForShimmerAndSpinner() {
-        var innerClock: OkouAnimationClock? = null
-        var active by mutableStateOf(false)
-
-        val clock = compose.setAnimationContent {
-            OkouTheme(dark = true) {
-                innerClock = LocalOkouAnimationClock.current
-                if (active)
-                    Column {
-                        OkouRunningSpinner()
-                        OkouSkeletonBlock(Modifier.size(120.dp, 16.dp))
-                    }
-            }
-        }
-        assertSame(clock, requireNotNull(innerClock))
-
-        compose.withManualClock {
-            stepSnapshot { active = true }
-            clock.assertSubscribers(2)
-            stepSnapshot { active = false }
-            clock.assertSubscribers(0)
-        }
-        compose.waitForIdle()
-    }
-
     private fun stepSnapshot(update: () -> Unit) {
         compose.runOnUiThread { Snapshot.withMutableSnapshot { update() } }
         compose.drawFrame()
