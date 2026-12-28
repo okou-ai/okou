@@ -2647,13 +2647,18 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
         }
 
     @Test
-    fun ambiguousReplayConflictKeepsCheckingTheOriginalFirstInputAutomatically() =
+    fun ambiguousReplayConflictResumesStatusChecksImmediatelyOnReturn() =
         checkOpened(homeTarget) { service, _, model ->
+            val response = service.gate()
             service.firstWrite = {
                 if (service.firstInputs.size == 1) throw networkError("lost acceptance")
                 throw httpError(409, "CONFLICT", retryAfter = 5)
             }
             service.read = { thread, event ->
+                if (service.observations.size == 2) {
+                    response.await()
+                    throw httpError(404)
+                }
                 val disposition = if (service.observations.size == 3) Disposition.Queued else null
                 InputObservation(thread, event, disposition)
             }
@@ -2667,13 +2672,49 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertAtBoundary(5_000, 1, 2) { service.observations.size }
             assertTrue(model.messages(request.clientThreadId).single().sending)
 
+            runStep { foreground.value = false }
+            runStep { response.complete(Unit) }
             advanceAndRun(6_000)
+            assertEquals(List(2) { request.eventKey }, service.observations)
+            runStep { foreground.value = true }
             assertEquals(List(3) { request.eventKey }, service.observations)
             assertEquals(listOf(request, request), service.firstInputs)
             val confirmed = model.messages(request.clientThreadId).single()
             assertEquals(request.clientEventId, confirmed.eventId)
             assertFalse(confirmed.sending)
         }
+
+    @Test
+    fun firstInputExpiringDuringAPausedStatusReadCannotReplayAfterClockCorrection() {
+        val submitted = 1_800_000_000_000L
+        var now = submitted
+        check(wallMillis = { now }) { service, _, create ->
+            val model = openModel(create, homeTarget)
+            val response = service.gate()
+            service.firstWrite = { throw networkError("lost acceptance") }
+            service.read = { thread, event ->
+                response.await()
+                InputObservation(thread, event, null)
+            }
+            sendToNewProject(model)
+            val request = service.firstInputs.single()
+            advanceAndRun(3_000)
+            assertEquals(listOf(request.eventKey), service.observations)
+
+            runStep { foreground.value = false }
+            now += (7.days - 5.minutes).inWholeMilliseconds
+            runStep { response.complete(Unit) }
+            now = submitted
+            runStep { foreground.value = true }
+            assertEquals(List(2) { request.eventKey }, service.observations)
+            assertEquals(listOf(request), service.firstInputs)
+
+            service.read = { thread, event -> InputObservation(thread, event, Disposition.Queued) }
+            advanceAndRun(3_000)
+            assertEquals(request.clientThreadId, model.entry(homeTarget).createdThreadId)
+            assertEquals(listOf(request), service.firstInputs)
+        }
+    }
 
     @Test
     fun lossOfReadAccessStopsFirstSendWithoutRestoringAnUnconfirmedInput() =
