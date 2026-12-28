@@ -769,8 +769,8 @@ internal fun WorkspaceConversationSubpageHost(
                     .collectAsStateWithLifecycle()
             if (LocalDestinationInteractive.current) {
                 LifecycleResumeEffect(history, resourcesId) {
-                    history.invalidate(resourcesId)
-                    onPauseOrDispose {}
+                    history.setResourcesVisible(resourcesId, true)
+                    onPauseOrDispose { history.setResourcesVisible(resourcesId, false) }
                 }
             }
             val threads = models.threadsState.value

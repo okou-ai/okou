@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.286.23](https://github.com/okou-ai/okou/compare/runner-rs-v0.286.22...runner-rs-v0.286.23) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** distinguish deferred heartbeat failures after user cancellation ([#60469](https://github.com/okou-ai/okou/issues/60469)) ([1e1e115](https://github.com/okou-ai/okou/commit/1e1e1153214be732d36fb8f1534e313fb3a658cc))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.286.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.286.21...runner-rs-v0.286.22) (2026-12-28)
 
 ### Release Dependencies

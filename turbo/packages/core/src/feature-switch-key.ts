@@ -59,6 +59,7 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   PresentationTemplatePage = "presentationTemplatePage",
   PresentationColorSwatches = "presentationColorSwatches",
+  PresentationColorThemeSync = "presentationColorThemeSync",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   ChatForms = "chatForms",
   ProjectGitStatus = "projectGitStatus",

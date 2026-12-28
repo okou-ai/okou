@@ -17,6 +17,26 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1044.0](https://github.com/okou-ai/okou/compare/core-v8.1043.0...core-v8.1044.0) (2026-12-28)
+
+
+### Features
+
+* **desktop:** start in chat and manage this mac from computer ([#60337](https://github.com/okou-ai/okou/issues/60337)) ([fec324a](https://github.com/okou-ai/okou/commit/fec324ac2fa7971654fa652dd573d1802ef06710))
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Bug Fixes
+
+* **core:** preserve cancellation during node tunnel handshakes ([#60487](https://github.com/okou-ai/okou/issues/60487)) ([dc6ba9a](https://github.com/okou-ai/okou/commit/dc6ba9afb3dcb829c537e0cfc5a576c4bfe7186d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.1
+
 ## [8.1043.0](https://github.com/okou-ai/okou/compare/core-v8.1042.0...core-v8.1043.0) (2026-12-28)
 
 

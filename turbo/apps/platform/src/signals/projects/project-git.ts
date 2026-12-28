@@ -4,6 +4,8 @@ import pLimit from "p-limit";
 import { animationFrame } from "signal-timers";
 import { array, number, object, string, type infer as Infer } from "zod";
 import type { Project } from "@okouai/api-contracts/validators/projects";
+import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
+import { captureSentryLogError } from "../../lib/sentry.ts";
 import {
   ControlRefused,
   requestNodeFs$,
@@ -105,6 +107,7 @@ function createLocalPanelSignals(folder: Folder) {
   const connection$ = state<NodeFsTunnel | "offline" | "unsupported" | null>(
     null,
   );
+  const bridgeFailureReported$ = state(false);
   const reload$ = state(0);
   const status$ = computed(async (get) => {
     get(reload$);
@@ -144,6 +147,13 @@ function createLocalPanelSignals(folder: Folder) {
     );
     signal.throwIfAborted();
     if (acquired.kind === "error") {
+      if (
+        acquired.error instanceof LocalBridgeResponseError &&
+        !get(bridgeFailureReported$)
+      ) {
+        captureSentryLogError("ProjectGit", [acquired.error]);
+        set(bridgeFailureReported$, true);
+      }
       set(
         connection$,
         isHostUnsupported(acquired.error) ? "unsupported" : "offline",
@@ -163,6 +173,7 @@ function createLocalPanelSignals(folder: Folder) {
       once: true,
       signal,
     });
+    set(bridgeFailureReported$, false);
     set(connection$, {
       session: lease.session,
       ensureFresh: lease.ensureFresh,

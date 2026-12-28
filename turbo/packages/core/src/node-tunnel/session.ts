@@ -257,6 +257,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   readonly networkStats?: NodeTunnelSession["networkStats"];
   private computerRelay?: string;
 
+  private abortOpen?: (error: Error) => void;
   private pending?: PendingControl;
   private draining = false;
   private closeReason: string | null = null;
@@ -326,8 +327,16 @@ class TunnelSessionImpl implements NodeTunnelSession {
     client: NodeTunnelClientInfo,
     expectedNodeId: string,
     expectedEndpointId: string,
+    signal: AbortSignal,
   ): Promise<void> {
-    this.control = await this.link.open();
+    // Closing the link can also reject open(). Keep the first failure.
+    const opening = this.link.open();
+    const cancelled = new Promise<never>((_, reject) => {
+      this.abortOpen = reject;
+    });
+    this.control = await Promise.race([opening, cancelled]);
+    this.abortOpen = undefined;
+    signal.throwIfAborted();
     void this.receiveControl().catch(() => {
       this.close("Control stream closed", "abort");
     });
@@ -420,12 +429,18 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.welcome = { ...this.welcome, ticketExp: message.ticketExp };
   }
 
-  close(reason = "closed by client", mode?: "normal" | "abort"): void {
+  close(
+    reason = "closed by client",
+    mode?: "normal" | "abort",
+    error?: Error,
+  ): void {
     if (this.closeReason !== null) return;
     this.closeReason = reason;
+    if (error) this.abortOpen?.(error);
+    this.abortOpen = undefined;
     const pending = this.pending;
     this.pending = undefined;
-    pending?.reject(new NodeTunnelError("internal", reason));
+    pending?.reject(error ?? new NodeTunnelError("internal", reason));
     this.link.close(reason, pending ? "abort" : mode);
   }
 
@@ -465,7 +480,7 @@ export async function startTunnelSession(
     new Map(Object.entries(options.relayRegions ?? {})),
   );
   const onAbort = () => {
-    session.close("aborted", "abort");
+    session.close("aborted", "abort", options.signal.reason);
   };
   options.signal.addEventListener("abort", onAbort, { once: true });
   try {
@@ -475,7 +490,9 @@ export async function startTunnelSession(
       options.client,
       options.expectedNodeId,
       options.expectedEndpointId,
+      options.signal,
     );
+    options.signal.throwIfAborted();
     return session;
   } catch (error) {
     session.close("handshake failed", "abort");

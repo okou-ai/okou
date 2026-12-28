@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.13.0](https://github.com/okou-ai/okou/compare/host-worker-v1.12.183...host-worker-v1.13.0) (2026-12-28)
+
+
+### Features
+
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.1
+    * @okouai/core bumped to 8.1044.0
+    * @okouai/ui bumped to 1.38.11
+
 ## [1.12.183](https://github.com/okou-ai/okou/compare/host-worker-v1.12.182...host-worker-v1.12.183) (2026-12-28)
 
 

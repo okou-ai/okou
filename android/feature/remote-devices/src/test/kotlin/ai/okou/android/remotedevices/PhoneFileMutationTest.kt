@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import android.content.Intent
 import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import android.system.Os
@@ -8,6 +9,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.boolean
@@ -25,6 +27,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class PhoneFileMutationTest : PhoneFileFixture() {
+    private var onDirectoryClosed: (() -> Unit)? = null
+
     @Test
     fun explicitChangesCheckBothSelectionsAndNeverMergeOrCrossVolumes() = runTest {
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "source").toFile()
@@ -37,7 +41,6 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 },
             )
         var otherDevice = 2L
-        var onDirectoryClosed: (() -> Unit)? = null
         val phone =
             PhoneFolders(
                 { context },
@@ -211,7 +214,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                     PhoneDirectory(
                         dir,
                         1L to dir.path.hashCode().toLong(),
-                        AutoCloseable {},
+                        AutoCloseable { onDirectoryClosed?.invoke() },
                         { dir.path },
                     ) { from, to, mode ->
                         if (mode is PhoneMove.Upload && mode.expectedVersion != null) {
@@ -243,6 +246,37 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             phone.deactivate()
         }
     }
+
+    @Test
+    fun losingWriteAccessAtPublicationPreservesTheTargetAndDiscardsStaging() =
+        withWritableFolder { root, session, mount ->
+            val target = root.resolve("note.txt").apply { writeText("keep") }
+            val upload = session.transfer()
+            assertEquals(200, upload.openWrite("/$mount/note.txt").status)
+            assertEquals(200, upload.write("replacement".encodeToByteArray()))
+            val resolver = session.owner.resolver
+            val uri = resolver.persistedUriPermissions.single().uri
+            // Revoke after commitUpload's initial check, during the final parent validation.
+            afterLocalListing = {
+                resolver.releasePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            assertEquals(403, upload.open("commit").status)
+            assertTrue(resolver.persistedUriPermissions.single().isReadPermission)
+            val closed = CompletableDeferred<Unit>()
+            onDirectoryClosed = { closed.complete(Unit) }
+            upload.cancel()
+            closed.await()
+            assertEquals(listOf(target), root.listFiles()?.toList())
+            assertEquals("keep", target.readText())
+            resolver.takePersistableUriPermission(uri, flags)
+            assertEquals(403, upload.write(byteArrayOf(1)))
+            session.owner.deactivate()
+            session.owner.activate(Long.MAX_VALUE)
+            assertEquals(403, upload.open("commit").status)
+        }
 
     @Test
     fun recursiveChangesDoNotRescanAncestorsForEachChild() =

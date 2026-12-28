@@ -42,6 +42,11 @@ On a new V3 Control session, the browser on `https://app.okou.ai` can open
 use browser iroh for this page. Once open,
 authentication or dial failures end the attempt. Renewal keeps the same link.
 
+Control replies are JSON text. If the socket closes before a reply, the
+handshake deadline expires or a binary frame arrives in place of a reply,
+discard that socket and stop automatic dialing for the failed exchange.
+Fresh demand starts a new handshake with a new challenge and ticket.
+
 The resident node checks Host and Origin. It signs the newline-separated
 values `okou-loopback-v3`, local host ID, browser challenge and fresh node
 nonce with its registered iroh key. The existing connect request verifies
