@@ -368,17 +368,19 @@ internal class ConversationHistoryReadStateTest {
             val stopped = checkNotNull(visit.pendingAutomaticRead)
             visit.stopAutomaticRead()
 
-            val nextId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-            service.rowsRead = { id, cursor ->
-                if (cursor.seqId >= 53) emptyHistoryPage(cursor)
-                else historyPage(testHistoryEvent(nextId, 53, id))
+            val reply = newReplyRow(CHAT_PERSONAL)
+            service.rowsRead = { _, cursor ->
+                if (cursor.seqId < reply.seqId) historyPage(reply) else emptyHistoryPage(cursor)
             }
-            model.refreshReady()
+            val refreshed = model.refreshReady()
+            assertEquals(reply.id, refreshed.confirmation?.readBoundary?.eventId)
             runStep { visit.confirmCurrent(model) }
             assertFalse(stopped.isCompleted)
             assertEquals(0, acknowledgements)
             requestGate.release.complete(Unit)
             runStep { stopped.join() }
+            // The newer terminal must not supersede this visit's in-flight acknowledgement.
+            assertEquals(HistoryReadState.Confirmed, visit.readState.value)
             assertEachCount(1, service.markCount, acknowledgements)
 
             model.endVisit(visit)
