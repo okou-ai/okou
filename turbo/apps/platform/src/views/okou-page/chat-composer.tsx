@@ -1080,6 +1080,48 @@ function ProgressiveTemplatePreviewImage({
   );
 }
 
+const INITIAL_EAGER_THUMBNAIL_COUNT = 6;
+
+function PresentationTemplateThemePlaceholder({
+  theme,
+  className,
+}: {
+  readonly theme: PresentationTemplateThemeOption;
+  readonly className?: string;
+}) {
+  const [bg, surface, ink, , accent] = theme.colors;
+  return (
+    <div
+      aria-hidden="true"
+      data-template-theme-placeholder={theme.id}
+      className={cn(
+        "pointer-events-none absolute inset-0 flex flex-col justify-between p-[10%]",
+        className,
+      )}
+      style={{ backgroundColor: bg }}
+    >
+      <span
+        className="block h-[8%] w-[26%] rounded-full opacity-70 motion-safe:animate-pulse"
+        style={{ backgroundColor: accent }}
+      />
+      <div className="flex flex-col gap-[8%] motion-safe:animate-pulse">
+        <span
+          className="block h-[10%] w-[72%] rounded-full opacity-20"
+          style={{ backgroundColor: ink }}
+        />
+        <span
+          className="block h-[10%] w-[48%] rounded-full opacity-15"
+          style={{ backgroundColor: ink }}
+        />
+      </div>
+      <span
+        className="block h-[22%] w-full rounded-sm opacity-60 motion-safe:animate-pulse"
+        style={{ backgroundColor: surface }}
+      />
+    </div>
+  );
+}
+
 function PresentationTemplateHtmlFrame({
   html,
   title,
@@ -1146,7 +1188,6 @@ function TemplatePreviewPage({
   const { t } = useTranslation();
   const focusPreview = useSet(signals.template.focusTemplatePreviewRef$);
   const detailPreview = useGet(signals.template.openedTemplateSelection$);
-  const template = useLoadable(signals.template.openedTemplate$);
   const slideDocuments = useLoadable(
     signals.template.openedTemplateSlideDocuments$,
   );
@@ -1174,20 +1215,18 @@ function TemplatePreviewPage({
   const selectedThemeCss = selectedTheme
     ? presentationTemplateThemeCss(selectedTheme)
     : "";
-  const loadedTemplate =
-    template.state === "hasData" && template.data?.item.slug === item.slug
-      ? template.data
+  const htmlPreviewFailed = slideDocuments.state === "hasError";
+  const documents =
+    slideDocuments.state === "hasData" &&
+    slideDocuments.data?.embedUrl === item.embedUrl
+      ? slideDocuments.data.slides
       : null;
   const detailSlideCount =
-    loadedTemplate?.draft.slides.length ?? presentationTemplateSlideCount(item);
+    documents?.length ?? presentationTemplateSlideCount(item);
   const activeSlideIndex = Math.min(
     visibleDetailPreview?.index ?? 0,
     detailSlideCount - 1,
   );
-  const htmlPreviewFailed =
-    template.state === "hasError" || slideDocuments.state === "hasError";
-  const documents =
-    slideDocuments.state === "hasData" ? slideDocuments.data : null;
   const detailImageSource = presentationTemplateDetailSlideImageSource(
     item,
     activeSlideIndex,
@@ -1265,6 +1304,11 @@ function TemplatePreviewPage({
             slideCount={detailSlideCount}
             lowResolutionImage={detailLowResolutionImage}
             highResolutionImage={detailHighResolutionImage}
+            placeholderTheme={
+              needsHtmlThumbnails && activeSlideIndex > 0 && !htmlPreviewFailed
+                ? selectedTheme
+                : undefined
+            }
             documents={documents}
             hasBeats={activeSlideHasBeats}
             onAdvanceBeat={(delta) => {
@@ -1279,27 +1323,43 @@ function TemplatePreviewPage({
             onChange={selectDetailSlide}
             onKeyDown={handleDetailSlideKeyDown}
             renderThumbnail={(slideIndex) => {
+              const useThemePlaceholder =
+                slideIndex > 0 &&
+                needsHtmlThumbnails &&
+                !htmlPreviewFailed &&
+                selectedTheme !== undefined;
               return (
                 <>
-                  <img
-                    src={r2ImageTransformUrl(
-                      presentationTemplateDetailSlideImageSource(
-                        item,
-                        slideIndex,
-                        selectedTheme,
-                        htmlPreviewFailed,
-                      ),
-                      TEMPLATE_DETAIL_THUMBNAIL_PREVIEW_SIZE,
-                    )}
-                    alt=""
-                    loading="lazy"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
+                  {useThemePlaceholder ? (
+                    <PresentationTemplateThemePlaceholder
+                      theme={selectedTheme}
+                    />
+                  ) : (
+                    <img
+                      src={r2ImageTransformUrl(
+                        presentationTemplateDetailSlideImageSource(
+                          item,
+                          slideIndex,
+                          selectedTheme,
+                          htmlPreviewFailed,
+                        ),
+                        TEMPLATE_DETAIL_THUMBNAIL_PREVIEW_SIZE,
+                      )}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  )}
                   {needsHtmlThumbnails ? (
                     <PresentationTemplateHtmlFrame
-                      html={documents?.[slideIndex]?.html ?? null}
+                      html={documents?.[slideIndex]?.thumbnailHtml ?? null}
                       onFrameLoad={onFrameLoad}
-                      loading="lazy"
+                      loading={
+                        slideIndex < INITIAL_EAGER_THUMBNAIL_COUNT
+                          ? "eager"
+                          : "lazy"
+                      }
+                      className="transition-opacity duration-150 motion-reduce:transition-none"
                       title={t(
                         ($) => {
                           return $.artifacts.templates.slideThumbnail;
@@ -1368,6 +1428,7 @@ function TemplateDetailStage({
   slideCount,
   lowResolutionImage,
   highResolutionImage,
+  placeholderTheme,
   documents,
   hasBeats = false,
   onAdvanceBeat,
@@ -1385,6 +1446,7 @@ function TemplateDetailStage({
   readonly slideCount: number;
   readonly lowResolutionImage: string;
   readonly highResolutionImage: string;
+  readonly placeholderTheme?: PresentationTemplateThemeOption;
   readonly documents:
     readonly { readonly id: string; readonly html: string }[] | null;
   readonly hasBeats?: boolean;
@@ -1426,11 +1488,18 @@ function TemplateDetailStage({
           : TEMPLATE_DETAIL_STAGE
       }
     >
-      <ProgressiveTemplatePreviewImage
-        dataTestId={`${title} detail image preview`}
-        highResolutionUrl={highResolutionImage}
-        lowResolutionUrl={lowResolutionImage}
-      />
+      {placeholderTheme !== undefined ? (
+        <PresentationTemplateThemePlaceholder
+          theme={placeholderTheme}
+          className="z-20"
+        />
+      ) : (
+        <ProgressiveTemplatePreviewImage
+          dataTestId={`${title} detail image preview`}
+          highResolutionUrl={highResolutionImage}
+          lowResolutionUrl={lowResolutionImage}
+        />
+      )}
       {/* Only the active slide and its immediate neighbors stay mounted on the
           stage so stepping forward or back swaps frames that are already
           painted without holding every slide iframe in memory. */}
