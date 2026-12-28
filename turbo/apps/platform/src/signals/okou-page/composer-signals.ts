@@ -928,6 +928,7 @@ function joinAdditionalInfo(
 }
 
 interface SubmitCurrentInputOptions {
+  readonly inputState$: ComposerSubmissionSignals["inputState$"];
   readonly options: CreateComposerSignalsOptions;
   readonly workflowComposer: WorkflowComposerSignals;
   readonly voice: ComposerVoiceInputSignals;
@@ -936,6 +937,7 @@ interface SubmitCurrentInputOptions {
 }
 
 function createSubmitCurrentInput({
+  inputState$,
   options,
   workflowComposer,
   voice,
@@ -965,22 +967,15 @@ function createSubmitCurrentInput({
         signal,
       );
       signal.throwIfAborted();
-      if (
-        get(workflowComposer.feedback.items$).some((item) => {
-          return item.suggestionContext && !item.note.trim();
-        })
-      ) {
+      const input = get(inputState$);
+      if (input === "missingNote") {
         return false;
       }
       const visiblePrompt = submission.prompt.trim();
       const voiceClipIds = get(draft.voiceClipIds$);
       const attachments = await get(draft.usableAttachments$);
       signal.throwIfAborted();
-      if (
-        visiblePrompt.length === 0 &&
-        attachments.length === 0 &&
-        voiceClipIds.length === 0
-      ) {
+      if (input === "withoutInput" && attachments.length === 0) {
         return false;
       }
       const mode = get(create.mode$);
@@ -1051,6 +1046,42 @@ function createSubmitCurrentInput({
   );
 }
 
+function createPrimaryActionInvocation(
+  owner$: ComposerVoiceInputSignals["owner$"],
+  runPrimaryAction$: ComposerSubmissionSignals["activatePrimaryAction$"],
+) {
+  const invocation$ = state<{
+    readonly owner: ComposerVoiceInputOwner;
+    readonly action: ComposerPrimaryAction;
+  } | null>(null);
+  const currentInvocation$ = computed((get) => {
+    const invocation = get(invocation$);
+    return invocation !== null && invocation.owner === get(owner$)
+      ? invocation.action
+      : null;
+  });
+  const activatePrimaryAction$ = command(
+    async (
+      { get, set },
+      action: ComposerPrimaryAction,
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      const owner = get(owner$);
+      const invocation = owner && { owner, action };
+      set(invocation$, invocation);
+      return await set(runPrimaryAction$, action, signal).finally(() => {
+        // A Stop can supersede Send before the original request settles.
+        if (get(invocation$) === invocation) {
+          set(invocation$, null);
+        }
+      });
+    },
+  );
+
+  return { currentInvocation$, activatePrimaryAction$ };
+}
+
 function createComposerSubmissionSignals(
   options: CreateComposerSignalsOptions,
   eventSignals: ReturnType<typeof createComposerChatEventSignals>,
@@ -1066,16 +1097,6 @@ function createComposerSubmissionSignals(
   },
 ) {
   const { state$: voiceState$, owner$ } = voice;
-  const invocation$ = state<{
-    readonly owner: ComposerVoiceInputOwner;
-    readonly action: ComposerPrimaryAction;
-  } | null>(null);
-  const currentInvocation$ = computed((get) => {
-    const invocation = get(invocation$);
-    return invocation !== null && invocation.owner === get(owner$)
-      ? invocation.action
-      : null;
-  });
   const primaryAction = createComposerPrimaryActionSignals({
     options,
     eventSignals,
@@ -1083,6 +1104,7 @@ function createComposerSubmissionSignals(
     voiceState$,
   });
   const submitInput$ = createSubmitCurrentInput({
+    inputState$: primaryAction.inputState$,
     options,
     workflowComposer,
     voice,
@@ -1112,17 +1134,12 @@ function createComposerSubmissionSignals(
       });
     },
   );
-  const activatePrimaryAction$ = command(
+  const runPrimaryAction$ = command(
     async (
-      { get, set },
+      { set },
       action: ComposerPrimaryAction,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      signal.throwIfAborted();
-      const owner = get(owner$);
-      if (owner) {
-        set(invocation$, { owner, action });
-      }
       if (action === "stop") {
         await set(options.cancelRun$, signal);
         return true;
@@ -1141,6 +1158,9 @@ function createComposerSubmissionSignals(
       return await set(submitCurrentInput$, action, undefined, signal);
     },
   );
+
+  const { currentInvocation$, activatePrimaryAction$ } =
+    createPrimaryActionInvocation(owner$, runPrimaryAction$);
 
   const sendRecording$ = command(
     async ({ get, set }, viewSignal: AbortSignal, rootSignal: AbortSignal) => {

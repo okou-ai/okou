@@ -16,7 +16,13 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import { findButton } from "./chat-run-test-fixtures.ts";
+import {
+  createChatRunFixtures,
+  findButton,
+  findEnabledButton,
+  RUN_PATH,
+  sendText,
+} from "./chat-run-test-fixtures.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   acme,
@@ -151,6 +157,24 @@ test("a pending draft holds the Mac refresh until the server acknowledges it", a
     await expect(bridge.canRefresh()).resolves.toBeTruthy();
   });
   expect(editor).toHaveTextContent("Keep my last edit");
+});
+
+test("Mac refresh becomes available again after the sent message finishes", async () => {
+  const bridge = desktop();
+  const run = createChatRunFixtures(context).installRunChat({});
+  await setupPage({ context, path: RUN_PATH });
+  await findComposerEditor();
+  await expect(bridge.canRefresh()).resolves.toBeTruthy();
+  await sendText("Check one message");
+  await findEnabledButton("Stop");
+  await expect(bridge.canRefresh()).resolves.toBeFalsy();
+
+  run.completeRun("Work confirmed.");
+  await screen.findByText("Work confirmed.");
+  await findButton("Send");
+  await waitFor(async () => {
+    await expect(bridge.canRefresh()).resolves.toBeTruthy();
+  });
 });
 
 const localId = "b0000000-0000-4000-8000-000000000002";
