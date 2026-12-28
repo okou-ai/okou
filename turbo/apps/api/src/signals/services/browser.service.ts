@@ -26,10 +26,8 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { persistRunReminder$ } from "./run-budget-input.service";
-import {
-  publishActiveInputToRunnerGroup$,
-  publishBrowserSessionChangedSafely$,
-} from "../external/realtime";
+import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
+import { requireRunnerControl } from "../external/runner-control";
 import { settleIncludingAbort } from "../utils";
 import {
   controlBrowserOwner$,
@@ -1394,6 +1392,9 @@ function browserTakeOver(context$: ReturnType<typeof browserContext>) {
       const [run] = await get(db$)
         .select({
           runId: activeAgentRuns.runId,
+          hostname: activeAgentRuns.runnerHostname,
+          runnerId: activeAgentRuns.runnerId,
+          heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
           runnerGroup: activeAgentRuns.runnerGroup,
         })
         .from(activeAgentRuns)
@@ -1422,10 +1423,10 @@ function browserTakeOver(context$: ReturnType<typeof browserContext>) {
         );
         signal.throwIfAborted();
         if (inserted && run.runnerGroup) {
-          await set(
-            publishActiveInputToRunnerGroup$,
-            run.runnerGroup,
-            run.runId,
+          await requireRunnerControl(
+            [run],
+            { path: "runs/active-input" },
+            signal,
           );
         }
       }

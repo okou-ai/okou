@@ -258,6 +258,7 @@ function createFirewallRunHarness(
   chatCallbacks.disableVapid();
   mockClaudeCodeTokenEndpoint();
 
+  context.registerRunnerControl(hostname, runnerId, 1);
   server.use(
     http.post(
       `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,

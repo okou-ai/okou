@@ -1,7 +1,11 @@
 import {
   RUNNER_CONTROL_MAX_BODY_BYTES,
   RUNNER_CONTROL_MAX_RUNS,
+  RUNNER_CONTROL_MAX_TARGET_PAIRS,
+  runnerActiveInputSchema,
   runnerBrowserInvalidateSchema,
+  runnerCancelSchema,
+  runnerConnectorRuntimeWakeSchema,
   runnerControlResultSchema,
 } from "@okouai/api-contracts/contracts/runner-control";
 import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runner-dispatch";
@@ -11,10 +15,18 @@ import {
   RUNNER_HEARTBEAT_GENERATION_HEADER,
 } from "@okouai/api-contracts/contracts/runner-primitives";
 
+import {
+  CONNECTOR_RUNTIME_SYNC_TARGETS_MAX,
+  type ConnectorRuntimeTarget,
+  type RunnerCancellationMode,
+} from "@okouai/api-contracts/contracts/runners";
 import { env } from "../../lib/env";
+import { logger } from "../../lib/log";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import { deadlineAfter } from "../../lib/time";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
+
+const L = logger("RunnerControl");
 
 export interface RunnerControlTarget {
   readonly hostname: string;
@@ -44,10 +56,27 @@ export function resolveRunnerControlTarget(
   return { hostname, runnerPath: `/runners/${runnerId}`, heartbeatGeneration };
 }
 
+export interface RunnerControlRun extends RunnerAssignment {
+  readonly runId: string;
+}
+
+type ControlAction =
+  | { readonly path: "runs/cancel"; readonly mode: RunnerCancellationMode }
+  | { readonly path: "runs/active-input" }
+  | {
+      readonly path: "runs/browser/invalidate";
+      readonly instanceId: string | null;
+      readonly primaryWindowId?: number;
+    }
+  | {
+      readonly path: "runs/connector-runtime/wake";
+      readonly targets: readonly ConnectorRuntimeTarget[];
+    };
+
 interface RunnerControlRequest {
   readonly path:
     | "memory-warm"
-    | "runs/browser/invalidate"
+    | ControlAction["path"]
     | `runs/${string}/${"activity" | "wss-ticket"}`;
   readonly method: "GET" | "POST";
   readonly secret: string;
@@ -74,7 +103,7 @@ export function fetchRunnerControl(
       },
       body,
       cache: "no-store",
-      redirect: path === "runs/browser/invalidate" ? "manual" : "follow",
+      redirect: body === undefined ? "follow" : "manual",
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     },
   );
@@ -83,10 +112,30 @@ export function fetchRunnerControl(
 interface ControlBatch {
   readonly target: RunnerControlTarget;
   readonly runIds: string[];
+  readonly action: ControlAction;
+}
+
+function controlActions(action: ControlAction): ControlAction[] {
+  if (action.path !== "runs/connector-runtime/wake") {
+    return [action];
+  }
+  const actions: ControlAction[] = [];
+  for (
+    let i = 0;
+    i < action.targets.length;
+    i += CONNECTOR_RUNTIME_SYNC_TARGETS_MAX
+  ) {
+    actions.push({
+      path: action.path,
+      targets: action.targets.slice(i, i + CONNECTOR_RUNTIME_SYNC_TARGETS_MAX),
+    });
+  }
+  return actions;
 }
 
 function groupControlRuns(
-  runs: readonly (RunnerAssignment & { readonly runId: string })[],
+  runs: readonly RunnerControlRun[],
+  action: ControlAction,
 ) {
   const owners = new Map<
     string,
@@ -117,34 +166,47 @@ function groupControlRuns(
     }
   }
   const batches: ControlBatch[] = [];
-  for (const { target, ids } of owners.values()) {
-    const runIds = [...ids];
-    for (let i = 0; i < runIds.length; i += RUNNER_CONTROL_MAX_RUNS) {
-      batches.push({
-        target,
-        runIds: runIds.slice(i, i + RUNNER_CONTROL_MAX_RUNS),
-      });
+  for (const part of controlActions(action)) {
+    const limit =
+      part.path === "runs/connector-runtime/wake"
+        ? Math.min(
+            RUNNER_CONTROL_MAX_RUNS,
+            Math.floor(RUNNER_CONTROL_MAX_TARGET_PAIRS / part.targets.length),
+          )
+        : RUNNER_CONTROL_MAX_RUNS;
+    for (const { target, ids } of owners.values()) {
+      const runIds = [...ids];
+      for (let i = 0; i < runIds.length; i += limit) {
+        batches.push({
+          target,
+          action: part,
+          runIds: runIds.slice(i, i + limit),
+        });
+      }
     }
   }
   return { batches, unassigned, invalid };
 }
 
-interface BrowserScope {
-  readonly instanceId: string;
-  readonly primaryWindowId?: number;
-}
+const actionSchemas = Object.freeze({
+  "runs/cancel": runnerCancelSchema,
+  "runs/active-input": runnerActiveInputSchema,
+  "runs/browser/invalidate": runnerBrowserInvalidateSchema,
+  "runs/connector-runtime/wake": runnerConnectorRuntimeWakeSchema,
+});
 
-async function invalidateBatch(
+async function sendBatch(
   target: RunnerControlTarget,
   runIds: string[],
-  scope: BrowserScope,
+  action: ControlAction,
   signal: AbortSignal,
 ) {
-  const batch = runnerBrowserInvalidateSchema.safeParse({ ...scope, runIds });
+  const { path, ...params } = action;
+  const batch = actionSchemas[path].safeParse({ ...params, runIds });
   if (!batch.success) {
     return { unresolved: runIds, retry: false };
   }
-  // Even 128 UUIDs plus the instance and window fit comfortably in 64 KiB.
+  // Target slugs are bounded, but the wire limit applies to the encoded body.
   const body = JSON.stringify(batch.data);
   if (
     new TextEncoder().encode(body).byteLength > RUNNER_CONTROL_MAX_BODY_BYTES
@@ -154,7 +216,7 @@ async function invalidateBatch(
   const response = await fetchRunnerControl(
     target,
     {
-      path: "runs/browser/invalidate",
+      path,
       method: "POST",
       secret: env("OFFICIAL_RUNNER_SECRET"),
       timeoutMs: 1000,
@@ -185,25 +247,25 @@ async function invalidateBatch(
 }
 
 /** Each call has one action and one immutable scope. Never pool across sweeps. */
-export async function invalidateRunnerBrowsers(
-  runs: readonly (RunnerAssignment & { readonly runId: string })[],
-  scope: BrowserScope,
+export async function sendRunnerControl(
+  runs: readonly RunnerControlRun[],
+  action: ControlAction,
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
-  const { batches, unassigned, invalid } = groupControlRuns(runs);
+  const { batches, unassigned, invalid } = groupControlRuns(runs, action);
   const deadline = AbortSignal.any([signal, deadlineAfter(2000)]);
   let requests = 0;
   // Leave room for the Worker's other outbound connections.
   const residuals = await mapConcurrent(
     batches,
     2,
-    async ({ target, runIds }) => {
+    async ({ target, runIds, action: part }) => {
       let pending = runIds;
       for (let attempt = 0; attempt < 2 && !deadline.aborted; attempt++) {
         requests++;
         const sent = await settleIncludingAbort(
-          invalidateBatch(target, pending, scope, deadline),
+          sendBatch(target, pending, part, deadline),
         );
         signal.throwIfAborted();
         // A lost reply is safe to repeat only for the identical, idempotent scope.
@@ -221,5 +283,32 @@ export async function invalidateRunnerBrowsers(
   const unresolved = residuals.reduce((total, count) => {
     return total + count;
   }, invalid);
-  return { batches: batches.length, requests, unassigned, invalid, unresolved };
+  const result = {
+    batches: batches.length,
+    requests,
+    unassigned,
+    invalid,
+    unresolved,
+  };
+  if (unresolved > 0) {
+    L.warn("Runner control delivery incomplete", {
+      action: action.path,
+      ...result,
+    });
+  }
+  return result;
+}
+
+/** Preserve required post-commit publication errors for the calling operation. */
+export async function requireRunnerControl(
+  runs: readonly RunnerControlRun[],
+  action: ControlAction,
+  signal: AbortSignal,
+): Promise<void> {
+  const { unresolved } = await sendRunnerControl(runs, action, signal);
+  if (unresolved > 0) {
+    throw new Error(
+      `Runner control ${action.path} failed for ${unresolved} recipients`,
+    );
+  }
 }

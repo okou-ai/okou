@@ -137,7 +137,7 @@ import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksNotionRoutes } from "../webhooks-notion";
 import { workflowAutomationsRoutes } from "../workflow-automations";
-import { captureAblyBatchPublications } from "./helpers/ably-publications";
+import { runnerConnectorRuntimeWakeSchema } from "@okouai/api-contracts/contracts/runner-control";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -1455,7 +1455,7 @@ describe("connector catalog preparation", () => {
       } = createCatalogRunner();
       fixture.chatCallbacks.acceptChatObjectStorage();
       const catalogStorage = useCatalogR2Http();
-      const ablyBatches = captureAblyBatchPublications(context);
+      context.mocks.runnerControl.mockClear();
 
       const [runnerGroup] = await joinAll([
         runs.configureRunnerGroup(),
@@ -1637,30 +1637,21 @@ describe("connector catalog preparation", () => {
         outcome: "accepted",
         failureCode: null,
       });
-      expect(ablyBatches).toStrictEqual([
-        {
-          channels: [`runner-group:${runnerGroup}`],
-          messages: expect.arrayContaining([
-            {
-              name: "connector-runtime-sync",
-              encoding: "json",
-              data: {
-                runId: thirdExecution.runId,
-                target: { kind: "builtin", connectorSlug: "figma" },
-              },
-            },
-            {
-              name: "connector-runtime-sync",
-              encoding: "json",
-              data: {
-                runId: thirdExecution.runId,
-                target: { kind: "builtin", connectorSlug: "runtime" },
-              },
-            },
-          ]),
+      const wakes = context.mocks.runnerControl.mock.calls.filter(
+        ([action]) => {
+          return action === "connector-runtime/wake";
         },
-      ]);
-      expect(ablyBatches[0]?.messages).toHaveLength(2);
+      );
+      expect(wakes).toHaveLength(1);
+      const batch = runnerConnectorRuntimeWakeSchema.parse(wakes[0]?.[1]);
+      expect(batch.runIds).toStrictEqual([thirdExecution.runId]);
+      expect(batch.targets).toHaveLength(2);
+      expect(batch.targets).toStrictEqual(
+        expect.arrayContaining([
+          { kind: "builtin", connectorSlug: "figma" },
+          { kind: "builtin", connectorSlug: "runtime" },
+        ]),
+      );
       await completeRun(thirdExecution);
 
       const fourthExecution = await launchAndComplete(
@@ -1698,7 +1689,7 @@ describe("connector catalog preparation", () => {
       )(builtinConnectorManualGrantContract);
       const { fixture, runs, actor, owner, launchAndComplete } =
         createCatalogRunner();
-      const ablyBatches = captureAblyBatchPublications(context);
+      context.mocks.runnerControl.mockClear();
 
       // Slack only supplies the custom permission bundle. Reap is the only
       // connected builtin and disappears when the second release goes live.
@@ -1760,7 +1751,11 @@ describe("connector catalog preparation", () => {
 
       const initialSync = await catalog.sync();
       expect(initialSync.body.outcome).toBe("accepted");
-      expect(ablyBatches).toStrictEqual([]);
+      expect(
+        context.mocks.runnerControl.mock.calls.filter(([action]) => {
+          return action === "connector-runtime/wake";
+        }),
+      ).toStrictEqual([]);
 
       const firstExecution = await launchAndComplete(
         runnerGroup,
@@ -2850,24 +2845,22 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected a member approval for read_page");
     }
     // The shared HTTP rule must refresh even before Chat resumes the tool.
-    const ablyBatches = captureAblyBatchPublications(context);
+    context.mocks.runnerControl.mockClear();
     const callback = await saveAnswer(pending.body.requestId, {
       duration: "always",
     });
     expect(callback.message).toContain(
       `okou mcp call --elicitation-id ${pending.body.requestId} -- builtin:notion read_page`,
     );
-    expect(ablyBatches).toStrictEqual([
-      {
-        channels: [`runner-group:${run.runnerGroup}`],
-        messages: [
-          {
-            name: "connector-runtime-sync",
-            encoding: "json",
-            data: { runId: run.runId, target: notion.target },
-          },
-        ],
-      },
+    expect(
+      context.mocks.runnerControl.mock.calls.filter(([action]) => {
+        return action === "connector-runtime/wake";
+      }),
+    ).toStrictEqual([
+      [
+        "connector-runtime/wake",
+        { runIds: [run.runId], targets: [notion.target] },
+      ],
     ]);
     await expect(syncTools(account)).resolves.toMatchObject([
       {
@@ -5187,6 +5180,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(edited.body).toMatchObject(afterEdit);
 
       atMinute(10);
+      context.mocks.runnerControl.mockClear();
+      context.mocks.runnerControl.mockReturnValueOnce(
+        new HttpResponse(null, { status: 409 }),
+      );
       const cleanup = await accept(
         cronCleanupSandboxesApi.cleanup({ headers: cronHeaders }),
         [200],
@@ -5194,6 +5191,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(cleanup.body.results).toContainEqual(
         expect.objectContaining({ runId: launched.runId, status: "cleaned" }),
       );
+      expect(context.mocks.runnerControl).toHaveBeenCalledWith("cancel", {
+        runIds: [launched.runId],
+        mode: "hard",
+      });
       launched.trackedEntry.done = true;
 
       const terminal = await setup.terminalEvents(launched);
@@ -5229,7 +5230,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
 describe("browser window reconciliation", () => {
   const context = testContext();
-  const { fixtures, activeInstance, activeWindow, invalidations } =
+  const { fixtures, activeInstance, activeWindow } =
     createBrowserInvalidationFixture(context);
   beforeEach(() => {
     mockNow(START);
@@ -5510,7 +5511,6 @@ describe("browser window reconciliation", () => {
       };
       expect(invalidationsBeforeClose).toStrictEqual([[expiredNotice]]);
       expect(batches).toStrictEqual([expiredNotice]);
-      expect(invalidations()).toStrictEqual([]);
       expect((await viewAs(firstOwner, expiredChat)).status).toBe("suspended");
       expect(activeInstance(await viewAs(firstOwner, keptChat))).toBe(
         firstInstance,
@@ -5573,7 +5573,6 @@ describe("browser window reconciliation", () => {
       expect(gone.body).toMatchObject({ errors: 1, stopped: 1 });
       const notice = { runIds: [thirdChat.runId], instanceId: thirdInstance };
       expect(thirdRunner.batches).toStrictEqual([notice, notice]);
-      expect(invalidations()).toStrictEqual([]);
       expect((await viewAs(thirdOwner, thirdChat)).status).toBe("suspended");
     },
   );
@@ -6715,7 +6714,11 @@ describe("Run credit budget", () => {
     });
     const first = await start("Research a portfolio");
     await expect(first.spend(499)).resolves.toBeNull();
+    context.mocks.runnerControl.mockClear();
     const warning = await first.spend(1);
+    expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+      ["active-input", { runIds: [first.run.runId] }],
+    ]);
     expect(warning?.innerVoice).toBeTruthy();
     expect(warning?.prompt).toContain("Okou Inner Voice.");
     expect(warning?.prompt).toContain("Available credits are running low");
@@ -6727,7 +6730,9 @@ describe("Run credit budget", () => {
       first.run.runId,
       warning.eventId,
     );
+    context.mocks.runnerControl.mockClear();
     await expect(first.spend(100)).resolves.toBeNull();
+    expect(context.mocks.runnerControl.mock.calls).toStrictEqual([]);
     await fixture.completeChatRunOk(first.run.runId, first.sandboxHeaders);
 
     // 400 credits remain. The new threshold is 200, even on the same account.

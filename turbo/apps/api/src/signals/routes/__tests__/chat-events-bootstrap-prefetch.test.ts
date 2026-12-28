@@ -27,7 +27,6 @@ import {
 import { HttpResponse } from "msw";
 import { Header } from "tar";
 import { describe, expect, it, onTestFinished } from "vitest";
-import type { ApiTestMocks } from "../../../__tests__/mocks";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import {
   accept,
@@ -154,33 +153,6 @@ function installInMemoryObjectStore(context: TestContext) {
     return Promise.resolve({});
   });
   return objects;
-}
-
-interface PublishedRealtimeEvent {
-  readonly channel: string;
-  readonly topic: unknown;
-  readonly payload: unknown;
-}
-
-function publishedRealtimeEvents(
-  mocks: ApiTestMocks,
-): readonly PublishedRealtimeEvent[] {
-  const gets = mocks.ably.channelGet.mock;
-  const publishes = mocks.ably.publish.mock;
-  return publishes.calls.map((call, index) => {
-    const publishedAt = publishes.invocationCallOrder[index] ?? 0;
-    let channel = "";
-    for (const [getIndex, order] of gets.invocationCallOrder.entries()) {
-      if (order < publishedAt) {
-        channel = String(gets.calls[getIndex]?.[0] ?? "");
-      }
-    }
-    return {
-      channel,
-      topic: call[0],
-      payload: call[1],
-    };
-  });
 }
 
 describe("chat-events-bootstrap-prefetch", () => {
@@ -1006,7 +978,7 @@ describe("chat-events-bootstrap-prefetch", () => {
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const chatActor = await createLimitedFreeActor();
-      const { actor, runnerGroup } = chatActor;
+      const { actor } = chatActor;
 
       const activeRun = await chatActor.sendChatRun({
         model: null,
@@ -1043,10 +1015,8 @@ describe("chat-events-bootstrap-prefetch", () => {
         [200],
       );
 
-      expect(publishedRealtimeEvents(context.mocks)).toContainEqual({
-        channel: `runner-group:${runnerGroup}`,
-        topic: "active-input",
-        payload: { runId: activeRun.runId },
+      expect(context.mocks.runnerControl).toHaveBeenCalledWith("active-input", {
+        runIds: [activeRun.runId],
       });
       expect(polled.body).toStrictEqual({
         input: {

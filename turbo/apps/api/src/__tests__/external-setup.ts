@@ -33,6 +33,10 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // Run owners can issue public cancellation requests during teardown.
+  onTestFinished(() => {
+    server.resetHandlers();
+  });
   // Fixture teardown can reopen S3 after the environment resets in afterEach.
   // Register first so these clients close after the case finishes its API cleanup.
   onTestFinished(closeS3Clients);
@@ -53,7 +57,6 @@ afterEach(async () => {
   clearMockNow();
   clearMockedEnv();
   resetApiTestMocks();
-  server.resetHandlers();
 });
 
 afterAll(() => {

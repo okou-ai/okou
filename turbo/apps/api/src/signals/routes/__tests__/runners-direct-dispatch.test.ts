@@ -325,6 +325,11 @@ function createRunnerRegistry(defaultGroup: string) {
     ) => Response | Promise<Response>;
   }): void {
     const expectedAuth = officialRunnerHeaders().authorization;
+    context.registerRunnerControl(
+      args.hostname,
+      args.runnerId,
+      args.heartbeatGeneration,
+    );
     server.use(
       http.post(
         `https://${args.hostname}/runners/${args.runnerId}/control/runs/:runId/dispatch`,

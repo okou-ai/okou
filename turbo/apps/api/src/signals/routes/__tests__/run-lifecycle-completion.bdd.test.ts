@@ -34,7 +34,6 @@ import { runnersStartupRoutes } from "../runners-startup";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
-import { captureAblyPublications } from "./helpers/ably-publications";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { memoryArchive } from "./helpers/public-runner-memory";
@@ -636,7 +635,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         modelUsageProvider: CLAUDE_MODEL,
         debugRun: true,
       });
-      const publications = captureAblyPublications(context);
+      context.mocks.runnerControl.mockClear();
 
       const firstCancel = await setup.cancelRun(launched.runId);
       expect(firstCancel.status).toBe("cancelled");
@@ -644,10 +643,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
       ).toBe("cancelled");
 
-      expect(publications).toContainEqual({
-        channel: `runner-group:${setup.group}`,
-        name: "cancel",
-        data: { runId: launched.runId, mode: "cooperative" },
+      expect(context.mocks.runnerControl).toHaveBeenCalledWith("cancel", {
+        runIds: [launched.runId],
+        mode: "cooperative",
       });
       const terminal = await setup.terminalEvents(launched);
       expect(terminal).toMatchObject([{ eventType: "run.cancelled" }]);

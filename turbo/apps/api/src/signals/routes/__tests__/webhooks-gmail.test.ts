@@ -1635,6 +1635,7 @@ describe("POST /api/webhooks/gmail", () => {
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", group);
 
+    context.registerRunnerControl(hostname, runnerId, 1);
     server.use(
       http.post(
         `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,

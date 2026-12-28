@@ -17,11 +17,9 @@ import {
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import {
-  publishCancelToRunnerGroup$,
-  publishRunQueueChangedForOrgSafely$,
-} from "../external/realtime";
-import { settle, settleIncludingAbort, tapError } from "../utils";
+import { sendRunnerControl } from "../external/runner-control";
+import { publishRunQueueChangedForOrgSafely$ } from "../external/realtime";
+import { settle, tapError } from "../utils";
 import { expireRunTimeBudgetInput$ } from "./active-input-delivery.service";
 import { dispatchCompleteSideEffects$ } from "./agent-run-lifecycle.service";
 import type { TerminalRunCallbackSnapshot } from "./chat-run-state-read.service";
@@ -156,7 +154,6 @@ interface StaleRun {
   readonly userId: string;
   readonly status: string;
   readonly sandboxId: string | null;
-  readonly runnerGroup: string | null;
   readonly chatThreadId: string | null;
   readonly triggerSource: string | null;
   readonly modelProvider: string | null;
@@ -255,17 +252,11 @@ const cleanupSingleRun$ = command(
     signal.throwIfAborted();
 
     if (committed.previousStatus === "running" && committed.runnerGroup) {
-      const cancellation = await settleIncludingAbort(
-        set(publishCancelToRunnerGroup$, committed.runnerGroup, run.id, "hard"),
+      await sendRunnerControl(
+        [committed],
+        { path: "runs/cancel", mode: "hard" },
+        signal,
       );
-      signal.throwIfAborted();
-      if (!cancellation.ok) {
-        L.error("Failed to publish timeout cancel to runner group", {
-          runId: run.id,
-          runnerGroup: committed.runnerGroup,
-          error: cancellation.error,
-        });
-      }
     }
 
     const sideEffects = await settle(
@@ -553,7 +544,6 @@ export const cleanupSandboxes$ = command(
         status: activeAgentRuns.status,
         launchSnapshot: activeAgentRuns.launchSnapshot,
         sandboxId: activeAgentRuns.sandboxId,
-        runnerGroup: activeAgentRuns.runnerGroup,
         chatThreadId: activeAgentRuns.chatThreadId,
         triggerSource: activeAgentRuns.triggerSource,
         modelProvider: activeAgentRuns.modelProvider,

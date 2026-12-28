@@ -7,6 +7,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { cronSteerRunTimeBudgetContract } from "@okouai/api-contracts/contracts/cron";
+import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -629,6 +630,15 @@ describe("chat-events-model-overrides", () => {
   );
 });
 
+function sweepPendingInputs() {
+  return accept(
+    cronSteerClient.steer({
+      headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+    }),
+    [200],
+  );
+}
+
 describe("chat-events-budget-steer", () => {
   it(
     "chat-events-budget-steer-001 the scheduled fallback warns active Runs and skips completed Runs",
@@ -673,16 +683,15 @@ describe("chat-events-budget-steer", () => {
 
       currentTime =
         BUDGET_FALLBACK_EPOCH_MS + RUN_TIME_BUDGET_STEER_AT_MS + 60_000;
-      const cronResponse = await withMockNowForTest(currentTime, async () => {
-        return await accept(
-          cronSteerClient.steer({
-            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-          }),
-          [200],
-        );
-      });
-
+      context.mocks.runnerControl.mockClear();
+      const cronResponse = await withMockNowForTest(
+        currentTime,
+        sweepPendingInputs,
+      );
       expect(cronResponse.status).toBe(200);
+      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+        ["active-input", { runIds: [activeRun.runId] }],
+      ]);
 
       const activeThread = await fixture.chat.listThreadEvents(
         activeActor,
@@ -858,7 +867,11 @@ describe("chat-events-message-queue", () => {
       );
     }
 
+    context.mocks.runnerControl.mockClear();
     await takeOver();
+    expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+      ["active-input", { runIds: [runId] }],
+    ]);
     const handBack = randomUUID();
     await fixture.chat.requestSendEvent(
       actor,
@@ -914,6 +927,11 @@ describe("chat-events-message-queue", () => {
       });
       const execution1 = await owner.executionInput(run1.runId);
 
+      const notice = ["active-input", { runIds: [run1.runId] }];
+      context.mocks.runnerControl.mockClear();
+      context.mocks.runnerControl
+        .mockReturnValueOnce(new HttpResponse(null, { status: 503 }))
+        .mockReturnValueOnce(new HttpResponse(null, { status: 503 }));
       const queuedEventId = randomUUID();
       const queuedPrompt =
         "Okou Inner Voice. Steer this queued update directly";
@@ -926,6 +944,15 @@ describe("chat-events-message-queue", () => {
         },
         [201],
       );
+
+      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+        notice,
+        notice,
+      ]);
+      // No reconnect, heartbeat, new input or time warning between these wakes.
+      context.mocks.runnerControl.mockClear();
+      await sweepPendingInputs();
+      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([notice]);
 
       const polled = await fixture.api.nextSteerableInput(
         execution1.sandboxToken,
@@ -943,6 +970,9 @@ describe("chat-events-message-queue", () => {
         queuedEventId,
       );
       expect(steeredWhileRunning).toStrictEqual({ outcome: "steered" });
+      context.mocks.runnerControl.mockClear();
+      await sweepPendingInputs();
+      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([]);
 
       await fixture.completeChatRunOk(run1.runId, {
         authorization: `Bearer ${execution1.sandboxToken}`,
@@ -1013,6 +1043,11 @@ describe("chat-events-message-queue", () => {
         },
         [201],
       );
+      context.mocks.runnerControl.mockClear();
+      await sweepPendingInputs();
+      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+        ["active-input", { runIds: [run1.runId] }],
+      ]);
 
       const polled = await fixture.api.nextSteerableInput(
         execution1.sandboxToken,

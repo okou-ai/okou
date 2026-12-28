@@ -8,7 +8,10 @@ import {
   persistRunBudgetInput$,
   type RunBudgetCandidate,
 } from "./run-budget-input.service";
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import {
+  notifyRunningChatRunOfPendingInput$,
+  reannouncePendingInputs$,
+} from "./pending-input-notification.service";
 
 const RUN_TIME_BUDGET_LIMIT_MS = 120 * 60 * 1000;
 const RUN_TIME_BUDGET_REMAINING_MS = 5 * 60 * 1000;
@@ -78,7 +81,9 @@ export const steerRunNearTimeBudget$ = command(
   },
 );
 
-const steerOwnedRunsNearTimeBudget$ = command(
+/** Append time warnings at the same threshold as heartbeat. One subsequent
+ * pass covers both new reminders and still-pending inputs of any age. */
+export const steerRunsNearTimeBudget$ = command(
   async (
     { set },
     signal: AbortSignal,
@@ -96,23 +101,23 @@ const steerOwnedRunsNearTimeBudget$ = command(
 
     let steered = 0;
     for (const candidate of candidates) {
-      if (await set(steerRunNearTimeBudget$, candidate, signal)) {
+      if (
+        await set(
+          persistRunBudgetInput$,
+          {
+            candidate,
+            budget: { kind: "time", startedBefore },
+            createdAt,
+          },
+          signal,
+        )
+      ) {
         steered += 1;
       }
       signal.throwIfAborted();
     }
 
+    await set(reannouncePendingInputs$, signal);
     return { scanned: candidates.length, steered };
-  },
-);
-
-/**
- * Steer every chat run that reached its time budget. A run stays a candidate
- * until it ends, so an unclaimed steer is re-announced to the runner on the
- * next scan.
- */
-export const steerRunsNearTimeBudget$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    return await set(steerOwnedRunsNearTimeBudget$, signal);
   },
 );

@@ -17,12 +17,11 @@ import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishCancelToRunnerGroup$ } from "../external/realtime";
 import {
   getStripeClient,
   listAllStripeSubscriptions,
 } from "../external/stripe-client";
-import { joinAll, tapError } from "../utils";
+import { tapError } from "../utils";
 import { scheduleReleasedSlotPicks$ } from "./pick-chat-run.service";
 import { cancelClerkDeletedOwnerRuns$ } from "./agent-run-cancellation.service";
 import {
@@ -33,31 +32,13 @@ import { appendCanonicalChatEventsSql } from "./chat-event-append.service";
 import { pendingChatQueueEventCondition } from "./chat-event-queue.service";
 import { finalizeOrgMemberRemovalCleanup$ } from "./org-data.service";
 import { cancelAndRefundOrgBillingForDeletion$ } from "./org-deletion-billing.service";
-import { publishBrowserInvalidationsForRuns$ } from "./remote-runtime-wakeup.service";
+import { notifyRevokedRuns$ } from "./remote-runtime-wakeup.service";
 import { deleteFeatureGuideReceipts$ } from "./feature-guides.service";
 import { deleteWechatOwnerData$ } from "./wechat-owner-cleanup.service";
 import { deleteEmailOwnerData$ } from "./email-channel-maintenance.service";
 import { workflowScheduleRevocationRows } from "./workflow-automation-enqueue.service";
 
 const L = logger("WebhookClerkCleanup");
-
-const publishCancelBestEffort$ = command(
-  async ({ set }, runnerGroup: string | null, runId: string): Promise<void> => {
-    if (!runnerGroup) {
-      return;
-    }
-    await tapError(
-      set(publishCancelToRunnerGroup$, runnerGroup, runId, "hard"),
-      (error) => {
-        L.warn("failed to publish run cancellation", {
-          runId,
-          runnerGroup,
-          error,
-        });
-      },
-    );
-  },
-);
 
 /** Stop future dispatch without removing the owner's stored content or intent. */
 const stopClerkDeletedOwnerSchedules$ = command(
@@ -179,12 +160,7 @@ const stopClerkDeletedOwnerRuns$ = command(
     signal.throwIfAborted();
     const runs = await set(cancelClerkDeletedOwnerRuns$, owner, signal);
     signal.throwIfAborted();
-    await joinAll([
-      set(publishBrowserInvalidationsForRuns$, runs, null, signal),
-      ...runs.map((run) => {
-        return set(publishCancelBestEffort$, run.runnerGroup, run.runId);
-      }),
-    ]);
+    await set(notifyRevokedRuns$, runs, signal);
     signal.throwIfAborted();
   },
 );
@@ -309,12 +285,7 @@ export const cleanupClerkBannedUser$ = command(
     );
     // Keep runner invalidation inside the post-commit boundary observed below.
     const notifySignal = new AbortController().signal;
-    await joinAll([
-      set(publishBrowserInvalidationsForRuns$, cancelled, null, notifySignal),
-      ...cancelled.map((run) => {
-        return set(publishCancelBestEffort$, run.runnerGroup, run.runId);
-      }),
-    ]);
+    await set(notifyRevokedRuns$, cancelled, notifySignal);
     signal.throwIfAborted();
     await (async (): Promise<void> => {
       const otherAdmins = alias(orgMembersCache, "other_org_admins");
