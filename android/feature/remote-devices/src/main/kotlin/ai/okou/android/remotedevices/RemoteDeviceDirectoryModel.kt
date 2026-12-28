@@ -9,7 +9,6 @@ import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
-import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
@@ -22,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.coroutines.coroutineContext
+import kotlin.time.Clock
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -781,15 +781,11 @@ class RemoteDeviceDirectoryModel(
         fun isCurrent(): Boolean {
             if (!authorized()) return false
             val device = mutableState.value.deviceById(deviceId) ?: return false
-            val services = device.services ?: return false
+            val now = Clock.System.now()
             if (choice == RemoteDevicePolicyChoice.StopNetwork) {
-                return services.any { it.service == RemoteDevicePolicyService.FORWARD }
+                return device.isForwardAccessAllowed(now)
             }
-            if (device.primaryAccessTarget != target) return false
-            if (
-                device.resourcePolicy == null &&
-                    services.all { it.service == RemoteDevicePolicyService.FORWARD }
-            )
+            if (device.primaryAccessTarget != target || device.controlPolicy(now) == null)
                 return false
             return choice !is RemoteDevicePolicyChoice.Allow ||
                 (phone?.link?.value.allowsGrants(device) &&

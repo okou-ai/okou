@@ -40,11 +40,11 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
         val macDevice = ownedDevice(id = "dev-mac", unifiedAccess = true)
         openWith(h, controlDevice, macDevice)
         runStep { h.model.changePolicy(controlDevice.id, Allow(RemoteDeviceDuration.HOURS_24)) }
-        runStep { h.model.changePolicy(macDevice.id, StopNetwork) }
+        runStep { h.model.changePolicy(macDevice.id, Ask) }
         val expected =
             listOf(
                 Triple(controlDevice.id, Target.CONTROL, Allow(RemoteDeviceDuration.HOURS_24)),
-                Triple(macDevice.id, Target.MAC, StopNetwork),
+                Triple(macDevice.id, Target.MAC, Ask),
             )
         assertEquals(expected, h.service.policyCalls)
         assertEquals(1, h.service.reverifyCalls)

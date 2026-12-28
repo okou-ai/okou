@@ -118,6 +118,30 @@ internal class RemoteDeviceDispatchTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
+    fun stopNetworkDoesNotRetryOverANewerBlock() = runHarness { h ->
+        val first = ownedDevice(id = "first", services = listOf(forwarding))
+        val second = first.copy(id = "second")
+        openWith(h, first, second)
+        h.service.setServiceAccessHandler = { _, _, _ -> throw httpError(429, retryAfter = 9) }
+        runStep {
+            h.model.changePolicy(first.id, StopNetwork)
+            h.model.changePolicy(second.id, StopNetwork)
+        }
+        assertEquals(listOf(first.id, second.id), h.service.policyCalls.map { it.first })
+        val blocked = forwarding.copy(action = RemoteDevicePolicyAction.DENY)
+        refresh(
+            h,
+            listOf(first.copy(services = listOf(blocked)), second.copy(unifiedAccess = true)),
+        )
+        h.service.setServiceAccessHandler = { _, _, _ -> }
+        advanceTimeBy(9_000)
+        runCurrent()
+        assertEquals(listOf(first.id, second.id, second.id), h.service.policyCalls.map { it.first })
+        assertEquals(0, h.service.reverifyCalls)
+        assertTrue(h.ui.pendingPolicyDeviceIds.isEmpty())
+    }
+
+    @Test
     fun retriesSkipSharedAndRemovedComputersButStillDeleteARenamedComputer() = runHarness { h ->
         val rename = ownedDevice(id = "rename")
         val remove = ownedDevice(id = "remove")
