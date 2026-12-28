@@ -370,8 +370,8 @@ class MessageArtifactCoversTest {
             assertEquals(rejected, covers.observe(csvA).awaitResult())
             assertTrue(csvLookups.get() > csvBefore)
 
-            val pdfAfterRecheck = pdfLookups.get()
-            val csvAfterRecheck = csvLookups.get()
+            // A lookup without the CSV extension would also get the server's default 404.
+            val requestsAfterRecheck = api.server.requestCount
             val chatBPdf =
                 MessageCoverRequest(
                     "chat-b",
@@ -387,8 +387,7 @@ class MessageArtifactCoversTest {
                 )
             assertEquals(rejected, covers.observe(chatBPdf).awaitResult())
             assertEquals(rejected, covers.observe(chatBCsv).awaitResult())
-            assertEquals(pdfAfterRecheck, pdfLookups.get())
-            assertEquals(csvAfterRecheck, csvLookups.get())
+            assertEquals(requestsAfterRecheck, api.server.requestCount)
 
             val kept = covers.get(unrelatedA)
             assertEquals(MessageCoverStatus.Ready, kept.status)
