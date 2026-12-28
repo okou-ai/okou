@@ -476,6 +476,25 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun unconfirmedMarkUnreadKeepsThePreviousReadUndoAfterRollback() {
+        settledModelTest({
+            statusRead = { unreadIndicators() }
+            readWrite = { _, _ -> ReadState(CHAT_DATE) }
+            unreadWrite = { throw lostResponse() }
+        }) { service, model ->
+            model.selectFilter(Filter.Unread)
+            service.statusRead = { EmptyIndicators }
+            runRowAction(model, Action.MarkRead, settle = true)
+            val offer = checkNotNull(model.state.rowUndo)
+            model.selectFilter(Filter.Inbox)
+            service.statusRead = { throw IOException("Indicators unavailable") }
+            runRowAction(model, Action.MarkUnread, settle = true)
+            assertFalse(model.isUnread())
+            assertSame(offer, model.state.rowUndo)
+        }
+    }
+
+    @Test
     fun anUnconfirmedUnreadUndoRollsBackAndAcceptsLaterReadback() {
         val unread = unreadIndicators()
         var inverseWrites = 0
@@ -852,6 +871,15 @@ internal class ChatListRowActionsModelTest : ChatListTestFixture() {
         }
     }
 
+    private fun Service.replaceExpiredList(row: ConfirmedChat) {
+        chatSnapshotRead = { chatSnapshot(eventId = seqId(19), seqId = 19) }
+        chatArchiveRead = { ChatArchive(listOf(row)) }
+        eventsRead = { since ->
+            if (since == 17L) throw httpError(410)
+            EmptyChatEvents
+        }
+    }
+
     @Test
     fun archiveReversedInAReplacementSnapshotClearsTheOptimisticRowAndUndo() = runTest {
         for (failReadback in listOf(false, true)) {
@@ -859,25 +887,55 @@ internal class ChatListRowActionsModelTest : ChatListTestFixture() {
             withRefreshedModel(service, settle = true) { model ->
                 val original = model.singleThread
                 service.archiveWrite = { _, _, _ -> }
-                service.chatSnapshotRead = { chatSnapshot(eventId = seqId(19), seqId = 19) }
-                service.chatArchiveRead = { ChatArchive(listOf(original)) }
-                var offline = failReadback
-                service.eventsRead = { since ->
-                    if (offline) throw IOException("Readback unavailable")
-                    if (since == 17L) throw httpError(410)
-                    EmptyChatEvents
-                }
+                if (failReadback) service.eventsRead = { throw IOException("Readback unavailable") }
+                else service.replaceExpiredList(original)
 
                 runRowAction(model, Action.Archive, settle = true)
-                if (offline) {
+                if (failReadback) {
                     assertTrue(model.singleThread.archived)
                     assertEquals(Action.Archive, model.state.rowUndo?.action)
-                    offline = false
+                    service.replaceExpiredList(original)
                     refreshList(model, settle = true)
                 }
                 assertEquals(Phase.Ready, model.state.listPhase)
                 assertFalse(model.singleThread.archived)
                 assertNull(model.state.rowUndo)
+            }
+        }
+    }
+
+    @Test
+    fun rejectedActionRechecksArchiveUndoAgainstTheSnapshotReceivedDuringTheWrite() = runTest {
+        for (action in listOf(Action.Unarchive, Action.MarkUnread)) {
+            for (archived in listOf(false, true)) {
+                val service = Service()
+                withRefreshedModel(service, settle = true) { model ->
+                    service.archiveWrite = { _, _, _ -> }
+                    service.eventsRead = { throw IOException("Readback unavailable") }
+                    val offer = archiveForUndo(model)
+                    model.selectFilter(Filter.Archived)
+
+                    val write = gate()
+                    suspend fun reject(): Nothing {
+                        write.await()
+                        throw httpError(400)
+                    }
+                    service.archiveWrite = { _, _, _ -> reject() }
+                    service.unreadWrite = { reject() }
+                    service.statusRead = { throw IOException("Indicators unavailable") }
+                    service.replaceExpiredList(model.singleConfirmed.copy(archived = archived))
+                    runRowAction(model, action)
+                    refreshList(model, settle = true)
+                    assertEquals(action, model.state.pendingRowActions[CHAT_PERSONAL])
+                    assertEquals(archived, model.singleConfirmed.archived)
+
+                    release(write, settle = true)
+                    assertTrue(model.state.pendingRowActions.isEmpty())
+                    assertEquals(action, model.state.failedRowAction?.action)
+                    assertEquals(archived, model.singleThread.archived)
+                    if (archived) assertSame(offer, model.state.rowUndo)
+                    else assertNull(model.state.rowUndo)
+                }
             }
         }
     }

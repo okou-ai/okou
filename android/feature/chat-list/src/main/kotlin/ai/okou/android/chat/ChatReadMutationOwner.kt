@@ -215,8 +215,7 @@ internal class ChatReadMutationOwner(
     }
 
     private fun releasePending(threadId: String) {
-        val state = mutable.value
-        mutable.value = state.copy(pendingRowActions = state.pendingRowActions - threadId)
+        mutable.value = mutable.value.releasePendingRowAction(threadId)
     }
 
     private suspend fun writeReadIntent(
@@ -610,6 +609,13 @@ private fun ChatListUiState.hasConfirmedUnread(threadId: String): Boolean =
     displayUnreadAt?.containsKey(threadId) == true &&
         isUnread(threadId) &&
         threads.any { it.id == threadId && it.hidden != true && it.muted != true }
+
+// A refresh can invalidate an offer while the pending action disables Undo. A read intent
+// can still roll back after the action ends, so let its indicator readback settle read offers.
+internal fun ChatListUiState.releasePendingRowAction(threadId: String) =
+    copy(pendingRowActions = pendingRowActions - threadId).pruneInvalidUndo {
+        it.threadId == threadId && (it.action.updatesChat || threadId !in readIntents)
+    }
 
 internal fun ChatListUiState.pruneInvalidUndo(
     shouldValidate: (ChatRowUndo) -> Boolean,

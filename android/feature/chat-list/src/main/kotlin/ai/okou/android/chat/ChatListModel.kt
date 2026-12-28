@@ -1135,9 +1135,7 @@ class ChatListModel(
                     val currentState = mutable.value
                     val released =
                         if (releasePending) {
-                            currentState
-                                .copy(pendingRowActions = currentState.pendingRowActions - threadId)
-                                .releaseWriteLocks()
+                            currentState.releasePendingRowAction(threadId).releaseWriteLocks()
                         } else {
                             currentState.releaseWriteLocks()
                         }
