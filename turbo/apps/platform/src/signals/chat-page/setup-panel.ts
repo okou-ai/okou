@@ -16,7 +16,7 @@ import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-insta
 import { setupBrowserPanel$ } from "./browser-panel.ts";
 import { command, computed } from "ccstate";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
+import { hasToolLocation$, setupToolPanel$ } from "./tool-panel.ts";
 import { panelSearchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
@@ -121,7 +121,7 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (kind === "browser" && typeof threadId === "string") {
     set(setupBrowserPanel$, threadId, signal);
   }
-  if (get(toolPanel$)) {
+  if (get(hasToolLocation$)) {
     await set(setupToolPanel$, signal);
     return;
   }

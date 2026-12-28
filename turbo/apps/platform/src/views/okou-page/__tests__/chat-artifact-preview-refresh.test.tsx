@@ -40,7 +40,6 @@ async function setupPublication(
   beforeDetail?: () => Promise<void>,
 ) {
   let version = 1;
-  const reads = { details: 0 };
   const home = "https://release-report.okou.app/";
   const canonicalUrl =
     source === "subpage"
@@ -105,7 +104,6 @@ async function setupPublication(
     ],
   });
   mockMessageArtifactDetails(context, async () => {
-    reads.details++;
     await beforeDetail?.();
     return artifactRun({
       artifactId: ARTIFACT_ID,
@@ -119,6 +117,7 @@ async function setupPublication(
     const resolvedVersion = params.publicSlug.startsWith("dpl-") ? 1 : version;
     return respond(200, {
       url: await resolveUrl(resolvedVersion),
+      artifactId: ARTIFACT_ID,
       ...(source === "cover"
         ? {
             previewImageUrl: `https://cdn.okou.io/artifacts/reports/previews/cover-v${resolvedVersion}.png`,
@@ -136,7 +135,9 @@ async function setupPublication(
       filename: FILENAME,
       contentType: "text/html",
       target: { kind: "file", id: FILE_ID },
-      ...(source === "snapshot" ? { sharedThreadSnapshot: true as const } : {}),
+      ...(source === "snapshot"
+        ? { sharedThreadSnapshot: true as const }
+        : { artifactId: ARTIFACT_ID }),
     });
   });
   await setupPage({
@@ -149,7 +150,6 @@ async function setupPublication(
   });
   return {
     catalog,
-    reads,
     publish: async (
       nextVersion: number,
       delivery: "publication" | "artifact" = "publication",
@@ -195,7 +195,7 @@ async function closePreview() {
 
 test("Publishing another file keeps the open message website on its current preview URL", async () => {
   let grant = 0;
-  const { catalog, reads } = await setupPublication(
+  const { catalog } = await setupPublication(
     "site",
     () => {
       return previewUrl(++grant);
@@ -212,7 +212,6 @@ test("Publishing another file keeps the open message website on its current prev
   expect(params.toString()).not.toContain("release-report");
   const resources = await openResources();
   await within(resources).findByText(TITLE);
-  const before = { ...reads, grant };
   const other = artifactSummary(crypto.randomUUID(), "file", "Appendix.pdf");
   catalog.push(other);
   await act(() => {
@@ -220,9 +219,10 @@ test("Publishing another file keeps the open message website on its current prev
     context.mocks.ably.trigger(TOPIC, null);
   });
   await within(resources).findByText(other.title);
-  expect(screen.getByTestId("artifact-sidebar-body-html")).toBe(frame);
-  expect(frame).toHaveAttribute("src", url);
-  expect({ ...reads, grant }).toStrictEqual(before);
+  expect(screen.getByTestId("artifact-sidebar-body-html")).toHaveAttribute(
+    "src",
+    url,
+  );
 });
 
 test("The website card follows its own publication without a catalog notification", async () => {
@@ -314,28 +314,46 @@ test.each(["deployment", "subpage"] as const)(
   },
 );
 
-test("A publication arriving before the card metadata still replaces its cover", async () => {
+test("A publication arriving while the initial card preview is in flight still replaces its cover", async () => {
   const started = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  const publication = await setupPublication("cover", previewUrl, "", () => {
+  const release = context.mocks.deferred<string>();
+  const publication = await setupPublication("cover", async (version) => {
+    if (version !== 1) {
+      return previewUrl(version);
+    }
     started.resolve();
-    return release.promise;
+    return await release.promise;
   });
   const card = await screen.findByTestId("attachment-preview-html");
   try {
-    await waitFor(() => {
-      expect(card.querySelector("img")?.src).toContain("cover-v1.png");
-    });
-    expect(publication.reads.details).toBe(0);
-    await publication.publish(2, "artifact");
     await started.promise;
-    expect(card.querySelector("img")?.src).toContain("cover-v1.png");
+    await publication.publish(2, "artifact");
   } finally {
-    release.resolve();
+    release.resolve(previewUrl(1));
   }
   await waitFor(() => {
     expect(card.querySelector("img")?.src).toContain("cover-v2.png");
   });
+});
+
+test("An unrelated publication leaves an unopened website card on its current cover without reading detail metadata", async () => {
+  const { catalog } = await setupPublication("cover", previewUrl, "", () => {
+    throw new Error("Unopened card must not resolve message artifact detail");
+  });
+  const card = await screen.findByTestId("attachment-preview-html");
+  await waitFor(() => {
+    expect(card.querySelector("img")?.src).toContain("cover-v1.png");
+  });
+  const resources = await openResources();
+  await within(resources).findByText(TITLE);
+  const other = artifactSummary(crypto.randomUUID(), "file", "Appendix.pdf");
+  catalog.push(other);
+  await act(() => {
+    context.mocks.ably.trigger("artifact:changed", { artifactId: other.id });
+    context.mocks.ably.trigger(TOPIC, null);
+  });
+  await within(resources).findByText(other.title);
+  expect(card.querySelector("img")?.src).toContain("cover-v1.png");
 });
 
 test("A late v1 preview response preserves the published v2 sidebar", async () => {

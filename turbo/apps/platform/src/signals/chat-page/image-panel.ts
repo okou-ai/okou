@@ -101,13 +101,9 @@ const readGallery$ = command(
     );
     signal.throwIfAborted();
     // Unavailable siblings must not block an independently resolved image.
-    const ids = [...candidates.keys()];
-    return entries.flatMap((entry, index) => {
+    return entries.flatMap((entry) => {
       if (entry.status === "rejected") {
         throwIfAbort(entry.reason);
-        if (ids[index] === location.imageId) {
-          throw entry.reason;
-        }
         return [];
       }
       return entry.value ? [entry.value] : [];
@@ -116,23 +112,20 @@ const readGallery$ = command(
 );
 
 type Gallery = Awaited<ReturnType<typeof readGallery$.write>>;
-const snapshot$ = state<Gallery | null>(null);
-const request$ = state<Promise<Gallery> | null>(null);
-export const imageGalleryRequest$ = computed((get) => {
-  return get(request$);
-});
+const gallery$ = state<Gallery | undefined>(undefined);
 export const imagePanel$ = computed((get) => {
   const location = get(imageLocation$);
   if (!location) {
     return null;
   }
-  const images = get(snapshot$);
+  const images = get(gallery$);
   const index =
     images?.findIndex(({ id }) => {
       return id === location.imageId;
     }) ?? -1;
   return {
     threadId: location.threadId,
+    loading: images === undefined,
     current: images?.[index]?.ref,
     thumbnails:
       images && images.length > 1 && index >= 0 && get(imagePanelThumbnails$)
@@ -144,20 +137,19 @@ export const imagePanel$ = computed((get) => {
   };
 });
 
-const selection$ = state<{ url: string; ownerSignal: AbortSignal } | null>(
-  null,
-);
+interface ImageSession {
+  readonly signal: AbortSignal;
+}
+
+const imageSession$ = state<ImageSession | null>(null);
 export const readImageOwner$ = command(({ get }) => {
-  const selection = get(selection$);
-  return selection && selection.url === get(imagePanel$)?.current?.url
-    ? selection.ownerSignal
-    : undefined;
+  return get(imageSession$)?.signal;
 });
 export const selectGalleryImage$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const ref = get(imagePanel$)?.current;
     const owner = set(resetImage$, signal);
-    set(selection$, ref ? { url: ref.url, ownerSignal: owner } : null);
+    set(imageSession$, ref ? { signal: owner } : null);
     set(imagePanelCanvas.reset$);
     if (ref) {
       set(
@@ -183,18 +175,15 @@ export const setupImagePanel$ = command(
     signal.addEventListener(
       "abort",
       () => {
-        set(request$, null);
-        set(snapshot$, null);
-        set(selection$, null);
+        set(gallery$, undefined);
+        set(imageSession$, null);
         set(fullscreen$, false);
       },
       { once: true },
     );
-    const request = set(readGallery$, location, signal);
-    set(request$, request);
-    const gallery = await request;
+    const gallery = await set(readGallery$, location, signal);
     signal.throwIfAborted();
-    set(snapshot$, gallery);
+    set(gallery$, gallery);
     set(selectGalleryImage$, signal);
   },
 );

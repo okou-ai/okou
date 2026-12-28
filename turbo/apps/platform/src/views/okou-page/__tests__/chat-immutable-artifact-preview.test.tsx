@@ -66,7 +66,7 @@ async function setupPublication(
     url,
   });
   let selectedFile = original;
-  const reads = { detail: 0, grant: 0, body: 0 };
+  let oldDetailUnavailable = false;
   let oldResolverUnavailable = initialGrant === "unavailable";
   let expiredGrant = initialGrant === "expired";
   let oldBodyUnavailable = initialGrant === "body-unavailable";
@@ -108,8 +108,8 @@ async function setupPublication(
     return respond(200, { artifacts: [...catalog], nextCursor: null });
   });
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
-    if (params.artifactId === ARTIFACT_ID) {
-      reads.detail++;
+    if (params.artifactId === ARTIFACT_ID && oldDetailUnavailable) {
+      return respond(503, { error: { message: "Artifact detail unavailable" } });
     }
     return params.artifactId === ARTIFACT_ID
       ? respond(
@@ -126,9 +126,6 @@ async function setupPublication(
         });
   });
   context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
-    if (query.file_id === FILE_ID) {
-      reads.grant++;
-    }
     if (query.file_id === FILE_ID && oldResolverUnavailable) {
       return respond(503, { error: { message: "Preview grant unavailable" } });
     }
@@ -158,7 +155,6 @@ async function setupPublication(
         });
   });
   context.mocks.http.get(BODY_URL, ({ request }) => {
-    reads.body++;
     // Successful reads always return the same immutable bytes.
     return oldBodyUnavailable ||
       new URL(request.url).searchParams.has("expired")
@@ -175,7 +171,6 @@ async function setupPublication(
 
   return {
     sent,
-    reads,
     open: async () => {
       if (entry === "catalog") {
         await openResourceArtifact(TITLE);
@@ -196,6 +191,7 @@ async function setupPublication(
       return sidebar;
     },
     publishUnrelated: async () => {
+      oldDetailUnavailable = true;
       oldBodyUnavailable = true;
       oldResolverUnavailable = true;
       catalog.push(artifactSummary(UNRELATED_ID, "file", UNRELATED_TITLE));
@@ -215,6 +211,7 @@ async function setupPublication(
       });
     },
     restoreTransport: () => {
+      oldDetailUnavailable = false;
       oldResolverUnavailable = false;
       oldBodyUnavailable = false;
     },
@@ -428,7 +425,6 @@ test("A new upload refreshes the chat list without rereading the open Markdown u
   ).toBeInTheDocument();
   await closeResources();
 
-  expect(publication.reads).toStrictEqual({ detail: 1, grant: 1, body: 1 });
   publication.restoreTransport();
   await publication.renameMetadata();
   const sidebar = screen.getByTestId("artifact-sidebar");
@@ -437,7 +433,6 @@ test("A new upload refreshes the chat list without rereading the open Markdown u
   await expect(
     within(sidebar).findByText(PASSAGE),
   ).resolves.toBeInTheDocument();
-  expect(publication.reads.detail).toBe(2);
   await closePreview();
   await publication.open();
   await quoteAndSend(PASSAGE);

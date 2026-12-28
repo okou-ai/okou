@@ -435,6 +435,7 @@ describe("sandbox hosted previews", () => {
     const cover = ownerFirst.body.previewImageUrl ?? "";
     expect(ownerFirst.body.url).toMatch(/^https:\/\/pv-/u);
     expect(ownerFirst.body.expiresAt).not.toBeNull();
+    expect(ownerFirst.body.artifactId).toBeTruthy();
     expect(cover).toContain(`/${env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")}/`);
     expect(ownerRepeat.body).toStrictEqual(ownerFirst.body);
     expect(outsiderPublic.body).toStrictEqual({

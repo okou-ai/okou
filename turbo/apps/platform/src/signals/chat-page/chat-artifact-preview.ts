@@ -78,20 +78,24 @@ export function createMessageArtifactReads(
   };
 }
 
-/** Each live preview checks its own detail, including an in-flight first read. */
+/** Each live preview matches its own artifact ID without forcing an unread detail lookup. */
 export function createArtifactSubscription(
   reads: MessageArtifactReads,
-  refreshPreview$?: Command<void, []>,
+  options: {
+    readonly artifactId$: Computed<Promise<string | undefined>>;
+    readonly refreshPreview$?: Command<void, []>;
+  },
 ) {
+  const { artifactId$, refreshPreview$ } = options;
   const onChanged$ = command(
     async ({ get, set }, payload: unknown, signal: AbortSignal) => {
       const change = artifactChangedPayloadSchema.safeParse(payload);
       if (!change.success) {
         return false;
       }
-      const detail = await get(reads.detail$);
+      const artifactId = await get(artifactId$);
       signal.throwIfAborted();
-      if (detail?.owner?.artifactId === change.data.artifactId) {
+      if (artifactId === change.data.artifactId) {
         set(reads.reload$);
         if (refreshPreview$) {
           set(refreshPreview$);

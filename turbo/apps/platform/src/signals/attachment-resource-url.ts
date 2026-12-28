@@ -35,6 +35,8 @@ interface AttachmentPresignedToken {
   readonly contentType?: string;
   /** Independent screenshot or video poster, resolved separately from HTML. */
   readonly previewImageUrl?: string | null;
+  /** Stable catalog artifact ID for matching `artifact:changed` notifications. */
+  readonly artifactId?: string;
   /** Stable resource identity returned while resolving an artifact reference. */
   readonly artifactShareIdentity?: ArtifactShareIdentity;
   /**
@@ -75,6 +77,9 @@ async function readArtifactReferenceToken(
     expiresAt: response.body.expiresAt,
     contentType: response.body.contentType,
     previewImageUrl: response.body.previewImageUrl,
+    ...(response.body.artifactId
+      ? { artifactId: response.body.artifactId }
+      : {}),
     artifactShareIdentity: {
       ...(response.body.artifactId
         ? { artifactId: response.body.artifactId }
@@ -155,6 +160,9 @@ async function readHostedSiteToken(
     token: response.body.expiresAt === null ? url : resource.href,
     expiresAt: response.body.expiresAt,
     previewImageUrl: response.body.previewImageUrl,
+    ...(response.body.artifactId
+      ? { artifactId: response.body.artifactId }
+      : {}),
     publicUrl: url,
   };
 }
@@ -297,6 +305,7 @@ export async function resolveSidebarPreview(
       contentType: contentType ?? token?.contentType,
     }),
     shareUrl: token ? token.publicUrl : url,
+    artifactId: token?.artifactId,
     artifactShareIdentity: token?.artifactShareIdentity,
   };
 }

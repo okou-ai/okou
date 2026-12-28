@@ -8,8 +8,15 @@ import { command } from "ccstate";
 import { uuid } from "zod";
 import { and, eq, isNull } from "drizzle-orm";
 import { hostedDeployments, hostedSites } from "@okouai/db/runtime/hosted-site";
+import { presentationArtifacts } from "@okouai/db/schema/artifact";
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import { nowDate } from "../../lib/time";
+import {
+  hostedSiteDirectArtifact,
+  hostedSiteDirectArtifactJoin,
+  hostedSitePresentationArtifact,
+  hostedSitePresentationArtifactJoin,
+} from "./hosted-site-artifact.service";
 import { resolveHostedPreviewCover$ } from "./hosted-preview.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { db$ } from "../external/db";
@@ -54,11 +61,28 @@ const readableHostedSite$ = command(
       ? parsedDeployment.data
       : undefined;
     const [row] = await get(db$)
-      .select({ site: hostedSites, deployment: hostedDeployments })
+      .select({
+        site: hostedSites,
+        deployment: hostedDeployments,
+        directArtifactId: hostedSiteDirectArtifact.id,
+        presentationArtifactId: hostedSitePresentationArtifact.id,
+      })
       .from(hostedSites)
       .innerJoin(
         hostedDeployments,
         eq(hostedDeployments.siteId, hostedSites.id),
+      )
+      .leftJoin(
+        hostedSiteDirectArtifact,
+        hostedSiteDirectArtifactJoin({ activeOnly: true }),
+      )
+      .leftJoin(
+        presentationArtifacts,
+        eq(presentationArtifacts.hostedSiteId, hostedSites.id),
+      )
+      .leftJoin(
+        hostedSitePresentationArtifact,
+        hostedSitePresentationArtifactJoin({ activeOnly: true }),
       )
       .where(
         and(
@@ -180,9 +204,14 @@ export const resolveHostedSitePreview$ = command(
             },
             signal,
           );
+    const artifactId =
+      policy.visibility !== "public" || row.site.userId === args.userId
+        ? (row.directArtifactId ?? row.presentationArtifactId ?? undefined)
+        : undefined;
     return {
       ...target,
       ...(image ? { previewImageUrl: image.url } : {}),
+      ...(artifactId ? { artifactId } : {}),
     };
   },
 );

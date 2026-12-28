@@ -9,7 +9,6 @@ import {
 import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
-  imageGalleryRequest$,
   imagePanelCanvas,
   navigateGallery$,
   readImageOwner$,
@@ -27,11 +26,8 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
   const close = useClosePanel(closeWorkspacePanel$);
   const toggle = useSet(toggleImageFullscreen$);
   const move = useSet(navigateGallery$);
-  const { current, previous, next, thumbnails, threadId, fullscreen } = panel;
-  const gallery = useLoadable(imageGalleryRequest$);
-  const loading =
-    gallery.state === "loading" ||
-    (gallery.state === "hasData" && gallery.data === null);
+  const { current, loading, previous, next, thumbnails, threadId, fullscreen } =
+    panel;
   const detail = useLoadable(current?.artifactReads.item$ ?? emptyPreviewItem$);
   if (!current) {
     return (

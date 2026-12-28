@@ -168,11 +168,18 @@ export function createArtifactCardSignalsRegistry(
     },
     ({ descriptor, reads }) => {
       const card = createArtifactSignals(descriptor, reads);
-      // Text links have no running preview. Never resolve an unopened link
-      // just to find out whether an Ably message belongs to it.
+      // Text links have no running preview. Match live cards against the
+      // artifact ID already resolved with their preview grant instead of
+      // forcing an unread detail lookup on unrelated publication notices.
+      const artifactId$ = computed(async (get) => {
+        return (await get(card.presignedToken$))?.artifactId;
+      });
       const subscribe$ =
         !descriptor.linkOnly && shouldRefreshArtifactPreview(card.kind)
-          ? createArtifactSubscription(reads, card.refresh$)
+          ? createArtifactSubscription(reads, {
+              artifactId$,
+              refreshPreview$: card.refresh$,
+            })
           : noSubscription$;
       return { ...card, subscribe$ };
     },
