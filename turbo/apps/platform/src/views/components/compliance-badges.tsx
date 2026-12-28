@@ -129,7 +129,9 @@ export function ComplianceBadges({
             >
               <item.icon
                 className={
-                  quiet ? "size-3 shrink-0 text-gray-500" : "text-foreground"
+                  quiet
+                    ? "size-3 shrink-0 text-muted-foreground"
+                    : "text-foreground"
                 }
                 aria-hidden="true"
               />

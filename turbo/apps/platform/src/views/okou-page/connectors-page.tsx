@@ -134,7 +134,7 @@ function ConnectorsScopeCount({
   // The count pairs its own line height: an arbitrary font size carries none,
   // and the segment must not take its box from an ancestor.
   return (
-    <span className="text-[11px]/4 tabular-nums text-muted-foreground/70">
+    <span className="text-[11px]/4 tabular-nums text-muted-foreground">
       {numberFormat.format(count.data)}
     </span>
   );
@@ -315,7 +315,7 @@ function DirectoryCategoryFilterMenu({
                       {section.menuLabel}
                     </span>
                     {total !== undefined && (
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground/70">
+                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                         {total}
                       </span>
                     )}

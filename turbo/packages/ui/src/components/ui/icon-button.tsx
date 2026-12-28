@@ -9,7 +9,7 @@ import {
 import { Tooltip, TooltipContent, type TooltipHint } from "./tooltip";
 
 const ICON_BUTTON_CLASS =
-  "flex size-9 items-center justify-center rounded-lg transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "relative flex size-9 items-center justify-center rounded-lg transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1";
 
 const DEFERRED_TOOLTIP_DELAY_MS = 200;
 

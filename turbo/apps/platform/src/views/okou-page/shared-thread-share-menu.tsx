@@ -56,11 +56,7 @@ export function MessageShareMenu({
                 variant="quiet"
                 size={copied ? "xs" : "icon-xs"}
                 iconSize="sm"
-                className={
-                  copied
-                    ? "gap-1 px-1.5 text-muted-foreground"
-                    : "text-muted-foreground/60"
-                }
+                className={copied ? "gap-1 px-1.5" : undefined}
                 aria-label={copied ? copiedLabel : label}
                 data-testid="chat-message-share"
               >
