@@ -67,10 +67,9 @@ unfinished handoff. Returning restores the prior tab.
 
 Only owners manage `Sharing` from the overflow. Choose `Only me`, workspace
 viewers or workspace editors. Explain that unsharing removes others’ access.
-Retain the selection and enable Save only for a difference from a known role.
-If access changes, require a fresh save. After an uncertain result keep the
-choice pending confirmation. Reflect confirmed visibility in detail and
-catalog.
+Follow the [sharing edit rules](../shared/state-and-feedback.md#sharing-edits)
+when the role changes. After an uncertain result keep the choice pending
+confirmation. Reflect confirmed visibility in detail and catalog.
 
 - Viewers can read files and instructions, run the workflow and manage their
   own automations. Editors can also change content.
@@ -203,7 +202,8 @@ comparing equivalent durations or preset and saved cron spellings.
 - Check scope, private overrides, renamed commands and draft handoff without
   sending.
 - Check import privacy, expiry and separate copy and result recovery.
-- Check viewer, editor and owner access, including revocation with a draft.
+- Check viewer, editor and owner access, including a role change during a
+  sharing edit and revocation with a draft.
 - Verify file limits, replacement review, cancellation and conflicting changes.
 - Verify paused creation, explicit all-mail selection and connection recovery.
 - Check invalid dates, repeated or missing local times, expired occurrences and
