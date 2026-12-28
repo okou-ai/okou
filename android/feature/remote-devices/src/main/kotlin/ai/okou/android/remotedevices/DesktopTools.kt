@@ -130,6 +130,10 @@ internal fun ViewerMenu(
                 SideEffect(dismiss)
             }
         DesktopTool.Resolution -> {
+            if (privacy != null && input == null) {
+                SideEffect(dismiss)
+                return
+            }
             val supported by session.supported.collectAsStateWithLifecycle()
             ResolutionSheet(session.limit, supported, dismiss, live = privacy != null) { limit ->
                 dismiss()

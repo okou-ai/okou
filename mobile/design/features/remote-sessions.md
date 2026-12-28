@@ -214,8 +214,10 @@ discarding offers on change, lock, view-only, interruption, or reconnect).
     display without auto-reopening on reconnect.
   - **Resolution:** Single-choice rows for `Auto`, `1080p` (default), `1440p`,
     and `4K` where decoding is supported (with `Reconnect at 1080p` recovery
-    when needed). On other hosts changing the capture ceiling starts a new
-    stream while retaining view-only mode and leaving the host display unchanged.
+    when needed). On Macs that support live changes, close the picker if the
+    active display disconnects. It stays closed when video resumes. On other
+    hosts changing the capture ceiling starts a new stream while retaining
+    view-only mode and leaving the host display unchanged.
   - **Privacy screen:** Open `Privacy screen` below `Resolution` to reach the
     `Cover Mac displays` switch and labeled previews. Keep the panel open
     across capture changes. Show the shield in the header and the fullscreen

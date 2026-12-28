@@ -168,6 +168,44 @@ internal class DesktopSurfaceTest {
     }
 
     @Test
+    fun liveResolutionPickerClosesWhenTheActiveDisplayDisconnects() {
+        val session = DesktopSession()
+        val targets = session.targets
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, false)
+        val other = RemoteDisplay(2, 320, 180, false)
+        val first =
+            DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true), other))
+        targets.configure(first, sender)
+        targets.enablePrivacy()
+        targets.present(sender, spec, first)
+        compose.setOkouContent { ViewerMenu(null, session) { error("Unexpected reconnect") } }
+        val more = compose.onNodeWithContentDescription("More actions")
+        more.performClick()
+        compose.onNodeWithText("Resolution").performClick()
+        val picker =
+            compose.onNodeWithText(
+                "Changing quality keeps the connection open and returns to view only.",
+            )
+        picker.assertExists()
+
+        compose.runOnIdle {
+            targets.configure(DisplayCatalog(2, 0, 0, 0, 0, listOf(other)), sender)
+        }
+        picker.assertDoesNotExist()
+        compose.runOnIdle {
+            targets.select(other.id)
+            val next = DisplayCatalog(3, 1, other.id, 320, 180, listOf(other))
+            targets.configure(next, sender)
+            targets.present(sender, spec, next)
+        }
+        picker.assertDoesNotExist()
+        more.performClick()
+        compose.onNodeWithText("Resolution").performClick()
+        picker.assertExists()
+    }
+
+    @Test
     fun privacyPanelKeepsConfirmedStateWhileTheMacRestartsCapture() {
         val session = DesktopSession()
         val targets = session.targets
