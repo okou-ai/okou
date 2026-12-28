@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.RenameForm
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
@@ -984,12 +985,7 @@ class ConnectorModel(
         val target = state.target ?: return
         if (state.detail.failure == ConnectorReadFailure.Unavailable) return
         val account = state.accounts.data?.firstOrNull { it.id == id } ?: return
-        renameEditor =
-            ConnectorRenameEditor(
-                target,
-                id,
-                account.displayName ?: account.identity ?: fallbackName,
-            )
+        renameEditor = ConnectorRenameEditor(target, id, account.savedLabel ?: fallbackName)
     }
 
     fun openPostConnectNaming(id: String): Boolean {
@@ -1003,10 +999,15 @@ class ConnectorModel(
         return true
     }
 
-    fun submitRename(editor: ConnectorRenameEditor, name: String) {
-        if (renameEditor !== editor) return
-        if (rename(editor.accountId, name, compareDisplayNameOnly = editor.postConnect)) {
-            editor.submitted = name.trimJsWhitespace()
+    internal fun submitRename(
+        editor: ConnectorRenameEditor,
+        form: RenameForm,
+        fallbackName: String,
+    ) {
+        if (renameEditor !== editor || mutableState.value.target != editor.target.target) return
+        val name = editor.draft.nameToSave(form) ?: return
+        if (rename(editor.accountId, name, fallbackName, postConnect = editor.postConnect)) {
+            editor.submitted = name
         }
     }
 
@@ -1018,18 +1019,22 @@ class ConnectorModel(
         if (renameEditor?.target?.target == target) renameEditor = null
     }
 
-    fun rename(id: String, name: String, compareDisplayNameOnly: Boolean = false): Boolean {
+    internal fun rename(
+        id: String,
+        name: String,
+        fallbackName: String = "",
+        postConnect: Boolean = false,
+    ): Boolean {
         if (!canStartAction()) return false
         val state = mutableState.value
         val selected = state.target ?: return false
         val account = state.accounts.data.orEmpty().firstOrNull { it.id == id } ?: return false
         val confirmedName =
-            if (compareDisplayNameOnly) account.displayName
-            else account.displayName ?: account.identity
+            if (postConnect) account.displayName.orEmpty() else account.savedLabel ?: fallbackName
         val form =
             renameForm(
                 name,
-                confirmedName.orEmpty(),
+                confirmedName,
                 enabled = true,
                 maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
                 normalize = String::trimJsWhitespace,

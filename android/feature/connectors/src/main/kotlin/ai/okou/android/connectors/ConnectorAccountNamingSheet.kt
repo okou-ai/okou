@@ -66,7 +66,7 @@ internal fun rememberConnectorAccountNamingSheetSpec(
     confirmedDisplayName: String?,
     canModify: Boolean,
     action: ConnectorAction?,
-    save: (String) -> Unit,
+    save: (RenameForm) -> Unit,
     skip: () -> Unit,
     onRemoteNamed: () -> Unit,
     readFeedback: SnackbarHostState,
@@ -113,7 +113,7 @@ internal fun rememberConnectorAccountNamingSheetSpec(
     val skipLabel = stringResource(R.string.connector_name_skip)
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
-    val submit: () -> Unit = { if (form.canSave) save(form.name) }
+    val submit = { save(form) }
     val displayedIdentity = identity?.takeIf(String::isNotBlank)
     return ConnectorSheetSpec(
         title = stringResource(R.string.connector_name_prompt_title, connectorName),

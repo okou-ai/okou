@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.RenameDraft
+import ai.okou.android.RenameForm
 import ai.okou.android.normalizedRenameName
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -79,6 +80,8 @@ internal class RenameEditor(
     var submitted by mutableStateOf<RenameSubmission?>(null)
 
     fun form(confirmedName: String, enabled: Boolean) = draft.form(confirmedName, enabled, null)
+
+    fun nameToSave(form: RenameForm): String? = draft.nameToSave(form)
 
     fun updateConfirmedName(name: String, readOnly: Boolean) {
         if (draft.receive(name, readOnly)) {
@@ -236,6 +239,24 @@ class WorkspaceNamePresentation : ViewModel() {
         val project = list.projects.firstOrNull { it.id == id } ?: return
         focusReturn = null
         editor = ProjectRename(WorkspaceRenameTarget.Project(id), project.name, restoreFocus)
+    }
+
+    internal fun submitRename(source: RenameEditor, form: RenameForm, chats: ChatListModel) {
+        val name = source.nameToSave(form) ?: return
+        val submission =
+            when (val active = editor) {
+                is ChatManagement -> {
+                    val page = active.page as? ChatManagementPage.Rename ?: return
+                    if (page.editor !== source) return
+                    chats.renameThread(active.target.id, name, active.target.fromConversation)
+                }
+                is ProjectRename -> {
+                    if (active.editor !== source || source.field.submitProjectName() == null) return
+                    chats.renameProject(active.target.id, name)
+                }
+                null -> return
+            }
+        if (submission != null) source.submitted = submission
     }
 
     fun dismiss(

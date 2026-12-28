@@ -11,6 +11,7 @@ import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.RenameFieldError
+import ai.okou.android.RenameForm
 import ai.okou.android.RenameTextField
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -79,7 +80,7 @@ fun ConnectorRenameSheet(
     confirmedLabel: String?,
     canModify: Boolean,
     action: ConnectorAction?,
-    save: (String) -> Unit,
+    save: (RenameForm) -> Unit,
     cancel: () -> Unit,
     readFeedback: SnackbarHostState,
 ) {
@@ -116,7 +117,7 @@ fun ConnectorRenameSheet(
         }
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
-    val submit: () -> Unit = { if (form.canSave) save(form.name) }
+    val submit = { save(form) }
     SettingsSheet(
         stringResource(R.string.connector_rename_title),
         cancel,

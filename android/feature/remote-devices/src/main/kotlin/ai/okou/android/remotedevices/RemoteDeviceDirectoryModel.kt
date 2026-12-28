@@ -2,6 +2,7 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.RenameForm
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
@@ -864,6 +865,14 @@ class RemoteDeviceDirectoryModel(
             updateConfirmedDevice(deviceId) { it.copy(sharing = form.audience) }
             onDirectoryMutated()
             refreshDirectoryAfterMutation(invalidate = false)
+        }
+    }
+
+    internal fun saveRename(source: ComputerEditor.Rename, form: RenameForm) {
+        if (editor !== source || selectedDeviceId != source.deviceId) return
+        val name = source.draft.nameToSave(form) ?: return
+        renameDevice(source.deviceId, name) { result ->
+            if (result != RemoteDeviceMutationResult.Cancelled) source.finish(name, result)
         }
     }
 

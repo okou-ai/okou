@@ -10,6 +10,8 @@ import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Failed
 import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Succeeded
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Organization
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Private
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.ui.text.TextRange
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
@@ -37,6 +39,56 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         h.service.listDevicesHandler = { listOf(first, sharedDevice(id = second.id)) }
         runStep { h.model.onExternalChange() }
         assertNull(h.model.editor)
+    }
+
+    @Test
+    fun renameRequiresTheDisplayedNameInTheSameOpenEditor() = runHarness { h ->
+        val device = ownedDevice(displayName = "Alpha")
+        openWith(h, device)
+        h.model.select(device.id)
+        fun edit() =
+            ComputerEditor.Rename(device.id, device.displayName).also {
+                h.model.openEditor(it)
+                it.draft.input.setTextAndPlaceCursorAtEnd("Beta")
+            }
+        val first = edit()
+        val rendered = first.draft.form(device.displayName, true, RemoteDeviceNameMaxLength)
+        assertTrue(rendered.canSave)
+        val submit = { h.model.saveRename(first, rendered) }
+
+        first.draft.input.setTextAndPlaceCursorAtEnd("Alpha")
+        runStep(submit)
+        first.draft.input.edit {
+            replace(0, length, "Gamma")
+            selection = TextRange(1, 3)
+        }
+        runStep(submit)
+        assertEquals("Gamma", first.draft.input.text.toString())
+        assertEquals(TextRange(1, 3), first.draft.input.selection)
+
+        first.draft.input.setTextAndPlaceCursorAtEnd("Beta")
+        h.model.closeEditor(first)
+        val current = edit()
+        runStep(submit)
+        assertTrue(h.service.renameCalls.isEmpty())
+        assertNull(first.result)
+
+        val form = current.draft.form(device.displayName, true, RemoteDeviceNameMaxLength)
+        h.service.listDevicesHandler = { listOf(device.copy(displayName = "Beta")) }
+        runStep { h.model.onExternalChange() }
+        runStep { h.model.saveRename(current, form) }
+        assertTrue(h.service.renameCalls.isEmpty())
+        assertNull(current.result)
+
+        h.service.listDevicesHandler = { listOf(device) }
+        runStep { h.model.onExternalChange() }
+        current.draft.input.setTextAndPlaceCursorAtEnd("\uFEFFBeta ")
+        runStep {
+            h.model.saveRename(current, form)
+            h.model.saveRename(current, form)
+        }
+        assertEquals(listOf(device.id to "Beta"), h.service.renameCalls)
+        assertEquals(Succeeded, current.result)
     }
 
     @Test

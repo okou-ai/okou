@@ -21,6 +21,7 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadNotice
 import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.RenameFieldError
+import ai.okou.android.RenameForm
 import ai.okou.android.RenameTextField
 import ai.okou.android.RestoreModalFocus
 import ai.okou.android.SettingsDivider
@@ -638,11 +639,7 @@ fun ComputerDetailHost(
                             saving = renamePending,
                             actionsEnabled = actionsEnabled,
                             onDismiss = { if (!renamePending) closeEditor(editor) },
-                            onSave = { nextName ->
-                                model.renameDevice(device.id, nextName) {
-                                    editor.finish(nextName, it)
-                                }
-                            },
+                            onSave = { form -> model.saveRename(editor, form) },
                         )
                     }
 
@@ -1390,7 +1387,7 @@ private fun ComputerRenameDialog(
     saving: Boolean,
     actionsEnabled: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
+    onSave: (RenameForm) -> Unit,
 ) {
     val draft = editor.draft
     LaunchedEffect(draft, confirmedName, saving) {
@@ -1414,14 +1411,16 @@ private fun ComputerRenameDialog(
         when (form.error) {
             RenameFieldError.Required -> requiredMessage
             RenameFieldError.TooLong -> tooLongMessage
-            null -> editor.saveError?.let { stringResource(remoteDeviceFeedbackMessageRes(it)) }
+            null ->
+                editor.saveError
+                    ?.takeUnless { saving }
+                    ?.let {
+                        stringResource(remoteDeviceFeedbackMessageRes(it))
+                    }
         }
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
-    val submit: () -> Unit = {
-        editor.result = null
-        onSave(form.name)
-    }
+    val submit = { onSave(form) }
 
     // iOS renames in an alert with one field.
     OkouConfirmationDialog(

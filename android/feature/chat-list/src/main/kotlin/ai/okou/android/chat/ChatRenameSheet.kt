@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.RenameFieldError
+import ai.okou.android.RenameForm
 import ai.okou.android.RenameTextField
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R
@@ -26,7 +27,7 @@ internal enum class RenameStatus {
 }
 
 /** A name being edited: whether it can be saved, what to say about it, and its field. */
-private class RenameForm(
+private class RenameSheetForm(
     val canSave: Boolean,
     val submit: () -> Unit,
     val body: @Composable () -> Unit,
@@ -42,9 +43,9 @@ private fun renameForm(
     enabled: Boolean,
     status: RenameStatus,
     saved: () -> Unit,
-    save: (String) -> RenameSubmission?,
+    save: (RenameForm) -> Unit,
     projectName: Boolean,
-): RenameForm? {
+): RenameSheetForm? {
     val submitted = editor.submitted
     val saving = status == RenameStatus.Saving
     val form = editor.form(confirmedName, enabled && !saving)
@@ -74,13 +75,8 @@ private fun renameForm(
             UiR.string.chat_rename_save_failed
         else null
     val label = stringResource(labelRes)
-    val submit: () -> Unit = {
-        if (form.canSave) {
-            val submittedName = if (projectName) editor.field.submitProjectName() else form.name
-            submittedName?.let(save)?.let { editor.submitted = it }
-        }
-    }
-    return RenameForm(form.canSave, submit) {
+    val submit = { save(form) }
+    return RenameSheetForm(form.canSave, submit) {
         WorkspaceNameFormBody(
             field = editor.field,
             label = label,
@@ -108,7 +104,7 @@ internal fun renamePage(
     status: RenameStatus,
     dismiss: () -> Unit,
     saved: () -> Unit,
-    save: (String) -> RenameSubmission?,
+    save: (RenameForm) -> Unit,
 ): EditorPage? {
     val form =
         renameForm(
@@ -154,7 +150,7 @@ internal fun RenameProjectDialog(
     status: RenameStatus,
     dismiss: () -> Unit,
     saved: () -> Unit,
-    save: (String) -> RenameSubmission?,
+    save: (RenameForm) -> Unit,
 ) {
     val form =
         renameForm(
