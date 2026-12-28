@@ -8,6 +8,7 @@ export {
   buttonVariants,
   type ButtonProps,
 } from "./components/ui/button";
+export { ButtonGroup } from "./components/ui/button-group";
 export {
   SplitButton,
   type SplitButtonProps,
