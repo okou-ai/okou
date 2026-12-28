@@ -11,6 +11,37 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.121.0](https://github.com/okou-ai/okou/compare/api-v3.120.1...api-v3.121.0) (2026-12-28)
+
+
+### Features
+
+* **core:** enable chatForms for everyone ([#60581](https://github.com/okou-ai/okou/issues/60581)) ([841e1c0](https://github.com/okou-ai/okou/commit/841e1c0f709aa7decd13be074acd7254511ffb0f))
+* **core:** enable composer image categories for everyone ([#60579](https://github.com/okou-ai/okou/issues/60579)) ([16226e0](https://github.com/okou-ai/okou/commit/16226e0a04ccd75e0c5f88b1bc19a45973583f0d))
+
+
+### Bug Fixes
+
+* **api:** scope Teams file downloads to their delivery method ([#60606](https://github.com/okou-ai/okou/issues/60606)) ([2a7d55c](https://github.com/okou-ai/okou/commit/2a7d55cc35335cd156a811c813174681e6b0cc81))
+* restore private video posters for chat uploads and agent files ([#60514](https://github.com/okou-ai/okou/issues/60514)) ([6f483e9](https://github.com/okou-ai/okou/commit/6f483e94b1b9937cd565e852cb6cd5f8257bb26f))
+* **runner:** preserve home handoffs and distinguish session backup failures ([#60486](https://github.com/okou-ai/okou/issues/60486)) ([0be1d78](https://github.com/okou-ai/okou/commit/0be1d7871fed80b2acc6614ad6fb8f8c8acb45f9))
+
+
+### Refactoring
+
+* **api:** remove legacy direct openai responses image generation and cron ([#60565](https://github.com/okou-ai/okou/issues/60565)) ([29cc907](https://github.com/okou-ai/okou/commit/29cc907eb04f2945dc0c7c2b87b2e67ece5e1efc))
+* remove markdown html preview feature switch ([#60592](https://github.com/okou-ai/okou/issues/60592)) ([bd29e06](https://github.com/okou-ai/okou/commit/bd29e06a95a07e232beb11d91da97ab305778fa1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.1
+    * @okouai/core bumped to 8.1048.0
+    * @okouai/db bumped to 3.53.24
+    * @okouai/pi-agent-runtime bumped to 1.59.80
+
 ## [3.120.1](https://github.com/okou-ai/okou/compare/api-v3.120.0...api-v3.120.1) (2026-12-28)
 
 

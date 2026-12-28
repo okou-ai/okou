@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.51.2](https://github.com/okou-ai/okou/compare/okou-node-v1.51.1...okou-node-v1.51.2) (2026-12-28)
+
+
+### Performance Improvements
+
+* **okou-node:** reuse android directory snapshots across pages ([#60538](https://github.com/okou-ai/okou/issues/60538)) ([ddc944b](https://github.com/okou-ai/okou/commit/ddc944bdbf37650533a0cb8be321ca039b771402))
+
 ## [1.51.1](https://github.com/okou-ai/okou/compare/okou-node-v1.51.0...okou-node-v1.51.1) (2026-12-28)
 
 
