@@ -225,7 +225,12 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
             truncated = true;
             continue;
         };
-        if depth > 0 && !rules.included(path, directory, || global_match(path, relative, directory))
+        if depth > 0
+            && (entry
+                .file_name()
+                .to_str()
+                .is_some_and(crate::node::files::staging)
+                || !rules.included(path, directory, || global_match(path, relative, directory)))
         {
             if directory {
                 walker.skip_current_dir();

@@ -16,17 +16,30 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.nio.file.LinkOption
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 internal data class PhoneDocument(
     val uri: Uri,
     val name: String,
     val directory: Boolean,
     val flags: Int,
-)
+    val size: Long?,
+    val modifiedAt: Long?,
+) {
+    val supportsWrite: Boolean
+        get() = flags and Document.FLAG_SUPPORTS_WRITE != 0
+}
 
 internal data class PhoneChildren(
     val entries: List<PhoneDocument>,
@@ -38,24 +51,39 @@ internal fun isIgnoreFile(name: String) = name == ".ignore" || name == ".gitigno
 
 internal class AmbiguousDocument : IOException()
 
+internal class IncompleteDirectory : IOException()
+
+internal class FileOperationFailure(val status: Int, val reason: String? = null) : IOException()
+
 private const val LocalStorage = "com.android.externalstorage.documents"
 private const val UploadPrefix = ".okou-upload-"
+private val uploadId = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+private val activeUploads = ConcurrentHashMap.newKeySet<String>()
+
+private fun isUploadName(name: String) =
+    name.startsWith(UploadPrefix) && uploadId.matches(name.removePrefix(UploadPrefix))
+
+private fun PhoneDocument.requireDirectory() {
+    if (!directory) throw FileOperationFailure(400, "not_directory")
+}
 
 internal fun validFileName(name: String) =
     name.isNotBlank() &&
         name != "." &&
         name != ".." &&
-        !name.startsWith(UploadPrefix) &&
+        !isUploadName(name) &&
         name.none { it == '/' || it == '\\' || it.isISOControl() }
 
 /** SAF document IDs are opaque. Never append caller input to a content URI. */
 internal class DocumentTree(
     private val resolver: ContentResolver,
     private val tree: Uri,
-    private val signal: CancellationSignal = CancellationSignal(),
+    private val signal: CancellationSignal,
+    private val pinDirectory: (ContentResolver, Uri, CancellationSignal) -> PhoneDirectory?,
 ) {
     val rootId: String = DocumentsContract.getTreeDocumentId(tree)
     val root: Uri = DocumentsContract.buildDocumentUriUsingTree(tree, rootId)
+    val local = tree.authority == LocalStorage
 
     fun contains(document: Uri): Boolean {
         if (Build.VERSION.SDK_INT >= 29)
@@ -75,30 +103,41 @@ internal class DocumentTree(
         }
     }
 
-    private inline fun <T> query(uri: Uri, read: (Cursor) -> T): T {
+    private fun openCursor(uri: Uri): Cursor {
         val columns =
             arrayOf(
                 Document.COLUMN_DOCUMENT_ID,
                 Document.COLUMN_DISPLAY_NAME,
                 Document.COLUMN_MIME_TYPE,
                 Document.COLUMN_FLAGS,
+                Document.COLUMN_SIZE,
+                Document.COLUMN_LAST_MODIFIED,
             )
-        val cursor =
-            resolver.query(uri, columns, null, signal) ?: throw IOException("Storage unavailable")
-        return cursor.use {
-            if (
-                it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
-                    it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
-            )
-                throw IOException("Directory incomplete")
+        return resolver.query(uri, columns, null, signal)
+            ?: throw IOException("Storage unavailable")
+    }
+
+    private fun Cursor.requireComplete() {
+        if (
+            extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
+                extras.containsKey(DocumentsContract.EXTRA_ERROR)
+        )
+            throw IncompleteDirectory()
+    }
+
+    private inline fun <T> query(uri: Uri, read: (Cursor) -> T): T =
+        openCursor(uri).use {
+            it.requireComplete()
             read(it)
         }
-    }
 
     private fun Cursor.documents(
         limit: Int,
         include: (String, Boolean) -> Boolean,
     ): List<PhoneDocument> = buildList {
+        val sizeColumn = getColumnIndex(Document.COLUMN_SIZE)
+        val modifiedColumn = getColumnIndex(Document.COLUMN_LAST_MODIFIED)
+        fun optionalLong(column: Int) = if (column < 0 || isNull(column)) null else getLong(column)
         while (size < limit && moveToNext()) {
             signal.throwIfCanceled()
             val title = getString(1) ?: throw IOException("Missing document name")
@@ -106,7 +145,16 @@ internal class DocumentTree(
             if (!include(title, directory)) continue
             val id = getString(0) ?: throw IOException("Missing document ID")
             val doc = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-            add(PhoneDocument(doc, title, directory, getInt(3)))
+            add(
+                PhoneDocument(
+                    doc,
+                    title,
+                    directory,
+                    getInt(3),
+                    optionalLong(sizeColumn)?.takeIf { !directory && it >= 0 },
+                    optionalLong(modifiedColumn),
+                ),
+            )
         }
     }
 
@@ -120,7 +168,7 @@ internal class DocumentTree(
     }
 
     private fun childrenUri(parent: PhoneDocument): Uri {
-        require(parent.directory)
+        parent.requireDirectory()
         return DocumentsContract.buildChildDocumentsUriUsingTree(
             tree,
             DocumentsContract.getDocumentId(parent.uri),
@@ -153,6 +201,39 @@ internal class DocumentTree(
             val entries = rows.take(limit).filter { counts[it.name] == 1 }
             PhoneChildren(entries, minOf(limit, rows.size), rows.size > entries.size)
         }
+
+    // The Rust pager consumes the whole cursor in small JNI batches. Only a
+    // freshly opened local directory can attest to a cached window's identity.
+    fun entries(
+        path: String,
+        relative: List<String>,
+        readOnly: Boolean,
+        cached: String?,
+    ): PhoneEntryBatches {
+        val parent = resolve(relative)
+        val stamp =
+            localDirectory(parent)?.use { dir ->
+                dir.changeStamp?.let { "$it:$readOnly" }
+            }
+        if (stamp != null && stamp == cached) {
+            return PhoneEntryBatches(null) { fileListing(emptyList(), false, stamp = stamp) }
+        }
+        val cursor = openCursor(childrenUri(parent))
+        return PhoneEntryBatches(cursor) {
+            cursor.requireComplete()
+            if (relative.size + 1 >= MaxPhonePathDepth) {
+                fileListing(emptyList(), cursor.moveToNext())
+            } else {
+                val rows = cursor.documents(256) { _, _ -> true }
+                val entries = rows.mapNotNull {
+                    if (it.uri == root || it.uri == parent.uri) throw IncompleteDirectory()
+                    if (validFileName(it.name)) fileMetadata("$path/${it.name}", readOnly, it)
+                    else null
+                }
+                fileListing(entries, entries.size != rows.size, rows.size == 256, stamp)
+            }
+        }
+    }
 
     private fun child(
         parent: PhoneDocument,
@@ -202,7 +283,7 @@ internal class DocumentTree(
         }
 
     fun open(file: PhoneDocument): ParcelFileDescriptor {
-        require(!file.directory)
+        if (file.directory) throw FileOperationFailure(400, "is_directory")
         return resolver.openFileDescriptor(file.uri, "r", signal)
             ?: throw IOException("Cannot open document")
     }
@@ -214,81 +295,345 @@ internal class DocumentTree(
         else FolderMode.NoAtomicWrite
     }
 
-    // SAF renameDocument can silently choose a different name. Only trust an actual
-    // directory descriptor from system local storage, with independent OS write access.
-    // Keep it pinned for the entire upload. No document ID to filesystem path conversion.
-    private fun localDirectory(parent: PhoneDocument): ParcelFileDescriptor? {
-        if (
-            tree.authority != LocalStorage ||
-                !parent.directory ||
-                parent.flags and Document.FLAG_DIR_SUPPORTS_CREATE == 0
-        )
+    private fun localDirectory(parent: PhoneDocument): PhoneDirectory? {
+        if (!local || !parent.directory || parent.flags and Document.FLAG_DIR_SUPPORTS_CREATE == 0)
             return null
-        val descriptor =
-            try {
-                resolver.openFileDescriptor(parent.uri, "r", signal)
-            } catch (_: FileNotFoundException) {
-                null
-            } catch (_: SecurityException) {
-                null
-            } catch (_: UnsupportedOperationException) {
-                null
-            } ?: return null
-        val usable =
-            try {
-                OsConstants.S_ISDIR(Os.fstat(descriptor.fileDescriptor).st_mode) &&
-                    Os.access(descriptor.directoryPath(), OsConstants.W_OK or OsConstants.X_OK)
-            } catch (_: ErrnoException) {
-                false
-            }
-        if (usable) return descriptor
-        descriptor.close()
-        return null
+        return pinDirectory(resolver, parent.uri, signal)
     }
 
-    private fun checkDestination(parent: PhoneDocument, target: File) {
+    private fun checkDestination(parent: PhoneDocument, target: File, mode: PhoneMove) {
         val existing = child(parent, target.name)
-        if (target.exists() != (existing != null)) throw SecurityException()
-        require(existing?.directory != true)
+        val occupied = Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
+        if (!mode.overwrite && (existing != null || occupied))
+            throw FileAlreadyExistsException(target.name)
+        if (occupied != (existing != null)) throw SecurityException()
+        if (existing?.directory == true) {
+            if (mode is PhoneMove.Rename) throw FileOperationFailure(409, "invalid_replacement")
+            throw FileOperationFailure(400, "is_directory")
+        }
         if (
             existing != null &&
-                (existing.flags and Document.FLAG_SUPPORTS_WRITE == 0 ||
-                    !OsConstants.S_ISREG(Os.lstat(target.path).st_mode))
+                (!existing.supportsWrite || !OsConstants.S_ISREG(Os.lstat(target.path).st_mode))
         )
             throw SecurityException()
     }
 
-    fun upload(parent: PhoneDocument, name: String): PhoneUpload {
-        require(parent.directory)
+    fun upload(parent: PhoneDocument, name: String, mode: PhoneMove.Upload): PhoneUpload {
+        parent.requireDirectory()
         if (!validFileName(name)) throw SecurityException()
-        val descriptor = localDirectory(parent) ?: throw SecurityException()
+        val directory = localDirectory(parent) ?: throw SecurityException()
         try {
-            val target = File(descriptor.directoryPath(), name)
-            checkDestination(parent, target)
-            return PhoneUpload(descriptor, AtomicPhoneWrite(target))
+            val target = File(directory.path, name)
+            checkDestination(parent, target, mode)
+            return PhoneUpload(directory, AtomicPhoneWrite(target), mode)
         } catch (e: Exception) {
-            descriptor.close()
+            directory.close()
             throw e
         }
     }
 
+    private inline fun withParent(
+        parts: List<String>,
+        action: (PhoneDocument, PhoneDirectory, () -> Unit) -> Unit,
+    ) {
+        if (parts.isEmpty()) throw SecurityException()
+        val parentPath = parts.dropLast(1)
+        val parent = resolve(parentPath)
+        parent.requireDirectory()
+        val directory = localDirectory(parent) ?: throw SecurityException()
+        directory.use {
+            action(parent, directory) { verifyDirectory(resolve(parentPath), directory) }
+        }
+    }
+
+    fun mkdir(parts: List<String>, parents: Boolean, commit: (() -> Unit) -> Unit): Boolean {
+        if (parts.isEmpty()) throw SecurityException()
+        val first = if (parents) 0 else parts.lastIndex
+        var parent = resolve(parts.take(first))
+        for (index in first..parts.lastIndex) {
+            parent.requireDirectory()
+            val dir = localDirectory(parent) ?: throw SecurityException()
+            dir.use {
+                val target = File(dir.path, parts[index])
+                var entry = child(parent, target.name)
+                if (entry == null) {
+                    verifyDirectory(parent, dir)
+                    try {
+                        commit {
+                            dir.verifyLocation()
+                            Files.createDirectory(target.toPath())
+                        }
+                        if (index == parts.lastIndex) return true
+                        entry = child(parent, target.name) ?: throw FileNotFoundException()
+                    } catch (e: FileAlreadyExistsException) {
+                        // A concurrent creator may have supplied this exact parent.
+                        if (!parents) throw e
+                        entry = child(parent, target.name) ?: throw e
+                    }
+                }
+                if (index < parts.lastIndex) entry.requireDirectory()
+                if (!parents || !entry.directory) throw FileAlreadyExistsException(target.name)
+                checkType(entry, target)
+                parent = entry
+            }
+        }
+        return false
+    }
+
+    private fun checkedSource(parent: PhoneDocument, source: File): Pair<PhoneDocument, Any> {
+        val entry = child(parent, source.name) ?: throw FileNotFoundException()
+        return entry to checkType(entry, source)
+    }
+
+    private fun File.attributes() =
+        Files.readAttributes(toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+
+    private fun checkType(entry: PhoneDocument, source: File): Any {
+        val attributes = source.attributes()
+        val valid = if (entry.directory) attributes.isDirectory else attributes.isRegularFile
+        if (!valid) throw SecurityException()
+        return attributes.fileKey() ?: throw FileOperationFailure(501)
+    }
+
+    // Provider lookups and recursive traversal can outlive the original name.
+    private fun File.verifySource(key: Any) {
+        if (attributes().fileKey() != key) throw FileOperationFailure(409, "directory_changed")
+    }
+
+    fun remove(parts: List<String>, recursive: Boolean, commit: (() -> Unit) -> Unit) {
+        withParent(parts) { parent, from, verify ->
+            val source = File(from.path, parts.last())
+            val (entry, key) = checkedSource(parent, source)
+            if (entry.flags and Document.FLAG_SUPPORTS_DELETE == 0) throw SecurityException()
+            fun commitDelete(delete: () -> Unit) = commit {
+                // Paths relative to the open mount still match when the whole mount moves.
+                from.verifyLocation()
+                delete()
+            }
+            if (recursive && entry.directory) {
+                val mount = localDirectory(directory()) ?: throw SecurityException()
+                mount.use {
+                    removeContents(
+                        parts.size,
+                        entry,
+                        key,
+                        File(mount.path, parts.joinToString("/")),
+                        ::commitDelete,
+                    )
+                }
+            }
+            verify()
+            commitDelete {
+                source.verifySource(key)
+                Files.delete(source.toPath())
+            }
+        }
+    }
+
+    // Check each batch against the rest of the cursor before touching any name in it.
+    private fun deletionBatch(parent: PhoneDocument) =
+        query(childrenUri(parent)) { cursor ->
+            val rows = cursor.documents(1024) { _, _ -> true }
+            val names = rows.mapTo(mutableSetOf()) { it.name }
+            if (names.size != rows.size) throw AmbiguousDocument()
+            while (cursor.moveToNext()) {
+                signal.throwIfCanceled()
+                if (cursor.getString(1) in names) throw AmbiguousDocument()
+            }
+            rows
+        }
+
+    // Keep commits short so access changes can interrupt a long operation.
+    private fun removeContents(
+        depth: Int,
+        parent: PhoneDocument,
+        directoryKey: Any,
+        location: File,
+        commit: (() -> Unit) -> Unit,
+    ) {
+        val directory = localDirectory(parent) ?: throw SecurityException()
+        directory.use {
+            while (true) {
+                val batch = deletionBatch(parent)
+                if (batch.isEmpty()) return
+                // Follow the pinned descriptor itself, never a child link.
+                val pinned =
+                    Files.readAttributes(directory.path.toPath(), BasicFileAttributes::class.java)
+                if (pinned.fileKey() != directoryKey)
+                    throw FileOperationFailure(409, "directory_changed")
+                if (depth + 1 >= MaxPhonePathDepth) throw FileOperationFailure(501)
+                for (entry in batch) {
+                    if (isUploadName(entry.name)) {
+                        val reason =
+                            if (entry.name in activeUploads) "active_upload" else "staging_conflict"
+                        throw FileOperationFailure(409, reason)
+                    }
+                    if (
+                        !validFileName(entry.name) ||
+                            entry.flags and Document.FLAG_SUPPORTS_DELETE == 0 ||
+                            entry.uri == parent.uri ||
+                            entry.uri == root ||
+                            !contains(entry.uri)
+                    )
+                        throw SecurityException()
+                    val file = File(directory.path, entry.name)
+                    val key = checkType(entry, file)
+                    if (entry.directory) {
+                        removeContents(depth + 1, entry, key, File(location, entry.name), commit)
+                    }
+                    commit {
+                        // Recheck both names locally without querying the provider again.
+                        location.verifySource(directoryKey)
+                        file.verifySource(key)
+                        Files.delete(file.toPath())
+                    }
+                }
+                if (batch.size < 1024) return
+            }
+        }
+    }
+
+    fun rename(
+        parts: List<String>,
+        targetTree: DocumentTree,
+        destination: List<String>,
+        overwrite: Boolean,
+        commit: (() -> Unit) -> Unit,
+    ) {
+        withParent(parts) { parent, from, verifySource ->
+            val source = File(from.path, parts.last())
+            val (entry, key) = checkedSource(parent, source)
+            if (overwrite && entry.directory) throw FileOperationFailure(400, "is_directory")
+            targetTree.withParent(destination) { other, to, verifyTarget ->
+                val target = File(to.path, destination.last())
+                if (
+                    source.name != target.name &&
+                        entry.flags and Document.FLAG_SUPPORTS_RENAME == 0 ||
+                        parent.uri != other.uri && entry.flags and Document.FLAG_SUPPORTS_MOVE == 0
+                )
+                    throw SecurityException()
+                if (from.identity.first != to.identity.first) throw FileOperationFailure(501)
+                val mode = PhoneMove.Rename(overwrite)
+                targetTree.checkDestination(other, target, mode)
+                verifyTarget()
+                verifySource()
+                commit {
+                    // Either parent can move during the other lookup or the final grant checks.
+                    from.verifyLocation()
+                    to.verifyLocation()
+                    source.verifySource(key)
+                    val _ = to.move(source, target, mode)
+                }
+            }
+        }
+    }
+
     fun verifyParent(parent: PhoneDocument, upload: PhoneUpload) {
+        checkDestination(parent, upload.write.target, upload.mode)
+        verifyDirectory(parent, upload.directory)
+    }
+
+    private fun verifyDirectory(parent: PhoneDocument, pinned: PhoneDirectory) {
         val current = localDirectory(parent) ?: throw SecurityException()
         current.use {
-            val a = Os.fstat(upload.directory.fileDescriptor)
-            val b = Os.fstat(it.fileDescriptor)
-            if (a.st_dev != b.st_dev || a.st_ino != b.st_ino) throw SecurityException()
-            checkDestination(parent, upload.write.target)
+            if (it.identity != pinned.identity) throw FileOperationFailure(409, "directory_changed")
         }
     }
 }
 
-private fun ParcelFileDescriptor.directoryPath() = "/proc/self/fd/$fd"
+internal sealed class PhoneMove(val overwrite: Boolean) {
+    class Rename(overwrite: Boolean) : PhoneMove(overwrite)
+
+    class Upload(overwrite: Boolean, val expectedVersion: String?) : PhoneMove(overwrite)
+}
+
+// SAF renameDocument can silently choose a different name. Keep the local directory
+// pinned from the first check through publication, even if its parent is renamed.
+internal class PhoneDirectory(
+    val path: File,
+    val identity: Pair<Long, Long>,
+    handle: AutoCloseable,
+    private val readLocation: () -> String,
+    val changeStamp: String? = null,
+    val move: (File, File, PhoneMove) -> String?,
+) : AutoCloseable by handle {
+    private val openedAt = readLocation()
+
+    // A descriptor keeps referring to the same directory after it or an ancestor moves.
+    // Only compare the kernel's names. All operations still use the pinned descriptor.
+    fun verifyLocation() {
+        if (readLocation() != openedAt) throw FileOperationFailure(409, "directory_changed")
+    }
+}
+
+internal fun pinPhoneDirectory(
+    resolver: ContentResolver,
+    uri: Uri,
+    signal: CancellationSignal,
+): PhoneDirectory? {
+    val descriptor =
+        try {
+            resolver.openFileDescriptor(uri, "r", signal)
+        } catch (_: FileNotFoundException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } catch (_: UnsupportedOperationException) {
+            null
+        } ?: return null
+    try {
+        val stat = Os.fstat(descriptor.fileDescriptor)
+        val path = "/proc/self/fd/${descriptor.fd}"
+        if (
+            OsConstants.S_ISDIR(stat.st_mode) &&
+                Os.access(path, OsConstants.W_OK or OsConstants.X_OK)
+        )
+            return PhoneDirectory(
+                File(path),
+                stat.st_dev to stat.st_ino,
+                descriptor,
+                { Os.readlink(path) },
+                // A coarse timestamp cannot distinguish successive changes.
+                if (stat.st_mtim.tv_nsec == 0L && stat.st_ctim.tv_nsec == 0L) null
+                else
+                    "${stat.st_dev}:${stat.st_ino}:${stat.st_mtim.tv_sec}:${stat.st_mtim.tv_nsec}:" +
+                        "${stat.st_ctim.tv_sec}:${stat.st_ctim.tv_nsec}",
+                ::movePhoneFile,
+            )
+    } catch (_: ErrnoException) {
+        // This provider cannot supply a writable local directory.
+    }
+    descriptor.close()
+    return null
+}
+
+private fun movePhoneFile(source: File, destination: File, mode: PhoneMove): String? {
+    val upload = mode as? PhoneMove.Upload
+    val bytes =
+        NodeTransport.moveFile(
+            source.path.encodeToByteArray(),
+            destination.path.encodeToByteArray(),
+            mode.overwrite,
+            upload != null,
+            upload?.expectedVersion?.encodeToByteArray(),
+        )
+    val response = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
+    val status = response.getValue("status").jsonPrimitive.int
+    if (status != 204)
+        throw FileOperationFailure(status, response["reason"]?.jsonPrimitive?.contentOrNull)
+    return response["version"]?.jsonPrimitive?.contentOrNull
+}
 
 internal class PhoneUpload(
-    val directory: ParcelFileDescriptor,
+    val directory: PhoneDirectory,
     val write: AtomicPhoneWrite,
+    val mode: PhoneMove.Upload,
 ) : AutoCloseable {
+    fun commit(): String? {
+        directory.verifyLocation()
+        return write.commit { source, target -> directory.move(source, target, mode) }
+    }
+
     override fun close() {
         directory.use { write.close() }
     }
@@ -296,10 +641,20 @@ internal class PhoneUpload(
 
 /** Neither a cancelled body nor an unsupported atomic move can truncate the destination. */
 internal class AtomicPhoneWrite(val target: File) : AutoCloseable {
-    private val temp = File(target.parentFile, UploadPrefix + UUID.randomUUID()).toPath()
-    private val output =
-        FileChannel.open(temp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+    private val name = UploadPrefix + UUID.randomUUID()
+    private val temp = File(target.parentFile, name).toPath()
+    private val output: FileChannel
     private var committed = false
+
+    init {
+        activeUploads.add(name)
+        try {
+            output = FileChannel.open(temp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        } catch (e: Exception) {
+            activeUploads.remove(name)
+            throw e
+        }
+    }
 
     fun append(bytes: ByteArray) {
         val buffer = ByteBuffer.wrap(bytes)
@@ -311,21 +666,18 @@ internal class AtomicPhoneWrite(val target: File) : AutoCloseable {
         output.close()
     }
 
-    fun commit() {
-        Files.move(
-            temp,
-            target.toPath(),
-            StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING,
-        )
+    fun <T> commit(publish: (File, File) -> T): T {
+        val result = publish(temp.toFile(), target)
         committed = true
+        activeUploads.remove(name)
+        return result
     }
 
     override fun close() {
         try {
-            output.close()
+            output.use { if (!committed) Files.deleteIfExists(temp) }
         } finally {
-            if (!committed) Files.deleteIfExists(temp)
+            activeUploads.remove(name)
         }
     }
 }

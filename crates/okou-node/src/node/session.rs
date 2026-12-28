@@ -333,6 +333,17 @@ async fn serve_session(
         } else {
             Vec::new()
         },
+        fs_features: if policy.claims().allows(super::ticket::SCOPE_FS)
+            && ctx.services().contains(&super::ticket::SCOPE_FS)
+        {
+            super::files::FEATURES
+                .iter()
+                .copied()
+                .map(String::from)
+                .collect()
+        } else {
+            Vec::new()
+        },
         chrome_tab_group_title: policy.claims().allows(super::ticket::SCOPE_CHROME),
         services,
         session_http: true,

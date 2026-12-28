@@ -17,7 +17,10 @@ use jni::{
 use okou_node::directories::DirectoryListing;
 use okou_node::node::{
     embedded::{Files, Handlers},
-    files::{self, Backend, ByteRange, Error, Reader, Writer},
+    files::{
+        self, Backend, ByteRange, Conflict, DirectoryPages, DirectoryResult, Entry, Error,
+        Mutation, Page, Reader, WriteMode, Writer, local::FileVersion,
+    },
     fs_search::provider::ProviderIndex,
     http::{self, Request, Response, ResponseBody},
     iroh::stream::IrohBiStream,
@@ -32,6 +35,7 @@ pub(crate) fn handlers(env: &mut Env, owner: JObject) -> JniResult<Handlers> {
     if !owner.is_null() {
         handlers.files = Some(Box::new(JavaObject {
             index: Arc::new(ProviderIndex::new(2)),
+            pages: Arc::default(),
             vm: env.get_java_vm()?,
             object: env.new_global_ref(owner)?,
         }));
@@ -41,6 +45,7 @@ pub(crate) fn handlers(env: &mut Env, owner: JObject) -> JniResult<Handlers> {
 
 struct JavaObject {
     index: Arc<ProviderIndex>,
+    pages: Arc<DirectoryPages>,
     vm: JavaVM,
     object: Global<JObject<'static>>,
 }
@@ -74,6 +79,7 @@ impl Files for JavaObject {
                 .map_err(io::Error::other)?;
             let request = Arc::new(JavaObject {
                 index: self.index.clone(),
+                pages: self.pages.clone(),
                 vm: self.vm.clone(),
                 object,
             });
@@ -100,23 +106,33 @@ impl Drop for CancelOnDrop {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Opened {
     status: u16,
+    reason: Option<Value>,
+    #[serde(default)]
+    changed: bool,
+    #[serde(default)]
+    created: bool,
+    version: Option<String>,
     body: Option<Value>,
     length: Option<u64>,
 }
 
 trait Operation: Send + Sync + 'static {
     fn index(&self) -> &ProviderIndex;
+    fn pages(&self) -> &DirectoryPages;
     fn begin(&self, request: Value) -> io::Result<Opened>;
     fn select_range(&self, range: ByteRange) -> io::Result<i32>;
     fn read(&self) -> io::Result<Option<Vec<u8>>>;
-    // None is sent only after a correctly framed, complete request body.
-    fn write(&self, data: Option<&[u8]>) -> io::Result<i32>;
+    fn write(&self, data: &[u8]) -> io::Result<i32>;
 }
 
 impl Operation for JavaObject {
+    fn pages(&self) -> &DirectoryPages {
+        &self.pages
+    }
+
     fn index(&self) -> &ProviderIndex {
         &self.index
     }
@@ -172,13 +188,10 @@ impl Operation for JavaObject {
             .map_err(io::Error::other)
     }
 
-    fn write(&self, data: Option<&[u8]>) -> io::Result<i32> {
+    fn write(&self, data: &[u8]) -> io::Result<i32> {
         self.vm
             .attach_current_thread_for_scope(|env| -> JniResult<_> {
-                let bytes = match data {
-                    Some(data) => JObject::from(env.byte_array_from_slice(data)?),
-                    None => JObject::null(),
-                };
+                let bytes = env.byte_array_from_slice(data)?;
                 env.call_method(
                     &self.object,
                     jni_str!("write"),
@@ -210,14 +223,32 @@ fn check_status(status: i32, expected: i32) -> files::Result<()> {
         400 => Err(Error::BadRequest("Invalid file request")),
         403 => Err(Error::PermissionDenied),
         404 => Err(Error::NotFound("File does not exist")),
-        409 => Err(Error::Conflict("Ambiguous document name")),
+        412 => Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
+        501 => Err(Error::Unsupported),
+        507 => Err(Error::InsufficientSpace),
         _ => Err(unavailable()),
     }
 }
 
 fn open(file: &impl Operation, request: Value) -> files::Result<Opened> {
-    let opened = file.begin(request).map_err(|_| unavailable())?;
-    check_status(i32::from(opened.status), 200)?;
+    check_reply(file.begin(request))
+}
+
+fn check_reply(reply: io::Result<Opened>) -> files::Result<Opened> {
+    let mut opened = reply.map_err(|_| unavailable())?;
+    let status = match (
+        opened.status,
+        opened.reason.as_ref().and_then(Value::as_str),
+    ) {
+        (400, Some("not_directory")) => Err(Error::NotDirectory),
+        (400, Some("is_directory")) => Err(Error::IsDirectory),
+        (409, _) => Err(Error::Conflict(
+            serde_json::from_value(opened.reason.take().ok_or_else(unavailable)?)
+                .map_err(|_| unavailable())?,
+        )),
+        _ => check_status(i32::from(opened.status), 200),
+    };
+    status.map_err(|err| err.with_partial(opened.changed))?;
     Ok(opened)
 }
 
@@ -270,6 +301,75 @@ impl<T: Operation> Backend for Saf<T> {
         .await
     }
 
+    async fn stat(self, path: String) -> files::Result<Entry> {
+        self.call(move |file| {
+            let opened = open(file, json!({"op": "stat", "path": path}))?;
+            serde_json::from_value(opened.body.ok_or_else(unavailable)?).map_err(|_| unavailable())
+        })
+        .await
+    }
+
+    async fn entries(self, path: String, page: Page) -> files::Result<Value> {
+        self.call(move |file| {
+            page.read(&path, file.pages(), |cached, window| {
+                #[derive(Deserialize)]
+                struct Batch {
+                    entries: Vec<Entry>,
+                    incomplete: bool,
+                    #[serde(default)]
+                    more: bool,
+                    #[serde(default)]
+                    discard: bool,
+                    stamp: Option<String>,
+                }
+                let mut request = json!({"op":"entries","path":path,"cached":cached});
+                loop {
+                    let reply = open(file, request)?;
+                    let batch: Batch = serde_json::from_value(reply.body.ok_or_else(unavailable)?)
+                        .map_err(|_| unavailable())?;
+                    if batch.discard {
+                        *window = files::Window::default();
+                        window.incomplete = true;
+                        return Ok(None);
+                    }
+                    window.incomplete |= batch.incomplete;
+                    for row in batch.entries {
+                        window.push(&page, row);
+                    }
+                    if !batch.more {
+                        return Ok(batch.stamp);
+                    }
+                    request = json!({"op":"nextEntries"});
+                }
+            })
+        })
+        .await
+    }
+
+    async fn mutate(self, change: Mutation) -> files::Result<Option<DirectoryResult>> {
+        self.call(move |file| {
+            let reply = file.begin(json!(change));
+            // Another writer can supply the last directory after we created its ancestors.
+            // A lost bridge reply also leaves the outcome uncertain.
+            if reply.as_ref().map_or(true, |result| result.changed) {
+                file.index().invalidate();
+                file.pages().invalidate();
+            }
+            let opened = check_reply(reply)?;
+            opened
+                .body
+                .map(|body| {
+                    let entry = serde_json::from_value(body).map_err(|_| unavailable())?;
+                    Ok(DirectoryResult {
+                        entry,
+                        created: opened.created,
+                    })
+                })
+                .transpose()
+        })
+        .await
+    }
+
     async fn open_read(self, path: String) -> files::Result<Document<T>> {
         let opened = self
             .call(move |file| open(file, json!({"op": "read", "path": path})))
@@ -277,29 +377,44 @@ impl<T: Operation> Backend for Saf<T> {
         Ok(Document {
             operation: self,
             length: opened.length,
+            version: opened
+                .body
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| unavailable())?,
         })
     }
 
-    async fn open_write(self, path: String) -> files::Result<Self> {
-        self.call(move |file| open(file, json!({"op": "write", "path": path})))
-            .await?;
+    async fn open_write(self, path: String, mode: WriteMode) -> files::Result<Self> {
+        self.call(move |file| {
+            let request = match mode {
+                WriteMode::IfVersion(version) => {
+                    json!({"op":"write","path":path,"overwrite":true,"expectedVersion":version})
+                }
+                _ => {
+                    json!({"op":"write","path":path,"overwrite":matches!(mode, WriteMode::Replace)})
+                }
+            };
+            open(file, request)
+        })
+        .await?;
         Ok(self)
     }
 }
 
 impl<T: Operation> Writer for Saf<T> {
     async fn append(&mut self, chunk: Bytes) -> files::Result<()> {
-        self.call(move |file| {
-            check_status(file.write(Some(&chunk)).map_err(|_| unavailable())?, 200)
-        })
-        .await
+        self.call(move |file| check_status(file.write(&chunk).map_err(|_| unavailable())?, 200))
+            .await
     }
 
-    async fn commit(self) -> files::Result<()> {
+    async fn commit(self) -> files::Result<Option<String>> {
         self.call(|file| {
-            check_status(file.write(None).map_err(|_| unavailable())?, 204)?;
+            // A final grant or destination check can return a structured conflict.
+            let committed = open(file, json!({"op": "commit"}))?;
             file.index().invalidate();
-            Ok(())
+            file.pages().invalidate();
+            Ok(committed.version)
         })
         .await
     }
@@ -308,11 +423,16 @@ impl<T: Operation> Writer for Saf<T> {
 struct Document<T> {
     operation: Saf<T>,
     length: Option<u64>,
+    version: Option<FileVersion>,
 }
 
 impl<T: Operation> Reader for Document<T> {
     fn size(&self) -> Option<u64> {
         self.length
+    }
+
+    fn version(&self) -> Option<String> {
+        self.version.as_ref().map(FileVersion::token)
     }
 
     async fn into_body(self, range: Option<ByteRange>) -> files::Result<ResponseBody> {

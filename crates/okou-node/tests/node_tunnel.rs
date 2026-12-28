@@ -279,7 +279,10 @@ async fn ticket_keys_come_from_the_api_and_tickets_fail_closed_without_them() {
     let node = start_node_with(TicketKeys::from_api(&api.base_url())).await;
     let mut client = Client::connect(&node).await;
     let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
-    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+    assert!(
+        matches!(&welcome, Control::Welcome { fs_features, .. } if fs_features.is_empty()),
+        "{welcome:?}"
+    );
 
     // An API from before the keys route answers 404: no ticket verifies.
     let old_api = httpmock::MockServer::start_async().await;
@@ -300,6 +303,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
         Control::Welcome {
             node_id,
             services,
+            fs_features,
             version,
             kind,
             ..
@@ -308,6 +312,22 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
             assert_eq!(version, 3);
             assert_eq!(kind, "desktop");
             assert_eq!(services, vec!["svc:control"]);
+            assert_eq!(
+                fs_features,
+                [
+                    "stat",
+                    "entries",
+                    "mkdir",
+                    "remove",
+                    "rename",
+                    "writeNoOverwrite",
+                    "writeConditional",
+                    "fileVersion",
+                    "mkdirParents",
+                    "removeRecursive",
+                    "renameOverwrite",
+                ]
+            );
         }
         other => panic!("expected welcome, got {other:?}"),
     }
@@ -1294,6 +1314,548 @@ async fn service_requests_use_only_the_authorized_stream() {
     assert!(cross_service.starts_with("HTTP/1.1 404"), "{cross_service}");
 }
 
+async fn file_request(client: &mut Client, method: &str, route: &str, status: u16) -> Value {
+    let response = client
+        .http(
+            "svc:fs",
+            format!("{method} /v1/fs/{route} HTTP/1.1\r\nContent-Length: 0\r\n\r\n"),
+        )
+        .await;
+    assert!(
+        response.starts_with(&format!("HTTP/1.1 {status} ")),
+        "{route}: {response}"
+    );
+    let body = response.split_once("\r\n\r\n").unwrap().1;
+    if body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(body).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn fs_entries_page_all_files_and_directories_without_picker_or_search_filters() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    for (count, kind) in [
+        (0, "file"),
+        (101, "file"),
+        (201, "directory"),
+        (16_401, "file"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = encoded_path(dir.path());
+        for i in 0..count {
+            let path = dir.path().join(format!("item-{i:05}"));
+            if kind == "file" {
+                std::fs::write(path, []).unwrap();
+            } else {
+                std::fs::create_dir(path).unwrap();
+            }
+        }
+        let mut cursor = String::new();
+        let limit = if count > 1000 { 200 } else { 50 };
+        let mut seen = 0;
+        loop {
+            let page = file_request(
+                &mut client,
+                "GET",
+                &format!("entries?path={root}&limit={limit}{cursor}"),
+                200,
+            )
+            .await;
+            assert_eq!(page["incomplete"], false);
+            let entries = page["entries"].as_array().unwrap();
+            assert!(entries.len() <= limit);
+            for entry in entries {
+                assert_eq!(entry["name"], format!("item-{seen:05}"));
+                assert_eq!(entry["kind"], kind);
+                if seen == 0 {
+                    let path = encoded_path(entry["path"].as_str().unwrap());
+                    let stat =
+                        file_request(&mut client, "GET", &format!("stat?path={path}"), 200).await;
+                    assert_eq!(stat["name"], entry["name"]);
+                    assert_eq!(stat["kind"], kind);
+                    assert!(stat["modifiedAt"].is_i64());
+                    if kind == "file" {
+                        assert_eq!(stat["size"], 0);
+                    }
+                }
+                seen += 1;
+            }
+            let Some(next) = page["nextCursor"].as_str() else {
+                break;
+            };
+            assert!(!entries.is_empty());
+            cursor = format!("&cursor={next}");
+        }
+        assert_eq!(seen, count);
+    }
+}
+
+#[tokio::test]
+async fn fs_stat_preserves_modification_times_before_the_unix_epoch() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH - Duration::from_millis(1234))
+        .unwrap();
+
+    let route = format!("stat?path={}", encoded_path(&path));
+    let stat = file_request(&mut client, "GET", &route, 200).await;
+    assert_eq!(stat["modifiedAt"], -1234);
+}
+
+#[tokio::test]
+async fn fs_entries_rechecks_directory_search_permission_on_each_page() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("a"), []).unwrap();
+    std::fs::write(root.join("b"), []).unwrap();
+    let route = format!("entries?path={}&limit=1", encoded_path(root));
+    let first = file_request(&mut client, "GET", &route, 200).await;
+    let next = format!("{route}&cursor={}", first["nextCursor"].as_str().unwrap());
+
+    // A directory can remain readable even when stat on its children is denied.
+    // Privileged processes may still have search access regardless of mode bits.
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o400)).unwrap();
+    let status = if root.join("b").symlink_metadata().is_ok() {
+        200
+    } else {
+        403
+    };
+    file_request(&mut client, "GET", &next, status).await;
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let last = file_request(&mut client, "GET", &next, 200).await;
+    assert_eq!(last["entries"][0]["name"], "b");
+}
+
+#[tokio::test]
+async fn fs_entries_reject_changed_and_mismatched_cursors_and_do_not_follow_links() {
+    use std::os::unix::fs::symlink;
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    let file = dir.path().join("secret");
+    std::fs::write(&file, "private").unwrap();
+    std::fs::write(dir.path().join(".gitignore"), "secret\n!.okou-tmp-*\n").unwrap();
+    std::fs::write(
+        dir.path()
+            .join(format!(".okou-tmp-{}", uuid::Uuid::new_v4())),
+        [],
+    )
+    .unwrap();
+    symlink(&file, dir.path().join("link")).unwrap();
+    let hits = file_request(
+        &mut client,
+        "GET",
+        &format!("search?workspace={root}&q=okou-tmp"),
+        200,
+    )
+    .await;
+    assert_eq!(hits["items"], json!([]));
+    let page = file_request(&mut client, "GET", &format!("entries?path={root}"), 200).await;
+    let entries = page["entries"].as_array().unwrap();
+    assert_eq!(page["incomplete"], true);
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0]["name"], ".gitignore");
+    assert_eq!(entries[1]["kind"], "symlink");
+    assert_eq!(entries[2]["name"], "secret");
+    let page = file_request(
+        &mut client,
+        "GET",
+        &format!("entries?path={root}&limit=1"),
+        200,
+    )
+    .await;
+    let cursor = page["nextCursor"].as_str().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    file_request(
+        &mut client,
+        "GET",
+        &format!(
+            "entries?path={}&cursor={cursor}",
+            encoded_path(other.path())
+        ),
+        409,
+    )
+    .await;
+    for option in ["limit=0", "limit=201", "cursor=garbage"] {
+        file_request(
+            &mut client,
+            "GET",
+            &format!("entries?path={root}&{option}"),
+            400,
+        )
+        .await;
+    }
+    let stat = file_request(&mut client, "GET", &format!("stat?path={root}/link"), 200).await;
+    assert_eq!(stat["kind"], "symlink");
+    file_request(
+        &mut client,
+        "POST",
+        &format!("remove?path={root}/link"),
+        204,
+    )
+    .await;
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "private");
+    let stale = file_request(
+        &mut client,
+        "GET",
+        &format!("entries?path={root}&cursor={cursor}"),
+        409,
+    )
+    .await;
+    assert_eq!(stale["error"]["reason"], "stale_cursor");
+}
+
+#[tokio::test]
+async fn fs_explicit_tree_changes_and_atomic_file_replacement() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    let target = dir.path().join("report");
+    std::fs::write(&target, b"old").unwrap();
+    for (route, status) in [
+        ("mkdir?path=ROOT/a/b&parents=true", 201),
+        ("mkdir?path=ROOT/a/b&parents=true", 200),
+        ("mkdir?path=ROOT/a/b&parents=false", 409),
+        ("mkdir?path=ROOT/report&parents=true", 409),
+        ("mkdir?path=ROOT/new&parents=1", 400),
+        ("remove?path=ROOT/a&recursive=false", 409),
+        ("remove?path=ROOT/a&recursive=true&recursive=false", 400),
+        ("remove?path=ROOT/a&recursive=yes", 400),
+        ("remove?path=/&recursive=true", 403),
+        (
+            "rename?source=ROOT/report&destination=ROOT/a&overwrite=true",
+            409,
+        ),
+        (
+            "rename?source=ROOT/a&destination=ROOT/report&overwrite=true",
+            400,
+        ),
+        (
+            "rename?source=ROOT/report&destination=ROOT/new&overwrite=1",
+            400,
+        ),
+    ] {
+        let body = file_request(&mut client, "POST", &route.replace("ROOT", &root), status).await;
+        if status == 409 {
+            assert_eq!(body["error"]["code"], "conflict");
+            let reason = match route.split_once('?').unwrap().0 {
+                "mkdir" => "already_exists",
+                "remove" => "directory_not_empty",
+                _ => "invalid_replacement",
+            };
+            assert_eq!(body["error"]["reason"], reason);
+        }
+    }
+    assert!(!dir.path().join("new").exists());
+    let source = dir.path().join("a/b/source");
+    std::fs::write(&source, "fresh").unwrap();
+    let route = format!("rename?source={root}/a/b/source&destination={root}/report");
+    file_request(&mut client, "POST", &route, 409).await;
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "old");
+    let mode = std::fs::metadata(&source).unwrap().permissions().mode() & 0o777;
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode ^ 0o100)).unwrap();
+    file_request(&mut client, "POST", &format!("{route}&overwrite=true"), 409).await;
+    assert_eq!(
+        std::fs::metadata(&source).unwrap().permissions().mode() & 0o777,
+        mode
+    );
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode)).unwrap();
+    file_request(&mut client, "POST", &format!("{route}&overwrite=true"), 204).await;
+    assert!(!source.exists());
+    symlink(dir.path(), dir.path().join("a/b/back")).unwrap();
+    std::fs::write(dir.path().join("a/.hidden"), "file").unwrap();
+    file_request(
+        &mut client,
+        "POST",
+        &format!("remove?path={root}/a&recursive=true"),
+        204,
+    )
+    .await;
+    assert!(!dir.path().join("a").exists());
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "fresh");
+}
+
+#[tokio::test]
+async fn fs_changes_are_exact_nonrecursive_and_refresh_search() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    std::fs::write(dir.path().join("note"), "keep").unwrap();
+    let search = format!("search?workspace={root}&q=note");
+    let before = file_request(&mut client, "GET", &search, 200).await;
+    assert_eq!(before["items"][0]["path"], "note");
+    let made = file_request(&mut client, "POST", &format!("mkdir?path={root}/new"), 201).await;
+    assert_eq!(made["kind"], "directory");
+    assert_eq!(made["name"], "new");
+    for (route, status) in [
+        (format!("mkdir?path={root}/new"), 409),
+        (format!("mkdir?path={root}/missing/x"), 404),
+        (format!("mkdir?path={root}/note/x"), 400),
+        (format!("mkdir?path={root}/.."), 400),
+        ("remove?path=/".to_owned(), 403),
+        (
+            format!("rename?source={root}/note&destination={root}/new"),
+            409,
+        ),
+        (
+            format!("rename?source={root}/note&destination={root}/new/note"),
+            204,
+        ),
+        (format!("remove?path={root}/new"), 409),
+        (
+            format!("rename?source={root}/new&destination={root}/moved"),
+            204,
+        ),
+    ] {
+        file_request(&mut client, "POST", &route, status).await;
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("moved/note")).unwrap(),
+        "keep"
+    );
+    let after = file_request(&mut client, "GET", &search, 200).await;
+    assert_eq!(after["items"][0]["path"], "moved/note");
+    for item in ["moved/note", "moved"] {
+        file_request(
+            &mut client,
+            "POST",
+            &format!("remove?path={root}/{item}"),
+            204,
+        )
+        .await;
+    }
+    assert_eq!(
+        file_request(&mut client, "GET", &search, 200).await["items"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn fs_create_only_and_replacement_preserve_competing_files_and_modes() {
+    use std::os::unix::fs::PermissionsExt;
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let note = dir.path().join("note");
+    let route = format!("write?path={}", encoded_path(&note));
+    file_request(&mut client, "PUT", &format!("{route}&overwrite=false"), 204).await;
+    std::fs::write(&note, "keep").unwrap();
+    for (value, status) in [("false", 409), ("0", 400), ("false&overwrite=true", 400)] {
+        file_request(
+            &mut client,
+            "PUT",
+            &format!("{route}&overwrite={value}"),
+            status,
+        )
+        .await;
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep");
+    }
+    for (mode, option) in [(0o600, ""), (0o755, "&overwrite=true")] {
+        std::fs::set_permissions(&note, std::fs::Permissions::from_mode(mode)).unwrap();
+        file_request(&mut client, "PUT", &format!("{route}{option}"), 204).await;
+        assert_eq!(note.metadata().unwrap().permissions().mode() & 0o7777, mode);
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn fs_reports_only_confirmed_partial_changes_and_preserves_unknown_stages() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    let folder = dir.path().join("folder");
+    for name in ["one", "two"] {
+        std::fs::create_dir_all(folder.join(name)).unwrap();
+    }
+    // Put the blocker in the last subtree, independent of filesystem sort order.
+    let last = std::fs::read_dir(&folder)
+        .unwrap()
+        .last()
+        .unwrap()
+        .unwrap()
+        .path();
+    let stage = last.join(format!(".okou-tmp-{}", uuid::Uuid::new_v4()));
+    std::fs::write(&stage, "unknown").unwrap();
+    let remove = format!("remove?path={root}/folder&recursive=true");
+    for partial in [Some(true), None] {
+        let reply = file_request(&mut client, "POST", &remove, 409).await;
+        assert_eq!(reply["error"]["reason"], "staging_conflict");
+        assert_eq!(
+            reply["error"].get("partial").and_then(Value::as_bool),
+            partial
+        );
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        assert_eq!(std::fs::read_to_string(&stage).unwrap(), "unknown");
+    }
+}
+
+#[tokio::test]
+async fn fs_classifies_directory_type_errors() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    std::fs::write(dir.path().join("file"), "file").unwrap();
+    for (method, route, reason) in [
+        ("GET", "read?path=ROOT", "is_directory"),
+        ("PUT", "write?path=ROOT", "is_directory"),
+        ("GET", "entries?path=ROOT/file", "not_directory"),
+        (
+            "POST",
+            "mkdir?path=ROOT/file/sub&parents=true",
+            "not_directory",
+        ),
+    ] {
+        let result = file_request(&mut client, method, &route.replace("ROOT", &root), 400).await;
+        assert_eq!(result["error"]["reason"], reason);
+        assert!(result["error"].get("partial").is_none());
+    }
+}
+
+#[tokio::test]
+async fn fs_writes_reject_duplicate_targets_before_publishing() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    let note = dir.path().join("note");
+    std::fs::write(&note, "kept").unwrap();
+    file_request(
+        &mut client,
+        "PUT",
+        &format!("write?path={root}/a&%70ath={root}/note"),
+        400,
+    )
+    .await;
+    assert_eq!(std::fs::read_to_string(note).unwrap(), "kept");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn fs_read_and_write_share_the_committed_file_version() {
+    fn version(response: &str) -> &str {
+        assert!(!response.to_ascii_lowercase().contains("\r\netag:"));
+        response
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(": ")?;
+                name.eq_ignore_ascii_case("x-okou-file-version")
+                    .then_some(value)
+            })
+            .unwrap()
+    }
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path().join("sub");
+    std::fs::create_dir(&parent).unwrap();
+    let note = parent.join("note");
+    let path = encoded_path(&note);
+    let put = |query: &str, headers: &str, body: &str| {
+        format!(
+            "PUT /v1/fs/write?path={path}{query} HTTP/1.1\r\nContent-Length: {}\r\n{headers}\r\n{body}",
+            body.len()
+        )
+    };
+    let get = |query: &str, headers: &str| {
+        format!("GET /v1/fs/read?path={path}{query} HTTP/1.1\r\n{headers}\r\n")
+    };
+    let create = "If-None-Match: *\r\n";
+    let first = client.http("svc:fs", put("", create, "ABCDEFGH")).await;
+    assert!(first.starts_with("HTTP/1.1 204 "), "{first}");
+    let token = version(&first);
+    let condition = format!("&expectedVersion={token}");
+    let full = client.http("svc:fs", get("", "")).await;
+    assert_eq!(version(&full), token);
+    let head = client
+        .http("svc:fs", get(&condition, "Range: bytes=0-3\r\n"))
+        .await;
+    assert!(
+        head.starts_with("HTTP/1.1 206 ") && head.ends_with("ABCD"),
+        "{head}"
+    );
+    assert_eq!(version(&head), token);
+    for invalid in [
+        put("", "If-Match: \"old\"\r\n", "lost"),
+        put("", "If-None-Match: \"one\"\r\n", "lost"),
+        put("", &create.repeat(2), "lost"),
+        put(
+            "",
+            "If-Unmodified-Since: Mon, 01 Jun 2026 12:00:00 GMT\r\n",
+            "lost",
+        ),
+        put(&condition, create, "lost"),
+        put(&format!("{condition}&overwrite=false"), "", "lost"),
+        put(&condition.repeat(2), "", "lost"),
+        get("&expectedVersion=", ""),
+        get(&condition.repeat(2), ""),
+        get("", "If-Range: \"old\"\r\nRange: bytes=4-\r\n"),
+        get("", "If-Match: \"old\"\r\n"),
+    ] {
+        let response = client.http("svc:fs", invalid).await;
+        assert!(response.starts_with("HTTP/1.1 400 "), "{response}");
+    }
+    let conflict = client.http("svc:fs", put("", create, "lost")).await;
+    assert!(
+        conflict.starts_with("HTTP/1.1 412 ") && conflict.contains("already_exists"),
+        "{conflict}"
+    );
+    let saved = client.http("svc:fs", put(&condition, "", "12345678")).await;
+    assert!(saved.starts_with("HTTP/1.1 204 "), "{saved}");
+    assert_ne!(version(&saved), token);
+    assert_eq!(
+        version(&client.http("svc:fs", get("", "")).await),
+        version(&saved)
+    );
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "12345678");
+    for state in ["replaced", "removed", "parent removed"] {
+        match state {
+            "removed" => std::fs::remove_file(&note).unwrap(),
+            "parent removed" => std::fs::remove_dir(&parent).unwrap(),
+            _ => {}
+        }
+        for request in [
+            put(&condition, "", "stale"),
+            get(&condition, ""),
+            get(&condition, "Range: bytes=4-\r\n"),
+            get(&condition, "Range: bytes=99-\r\n"),
+        ] {
+            let response = client.http("svc:fs", request).await;
+            assert!(
+                response.starts_with("HTTP/1.1 412 ") && response.contains("version_mismatch"),
+                "{response}"
+            );
+        }
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
 #[tokio::test]
 async fn fs_shared_request_contract_preserves_the_last_committed_file() {
     let node = start_node().await;
@@ -2194,6 +2756,22 @@ async fn fs_and_git_endpoints_expand_tilde_paths() {
         )
         .await;
     assert!(wrote.starts_with("HTTP/1.1 204"), "{wrote}");
+    let stat = file_request(&mut client, "GET", &format!("stat?path={tilde_file}"), 200).await;
+    assert_eq!(stat["size"], 5);
+    let page = file_request(
+        &mut client,
+        "GET",
+        &format!("entries?path={tilde_repo}"),
+        200,
+    )
+    .await;
+    assert!(
+        page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["path"] == stat["path"])
+    );
 
     let refreshed = decode(
         client

@@ -1,6 +1,8 @@
 package ai.okou.android.remotedevices
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -12,6 +14,7 @@ internal class PhoneFileRulesTest {
     @Test
     fun rejectsPathsThatCouldEscapeTheTreeAndHidesUploadFiles() {
         assertEquals(listOf("a", "b"), phonePath("~/a/b"))
+        assertEquals(listOf("a", ".okou-upload-part"), phonePath("/a/.okou-upload-part"))
         for (path in
             listOf(
                 "content://a",
@@ -21,7 +24,7 @@ internal class PhoneFileRulesTest {
                 "/a/.",
                 "/a/\\b",
                 "/a/\u0000",
-                "/a/.okou-upload-part",
+                "/a/.okou-upload-90e06c40-a055-4ce4-a66c-82ab6956a56e",
             )) {
             assertThrows(IllegalArgumentException::class.java) { phonePath(path) }
         }
@@ -33,7 +36,9 @@ internal class PhoneFileRulesTest {
         AtomicPhoneWrite(target).use {
             it.finish()
             assertFalse(target.exists())
-            it.commit()
+            it.commit { source, destination ->
+                Files.move(source.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            }
         }
         assertEquals("", target.readText())
         target.writeText("keep")
@@ -46,7 +51,9 @@ internal class PhoneFileRulesTest {
             it.append(" second".encodeToByteArray())
             it.finish()
             assertEquals("keep", target.readText())
-            it.commit()
+            it.commit { source, destination ->
+                Files.move(source.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            }
         }
         assertEquals("first second", target.readText())
         assertEquals(listOf(target), folder.root.listFiles()?.toList())
