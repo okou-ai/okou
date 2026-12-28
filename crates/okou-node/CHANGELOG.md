@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.50.0](https://github.com/okou-ai/okou/compare/okou-node-v1.49.4...okou-node-v1.50.0) (2026-12-28)
+
+
+### Features
+
+* open local coding agents from the device panel ([#60333](https://github.com/okou-ai/okou/issues/60333)) ([8e37dba](https://github.com/okou-ai/okou/commit/8e37dba992b3cd4fcf68e9ee0478399b7d7dc1f5))
+
 ## [1.49.4](https://github.com/okou-ai/okou/compare/okou-node-v1.49.3...okou-node-v1.49.4) (2026-12-27)
 
 

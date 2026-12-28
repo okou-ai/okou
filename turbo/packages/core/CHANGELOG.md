@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1042.0](https://github.com/okou-ai/okou/compare/core-v8.1041.1...core-v8.1042.0) (2026-12-28)
+
+
+### Features
+
+* **core:** enable workspace computers by default for everyone ([#60343](https://github.com/okou-ai/okou/issues/60343)) ([971e3e1](https://github.com/okou-ai/okou/commit/971e3e138f19275dcbbdedd6734519042ef30859))
+* open local coding agents from the device panel ([#60333](https://github.com/okou-ai/okou/issues/60333)) ([8e37dba](https://github.com/okou-ai/okou/commit/8e37dba992b3cd4fcf68e9ee0478399b7d7dc1f5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.0
+
 ## [8.1041.1](https://github.com/okou-ai/okou/compare/core-v8.1041.0...core-v8.1041.1) (2026-12-27)
 
 

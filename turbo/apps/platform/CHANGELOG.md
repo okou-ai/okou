@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1373.0](https://github.com/okou-ai/okou/compare/app-v0.1372.0...app-v0.1373.0) (2026-12-28)
+
+
+### Features
+
+* **core:** enable workspace computers by default for everyone ([#60343](https://github.com/okou-ai/okou/issues/60343)) ([971e3e1](https://github.com/okou-ai/okou/commit/971e3e138f19275dcbbdedd6734519042ef30859))
+* open local coding agents from the device panel ([#60333](https://github.com/okou-ai/okou/issues/60333)) ([8e37dba](https://github.com/okou-ai/okou/commit/8e37dba992b3cd4fcf68e9ee0478399b7d7dc1f5))
+* **platform:** enforce computed ownership and review reload scope ([#60396](https://github.com/okou-ai/okou/issues/60396)) ([d33cdd4](https://github.com/okou-ai/okou/commit/d33cdd4ad2d1504b4a1250264d0c097988df6840))
+
+
+### Refactoring
+
+* **platform:** simplify artifact reads, sharing and import sessions ([#60327](https://github.com/okou-ai/okou/issues/60327)) ([e42da46](https://github.com/okou-ai/okou/commit/e42da466f4f1be5d6d075ef0e72284014570ecb9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.0
+    * @okouai/core bumped to 8.1042.0
+    * @okouai/ui bumped to 1.38.9
+
 ## [0.1372.0](https://github.com/okou-ai/okou/compare/app-v0.1371.0...app-v0.1372.0) (2026-12-27)
 
 

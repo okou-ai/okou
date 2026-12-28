@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.223.0](https://github.com/okou-ai/okou/compare/android-v0.222.0...android-v0.223.0) (2026-12-28)
+
+
+### Features
+
+* **android:** use workspace accents for material controls and text actions ([#60321](https://github.com/okou-ai/okou/issues/60321)) ([0f625aa](https://github.com/okou-ai/okou/commit/0f625aac814178e38704191011f1b8d33c8122bd))
+* open local coding agents from the device panel ([#60333](https://github.com/okou-ai/okou/issues/60333)) ([8e37dba](https://github.com/okou-ai/okou/commit/8e37dba992b3cd4fcf68e9ee0478399b7d7dc1f5))
+
+
+### Bug Fixes
+
+* **android:** align loading skeletons with their content layouts ([#60292](https://github.com/okou-ai/okou/issues/60292)) ([020f4ec](https://github.com/okou-ai/okou/commit/020f4ecb0d66330bc21fb6d2f3e2d2061993cd76))
+* **android:** match the native text selection toolbar to app appearance ([#60342](https://github.com/okou-ai/okou/issues/60342)) ([17074c7](https://github.com/okou-ai/okou/commit/17074c78ec17b702b0f3773e4a527d3adfd72351))
+* **android:** reuse workspace activation across replacement chat requests ([#60318](https://github.com/okou-ai/okou/issues/60318)) ([a38ef2d](https://github.com/okou-ai/okou/commit/a38ef2ddd4de262bbf01b2e51f33992da283f8ce))
+
+
+### CI
+
+* **android:** raise the r2 gradle cache entry limit to 192 mib ([#60348](https://github.com/okou-ai/okou/issues/60348)) ([37bf798](https://github.com/okou-ai/okou/commit/37bf798c172a4908ab26977ec07b343bf467d343))
+
+
+### Refactoring
+
+* **android:** move history and run requests into the conversation service ([#60368](https://github.com/okou-ai/okou/issues/60368)) ([e66408b](https://github.com/okou-ai/okou/commit/e66408bcc50775e5234fc2564f0b6ca9f28bb094))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.222.0](https://github.com/okou-ai/okou/compare/android-v0.221.0...android-v0.222.0) (2026-12-27)
 
 
