@@ -15,6 +15,7 @@ import {
   startTunnelSession,
 } from "../session";
 import { createNodeSubscription } from "../subscription";
+import { ByteStreamChannel } from "../v3/mux";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const encoder = new TextEncoder();
@@ -620,6 +621,40 @@ describe("node tunnel session", () => {
     await expect(start(link, owner.signal)).rejects.toBe(reason);
     await expect(link.closed).resolves.toBe("aborted");
     expect(link.streamCount).toBe(0);
+  });
+
+  it("preserves owner cancellation between welcome and session handoff", async () => {
+    const owner = new AbortController();
+    const reason = new DOMException("Panel closed", "AbortError");
+    const peer = fakeNode();
+    const close = vi.fn<NativeTunnelLink["close"]>(peer.close.bind(peer));
+    async function* responses() {
+      const payload = encodeJson(WELCOME);
+      const size = new Uint8Array(4);
+      new DataView(size.buffer).setUint32(0, payload.length);
+      yield size;
+      yield payload;
+      // The next read starts once the session has consumed welcome.
+      owner.abort(reason);
+    }
+    const started = start(
+      {
+        closed: peer.closed,
+        close,
+        streamCount: 0,
+        async open() {
+          return new ByteStreamChannel({
+            readable: responses(),
+            writable: new WritableStream(),
+            abort() {},
+            onClose() {},
+          });
+        },
+      },
+      owner.signal,
+    );
+    await expect(started).rejects.toBe(reason);
+    expect(close).toHaveBeenCalledExactlyOnceWith("aborted", "abort");
   });
 
   it("surfaces handshake errors with their protocol code", async () => {
