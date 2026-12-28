@@ -223,6 +223,42 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
         }
 
     @Test
+    fun aWarmedTerminalAtTheSameTimestampSurvivesTheOldReceiptBeforeNetworkSync() =
+        gatedDisplayedTest { receipt, service, model, _ ->
+            val history = workspaceHistory
+            history.open(model.thread(CHAT_PERSONAL))
+            service.followingTerminal = CHAT_DATE
+            val baselines = workspaceCache.historyBaselines(listOf(CHAT_IN_PROJECT))
+            val cursor = baselines.getValue(CHAT_IN_PROJECT).requestCursor
+            val tail = service.historyRows(CHAT_IN_PROJECT, cursor).rows
+            workspaceCache.appendWarmedHistories(
+                baselines,
+                mapOf(CHAT_IN_PROJECT to tail),
+                confirmedAt = 200L,
+            ) {
+                history.uiState.value.thread?.id
+            }
+
+            service.beforeHistoryRows = { service.syncGate.await() }
+            history.open(model.thread(CHAT_IN_PROJECT))
+            val restored =
+                history.uiState.first {
+                    it.cachedConfirmation?.readBoundary?.eventId == nextTerminalId
+                }
+            model.assertProjectUnreadViews(true)
+            service.statusRead = { readIndicators }
+            completeRead(receipt)
+            model.assertProjectUnreadViews(true)
+
+            val visit = checkNotNull(history.beginVisit(CHAT_IN_PROJECT, restored.generation))
+            service.succeedRead()
+            runStep { visit.confirmDisplayed(checkNotNull(restored.cachedConfirmation)) }
+            assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
+            model.assertProjectUnreadViews(false)
+            service.syncGate.complete(Unit)
+        }
+
+    @Test
     fun staleIndicatorsStayHiddenAndAReceiptDoesNotConsumeANewerUnreadTerminal() = runTest {
         val (receipt, service) = gated()
         val nextIndicators = CompletableDeferred<Indicators>()

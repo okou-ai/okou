@@ -569,10 +569,8 @@ class ConversationHistoryModel(
                         ?.copy(thread = currentThread, history = next)
                         ?: projectTimeline(currentThread, next)
                 requireCurrentRead(ticket, attempt)
-                confirmed = timeline
+                acceptTimeline(timeline)
                 val transcript = timeline.transcript
-                readCoordinator.observeHistory(thread.id, transcript.readBoundary)
-                clearThreadMissing(thread.id)
                 val networkConfirmation =
                     mutable.value.cachedConfirmation?.takeIf {
                         it.cursor == next.checkpoint.cursor &&
@@ -674,8 +672,7 @@ class ConversationHistoryModel(
         val timeline = projectTimeline(currentThread, saved)
         requireCurrentRead(ticket, attempt)
         if (pending != null && saved !== pending.history) dirty.remove(threadId)
-        confirmed = timeline
-        clearThreadMissing(threadId)
+        acceptTimeline(timeline)
         val state = mutable.value
         // A failed retry keeps the missing screen until a fresh read restores access.
         val failed = state.phase == HistoryPhase.Failed || state.readRound == null
@@ -697,6 +694,13 @@ class ConversationHistoryModel(
                     ),
             ),
         )
+    }
+
+    private fun acceptTimeline(timeline: ConfirmedTimeline) {
+        confirmed = timeline
+        val threadId = timeline.thread.id
+        readCoordinator.observeHistory(threadId, timeline.transcript.readBoundary)
+        clearThreadMissing(threadId)
     }
 
     private suspend fun projectTimeline(
