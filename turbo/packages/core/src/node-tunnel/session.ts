@@ -236,6 +236,32 @@ interface PendingControl {
   readonly reject: (error: Error) => void;
 }
 
+// QUIC display text can include peer-supplied details. Only retain the
+// indication of who closed the link, never the rest of the reason.
+function handshakeClosed(
+  peer: boolean,
+  stage: "opening the control stream" | "awaiting welcome",
+) {
+  const event = peer ? "Peer aborted the tunnel" : "Tunnel link closed";
+  return new NodeTunnelError("handshake_closed", `${event} while ${stage}`);
+}
+
+function controlOpenError(error: unknown) {
+  // Native adapters already throw Errors. WASM openBiStream rejects with
+  // display text and can finish before waitClosed resolves.
+  if (error instanceof Error) return error;
+  if (
+    typeof error === "string" &&
+    error.startsWith("iroh-wasm open_bi failed: aborted by peer: ")
+  ) {
+    return handshakeClosed(true, "opening the control stream");
+  }
+  return new NodeTunnelError(
+    "internal",
+    "Could not open the tunnel control stream",
+  );
+}
+
 export interface StreamChannel {
   readControl(): Promise<Record<string, unknown> | null>;
   readHeader(): Promise<Record<string, unknown>>;
@@ -276,16 +302,14 @@ class TunnelSessionImpl implements NodeTunnelSession {
     }
     void link.closed.then(
       (reason) => {
-        if (this.pending?.type === "hello") {
-          // WASM supplies QUIC display text. Keep the peer indication only,
-          // since the rest of the reason can include peer-supplied details.
-          const message = reason.startsWith("aborted by peer: ")
-            ? "Peer aborted the tunnel while awaiting welcome"
-            : "Tunnel link closed while awaiting welcome";
+        if (this.abortOpen || this.pending?.type === "hello") {
           this.close(
             "handshake failed",
             "abort",
-            new NodeTunnelError("handshake_closed", message),
+            handshakeClosed(
+              reason.startsWith("aborted by peer: "),
+              this.abortOpen ? "opening the control stream" : "awaiting welcome",
+            ),
           );
           return;
         }
@@ -349,10 +373,26 @@ class TunnelSessionImpl implements NodeTunnelSession {
     // Closing the link can also reject open(). Keep the first failure.
     const opening = this.link.open();
     const cancelled = new Promise<never>((_, reject) => {
-      this.abortOpen = reject;
+      this.abortOpen = (error) => {
+        reject(error);
+        void opening.then(
+          (control) => {
+            control.abort(new Error("Handshake stopped"));
+          },
+          () => {
+            // The race already observes a failed open.
+          },
+        );
+      };
     });
-    this.control = await Promise.race([opening, cancelled]);
-    this.abortOpen = undefined;
+    try {
+      this.control = await Promise.race([opening, cancelled]);
+    } catch (error) {
+      if (signal.aborted && error === signal.reason) throw error;
+      throw controlOpenError(error);
+    } finally {
+      this.abortOpen = undefined;
+    }
     signal.throwIfAborted();
     void this.receiveControl().catch(() => {
       this.close("Control stream closed", "abort");

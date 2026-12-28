@@ -505,6 +505,78 @@ describe("node tunnel session", () => {
     await expect(link.closed).resolves.toBe("handshake failed");
   });
 
+  it("keeps the peer close when opening the control stream also fails", async () => {
+    const peer = fakeNode();
+    const close = vi.fn<NativeTunnelLink["close"]>(peer.close.bind(peer));
+    const started = start({
+      closed: peer.closed,
+      close,
+      streamCount: 0,
+      async open() {
+        throw new Error(await peer.closed);
+      },
+    });
+    peer.close(`aborted by peer: ${NODE_ID}`);
+    await expect(started).rejects.toStrictEqual(
+      new NodeTunnelError(
+        "handshake_closed",
+        "Peer aborted the tunnel while opening the control stream",
+      ),
+    );
+    expect(close).toHaveBeenCalledExactlyOnceWith("handshake failed", "abort");
+  });
+
+  it("releases a control stream that arrives after cancellation without sending hello", async () => {
+    const owner = new AbortController();
+    const peer = fakeNode();
+    const close = vi.fn<NativeTunnelLink["close"]>();
+    const started = start(
+      {
+        closed: peer.closed,
+        close,
+        streamCount: 0,
+        open: peer.open.bind(peer),
+      },
+      owner.signal,
+    );
+    owner.abort();
+    await expect(started).rejects.toBe(owner.signal.reason);
+    expect(close).toHaveBeenCalledExactlyOnceWith("aborted", "abort");
+    expect(peer.streamCount).toBe(0);
+    expect(peer.controls).toHaveLength(0);
+  });
+
+  it.each([
+    {
+      source: "WASM peer abort",
+      failure: `iroh-wasm open_bi failed: aborted by peer: ${NODE_ID}`,
+      expected: new NodeTunnelError(
+        "handshake_closed",
+        "Peer aborted the tunnel while opening the control stream",
+      ),
+    },
+    {
+      source: "unexpected adapter error",
+      failure: new TypeError("Adapter failed"),
+      expected: new TypeError("Adapter failed"),
+    },
+  ])(
+    "reports $source before the control stream opens",
+    async ({ failure, expected }) => {
+      const link = fakeNode();
+      const started = start({
+        closed: link.closed,
+        close: link.close.bind(link),
+        streamCount: 0,
+        async open() {
+          throw failure;
+        },
+      });
+      await expect(started).rejects.toStrictEqual(expected);
+      await expect(link.closed).resolves.toBe("handshake failed");
+    },
+  );
+
   it.each([
     [
       `aborted by peer: ${NODE_ID}`,
