@@ -4,7 +4,10 @@ import {
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { MAX_STREAMS } from "@okouai/core/node-tunnel/protocol";
-import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
+import {
+  TestNode,
+  type TestStream,
+} from "@okouai/core/node-tunnel/__tests__/test-node";
 import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { literal, number, object, string, tuple, enum as zEnum } from "zod";
 
@@ -339,38 +342,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             return;
           }
           fsSessionTickets.push(sessionTicket);
-          await stream.accept();
-          const { readable, writable } = stream.body();
-          const request = await new Response(readable).text();
-          const response = await serve(request);
-          await answer(response).pipeTo(writable);
+          await serveNodeFs(stream, options.fs);
         },
       },
       options.direct,
     );
-  }
-
-  function serve(head: string) {
-    const target = /^GET (\S+) HTTP\/1\.1\r\n/u.exec(head)?.[1];
-    if (target === undefined) {
-      throw new Error(`The fake node only serves GET, got "${head}"`);
-    }
-    const url = new URL(target, "http://okou-node");
-    return options.fs({ path: url.pathname, query: url.searchParams });
-  }
-
-  function answer(response: NodeFsResponse) {
-    const body = encoder.encode(JSON.stringify(response.body));
-    const head = encoder.encode(
-      [
-        `HTTP/1.1 ${response.status} ${REASON_PHRASES.get(response.status) ?? "Internal Server Error"}`,
-        "Content-Type: application/json; charset=utf-8",
-        `Content-Length: ${body.byteLength}`,
-        "Cache-Control: no-store",
-        "Connection: close",
-      ].join("\r\n") + HEAD_END,
-    );
-    return new Blob([head, body]).stream();
   }
 
   let pendingDial: ReturnType<typeof createIrohWasmDialer> | undefined;
@@ -437,4 +413,28 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
       return [...fsSessionTickets];
     },
   };
+}
+
+export async function serveNodeFs(stream: TestStream, fs: NodeOptions["fs"]) {
+  await stream.accept();
+  const { readable, writable } = stream.body();
+  const request = await new Response(readable).text();
+  const target = /^GET (\S+) HTTP\/1\.1\r\n/u.exec(request)?.[1];
+  if (target === undefined) {
+    throw new Error(`The fake node only serves GET, got "${request}"`);
+  }
+  const url = new URL(target, "http://okou-node");
+  const response = await fs({ path: url.pathname, query: url.searchParams });
+  const encoder = new TextEncoder();
+  const body = encoder.encode(JSON.stringify(response.body));
+  const head = encoder.encode(
+    [
+      `HTTP/1.1 ${response.status} ${REASON_PHRASES.get(response.status) ?? "Internal Server Error"}`,
+      "Content-Type: application/json; charset=utf-8",
+      `Content-Length: ${body.byteLength}`,
+      "Cache-Control: no-store",
+      "Connection: close",
+    ].join("\r\n") + HEAD_END,
+  );
+  await new Blob([head, body]).stream().pipeTo(writable);
 }
