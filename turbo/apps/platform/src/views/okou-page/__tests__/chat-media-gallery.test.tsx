@@ -558,3 +558,156 @@ test("comparison grids show all sizes together and stop before a normal gallery"
   }
   expect(getAction("button", "1 / 2 · A")).toBeVisible();
 });
+
+function replyWithInlineZoom(markdown: string, inlineZoom = true) {
+  return setupPage({
+    context,
+    path: completedMarkdownReply(context, markdown),
+    featureSwitches: {
+      [FeatureSwitchKey.ChatMediaGallery]: true,
+      [FeatureSwitchKey.ChatInlineImageZoom]: inlineZoom,
+    },
+  });
+}
+
+test("inline image zoom stays disabled when the feature switch is off", async () => {
+  await replyWithInlineZoom(`![Card](${prefix}card.png)`, false);
+  const image = await screen.findByRole("img", { name: "Card" });
+  expect(screen.queryByTestId("chat-inline-zoom-controls")).toBeNull();
+  expect(image.closest("a")).toHaveAttribute("href", prefix + "card.png");
+});
+
+test("inline image zoom supports double-click, controls, dragging, Escape reset, and opening the sidebar preview", async () => {
+  await replyWithInlineZoom(`![Card](${prefix}card.png)`);
+  const image = await screen.findByRole("img", { name: "Card" });
+  loaded(image, 1200, 800);
+
+  const frame = await screen.findByTestId("chat-inline-zoom-frame");
+  const canvas = screen.getByTestId("chat-inline-zoom-canvas");
+  const transform = screen.getByTestId("chat-inline-zoom-transform");
+  Object.defineProperties(frame, {
+    clientWidth: { value: 400, configurable: true },
+    clientHeight: { value: 300, configurable: true },
+  });
+  frame.getBoundingClientRect = () => {
+    return new DOMRect(0, 0, 400, 300);
+  };
+  canvas.getBoundingClientRect = () => {
+    return new DOMRect(0, 0, 400, 300);
+  };
+
+  expect(screen.getByTestId("chat-inline-zoom-level")).toHaveTextContent(
+    "100%",
+  );
+  expect(screen.getByTestId("chat-inline-zoom-out")).toBeDisabled();
+  expect(screen.queryByTestId("chat-inline-zoom-reset")).toBeNull();
+  // Full-resolution image is not requested until the reader zooms in.
+  expect(frame.querySelectorAll("img")).toHaveLength(1);
+
+  // Double-click zooms to 180% anchored near the bottom-right quadrant without opening the sidebar.
+  fireEvent.doubleClick(canvas, { clientX: 300, clientY: 225 });
+  expect(screen.getByTestId("chat-inline-zoom-level")).toHaveTextContent(
+    "180%",
+  );
+  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  expect(screen.getByTestId("chat-inline-zoom-reset")).toBeEnabled();
+  expect(transform.style.transform).toContain("scale(1.8)");
+  expect(frame.querySelectorAll("img")).toHaveLength(2);
+
+  // Dragging pans the zoomed image within its clamped bounds.
+  fireEvent.pointerDown(canvas, {
+    button: 0,
+    pointerId: 1,
+    clientX: 200,
+    clientY: 150,
+  });
+  fireEvent.pointerMove(canvas, {
+    pointerId: 1,
+    clientX: 260,
+    clientY: 180,
+  });
+  fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 260, clientY: 180 });
+  const pannedTransform = transform.style.transform;
+  expect(pannedTransform).toContain("scale(1.8)");
+
+  // Pressing Escape resets zoom back to 100%.
+  fireEvent.keyDown(canvas, { key: "Escape" });
+  expect(screen.getByTestId("chat-inline-zoom-level")).toHaveTextContent(
+    "100%",
+  );
+  expect(screen.queryByTestId("chat-inline-zoom-reset")).toBeNull();
+
+  // Button zoom-in steps from 100% -> 140%, and double-clicking while zoomed resets to 100%.
+  click(screen.getByTestId("chat-inline-zoom-in"));
+  expect(screen.getByTestId("chat-inline-zoom-level")).toHaveTextContent(
+    "140%",
+  );
+  fireEvent.doubleClick(canvas, { clientX: 200, clientY: 150 });
+  expect(screen.getByTestId("chat-inline-zoom-level")).toHaveTextContent(
+    "100%",
+  );
+
+  // Top-right Expand link still opens the full sidebar preview.
+  click(getAction("link", "Preview Card"));
+  await screen.findByTestId("artifact-sidebar");
+});
+
+test("inline image zoom leaves normal wheel scrolling alone, zooms on Ctrl+wheel, and resets on slide switch", async () => {
+  await replyWithInlineZoom(
+    `![First](${prefix}first.png)\n\n![Second](${prefix}second.png)`,
+  );
+  const first = await screen.findByRole("img", { name: "First" });
+  loaded(first, 1200, 800);
+
+  const frame = await screen.findByTestId("chat-inline-zoom-frame");
+  Object.defineProperties(frame, {
+    clientWidth: { value: 400, configurable: true },
+    clientHeight: { value: 300, configurable: true },
+  });
+  frame.getBoundingClientRect = () => {
+    return new DOMRect(0, 0, 400, 300);
+  };
+
+  const wheelOn = (
+    target: HTMLElement,
+    deltaY: number,
+    opts: WheelEventInit = {},
+  ) => {
+    // Happy DOM's WheelEvent drops modifier keys; preserve pointer modifiers and wheel units.
+    const event = new MouseEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      ...opts,
+    });
+    Object.defineProperties(event, {
+      deltaX: { value: 0 },
+      deltaY: { value: deltaY },
+      deltaMode: { value: opts.deltaMode ?? 0 },
+    });
+    fireEvent(target, event);
+    return event;
+  };
+
+  // Ordinary wheel scrolling must not be prevented or zoom the image.
+  const normalWheel = wheelOn(frame, -120);
+  expect(normalWheel.defaultPrevented).toBeFalsy();
+  expect(screen.getByTestId("chat-inline-zoom-level")).toHaveTextContent(
+    "100%",
+  );
+
+  // Pinch / Ctrl+wheel prevents page zoom and zooms the image in place.
+  const pinchWheel = wheelOn(frame, -60, {
+    ctrlKey: true,
+    clientX: 200,
+    clientY: 150,
+  });
+  expect(pinchWheel.defaultPrevented).toBeTruthy();
+  expect(Number(frame.dataset.zoomScale)).toBeGreaterThan(1);
+
+  // Switching to the second slide resets inline zoom back to 100%.
+  click(getAction("button", "2 / 2 · Second"));
+  await screen.findByRole("img", { name: "Second" });
+  expect(screen.getByTestId("chat-inline-zoom-level")).toHaveTextContent(
+    "100%",
+  );
+});

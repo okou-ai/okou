@@ -1,7 +1,16 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import { MediaQuoteButton } from "./media-quote-button.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
-import { Expand, ImageOff, Loader2, PanelRight, Play } from "lucide-react";
+import {
+  Expand,
+  ImageOff,
+  Loader2,
+  Minus,
+  PanelRight,
+  Play,
+  Plus,
+  RotateCcw,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn, ScrollArea, ToggleButton } from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
@@ -13,9 +22,17 @@ import {
   type ChatMediaGallery,
   type ChatMediaRow,
 } from "../../signals/chat-page/chat-media-gallery.ts";
+import {
+  INLINE_IMAGE_MAX_ZOOM,
+  INLINE_IMAGE_MIN_ZOOM,
+  type InlineZoomKeyAction,
+} from "../../signals/chat-page/inline-image-zoom.ts";
 import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
-import { imagePreviewModeEnabled$ } from "../../signals/external/feature-switch.ts";
+import {
+  chatInlineImageZoomEnabled$,
+  imagePreviewModeEnabled$,
+} from "../../signals/external/feature-switch.ts";
 import type { ImagePreviewMode } from "../../signals/image-preview-mode.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -109,16 +126,25 @@ function GalleryImage({
   item,
   selection,
   src,
+  fullSrc,
+  preferFullRes = false,
   placeholder,
   crop,
 }: {
   item: ChatMedia;
   selection: ChatMediaRow["selection"];
   src: string;
+  fullSrc?: string;
+  preferFullRes?: boolean;
   placeholder?: string;
   crop: boolean;
 }) {
   const setDisplay = useSet(selection.setDisplay$);
+  const fullResReadyUrls = useGet(selection.zoom.fullResReadyUrls$);
+  const markFullResReady = useSet(selection.zoom.markFullResReady$);
+  const loadFullRes = preferFullRes && Boolean(fullSrc) && fullSrc !== src;
+  const fullResReady =
+    loadFullRes && fullSrc !== undefined && fullResReadyUrls.has(fullSrc);
   const galleryImageClass = cn(
     "block size-full",
     item.layout === "image_list"
@@ -165,6 +191,24 @@ function GalleryImage({
           placeholder && "absolute inset-0 opacity-0",
         )}
       />
+      {loadFullRes && fullSrc !== undefined && (
+        <img
+          src={fullSrc}
+          alt=""
+          aria-hidden="true"
+          loading="eager"
+          decoding="async"
+          draggable={false}
+          onLoad={() => {
+            markFullResReady(fullSrc);
+          }}
+          className={cn(
+            galleryImageClass,
+            "pointer-events-none absolute inset-0",
+            fullResReady ? "opacity-100" : "opacity-0",
+          )}
+        />
+      )}
     </>
   );
 }
@@ -269,32 +313,11 @@ function ImagePreviewActions({
   );
 }
 
-function MediaPreviewLink({
-  item,
-  ready,
-  style,
-  children,
-}: {
-  item: ChatMedia;
-  ready: boolean;
-  style?: CSSProperties;
-  children: ReactNode;
-}) {
-  const { t } = useTranslation();
+function useOpenMediaPreview(item: ChatMedia) {
   const open = useSet(openMarkdownArtifact$);
   const openImage = useSet(openAttachmentLightbox$);
   const signal = useGet(pageSignal$);
-  const label = t(
-    ($) => {
-      return $.chat.attachments.previewFile;
-    },
-    {
-      filename: item.label,
-    },
-  );
-  const previewEnabled = useGet(imagePreviewModeEnabled$);
-  const showActions = previewEnabled && item.kind === "image" && ready;
-  const openPreview = (imagePreviewMode?: ImagePreviewMode) => {
+  return (imagePreviewMode?: ImagePreviewMode) => {
     if (item.card) {
       detach(
         open({ ...item.card, imagePreviewMode }, signal),
@@ -307,6 +330,328 @@ function MediaPreviewLink({
       );
     }
   };
+}
+
+function InlineImageZoomControls({
+  url,
+  selection,
+}: {
+  url: string;
+  selection: ChatMediaRow["selection"];
+}) {
+  const { t } = useTranslation();
+  const zoom = useGet(selection.zoom.state$);
+  const zoomByStep = useSet(selection.zoom.zoomByStep$);
+  const resetZoom = useSet(selection.zoom.reset$);
+  const zoomed = zoom.scale > INLINE_IMAGE_MIN_ZOOM;
+  const canZoomOut = zoom.scale > INLINE_IMAGE_MIN_ZOOM;
+  const canZoomIn = zoom.scale < INLINE_IMAGE_MAX_ZOOM;
+  const buttonClass =
+    "pointer-events-auto size-6 rounded-full p-0 text-on-filled hover:bg-on-filled/15 hover:text-on-filled disabled:opacity-40";
+  return (
+    <div
+      data-testid="chat-inline-zoom-controls"
+      className={cn(
+        "pointer-events-none absolute right-2 bottom-2 z-10 flex items-center gap-0.5 rounded-full bg-overlay/55 px-1 py-0.5 text-on-filled backdrop-blur-sm transition-opacity",
+        zoomed
+          ? "opacity-100"
+          : "[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100",
+      )}
+    >
+      <Button
+        type="button"
+        variant="quiet"
+        size="xs"
+        className={buttonClass}
+        showTooltip
+        disabled={!canZoomOut}
+        data-testid="chat-inline-zoom-out"
+        aria-label={t(($) => {
+          return $.artifacts.actions.zoomOut;
+        })}
+        onClick={() => {
+          zoomByStep(-1);
+        }}
+      >
+        <Minus size={14} />
+      </Button>
+      <span
+        data-testid="chat-inline-zoom-level"
+        className="min-w-9 select-none text-center text-xs font-medium tabular-nums"
+      >
+        {Math.round(zoom.scale * 100)}%
+      </span>
+      <Button
+        type="button"
+        variant="quiet"
+        size="xs"
+        className={buttonClass}
+        showTooltip
+        disabled={!canZoomIn}
+        data-testid="chat-inline-zoom-in"
+        aria-label={t(($) => {
+          return $.artifacts.actions.zoomIn;
+        })}
+        onClick={() => {
+          zoomByStep(1, url);
+        }}
+      >
+        <Plus size={14} />
+      </Button>
+      {zoomed && (
+        <Button
+          type="button"
+          variant="quiet"
+          size="xs"
+          className={buttonClass}
+          showTooltip
+          data-testid="chat-inline-zoom-reset"
+          aria-label={t(($) => {
+            return $.artifacts.actions.resetZoom;
+          })}
+          onClick={() => {
+            resetZoom(true);
+          }}
+        >
+          <RotateCcw size={13} />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function inlineZoomKeyAction(
+  event: KeyboardEvent<HTMLDivElement>,
+  zoomed: boolean,
+): InlineZoomKeyAction | undefined {
+  if (
+    event.defaultPrevented ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey
+  ) {
+    return undefined;
+  }
+  if (event.key === "Escape") {
+    return zoomed ? "reset" : undefined;
+  }
+  if (
+    !(event.target instanceof HTMLElement) ||
+    event.target.dataset.inlineZoomCanvas === undefined
+  ) {
+    return undefined;
+  }
+  const actions: Partial<Record<string, InlineZoomKeyAction>> = {
+    "+": "zoomIn",
+    "=": "zoomIn",
+    "-": "zoomOut",
+    _: "zoomOut",
+    "0": "reset",
+    ArrowLeft: "panLeft",
+    ArrowRight: "panRight",
+    ArrowUp: "panUp",
+    ArrowDown: "panDown",
+  };
+  const action = actions[event.key];
+  if (!action) {
+    return undefined;
+  }
+  return action === "zoomIn" || action === "zoomOut" || zoomed
+    ? action
+    : undefined;
+}
+
+function InlineZoomCanvas({
+  item,
+  label,
+  selection,
+  children,
+}: {
+  item: ChatMedia;
+  label: string;
+  selection: ChatMediaRow["selection"];
+  children: ReactNode;
+}) {
+  const zoom = useGet(selection.zoom.state$);
+  const toggleDoubleClickZoom = useSet(selection.zoom.toggleDoubleClick$);
+  const startPan = useSet(selection.zoom.startPan$);
+  const movePan = useSet(selection.zoom.movePan$);
+  const endPan = useSet(selection.zoom.endPan$);
+  const zoomed = zoom.scale > INLINE_IMAGE_MIN_ZOOM;
+  return (
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={item.label || label}
+      data-inline-zoom-canvas=""
+      data-testid="chat-inline-zoom-canvas"
+      className={cn(
+        "size-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        zoomed
+          ? zoom.dragging
+            ? "cursor-grabbing touch-none select-none"
+            : "cursor-grab touch-none select-none"
+          : "cursor-zoom-in",
+      )}
+      onDoubleClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        event.currentTarget.focus({ preventScroll: true });
+        toggleDoubleClickZoom(
+          event.clientX - rect.left,
+          event.clientY - rect.top,
+          item.url,
+        );
+      }}
+      onPointerDown={(event) => {
+        if (!zoomed || event.button !== 0) {
+          return;
+        }
+        event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        startPan(event.pointerId, event.clientX, event.clientY);
+      }}
+      onPointerMove={(event) => {
+        if (!zoom.dragging) {
+          return;
+        }
+        movePan(event.pointerId, event.clientX, event.clientY);
+      }}
+      onPointerUp={(event) => {
+        if (!zoom.dragging) {
+          return;
+        }
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+        endPan(event.pointerId);
+      }}
+      onPointerCancel={(event) => {
+        if (!zoom.dragging) {
+          return;
+        }
+        endPan(event.pointerId);
+      }}
+    >
+      <div
+        data-testid="chat-inline-zoom-transform"
+        className={cn(
+          "relative size-full origin-center",
+          zoom.smooth &&
+            "motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out",
+        )}
+        style={
+          zoomed || zoom.smooth
+            ? {
+                transform: `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.scale})`,
+              }
+            : undefined
+        }
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function InlineZoomableImage({
+  item,
+  selection,
+  style,
+  children,
+}: {
+  item: ChatMedia;
+  selection: ChatMediaRow["selection"];
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const openPreview = useOpenMediaPreview(item);
+  const previewEnabled = useGet(imagePreviewModeEnabled$);
+  const zoom = useGet(selection.zoom.state$);
+  const zoomSurfaceRef = useSet(selection.zoom.surfaceRef$);
+  const handleZoomKey = useSet(selection.zoom.handleKey$);
+  const zoomed = zoom.scale > INLINE_IMAGE_MIN_ZOOM;
+  const label = t(
+    ($) => {
+      return $.chat.attachments.previewFile;
+    },
+    {
+      filename: item.label,
+    },
+  );
+  return (
+    <div
+      ref={zoomSurfaceRef}
+      data-media-url={item.url}
+      data-testid="chat-inline-zoom-frame"
+      data-zoomable-image-canvas="true"
+      data-zoom-scale={String(zoom.scale)}
+      style={style}
+      className="absolute inset-y-0 left-0 my-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]"
+      onKeyDown={(event) => {
+        const action = inlineZoomKeyAction(event, zoomed);
+        if (!action) {
+          return;
+        }
+        event.preventDefault();
+        if (event.key === "Escape") {
+          event.stopPropagation();
+        }
+        handleZoomKey(action, item.url);
+      }}
+    >
+      <InlineZoomCanvas item={item} label={label} selection={selection}>
+        {children}
+      </InlineZoomCanvas>
+      <a
+        href={item.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={label}
+        className={cn(
+          "absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors hover:bg-overlay/70 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100 focus-visible:opacity-100",
+          previewEnabled && "xl:hidden",
+        )}
+        onClick={(event) => {
+          if (shouldUseNativeAnchorNavigation(event)) {
+            return;
+          }
+          event.preventDefault();
+          openPreview();
+        }}
+      >
+        <Expand size={16} />
+      </a>
+      {previewEnabled && <ImagePreviewActions onOpen={openPreview} />}
+      <InlineImageZoomControls url={item.url} selection={selection} />
+    </div>
+  );
+}
+
+function MediaPreviewLink({
+  item,
+  ready,
+  style,
+  children,
+}: {
+  item: ChatMedia;
+  ready: boolean;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const openPreview = useOpenMediaPreview(item);
+  const label = t(
+    ($) => {
+      return $.chat.attachments.previewFile;
+    },
+    {
+      filename: item.label,
+    },
+  );
+  const previewEnabled = useGet(imagePreviewModeEnabled$);
+  const showActions = previewEnabled && item.kind === "image" && ready;
   const link = (
     <a
       href={item.url}
@@ -355,76 +700,129 @@ function MediaPreviewLink({
   );
 }
 
+function MediaFallbackState({
+  failed,
+  label,
+}: {
+  failed: boolean;
+  label: string;
+}) {
+  const { t } = useTranslation();
+  if (failed) {
+    return (
+      <span className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+        <ImageOff size={18} />{" "}
+        {label ||
+          t(($) => {
+            return $.artifacts.access.title;
+          })}
+      </span>
+    );
+  }
+  return (
+    <span className="grid h-full place-items-center text-muted-foreground">
+      <Loader2 className="animate-spin" size={18} />
+    </span>
+  );
+}
+
+function canUseInlineZoom(
+  item: ChatMedia,
+  flags: { enabled: boolean; active: boolean; ready: boolean },
+): boolean {
+  return (
+    flags.enabled &&
+    flags.active &&
+    flags.ready &&
+    item.kind === "image" &&
+    !item.layout
+  );
+}
+
 function MediaFrame({
   item,
   selection,
   src,
+  fullSrc,
   thumbnail,
   poster,
   failed: unavailable,
+  active = false,
 }: {
   item: ChatMedia;
   selection: ChatMediaRow["selection"];
   src?: string;
+  fullSrc?: string;
   thumbnail?: string;
   poster?: string;
   failed?: boolean;
+  active?: boolean;
 }) {
-  const { t } = useTranslation();
   const setDisplay = useSet(selection.setDisplay$);
   const last = useGet(selection.displays$).get(item.url);
+  const inlineZoomEnabled = useGet(chatInlineImageZoomEnabled$);
+  const zoomedUrls = useGet(selection.zoom.zoomedUrls$);
   const display = last?.src === src ? last : undefined;
   const failed = unavailable || display?.status === "failed";
   const { crop, style } = imageLayout(item, display, failed);
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
   const placeholder = !display && thumbnail !== src ? thumbnail : undefined;
-  const ready = !!src && !failed;
+  const ready = Boolean(src) && !failed;
+  const isImage = item.kind === "image";
+  const useInlineZoom = canUseInlineZoom(item, {
+    enabled: inlineZoomEnabled,
+    active,
+    ready,
+  });
+  const imageNode =
+    src && isImage ? (
+      <GalleryImage
+        item={item}
+        selection={selection}
+        src={src}
+        fullSrc={fullSrc}
+        preferFullRes={inlineZoomEnabled && zoomedUrls.has(item.url)}
+        placeholder={placeholder}
+        crop={crop && !item.layout}
+      />
+    ) : null;
+  const previewBody =
+    failed || !src ? (
+      <MediaFallbackState failed={failed} label={item.label} />
+    ) : (
+      imageNode
+    );
+  const videoSrc = !isImage && ready ? src : undefined;
   return (
     <>
-      {item.kind === "video" && ready && (
+      {videoSrc && (
         <video
-          src={src}
+          src={videoSrc}
           poster={poster}
           aria-label={item.label}
           controls
           playsInline
           preload="metadata"
           onError={() => {
-            setDisplay(item.url, { src, status: "failed" });
+            setDisplay(item.url, { src: videoSrc, status: "failed" });
           }}
           className="block size-full bg-overlay object-contain"
         />
       )}
-      <MediaPreviewLink
-        item={item}
-        ready={ready}
-        style={item.layout ? undefined : style}
-      >
-        {failed ? (
-          <span className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
-            <ImageOff size={18} />{" "}
-            {item.label ||
-              t(($) => {
-                return $.artifacts.access.title;
-              })}
-          </span>
-        ) : !src ? (
-          <span className="grid h-full place-items-center text-muted-foreground">
-            <Loader2 className="animate-spin" size={18} />
-          </span>
-        ) : (
-          item.kind === "image" && (
-            <GalleryImage
-              item={item}
-              selection={selection}
-              src={src}
-              placeholder={placeholder}
-              crop={crop && !item.layout}
-            />
-          )
-        )}
-      </MediaPreviewLink>
+      {useInlineZoom ? (
+        <InlineZoomableImage item={item} selection={selection} style={style}>
+          {imageNode}
+        </InlineZoomableImage>
+      ) : (
+        <MediaPreviewLink
+          item={item}
+          ready={ready}
+          style={item.layout ? undefined : style}
+        >
+          {previewBody}
+        </MediaPreviewLink>
+      )}
       <GalleryQuoteButton
         item={item}
         failed={failed}
@@ -440,11 +838,13 @@ function ArtifactFrame({
   selection,
   signals,
   hasStrip,
+  active,
 }: {
   item: ChatMedia;
   selection: ChatMediaRow["selection"];
   signals: ArtifactSignals;
   hasStrip: boolean;
+  active: boolean;
 }) {
   const source = useLoadable(signals.thumbnailSource$);
   const poster = useLastResolved(signals.previewImageUrl$);
@@ -454,11 +854,16 @@ function ArtifactFrame({
         ? attachmentThumbnailUrl(source.data, frameSize(item))
         : source.data.url
       : undefined;
+  const fullSrc =
+    source.state === "hasData" && item.kind === "image"
+      ? source.data.url
+      : undefined;
   return (
     <MediaFrame
       item={item}
       selection={selection}
       src={src}
+      fullSrc={fullSrc}
       thumbnail={
         hasStrip && item.kind === "image" && source.state === "hasData"
           ? attachmentThumbnailUrl(source.data, thumbnailSize)
@@ -466,6 +871,7 @@ function ArtifactFrame({
       }
       poster={poster}
       failed={source.state === "hasError"}
+      active={active}
     />
   );
 }
@@ -474,10 +880,12 @@ function GalleryFrame({
   item,
   selection,
   hasStrip,
+  active = false,
 }: {
   item: ChatMedia;
   selection: ChatMediaRow["selection"];
   hasStrip: boolean;
+  active?: boolean;
 }) {
   if (item.card) {
     return (
@@ -486,6 +894,7 @@ function GalleryFrame({
         selection={selection}
         signals={item.card.signals}
         hasStrip={hasStrip}
+        active={active}
       />
     );
   }
@@ -495,10 +904,12 @@ function GalleryFrame({
       item={item}
       selection={selection}
       src={image ? resized(item.url, frameSize(item)) : item.url}
+      fullSrc={image ? item.url : undefined}
       thumbnail={
         image && hasStrip ? resized(item.url, thumbnailSize) : undefined
       }
       poster={item.poster && resized(item.poster, { width: 800, height: 500 })}
+      active={active}
     />
   );
 }
@@ -543,6 +954,7 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
                 item={media}
                 selection={selection}
                 hasStrip={multiple}
+                active={active}
               />
             ) : retained ? (
               <Thumbnail item={media} />

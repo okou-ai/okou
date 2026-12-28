@@ -175,6 +175,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ChatInlineImageZoom]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Zoom and pan chat images directly inside their message frame.",
+    enabled: false,
+    enabledUserHashes: ["032a75d8"],
+  },
   [FeatureSwitchKey.ImagePanelThumbnails]: {
     maintainer: "bingjie@okou.ai",
     description:

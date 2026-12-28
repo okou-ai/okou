@@ -120,6 +120,22 @@ describe("isFeatureEnabled", () => {
     }
   });
 
+  it("keeps inline chat image zoom off by default for other users and honors overrides", () => {
+    const key = FeatureSwitchKey.ChatInlineImageZoom;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+    for (const identity of [
+      {},
+      { userId: "external-user", orgId: "external-org" },
+      { userId: "staff-colleague", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+    ]) {
+      expect(isFeatureEnabled(key, identity)).toBe(false);
+      expect(getAllFeatureStates(identity)[key]).toBe(false);
+      expect(
+        isFeatureEnabled(key, { ...identity, overrides: { [key]: true } }),
+      ).toBe(true);
+    }
+  });
+
   it("keeps reply avatars visible until a user opts in to hiding them", () => {
     const key = FeatureSwitchKey.HideChatReplyAvatar;
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");

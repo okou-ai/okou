@@ -76,6 +76,9 @@ export const imagePanelThumbnails$ = computed((get) => {
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });
+export const chatInlineImageZoomEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ChatInlineImageZoom];
+});
 export const presentationColorThemeSync$ = computed((get) => {
   return get(loadedFeatureSwitches$)[
     FeatureSwitchKey.PresentationColorThemeSync

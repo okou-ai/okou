@@ -2,6 +2,10 @@ import { command, computed, state } from "ccstate";
 import type { Element, ElementContent, Root, RootContent } from "hast";
 import { isSafeMediaUrl } from "../../lib/media-url.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
+import {
+  createInlineImageZoom,
+  INLINE_IMAGE_MIN_ZOOM,
+} from "./inline-image-zoom.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 
 type Artifact = Extract<MarkdownCardRef, { kind: "artifact" }>;
@@ -43,6 +47,8 @@ function createSelection() {
   const thumbnailRatios$ = state<ReadonlyMap<string, number>>(new Map());
   const start$ = state<{ x: number; y: number } | null>(null);
   const drag$ = state(0);
+  const zoom = createInlineImageZoom();
+
   const select$ = command(
     ({ get, set }, row: ChatMediaRow, index: number): void => {
       const target = row.items[index];
@@ -61,6 +67,7 @@ function createSelection() {
           }
         }
         set(displays$, retained);
+        set(zoom.reset$, false);
       }
       set(start$, null);
       set(drag$, 0);
@@ -92,10 +99,18 @@ function createSelection() {
     drag$: computed((get) => {
       return get(drag$);
     }),
-    startSwipe$: command(({ set }, point: { x: number; y: number } | null) => {
-      set(start$, point);
-      set(drag$, 0);
-    }),
+    zoom,
+    startSwipe$: command(
+      ({ get, set }, point: { x: number; y: number } | null) => {
+        if (get(zoom.state$).scale > INLINE_IMAGE_MIN_ZOOM) {
+          set(start$, null);
+          set(drag$, 0);
+          return;
+        }
+        set(start$, point);
+        set(drag$, 0);
+      },
+    ),
     moveSwipe$: command(
       (
         { get, set },
@@ -105,7 +120,7 @@ function createSelection() {
         width: number,
       ) => {
         const start = get(start$);
-        if (!start) {
+        if (!start || get(zoom.state$).scale > INLINE_IMAGE_MIN_ZOOM) {
           return;
         }
         const dx = x - start.x;
