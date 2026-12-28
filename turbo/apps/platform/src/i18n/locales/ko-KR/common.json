@@ -42,6 +42,7 @@
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
     "liveStatsUnavailable": "실시간 통계를 사용할 수 없습니다.",
+    "liveUpdatesPaused": "실시간 업데이트 일시 중지됨",
     "now": "현재",
     "peak": "최고 {{rate}}",
     "plan": {

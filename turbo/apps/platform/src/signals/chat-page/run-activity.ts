@@ -70,6 +70,9 @@ export function createAgentActivity(
   const current$ = createActivityPanel(visible$, activeRunId$, saved, stream);
   const usage$ = computed((get) => {
     const frame = get(stream.frame$);
+    if (frame === null) {
+      return null;
+    }
     return frame?.liveRates
       ? { rates: frame.liveRates, usage: frame.usage, context: frame.context }
       : undefined;
@@ -262,6 +265,9 @@ function createActivityPanel(
     const subagents$ = computed((get) => {
       return get(live$)?.subagents ?? saved?.subagents;
     });
+    const paused$ = computed((get) => {
+      return get(live$) === null;
+    });
     const panel$ = computed((get) => {
       const panel = get(live$)?.panel;
       return panel
@@ -285,6 +291,7 @@ function createActivityPanel(
     });
     return {
       runId,
+      paused$,
       panel$,
       connectors$,
       devices$,

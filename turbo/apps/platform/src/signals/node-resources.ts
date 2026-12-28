@@ -1,6 +1,7 @@
 import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
 import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
 import { openResourceStream } from "@okouai/core/node-tunnel/resources";
+import { readNodeSubscription } from "@okouai/core/node-tunnel/subscription";
 import { command, computed, state, type State } from "ccstate";
 import { number, object, string, type infer as Infer } from "zod";
 
@@ -43,7 +44,7 @@ export type ResourceSample = Infer<typeof snapshot> & {
 type ResourceViewer = ResourceSample | null | undefined;
 
 // The node emits one JSON data line per event. A frame can span network chunks.
-async function* samples(body: ReadableStream<Uint8Array>) {
+async function* samples(body: AsyncIterable<Uint8Array>) {
   const decoder = new TextDecoder();
   let pending = "";
   let last: Infer<typeof snapshot> | undefined;
@@ -101,7 +102,8 @@ const readResources$ = command(
         return true;
       }
       let traffic: readonly Traffic[] = [];
-      for await (const value of samples(stream)) {
+      const chunks = readNodeSubscription(stream, "svc:resources", signal);
+      for await (const value of samples(chunks)) {
         signal.throwIfAborted();
         const at = monotonicNow();
         if (traffic.length === 0) {

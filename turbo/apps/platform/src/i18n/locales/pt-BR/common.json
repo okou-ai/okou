@@ -43,6 +43,7 @@
     "averageTtft": "TTFT médio",
     "calls": "Chamadas de ferramentas",
     "liveStatsUnavailable": "As estatísticas em tempo real estão indisponíveis.",
+    "liveUpdatesPaused": "Atualizações em tempo real pausadas",
     "now": "Agora",
     "peak": "Pico {{rate}}",
     "plan": {

@@ -874,6 +874,8 @@ test.each(["online", "chat event"])(
 );
 
 test("returning to a tab while its statistics stream closes reconnects the same run once", async () => {
+  const { reports } = context.mocks.sentry();
+  initSentry();
   const visibility = context.mocks.browser.visibilityState("visible");
   const run = crypto.randomUUID();
   let connections = 0;
@@ -907,6 +909,7 @@ test("returning to a tab while its statistics stream closes reconnects the same 
   await panel.findByText("20.0 t/s");
   expect(connections).toBe(2);
   expect(node.activeConnections()).toBe(1);
+  expect(reports).toStrictEqual([]);
 });
 
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
@@ -995,7 +998,7 @@ async function openProgress(enabled: boolean) {
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
   const run = crypto.randomUUID();
   let connections = 0;
-  mockLiveDiagnostics(
+  const node = mockLiveDiagnostics(
     run,
     {
       ...speedSample(0),
@@ -1020,7 +1023,9 @@ async function openProgress(enabled: boolean) {
     },
     (send) => {
       connections++;
-      stream.resolve(send);
+      if (!stream.settled()) {
+        stream.resolve(send);
+      }
     },
   );
   createChatRunFixtures(context).installRunChat({
@@ -1065,8 +1070,47 @@ async function openProgress(enabled: boolean) {
   const panel = within(await screen.findByRole("dialog"));
   await panel.findByRole("img", { name: "Output speed" });
   expect(connections).toBe(1);
-  return { panel, send: await stream.promise, update, user };
+  return { panel, send: await stream.promise, update, user, node };
 }
+
+test("losing a live diagnostics stream pauses statistics but keeps saved tasks until reconnect", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const network = context.mocks.browser.networkState(true);
+  const { panel, send, node } = await openProgress(true);
+  send(speedSample(10));
+  await panel.findByText("10.0 t/s");
+  const rail = within(
+    await screen.findByRole("complementary", { name: "Run activity" }),
+  );
+
+  node.crash();
+  await panel.findByText("Live updates paused");
+  await rail.findByText("Live updates paused");
+  expect(rail.getByText("Read source")).toBeVisible();
+  expect(panel.queryByText("10.0 t/s")).toBeNull();
+  expect(node.activeConnections()).toBe(0);
+  expect(sentry.reports).toHaveLength(1);
+  const [report] = sentry.reports;
+  const event = await sentry.initializations[0]?.options?.beforeSend?.(
+    { type: undefined },
+    { originalException: report?.type === "exception" ? report.error : null },
+  );
+  expect(event?.contexts?.node_subscription).toStrictEqual({
+    service: "svc:agent:context",
+    phase: "streaming",
+    owner_closed: false,
+  });
+
+  mockNow(now() + 60_000, context.signal);
+  network.changeTo(false);
+  network.changeTo(true);
+  await panel.findByRole("img", { name: "Output speed" });
+  await rail.findByText("Ada");
+  expect(node.activeConnections()).toBe(1);
+  expect(sentry.reports).toHaveLength(1);
+  expect(screen.queryByText("Live updates paused")).toBeNull();
+});
 
 test("statistics share the warm stream but leave tasks and subagents in Run activity", async () => {
   const { panel, send, update, user } = await openProgress(true);

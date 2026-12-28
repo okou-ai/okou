@@ -20,7 +20,7 @@ import {
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
-import { Subagents } from "./agent-context.tsx";
+import { LiveUpdatesPaused, Subagents } from "./agent-context.tsx";
 import { ComputerIdentity } from "./computer-identity.tsx";
 
 type Props = { readonly thread: ChatPanelSignals };
@@ -69,6 +69,7 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
   const agents = useGet(run.subagents$) ?? [];
   const devices = useLastResolved(run.devices$) ?? [];
   const connectors = useLastResolved(run.connectors$) ?? [];
+  const paused = useGet(run.paused$);
   if (!(tasks.length || agents.length || devices.length || connectors.length)) {
     return null;
   }
@@ -81,6 +82,11 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
         className="pointer-events-auto absolute top-4 right-4 hidden max-h-[calc(100%-2rem)] w-80 overflow-y-auto rounded-2xl border border-surface-border bg-background/90 px-4 text-sm shadow-sm backdrop-blur-sm run-activity-wide:block"
       >
         <div className="divide-y divide-divider [&>section]:py-4">
+          {paused && (
+            <section>
+              <LiveUpdatesPaused />
+            </section>
+          )}
           {tasks.length > 0 && <ActivityTasks tasks={tasks} />}
           {agents.length > 0 && (
             <Subagents

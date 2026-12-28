@@ -9,6 +9,7 @@ import {
 import { threadNodeContract } from "@okouai/api-contracts/client/node-tunnel";
 
 import { tryConnectBrowserSession } from "@okouai/tunnel-wasm";
+import { readNodeSubscription } from "@okouai/core/node-tunnel/subscription";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import pLimit from "p-limit";
 import { accept } from "../lib/accept.ts";
@@ -22,7 +23,8 @@ const CONNECTION_THROTTLE_MS = 1500;
 const MAX_FRAME_LENGTH = 128 * 1024;
 
 function createAgentTarget(threadId: string, runId: string, activity: boolean) {
-  const frame$ = state<LiveRunDiagnostics | undefined>(undefined);
+  // Undefined while waiting for the first frame, null after a lost stream.
+  const frame$ = state<LiveRunDiagnostics | null | undefined>(undefined);
   const timedOut$ = state(false);
   return {
     threadId,
@@ -37,6 +39,9 @@ function createAgentTarget(threadId: string, runId: string, activity: boolean) {
     }),
     frame$: computed((get) => {
       return get(frame$);
+    }),
+    pause$: command(({ set }) => {
+      set(frame$, null);
     }),
     receiveFrame$: command(({ set }, snapshot: LiveRunDiagnostics) => {
       // Panel updates and usage samples arrive independently, including after reconnect.
@@ -109,6 +114,7 @@ const connect$ = command(
       return session.close("Run diagnostics stopped");
     };
     signal.addEventListener("abort", close, { once: true });
+    let ended = false;
     const consume = async () => {
       const stream = await session.openStream("svc:agent:context", { signal });
       const request = activity
@@ -118,15 +124,15 @@ const connect$ = command(
       await writer.write(request).finally(() => {
         writer.releaseLock();
       });
-      const reader = stream.readable.getReader();
+      const chunks = readNodeSubscription(
+        stream.readable,
+        "svc:agent:context",
+        signal,
+      );
       const decoder = new TextDecoder();
       let pending = "";
-      while (!signal.aborted) {
-        const { done, value } = await reader.read();
+      for await (const value of chunks) {
         signal.throwIfAborted();
-        if (done) {
-          return;
-        }
         const lines = (pending + decoder.decode(value, { stream: true })).split(
           "\n",
         );
@@ -142,10 +148,15 @@ const connect$ = command(
           set(receiveFrame$, liveRunDiagnosticsSchema.parse(frame));
         }
       }
+      ended = true;
     };
     await consume().finally(() => {
       signal.removeEventListener("abort", close);
       close();
+      signal.throwIfAborted();
+      if (!ended) {
+        set(target.pause$);
+      }
     });
   },
 );
@@ -172,7 +183,7 @@ export function createAgentStream(
   });
   const frame$ = computed((get) => {
     const target = get(target$);
-    return target && get(target.frame$);
+    return target ? get(target.frame$) : undefined;
   });
   const timedOut$ = computed((get) => {
     const target = get(target$);

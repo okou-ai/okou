@@ -42,6 +42,7 @@
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
     "liveStatsUnavailable": "リアルタイム統計は利用できません。",
+    "liveUpdatesPaused": "リアルタイム更新を一時停止中",
     "now": "現在",
     "peak": "最大 {{rate}}",
     "plan": {

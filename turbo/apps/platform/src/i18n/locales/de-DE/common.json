@@ -42,6 +42,7 @@
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
     "liveStatsUnavailable": "Live-Statistiken sind nicht verfügbar.",
+    "liveUpdatesPaused": "Live-Aktualisierungen pausiert",
     "now": "Jetzt",
     "peak": "Spitze {{rate}}",
     "plan": {
