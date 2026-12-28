@@ -30,7 +30,7 @@ Switching models resets `Speed` to `Standard` and restores the prior supported
 ### Platform differences (Model panel)
 
 **Android** uses the trailing model mark or
-[Add to chat](composer.md#add-to-chat) when space is tight. Hide the entry only
+[Add to chat](composer-tools.md#add-to-chat) when space is tight. Hide the entry only
 when `Okou` is selected and confirmed as the sole choice. While choices are
 unknown, show the last confirmed default, disable the entry and announce
 failure. Explain `Okou chooses an available model` and put the Fast note below

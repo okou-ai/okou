@@ -1909,7 +1909,7 @@ an attached run, Computers, artifacts, workspace files and directories, skills
 and templates. Before saving the complete draft to the server, Android checks
 that every attachment has an upload reference and that the local journal has
 persisted the current draft.
-See [Draft persistence](../mobile/design/features/composer.md#draft-persistence).
+See [Draft persistence](../mobile/design/features/drafts-and-delivery.md#draft-persistence).
 
 Android preserves unsynced local edits during reads. Sending frees the editor
 without recording a deletion. Only acceptance queues a reset of the submitted

@@ -90,7 +90,7 @@ Both platforms share one 11-step mobile text scale (at default content size, in
 
 ### Inline references
 
-In [composer text](../features/composer.md#at-sign-mention-suggestions)
+In [composer text](../features/composer-tools.md#at-sign-mention-suggestions)
 and [user messages](../features/conversation.md#structured-feedback-and-inline-references),
 inline references stay inline on the surrounding paragraph baseline without
 breaking selection or Find, and never trigger network calls or navigation until
@@ -339,7 +339,7 @@ workspace theme.
 | [Status and Chats](../features/home-screen.md#status-and-chats-widget) | Android uses `Primary` for the solid unread dot and hollow working ring. iOS uses `Running` for both `9pt` dots, with a `15pt` translucent ring while working, and an ink New chat circle with page-colored glyph. |
 | [Manage chat](../features/inbox.md#manage-chat) | Quick-action tiles use `OnSurface` icons on `SurfaceContainerHigh` (`Error` for enabled Delete). |
 | [Saved workflow recap labels](../features/conversation-cards.md#workflow-recaps) | Connector tags use `OnSurfaceVariant` on `state-hover`; output tags use `OnSurface` text/checks on `state-selected`. |
-| [Queue count](../features/composer.md#queue-and-stop) | `OnSurface` neutral ink container with `Surface` numeral so the badge stays neutral across all workspace palettes. |
+| [Queue count](../features/conversation-tools.md#automation-queue) | `OnSurface` neutral ink container with `Surface` numeral so the badge stays neutral across all workspace palettes. |
 | Switches | Web `primary-400` checked track with a white thumb (faded when disabled); thumb position, size, and off-state outline reinforce state where a fill drops below `3:1` on white. |
 | Floating controls ([Inbox](../features/inbox.md#home-toolbar), [Conversation](../features/conversation.md#transcript-and-app-bar)) | Android: flat borderless `FloatingControl` circle/capsule with `OnSurface` glyph (`Placeholder` on `New Message`). iOS: clear Liquid Glass `44pt` (`85%` page veil over colored scenes). |
 | [Inbox rows](../features/inbox.md#chat-and-project-rows) & [For You entry](../features/for-you.md#inbox-entry) | Auxiliary marks and Project fold chevrons stay `QuietMark` even when selected, dimming only on disabled Android rows. |
@@ -349,7 +349,7 @@ workspace theme.
 | [Active secondary-filter button](components.md#search-bars-and-filters) | Trailing `list-filter` `IconButton` uses `SecondaryContainer` / `OnSecondaryContainer` when a non-default secondary filter is active. |
 | [Segmented list rows](components.md#list-rows-and-segmented-lists) & selected/current rows | Segmented rows use `GroupedRow` resting/disabled and `SecondaryContainer` / `OnSecondaryContainer` selected; two-pane active chat rows and selected composer candidates use translucent `state-selected` with ordinary foregrounds. |
 | [Inline references](#inline-references) | `PrimaryContainer` / `OnPrimaryContainer` wash with `32%` `Primary` separator and shared text-selection highlight above it (iOS uses `muted` fill). |
-| [Options preview variables & confirmation](../features/conversation-cards.md#options-preview-and-confirmation) | Template variables use `TertiaryContainer` / `OnTertiaryContainer` Medium on `FieldFill`; confirmed selections show a decorative `16` `OnSurfaceVariant` check with `OnSurfaceVariant` label. |
+| [Options preview variables & confirmation](../features/conversation-approvals.md#options-preview-and-confirmation) | Template variables use `TertiaryContainer` / `OnTertiaryContainer` Medium on `FieldFill`; confirmed selections show a decorative `16` `OnSurfaceVariant` check with `OnSurfaceVariant` label. |
 | [Selected conversation share messages](../features/sharing.md#conversation-sharing) | Row uses `state-selected` with ordinary foregrounds and a `PrimaryAction` circular mark with `OnPrimaryAction` check. |
 | [Model account headers & allowance meters](../features/models.md#subscriptions-and-limits) | Active and standby headers share `GroupedRow` (selection shown solely by trailing check/spinner); allowance meters use `OnSurface` fill, warning orange at `<= 25%` remaining, and `Error` red at limit (`<= 24` hours reset expiry also uses `Error` Medium). |
 | [For You scene](../features/for-you.md#detail-deck-and-dock) | Warm `GroupedBackground` with `brand-subtle` at `55%` at the top, `25%` at `42%` height and clear at the bottom. Tint the corner brush with `PrimaryAction` at `12%` light / `8%` dark. Use `OnSurface` at `72%` for the subtitle. While editing, cover the scene with the page color at `80%`. |

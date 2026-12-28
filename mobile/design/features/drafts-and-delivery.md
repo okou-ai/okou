@@ -1,0 +1,221 @@
+# Drafts and delivery
+
+## Draft persistence
+
+Keep a draft per existing chat. Home and Project New Chat share one draft per
+workspace. The entry point supplies the default destination. Reopening restores
+the [chosen target](composer.md#project-target). Preserve input, selection,
+scroll and keyboard across resize, Back and return.
+
+- Show new text and quotes immediately, even during restoration. Save locally
+  and sync text, references, editable quotes, uploaded files and voice clips
+  with [bounded retry](../shared/state-and-feedback.md#automatic-retries).
+  On foreground reconnect, refresh the open chat or New Chat quietly. Reflect
+  remote changes in an untouched editor and protect local edits. Leave inactive,
+  For You and fork drafts alone.
+- Editing shows the draft marker. Clearing or sending hides it at once, even
+  before list refresh. Pending and queued messages do not count. Opening a chat
+  alone leaves its marker unchanged. Follow confirmed changes when unedited.
+- When the first send creates a chat, move follow-up text, recordings, file or
+  camera picks and visualization choices there. Respect a draft already in that
+  chat and keep independent New Chat edits in their workspace. On creation
+  failure, keep follow-ups with the restored draft.
+
+On Android, [visualization choices](composer-tools.md#visualization) stay on
+this device across chat changes, reopening and remote edits. Fork choices last
+only for that editor. If any saved part cannot be edited safely, keep the
+remote draft and its marker and pause sync silently. Leave each file copy
+independently removable. Show the saved marker again on rejection, including
+in two panes and the Status and Chats widget.
+
+On iOS show a quiet banner above the editor without dropping local edits.
+
+| Problem | Available actions |
+| --- | --- |
+| Uneditable draft | Explain the limitation and offer `Open on web`. |
+| Cross-device conflict | `Keep this draft` or `Use other device's draft` |
+| Local save failed | `Copy draft text` and `Save on this device` |
+| Sync failed | `Retry draft sync` or `Sync draft` |
+| Chat or send error | `Refresh` and `Open on web` |
+
+### References from another device
+
+Restore [inline references](../shared/foundations.md#inline-references) in place
+in text and quote notes. Keep the original item, saved title, skill scope and
+`/name`, profile choices and template settings through editing, reopening and
+retry. Use [mention editing](composer-tools.md#at-sign-mention-suggestions)
+for movement and deletion. Android displays workspace paths as `@path`.
+Opening a draft never requests access. Omit retired video and avatar choices
+while preserving adjacent content, quotes and sent history.
+
+- A bound skill never opens suggestions. Stop a `/` or `@` query at the next
+  reference. Insert a space before it and leave the caret there even if the
+  title begins with a space. Only plain text counts as a command or follow-up
+  already present. Spaces in a title do not separate commands.
+- If Android recognizes a reference without changing the text, retain focus
+  and typing and move the selection to its boundaries. On replacement, close
+  obsolete pickers and return focus. Never apply typing, a choice or dictation
+  intended for replaced text to another field.
+- Keep each occurrence on its own side of a quote, even with identical labels.
+  Removing a quote removes its note. Edits beside a reference never restore a
+  reference or file removed on another device.
+
+## System share into a new chat
+
+**Android** opens the active workspace's New Chat without sending. Dismiss open
+overlays. Accept one or more text, link, media or file items. Put a distinct
+subject above the text. Ignore empty or unsupported shares and report
+unreadable or oversized files inline. Start an empty draft `Outside projects`
+or append after a blank line to an existing draft without confirmation. During
+a first send, wait for the outcome and open a fresh draft.
+
+**iOS** accepts one web link or up to ten files in the Share Extension.
+For unsupported selections show `Choose one web link or up to 10 files of 512
+MB or less each.` Present `New chat` in the extension with `Cancel`, the Okou
+wordmark, inline editing, image paste and removable chips.
+
+- Ask `Share with AI services?` on each send before uploading or creating the
+  chat. Allow Cancel and interactive dismissal through consent and upload.
+  Lock them during chat creation and submission.
+- When delivery is uncertain, allow Cancel but keep editing and removal locked
+  during the check. Show `Send not confirmed. Retry to check before sending again.`
+- In the main app offer `Add` and `Discard` for any remaining
+  `Shared on this device: <filename>` banner.
+
+## Attachments
+
+Accept photos, videos, documents, camera captures and pasted images from
+[Add to chat](composer-tools.md#add-to-chat) or the editor. Keep selected files
+available through slow uploads and reopening. The same limits apply to shares.
+
+| Platform | Per file | Oversize message |
+| --- | --- | --- |
+| Android | `512 MiB` | `File exceeds 512 MiB` |
+| iOS | `512 MB` | `File too large (max 512 MB).` |
+
+Place a horizontally scrolling row above the composer with `8` gaps. Each chip
+has a `40 × 40` thumbnail or `file` icon, filename, status and `circle-x`
+removal. Show `Waiting to upload…`, `Uploading N%` or `Checking uploaded file…`.
+Recover temporary failures quietly. Never restart a cancelled, inaccessible,
+refused or already transferred file awaiting confirmation. Preserve other files
+and text. After failure show the reason in `Error` and a separate
+`Retry attachment` action. Block Send during upload.
+
+### Android files
+
+Use the system photo and document pickers and external camera without requesting
+camera access. If unavailable show `Couldn’t open a camera app.` Accept keyboard
+media and drag and drop. Separate mixed text and files. Keep eligible external
+items in selection order. A wholly invalid selection leaves the draft and any
+file being replaced untouched.
+
+Use `FloatingControl` chips with [control corners](../shared/foundations.md#spacing-shape-and-accessibility).
+Scale the `240sp` width with text up to available space. Overlay the thumbnail with a scrim and spinner
+during upload. Show `GIF` at bottom-start for uploaded animations only when
+clear of progress or errors.
+
+- Open images, videos, PDFs and audio in their [viewers](media-viewers.md).
+  Also preview supported text, Markdown, JSON, CSV, TSV and code files up to
+  `256 KiB` in [document viewers](document-viewers.md).
+  Use a detail pane where available and full window over a fork. Keep previews
+  within the active screen outside share selection.
+- For unsupported or oversized previews, show a [Result card](conversation-cards.md#result-cards)
+  in a panel with name, kind, size, explanation, tonal `Save` and filled
+  `Open with`. Below `480dp` height move the filename into the header so save
+  confirmation leaves it visible.
+- Show `Upload failed` and offer `Choose file again` for unreadable files.
+  Failed attachments alone cannot send. With other valid content, ask
+  `Skip attachments that didn’t upload?` and list filenames and numbered voice
+  messages. `Return to editing` keeps everything. Only `Continue sending` on
+  this confirmation can omit the failed items.
+
+### iOS files
+
+Use `240pt` chips without an animation badge. Require retry or removal of any
+failed file before sending. For a missing upload with a readable local copy,
+offer retry with `File unavailable. Retry to upload it again.` Otherwise show
+`File unavailable. Remove it and choose it again.` with removal only.
+
+## Send and queue
+
+Start sends and retries, including `Try again` and `Continue` on replies, only
+from the active editor. On Android a covering panel, dialog, preview or system
+picker blocks submission until dismissal. Inline or background authorization
+leaves editing available. Changing Project cancels pending taps, skip
+confirmations and automatic voice sends while preserving the draft and clip.
+
+On Send fix the destination, message and attachments in an end-aligned bubble.
+Follow [send motion and indicator timing](../shared/motion.md#sending-a-message).
+Let an already submitted message finish for its original destination even after
+navigation. Show the next draft immediately, even if the user retypes the
+departing message. Keep [sent attachments](conversation.md#sent-attachments)
+visible. On acceptance remove progress immediately and show one history entry.
+
+### Delivery status
+
+Show the delayed circular indicator before the bubble. Android uses a `14dp`
+`OnSurfaceVariant` spinner in a `16dp` slot, `8dp` from the first line, with
+a static arc under reduced motion. Place failure captions and `Check and retry`
+below the affected message.
+
+- **Android** follows [ongoing recovery](../shared/state-and-feedback.md#automatic-retries)
+  for unconfirmed sends in the foreground. On rejection in an existing
+  chat show muted `Not sent` and offer retry while that message remains
+  available. Reopen the saved draft after interruption without resending.
+- **iOS** makes one attempt per tap and retains pending messages across
+  restarts. Show `Message not sent. <reason>` for a definite rejection and
+  `Delivery not confirmed` for uncertain or restored failures. Retry is manual.
+
+### Protecting the next draft
+
+On Android acceptance clears only the draft that was sent. A quick send before
+restoration uses local input alone and leaves unseen content intact. Protect
+newer edits here and on other devices, even with identical wording. Keep
+quotes, notes, references, files and For You context with their message.
+
+After sending, save follow-up edits on their own if the original is unchanged.
+If a replacement draft arrives, show it first, then the new input after a blank
+line. Preserve that order on reopening after interruption, even if the original
+is still saved. Keep local input on an uncertain save. A later send uses the
+full visible draft. Unfinished or failed files delay saving the next draft
+without preventing the previous one from clearing on acceptance.
+
+### First-send confirmation
+
+Lock the chosen destination until the first send settles.
+
+- **Android** restores the draft, files, target and follow-up edits on rejection.
+  Show one Snackbar `8dp` above [Send to](composer.md#project-target) with
+  `Couldn’t send. Your draft is kept.` or `This Project is unavailable. Choose
+  another destination.`
+- **iOS** retains a pending first send outside Projects across restart and
+  checks it on launch. Disable New Chat and show `Delivery not confirmed` while uncertain.
+  Offer `Keep editing`
+  with a `Sending again may create a duplicate chat.` warning and `Check and
+  retry`, switching to `Check status` when a retry is no longer safe. Inside
+  an existing Project create the chat first, keeping the draft on creation
+  failure, then use [existing-chat delivery](#delivery-status).
+
+### Queue and Stop
+
+During an active run with an empty draft, replace Send with [`Stop`](../shared/foundations.md#theme-and-color). Show a spinner and `Stopping…` while stopping. If the stop
+fails or remains uncertain, show `Stopping has not been confirmed.` above the
+composer. Keep `Check status` and `Stop again` together when possible and stack
+them in that order when space is short.
+
+Checking the displayed run disables both actions in place. Re-enable them if
+the run is still active or checking fails. Only `Stop again` repeats the
+request. Clear the banner on confirmation or run completion. For queued
+triggers see [Automation Queue](conversation-tools.md#automation-queue).
+
+## Verification
+
+- Switch between New Chat and existing chats. Check markers, local edits and
+  quote boundaries after reopening and cross-device changes.
+- Check a system share into an occupied draft and cancellation during consent.
+- Try mixed file types, large text and an unreadable replacement. Check that
+  retry, removal and any skip confirmation affect only the intended items.
+- Type while sending and check the next draft after rejection or interruption.
+- Compare first-send recovery inside and outside a Project. Confirm that a
+  status check never creates a duplicate.
+- Check the Stop banner in a narrow window, after a failed check and on completion.
