@@ -59,32 +59,30 @@ export function RemoteSessionBar({
       });
   return (
     <header className="relative z-10 flex min-h-11 shrink-0 items-center gap-2 bg-background px-2 py-1.5 @md:px-4">
-      <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground @md:text-sm">
-        {covered && (
-          <ShieldCheck
-            size={16}
-            role="img"
-            className="shrink-0 text-primary"
-            aria-label={t(($) => {
-              return $.remoteDesktop.privacyOn;
-            })}
-          />
-        )}
-        <Users
-          size={16}
-          aria-hidden
-          className="hidden shrink-0 @[24rem]:block"
-        />
-        <span>
-          {terminal
-            ? t(($) => {
-                return $.webTerminal.visibility;
-              })
-            : t(($) => {
-                return $.remoteDesktop.visibility;
+      {!terminal && (
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground @md:text-sm">
+          {covered && (
+            <ShieldCheck
+              size={16}
+              role="img"
+              className="shrink-0 text-primary"
+              aria-label={t(($) => {
+                return $.remoteDesktop.privacyOn;
               })}
-        </span>
-      </div>
+            />
+          )}
+          <Users
+            size={16}
+            aria-hidden
+            className="hidden shrink-0 @[24rem]:block"
+          />
+          <span>
+            {t(($) => {
+              return $.remoteDesktop.visibility;
+            })}
+          </span>
+        </div>
+      )}
       <div
         className={cn(
           "ml-auto hidden min-h-8 shrink-0 items-center gap-3",

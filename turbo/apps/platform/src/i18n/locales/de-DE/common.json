@@ -6595,7 +6595,6 @@
     "take": "Übernehmen",
     "title": "Terminal",
     "unavailable": "Wähle ein anderes Terminal oder beende eine ungenutzte Sitzung.",
-    "visibility": "Alle mit Zugriff auf diesen Computer können dieses Terminal sehen.",
     "watching": "Zuschauen"
   },
   "workflows": {

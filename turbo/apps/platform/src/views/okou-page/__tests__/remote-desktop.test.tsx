@@ -221,6 +221,7 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
       const id = crypto.randomUUID();
       peer.ids.push(id);
       await publish({ type: "snapshot", id, cols: 80, rows: 24 });
+      await publish({ type: "control", control: true });
     }
     if (request.type === "attach" && "id" in request) {
       await publish({
@@ -2129,6 +2130,7 @@ test.each([true, false])(
     });
     const selected = await findFastControl("tab", "Build");
     expect(selected).toHaveAttribute("aria-selected", "true");
+    await screen.findByText(existing ? "Watching" : "In control");
     if (!existing) {
       return;
     }

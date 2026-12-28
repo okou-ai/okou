@@ -6654,7 +6654,6 @@
     "take": "Prendre la main",
     "title": "Terminal",
     "unavailable": "Choisissez un autre terminal ou fermez une session inutilisée.",
-    "visibility": "Toute personne ayant accès à cet ordinateur peut voir ce terminal.",
     "watching": "Observation"
   },
   "workflows": {

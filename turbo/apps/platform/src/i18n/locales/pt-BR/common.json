@@ -6654,7 +6654,6 @@
     "take": "Assumir controle",
     "title": "Terminal",
     "unavailable": "Escolha outro terminal ou encerre uma sessão sem uso.",
-    "visibility": "Qualquer pessoa com acesso a este computador pode ver este terminal.",
     "watching": "Assistindo"
   },
   "workflows": {
