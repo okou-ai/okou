@@ -75,12 +75,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.WorkspacePanelShortcut]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Collapse and restore the workspace panel with Command or Ctrl + Shift + B.",
-    enabled: true,
-  },
   [FeatureSwitchKey.KeepPanelOnNavigation]: {
     maintainer: "ethan@okou.ai",
     description: "Keep the side panel open when switching chats or pages.",
