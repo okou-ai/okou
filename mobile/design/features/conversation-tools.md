@@ -60,8 +60,11 @@ at `99+` and announce the exact count.
 Open an [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 of stable height with one grouped card and inset dividers. Each row has a
 `clock`, up to two summary lines and a trailing `x` labelled `Skip this
-automation`. Remove skipped items immediately. Report failure with `Couldn’t
-skip the automation.` Show `No queued items` after the last removal.
+automation`. Disable Skip for a trigger that replaces an earlier one.
+
+Hide the row as soon as the user taps Skip. Show `No queued items` when empty.
+If the chat confirms the same trigger is still waiting, restore its row with
+Skip enabled and show `Couldn’t skip the automation.`
 [Manage automations](workflows.md#chat-automations) separately.
 
 Keep the draft and remaining Snackbar time across opening and dismissal.
@@ -76,5 +79,5 @@ A touch return leaves both unfocused.
 - Compare an empty chat, no matches and an unavailable result.
 - Return from a preview after its row disappears and check keyboard focus.
 - Check related chats for repeated sources, temporary failures and lost access.
-- Check the queue count by ear, skip the last item and dismiss by touch and
-  keyboard. Confirm draft and feedback continuity.
+- Check the queue count by ear. Skip the last item and verify it returns on
+  failure. Check focus, draft and feedback after touch and keyboard dismissal.
