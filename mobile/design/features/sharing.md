@@ -56,9 +56,10 @@ in a confirmed chat's overflow menu (and support single-reply sharing directly
 from a reply's action bar).
 
 New conversation snapshots default to **`Anyone with the link`** wherever an
-audience selector is shown. The other choices are `People in this workspace`
-and `Only me`. Use the same labels in menus, selected values, and link
-management. Show the confirmed audience when managing an existing link.
+audience selector is shown. Put it first so its description is visible on
+small screens, followed by `People in this workspace` and `Only me`. Use
+the same labels in menus, selected values, and link management. Show the
+confirmed audience when managing an existing link.
 
 ### Selection mode
 
@@ -226,10 +227,9 @@ revoked access.
 - On Android:
   - Verify Conversation Share selection crossfade, `Select all` /
     `Deselect all`, snapshot scope, the `Link created` panel after creation,
-    and child
-    `Manage access` Back. After an uncertain save, verify that a failed check
-    keeps `Copy link` hidden and a successful check followed by a rejected
-    change restores it for the confirmed audience.
+    and Back from `Manage access`. After an uncertain save, verify that a
+    failed check keeps `Copy link` hidden and a successful check followed by
+    a rejected change restores it for the confirmed audience.
   - Open `Share reply` (the `Preview` panel) and in-place `Share chat`
     selection mode with an assistant visual between two paragraphs. Verify its
     position, scroll past it, and check that disabling HTML previews shows the

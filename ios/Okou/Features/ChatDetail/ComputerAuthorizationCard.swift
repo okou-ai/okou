@@ -36,7 +36,7 @@ private struct ComputerAuthorizationCardPhase: View {
       ComputerAuthorizationCardContent(
         request: nil, loading: true, error: nil,
         isWorking: false, needsContinuation: false, hasContinued: false,
-        approve: {}, retry: {})
+        onApprove: {}, retry: {})
     }
   }
 }
@@ -59,7 +59,7 @@ private struct ComputerAuthorizationCardValue: View {
       error: attempt.error ?? value.error.map(ChatRequestFailure.message(for:)),
       isWorking: attempt.isWorking, needsContinuation: attempt.needsContinuation,
       hasContinued: attempt.hasContinued,
-      approve: { requireAIDataSharing { Task { await store.approve() } } },
+      onApprove: { requireAIDataSharing { Task { await store.approve() } } },
       retry: { Task { await store.refresh() } })
   }
 }
@@ -72,7 +72,7 @@ struct ComputerAuthorizationCardContent: View {
   let isWorking: Bool
   let needsContinuation: Bool
   let hasContinued: Bool
-  let approve: () -> Void
+  let onApprove: () -> Void
   let retry: () -> Void
   @State private var showsDetails = false
 
@@ -145,7 +145,7 @@ struct ComputerAuthorizationCardContent: View {
     if loading {
       OkouLoadingRow("Loading request…")
     } else if status == .pending || (status == .approved && needsContinuation) {
-      Button(action: approve) {
+      Button(action: onApprove) {
         ChatSettingsActionLabel(
           title: status == .approved ? "Continue task" : "Authorize", isBusy: isWorking)
       }

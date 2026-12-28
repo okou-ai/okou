@@ -64,11 +64,11 @@ extension ChatShareAudience {
 }
 
 private struct ChatShareAudienceOptions: View {
-  let select: (ChatShareAudience) -> Void
+  let onSelect: (ChatShareAudience) -> Void
 
   var body: some View {
     ForEach([ChatShareAudience.public, .organization, .private], id: \.self) { audience in
-      Button(audience.label, okouSymbol: audience.symbol) { select(audience) }
+      Button(audience.label, okouSymbol: audience.symbol) { onSelect(audience) }
     }
   }
 }
@@ -137,7 +137,7 @@ struct ChatSharingFooter: View {
           }
         } else {
           Menu {
-            ChatShareAudienceOptions { sharing.audience = $0 }
+            ChatShareAudienceOptions(onSelect: { sharing.audience = $0 })
           } label: {
             Label(sharing.audience.label, okouSymbol: sharing.audience.symbol)
               .font(.okou(.callout))
@@ -187,7 +187,7 @@ struct ChatSharingCreatedView: View {
             LabeledContent("Link ready", value: "\(sharing.selectedCount) selected")
             Text(link.absoluteString).font(.okou(.footnote)).textSelection(.enabled)
             Menu {
-              ChatShareAudienceOptions { sharing.changeAudience($0) }
+              ChatShareAudienceOptions(onSelect: { sharing.changeAudience($0) })
             } label: {
               LabeledContent("Who can view", value: visibility.audience.label)
             }

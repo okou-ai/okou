@@ -379,7 +379,7 @@ internal class ConversationShareLinkTest : ConversationShareRootTestFixture() {
         selected.assertIsNotDisplayed()
         action.assertIsFocused()
         tag("conversation_share_review_content").performScrollToIndex(0)
-        text("Only me").assertIsDisplayed()
+        selected.assertIsDisplayed()
         action.assertIsFocused()
     }
 
