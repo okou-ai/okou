@@ -45,6 +45,7 @@ import {
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import {
   ATTACHMENT_THREAD_ID,
+  artifactFile,
   findNamedButton,
   getNamedButton,
   mockAttachmentChat,
@@ -100,6 +101,7 @@ test("sidebar PPTX preview keeps its framed spacing when fullBleedPresentationPr
   const url = "https://cdn.okou.io/artifacts/field/outputs/brief.pptx";
   await conversation(context, {
     chatEvents: [assistantRow("[Generated brief](" + url + ")")],
+    artifacts: [artifactFile("brief.pptx", { url })],
   });
   click(await findAction("link", "Generated brief"));
   const sidebar = await screen.findByTestId("artifact-sidebar");
