@@ -24,6 +24,9 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))")
   }
 
+  /// List the Ed25519 public keys nodes use to verify node tickets
+  public static let nodeTunnelKeys = ApiRoute(method: "GET", path: "/api/node-tunnel/keys")
+
   /// Issue an endpoint-bound Tunnel v3 ticket, target iroh relay hints, and a 24-hour relay auth
   /// token
   public static let nodeV3Connect = ApiRoute(method: "POST", path: "/api/node-tunnel/v3/connect")

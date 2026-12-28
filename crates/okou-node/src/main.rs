@@ -117,6 +117,9 @@ enum Command {
         /// Optional Desktop installation ID for Tunnel v3 registration proofs
         #[arg(long)]
         installation_id: Option<String>,
+        /// Ask the Desktop host to fetch ticket public keys for a protected preview.
+        #[arg(long, conflicts_with_all = ["api_url", "dev_ticket_keys"])]
+        host_ticket_keys: bool,
         /// Development and interop tests only: fixed node ID
         #[arg(long, hide = true)]
         dev_node_id: Option<String>,
@@ -282,6 +285,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             installation_id,
             dev_node_id,
             dev_ticket_keys,
+            host_ticket_keys,
         } => {
             okou_node::node::control::run_desktop_node(
                 okou_node::node::control::NodeCommandOptions {
@@ -291,6 +295,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                     installation_id,
                     dev_node_id,
                     dev_ticket_keys,
+                    host_ticket_keys,
                 },
             )
             .await

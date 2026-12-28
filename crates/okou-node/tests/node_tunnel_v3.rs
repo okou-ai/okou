@@ -779,6 +779,111 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
 }
 
 #[tokio::test]
+async fn desktop_node_fetches_ticket_keys_from_its_host() -> Result<(), Box<dyn std::error::Error>>
+{
+    use tokio::time::timeout;
+
+    ensure_crypto_provider();
+    let home = tempfile::tempdir()?;
+    let mut node = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "desktop",
+            "--app-version",
+            "1.0.0-test",
+            "--host-ticket-keys",
+        ])
+        .env("HOME", home.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut input = node.stdin.take().ok_or("missing node stdin")?;
+    let mut lines =
+        tokio::io::BufReader::new(node.stdout.take().ok_or("missing node stdout")?).lines();
+    let mut receive = async || -> Result<Value, Box<dyn std::error::Error>> {
+        let line = timeout(Duration::from_secs(10), lines.next_line())
+            .await??
+            .ok_or("node exited")?;
+        Ok(serde_json::from_str(&line)?)
+    };
+    let ready = receive().await?;
+    assert_eq!(ready.get("type"), Some(&json!("ready")));
+    let id = ready
+        .get("endpointId")
+        .and_then(Value::as_str)
+        .ok_or("missing endpoint")?;
+    let config = json!({
+        "type": "configure", "hostId": "desktop", "installationId": "test-installation", "workspaces": [],
+        "permissions": {"accessibility": false, "screenRecording": false}
+    });
+    input.write_all(format!("{config}\n").as_bytes()).await?;
+    let transport = receive().await?;
+    let direct: Vec<String> = serde_json::from_value(
+        transport
+            .pointer("/irohTransport/directAddrs")
+            .ok_or("missing addresses")?
+            .clone(),
+    )?;
+    let addr = build_endpoint_addr(id.parse()?, &[], &direct)?;
+    let client = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            ..Default::default()
+        },
+    )
+    .await?;
+    let signer = TestSigner::new([66u8; 32], "k-desk");
+    let keys = json!({"keys": [{"kid": signer.kid, "publicKey": URL_SAFE_NO_PAD.encode(signer.pair.public_key().as_ref())}]});
+    let ticket = signer.sign_node_ticket("desktop", Some(id), &[SCOPE_META]);
+    // A failed refresh rejects the connection, without caching the failure.
+    for (failed, body) in [(true, Value::Null), (false, keys)] {
+        let connect = IrohSession::connect(&client, addr.clone(), &ticket, "web");
+        let respond = async {
+            let request = receive().await?;
+            assert_eq!(request.get("type"), Some(&json!("v3Request")));
+            assert_eq!(request.get("route"), Some(&json!("ticket-keys")));
+            let request_id = request.get("id").ok_or("missing request id")?;
+            // An unrelated response must not consume the pending key refresh.
+            for (id, body) in [
+                (json!(uuid::Uuid::new_v4()), Value::Null),
+                (request_id.clone(), body),
+            ] {
+                let reply = json!({"type":"v3Response","id":id,"body":body});
+                input.write_all(format!("{reply}\n").as_bytes()).await?;
+            }
+            input.flush().await?;
+            Ok::<(), Box<dyn std::error::Error>>(())
+        };
+        let (session, response) = tokio::join!(connect, respond);
+        response?;
+        if failed {
+            let error = session
+                .err()
+                .ok_or("accepted a connection without ticket keys")?;
+            assert!(error.contains("ticket_invalid"), "{error}");
+        } else {
+            let session = session?;
+            let (status, data) = session
+                .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
+                .await?;
+            assert_eq!(status, 200);
+            let meta: Value = serde_json::from_slice(&data)?;
+            assert_eq!(meta.get("nodeId"), Some(&json!("desktop")));
+            session.close();
+        }
+    }
+    client.close().await;
+    drop(input);
+    assert!(
+        timeout(Duration::from_secs(10), node.wait())
+            .await??
+            .success()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn desktop_node_emits_iroh_transport() {
     ensure_crypto_provider();
     let signer = TestSigner::new([66u8; 32], "k-desk");

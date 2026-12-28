@@ -208,15 +208,15 @@ final class DesktopModel: ObservableObject {
     keepAwake = preferences.bool("keepAwakeEnabled")
     logsSidebarWidth = CGFloat(LogsLayout.persistedSidebarWidth(from: preferences))
     logsDetailHeight = CGFloat(LogsLayout.persistedDetailHeight(from: preferences))
-    let node = NodeProcessManager(
-      helpersDirectory: Self.helpersDirectoryURL, apiURL: configuration.apiURL,
-      appVersion: version)
-    chromeNode = node
     var previewCredential: String?
     if configuration.isDevelopmentPreview {
       previewCredential = ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_BYPASS"]
       unsetenv("OKOU_PREVIEW_API_BYPASS")
     }
+    let node = NodeProcessManager(
+      helpersDirectory: Self.helpersDirectoryURL, apiURL: configuration.apiURL,
+      appVersion: version, hostTicketKeys: previewCredential?.isEmpty == false)
+    chromeNode = node
     chat = DesktopChat(
       previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview)
     api = APIClient(
