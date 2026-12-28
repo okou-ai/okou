@@ -1,4 +1,9 @@
 import {
+  workspaceMcpService,
+  workspaceMcpOnly,
+} from "../services/google-workspace-access";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import {
   boundConnectorRedirect$,
   type ConnectorProviderQuery,
 } from "../services/connector-oauth-return.service";
@@ -563,6 +568,23 @@ const completeClaimedConnectorCallback$ = command(
     const { callback } = args;
     const { stored, grantKind } = callback;
     const { connectorSlug } = stored;
+    const workspace = workspaceMcpService(connectorSlug);
+    if (
+      workspace &&
+      !workspaceMcpOnly(
+        await set(
+          loadUserFeatureSwitchContext$,
+          stored.orgId,
+          stored.userId,
+          signal,
+        ),
+        connectorSlug,
+      )
+    ) {
+      return callbackFailure(
+        `${workspace.label} is unavailable for this account`,
+      );
+    }
     const resolver = get(connectorActionResolverForSnapshot(args.snapshot));
     const resolvedState = resolveStoredCallbackState({
       connectorSlug,

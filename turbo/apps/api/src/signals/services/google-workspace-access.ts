@@ -8,12 +8,39 @@ import {
   isFeatureEnabled,
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { googleRemediationSwitch } from "@okouai/core/feature-switch-key";
 
-// The switch and Runner environment keep their original Workspace names.
-// Only Gmail agent operations are in the current MCP rollout.
-export function workspaceMcpOnly(context: FeatureSwitchContext) {
-  return isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, context);
+export const DRIVE_MCP = "google-workspace-drive-mcp";
+export const SLIDES_MCP = "google-workspace-slides-mcp";
+
+export function workspaceMcpService(slug: string) {
+  switch (slug) {
+    case "google-gmail-mcp": {
+      return { label: "Gmail", endpoint: GMAIL_MCP_ENDPOINT };
+    }
+    case DRIVE_MCP: {
+      return {
+        label: "Google Drive",
+        endpoint: "https://drivemcp.googleapis.com/mcp/v1",
+      };
+    }
+    case SLIDES_MCP: {
+      return {
+        label: "Google Slides",
+        endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
+      };
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
+export function workspaceMcpOnly(
+  context: FeatureSwitchContext,
+  source = "gmail",
+) {
+  return isFeatureEnabled(googleRemediationSwitch(source), context);
 }
 
 // A matching endpoint still needs catalog, account and tool authorization.
@@ -37,8 +64,6 @@ export function canForwardGmail(
   return (
     isGmailConnector(slug) &&
     features !== undefined &&
-    (slug === "gmail" ||
-      isFeatureEnabled(FeatureSwitchKey.GmailMcpConnector, features)) &&
     productAllowsTool(slug, "forward", {
       enabled: workspaceMcpOnly(features),
       endpoint: server.endpoint,

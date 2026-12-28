@@ -7,7 +7,7 @@ import { connectorActionCallbackAvailable } from "./action-url";
 import type { RunConnectorAccountLookup } from "./run-account-context";
 
 export const GMAIL_MCP_SEARCH = "okou connector search google-gmail-mcp --json";
-export const GMAIL_MCP_REQUIRED = `Gmail agent tasks require the official MCP tools. Check access with ${GMAIL_MCP_SEARCH}. Stop if access is denied or unavailable.`;
+export const GMAIL_MCP_REQUIRED = `Gmail agent tasks require the official Gmail tools. Check access with ${GMAIL_MCP_SEARCH}. Stop if access is denied or unavailable.`;
 
 export function requiresGmailMcp(diagnostic: ConnectorCheckDiagnosticResult) {
   const target =
@@ -38,7 +38,7 @@ export async function gmailMcpGuidance(
     return {
       status: "setup",
       guidance:
-        "Gmail MCP account information is unavailable. Review account access before starting a new Run.",
+        "Gmail account information is unavailable. Review account access before starting a new Run.",
     };
   }
   if (account?.state !== "available") {
@@ -55,7 +55,7 @@ export async function gmailMcpGuidance(
     return {
       status: "setup",
       guidance:
-        "Reconnect the selected google-gmail-mcp account. After sign-in, verify access with okou mcp list --json in a new Run.",
+        "Reconnect the selected Gmail account. After sign-in, verify access with okou mcp list --json in a new Run.",
     };
   }
   // The generated guide selects by slug. Multiple servers must all resolve
@@ -79,12 +79,12 @@ export async function gmailMcpGuidance(
     return {
       status: "unavailable",
       guidance:
-        "Gmail MCP is unavailable for this Run account. Stop and verify the selected connection with okou mcp list --json.",
+        "Gmail is unavailable for this Run account. Stop and verify the selected connection with okou mcp list --json.",
     };
   }
   return {
     status: "ready",
     guidance:
-      "Use only the official Gmail MCP tools. Inspect permissions with okou mcp list-tools google-gmail-mcp --json. If approval is required, share the exact approval link and wait. Stop on denial or missing access.",
+      "Use only the official Gmail tools. Inspect permissions with okou mcp list-tools google-gmail-mcp --json. If approval is required, share the exact approval link and wait. Stop on denial or missing access.",
   };
 }

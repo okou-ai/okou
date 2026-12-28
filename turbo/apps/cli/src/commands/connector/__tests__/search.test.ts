@@ -867,7 +867,7 @@ describe("okou connector search command", () => {
 
   describe("Gmail agent guidance", () => {
     const gmail = { ...builtin("gmail", "Gmail"), skillAvailable: true };
-    const mcp = builtin("google-gmail-mcp", "Gmail MCP");
+    const mcp = builtin("google-gmail-mcp", "Gmail");
     const target = { kind: "builtin", connectorSlug: mcp.slug } as const;
     const route = runMcpConnector({
       target,
@@ -926,6 +926,7 @@ describe("okou connector search command", () => {
       expect(text).toContain("okou mcp list-tools google-gmail-mcp --json");
       expect(text).toContain("approval link");
       expect(text).toContain("workflow triggers");
+      expect(text).not.toContain("user-approved attachment access");
       expect(text).not.toContain("okou connector skill gmail");
       const result: unknown = JSON.parse(await output("--json"));
       expect(result).toMatchObject({

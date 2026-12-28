@@ -170,10 +170,10 @@ async function printSearchResults(args: {
           ? `okou connector skill ${connector.slug}`
           : undefined,
         guidance: ordinaryGmail
-          ? "The gmail connector supports workflow triggers and user-approved attachment access. " +
+          ? "Existing Gmail workflow triggers keep their original connection. " +
             (gmailMcp
               ? "Use google-gmail-mcp for agent tasks."
-              : "The official google-gmail-mcp connector is unavailable in these results. Stop if MCP access is missing.")
+              : "The Gmail connection for agent tasks is unavailable in these results. Stop if access is missing.")
           : mcp?.guidance,
         unavailable: mcp?.status === "unavailable",
         action: ordinaryGmail ? null : args.connectionAction(connector),
@@ -232,7 +232,7 @@ async function printSearchResults(args: {
   const connectorSlugHeader = "SLUG";
   const availabilityCells = results.map((result) => {
     return result.unavailable
-      ? chalk.dim("no (MCP unavailable)")
+      ? chalk.dim("no (connection unavailable)")
       : args.renderAvailability(result.connector);
   });
   const accountCells = results.map((result) => {

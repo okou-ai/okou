@@ -61,8 +61,7 @@ async function requestFiles(
 ) {
   const { actor } = await fixture.entitledNativeChatActor();
   await fixture.connectors.updateFeatureSwitches(actor, {
-    _gmailMcpConnector: true,
-    _googleOAuthRemediation: options.enabled ?? true,
+    _googleOAuthRemediation: true,
   });
   const connectorSlug = options.regular ? "gmail" : "google-gmail-mcp";
   const account = await connectGmail(actor, { connectorSlug });
@@ -71,6 +70,11 @@ async function requestFiles(
     model: "claude-fable-5-1",
   });
   const original = await fixture.runExecution(runId);
+  if (options.enabled === false) {
+    await fixture.connectors.updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: false,
+    });
+  }
   const sourceUrl = `${options.external ? "https://example.org" : ""}/chats/${threadId}#gmail-attachment?connectionId=${account.connectionId}&messageId=${messageId}&from=billing%40example.com&file=invoice.pdf&file=items.csv`;
   const body = { decision: "allow_once", sourceUrl } as const;
   const calls: string[] = [];

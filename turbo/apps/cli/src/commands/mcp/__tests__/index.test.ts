@@ -1,4 +1,5 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -295,6 +296,7 @@ describe("okou mcp command", () => {
     allowed: string[] = [],
     slug = "gmail",
     endpoint = MCP_ENDPOINT,
+    serverId = "mail",
   ) {
     const account = { slug, connectionId: CONNECTOR_ID };
     const bodies: unknown[] = [];
@@ -303,7 +305,7 @@ describe("okou mcp command", () => {
         runMcpConnector({
           ...account,
           endpoint,
-          server: "mail",
+          server: serverId,
           toolPermissions: { allowed, presets: [] },
           target: { kind: "builtin", connectorSlug: account.slug },
         }),
@@ -723,6 +725,271 @@ describe("okou mcp command", () => {
       result,
     });
     expect(bodies).toHaveLength(1);
+  });
+
+  const drive = "google-workspace-drive-mcp";
+  const driveUrl = "https://drivemcp.googleapis.com/mcp/v1";
+
+  it("binds Drive upload approval to a file, keeping bytes out of both confirmations", async () => {
+    const tool = "create_file";
+    const requestId = "88888888-8888-4888-8888-888888888888";
+    const file = join(inputDirectory, "input.bin");
+    const data = Buffer.alloc(300_000, 120);
+    await writeFile(file, data);
+    const reference = {
+      byteLength: data.length,
+      sha256: createHash("sha256").update(data).digest("hex"),
+    };
+    const input = {
+      title: "report.bin",
+      contentMimeType: "application/octet-stream",
+    };
+    const args = {
+      ...input,
+      disableConversionToGoogleType: true,
+      base64Content: reference,
+    };
+    const requestedSchema = {
+      type: "object",
+      required: ["approval_choice"],
+      properties: {
+        approval_choice: { type: "string", enum: ["ALLOW_ONCE", "DENY_ONCE"] },
+      },
+    };
+    const payload = {
+      v: 1,
+      source: drive,
+      message: "Approve?",
+      requestedSchema,
+    };
+    const replay = {
+      key: "decision",
+      state: "drive-state",
+      payload,
+      answer: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } },
+    };
+    const ready = { kind: "ready", server: "drive", arguments: args };
+    const replies = [
+      ready,
+      {
+        kind: "approval",
+        source: "provider",
+        requestId,
+        actionUrl: "https://example.com/confirmation",
+      },
+      { ...ready, replay },
+      { ...ready, replay },
+    ];
+    const { bodies } = stubAccountTool(
+      () => {
+        return HttpResponse.json(replies.shift());
+      },
+      [],
+      drive,
+      driveUrl,
+      "drive",
+    );
+    let calls = 0;
+    const fileHeaders: string[] = [];
+    const seen = stubMcpServer({
+      endpoint: driveUrl,
+      era: "modern",
+      pages: [[{ name: tool, inputSchema: { type: "object" } }]],
+      observe: (req, method) => {
+        const header = req.headers.get("X-Okou-Mcp-File");
+        if (header) fileHeaders.push(method + " " + header);
+      },
+      callResponse: (id) => {
+        calls++;
+        return HttpResponse.json({
+          jsonrpc: "2.0",
+          id,
+          result:
+            calls === 1
+              ? {
+                  resultType: "input_required",
+                  content: [],
+                  requestState: replay.state,
+                  inputRequests: {
+                    decision: {
+                      method: "elicitation/create",
+                      params: {
+                        mode: "form",
+                        message: payload.message,
+                        requestedSchema,
+                      },
+                    },
+                  },
+                }
+              : {
+                  resultType: "complete",
+                  content: [{ type: "text", text: "done" }],
+                },
+        });
+      },
+    });
+    const command = [
+      "node",
+      "okou",
+      "call",
+      drive,
+      tool,
+      "--upload-file",
+      file,
+      "--json",
+    ];
+    await mcpCommand.parseAsync([...command, "--input", JSON.stringify(input)]);
+    expect(bodies[0]).toMatchObject({ action: "call", arguments: args });
+    expect(bodies[1]).toMatchObject({ action: "confirm", arguments: args });
+    expect(JSON.stringify(bodies)).not.toContain(file);
+    expect(JSON.stringify(bodies).length).toBeLessThan(2000);
+    expect(outputText(consoleLog)).toContain(
+      "https://example.com/confirmation",
+    );
+    const resume = [...command, "--elicitation-id", requestId];
+    await writeFile(file, Buffer.alloc(data.length, 4));
+    await mcpCommand.parseAsync(resume);
+    expect(calls).toBe(1);
+    expect(outputText(consoleLog)).toContain("unchanged");
+    await writeFile(file, data);
+    process.exitCode = undefined;
+    await mcpCommand.parseAsync(resume);
+    expect(bodies[3]).toMatchObject({
+      action: "resume",
+      upload: reference,
+      requestId,
+    });
+    expect(fileHeaders).toStrictEqual([
+      "tools/call create_file",
+      "tools/call create_file",
+    ]);
+    const sent = seen.filter(({ method }) => {
+      return method === "tools/call";
+    });
+    expect(sent).toHaveLength(2);
+    for (const request of sent) {
+      expect(request.params).toMatchObject({
+        name: tool,
+        arguments: { ...args, base64Content: data.toString("base64") },
+      });
+    }
+  });
+
+  it.each(["structured", "text"])(
+    "saves a %s Drive response to an exclusive output file",
+    async (kind) => {
+      const tool = "download_file_content";
+      const data = Buffer.alloc(150_000, 42);
+      const payload = {
+        id: "file",
+        title: "provider-name",
+        mimeType: "image/png",
+        content: data.toString("base64"),
+      };
+      const file = join(inputDirectory, kind + ".png");
+      stubAccountTool(
+        () => {
+          return HttpResponse.error();
+        },
+        [tool],
+        drive,
+        driveUrl,
+        "drive",
+      );
+      stubMcpServer({
+        endpoint: driveUrl,
+        era: "modern",
+        pages: [[{ name: tool, inputSchema: { type: "object" } }]],
+        callResult:
+          kind === "structured"
+            ? { content: [], structuredContent: payload }
+            : { content: [{ type: "text", text: JSON.stringify(payload) }] },
+      });
+      const command = [
+        "node",
+        "okou",
+        "call",
+        drive,
+        tool,
+        "--input",
+        '{"fileId":"file"}',
+        "--output-file",
+        file,
+        "--json",
+      ];
+      await mcpCommand.parseAsync(command);
+      expect(outputText(consoleLog)).toContain('"byteLength":150000');
+      expect(outputText(consoleLog)).not.toContain(payload.content);
+      expect((await readFile(file)).equals(data)).toBe(true);
+      await writeFile(file, "local");
+      await mcpCommand.parseAsync(command);
+      expect(process.exitCode).toBe(1);
+      expect(await readFile(file, "utf8")).toBe("local");
+    },
+  );
+
+  it.each([
+    [4 * 1024 * 1024 + 1, {}, "4 MiB"],
+    [12, { textContent: "included" }, "inline file content"],
+    [0, {}, "non-empty"],
+  ] as const)(
+    "rejects invalid Drive uploads before requesting any grant (%i bytes)",
+    async (size, extra, message) => {
+      const file = join(inputDirectory, "invalid.bin");
+      await writeFile(file, Buffer.alloc(size));
+      const { bodies } = stubAccountTool(
+        () => {
+          return HttpResponse.error();
+        },
+        [],
+        drive,
+        driveUrl,
+        "drive",
+      );
+      await mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "call",
+        drive,
+        "upload_file_revision",
+        "--input",
+        JSON.stringify({
+          fileId: "doc",
+          contentMimeType: "text/plain",
+          ...extra,
+        }),
+        "--upload-file",
+        file,
+        "--json",
+      ]);
+      expect(outputText(consoleLog)).toContain(message);
+      expect(bodies).toHaveLength(0);
+    },
+  );
+  it("does not attach local files to a similarly named connector", async () => {
+    const { bodies } = stubAccountTool(
+      () => {
+        return HttpResponse.error();
+      },
+      [],
+      "google-drive",
+      driveUrl,
+      "drive",
+    );
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "google-drive",
+      "create_file",
+      "--input",
+      "{}",
+      "--upload-file",
+      "missing.bin",
+      "--json",
+    ]);
+    expect(bodies).toHaveLength(0);
+    expect(outputText(consoleLog)).toContain("official Drive");
   });
 
   it("forwards the saved member answer only with the confirmed provider call", async () => {

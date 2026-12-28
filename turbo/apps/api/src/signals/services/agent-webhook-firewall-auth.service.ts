@@ -1,5 +1,6 @@
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
+  workspaceMcpService,
   permitsGmailEndpoint,
   workspaceMcpOnly,
 } from "./google-workspace-access";
@@ -3945,6 +3946,28 @@ async function rejectsFirewallSources(
 ) {
   if (!admitted) {
     return true;
+  }
+  const standalone = sources.find((slug) => {
+    return workspaceMcpService(slug) !== undefined;
+  });
+  if (standalone) {
+    // A stale Run must lose access on rollback, even with a prior tool grant.
+    return (
+      sources.some((slug) => {
+        return slug !== standalone;
+      }) ||
+      args.body.matchedFirewall?.connectorSlug !== standalone ||
+      workspaceMcpService(standalone)?.endpoint !==
+        args.body.mcpRequest?.endpoint ||
+      !workspaceMcpOnly(
+        await readFirewallFeatureSwitchContext(
+          db,
+          args.orgId,
+          args.auth.userId,
+        ),
+        standalone,
+      )
+    );
   }
   const blocked = sources.some((slug) => {
     return (

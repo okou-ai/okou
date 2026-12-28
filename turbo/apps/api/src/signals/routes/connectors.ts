@@ -1,3 +1,7 @@
+import {
+  workspaceMcpService,
+  workspaceMcpOnly,
+} from "../services/google-workspace-access";
 import { confirmConnectorAuthorization$ } from "../services/connector-oauth-confirmation.service";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
@@ -235,13 +239,13 @@ const downloadConnectorSkill$ = command(
 );
 
 const customCandidates$ = customSearchCandidates(organizationAuthContext$);
-const searchFeatures$ = createUserFeatureSwitchContext(
+const connectorFeatures$ = createUserFeatureSwitchContext(
   organizationAuthContext$,
 );
 const searchBuiltinConnectorsInner$ = command(async ({ get, set }) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const query = get(queryOf(builtinConnectorsSearchContract.search));
-  const features = await get(searchFeatures$);
+  const features = await get(connectorFeatures$);
   const [custom, skillSlugs] = await Promise.all([
     query.includeCustom ? get(customCandidates$) : [],
     get(skillSlugs$),
@@ -562,6 +566,15 @@ function startBuiltinConnectorAuthorization(
     signal.throwIfAborted();
     if (!bodyResult.ok) {
       return bodyResult.response;
+    }
+    const workspace = workspaceMcpService(connectorSlug);
+    if (
+      workspace &&
+      !workspaceMcpOnly(await get(connectorFeatures$), connectorSlug)
+    ) {
+      return badRequestMessage(
+        `${workspace.label} is unavailable for this account`,
+      );
     }
     const auth = get(organizationAuthContext$);
     const resolver = await set(readConnectorResolver$, [connectorSlug]);

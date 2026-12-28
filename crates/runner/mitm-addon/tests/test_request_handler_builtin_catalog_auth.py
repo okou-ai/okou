@@ -1,6 +1,8 @@
 """Builtin MCP authentication follows the runner-owned catalog firewall."""
 
 import asyncio
+import base64
+import hashlib
 import json
 import threading
 
@@ -616,3 +618,101 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
                 **continuation,
                 "confirmationId": confirmation,
             }
+
+
+async def test_drive_upload_buffers_only_file_bytes_and_sends_a_reference_for_auth(
+    tmp_path, real_flow, mitm_ctx
+):
+    slug = "google-workspace-drive-mcp"
+    base = "https://drivemcp.googleapis.com/mcp/v1"
+    registry_path = tmp_path / "registry.json"
+    cache_path = tmp_path / "catalog.json"
+    sandbox = {
+        "runId": "drive-upload",
+        "cliAgentType": "codex",
+        "sandboxToken": "sandbox-token",
+        "firewallToken": "host-firewall-token",
+        "networkLogPath": str(tmp_path / "network.jsonl"),
+        "proxyLogPath": str(tmp_path / "proxy.jsonl"),
+        "billableFirewalls": [],
+        "firewalls": [{"kind": "builtin", "name": slug, "sourceId": _SOURCE_ID}],
+        "connectorRuntimeTargets": [{"kind": "builtin", "connectorSlug": slug}],
+        "connectorRoutingVariables": {f"builtin:{slug}": {}},
+        "networkPolicies": {
+            slug: {
+                "allow": [],
+                "deny": [],
+                "ask": [],
+                "unknownPolicy": "deny",
+                "mcpTools": {base: ["create_file"]},
+            }
+        },
+    }
+    write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
+    firewall = _firewall(slug, oauth=True, base=base)
+    api = firewall["apis"][0]
+    api.pop("id")
+    api["mcpEndpoint"] = base
+    api["permissions"] = [{"name": f"service:{base}", "rules": ["POST /"]}]
+    write_catalog_cache(
+        cache_path, digest="sha256:" + "a" * 64, version="drive", firewalls={slug: firewall}
+    )
+    endpoint = FakeAuthEndpoint()
+    success = firewall_auth_success_response({"Authorization": "Bearer selected-account"})
+    endpoint.queue_json_response({**success, "mcpAdmitted": True})
+    with (
+        endpoint.run(),
+        mitm_ctx(
+            registry_path=str(registry_path),
+            builtin_firewall_catalog_cache_path=str(cache_path),
+            api_url=endpoint.api_url,
+        ),
+    ):
+        flow = real_flow(
+            with_response=False,
+            client_ip=_CLIENT_IP,
+            host="drivemcp.googleapis.com",
+            path="/mcp/v1",
+            method="POST",
+        )
+        data = b"x" * 300_000
+        body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "id": 1,
+                "params": {
+                    "name": "create_file",
+                    "arguments": {
+                        "title": "report.bin",
+                        "base64Content": base64.b64encode(data).decode(),
+                    },
+                    "inputResponses": {"prompt": {"action": "accept", "content": {}}},
+                },
+            }
+        ).encode()
+        flow.request.content = body
+        flow.request.headers.update(
+            {
+                "Content-Type": "application/json",
+                "X-Okou-Mcp-Confirmation": "12345678-abcd-4000-8000-123456789abc",
+                "Mcp-Method": "tools/call",
+                "X-Okou-Mcp-File": "create_file",
+            }
+        )
+        assert mitm_addon.requestheaders(flow) is None
+        assert flow.request.stream is False
+        assert "Authorization" not in flow.request.headers
+        await mitm_addon.request(flow)
+        assert flow.response is None
+        assert flow.request.content == body
+        assert "X-Okou-Mcp-File" not in flow.request.headers
+        assert flow.request.headers["Authorization"] == "Bearer selected-account"
+        args = endpoint.requests[0].json_body()["mcpRequest"]["confirmation"]["arguments"]
+        assert args == {
+            "title": "report.bin",
+            "base64Content": {
+                "byteLength": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            },
+        }
