@@ -11,7 +11,6 @@ import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.feature.chatlist.R
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -19,7 +18,7 @@ import kotlinx.coroutines.launch
 internal class ChatModelEditOwner(
     private val service: ChatListService,
     private val projection: ChatListProjection,
-    private val mutable: MutableStateFlow<ChatListUiState>,
+    private val mutable: ChatListStatePublisher,
     private val scope: CoroutineScope,
     private val current: () -> Boolean,
     private val requireCurrent: suspend () -> Unit,
@@ -121,7 +120,7 @@ internal class ChatModelEditOwner(
         return attemptCoalescedWrite(
             canWrite = current,
             isSuperseded = { isSupersededIn(mutable.value) },
-            awaitSuperseded = { mutable.first(::isSupersededIn) },
+            awaitSuperseded = { mutable.flow.first(::isSupersededIn) },
             onError = { error -> if (error !is StaleConversationModelEdit) onFailure(error) },
             isDefinitivelyRejected = {
                 it is StaleConversationModelEdit || it.definitivelyRejectedWrite()
