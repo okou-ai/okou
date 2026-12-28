@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.61.0](https://github.com/okou-ai/okou/compare/desktop-v1.60.4...desktop-v1.61.0) (2026-12-28)
+
+
+### Features
+
+* connect mcp agents to approved devices and connector apis ([#60711](https://github.com/okou-ai/okou/issues/60711)) ([1db3620](https://github.com/okou-ai/okou/commit/1db3620bb67fb2f8c3689cdef587913e809c7d80))
+
+
+### Bug Fixes
+
+* avoid unnecessary reconnects on agent exit and mac capture interruptions ([#60728](https://github.com/okou-ai/okou/issues/60728)) ([f7943c5](https://github.com/okou-ai/okou/commit/f7943c527b3451071052b205f4c41f664802fbda))
+* **desktop:** add native context menus to chat ([#60690](https://github.com/okou-ai/okou/issues/60690)) ([7aa23cf](https://github.com/okou-ai/okou/commit/7aa23cf34f3c4479aeae9ac295bb5ae7b8b9d904))
+* **desktop:** allow terminal sessions on this mac ([#60724](https://github.com/okou-ai/okou/issues/60724)) ([1f9857b](https://github.com/okou-ai/okou/commit/1f9857b5a65718ffb1ebc5c8247861d0ee59e162))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.60.4](https://github.com/okou-ai/okou/compare/desktop-v1.60.3...desktop-v1.60.4) (2026-12-28)
 
 

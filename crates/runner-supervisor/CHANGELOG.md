@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.1...runner-supervisor-v0.39.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **api:** batch runner control over http and recover missed input notifications ([#60645](https://github.com/okou-ai/okou/issues/60645)) ([e35ed72](https://github.com/okou-ai/okou/commit/e35ed72590e2ba7f28e344c4ad361edd9005e8d5))
+
 ## [0.39.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.0...runner-supervisor-v0.39.1) (2026-12-28)
 
 

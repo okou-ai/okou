@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.0](https://github.com/okou-ai/okou/compare/okou-node-v1.51.3...okou-node-v1.52.0) (2026-12-28)
+
+
+### Features
+
+* connect mcp agents to approved devices and connector apis ([#60711](https://github.com/okou-ai/okou/issues/60711)) ([1db3620](https://github.com/okou-ai/okou/commit/1db3620bb67fb2f8c3689cdef587913e809c7d80))
+
 ## [1.51.3](https://github.com/okou-ai/okou/compare/okou-node-v1.51.2...okou-node-v1.51.3) (2026-12-28)
 
 
