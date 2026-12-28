@@ -124,10 +124,18 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         row.assert(
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2 unread cards"),
         )
-        unmergedTag("for_you_unread").assertIsDisplayed()
+        val dot = unmergedTag("for_you_unread").assertIsDisplayed().pixels()
+        assertColorClose(dot[dot.width / 2, dot.height / 2], OkouLightColors.running)
+
         compose.runOnIdle { unread = 0L }
-        unmergedTag("for_you_unread").assertDoesNotExist()
         row.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        // The tag disappears before the dot finishes fading out of this otherwise neutral row.
+        assertFalse(
+            row.pixels().buffer.any {
+                val pixel = Color(it)
+                pixel.blue - pixel.red > 0.08f
+            },
+        )
     }
 
     @Test
