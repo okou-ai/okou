@@ -311,12 +311,12 @@ private fun ChatOptionsModelPage(
             if (id == null || selectedChoice != null) {
                 if (conversationModel != null) {
                     if (id != selectedId)
-                        conversationModel.chats.saveConversationModel(
+                        conversationModel.chats.selectConversationModel(
                             conversationModel.confirmed.id,
                             id,
-                            null,
-                            false,
-                            selectingModel = true,
+                            selectedChoice?.efforts.orEmpty().map {
+                                SetThreadModelRequestReasoningEffort.valueOf(it.name)
+                            },
                         )
                 } else {
                     val draft = checkNotNull(picker.draftSelection)

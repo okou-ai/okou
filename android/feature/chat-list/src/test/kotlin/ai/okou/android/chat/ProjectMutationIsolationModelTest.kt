@@ -456,8 +456,11 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         withRefreshedModel(service) { model -> block(service, model) }
     }
 
-    private fun ChatListModel.selectModel(model: String, threadId: String = CHAT_PERSONAL) =
-        saveConversationModel(threadId, model, null, false, selectingModel = true)
+    private fun ChatListModel.selectModel(
+        model: String,
+        threadId: String = CHAT_PERSONAL,
+        supportedEfforts: List<Effort> = Effort.entries,
+    ) = selectConversationModel(threadId, model, supportedEfforts)
 
     private fun ChatListModel.editModel(
         model: String,
@@ -639,10 +642,12 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
 
     private fun withQueuedMedium(
         loseHighResponse: Boolean = false,
+        holdB: CompletableDeferred<Unit>? = null,
         block: TestScope.(ModelService, ChatListModel, CompletableDeferred<Unit>) -> Unit,
     ) {
         val holdHigh = gate()
         modelEditTest({ request ->
+            if (request.model == "b") holdB?.await()
             if (request.reasoningEffort == Effort.HIGH) {
                 holdHigh.await()
                 if (loseHighResponse) throw ApiFailure.Network(SocketTimeoutException())
@@ -674,6 +679,28 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         assertEquals("a", model.confirmedChat.selectedModel)
         assertEquals("MEDIUM", model.confirmedChat.effortOf("a"))
         assertNull(model.edits)
+    }
+
+    @Test
+    fun returningWhileTheSwitchIsInFlightDropsAnEffortNoLongerOffered() {
+        val holdB = gate()
+        withQueuedMedium(holdB = holdB) { service, model, high ->
+            model.selectModel("b")
+            release(high)
+            assertEquals(listOf("a", "b"), service.models)
+
+            model.selectModel("a", supportedEfforts = listOf(Effort.HIGH))
+            assertEquals("a", model.displayedChat.selectedModel)
+            assertEquals("HIGH", model.displayedChat.effortOf("a"))
+
+            release(holdB)
+            assertEquals(listOf("a", "b", "a"), service.models)
+            assertNull(service.requests.last().reasoningEffort)
+            assertEquals(Present(null), service.requests.last().codexServiceTier)
+            assertEquals("a", model.confirmedChat.selectedModel)
+            assertEquals("HIGH", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
     }
 
     @Test

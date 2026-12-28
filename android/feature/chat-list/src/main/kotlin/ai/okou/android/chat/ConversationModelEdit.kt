@@ -95,6 +95,7 @@ fun ConfirmedChat.withModelEdits(edits: ConversationModelEdits?): ConfirmedChat 
 
 internal fun List<ConversationModelEdit>.enqueue(
     edit: ConversationModelEdit,
+    supportedEfforts: List<SetThreadModelRequestReasoningEffort>,
 ): List<ConversationModelEdit> {
     if (isEmpty()) return listOf(edit)
     val inFlight = first()
@@ -108,7 +109,9 @@ internal fun List<ConversationModelEdit>.enqueue(
             val effort = queued.request.reasoningEffort ?: continue
             efforts[checkNotNull(queued.request.model)] = effort
         }
-        val request = edit.request.copy(reasoningEffort = efforts.remove(edit.request.model))
+        // The catalog can change while saving. An unsupported effort rejects the whole switch.
+        val effort = efforts.remove(edit.request.model)?.takeIf { it in supportedEfforts }
+        val request = edit.request.copy(reasoningEffort = effort)
         return listOf(inFlight, edit.copy(request = request, deferredEfforts = efforts))
     }
     // Replace a restored effort before dispatch instead of sending two choices for the same model.

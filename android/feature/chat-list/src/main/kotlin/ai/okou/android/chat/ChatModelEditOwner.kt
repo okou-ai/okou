@@ -32,7 +32,7 @@ internal class ChatModelEditOwner(
         model: String?,
         effort: SetThreadModelRequestReasoningEffort?,
         fast: Boolean?,
-        selectingModel: Boolean = false,
+        switchEfforts: List<SetThreadModelRequestReasoningEffort>? = null,
     ) {
         if (!current() || !remoteAccessVerified()) return
         val state = mutable.value
@@ -40,7 +40,7 @@ internal class ChatModelEditOwner(
             state.confirmedThreads.firstOrNull { it.id == threadId && it.hidden != true } ?: return
         val edits = state.conversationModelEdits[threadId] ?: ConversationModelEdits()
         val expected =
-            if (selectingModel) null else chat.withModelEdits(edits).selectedModel ?: return
+            if (switchEfforts != null) null else chat.withModelEdits(edits).selectedModel ?: return
         val request =
             SetThreadModelRequest(
                 model = model,
@@ -55,8 +55,8 @@ internal class ChatModelEditOwner(
                 serviceTierEventId = UUID.randomUUID().toString(),
             )
         val edit = ConversationModelEdit(request, expected)
-        mutable.value =
-            state.withModelEdits(threadId, edits.copy(pending = edits.pending.enqueue(edit)))
+        val pending = edits.pending.enqueue(edit, switchEfforts.orEmpty())
+        mutable.value = state.withModelEdits(threadId, edits.copy(pending = pending))
         if (edits.pending.isEmpty()) scope.launch { saveConversationModelEdits(threadId) }
     }
 

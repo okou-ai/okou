@@ -1286,13 +1286,25 @@ class ChatListModel(
         projection.completeOutgoing(sortEventId)
     }
 
-    fun saveConversationModel(
+    fun selectConversationModel(
         threadId: String,
         model: String?,
+        supportedEfforts: List<SetThreadModelRequestReasoningEffort>,
+    ) =
+        modelEdits.save(
+            threadId,
+            model,
+            effort = null,
+            fast = false,
+            switchEfforts = supportedEfforts,
+        )
+
+    fun saveConversationModel(
+        threadId: String,
+        model: String,
         effort: SetThreadModelRequestReasoningEffort?,
         fast: Boolean?,
-        selectingModel: Boolean = false,
-    ) = modelEdits.save(threadId, model, effort, fast, selectingModel)
+    ) = modelEdits.save(threadId, model, effort, fast)
 
     internal fun dismissConversationModelFailure(threadId: String, receipt: FeedbackReceipt<Int>) =
         modelEdits.dismissFailure(threadId, receipt)
