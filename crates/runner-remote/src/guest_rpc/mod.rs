@@ -69,6 +69,14 @@ pub struct Runtime {
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
 }
 
+impl runner_provider::BrowserControl for Runtime {
+    fn invalidate(&self, run_id: RunId, scope: runner_provider::BrowserInvalidation) -> bool {
+        self.browser
+            .as_ref()
+            .is_none_or(|runtime| runtime.invalidate(run_id, scope))
+    }
+}
+
 impl runner_provider::AblySideMessageHandler for Runtime {
     fn handle(&self, message: &ably_subscriber::Message) -> bool {
         self.browser
