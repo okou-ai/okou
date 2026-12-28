@@ -148,8 +148,10 @@ confirmation. Uncertain sends stay locked until a status check resolves them.
 - **Android:** Renders the denial action (`Don't allow`) as a tonal destructive
   button (red label), the one-time approval (`Allow once`) as a filled primary
   button, and persistent scopes inside a text-labeled `More actions` menu
-  button. If a refresh overlaps a Gmail read approval, wait for the latest
-  details before submitting the choice or displaying the approved message.
+  button. If a refresh is running when the user taps `Review access`, wait
+  for the latest details. Open the prompt only if the message is unchanged.
+  A new revision requires a fresh tap. Also wait for any overlapping refresh
+  before submitting a choice or displaying the approved message.
   A matching refresh preserves access even for an already sent message.
   After `Allow once`, a delayed request for header access from the same batch
   cannot hide the approved message or remove its recipients after Back.

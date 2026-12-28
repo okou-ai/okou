@@ -970,8 +970,7 @@ class MailDraftModel(
         releaseInactiveBatch(batchId)
     }
 
-    // Starting a write or Gmail approval takes over the detail reader. Let the batch check
-    // settle first, even if the user tapped before the controls were disabled.
+    // A tap queued before the controls were disabled must still respect the batch check.
     private fun detailForAction(id: String) = mutable.value[id]?.takeUnless { isRechecking(id) }
 
     internal fun openDeleteConfirmation(id: String, draft: MailDraft) {
@@ -2567,7 +2566,6 @@ class MailDraftModel(
                 id in gmailReads
         )
             return
-        cancelRead(id)
         lateinit var read: GmailRead
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -2929,10 +2927,10 @@ class MailDraftModel(
         action: GmailAction,
     ): GmailSendResult {
         if (action == GmailAction.Read) {
-            // A refresh can invalidate a choice or return the old prompt after a one-time grant.
-            // Let the same detail reader settle in either order.
-            if (answer != null) draftReads[id]?.awaitForApproval()
+            // A refresh can invalidate the initial request or an answer to an existing prompt.
+            draftReads[id]?.awaitForApproval()
             val result = service.reviewGmail(id, messageId, answer, action)
+            // A passive read started during approval must not undo a one-time grant.
             if (result is GmailSendResult.Updated) draftReads[id]?.awaitForApproval()
             return result
         }

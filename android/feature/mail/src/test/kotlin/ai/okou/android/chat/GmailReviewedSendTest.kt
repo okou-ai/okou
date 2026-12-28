@@ -25,6 +25,43 @@ internal fun gmailPrompt(id: String = "first") =
 
 class GmailReadRefreshTest {
     @Test
+    fun reviewAccessDuringRefreshOnlyRequestsTheCurrentGmailRevision() {
+        for (changed in listOf(false, true)) {
+            mailTest {
+                val pending =
+                    mailDraft()
+                        .copy(
+                            gmailMessageId = "revision-1",
+                            gmailReview = GmailReviewState.APPROVAL,
+                            detailAvailable = false,
+                        )
+                val latest = if (changed) pending.copy(gmailMessageId = "revision-2") else pending
+                fixture[firstMailId] = pending
+                val requests = mutableListOf<String>()
+                fixture.onReviewed = { _, revision, _ ->
+                    requests += revision
+                    gmailPrompt(revision)
+                }
+                activateReviewing(firstMailId)
+                fixture[firstMailId] = latest
+                withHeldRead({ fixture.emitDraftChange(firstMailId) }) {
+                    step { model.requestRead(firstMailId, pending) }
+                    assertTrue(model.gmailReviews.value.isEmpty())
+                }
+
+                assertEquals(latest, entryOf(firstMailId).draft)
+                if (changed) {
+                    assertTrue(requests.isEmpty())
+                    idle { model.requestRead(firstMailId, latest) }
+                }
+                assertEquals(listOf(latest.gmailMessageId), requests)
+                assertEquals(latest, model.gmailReviews.value.getValue(firstMailId).draft)
+                assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            }
+        }
+    }
+
+    @Test
     fun aLateHeaderCannotUndoAOneTimeReadOfTheSameMessage() {
         for (status in listOf(MailDraftStatus.DRAFT, MailDraftStatus.SENT)) {
             verifyApprovedDetail(status, back = false)
