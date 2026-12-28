@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.api.continuousRetryDelayMillis
+import ai.okou.android.api.awaitContinuousForegroundRetry
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.CanonicalOptional
@@ -25,8 +25,8 @@ import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2Kind
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3Kind
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.retryAfterDeadline
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.core.ui.R as UiR
@@ -46,9 +46,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -75,6 +75,7 @@ internal class ChatComposerOwner(
         val recovery: ComposerRecoveryAccess? = null,
         val history: ComposerHistory? = null,
         val sendActions: ComposerSendActions? = null,
+        val foreground: StateFlow<Boolean>,
         val onWorkflowsAccepted: (Set<String>) -> Unit = {},
         val onMessageAccepted: () -> Unit = {},
     ) {
@@ -120,6 +121,7 @@ internal class ChatComposerOwner(
         var job: Job? = null
         var unsentReset: UnsentReset? = null
         var inputMayHaveBeenSent = false
+        var retryIndex = 0
     }
 
     private class UnsentReset(val previous: ComposerRecovery?, val prepared: ComposerRecovery)
@@ -2033,7 +2035,7 @@ internal class ChatComposerOwner(
         for (op in operations.values.toList()) {
             val pending = mutable.value.journal?.entries?.get(op.key)?.pending ?: continue
             if (
-                (pending.started == null && pending.firstInput == null) ||
+                !pending.resumesWithConnection ||
                     pending.threadId != threadId ||
                     pending.eventId !in evidence.persistedIds ||
                     !current(op)
@@ -2068,8 +2070,7 @@ internal class ChatComposerOwner(
         mutable.value.journal?.entries?.forEach { (key, entry) ->
             if (key in operations) return@forEach
             val pending = entry.pending ?: return@forEach
-            if (pending.started != null || pending.firstInput != null)
-                begin(connection, key)?.let(::dispatch)
+            if (pending.resumesWithConnection) begin(connection, key)?.let(::dispatch)
         }
     }
 
@@ -2093,7 +2094,7 @@ internal class ChatComposerOwner(
         val entry = checkNotNull(journal.entries[key])
         check(entry.pending?.eventId == pending.eventId)
         val next = entry.copy(pending = pending)
-        if (pending.started == null && pending.firstInput == null) put(key, next)
+        if (!pending.resumesWithConnection) put(key, next)
         else {
             mutable.value =
                 state.copy(journal = journal.copy(entries = journal.entries + (key to next)))
@@ -2122,6 +2123,28 @@ internal class ChatComposerOwner(
 
     private class DeliveryRetry(val afterSeconds: Long? = null)
 
+    private fun pendingInput(op: Operation) =
+        checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
+
+    private suspend fun awaitDeliveryForeground(op: Operation) {
+        if (op.connection.foreground.value) return
+        op.connection.foreground.first { it }
+        requireCurrent(op)
+        // A pause between requests resets backoff just like a pause during the timer.
+        op.retryIndex = 0
+    }
+
+    private suspend inline fun canReplayInForeground(
+        op: Operation,
+        eligible: () -> Boolean,
+    ): Boolean {
+        // A status-only attempt must enter backoff now so returning can interrupt it.
+        if (!eligible()) return false
+        if (op.connection.foreground.value) return true
+        awaitDeliveryForeground(op)
+        return eligible()
+    }
+
     /**
      * A delivery attempt either requests another iteration or finishes. Each route owns its
      * authorization, readback and replay decisions.
@@ -2130,13 +2153,25 @@ internal class ChatComposerOwner(
         op: Operation,
         attempt: (PendingText) -> DeliveryRetry?,
     ) {
-        var retryIndex = 0
+        // Restore local recency on handoff. Only the network request inherits the server delay.
+        val initial = pendingInput(op)
+        showExistingChatActivity(op, initial)
+        if (initial.retryAt != null) {
+            awaitContinuousForegroundRetry(0, initial.retryAt, op.connection.foreground)
+        } else if (initial.stage != TextStage.Prepared) {
+            awaitDeliveryForeground(op)
+        }
         while (true) {
             requireCurrent(op)
-            val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
+            val pending = pendingInput(op)
             val retry = attempt(pending) ?: return
-            delay(continuousRetryDelayMillis(retryIndex, retry.afterSeconds))
-            retryIndex = nextContinuousRetryIndex(retryIndex, retry.afterSeconds)
+            val retryAt = store.sendClock.retryAfterDeadline(retry.afterSeconds)
+            if (pending.resumesWithConnection && retryAt != null && retryAt.hasNotPassedNow()) {
+                // The attempt may have advanced the stage or restricted the input to readback.
+                updatePending(op.key, pendingInput(op).copy(retryAt = retryAt))
+            }
+            op.retryIndex =
+                awaitContinuousForegroundRetry(op.retryIndex, retryAt, op.connection.foreground)
         }
     }
 
@@ -2149,7 +2184,6 @@ internal class ChatComposerOwner(
     private suspend fun deliverSuggestion(op: Operation, initial: PendingText, custom: Boolean) {
         op.inputMayHaveBeenSent = initial.stage == TextStage.Sending
         val service = op.connection.service
-        showExistingChatActivity(op, initial)
         retryDelivery(op) { pending ->
             val checking = op.inputMayHaveBeenSent
             var reading = checking
@@ -2158,11 +2192,15 @@ internal class ChatComposerOwner(
                 if (checking) observation = readInput(op, pending.threadId, pending.eventId)
                 reading = false
                 val disposition = observation?.disposition
-                val canPost = !checking || pending.canReplayDirection(store.wallMillis())
-                if (
-                    disposition != null &&
-                        (!custom || disposition == TextDisposition.Rejected || !canPost)
-                ) {
+                val needsPost =
+                    disposition == null || custom && disposition != TextDisposition.Rejected
+                val canPost =
+                    needsPost &&
+                        (!checking ||
+                            canReplayInForeground(op) {
+                                pending.canReplayDirection(store.wallMillis())
+                            })
+                if (disposition != null && !canPost) {
                     settle(op, pending, disposition)
                     return@retryDelivery null
                 }
@@ -2179,6 +2217,8 @@ internal class ChatComposerOwner(
                                 .also {
                                     updatePending(op.key, it)
                                     durable(op, it)
+                                    if (pending.stage != TextStage.Prepared)
+                                        awaitDeliveryForeground(op)
                                 }
                         }
                     op.inputMayHaveBeenSent = true
@@ -2227,51 +2267,55 @@ internal class ChatComposerOwner(
     private suspend fun deliverFirstInput(op: Operation) {
         retryDelivery(op) { pending ->
             val replay = pending.stage == TextStage.Sending
-            var sending = if (replay) pending else stage(op, pending, TextStage.Sending)
+            val sending =
+                if (replay) restrictFirstInputReplay(op, pending)
+                else stage(op, pending, TextStage.Sending)
             op.inputMayHaveBeenSent = replay
             try {
                 if (replay) {
-                    sending = restrictFirstInputReplay(op, sending)
                     val observed =
                         readInput(op, sending.threadId, sending.eventId, firstInput = true)
                     observed?.disposition?.let {
                         settle(op, sending, it)
                         return@retryDelivery null
                     }
-                    // The safe replay window can close while the read is in flight.
-                    sending = restrictFirstInputReplay(op, sending)
                 }
                 val firstInput = checkNotNull(sending.firstInput)
-                if (!firstInput.confirmationOnly) {
-                    op.inputMayHaveBeenSent = true
-                    try {
-                        val receipt = op.connection.service.sendFirstInput(firstInput.request)
-                        requireCurrent(op)
-                        if (receipt.threadId != sending.threadId)
-                            throw ApiFailure.IncompatibleResponse()
-                        settle(op, sending, TextDisposition.Accepted)
-                        return@retryDelivery null
-                    } catch (error: ApiFailure.Http) {
-                        requireCurrent(op)
-                        // The server can reject an expired identity before it looks up acceptance.
-                        if (
-                            replay &&
-                                error.status == 409 &&
-                                (error.code == "CONFLICT" || error.code == null)
-                        ) {
-                            keepFirstInputUnconfirmed(op, sending)
-                            return@retryDelivery DeliveryRetry(error.retryAfterSeconds())
-                        } else if (
-                            error.status in 400..499 &&
-                                error.status !in setOf(401, 408, 425, 429) &&
-                                error.code != "PROJECT_ORDER_CHANGED"
-                        ) {
-                            rejectFirstInput(op, sending, error)
-                            return@retryDelivery null
-                        } else throw error
-                    }
+                if (firstInput.confirmationOnly) return@retryDelivery DeliveryRetry()
+                if (
+                    replay &&
+                        !canReplayInForeground(op) { firstInput.canReplayAt(store.wallMillis()) }
+                ) {
+                    keepFirstInputUnconfirmed(op, sending)
+                    return@retryDelivery DeliveryRetry()
                 }
-                DeliveryRetry()
+                op.inputMayHaveBeenSent = true
+                try {
+                    val receipt = op.connection.service.sendFirstInput(firstInput.request)
+                    requireCurrent(op)
+                    if (receipt.threadId != sending.threadId)
+                        throw ApiFailure.IncompatibleResponse()
+                    settle(op, sending, TextDisposition.Accepted)
+                    return@retryDelivery null
+                } catch (error: ApiFailure.Http) {
+                    requireCurrent(op)
+                    // The server can reject an expired identity before it looks up acceptance.
+                    if (
+                        replay &&
+                            error.status == 409 &&
+                            (error.code == "CONFLICT" || error.code == null)
+                    ) {
+                        keepFirstInputUnconfirmed(op, sending)
+                        return@retryDelivery DeliveryRetry(error.retryAfterSeconds())
+                    } else if (
+                        error.status in 400..499 &&
+                            error.status !in setOf(401, 408, 425, 429) &&
+                            error.code != "PROJECT_ORDER_CHANGED"
+                    ) {
+                        rejectFirstInput(op, sending, error)
+                        return@retryDelivery null
+                    } else throw error
+                }
             } catch (error: ApiFailure) {
                 requireCurrent(op)
                 if (
@@ -2351,25 +2395,18 @@ internal class ChatComposerOwner(
     }
 
     private suspend fun deliverAutomatically(op: Operation) {
-        val first = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
-        showExistingChatActivity(op, first)
         retryDelivery(op) { pending ->
             var posting = false
             try {
-                if (pending.stage == TextStage.Sending) {
-                    val observed =
-                        op.connection.service.observeInput(pending.threadId, pending.eventId)
-                    requireCurrent(op)
-                    if (
-                        observed.threadId != pending.threadId || observed.eventId != pending.eventId
-                    )
-                        throw ApiFailure.IncompatibleResponse()
-                    observed.disposition?.let {
-                        settle(op, pending, it)
-                        return@retryDelivery null
-                    }
-                }
-                if (pending.canReplayExistingSend()) {
+                val canPost =
+                    if (pending.stage == TextStage.Sending) {
+                        readInput(op, pending.threadId, pending.eventId)?.disposition?.let {
+                            settle(op, pending, it)
+                            return@retryDelivery null
+                        }
+                        canReplayInForeground(op, pending::canReplayExistingSend)
+                    } else pending.canReplayExistingSend()
+                if (canPost) {
                     val sending = stage(op, pending, TextStage.Sending)
                     op.inputMayHaveBeenSent = true
                     posting = true
@@ -2389,7 +2426,6 @@ internal class ChatComposerOwner(
                     report(op.connection, error)
                     return@retryDelivery null
                 }
-                val latest = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
                 if (
                     error is ApiFailure.Http &&
                         error.status < 500 &&
@@ -2397,7 +2433,7 @@ internal class ChatComposerOwner(
                 ) {
                     settle(
                         op,
-                        latest,
+                        pendingInput(op),
                         TextDisposition.Rejected,
                         retainRejectedSend = posting,
                     )
@@ -2415,15 +2451,18 @@ internal class ChatComposerOwner(
     ): PendingText {
         val create = pending.create ?: return pending
         if (pending.stage !in setOf(TextStage.Prepared, TextStage.Creating)) return pending
-        val creating =
-            if (pending.stage == TextStage.Creating) pending
-            else stage(op, pending, TextStage.Creating)
+        val retrying = pending.stage == TextStage.Creating
+        val creating = if (retrying) pending else stage(op, pending, TextStage.Creating)
         durable(op, creating)
+        if (retrying) awaitDeliveryForeground(op)
         val created = createThread(create)
         requireCurrent(op)
         if (created.id != pending.threadId || created.projectId != create.projectId)
             throw ApiFailure.IncompatibleResponse()
-        return stage(op, creating, TextStage.Created)
+        val prepared = stage(op, creating, TextStage.Created)
+        // Keep the confirmed chat without recording a message dispatch while paused.
+        if (retrying) awaitDeliveryForeground(op)
+        return prepared
     }
 
     private suspend fun readInput(
