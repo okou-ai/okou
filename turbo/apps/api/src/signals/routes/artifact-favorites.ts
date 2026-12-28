@@ -98,7 +98,10 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const query = get(queryOf(artifactFavoritesContract.list));
+  // Rollout compatibility fallback (#60216). Surface: Old web/app -> API.
   // A retired Project filter must never widen to the whole workspace.
+  // Removal gate (docs/fallback.md §7): production web floor >= 0.1372.0 (excluding rollback targets).
+  // Follow-up: #60508.
   if (query.projectId) {
     return {
       status: 200 as const,

@@ -44,8 +44,11 @@ const search$ = computed(async (get) => {
   return { status: 200 as const, body: { artifacts: matches } };
 });
 
-// Installed clients still request this endpoint. Preserve Chat access checks
+// Rollout compatibility fallback (#60216). Surface: Old web/app -> API and Old iOS -> API.
+// Installed clients still request this endpoint; preserve Chat access checks
 // and return an empty menu without resolving any Project or artifact.
+// Removal gate (docs/fallback.md §7): production web floor >= 0.1372.0 and iOS floor >= 0.139.0
+// with retired native route registrations removed. Follow-up: #60508.
 const list$ = computed(async (get) => {
   const { orgId, userId } = get(organizationAuthContext$);
   const { id } = get(pathParamsOf(artifactMentionCandidatesContract.list));

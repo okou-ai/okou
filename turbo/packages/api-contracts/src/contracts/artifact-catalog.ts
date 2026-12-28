@@ -353,7 +353,9 @@ const artifactCatalogListQuerySchema = object({
   cursor: string().optional(),
   kind: artifactListQueryKindSchema.optional(),
   category: artifactCategorySchema.optional(),
-  // Legacy clients only. Project-scoped requests return an empty page.
+  // Rollout compatibility fallback (#60216). Surface: Old web/app -> API and Old iOS -> API.
+  // Project-scoped requests return an empty page. Removal gate (docs/fallback.md §7):
+  // production web floor >= 0.1372.0 and iOS floor >= 0.139.0. Follow-up: #60508.
   projectId: uuid().optional(),
   chatThreadId: uuid().optional(),
   keyword: string().trim().min(1).max(256).optional(),
@@ -369,6 +371,7 @@ const artifactCatalogGetQuerySchema = object({
 const artifactCatalogListResponseSchema = object({
   artifacts: array(artifactSummarySchema),
   nextCursor: string().nullable(),
+  // Rollout compatibility fallback (#60216) echoing retired projectId queries. Follow-up: #60508.
   projectId: uuid().optional(),
 });
 

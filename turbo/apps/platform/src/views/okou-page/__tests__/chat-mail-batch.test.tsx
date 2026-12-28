@@ -24,6 +24,7 @@ import {
   batchGmailDraft,
   batchMailId,
   batchMailPageFixture,
+  batchMailRefUrl,
   batchMailUrl,
   batchOutlookDraft,
   batchRow,
@@ -33,6 +34,7 @@ import {
   findBatchStatus,
   findMailButton,
   installBatchMailApi,
+  installBatchRefApi,
   MAIL_BATCH_OWNER_ID,
   MAIL_BATCH_STAFF_ORG_ID,
   MAIL_BATCH_TIMESTAMP,
@@ -1486,4 +1488,56 @@ test("A discarded draft keeps its own label and only the remaining draft can be 
   await findBatchStatus(panel, sibling, "Sent");
   expect(mailbox.sends).toStrictEqual([sibling]);
   expect(batchRow(panel, id)).toHaveTextContent("Proposal 1");
+});
+
+test("Reopening a batch with updated members preserves existing row snapshots", async () => {
+  const id = batchMailId(1);
+  const sibling = batchMailId(2);
+  const added = batchMailId(3);
+  const batchId = "b0000000-0000-4000-a000-000000000099";
+  const mailbox = installBatchMailApi(context, [
+    [id, batchGmailDraft(1)],
+    [sibling, batchOutlookDraft(2)],
+    [added, batchGmailDraft(3)],
+  ]);
+  installBatchRefApi(
+    context,
+    [[batchId, { mailDraftIds: [id, sibling], title: "Review" }]],
+    mailbox.drafts,
+  );
+  installCapabilityChat({
+    events: completedConversation(batchMailRefUrl(batchId)),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const panel = await openBatch();
+  await findBatchSendButton(panel, "Send 2 emails");
+  click(await findMailButton("Expand all", panel));
+  click(await findMailButton(/Discard/i, batchRow(panel, id)));
+  const dialog = await screen.findByRole("dialog", { name: /Discard/i });
+  click(await findMailButton(/Discard/i, dialog));
+  await findBatchStatus(panel, id, "Discarded");
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+
+  await closeBatch(panel);
+  installBatchRefApi(
+    context,
+    [[batchId, { mailDraftIds: [id, sibling, added], title: "Review" }]],
+    mailbox.drafts,
+  );
+  const reopened = await openBatch();
+  await waitFor(() => {
+    expect(batchRow(reopened, added)).toHaveTextContent("Proposal 3");
+  });
+  const discardedRow = batchRow(reopened, id);
+  expect(discardedRow).toHaveTextContent("Proposal 1");
+  expect(discardedRow).toHaveTextContent("reviewer@example.com");
+  await findBatchStatus(reopened, id, "Discarded");
 });
