@@ -48,7 +48,7 @@ type ArtifactGoogleDriveSyncResult =
       >;
     }
   | { readonly kind: "uploaded"; readonly file: GoogleDriveUploadedFile }
-  | { readonly kind: "storage-full" }
+  | { readonly kind: "retry-manually" }
   | { readonly kind: "conversion-unconfirmed" };
 
 export const uploadArtifactToGoogleDrive$ = command(
@@ -69,16 +69,19 @@ export const uploadArtifactToGoogleDrive$ = command(
         },
         fetchOptions: { signal },
       }),
-      [200, 400, 403],
+      [200, 400, 403, 503],
       signal,
     );
     signal.throwIfAborted();
     if (
-      attempted.status === 400 &&
-      attempted.body.error.code === "GOOGLE_DRIVE_STORAGE_FULL"
+      (attempted.status === 400 &&
+        attempted.body.error.code === "GOOGLE_DRIVE_STORAGE_FULL") ||
+      (attempted.status === 503 &&
+        (attempted.body.error.code === "GOOGLE_DRIVE_UPLOAD_UNCONFIRMED" ||
+          attempted.body.error.code === "GOOGLE_DRIVE_UPLOAD_UNAVAILABLE"))
     ) {
       toast.error(attempted.body.error.message);
-      return { kind: "storage-full" };
+      return { kind: "retry-manually" };
     }
     if (
       attempted.status === 403 &&
@@ -261,8 +264,8 @@ export const syncArtifactAndRefresh$ = command(
       });
       return;
     }
-    if (result.kind === "uploaded" || result.kind === "storage-full") {
-      // A full Drive is still connected. Keep it ready for manual retry
+    if (result.kind === "uploaded" || result.kind === "retry-manually") {
+      // The account is still connected. Keep it ready for manual retry
       // unless another request has since found that it needs consent.
       const pendingScope = account?.recovery;
       const needsReconnect =
