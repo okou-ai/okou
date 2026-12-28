@@ -318,6 +318,7 @@ test("The Document card opens a report preview that can be dismissed, reopened a
 });
 
 const site = WEBSITE_TEMPLATE_ITEMS[0];
+const siteExampleTitle = "Beauty collection";
 async function website() {
   const sent = captureTemplateSubmission(context);
   await setupPage({ context, path: "/", host: "app.okou.ai" });
@@ -328,7 +329,7 @@ async function website() {
 }
 test("composer-website-recommendation-previews-003 closing a website preview leaves the cover available to attach and send", async () => {
   const { editor, sent } = await website();
-  await userEvent.click(await findAction("button", site.title));
+  await userEvent.click(await findAction("button", siteExampleTitle));
   const modal = await screen.findByRole("dialog");
   await waitFor(() => {
     return expect(modal.querySelector("iframe")).toHaveAttribute(
@@ -337,14 +338,19 @@ test("composer-website-recommendation-previews-003 closing a website preview lea
     );
   });
   click(await findAction("button", "Close", modal));
-  click(await findAction("button", "Use template " + site.title));
+  click(await findAction("button", "Use template " + siteExampleTitle));
   await waitFor(() => {
     return expect(editor).toHaveTextContent(site.title);
   });
   expect(editor).toHaveTextContent("Build a field journal");
   click(await findAction("button", "Send"));
   const parts = (await sent.promise).userMessage?.parts;
-  expect(parts).toContainEqual({ type: "text", text: "Build a field journal" });
+  expect(parts).toContainEqual(
+    expect.objectContaining({
+      type: "text",
+      text: expect.stringContaining("Build a field journal"),
+    }),
+  );
   expect(parts).toContainEqual(
     expect.objectContaining({
       type: "template",
@@ -354,7 +360,7 @@ test("composer-website-recommendation-previews-003 closing a website preview lea
 });
 test("composer-website-recommendation-previews-004 the sandboxed website preview returns focus to its recommendation", async () => {
   const { editor, sent } = await website();
-  const eye = await findAction("button", site.title);
+  const eye = await findAction("button", siteExampleTitle);
   await userEvent.click(eye);
   const direct = await screen.findByRole("dialog");
   const frame = direct.querySelector("iframe");
