@@ -15,6 +15,13 @@ if (
     },
     true,
   );
+  // Reserve the native controls even on pages without a navigation rail.
+  // Electron clears the inset when macOS takes over the controls in fullscreen.
+  window.addEventListener("DOMContentLoaded", () => {
+    const root = document.documentElement;
+    root.dataset.macTitlebar = "";
+    root.style.setProperty("--sat", "env(titlebar-area-height, 0px)");
+  });
   let composing = false;
   const checks = new Set();
   let computer;

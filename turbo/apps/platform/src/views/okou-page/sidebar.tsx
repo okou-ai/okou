@@ -185,12 +185,10 @@ function AccountDropdownContainer() {
 
 // --- Three-column (Slack-style) layout ---
 
-/* Everything in the rail is a 36px square, so centring it in the 72px column
-   leaves 18px down either side. The vertical padding matches that, which is
-   what puts the workspace logo and the account mark the same distance from
-   the corner they sit in as from the edge beside them. */
+/* A 36px square in the 72px rail leaves 18px on either side. The Mac window
+   also reserves the native controls' width and height above the switcher. */
 const RAIL_FRAME =
-  "hidden md:flex h-full w-[72px] shrink-0 flex-col items-center py-[18px]";
+  "hidden md:flex h-full w-[72px] shrink-0 flex-col items-center py-[18px] mac-window:min-w-[env(titlebar-area-x,0px)] mac-window:pt-[max(18px,env(titlebar-area-height,0px))]";
 
 function LabeledRailLink({
   id,
@@ -373,6 +371,7 @@ function LabeledNavRailFrame({
   const { t } = useTranslation();
   return (
     <aside
+      data-slot="nav-rail"
       data-testid="labeled-nav-rail"
       // The rail is part of the page ground the sheet floats on, so it takes
       // no fill or edge of its own.
@@ -490,7 +489,7 @@ function ChatListHeader() {
     >
       <>
         <ShortcutTooltipGroup items={[toggleItem]} />
-        <span className="min-w-0 flex-1 truncate pl-1 text-[15px] font-semibold text-nav-copy">
+        <span className="min-w-0 flex-1 truncate pl-1 text-[15px] font-semibold text-nav-copy mac-drag:empty:self-stretch mac-drag:empty:[app-region:drag]">
           {filterLabel}
         </span>
         <ShortcutTooltipGroup items={[searchItem]} />
