@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { androidPushRegistrationsContract } from "@okouai/api-contracts/contracts/android-push-registrations";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { workerHost } from "../../../__tests__/worker-host";
+import {
+  captureCompletionPushes,
+  workerHost,
+} from "../../../__tests__/worker-host";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -248,6 +251,11 @@ function setupActor(
     };
   }
 
+  const trace = captureCompletionPushes();
+  function deliver() {
+    return host.tail([trace]);
+  }
+
   async function requestCompletion(
     run: Awaited<ReturnType<typeof launchRun>>,
     outcome: { readonly exitCode: 0 } | { readonly exitCode: 1; error: string },
@@ -272,10 +280,13 @@ function setupActor(
     await owner.run(async () => {
       const response = await requestCompletion(run, outcome);
       await response.text();
+      if (outcome.exitCode === 0) {
+        await deliver();
+      }
     });
   }
 
-  return { actor, launchRun, completeRun, requestCompletion };
+  return { actor, launchRun, completeRun, requestCompletion, deliver };
 }
 
 describe("Android FCM push delivery", () => {
@@ -286,11 +297,11 @@ describe("Android FCM push delivery", () => {
   });
 
   it(
-    "android-push-delivery-001 delivers a completed notification with Worker mTLS before the caller reads the response, even with Web in the foreground",
+    "android-push-delivery-001 delivers a completed notification with Worker mTLS after the completion response, even with Web in the foreground",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fcm = setupGoogleFcmMocks();
-      const { actor, launchRun, requestCompletion } = setupActor(
+      const { actor, launchRun, requestCompletion, deliver } = setupActor(
         member,
         fcm.host,
       );
@@ -321,11 +332,13 @@ describe("Android FCM push delivery", () => {
       authenticateAndroidSession(actor.userId, actor.orgId);
       const response = await requestCompletion(first, { exitCode: 0 });
 
-      expect(fcm.fcmRequests).toHaveLength(1);
+      expect(fcm.fcmRequests).toHaveLength(0);
       await expect(response.json()).resolves.toMatchObject({
         success: true,
         status: "completed",
       });
+      await Promise.all([deliver(), deliver()]);
+      expect(fcm.fcmRequests).toHaveLength(1);
       expect(fcm.stsRequests).toStrictEqual([
         {
           grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -376,10 +389,8 @@ describe("Android FCM push delivery", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fcm = setupGoogleFcmMocks();
-      const { actor, launchRun, completeRun, requestCompletion } = setupActor(
-        member,
-        fcm.host,
-      );
+      const { actor, launchRun, completeRun, requestCompletion, deliver } =
+        setupActor(member, fcm.host);
       const activeSessionId = `sess_active_${actor.userId}`;
       const revokedSessionId = `sess_revoked_${actor.userId}`;
       const signingOutSessionId = `sess_signing_out_${actor.userId}`;
@@ -436,9 +447,10 @@ describe("Android FCM push delivery", () => {
 
       // Muted thread must not dispatch FCM.
       const mutedRun = await launchRun("Muted thread prompt");
-      await chat.requestSetThreadMuted(actor, mutedRun.threadId, true, [204]);
       configureSessionLookup(true);
-      await completeRun(mutedRun, { exitCode: 0 });
+      await requestCompletion(mutedRun, { exitCode: 0 });
+      await chat.requestSetThreadMuted(actor, mutedRun.threadId, true, [204]);
+      await deliver();
       expect(fcm.fcmRequests).toHaveLength(0);
 
       // Missing workspace membership skips send without disabling the device for other workspaces.
@@ -452,9 +464,8 @@ describe("Android FCM push delivery", () => {
       const activeRun = await launchRun("Active workspace prompt");
       pauseSigningOutLookup = true;
       configureSessionLookup(true);
-      const activeResponse = requestCompletion(activeRun, {
-        exitCode: 0,
-      });
+      await requestCompletion(activeRun, { exitCode: 0 });
+      const activePush = deliver();
       await signingOutLookupStarted.promise;
       context.mocks.clerk.authenticateRequest.mockResolvedValue({
         isAuthenticated: true,
@@ -478,7 +489,7 @@ describe("Android FCM push delivery", () => {
         [204],
       );
       releaseSigningOutLookup.resolve();
-      expect((await activeResponse).status).toBe(200);
+      await activePush;
       expect(fcm.fcmRequests).toHaveLength(1);
       expect(fcm.fcmRequests[0]?.body.message.token).toBe(device.fcmToken);
     },
@@ -489,10 +500,8 @@ describe("Android FCM push delivery", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fcm = setupGoogleFcmMocks();
-      const { actor, launchRun, completeRun, requestCompletion } = setupActor(
-        member,
-        fcm.host,
-      );
+      const { actor, launchRun, completeRun, requestCompletion, deliver } =
+        setupActor(member, fcm.host);
       const deviceA = await registerAndroidDevice(actor, {
         fcmToken: "token-a-rev-1",
       });
@@ -573,17 +582,12 @@ describe("Android FCM push delivery", () => {
       const first = await launchRun("Run 1 error classification");
       const tokenAArrived = fcm.waitForToken(deviceA.fcmToken);
       authenticateAndroidSession(actor.userId, actor.orgId);
-      // Keep the first request open until the in-flight token has been replaced.
-      const firstResponse = requestCompletion(first, { exitCode: 0 });
-      const firstResult = await Promise.race([
-        tokenAArrived.then(() => {
-          return "delivery";
-        }),
-        firstResponse.then(() => {
-          return "response";
-        }),
-      ]);
-      expect(firstResult).toBe("delivery");
+      const response = await requestCompletion(first, { exitCode: 0 });
+      await expect(response.json()).resolves.toMatchObject({
+        success: true,
+        status: "completed",
+      });
+      const firstPush = deliver();
       const delivery = await tokenAArrived;
       expect(delivery.aborted).toBeFalsy();
       const tokenARev2 = "token-a-rev-2";
@@ -593,10 +597,7 @@ describe("Android FCM push delivery", () => {
         fcmToken: tokenARev2,
       });
       fcm.releasePaused();
-      await expect((await firstResponse).json()).resolves.toMatchObject({
-        success: true,
-        status: "completed",
-      });
+      await firstPush;
 
       // Run 2:
       // - Device A rev 2 is still enabled and now gets 404 UNREGISTERED -> disabled.

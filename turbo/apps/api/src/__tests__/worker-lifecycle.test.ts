@@ -9,6 +9,8 @@ import { now } from "../lib/time";
 import { server } from "../mocks/server";
 import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
 import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
+import { createChatCallbacksApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-callbacks";
+import { createWebhookCallbackApi } from "../signals/routes/__tests__/helpers/api-bdd-webhooks";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
 import { createChatEventsFixture } from "../signals/routes/__tests__/helpers/chat-events-fixture";
 import {
@@ -25,7 +27,11 @@ import {
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
 import worker from "../worker";
-import { localHyperdrive, workerHost } from "./worker-host";
+import {
+  captureCompletionPushes,
+  localHyperdrive,
+  workerHost,
+} from "./worker-host";
 import { testContext } from "./test-context";
 
 const context = testContext();
@@ -510,6 +516,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish exactly once" });
   const signals = captureTerminalSignals();
+  const trace = captureCompletionPushes();
   const hosts = [workerHost(), workerHost()];
   const responses = await Promise.all(
     hosts.map(async (host) => {
@@ -538,11 +545,138 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
     { success: true, status: "completed" },
     { success: true, status: "completed" },
   ]);
+  const markers = rows.filter((row) => {
+    return row.runId === run.runId && row.eventType === "run.completed";
+  });
+  expect(markers).toHaveLength(1);
   expect(
-    rows.filter((row) => {
-      return row.runId === run.runId && row.eventType === "run.completed";
+    trace.diagnosticsChannelEvents.map((event) => {
+      return event.message;
     }),
-  ).toHaveLength(1);
+  ).toStrictEqual([markers[0]?.id]);
+});
+
+test("completion returns before summary generation and delivers the original reply once through the private APNs binding", async () => {
+  const { setupNativeRunMember } = createRunCompletionFixture(context);
+  const member = await setupNativeRunMember();
+  const { userId, orgId } = member.actor;
+  if (!orgId) {
+    throw new Error("Expected a workspace member");
+  }
+  const apns = createApnsProvider(context);
+  const host = workerHost({ apnsProvider: apns.handler });
+  const trace = captureCompletionPushes();
+  const summaries: string[] = [];
+  server.use(
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const parsed = openRouterTextRequest(await request.json());
+      if (parsed.messages[0]?.content.includes("short notification sentence")) {
+        summaries.push(parsed.messages[1]?.content ?? "");
+        return openRouterTextResponse("Original report ready");
+      }
+      return openRouterTextResponse("Report");
+    }),
+  );
+  const prompt = "Prepare the quarterly report for the board";
+  const run = await member.launchChatRun({ prompt });
+  const headers = { authorization: `Bearer ${run.execution.sandboxToken}` };
+  await createWebhookCallbackApi(context).requestAgentEvents(
+    {
+      runId: run.runId,
+      events: ["Original report", "Beyond the watermark"].map(
+        (text, sequenceNumber) => {
+          return {
+            type: "assistant",
+            sequenceNumber,
+            message: { content: [{ type: "text", text }] },
+          };
+        },
+      ),
+    },
+    headers,
+    [200],
+  );
+  const receipt = await host.request("/api/webhooks/run/complete", {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({
+      runId: run.runId,
+      exitCode: 0,
+      completion: {},
+      lastEventSequence: 0,
+    }),
+  });
+  expect(receipt.status).toBe(200);
+  run.trackedEntry.done = true;
+  expect(summaries).toStrictEqual([]);
+  expect(apns.requests).toHaveLength(0);
+
+  await member.launchChatRun({
+    threadId: run.threadId,
+    prompt: "Now prepare next quarter",
+  });
+  await registerIosPush(context, { userId, orgId });
+  await host.tail([{ ...trace, scriptName: "other" }]);
+  expect(summaries).toStrictEqual([]);
+  await host.tail([trace, trace]);
+  await host.tail([trace]);
+  expect(summaries).toStrictEqual([
+    `User request:\n${prompt}\n\nAssistant reply:\nOriginal report`,
+  ]);
+  expect(
+    apns.requests.map((req) => {
+      return req.payload;
+    }),
+  ).toMatchObject([
+    {
+      aps: { alert: { title: prompt, body: "Original report ready" } },
+      okou: { runId: run.runId, notificationId: `${run.runId}:completed` },
+    },
+  ]);
+});
+
+test("the background jobs cron picks up a missed push once and checks current Web membership", async () => {
+  const { setupNativeRunMember } = createRunCompletionFixture(context);
+  const member = await setupNativeRunMember();
+  const chat = createChatCallbacksApi(context);
+  chat.enableVapid();
+  await chat.registerPushSubscription(member.actor);
+  const host = workerHost();
+  const trace = captureCompletionPushes();
+  mockEnv("CRON_SECRET", "completion-push-test");
+  async function complete(prompt: string) {
+    const run = await member.launchChatRun({ prompt });
+    const response = await host.request("/api/webhooks/run/complete", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${run.execution.sandboxToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
+    });
+    expect(response.status).toBe(200);
+    run.trackedEntry.done = true;
+  }
+  async function sweep() {
+    const response = await host.request("/api/cron/process-background-jobs", {
+      method: "GET",
+      headers: { authorization: "Bearer completion-push-test" },
+    });
+    expect(response.status).toBe(200);
+  }
+  await complete("First request");
+  expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
+  await sweep();
+  expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+  await host.tail([trace]);
+  await sweep();
+  expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+  await complete("Completion after removal");
+  context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+    { data: [] },
+  );
+  await host.tail([trace]);
+  expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
 });
 
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {

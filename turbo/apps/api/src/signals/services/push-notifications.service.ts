@@ -10,6 +10,7 @@ import { hasFcmConfiguration, sendFcmNotification$ } from "../external/fcm";
 import type { DeliveryTokens } from "../external/provider-response-cache";
 import {
   isActiveNativePushSession$,
+  isPushOrgMember$,
   isClerkSessionCheckUnavailable,
 } from "./native-push-session.service";
 import webpush, { WebPushError } from "web-push";
@@ -198,6 +199,7 @@ const sendWebPushTargets$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly subscriptions: readonly (typeof pushSubscriptions.$inferSelect)[];
+      readonly status: PushDelivery["status"];
       readonly notification: PushNotification;
       readonly publicKey: string;
       readonly privateKey: string;
@@ -212,6 +214,16 @@ const sendWebPushTargets$ = command(
       signal,
     );
     if (foreground) {
+      return;
+    }
+    if (
+      args.status === "completed" &&
+      !(await set(
+        isPushOrgMember$,
+        { userId: args.userId, orgId: args.orgId },
+        signal,
+      ))
+    ) {
       return;
     }
     await Promise.all(
@@ -312,6 +324,7 @@ export const sendUserPushNotifications$ = command(
       .where(
         and(
           eq(chatThreads.id, args.threadId),
+          eq(chatThreads.orgId, args.orgId),
           eq(chatThreads.userId, args.userId),
         ),
       )
@@ -395,6 +408,7 @@ export const sendUserPushNotifications$ = command(
                 userId: args.userId,
                 orgId: args.orgId,
                 subscriptions: targets.web,
+                status: args.status,
                 notification: args.notification,
                 publicKey,
                 privateKey,

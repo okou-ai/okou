@@ -15,7 +15,7 @@ export function isClerkSessionCheckUnavailable(error: unknown): boolean {
 
 export const isActiveNativePushSession$ = command(
   async (
-    { get },
+    { get, set },
     identity: {
       readonly userId: string;
       readonly sessionId: string;
@@ -45,6 +45,20 @@ export const isActiveNativePushSession$ = command(
     if (!active || !identity.orgId) {
       return active;
     }
+    return set(
+      isPushOrgMember$,
+      { userId: identity.userId, orgId: identity.orgId },
+      signal,
+    );
+  },
+);
+
+export const isPushOrgMember$ = command(
+  async (
+    { get },
+    identity: { readonly userId: string; readonly orgId: string },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
     const memberships = await settle(
       get(clerk$).organizations.getOrganizationMembershipList(
         { organizationId: identity.orgId, userId: [identity.userId], limit: 1 },

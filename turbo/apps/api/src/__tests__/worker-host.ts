@@ -1,3 +1,6 @@
+import { channel } from "node:diagnostics_channel";
+import { onTestFinished } from "vitest";
+import { now } from "../lib/time";
 import type {
   ExecutionContext,
   Hyperdrive,
@@ -112,4 +115,19 @@ export function workerHost(options?: {
       );
     },
   };
+}
+
+/** Capture the producer's actual diagnostics so tests can delay or replay the batch. */
+export function captureCompletionPushes() {
+  const name = "okou.chat.completion-push.v1";
+  const events: { channel: string; message: unknown; timestamp: number }[] = [];
+  const capture = (message: unknown) => {
+    events.push({ channel: name, message, timestamp: now() });
+  };
+  const source = channel(name);
+  source.subscribe(capture);
+  onTestFinished(() => {
+    source.unsubscribe(capture);
+  });
+  return { scriptName: "api-test", diagnosticsChannelEvents: events };
 }

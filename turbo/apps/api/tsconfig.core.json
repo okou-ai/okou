@@ -547,6 +547,7 @@
     "src/signals/services/teams-model-recovery-card.ts",
     "src/signals/services/internal-agentphone-chat-run-callback.service.ts",
     "src/signals/services/whatsapp-task-notification.service.ts",
+    "src/signals/services/completion-push.service.ts",
     "src/signals/services/internal-chat-run-callback.service.ts",
     "src/signals/services/internal-chat-run-output-timing.service.ts",
     "src/signals/services/internal-discord-chat-run-callback.service.ts",
