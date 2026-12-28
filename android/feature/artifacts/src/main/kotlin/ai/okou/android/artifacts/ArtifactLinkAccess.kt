@@ -718,10 +718,11 @@ internal constructor(
         mutable.value =
             when (policy) {
                 is SitePolicy.Unavailable -> ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                // A queued save also loses its confirmation before it can take the policy lock.
                 SitePolicy.Unconfirmed ->
                     current.copy(
                         phase =
-                            if (current.canEdit) ArtifactLinkPhase.SaveUnconfirmed
+                            if (current.busy || current.canEdit) ArtifactLinkPhase.SaveUnconfirmed
                             else current.phase,
                         accessUnconfirmed = true,
                     )

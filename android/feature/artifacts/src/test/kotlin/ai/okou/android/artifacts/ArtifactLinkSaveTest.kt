@@ -96,6 +96,38 @@ class ArtifactLinkSaveTest {
     }
 
     @Test
+    fun lostRoleSaveResponseStopsAQueuedAudienceChangeUntilExplicitRetry() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            val patches = AtomicInteger()
+            api.onVisibility(id) { request ->
+                if (request.method == "GET") sitePolicy(id, "public", "viewer", address)
+                else {
+                    patches.incrementAndGet()
+                    MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                }
+            }
+            favorite.selectRole(ArtifactAudienceRole.EDITOR)
+            catalog.select(ArtifactAudience.PRIVATE)
+            val reviewed = catalog.state.value
+            favorite.save(favorite.state.value)
+            catalog.save(reviewed)
+
+            val uncertain = catalog.state.first { !it.busy }
+            assertEquals(1, patches.get())
+            assertNull(favorite.state.value.usable)
+            assertNull(uncertain.usable)
+            assertTrue(uncertain.accessUnconfirmed)
+            assertEquals(reviewed.draft, uncertain.draft)
+            assertTrue(uncertain.canSave)
+
+            catalog.save(reviewed)
+            assertEquals(uncertain, catalog.state.value)
+            api.makePrivate(catalog)
+            assertEquals(ArtifactAudience.PRIVATE, favorite.state.value.usable?.audience)
+        }
+    }
+
+    @Test
     fun matchingSiteUpdateClearsTheWarningAndRetiresTheDraft() = runTest {
         withSiteEditors { api, favorite, catalog ->
             api.onVisibility(id) { sitePolicy(id, "organization", "viewer", address) }
