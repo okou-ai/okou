@@ -809,7 +809,7 @@ async function secondSlide(html: string) {
     return expect(editor).toHaveTextContent(deck.title);
   });
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 2");
   const choice = await findAction("button", "Preview slide 2", modal);

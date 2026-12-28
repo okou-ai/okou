@@ -122,7 +122,7 @@ test("opening a template preview stops active hover clips and reopens with the s
     expect(clip).toHaveAttribute("data-active");
   });
 
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const modal = await screen.findByRole("dialog");
   expect(clip).not.toHaveAttribute("data-active");
 
@@ -132,7 +132,7 @@ test("opening a template preview stops active hover clips and reopens with the s
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const reopened = await screen.findByRole("dialog");
   await expect(
     findAction("button", "Deep dive", reopened),
@@ -347,12 +347,10 @@ test("presentation tabs filter the available designs and keep import in All", as
   expect(within(tray).getByText("Import your own deck")).toBeVisible();
   const allPreviewButtons = queryAllByRoleFast("button", tray).filter(
     (button) => {
-      return button.getAttribute("aria-label")?.startsWith("Preview template ");
+      return button.getAttribute("aria-haspopup") === "dialog";
     },
   );
-  expect(allPreviewButtons[0]).toHaveAccessibleName(
-    "Preview template Chalkboard",
-  );
+  expect(allPreviewButtons[0]).toHaveAccessibleName("Chalkboard");
   const cover = getAction("button", "Tide", tray);
   expect(cover).toHaveTextContent("Motion");
   expect(tray.querySelectorAll("video[data-ambient]")).toHaveLength(0);
@@ -412,12 +410,10 @@ test("presentation tabs filter the available designs and keep import in All", as
   await findAction("button", "Chalkboard", tray);
   const signaturePreviewButtons = queryAllByRoleFast("button", tray).filter(
     (button) => {
-      return button.getAttribute("aria-label")?.startsWith("Preview template ");
+      return button.getAttribute("aria-haspopup") === "dialog";
     },
   );
-  expect(signaturePreviewButtons[0]).toHaveAccessibleName(
-    "Preview template Chalkboard",
-  );
+  expect(signaturePreviewButtons[0]).toHaveAccessibleName("Chalkboard");
   expect(getAction("button", "Mediterranean", tray)).toBeVisible();
   expect(getAction("button", "Bold Signal", tray)).toBeVisible();
   expect(getAction("button", "Fluted Glass", tray)).toBeVisible();
@@ -433,7 +429,7 @@ test("an Ambient preview has one isolated player and accepts status only from th
     host: "app.okou.ai",
   });
   click(await findAction("button", "Presentation"));
-  const preview = await findAction("button", "Preview template Prism");
+  const preview = await findAction("button", "Prism");
   preview.focus();
   await userEvent.keyboard("{Enter}");
   const modal = await screen.findByRole("dialog");
@@ -517,7 +513,7 @@ test("the selected Ambient scene reaches the request as its own template", async
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Present the coastal survey.");
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Soundings"));
+  click(await findAction("button", "Use template Soundings"));
   await waitFor(() => {
     return expect(editor).toHaveTextContent("Soundings");
   });
@@ -547,7 +543,7 @@ test("selecting Chalkboard submits its fixed-theme HTML template without a color
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Explain gravitational time dilation.");
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Chalkboard"));
+  click(await findAction("button", "Use template Chalkboard"));
   await waitFor(() => {
     return expect(editor).toHaveTextContent("Chalkboard");
   });
@@ -612,7 +608,7 @@ test("CMF templates appear in Signature Styles with hover motion, live preview p
   expect(queryAction("button", "Fluted Glass", tray)).toBeNull();
   click(getAction("tab", "Signature Styles", tray));
   await findAction("button", "Fluted Glass", tray);
-  click(getAction("button", "Preview template Fluted Glass", tray));
+  click(getAction("button", "Fluted Glass", tray));
   const modal = await screen.findByRole("dialog");
   const frame =
     await within(modal).findByTitle<HTMLIFrameElement>("Light & Structure");
@@ -661,7 +657,7 @@ test("chat-composer-presentation-gallery-mediterranean fixed-theme template pres
   const prompt = "Create a Mediterranean coastal brand deck.";
   await fill(editor, prompt);
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Preview template " + mediterranean.title));
+  click(await findAction("button", mediterranean.title));
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 2");
   expect(within(modal).queryByText("Theme")).toBeNull();
@@ -723,7 +719,7 @@ test("Chalkboard template preview steps through data-beat elements on stage clic
     host: "app.okou.ai",
   });
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Preview template " + chalkboard.title));
+  click(await findAction("button", chalkboard.title));
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 2");
 

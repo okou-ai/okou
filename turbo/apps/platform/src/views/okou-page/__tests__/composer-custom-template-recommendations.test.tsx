@@ -149,7 +149,7 @@ test.each([
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     }
-    click(personal);
+    click(await findAction("button", "Use template My " + kind, shelf));
     await waitFor(() => {
       return expect(editor).toHaveTextContent("My " + kind);
     });
@@ -215,7 +215,7 @@ test.each([
     const shelf = await screen.findByRole("group", {
       name: task === "Image" ? "Image styles" : task + " templates",
     });
-    click(await findAction("button", item.title, shelf));
+    click(await findAction("button", "Use template " + item.title, shelf));
     await waitFor(() => {
       return expect(editor).toHaveTextContent(item.title);
     });

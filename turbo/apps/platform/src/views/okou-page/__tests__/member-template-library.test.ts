@@ -133,7 +133,7 @@ function menuAction(role: "menuitem" | "menuitemradio", name: string) {
   });
 }
 async function preview(picker: HTMLElement, title: string) {
-  click(await button(picker, "Preview template " + title));
+  click(await button(picker, title));
 }
 test("Custom shows only my documents and returns to All after I delete the last one", async () => {
   const shared = {
@@ -181,7 +181,7 @@ test("chat-composer-custom-templates-013 A document without a cover stays availa
 });
 test("chat-composer-custom-templates-014 A multi-page report shows its cover and stacked sheets", async () => {
   const { picker } = await library("Document");
-  const cover = await button(picker, "Use template Brand report");
+  const cover = await button(picker, "Brand report");
   expect(cover.querySelector("img")).toHaveAttribute("src", brand.coverUrl);
   expect(within(cover).getAllByTestId("document-cover-sheet")).toHaveLength(2);
 });
@@ -309,7 +309,7 @@ test("chat-composer-custom-templates-006 Switching the creation type scopes the 
 });
 test("chat-composer-custom-templates-009 Returning from Website keeps the loaded presentation available while catalog responses are withheld", async () => {
   const { picker } = await library("Presentation");
-  await button(picker, "Preview template Q3 board review");
+  await button(picker, "Q3 board review");
   const gate = context.mocks.deferred<void>();
   context.mocks.api(userTemplatesContract.list, async ({ respond }) => {
     await gate.promise;
@@ -325,12 +325,12 @@ test("chat-composer-custom-templates-009 Returning from Website keeps the loaded
   const returned = await screen.findByRole("group", {
     name: "Presentation templates",
   });
-  await button(returned, "Preview template Q3 board review");
+  await button(returned, "Q3 board review");
 });
 test("chat-composer-custom-templates-012 Using a board template carries its cover into the composer and sends its row identifier", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "html" });
   const { picker, chat, user } = await library("Presentation");
-  click(await button(picker, board.title));
+  click(await button(picker, "Use template " + board.title));
   const chip = await expectInlineTemplate(board.title);
   expect(chip.querySelector("img")).toHaveAttribute("src", board.coverUrl);
   expect(chip).toHaveTextContent(board.title);
@@ -359,9 +359,9 @@ test("chat-composer-custom-templates-017 The recommendation uses the published e
     }),
   };
   const { picker } = await library("Image", { entries: [row] });
-  const tile = await button(picker, "Use template " + quiet.title);
+  const tile = await button(picker, quiet.title);
   expect(tile.querySelector("img")).toHaveAttribute("src", examples[0]);
-  click(tile);
+  click(await button(picker, "Use template " + quiet.title));
   const attachment = await expectInlineTemplate(quiet.title);
   expect(attachment.querySelector("img")).toHaveAttribute(
     "src",
@@ -437,7 +437,7 @@ test("Shared deck details identify its owner and keep the recommendation availab
     canManage: false,
   };
   const { picker, user } = await library("Presentation", { entries: [row] });
-  const eye = await button(picker, "Preview template " + row.title);
+  const eye = await button(picker, row.title);
   await user.click(eye);
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByText("Shared by Avery");
