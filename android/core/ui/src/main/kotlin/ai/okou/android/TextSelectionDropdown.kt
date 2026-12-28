@@ -92,8 +92,12 @@ private fun TextSelectionDropdown(session: DropdownSession) {
             else -> {
                 // Smart actions have no public click handler. Keep the entire menu together.
                 LaunchedEffect(session) {
-                    checkNotNull(session.toolbar).showTextContextMenu(session.provider)
-                    session.close()
+                    try {
+                        checkNotNull(session.toolbar).showTextContextMenu(session.provider)
+                    } finally {
+                        // A touch request can cancel the same field's native toolbar.
+                        session.close()
+                    }
                 }
                 return
             }
