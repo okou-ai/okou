@@ -48,6 +48,7 @@ def test_file_confirmation_is_compact_and_bound_to_forwarded_bytes(real_flow, to
         <= mcp_firewall.request_limit(flow, _ENDPOINT, _CONNECTOR, _TOOLS)
     )
     confirmation = mcp_firewall.authorize(flow, _ENDPOINT, _CONNECTOR, _TOOLS)
+    assert confirmation is not None
     assert confirmation["arguments"] == {
         "title": "report.bin",
         "contentMimeType": "application/octet-stream",
