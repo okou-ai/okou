@@ -196,7 +196,6 @@ async function showEstimate(
   seconds: number,
   credits: number,
   elapsed = 30,
-  range?: { estimatedSecondsLow: number; estimatedSecondsHigh: number },
 ) {
   const runId = crypto.randomUUID();
   const at = (ago: number) => {
@@ -230,7 +229,6 @@ async function showEstimate(
           kind,
           pages: kind === "presentation" ? 10 : null,
           images: kind === "image" ? seconds / 150 : 0,
-          ...range,
           estimatedSeconds: seconds,
           estimatedCredits: credits,
         },
@@ -311,15 +309,6 @@ test.each(["notification", "channel recovery"])(
     ).resolves.toBeVisible();
   },
 );
-test("an Auto presentation uses the saved weekly interval alongside the credit estimate", async () => {
-  await showEstimate("presentation", 200, 90, 30, {
-    estimatedSecondsLow: 160,
-    estimatedSecondsHigh: 350,
-  });
-  await expect(
-    screen.findByText("Est. 2–6 min · 90 credits"),
-  ).resolves.toBeInTheDocument();
-});
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);
   const pane = transcript(
@@ -345,7 +334,7 @@ test.each(["limited-free-1", "team"] as const)(
       });
     });
     await showEstimate("presentation", 400, 90);
-    const estimate = await screen.findByText("Est. 6–8 min · 90 credits");
+    const estimate = await screen.findByText("Est. 2–6 min · 90 credits");
     expect(estimate.closest("button")).toBeNull();
     expect(
       estimate.closest('[data-testid="chat-event-actions"]'),
@@ -355,7 +344,7 @@ test.each(["limited-free-1", "team"] as const)(
     expect(history).toHaveTextContent(/·\s*1 step/u);
     click(history);
     await screen.findByText("Choosing a palette");
-    expect(screen.getAllByText(/Est. 6–8 min/u)).toHaveLength(1);
+    expect(screen.getAllByText(/Est. 2–6 min/u)).toHaveLength(1);
   },
 );
 test.each([

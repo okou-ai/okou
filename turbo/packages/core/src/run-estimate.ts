@@ -12,9 +12,6 @@ interface RunEstimateRates {
   readonly creditsPerUnit: number;
 }
 
-// Bootstrap from the observed weekly totals normalized to the default eight slides.
-const INITIAL_PRESENTATION_TIMING = { p20: 16, p50: 20, p90: 35 };
-
 // Change this key when the formula or its fixed terms change. Older versions
 // stay attached to the predictions originally shown to users.
 export const RUN_ESTIMATE_BASELINE = "2026-12-14-v5";
@@ -22,10 +19,7 @@ export const RUN_ESTIMATE_BASELINE = "2026-12-14-v5";
 export const INITIAL_RUN_ESTIMATE_RATES: Readonly<
   Record<RunEstimateWorkload["kind"], RunEstimateRates>
 > = {
-  presentation: {
-    secondsPerUnit: INITIAL_PRESENTATION_TIMING.p50,
-    creditsPerUnit: 7,
-  },
+  presentation: { secondsPerUnit: 40, creditsPerUnit: 7 },
   image: { secondsPerUnit: 150, creditsPerUnit: 15 },
   document: { secondsPerUnit: 300, creditsPerUnit: 100 },
   report: { secondsPerUnit: 420, creditsPerUnit: 110 },
@@ -59,38 +53,24 @@ export function predictRunEstimate(
   workload: RunEstimateWorkload,
   rates: RunEstimateRates,
   creditsPerImage: number,
-  presentationTiming = INITIAL_PRESENTATION_TIMING,
 ) {
   const { estimatedSeconds, baseCredits } = predictBase(workload, rates);
-  const estimatedCredits = baseCredits + workload.images * creditsPerImage;
-  if (workload.kind === "presentation" && workload.pages) {
-    // Each observation covers the whole run, including illustrations.
-    return {
-      estimatedSecondsLow: presentationTiming.p20 * workload.pages,
-      estimatedSeconds: presentationTiming.p50 * workload.pages,
-      estimatedSecondsHigh: presentationTiming.p90 * workload.pages,
-      estimatedCredits,
-    };
-  }
-  return { estimatedSeconds, estimatedCredits };
+  return {
+    estimatedSeconds,
+    estimatedCredits: baseCredits + workload.images * creditsPerImage,
+  };
 }
 
 /** Use the exact band shown in chat when scoring a held-out run. */
 export function runEstimateMinuteRange({
+  kind,
+  pages,
   estimatedSeconds,
-  estimatedSecondsLow,
-  estimatedSecondsHigh,
-}: Pick<
-  ComplexitySample,
-  "estimatedSeconds" | "estimatedSecondsLow" | "estimatedSecondsHigh"
->) {
-  if (
-    typeof estimatedSecondsLow === "number" &&
-    typeof estimatedSecondsHigh === "number"
-  ) {
+}: Pick<ComplexitySample, "kind" | "pages" | "estimatedSeconds">) {
+  if (kind === "presentation" && pages) {
     return {
-      low: Math.floor(estimatedSecondsLow / 60),
-      high: Math.ceil(estimatedSecondsHigh / 60),
+      low: Math.floor((pages * 16) / 60),
+      high: Math.ceil((pages * 35) / 60),
     };
   }
   const center = Math.ceil(estimatedSeconds / 60);
@@ -109,7 +89,10 @@ function actualBaseCredits(sample: RunEstimateSample) {
   return sample.actualCredits - sample.imageCredits;
 }
 
-function sortedMedian(values: readonly number[]): number {
+function median(values: number[]): number {
+  values.sort((a, b) => {
+    return a - b;
+  });
   const left = values[Math.floor((values.length - 1) / 2)];
   const right = values[Math.floor(values.length / 2)];
   if (left === undefined || right === undefined) {
@@ -130,7 +113,7 @@ function score(samples: readonly RunEstimateSample[], rates: RunEstimateRates) {
     creditsError += Math.abs(
       prediction.baseCredits - actualBaseCredits(sample),
     );
-    const { low, high } = runEstimateMinuteRange(prediction);
+    const { low, high } = runEstimateMinuteRange({ ...sample, ...prediction });
     if (sample.actualSeconds >= low * 60 && sample.actualSeconds <= high * 60) {
       hits++;
     }
@@ -140,58 +123,6 @@ function score(samples: readonly RunEstimateSample[], rates: RunEstimateRates) {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const RUN_ESTIMATE_HISTORY_DAYS = 28;
-const MINIMUM_TRAINING_RUNS = 30;
-
-interface PresentationTimingSample extends Pick<
-  RunEstimateSample,
-  "pages" | "completedAt" | "actualSeconds"
-> {
-  readonly kind: string;
-}
-
-/** Use the same requested (or default) slide count available at prediction time. */
-export function weeklyPresentationTiming(
-  samples: readonly PresentationTimingSample[],
-  end: number,
-) {
-  const start = end - 7 * DAY_MS;
-  const seconds: number[] = [];
-  for (const { kind, pages, completedAt, actualSeconds } of samples) {
-    const time = completedAt.getTime();
-    if (
-      kind === "presentation" &&
-      pages &&
-      pages > 0 &&
-      actualSeconds > 0 &&
-      time >= start &&
-      time < end
-    ) {
-      seconds.push(actualSeconds / pages);
-    }
-  }
-  const count = seconds.length;
-  if (count < MINIMUM_TRAINING_RUNS) {
-    return { samples: count, ...INITIAL_PRESENTATION_TIMING };
-  }
-  seconds.sort((a, b) => {
-    return a - b;
-  });
-  // Nearest rank for the endpoints, the midpoint of the two central values for P50.
-  function perPage(percentile: number) {
-    const value = seconds[Math.ceil(count * percentile) - 1];
-    if (value === undefined) {
-      throw new Error("Missing presentation time observation");
-    }
-    return Math.max(1, Math.round(value));
-  }
-  return {
-    samples: count,
-    p20: perPage(0.2),
-    p50: Math.max(1, Math.round(sortedMedian(seconds))),
-    p90: perPage(0.9),
-  };
-}
-
 const CALIBRATION_WINDOWS = [
   { days: 7, validationDays: 1 },
   { days: 14, validationDays: 3 },
@@ -216,7 +147,7 @@ function selectCalibrationWindow(
       const cohort = completed < split ? training : validation;
       cohort.push(sample);
     }
-    if (training.length >= MINIMUM_TRAINING_RUNS && validation.length >= 10) {
+    if (training.length >= 30 && validation.length >= 10) {
       return { training, validation };
     }
   }
@@ -247,21 +178,8 @@ export function calibrateRunEstimate(
   }
   // Fit image rates in 30-second steps before rounding the total for display.
   const step = isImage ? 30 : 1;
-  const secondsPerUnit =
-    Math.round(
-      sortedMedian(
-        seconds.sort((a, b) => {
-          return a - b;
-        }),
-      ) / step,
-    ) * step;
-  const creditsPerUnit = Math.round(
-    sortedMedian(
-      credits.sort((a, b) => {
-        return a - b;
-      }),
-    ),
-  );
+  const secondsPerUnit = Math.round(median(seconds) / step) * step;
+  const creditsPerUnit = Math.round(median(credits));
   const candidate = {
     secondsPerUnit:
       secondsPerUnit >= (isImage ? 60 : 1)
@@ -272,9 +190,7 @@ export function calibrateRunEstimate(
   };
   const previous = score(validation, current);
   const proposed = score(validation, candidate);
-  // Presentation time has its own rolling window. Keep the existing credit validation.
   const acceptTime =
-    training[0]?.kind !== "presentation" &&
     proposed.secondsError < previous.secondsError &&
     proposed.hits >= previous.hits;
   const acceptCredits = proposed.creditsError < previous.creditsError;
@@ -295,15 +211,13 @@ export function calibrateRunEstimate(
 
 interface ComplexitySample extends Pick<
   RunEstimateSample,
-  "completedAt" | "actualSeconds" | "actualCredits"
+  "completedAt" | "actualSeconds" | "actualCredits" | "pages"
 > {
   readonly kind: string;
   readonly paramsVersion: string;
   readonly researchComplexity: RunEstimateComplexityStats["level"];
   readonly productionComplexity: RunEstimateComplexityStats["level"];
   readonly estimatedSeconds: number;
-  readonly estimatedSecondsLow?: number | null;
-  readonly estimatedSecondsHigh?: number | null;
   readonly estimatedCredits: number;
 }
 

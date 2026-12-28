@@ -6,14 +6,12 @@ import {
   RUN_ESTIMATE_HISTORY_DAYS,
   type RunEstimateSample,
   summarizeRunEstimateComplexity,
-  weeklyPresentationTiming,
 } from "@okouai/core/run-estimate";
 import { isStaffOrg } from "@okouai/core/staff-org";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import {
-  presentationTimings,
   runEstimateOutcomes,
   runEstimateParameters,
   runEstimates,
@@ -185,8 +183,6 @@ export const calibrateRunEstimates$ = command(
         researchComplexity: runEstimates.researchComplexity,
         productionComplexity: runEstimates.productionComplexity,
         estimatedSeconds: runEstimates.estimatedSeconds,
-        estimatedSecondsLow: runEstimates.estimatedSecondsLow,
-        estimatedSecondsHigh: runEstimates.estimatedSecondsHigh,
         estimatedCredits: runEstimates.estimatedCredits,
         pages: runEstimates.pages,
         images: runEstimates.images,
@@ -215,11 +211,6 @@ export const calibrateRunEstimates$ = command(
     const samples = rows.filter((row) => {
       return !isStaffOrg(row.orgId);
     });
-    await db
-      .insert(presentationTimings)
-      .values({ asOf, ...weeklyPresentationTiming(samples, end) })
-      .onConflictDoNothing();
-    signal.throwIfAborted();
     const published = await db
       .selectDistinctOn([runEstimateParameters.kind])
       .from(runEstimateParameters)

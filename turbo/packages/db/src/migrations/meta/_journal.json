@@ -5321,13 +5321,6 @@
       "when": 1798347684645,
       "tag": "1838_connector_oauth_completion_binding",
       "breakpoints": true
-    },
-    {
-      "idx": 1839,
-      "version": "7",
-      "when": 1798443067900,
-      "tag": "1839_auto_presentation_time_ranges",
-      "breakpoints": true
     }
   ]
 }

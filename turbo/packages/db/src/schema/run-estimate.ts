@@ -38,9 +38,6 @@ export const runEstimates = pgTable(
     researchComplexity: runEstimateComplexity("research_complexity"),
     productionComplexity: runEstimateComplexity("production_complexity"),
     estimatedSeconds: integer("estimated_seconds").notNull(),
-    // Nullable for pre-range launches and other artifact kinds.
-    estimatedSecondsLow: integer("estimated_seconds_low"),
-    estimatedSecondsHigh: integer("estimated_seconds_high"),
     estimatedCredits: integer("estimated_credits").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
@@ -113,26 +110,6 @@ export const runEstimateParameters = pgTable(
       check(
         "run_estimate_parameters_values_check",
         sql`${table.secondsPerUnit} > 0 AND ${table.creditsPerUnit} >= 0 AND ${table.trainingRuns} > 0 AND ${table.validationRuns} > 0`,
-      ),
-    ];
-  },
-);
-
-/** Daily seven-day slide timings are independent of the credit holdout. */
-export const presentationTimings = pgTable(
-  "presentation_timings",
-  {
-    asOf: date("as_of").primaryKey(),
-    samples: integer("samples").notNull(),
-    p20: integer("p20").notNull(),
-    p50: integer("p50").notNull(),
-    p90: integer("p90").notNull(),
-  },
-  (table) => {
-    return [
-      check(
-        "presentation_timings_order",
-        sql`${table.samples} >= 0 AND ${table.p20} > 0 AND ${table.p20} <= ${table.p50} AND ${table.p50} <= ${table.p90}`,
       ),
     ];
   },

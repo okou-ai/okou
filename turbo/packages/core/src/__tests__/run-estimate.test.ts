@@ -6,7 +6,6 @@ import {
   runEstimateMinuteRange,
   type RunEstimateSample,
   summarizeRunEstimateComplexity,
-  weeklyPresentationTiming,
 } from "../run-estimate";
 
 const end = Date.UTC(2026, 11, 14);
@@ -30,58 +29,6 @@ function runs(
     return { ...values, completedAt };
   });
 }
-
-describe("weekly Auto presentation time", () => {
-  const deck = { ...sample, kind: "presentation" as const, pages: 10 };
-  const observations = Array.from({ length: 30 }, (_, index) => {
-    const pages = index % 2 === 0 ? 5 : 20;
-    return runs(1, index === 0 ? 7 : 1, {
-      ...deck,
-      pages,
-      actualSeconds: pages * (index + 1),
-    });
-  }).flat();
-
-  it("takes P20 and P90 after normalizing each completed deck, including both edges of the week", () => {
-    const timing = weeklyPresentationTiming(
-      [
-        ...observations,
-        ...runs(12, 0, deck),
-        ...runs(12, 8, deck),
-        ...runs(12, 1, sample),
-        ...runs(12, 1, { ...deck, pages: null }),
-        ...runs(12, 1, { ...deck, actualSeconds: 0 }),
-      ],
-      end,
-    );
-    expect(timing).toEqual({ samples: 30, p20: 6, p50: 16, p90: 27 });
-    const estimate = predictRunEstimate(
-      { ...deck, images: 2 },
-      INITIAL_RUN_ESTIMATE_RATES.presentation,
-      42,
-      timing,
-    );
-    expect(estimate).toEqual({
-      estimatedSecondsLow: 60,
-      estimatedSeconds: 160,
-      estimatedSecondsHigh: 270,
-      estimatedCredits: 174,
-    });
-    expect(runEstimateMinuteRange(estimate)).toEqual({ low: 1, high: 5 });
-  });
-
-  it("uses the initial interval until the week has 30 usable runs", () => {
-    const timing = weeklyPresentationTiming(observations.slice(1), end);
-    expect(timing).toEqual({ samples: 29, p20: 16, p50: 20, p90: 35 });
-    const estimate = predictRunEstimate(
-      { ...deck, pages: 8 },
-      INITIAL_RUN_ESTIMATE_RATES.presentation,
-      0,
-      timing,
-    );
-    expect(runEstimateMinuteRange(estimate)).toEqual({ low: 2, high: 5 });
-  });
-});
 
 describe("run estimate complexity", () => {
   const launch = {
@@ -120,27 +67,6 @@ describe("run estimate complexity", () => {
       { ...stats, dimension: "research", level: "high" },
       { ...stats, dimension: "production", level: null },
     ]);
-  });
-
-  it("scores presentations against the interval saved at launch", () => {
-    const ppt = {
-      ...launch,
-      kind: "presentation" as const,
-      estimatedSeconds: 200,
-      estimatedSecondsLow: 160,
-      estimatedSecondsHigh: 350,
-    };
-    const { groups } = summarizeRunEstimateComplexity(
-      [120, 360, 361, 421].map((actualSeconds) => {
-        return { ...ppt, actualSeconds };
-      }),
-      end,
-    );
-    expect(groups[0]).toMatchObject({
-      hits: 2,
-      overruns: 2,
-      overrunsOverMinute: 1,
-    });
   });
 
   it("separates versions and skips image-only runs and adjacent days", () => {
@@ -299,14 +225,12 @@ describe("run estimate calibration", () => {
       ],
       end,
     );
-    expect(rates).toMatchObject({ creditsPerUnit: 9 });
+    expect(rates).toMatchObject({ secondsPerUnit: 50, creditsPerUnit: 9 });
     if (rates) {
       expect(
         predictRunEstimate({ ...deck, pages: 6, images: 4 }, rates, 42),
       ).toEqual({
-        estimatedSecondsLow: 96,
-        estimatedSeconds: 120,
-        estimatedSecondsHigh: 210,
+        estimatedSeconds: 360,
         estimatedCredits: 242,
       });
     }
@@ -361,10 +285,12 @@ describe("run estimate calibration", () => {
       });
       expect(predictRunEstimate(image, rates, 80).estimatedCredits).toBe(175);
     }
-    expect(runEstimateMinuteRange({ estimatedSeconds: 210 })).toEqual({
-      low: 3,
-      high: 5,
-    });
+    expect(runEstimateMinuteRange({ ...image, estimatedSeconds: 210 })).toEqual(
+      {
+        low: 3,
+        high: 5,
+      },
+    );
   });
 
   it("calibrates the Okou base once per run independently of image count and price", () => {
@@ -419,14 +345,30 @@ describe("run estimate calibration", () => {
     ).toBeNull();
   });
 
+  it.each([
+    [5, 1, 3],
+    [8, 2, 5],
+    [10, 2, 6],
+    [20, 5, 12],
+  ])(
+    "uses 16–35 seconds per slide for a %i-slide presentation",
+    (pages, low, high) => {
+      expect(
+        runEstimateMinuteRange({
+          kind: "presentation",
+          pages,
+          estimatedSeconds: 400,
+        }),
+      ).toEqual({ low, high });
+    },
+  );
+
   it("scores against the rounded chat interval, including the short-task upper bound", () => {
-    expect(runEstimateMinuteRange({ estimatedSeconds: 40 })).toEqual({
-      low: 0,
-      high: 2,
-    });
-    expect(runEstimateMinuteRange({ estimatedSeconds: 320 })).toEqual({
-      low: 5,
-      high: 7,
-    });
+    expect(runEstimateMinuteRange({ ...sample, estimatedSeconds: 40 })).toEqual(
+      { low: 0, high: 2 },
+    );
+    expect(
+      runEstimateMinuteRange({ ...sample, estimatedSeconds: 320 }),
+    ).toEqual({ low: 5, high: 7 });
   });
 });

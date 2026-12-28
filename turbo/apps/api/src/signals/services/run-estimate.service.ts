@@ -16,7 +16,6 @@ import {
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
-  presentationTimings,
   runEstimateComplexity,
   runEstimateParameters,
   runEstimates,
@@ -34,7 +33,7 @@ import {
   type infer as zInfer,
 } from "zod";
 import { logger } from "../../lib/log";
-import { db$, type ReadonlyDb, writeDb$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import { publishMemberSignal$ } from "../external/realtime";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
@@ -334,29 +333,6 @@ async function classifyPrompt(
   return parseRunEstimateClassification(text);
 }
 
-function loadEstimateRates(db: ReadonlyDb, kind: RunEstimateWorkload["kind"]) {
-  return Promise.all([
-    db
-      .select()
-      .from(runEstimateParameters)
-      .where(
-        and(
-          eq(runEstimateParameters.baseline, RUN_ESTIMATE_BASELINE),
-          eq(runEstimateParameters.kind, kind),
-        ),
-      )
-      .orderBy(desc(runEstimateParameters.asOf))
-      .limit(1),
-    kind === "presentation"
-      ? db
-          .select()
-          .from(presentationTimings)
-          .orderBy(desc(presentationTimings.asOf))
-          .limit(1)
-      : [],
-  ]);
-}
-
 /**
  * Collect Auto estimates for calibration independently of the display rollout.
  * Failures leave the Run without an estimate and never affect its execution.
@@ -431,15 +407,19 @@ export const estimateLaunchedRun$ = command(
             : 0;
         signal.throwIfAborted();
         const db = set(writeDb$);
-        const [[published], [timing]] = await loadEstimateRates(
-          db,
-          workload.kind,
-        );
+        const [published] = await db
+          .select()
+          .from(runEstimateParameters)
+          .where(
+            and(
+              eq(runEstimateParameters.baseline, RUN_ESTIMATE_BASELINE),
+              eq(runEstimateParameters.kind, workload.kind),
+            ),
+          )
+          .orderBy(desc(runEstimateParameters.asOf))
+          .limit(1);
         signal.throwIfAborted();
         const rates = published ?? INITIAL_RUN_ESTIMATE_RATES[workload.kind];
-        const version = published
-          ? `${RUN_ESTIMATE_BASELINE}/${published.asOf}`
-          : RUN_ESTIMATE_BASELINE;
         const inserted = await db
           .insert(runEstimates)
           .values({
@@ -447,16 +427,15 @@ export const estimateLaunchedRun$ = command(
             orgId: args.orgId,
             userId: args.userId,
             chatThreadId: args.threadId,
-            paramsVersion:
-              workload.kind === "presentation"
-                ? `${version}/slides/${timing?.asOf ?? "initial"}`
-                : version,
+            paramsVersion: published
+              ? `${RUN_ESTIMATE_BASELINE}/${published.asOf}`
+              : RUN_ESTIMATE_BASELINE,
             ...workload,
             ...(classification.kind !== "image" && {
               researchComplexity: classification.researchComplexity,
               productionComplexity: classification.productionComplexity,
             }),
-            ...predictRunEstimate(workload, rates, creditsPerImage, timing),
+            ...predictRunEstimate(workload, rates, creditsPerImage),
           })
           .onConflictDoNothing({ target: runEstimates.runId });
         signal.throwIfAborted();
@@ -508,8 +487,6 @@ export const readChatThreadRunEstimates$ = command(
           pages: runEstimates.pages,
           images: runEstimates.images,
           estimatedSeconds: runEstimates.estimatedSeconds,
-          estimatedSecondsLow: runEstimates.estimatedSecondsLow,
-          estimatedSecondsHigh: runEstimates.estimatedSecondsHigh,
           estimatedCredits: runEstimates.estimatedCredits,
         },
       })
@@ -548,21 +525,9 @@ export const readChatThreadRunEstimates$ = command(
     }
     return {
       runs: rows.flatMap(({ run }) => {
-        if (!run) {
-          return [];
-        }
-        const { estimatedSecondsLow, estimatedSecondsHigh, ...base } = run;
-        return [
-          {
-            ...base,
-            kind: estimateKindSchema.parse(run.kind),
-            ...(estimatedSecondsLow !== null &&
-              estimatedSecondsHigh !== null && {
-                estimatedSecondsLow,
-                estimatedSecondsHigh,
-              }),
-          },
-        ];
+        return run
+          ? [{ ...run, kind: estimateKindSchema.parse(run.kind) }]
+          : [];
       }),
     };
   },

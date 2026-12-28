@@ -17,9 +17,7 @@ export function RunEstimateChip({
   const range =
     low === 0
       ? `≤${numberFormat.format(high)}`
-      : low === high
-        ? numberFormat.format(low)
-        : `${numberFormat.format(low)}–${numberFormat.format(high)}`;
+      : `${numberFormat.format(low)}–${numberFormat.format(high)}`;
   const duration = t(
     ($) => {
       return $.chat.run.estimate.minutes;
@@ -39,11 +37,7 @@ export function RunEstimateChip({
     { credits: numberFormat.format(estimate.estimatedCredits) },
   );
   const label = `${expected} · ${credits}`;
-  const overrunMs =
-    Math.max(
-      estimate.estimatedSeconds * 2,
-      estimate.estimatedSecondsHigh === undefined ? 0 : high * 60,
-    ) * 1000;
+  const overrunMs = estimate.estimatedSeconds * 2 * 1000;
   return (
     <ElapsedTime
       startTime={startTime}
