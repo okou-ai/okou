@@ -1044,7 +1044,7 @@ internal class WorkspaceSettingsResyncTest : WorkspaceSettingsModelTestFixture()
                         if (++emailReads == 1) throw httpError(400)
                         return EmailSubscription(
                             true,
-                            SettingsApiFixture.emailAddress,
+                            EmailSubscriptionApiFixture.emailAddress,
                             EmailDeliveryStatus.AVAILABLE,
                         )
                     }

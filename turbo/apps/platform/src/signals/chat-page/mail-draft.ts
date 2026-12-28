@@ -26,6 +26,7 @@ import { object, string, unknown } from "zod";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
+import { isNetworkRequestError } from "../../lib/network-error.ts";
 import { mailReviewRecovery$ } from "../external/feature-switch.ts";
 import { resetSignal } from "../utils.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -145,6 +146,16 @@ export function isGmailDraftTimeout(error: unknown): boolean {
   );
 }
 
+// A transient read failure can keep the preview in place. Access denials
+// and missing drafts must still replace it with the normal unavailable UI.
+export function canRetryGmailRefresh(error: unknown): boolean {
+  return (
+    isNetworkRequestError(error) ||
+    (error instanceof ApiError &&
+      (error.status === 409 || error.status === 429 || error.status >= 500))
+  );
+}
+
 function isMailRateLimitedError(error: unknown): boolean {
   return (
     error instanceof ApiError &&
@@ -182,6 +193,9 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   readonly closeDetails$: Command<void, []>;
   readonly openDetails$: Command<void, [AbortSignal]>;
   readonly reloadDraft$: Command<void, []>;
+  /** Display only. A rejected send never authorizes a write on this snapshot. */
+  readonly staleSend$: Computed<MailDraft | null>;
+  readonly refreshStaleSend$: Command<void, [MailDraft]>;
   readonly reloadForConnector$: Command<Promise<void>, [AbortSignal]>;
   /** Advances each time this draft is marked for a fresh read. */
   readonly reloadVersion$: Computed<number>;
@@ -468,6 +482,7 @@ interface MailDraftMutationContext extends ReturnType<MailWriteState> {
   readonly descriptor: MailDraftDescriptor;
   readonly draft$: Computed<Promise<MailDraft | null>>;
   readonly reloadDraft$: Command<void, []>;
+  readonly refreshStaleSend$: MailDraftSignals["refreshStaleSend$"];
   readonly reviewed: ReturnType<typeof createGmailReview>;
 }
 
@@ -477,9 +492,19 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
   const commitWriteResult$ = command(
     (
       { set },
-      action: "send" | "delete",
+      request: MailDraftMutationRequest,
       write: Awaited<ReturnType<typeof reviewed.write$.write>>,
     ): MailDraftMutationResult => {
+      const { action } = request;
+      if (write.status === "stale") {
+        set(setOutcome$, "failed");
+        if (request.canContinueBatch) {
+          set(reloadDraft$);
+        } else {
+          set(context.refreshStaleSend$, request.visibleDraft);
+        }
+        return { action, outcome: "failed" };
+      }
       if (
         write.status !== 200 &&
         write.status !== 204 &&
@@ -591,7 +616,7 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
       dispatched = true;
       const write = await set(reviewed.write$, action, draft, signal);
       signal.throwIfAborted();
-      const result = set(commitWriteResult$, action, write);
+      const result = set(commitWriteResult$, request, write);
       dispatched = false;
       return result;
     },
@@ -823,6 +848,10 @@ export function createMailDraftSignals(
   const { outcome$, setOutcome$ } = write;
   const reviewed = createGmailReview(descriptor.mailDraftId);
   const approvedRead$ = state<MailDraft | null>(null);
+  const rejectedDraft$ = state<MailDraft | null>(null);
+  const staleSend$ = computed((get) => {
+    return get(outcome$) === "failed" ? get(rejectedDraft$) : null;
+  });
 
   const draft$ = computed(async (get): Promise<MailDraft | null> => {
     get(draftReloadVersion$);
@@ -833,6 +862,7 @@ export function createMailDraftSignals(
     const client = get(apiClient$)(mailContract);
     // Only standalone reviews handle a denial like a missing resource.
     const statuses = reviewStatuses(!threadId && get(mailReviewRecovery$));
+    const recovering = get(rejectedDraft$) !== null;
     const response = await limitReads(() => {
       return accept(
         client.getDraft({ params: { mailDraftId: descriptor.mailDraftId } }),
@@ -841,6 +871,7 @@ export function createMailDraftSignals(
         {
           expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
           showExpectedErrorToast: false,
+          showErrorToast: !recovering,
         },
       );
     });
@@ -880,6 +911,7 @@ export function createMailDraftSignals(
 
   const invalidate$ = command(({ get, set }) => {
     set(approvedRead$, null);
+    set(rejectedDraft$, null);
     // Preserve uncertain-send lock ("unknown"), local discard ("deleted"),
     // and last failed outcome ("failed") across readbacks; clear "queued" so
     // Ably `mailDraftChanged` reflects the server's delivered status.
@@ -899,11 +931,16 @@ export function createMailDraftSignals(
     draft$,
     gmailAttachments,
   );
+  const refreshStaleSend$ = command(({ set }, draft: MailDraft) => {
+    set(subscription.reloadDraft$);
+    set(rejectedDraft$, draft);
+  });
   const mutations = createMailDraftMutations({
     descriptor,
     draft$,
     ...write,
     reloadDraft$: subscription.reloadDraft$,
+    refreshStaleSend$,
     reviewed,
   });
   return {
@@ -920,6 +957,8 @@ export function createMailDraftSignals(
     gmailAttachments,
     reloadVersion$,
     ...subscription,
+    staleSend$,
+    refreshStaleSend$,
     approval$: reviewed.approval$,
     readGmail$,
     outcome$,

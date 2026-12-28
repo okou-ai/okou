@@ -172,11 +172,13 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun firstSendConfirmedViaObserveInputEmitsMessageAcceptedOnlyForInteractiveSends() {
+    fun foregroundReturnConfirmsOnlyTheCurrentProcessFirstSend() {
         val journalDir = temporary.newFolder()
-        var currentDisposition: TextDisposition? = null
-        val service = failingComposerService(onObserve = { _, _ -> currentDisposition })
-        // Prior launch leaves an unconfirmed pending send in ComposerJournalStore before dying.
+        val observations = mutableListOf<String>()
+        val service = failingComposerService { _, eventId ->
+            observations += eventId
+            TextDisposition.Consumed
+        }
         check(composerService = service, journalDirectory = journalDir) { model, _ ->
             runCurrent()
             val target = ComposerTarget()
@@ -188,28 +190,33 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                     .pending
             assertNotNull(actual)
         }
-        // Cold launch replays and settles the persisted send without emitting messageAccepted;
-        // an interactive send in the new launch still emits messageAccepted via observeInput.
-        currentDisposition = TextDisposition.Consumed
+        // A new process restores drafts, not an earlier process's pending first input.
         check(composerService = service, journalDirectory = journalDir) { model, _ ->
             var acceptedSignals = 0
             val collector =
                 backgroundScope.launch(StandardTestDispatcher(testScheduler)) {
                     model.messageAccepted.collect { acceptedSignals++ }
                 }
-            runCurrent()
+            step { model.foregroundChanged(true) }
             advanceAndRun(4_000)
             val composer = model.readyWorkspace().composer
             val target = ComposerTarget()
             step { composer.open(target) }
             assertNull(composer.uiState.value.entry(target).pending)
+            assertTrue(observations.isEmpty())
             assertEquals(0, acceptedSignals)
             step {
                 composer.edit(target, "Interactive recovered message")
                 composer.send(target)
             }
+            step { model.foregroundChanged(false) }
+            advanceAndRun(4_000)
             assertEquals(0, acceptedSignals)
-            expectAfter(4_000) { assertEquals(1, acceptedSignals) }
+            val pending = checkNotNull(composer.uiState.value.entry(target).pending)
+            assertTrue(observations.isEmpty())
+            step { model.foregroundChanged(true) }
+            assertEquals(listOf(pending.eventId), observations)
+            assertEquals(1, acceptedSignals)
             collector.cancel()
         }
     }

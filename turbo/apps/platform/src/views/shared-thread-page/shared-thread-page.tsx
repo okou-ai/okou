@@ -214,7 +214,6 @@ function SharedMessageCopyButton({ content }: { readonly content: string }) {
       iconSize="sm"
       showTooltip
       data-shared-message-copy=""
-      className="text-muted-foreground/60"
       aria-label={label}
       onClick={() => {
         detach(

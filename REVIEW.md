@@ -111,6 +111,15 @@ flag feature descriptions, task plans, progress records, rollout/acceptance
 receipts, and one-off evidence that belongs in source or the owning issue/PR
 instead.
 
+For changed files under `mobile/design/`, also enforce the
+[mobile design authoring boundaries](mobile/design/README.md#what-belongs-in-mobiledesign):
+flag bug-fix concurrency/race/coalescing state-machine prose, parser/storage/wire
+internals, per-PR regression checklists appended to `## Verification`, duplicated
+`shared/` rules, and temporary parity-gap hedges ("currently Android-only") or
+incidental copy drift codified as permanent design rules. Pure internal bug fixes
+that leave user-observable product UI and contracts unchanged should not edit
+`mobile/design/`.
+
 For cleanup and consolidation, verify that rules, reusable examples, and shared
 contracts that still apply survive and that links and actual consumers follow
 the new location. Documentation removal alone does not justify retiring runtime

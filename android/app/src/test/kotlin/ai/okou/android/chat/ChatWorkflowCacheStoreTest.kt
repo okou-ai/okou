@@ -39,73 +39,84 @@ class ChatWorkflowCacheStoreTest : ChatCacheStoreFixture() {
                 )
             val differentRole = identity.copy(authorizationScope = "admin")
 
-            cache(root).withLeaseAndCloseStore { lease ->
-                lease.saveArtifactCatalog(CHAT_PERSONAL, catalog, appendedTo = null)
-                lease.saveArtifactCatalog(CHAT_PROJECT, catalog, appendedTo = null)
-                lease.saveRelatedResources(CHAT_PERSONAL, related)
-                lease.saveRelatedResources(CHAT_PROJECT, related)
-                lease.saveWorkflowResources(launch)
+            withArtifactCache(root) { artifacts ->
+                artifacts.saveArtifactCatalog(CHAT_PERSONAL, catalog, appendedTo = null)
+                artifacts.saveArtifactCatalog(CHAT_PROJECT, catalog, appendedTo = null)
+                artifacts.saveRelatedResources(CHAT_PERSONAL, related)
+                artifacts.saveRelatedResources(CHAT_PROJECT, related)
+                artifacts.saveWorkflowResources(launch)
             }
-            cache(root).withLeaseAndCloseStore(differentRole) { lease ->
-                assertNull(lease.loadWorkflowResources())
+            withArtifactCache(root, differentRole) { artifacts ->
+                assertNull(artifacts.loadWorkflowResources())
             }
             for (owner in isolatedWorkspaces) {
-                cache(root).withLeaseAndCloseStore(owner) { lease ->
-                    assertNull("$owner", lease.loadWorkflowResources())
-                    lease.saveWorkflowResources(otherWorkflow)
+                withArtifactCache(root, owner) { artifacts ->
+                    assertNull("$owner", artifacts.loadWorkflowResources())
+                    artifacts.saveWorkflowResources(otherWorkflow)
                 }
             }
 
             // Deleting one chat's related resources preserves workspace workflows for other chats.
-            cache(root).withLeaseAndCloseStore { lease ->
-                lease.deleteRelatedResources(CHAT_PERSONAL)
-                lease.deleteArtifactCatalog(CHAT_PERSONAL)
-                assertEquals(launch, lease.loadWorkflowResources())
-                assertEquals(related, lease.loadRelatedResources(CHAT_PROJECT))
-                assertEquals(catalog, lease.loadArtifactCatalog(CHAT_PROJECT))
+            withArtifactCache(root) { artifacts ->
+                artifacts.deleteRelatedResources(CHAT_PERSONAL)
+                artifacts.deleteArtifactCatalog(CHAT_PERSONAL)
+                assertEquals(launch, artifacts.loadWorkflowResources())
+                assertEquals(related, artifacts.loadRelatedResources(CHAT_PROJECT))
+                assertEquals(catalog, artifacts.loadArtifactCatalog(CHAT_PROJECT))
             }
 
             // Clearing workflows on 403 leaves unrelated sections and other accounts untouched.
-            cache(root).withLeaseAndCloseStore { lease -> lease.saveWorkflowResources(null) }
-            cache(root).withLeaseAndCloseStore { lease ->
-                assertNull(lease.loadWorkflowResources())
-                assertEquals(related, lease.loadRelatedResources(CHAT_PROJECT))
-                assertEquals(catalog, lease.loadArtifactCatalog(CHAT_PROJECT))
+            withArtifactCache(root) { it.saveWorkflowResources(null) }
+            withArtifactCache(root) { artifacts ->
+                assertNull(artifacts.loadWorkflowResources())
+                assertEquals(related, artifacts.loadRelatedResources(CHAT_PROJECT))
+                assertEquals(catalog, artifacts.loadArtifactCatalog(CHAT_PROJECT))
             }
             for (owner in isolatedWorkspaces) {
-                cache(root).withLeaseAndCloseStore(owner) { lease ->
-                    assertEquals("$owner", otherWorkflow, lease.loadWorkflowResources())
+                withArtifactCache(root, owner) { artifacts ->
+                    assertEquals("$owner", otherWorkflow, artifacts.loadWorkflowResources())
                 }
             }
 
             // An authoritative empty list replaces the workspace snapshot across reopen.
-            cache(root).withLeaseAndCloseStore { lease ->
-                lease.saveWorkflowResources(launch)
-                lease.saveWorkflowResources(emptyWorkflows)
+            withArtifactCache(root) { artifacts ->
+                artifacts.saveWorkflowResources(launch)
+                artifacts.saveWorkflowResources(emptyWorkflows)
             }
-            cache(root).withLeaseAndCloseStore { lease ->
-                assertEquals(emptyWorkflows, lease.loadWorkflowResources())
+            withArtifactCache(root) { artifacts ->
+                assertEquals(emptyWorkflows, artifacts.loadWorkflowResources())
             }
         }
+
+    @Test
+    fun existingWorkflowFileRestoresTheConfirmedSnapshot() = runTest {
+        val root = temporary.newFolder()
+        root
+            .resolve("${identity.workspaceStorageKey()}-workflows.json")
+            .writeText(
+                """{"authorization":"member","snapshot":{"items":[{"id":"wf-launch","title":"Launch"}],"confirmedAt":5000}}""",
+            )
+        withArtifactCache(root) { assertEquals(launch, it.loadWorkflowResources()) }
+    }
 
     @Test
     fun corruptWorkflowCacheFileReturnsNullAndCanBeReplacedWithoutTouchingRelatedChats() = runTest {
         val root = temporary.newFolder()
         val related = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(emptyList(), 4_000))
-        cache(root).withLeaseAndCloseStore { lease ->
-            lease.saveRelatedResources(CHAT_PERSONAL, related)
-            lease.saveWorkflowResources(launch)
+        withArtifactCache(root) { artifacts ->
+            artifacts.saveRelatedResources(CHAT_PERSONAL, related)
+            artifacts.saveWorkflowResources(launch)
         }
         root.resolve("${identity.workspaceStorageKey()}-workflows.json").writeText("{")
 
-        cache(root).withLeaseAndCloseStore { lease ->
-            assertNull(lease.loadWorkflowResources())
-            assertEquals(related, lease.loadRelatedResources(CHAT_PERSONAL))
-            lease.saveWorkflowResources(otherWorkflow)
+        withArtifactCache(root) { artifacts ->
+            assertNull(artifacts.loadWorkflowResources())
+            assertEquals(related, artifacts.loadRelatedResources(CHAT_PERSONAL))
+            artifacts.saveWorkflowResources(otherWorkflow)
         }
-        cache(root).withLease { lease ->
-            assertEquals(otherWorkflow, lease.loadWorkflowResources())
-            assertEquals(related, lease.loadRelatedResources(CHAT_PERSONAL))
+        withArtifactCache(root) { artifacts ->
+            assertEquals(otherWorkflow, artifacts.loadWorkflowResources())
+            assertEquals(related, artifacts.loadRelatedResources(CHAT_PERSONAL))
         }
     }
 
@@ -114,7 +125,7 @@ class ChatWorkflowCacheStoreTest : ChatCacheStoreFixture() {
         val root = temporary.newFolder()
         val store = cache(root)
         val authorized = AtomicBoolean(true)
-        val first = store.open(identity) { authorized.get() }
+        val first = ChatArtifactCache(store.open(identity) { authorized.get() })
         first.saveWorkflowResources(launch)
         assertEquals(launch, first.loadWorkflowResources())
 
@@ -124,11 +135,12 @@ class ChatWorkflowCacheStoreTest : ChatCacheStoreFixture() {
         first.saveWorkflowResources(null)
         assertFalse(root.resolve("${identity.workspaceStorageKey()}-workflows.json").exists())
 
-        val second = store.open(identity.copy(sessionId = "session-b")) { true }
-        second.saveWorkflowResources(launch)
-        expectFailure<CancellationException> { first.saveWorkflowResources(null) }
-        expectFailure<CancellationException> { first.loadWorkflowResources() }
-        assertEquals(launch, second.loadWorkflowResources())
-        second.close()
+        store.withLease(identity.copy(sessionId = "session-b")) {
+            val second = ChatArtifactCache(it)
+            second.saveWorkflowResources(launch)
+            expectFailure<CancellationException> { first.saveWorkflowResources(null) }
+            expectFailure<CancellationException> { first.loadWorkflowResources() }
+            assertEquals(launch, second.loadWorkflowResources())
+        }
     }
 }

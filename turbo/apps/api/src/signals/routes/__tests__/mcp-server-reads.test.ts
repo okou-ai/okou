@@ -20,7 +20,7 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   array,
   boolean,
@@ -431,7 +431,21 @@ async function scopedTokensWithMessage() {
   return { sendToken, cancelToken, manageToken, sent };
 }
 
-describe("thin MCP Web adapters", () => {
+const modes = ["false", "true"] as const;
+describe.each(modes)("MCP Web adapters (Clerk=%s)", (enabled) => {
+  beforeEach(() => {
+    mockEnv("MCP_CLERK_ENABLED", enabled);
+    mockEnv(
+      "CLERK_PUBLISHABLE_KEY",
+      "pk_test_" + Buffer.from("clerk.mcp.example.test$").toString("base64url"),
+    );
+    server.use(
+      http.post("https://api.clerk.com/v1/mcp_events", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+  });
+
   it("returns an empty initial thread list only with chat read access", async () => {
     const { token, issue } = await createHarness().memberWithToken();
     const name = "get_chat_thread_list";

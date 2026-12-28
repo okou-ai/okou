@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher as Matcher
@@ -17,6 +18,7 @@ import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalTestApi::class)
 @Config(
@@ -47,6 +49,55 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
     @Test fun landscapeLoadsFirst() = verifyDelayedPreviews(landscapeFirst = true)
 
     @Test fun squareLoadsFirst() = verifyDelayedPreviews(landscapeFirst = false)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun photoAndVideoPosterKeepTheSameMarginsWhenSwitchingPages(): Unit =
+        ChatListApiFixture().use { api ->
+            val fixture = InlineImageFixture(api).apply { install(earlier = false) }
+            val clip = "0123456789ab4def8123456789abcdef"
+            val video = api.server.url("/original/clip.mp4")
+            val poster = api.server.url("/inline-thumbnail/clip.png")
+            api.interceptCommandPath("/api/artifact-references/$clip") {
+                """{"url":"$video","downloadUrl":"$video","filename":"clip.mp4","contentType":"video/mp4","previewImageUrl":"$poster","expiresAt":"2099-01-01T00:00:00.000Z","downloadAllowed":true,"target":{"kind":"file","id":"video-1"}}"""
+                    .toJsonResponse()
+            }
+            // Both previews are 16:10 in the same unsized 16:9 row.
+            val bytes = testPngBytes(160, 100, android.graphics.Color.MAGENTA)
+            for (name in listOf(fixture.readyReference, "clip.png")) {
+                api.interceptCommandPath("/inline-thumbnail/$name") {
+                    MockResponse()
+                        .setHeader("Content-Type", "image/png")
+                        .setBody(Buffer().write(bytes))
+                }
+            }
+            val source = "![Sail](/artifacts/${fixture.readyReference}) ![Film](/artifacts/$clip)"
+            withGallery(api, { source }) {
+                fun margin(label: String): Int {
+                    val page =
+                        awaitMatch(
+                            hasContentDescription(label) and
+                                hasClickAction() and
+                                Matcher.keyNotDefined(SemanticsProperties.Selected) and
+                                Matcher.keyNotDefined(SemanticsProperties.StateDescription),
+                        )
+                    val image = page.captureToImage().asAndroidBitmap()
+                    val y = image.height / 2
+                    val inset = image.width / 40
+                    val left = image.getPixel(inset, y)
+                    assertEquals(left, image.getPixel(image.width - 1 - inset, y))
+                    assertNotEquals(left, image.getPixel(image.width / 4, y))
+                    return left
+                }
+                node(hasContentDescription("Film") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 2")
+                waitExists(hasTestTag("inline_video_play_badge"), useUnmergedTree = true)
+                val videoMargin = margin("Film")
+                node(hasContentDescription("Sail") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 1 of 2")
+                assertEquals(videoMargin, margin("Sail"))
+            }
+        }
 
     @Test
     fun sizedPreviewsReserveSeparateRowsBeforeAnyBitmapArrives() =

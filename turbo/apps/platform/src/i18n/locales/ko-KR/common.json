@@ -2231,6 +2231,14 @@
       "gmailAttachments": "Gmail에서 첨부파일을 확인하거나 다운로드하세요.",
       "gmailRead": "액세스 검토",
       "gmailReadRequired": "이 이메일을 표시하려면 Google의 승인 요청을 확인하세요.",
+      "gmailSendStale": {
+        "failed": "이메일은 전송되지 않았어요. 초안을 새로고침하지 못했어요.",
+        "permission": "이메일은 전송되지 않았어요. 초안을 새로고침하려면 Google의 승인 요청을 확인하세요.",
+        "reason": "전송 확인이 만료되었거나 초안이 변경되었어요.",
+        "refreshed": "이메일은 전송되지 않았어요. 초안을 자동으로 새로고침했어요.",
+        "refreshing": "이메일은 전송되지 않았어요. 초안을 새로고침하는 중이에요…",
+        "retry": "다시 시도"
+      },
       "gmailTimeout": "Gmail 응답 시간이 초과되었습니다.",
       "gmailTrash": "휴지통으로 이동",
       "gmailTrashDescription": "Google에서 Gmail 임시보관 메일을 휴지통으로 이동하기 전에 각각 확인을 요청합니다. 선택한 다른 임시보관 메일은 삭제됩니다.",
@@ -3129,9 +3137,7 @@
     "busy": "모든 Okou 컴퓨터가 사용 중입니다",
     "buy": "동시 사용 한도 늘리기 · {{price}}/월",
     "capacityDescription": "Okou 컴퓨터는 클라우드에서 웹을 탐색하고 코드를 실행할 수 있습니다. 실행 중인 작업만 컴퓨터를 사용합니다. 작업이 끝나면 컴퓨터가 자동으로 반환됩니다.",
-    "cloud": "Okou 클라우드 컴퓨터",
     "connect": "기기 연결",
-    "description": "Okou는 클라우드에서 작업하거나 연결한 기기의 앱과 파일을 사용할 수 있습니다.",
     "deviceDescription": "기기를 연결하면 채팅에서 해당 기기의 앱과 파일을 사용할 수 있습니다.",
     "devices": "기기",
     "empty": "활성 채팅이 없습니다. 새 채팅에서 Okou에 작업을 맡겨 보세요.",
@@ -3147,14 +3153,12 @@
     "manageComputers": "컴퓨터 관리",
     "members": "사용량 보기",
     "mine": "내 기기",
-    "myHint": "연결된 기기에서 채팅을 시작해 로컬 앱과 파일을 사용하세요.",
     "noneShared": "나에게 공유된 기기가 없습니다",
     "okou": "Okou 컴퓨터",
     "one": "실행 중인 작업마다 Okou 컴퓨터 한 대가 필요합니다. 완료된 작업은 한도에 포함되지 않습니다.",
     "other": "다른 사람",
     "others": "다른 멤버",
     "plan": "Okou 컴퓨터 최대 {{slots}}대 동시 사용",
-    "privacy": "조직의 모든 구성원이 Okou Cloud Computer를 함께 사용하지만 사용자별 데이터는 완전히 분리됩니다. 클라우드 컴퓨터를 공유해도 다른 구성원은 내 데이터나 채팅 내용을 볼 수 없습니다.",
     "purchase": "워크스페이스에서 동시에 실행할 수 있는 작업을 늘립니다. 매월 청구됩니다.",
     "quantity_other": "{{count}} Okou 컴퓨터",
     "queued": "작업이 대기 중이며 컴퓨터가 비면 자동으로 시작됩니다.",
@@ -3164,15 +3168,9 @@
     "scopeHint": "최근 활성 채팅만 표시됩니다. 다른 작업이 컴퓨터를 사용하고 있을 수 있습니다.",
     "settings": "컴퓨터",
     "sharedPrivacy": "클라우드 컴퓨터는 공유되지만 채팅과 파일은 비공개로 유지됩니다.",
-    "team": "나에게 공유된 기기",
-    "teamHint": "소유자가 허용한 범위에서 공유받은 기기를 사용하세요.",
-    "title": "컴퓨터",
     "unlimited": "{{active}}대 사용 중 · 무제한",
-    "usage": "워크스페이스에서 {{active}} / {{limit}}대 사용 중",
-    "view": "클라우드 컴퓨터 및 기기 보기",
     "waitHint": "모든 클라우드 컴퓨터가 사용 중입니다. 여유가 생기면 새 작업이 자동으로 시작됩니다.",
-    "waiting": "Okou 컴퓨터 대기 중",
-    "working": "내 작업에 사용 중"
+    "waiting": "Okou 컴퓨터 대기 중"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 접근",
@@ -3243,6 +3241,7 @@
       "uninstalling": "제거 중..."
     },
     "authorizationWindow": {
+      "blocked": "인증 창을 열 수 없습니다. 이 사이트의 팝업을 허용한 후 다시 시도하세요.",
       "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
       "open": "{{connector}} 열기",
       "source": {
@@ -5404,14 +5403,6 @@
       "title": "클라우드 컴퓨터 추가"
     },
     "redirecting": "리디렉션 중...",
-    "status": {
-      "availableNow": "현재 사용 가능"
-    },
-    "tiers": {
-      "free": "무료",
-      "pro": "프로",
-      "team": "팀"
-    },
     "upgrade": {
       "action": "{{plan}}으로 업그레이드",
       "features": {

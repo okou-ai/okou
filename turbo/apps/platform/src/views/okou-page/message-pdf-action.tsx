@@ -1,4 +1,4 @@
-import { Button, buttonVariants, cn, TooltipHint } from "@okouai/ui";
+import { Button, buttonVariants, TooltipHint } from "@okouai/ui";
 import { useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { Root } from "hast";
@@ -66,14 +66,11 @@ export function MessagePdfAction({
               data-desktop-action="exportPDF"
               download={operation.data.filename}
               aria-label={label}
-              className={cn(
-                buttonVariants({
-                  variant: "quiet",
-                  size: "icon-xs",
-                  iconSize: "sm",
-                }),
-                "text-muted-foreground/60",
-              )}
+              className={buttonVariants({
+                variant: "quiet",
+                size: "icon-xs",
+                iconSize: "sm",
+              })}
             >
               <Download aria-hidden />
             </a>
@@ -85,7 +82,6 @@ export function MessagePdfAction({
               iconSize="sm"
               pending={generating}
               data-desktop-action={generating ? undefined : "exportPDF"}
-              className="text-muted-foreground/60"
               aria-label={label}
               onClick={(event) => {
                 const trigger = event.currentTarget;

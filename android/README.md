@@ -1688,6 +1688,10 @@ API origins and builds without a key skip reporting.
 
 ### Crash reporting
 
+The Play and website builds strip the Sentry installation ID from both the
+user and device fields of crash and ANR reports before sending them. Reports
+retain the device model, OS, release, build and stack frames for diagnosis.
+
 Provision the Android project `android` in the `okou` Sentry organization and
 set the repository variable `SENTRY_DSN_ANDROID` to its public DSN. The production
 `SENTRY_AUTH_TOKEN` must have mapping upload access to that project. The signed
@@ -1986,6 +1990,13 @@ Web changes, recreation and clearing. These are controlled service fixtures,
 not provider-live, production synchronization or distribution evidence.
 
 ## Foreground Chat Updates
+
+Automatic delivery recovery for existing chats, first messages and For You
+suggestions pauses in the background. Returning resumes ordinary backoff
+immediately. A server `Retry-After` deadline counts time spent in device
+sleep and still applies when a new connection resumes an in-memory send.
+Requests already in flight can settle in the background. Before replay, the
+composer checks access and the original request's replay window again.
 
 Run-failure titles and descriptions use exhaustive switches over the generated
 `KnownRunFailureReason` cases from the public contract. History keeps raw reason

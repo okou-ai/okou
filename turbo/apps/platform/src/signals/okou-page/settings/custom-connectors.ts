@@ -5,6 +5,7 @@ import {
   reverifyWithPrompt$,
 } from "../../reverification.ts";
 import {
+  authorizationWindowFeatures,
   requestAuthorizationWindow$,
   type AuthorizationWindowAccount,
   type AuthorizationWindowRequest,
@@ -325,15 +326,8 @@ interface CustomConnectorAuthorizationArgs {
   readonly displayAccount?: AuthorizationWindowAccount;
 }
 
-const CUSTOM_CONNECTOR_AUTHORIZATION_WINDOW_FEATURES = "width=600,height=700";
-
 function openCustomConnectorAuthorizationWindow() {
-  const opened = openIsolatedWindow(
-    CUSTOM_CONNECTOR_AUTHORIZATION_WINDOW_FEATURES,
-  );
-  if (opened.kind === "blocked") {
-    throw new Error("Failed to open authorization window");
-  }
+  const opened = openIsolatedWindow(authorizationWindowFeatures(false));
   return opened.kind === "opened" ? opened.window : null;
 }
 
@@ -399,7 +393,7 @@ async function startCustomConnectorOAuth(
   return startCustomConnectorOAuth2ResponseSchema.parse(result.body);
 }
 
-/** Resolves null when the user dismisses the dialog. */
+/** Resolves null when the user dismisses the dialog or the browser refuses the window. */
 const requestCustomConnectorAuthorizationWindow$ = command(
   async (
     { get, set },
@@ -430,13 +424,10 @@ const requestCustomConnectorAuthorizationWindow$ = command(
         reconnect: request.reconnect,
         account: request.account,
         url: request.url,
-        features: CUSTOM_CONNECTOR_AUTHORIZATION_WINDOW_FEATURES,
+        standalone: false,
       },
       signal,
     );
-    if (outcome.kind === "blocked") {
-      throw new Error("Failed to open authorization window");
-    }
     return outcome.kind === "opened" ? outcome.window : null;
   },
 );

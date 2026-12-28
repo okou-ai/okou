@@ -201,8 +201,10 @@ internal class DocumentTree(
             if (skippedFiles && counts.isNotEmpty()) {
                 // Files do not consume the listing budget. Revisit the same cursor instead
                 // of keeping every file name in memory or querying once per directory.
-                while (cursor.moveToPrevious()) {
+                // A failed move can also reset the position to before the first row.
+                while (cursor.position > 0) {
                     signal.throwIfCanceled()
+                    if (!cursor.moveToPrevious()) throw IncompleteDirectory()
                     if (cursor.getString(2) != Document.MIME_TYPE_DIR)
                         counts.remove(cursor.getString(1))
                 }

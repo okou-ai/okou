@@ -2231,6 +2231,14 @@
       "gmailAttachments": "Buka Gmail untuk memeriksa atau mengunduh lampiran.",
       "gmailRead": "Tinjau akses",
       "gmailReadRequired": "Google memerlukan persetujuan Anda untuk menampilkan email ini.",
+      "gmailSendStale": {
+        "failed": "Email belum dikirim. Draf gagal dimuat ulang.",
+        "permission": "Email belum dikirim. Google memerlukan izin Anda untuk memuat ulang draf.",
+        "reason": "Konfirmasi pengiriman kedaluwarsa atau draf berubah.",
+        "refreshed": "Email belum dikirim. Draf sudah dimuat ulang secara otomatis.",
+        "refreshing": "Email belum dikirim. Draf sedang dimuat ulang…",
+        "retry": "Coba lagi"
+      },
       "gmailTimeout": "Gmail terlalu lama merespons.",
       "gmailTrash": "Pindahkan ke Sampah",
       "gmailTrashDescription": "Google akan meminta konfirmasi sebelum memindahkan setiap draf Gmail ke Sampah. Draf lain yang dipilih akan dihapus.",
@@ -3129,9 +3137,7 @@
     "busy": "Semua komputer Okou sedang digunakan",
     "buy": "Naikkan batas aktif · {{price}}/bulan",
     "capacityDescription": "Komputer Okou dapat menjelajahi web dan menjalankan kode di cloud. Hanya tugas yang sedang berjalan yang memakai komputer. Saat tugas selesai, komputer otomatis tersedia kembali.",
-    "cloud": "Komputer Okou",
     "connect": "Hubungkan perangkat",
-    "description": "Okou bisa bekerja di cloud atau menggunakan aplikasi dan file di perangkat yang Anda hubungkan.",
     "deviceDescription": "Hubungkan perangkat untuk menggunakan aplikasi dan filenya dalam obrolan.",
     "devices": "Perangkat",
     "empty": "Tidak ada obrolan aktif. Mulai obrolan untuk memberi Okou tugas.",
@@ -3147,14 +3153,12 @@
     "manageComputers": "Kelola komputer",
     "members": "Lihat penggunaan",
     "mine": "Perangkat saya",
-    "myHint": "Mulai obrolan di perangkat terhubung untuk menggunakan aplikasi dan file lokal.",
     "noneShared": "Tidak ada perangkat yang dibagikan kepada Anda",
     "okou": "Komputer Okou",
     "one": "Setiap tugas aktif memerlukan satu Komputer Okou. Tugas yang sudah selesai tidak dihitung dalam batas ini.",
     "other": "Lainnya",
     "others": "Anggota lain",
     "plan": "Hingga {{slots}} komputer Okou aktif",
-    "privacy": "Semua anggota organisasi Anda menggunakan Okou Cloud Computer bersama, tetapi data setiap pengguna sepenuhnya terpisah. Berbagi komputer cloud tidak memungkinkan anggota lain melihat data atau obrolan Anda.",
     "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
     "quantity_other": "{{count}} Komputer Okou",
     "queued": "Tugas Anda dalam antrean dan akan dimulai otomatis saat ada komputer yang tersedia.",
@@ -3164,15 +3168,9 @@
     "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
     "settings": "Komputer",
     "sharedPrivacy": "Komputer cloud digunakan bersama. Obrolan dan file Anda tetap pribadi.",
-    "team": "Dibagikan kepada saya",
-    "teamHint": "Gunakan perangkat yang dibagikan kepada Anda sesuai izin pemiliknya.",
-    "title": "Komputer",
     "unlimited": "{{active}} digunakan · Tanpa batas",
-    "usage": "{{active}} / {{limit}} aktif di ruang kerja",
-    "view": "Lihat komputer dan perangkat",
     "waitHint": "Semua komputer cloud sedang sibuk. Tugas baru dimulai otomatis saat ada komputer yang tersedia.",
-    "waiting": "Menunggu komputer Okou",
-    "working": "Bekerja untuk Anda"
+    "waiting": "Menunggu komputer Okou"
   },
   "connectorChatAccess": {
     "accountAccess": "Akses {{account}}",
@@ -3243,6 +3241,7 @@
       "uninstalling": "Mencopot pemasangan..."
     },
     "authorizationWindow": {
+      "blocked": "Jendela otorisasi tidak dapat dibuka. Izinkan pop-up untuk situs ini, lalu coba lagi.",
       "description": "{{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
       "open": "Buka {{connector}}",
       "source": {
@@ -5404,14 +5403,6 @@
       "title": "Tambah komputer cloud"
     },
     "redirecting": "Mengalihkan...",
-    "status": {
-      "availableNow": "Tersedia sekarang"
-    },
-    "tiers": {
-      "free": "Gratis",
-      "pro": "Pro",
-      "team": "Tim"
-    },
     "upgrade": {
       "action": "Upgrade ke {{plan}}",
       "features": {

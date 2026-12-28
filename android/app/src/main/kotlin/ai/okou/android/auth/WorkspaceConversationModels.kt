@@ -107,6 +107,7 @@ internal fun ViewModelStore.workspaceConversation(
                 recovery.composerRecovery(),
                 history.composerHistory(),
                 sendActions = chats.composerSendActions(),
+                foreground = foreground,
                 onMessageAccepted = onMessageAccepted,
                 mentionSource =
                     composerMentions(

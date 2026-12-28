@@ -3,8 +3,8 @@ package ai.okou.android
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.*
 
-internal class DefaultModelApiFixture(
-    api: ChatListApiFixture,
+class DefaultModelApiFixture(
+    val commands: MockApiCommands,
     private val gptModel: String = "gpt-test",
     private val gptLabel: String = "GPT 5.6 Sol",
 ) {
@@ -20,12 +20,13 @@ internal class DefaultModelApiFixture(
     @Volatile var beforeCatalogReturn: (() -> Unit)? = null
     @Volatile
     var preference =
-        parseJsonObject(
-            """{"selectedModel":"$gptModel","serviceTier":null,"modelSettings":{"claude-test":{"effort":"high"}},"selectedImageModel":null,"updatedAt":null}""",
-        )
+        Json.parseToJsonElement(
+                """{"selectedModel":"$gptModel","serviceTier":null,"modelSettings":{"claude-test":{"effort":"high"}},"selectedImageModel":null,"updatedAt":null}""",
+            )
+            .jsonObject
 
     init {
-        api.interceptCommand { request ->
+        commands.interceptCommand { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/v2/models" -> {
                     beforeCatalogReturn?.invoke()

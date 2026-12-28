@@ -135,6 +135,7 @@ internal fun WorkspaceHubDetailHost(
     val models = frame.models
     val chrome = state.chrome
     val actions = state.actions
+    val hubActions = state.hubActions
     when (kind) {
         HubDetailKind.Workflow -> {
             // Retain hub route across the phone Pop exit after selection clears.
@@ -169,7 +170,7 @@ internal fun WorkspaceHubDetailHost(
                             detailSnackbar,
                         )
                     },
-                    onBack = actions::closeHubWorkflowDetail,
+                    onBack = hubActions::closeWorkflowDetail,
                     onDeleted = chrome::disableWorkflowLink,
                     onUse = { detail ->
                         actions.workflowDraft(
@@ -215,7 +216,7 @@ internal fun WorkspaceHubDetailHost(
                 detailAnnouncements = chrome.connectorDetailAnnouncements,
                 actionsEnabled = frame.workspaceReady,
                 startupRecovery = startupRecovery.takeIf { models.chats == null },
-                onBack = actions::closeHubConnectorDetail,
+                onBack = hubActions::closeConnectorDetail,
                 pendingPermissionExit = chrome.pendingPermissionExit,
                 dismissPermissionExit = { chrome.pendingPermissionExit = null },
                 pendingEditorExit = chrome.pendingCustomEditorExit,
@@ -239,8 +240,8 @@ internal fun WorkspaceHubDetailHost(
                 detailAnnouncements = chrome.computersDetailAnnouncements,
                 actionsEnabled = frame.workspaceReady,
                 startupRecovery = startupRecovery.takeIf { models.chats == null },
-                onBack = actions::closeHubComputerDetail,
-                onDeleted = actions::handleDeletedHubComputer,
+                onBack = hubActions::closeComputerDetail,
+                onDeleted = hubActions::handleDeletedComputer,
                 onNewChat = actions::startComputerChat,
             )
         }
@@ -281,14 +282,14 @@ internal fun WorkspaceHubDetailHost(
                             chatReturn = chrome.hubChatReturn,
                             quoteHandler = hubQuoteHandler,
                         ),
-                    onBack = actions::closeHubArtifactDetail,
+                    onBack = hubActions::closeArtifactDetail,
                     startupRecovery = startupRecovery.takeIf { models.chats == null },
                 )
             }
             if (retainedArtifactId != null) {
                 previewVisit.previews.Content(
                     retainedArtifactId,
-                    retain = { actions.retainHubArtifactPreview(previewVisit, retainedArtifactId) },
+                    retain = { hubActions.retainArtifactPreview(previewVisit, retainedArtifactId) },
                     content = artifactContent,
                 )
             } else {

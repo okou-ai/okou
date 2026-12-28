@@ -11,6 +11,7 @@ import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.serv
 
 declare module "hono" {
   interface ContextVariableMap {
+    mcpToolAuth?: Extract<AuthContext, { tokenType: "oauth" }>;
     artifactUpload?: {
       readonly user_id: string;
       readonly org_id: string;
@@ -84,6 +85,14 @@ function header(name: string) {
     return context.req.header(name);
   });
 }
+
+export const clerkMcpGrant$ = computed((get) => {
+  return get(innerHonoContext$).get("clerkMcpGrant");
+});
+
+export const mcpToolAuth$ = computed((get) => {
+  return get(innerHonoContext$).get("mcpToolAuth");
+});
 
 export const authorization$ = header("authorization");
 export const cookie$ = header("cookie");

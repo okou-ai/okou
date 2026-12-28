@@ -2247,6 +2247,14 @@
       "gmailAttachments": "Open Gmail to check or download attachments.",
       "gmailRead": "Review access",
       "gmailReadRequired": "Google needs your approval to show this email.",
+      "gmailSendStale": {
+        "failed": "The email wasn’t sent and the draft couldn’t be refreshed.",
+        "permission": "Your email wasn’t sent. Google needs your permission to refresh the draft.",
+        "reason": "Your approval expired or the draft changed.",
+        "refreshed": "We refreshed the draft without sending it.",
+        "refreshing": "We’re refreshing the draft without sending it.",
+        "retry": "Try again"
+      },
       "gmailTimeout": "Gmail took too long to respond.",
       "gmailTrash": "Move to Trash",
       "gmailTrashDescription": "Google will ask before moving each Gmail draft to Trash. Other selected drafts will be deleted.",
@@ -3149,9 +3157,7 @@
     "busy": "All Okou Computers are busy",
     "buy": "Increase active limit · {{price}}/month",
     "capacityDescription": "Okou Computers can browse the web and run code in the cloud. Only running tasks use a computer. When a task finishes, the computer is automatically freed up.",
-    "cloud": "Okou computers",
     "connect": "Connect device",
-    "description": "Okou can work in the cloud or use the apps and files on a device you connect.",
     "deviceDescription": "Connect a device to use its apps and files in a chat.",
     "devices": "Devices",
     "empty": "No active chats. Start a new chat to give Okou a task.",
@@ -3167,14 +3173,12 @@
     "manageComputers": "Manage computers",
     "members": "View usage",
     "mine": "My devices",
-    "myHint": "Start a chat on a connected device to work with local apps and files.",
     "noneShared": "No devices shared with you",
     "okou": "Okou Computers",
     "one": "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
     "other": "Others",
     "others": "Other members",
     "plan": "Up to {{slots}} active Okou Computers",
-    "privacy": "Everyone in your organization shares Okou Cloud Computer, but each user’s data is fully isolated. Sharing cloud computers doesn’t give other members access to your data or chats.",
     "purchase": "Run more tasks at the same time in this workspace. Billed monthly.",
     "quantity_one": "{{count}} Okou Computer",
     "quantity_other": "{{count}} Okou Computers",
@@ -3185,15 +3189,9 @@
     "scopeHint": "Only recent active chats appear here. Other tasks may still use a computer.",
     "settings": "Computers",
     "sharedPrivacy": "Cloud computers are shared. Your chats and files stay private.",
-    "team": "Devices shared with me",
-    "teamHint": "Use devices shared with you, within the access granted by their owners.",
-    "title": "Computer",
     "unlimited": "{{active}} in use · No limit",
-    "usage": "{{active}} / {{limit}} active in workspace",
-    "view": "View computers and devices",
     "waitHint": "All cloud computers are busy. New tasks start automatically when a computer is free.",
-    "waiting": "Waiting for an Okou Computer",
-    "working": "Working for you"
+    "waiting": "Waiting for an Okou Computer"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} access",
@@ -3265,6 +3263,7 @@
       "uninstalling": "Uninstalling..."
     },
     "authorizationWindow": {
+      "blocked": "Couldn’t open the authorization window. Allow pop-ups for this site and try again.",
       "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
       "open": "Open {{connector}}",
       "source": {
@@ -5431,14 +5430,6 @@
       "title": "Add cloud computers"
     },
     "redirecting": "Redirecting...",
-    "status": {
-      "availableNow": "Available now"
-    },
-    "tiers": {
-      "free": "Free",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "Upgrade to {{plan}}",
       "features": {

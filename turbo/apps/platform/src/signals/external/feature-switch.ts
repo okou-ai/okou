@@ -58,12 +58,6 @@ export const chatReplyLayout$ = computed((get) => {
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
 });
-export const workspaceComputers$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceComputers];
-});
-export const workspacePanelShortcut$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelShortcut];
-});
 export const smoothMailDraftExpansion$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.SmoothMailDraftExpansion];
 });
