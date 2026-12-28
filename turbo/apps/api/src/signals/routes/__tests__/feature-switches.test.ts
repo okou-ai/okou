@@ -136,12 +136,6 @@ describe("/api/feature-switches", () => {
       return initial.effectiveSwitches[key];
     });
     expect(enabledKeys).toContain(realAgent);
-    const android = {
-      [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
-      [CLIENT_VERSION_HEADER]:
-        androidClientCompatibility.minimumSupportedVersion,
-    };
-    const cli = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI };
     const appEnabled = await accept(
       api().enabled({ headers, extraHeaders: app }),
       [200],
@@ -151,27 +145,21 @@ describe("/api/feature-switches", () => {
       "markdownHtmlPreview",
     ]);
     await expect(read(app)).resolves.toStrictEqual(initial);
-    const androidEnabled = await accept(
-      api().enabled({ headers, extraHeaders: android }),
-      [200],
-    );
-    expect(androidEnabled.body.enabled).toStrictEqual([
-      ...enabledKeys,
-      "markdownHtmlPreview",
-    ]);
-    await expect(read(android)).resolves.toStrictEqual({
-      ...initial,
-      effectiveSwitches: {
-        ...initial.effectiveSwitches,
-        markdownHtmlPreview: true,
+    for (const extraHeaders of [
+      {
+        [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
+        [CLIENT_VERSION_HEADER]:
+          androidClientCompatibility.minimumSupportedVersion,
       },
-    });
-    const cliEnabled = await accept(
-      api().enabled({ headers, extraHeaders: cli }),
-      [200],
-    );
-    expect(cliEnabled.body.enabled).toStrictEqual(enabledKeys);
-    await expect(read(cli)).resolves.toStrictEqual(initial);
+      { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI },
+    ]) {
+      const enabled = await accept(
+        api().enabled({ headers, extraHeaders }),
+        [200],
+      );
+      expect(enabled.body.enabled).toStrictEqual(enabledKeys);
+      await expect(read(extraHeaders)).resolves.toStrictEqual(initial);
+    }
     const ios = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_IOS };
     const iosEnabled = await accept(
       api().enabled({ headers, extraHeaders: ios }),
