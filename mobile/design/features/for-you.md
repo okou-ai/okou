@@ -148,11 +148,11 @@ reminder.` on Android).
 ## Loading, empty, and access
 
 Use [shared reads](../shared/state-and-feedback.md#content-reads). A card
-skeleton reserves two title lines, four reason lines and two directions
-(`Loading suggestions`). Keep the header and offer `Try again` after a
-first failure (`Couldn’t load For you` on Android). A failed refresh keeps
-the current card. Android reports `Couldn’t refresh For you. Showing the
-last loaded cards.`
+skeleton reserves two title lines, four reason lines and two directions.
+TalkBack announces `Loading suggestions`. VoiceOver reports progress.
+If the first load fails, keep the header and offer `Try again`
+(`Couldn’t load For you` on Android). A failed refresh keeps the current
+card. Android reports `Couldn’t refresh For you. Showing the last loaded cards.`
 
 When empty, show the rest illustration (`104` tall), `All caught up` and
 `Okou will bring the next thing here when there is something worth your time.`

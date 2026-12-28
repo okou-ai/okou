@@ -100,8 +100,7 @@ submitted selection and audience while unresolved.
   On success open `Link created` with the address, `Who can view`,
   `Copy link` and, when others can view, `Share link`. Open `Manage access`
   from the audience row. Back returns to the confirmed link. Closing returns
-  to the chat. Completed links also appear in
-  [Conversation Resources](conversation.md#conversation-resources).
+  to the chat. Completed links also appear in `Chat resources`.
 - **iOS** locks selection and replaces the footer actions with `Manage link`,
   `Copy link` and `Share…`. `Manage link` opens the `Share chat` sheet with
   `Link ready`, `N selected`, a selectable address, `Who can view`, copy

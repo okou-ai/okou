@@ -3,14 +3,13 @@
 Open trusted draft and batch links in an [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 on Android or an approval sheet on iOS. Opening a review never sends mail.
 
-## Conversation cards
+## Conversation card and link routing
 
 Use [conversation resource cards](conversation-cards.md#conversation-resource-cards)
-for standalone links. Android keeps links within prose, lists, quotes and
-tables inline, opening the same review on tap. On Android,
-[Find messages](conversation.md#find-messages) matches inline link labels
-and omits standalone draft and batch URLs. iOS also promotes links in
-ordinary prose, leaving code and tables intact.
+for standalone links. On Android, links within prose, lists, quotes and
+tables stay inline and open the same review on tap. Android’s `Find messages`
+matches inline link labels and omits standalone draft and batch URLs.
+iOS also promotes links in ordinary prose, leaving code and tables intact.
 
 - A single draft uses the `mail` glyph, subject, recipient summary and status.
   Summarize `To`, falling back to `Cc` or `Bcc`. On iOS a single card shows
@@ -26,10 +25,12 @@ ordinary prose, leaving code and tables intact.
 - A confirmed unavailable batch returns to an ordinary link on Android.
   On iOS distinguish `Email batch unavailable` from a failed read with
   `Tap to try again`.
+- On first load, Android shows a skeleton that TalkBack announces as
+  `Loading email draft…`. iOS shows `Loading email draft…` for a single
+  draft and `Loading emails…` for a batch.
 - Keep known content during refresh on return and when mail changes.
-  Show `Loading email draft…` or `Loading emails…` while awaiting content.
-  A failed read can recover. A deleted or inaccessible message must stay
-  hidden, including its subject, recipients, previews and attachments.
+  A failed read can recover. Hide deleted or inaccessible messages,
+  including their subjects, recipients, previews and attachments.
 
 ### Gmail read timeouts
 
@@ -64,13 +65,16 @@ when available. Keep sent email read-only with its provider link.
   (`Email` once sent) with the subject as heading, then sender and recipient
   lines above the message.
 
-### Quoting and images
+### Quoting and images on Android
 
-On Android offer `Quote` directly after `Copy` in text selection for drafts
+Offer `Quote` directly after `Copy` in text selection for drafts
 and sent messages. Omit Fork. Quoting closes review and focuses a composer
-note identifying the email. Show embedded images up to `280dp` tall with
-`Loading image…` or `Image unavailable` in place. Keep failure labels out
-of copied and quoted text. A replaced draft must show its own images.
+note identifying the email.
+
+Show embedded images up to `280dp` tall. Reserve space while loading.
+A slow image shows a skeleton with `Loading image…` as its accessibility
+label. On failure, display `Image unavailable` in place and exclude it from
+copied and quoted text. A replaced draft must show its own images.
 
 ### Attachments
 
@@ -223,10 +227,11 @@ to individual and batch actions.
 
 ## Delivery failures
 
-Show confirmed `Bounced` and `Failed` statuses in `Error`, distinct from
-muted pending or temporary problems and a successful `Sent` check. A bounced
-email remains in Sent and counts once toward `N bounced`, regardless of the
-number of affected recipients. Omit zero counts.
+Keep delivery summaries on conversation cards muted, including bounce
+counts. In review, use `Error` for confirmed `Bounced` and `Failed` statuses.
+Keep pending and temporary problems muted. Use a success check for `Sent`.
+A bounced email remains in Sent and counts once toward `N bounced`,
+regardless of the number of affected recipients. Omit zero counts.
 
 - **Android** shows `Bounced` for a single email. Below neutral recipient
   fields show failed addresses with localized reasons. Show up to three in
@@ -239,7 +244,8 @@ number of affected recipients. Omit zero counts.
 ## Verification
 
 - Open a draft from a card and a batch. Check recipients, selectable body,
-  provider link and reachable actions with large text.
+  provider link and reachable actions with large text. On Android, check
+  the screen reader label for a slow image and the visible error if it fails.
 - Retry a Gmail timeout and distinguish unavailable mail from a failed read.
 - After a failed Gmail review check on Android, verify the footer message,
   retained selection and fresh confirmation before sending.
