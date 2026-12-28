@@ -1,7 +1,11 @@
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { sql } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
-import { clerk$, isClerkResourceNotFound } from "../external/clerk";
+import {
+  clerk$,
+  isClerkResourceNotFound,
+  type ClerkUsersApi,
+} from "../external/clerk";
 import { listAllUserOrganizationMemberships } from "../external/clerk-organization-lists";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
@@ -9,37 +13,31 @@ import { phoneRevocationCtes, type PhoneOwner } from "./agentphone-revocation";
 
 /** Phone messages have no browser session. Read current membership, bypassing
  * the role cache, and only accept links issued during this membership. */
-export function createPhoneMembershipStart(
+export async function readPhoneMembershipStart(
+  users: ClerkUsersApi,
   owner: PhoneOwner,
   signal?: AbortSignal,
 ) {
-  return computed(async (get) => {
-    const result = await settle(
-      listAllUserOrganizationMemberships(
-        get(clerk$).users,
-        owner.userId,
-        undefined,
-        signal,
-      ),
-      signal,
-    );
-    if (!result.ok) {
-      if (isClerkResourceNotFound(result.error)) {
-        return null;
-      }
-      throw result.error;
-    }
-    const membership = result.value.find((entry) => {
-      return entry.organization.id === owner.orgId;
-    });
-    if (!membership) {
+  const result = await settle(
+    listAllUserOrganizationMemberships(users, owner.userId, undefined, signal),
+    signal,
+  );
+  if (!result.ok) {
+    if (isClerkResourceNotFound(result.error)) {
       return null;
     }
-    if (!Number.isFinite(membership.createdAt)) {
-      throw new Error("Missing phone owner membership creation time");
-    }
-    return new Date(membership.createdAt);
+    throw result.error;
+  }
+  const membership = result.value.find((entry) => {
+    return entry.organization.id === owner.orgId;
   });
+  if (!membership) {
+    return null;
+  }
+  if (!Number.isFinite(membership.createdAt)) {
+    throw new Error("Missing phone owner membership creation time");
+  }
+  return new Date(membership.createdAt);
 }
 
 export const validatePhoneMembership$ = command(
@@ -49,7 +47,11 @@ export const validatePhoneMembership$ = command(
     signal: AbortSignal,
   ) => {
     const checkedAt = nowDate();
-    const joinedAt = await get(createPhoneMembershipStart(credential, signal));
+    const joinedAt = await readPhoneMembershipStart(
+      get(clerk$).users,
+      credential,
+      signal,
+    );
     signal.throwIfAborted();
     if (joinedAt && credential.createdAt >= joinedAt) {
       return true;

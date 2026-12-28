@@ -45,9 +45,17 @@ type LinkResult =
       readonly userLink: AgentPhoneUserLink;
       readonly getStartedTaskEventId?: string;
     };
+
+export interface ActiveConnectionCode {
+  readonly id: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly codeHash: string;
+}
+
 type LinkSource =
   | { readonly kind: "direct"; readonly orgId: string; readonly userId: string }
-  | { readonly kind: "code"; readonly codeHash: string };
+  | { readonly kind: "code"; readonly candidate: ActiveConnectionCode };
 
 /** Replace only the binding the user confirmed; a failed switch keeps it intact. */
 export const switchAgentPhoneIdentity$ = command(
@@ -187,7 +195,7 @@ export const findUniqueActiveConnectionCode$ = command(
       readonly at: Date;
     },
     signal: AbortSignal,
-  ) => {
+  ): Promise<ActiveConnectionCode | null> => {
     const candidates = await set(writeDb$)
       .select({
         id: args.table.id,
@@ -207,23 +215,19 @@ export const findUniqueActiveConnectionCode$ = command(
     signal.throwIfAborted();
     const candidate = candidates.length === 1 ? candidates[0] : undefined;
     return candidate && (await set(validatePhoneMembership$, candidate, signal))
-      ? candidate
+      ? { ...candidate, codeHash: args.codeHash }
       : null;
   },
 );
 
 export function consumeActiveConnectionCodeSql(args: {
   readonly table: ConnectionCodeTable;
-  readonly candidate: {
-    readonly id: string;
-    readonly orgId: string;
-    readonly userId: string;
-  };
-  readonly codeHash: string;
+  readonly candidate: ActiveConnectionCode;
   readonly phoneHandle: string;
   readonly at: Date;
 }): SQL {
-  const { table, candidate, codeHash, phoneHandle, at } = args;
+  const { table, candidate, phoneHandle, at } = args;
+  const { codeHash } = candidate;
   return sql`UPDATE ${table}
     SET consumed_at = ${sql.param(at, table.consumedAt)},
       consumed_phone_handle = ${sql.param(phoneHandle, table.consumedPhoneHandle)},
@@ -371,23 +375,11 @@ export const linkAgentPhoneIdentity$ = command(
     if (args.source.kind === "direct") {
       identity = args.source;
     } else {
-      const candidate = await set(
-        findUniqueActiveConnectionCode$,
-        {
-          table: agentphoneConnectionCodes,
-          codeHash: args.source.codeHash,
-          at,
-        },
-        signal,
-      );
-      if (!candidate) {
-        return { kind: "invalid" };
-      }
+      const { candidate } = args.source;
       identity = candidate;
       consumption = consumeActiveConnectionCodeSql({
         table: agentphoneConnectionCodes,
         candidate,
-        codeHash: args.source.codeHash,
         phoneHandle,
         at,
       });

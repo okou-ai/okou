@@ -1,4 +1,5 @@
-import { createPhoneMembershipStart } from "./agentphone-membership.service";
+import { readPhoneMembershipStart } from "./agentphone-membership.service";
+import { clerk$ } from "../external/clerk";
 import { db$ } from "../external/db";
 import { whatsappUserLinks } from "@okouai/db/schema/whatsapp";
 import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
@@ -66,7 +67,7 @@ export type AgentPhoneThreadContext = ReturnType<
 
 export function createAgentPhoneLaunchContext(args: IntegrationLaunchSource) {
   return computed(async (get): Promise<AgentPhoneThreadContext> => {
-    const joinedAt = await get(createPhoneMembershipStart(args));
+    const joinedAt = await readPhoneMembershipStart(get(clerk$).users, args);
     if (!joinedAt) {
       return null;
     }

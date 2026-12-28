@@ -807,6 +807,42 @@ describe("WhatsApp through the shared AgentPhone number", () => {
     },
   );
 
+  it.each(["sms", "whatsapp"] as const)(
+    "pairs %s once when the same message is retried after a directory outage",
+    async (channel) => {
+      const sends = sharedNumber();
+      const member = await whatsappMember();
+      const from = uniquePhoneHandle();
+      const body =
+        channel === "whatsapp"
+          ? await linkCode(member)
+          : (await integrations.requestCreateAgentPhoneLinkCode(member, [200]))
+              .body.code;
+      const message = {
+        channel,
+        from,
+        body,
+        messageId: `ap-msg-${randomUUID()}`,
+        webhookId: `evt-${randomUUID()}`,
+      };
+      context.mocks.clerk.users.getOrganizationMembershipList.mockRejectedValueOnce(
+        new Error("Directory unavailable"),
+      );
+      await agentPhone.postAgentPhoneInboundMessage(message, [500]);
+      expect(sends).toHaveLength(0);
+      await agentPhone.postAgentPhoneInboundMessage(message);
+      const status =
+        channel === "whatsapp"
+          ? await whatsappLink(member)
+          : await integrations.getAgentPhoneLinkStatus(member);
+      expect(status).toMatchObject({ linked: true, phoneHandle: from });
+      const confirmations = sends.length;
+      expect(confirmations).toBeGreaterThan(0);
+      await agentPhone.postAgentPhoneInboundMessage(message);
+      expect(sends).toHaveLength(confirmations);
+    },
+  );
+
   it("rejects an outstanding code when membership ended before redemption", async () => {
     sharedNumber();
     const member = await whatsappMember();
