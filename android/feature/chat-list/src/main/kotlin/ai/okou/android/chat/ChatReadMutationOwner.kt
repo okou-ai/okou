@@ -211,10 +211,13 @@ internal class ChatReadMutationOwner(
     }
 
     private fun releasePending(threadId: String, confirmation: ReadConfirmation? = null) {
-        val confirmedReads =
-            if (confirmation?.receiptCoversIntent == true) mapOf(threadId to confirmation.intent)
-            else emptyMap()
-        mutable.publish(mutable.value.releasePendingRowAction(threadId), confirmedReads)
+        val confirmedUnread =
+            confirmation?.receiptCoversIntent == true &&
+                confirmation.intent.action == ChatRowAction.MarkUnread
+        mutable.publish(
+            mutable.value.releasePendingRowAction(threadId),
+            if (confirmedUnread) setOf(threadId) else emptySet(),
+        )
     }
 
     private suspend fun writeReadIntent(
@@ -282,8 +285,16 @@ internal class ChatReadMutationOwner(
         }
         val unconfirmedInverse =
             if (!received) readConfirmations[threadId].unconfirmedInverseOf(intent) else null
+        // Both responses were lost. The newer read changes the dot, but it cannot
+        // settle the earlier unread write or enable its previous Undo.
+        val projected =
+            if (unconfirmedInverse?.action == ChatRowAction.MarkUnread) {
+                ChatReadIntent(intent.action, intent.through, verifyingUnread = true).also {
+                    mutable.value = mutable.value.discardReadIntent(threadId, intent, it)
+                }
+            } else intent
         return ReadConfirmation(
-                intent,
+                projected,
                 received,
                 alreadySatisfied = alreadySatisfied,
                 unconfirmedInverse = unconfirmedInverse,
@@ -507,7 +518,8 @@ internal class ChatReadMutationOwner(
 
     data class ReconciledIndicators(
         val indicators: Indicators,
-        val confirmedReads: Map<String, ChatReadIntent>,
+        val settled: Set<String>,
+        val confirmedUnread: Set<String>,
     )
 
     fun reconcileIndicators(
@@ -519,7 +531,13 @@ internal class ChatReadMutationOwner(
             indicatorReadReceipts.entries.fold(result) { status, (id, watermark) ->
                 status.acknowledgeUnread(id, watermark)
             }
-        val confirmedReads = mutableMapOf<String, ChatReadIntent>()
+        val settled = mutableSetOf<String>()
+        val confirmedUnread = mutableSetOf<String>()
+        val visible = mutable.value.readIntents
+        fun confirm(id: String, intent: ChatReadIntent) {
+            if (visible[id] === intent) settled.add(id)
+            if (intent.action == ChatRowAction.MarkUnread) confirmedUnread.add(id)
+        }
         for ((id, confirmation) in eligible) {
             if (readConfirmations[id] !== confirmation) continue
             val inverse = confirmation.unconfirmedInverse
@@ -539,8 +557,10 @@ internal class ChatReadMutationOwner(
                             reconciled = reconciled.acknowledgeUnread(id, chatTimestamp(cursor))
                         matches
                     } else {
-                        if (inverse.matchesReadCursor(cursor))
+                        if (inverse.matchesReadCursor(cursor)) {
+                            confirm(id, inverse)
                             confirmation.unconfirmedInverse = null
+                        }
                         false
                     }
                 } == true
@@ -554,10 +574,10 @@ internal class ChatReadMutationOwner(
                         } == true)
             confirmation.confirmedByReadback = confirmed && !confirmation.receiptCoversIntent
             if (!confirmed) continue
-            confirmedReads[id] = confirmation.intent
+            confirm(id, confirmation.intent)
             readConfirmations.remove(id)
         }
-        return ReconciledIndicators(reconciled, confirmedReads)
+        return ReconciledIndicators(reconciled, settled, confirmedUnread)
     }
 }
 

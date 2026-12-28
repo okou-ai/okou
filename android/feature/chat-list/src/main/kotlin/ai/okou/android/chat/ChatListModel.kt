@@ -73,6 +73,7 @@ internal class ChatReadIntent(
     val action: ChatRowAction,
     val through: String?,
     val undoRequest: ChatRowUndo? = null,
+    val verifyingUnread: Boolean = action == ChatRowAction.MarkUnread,
 ) {
     // Indicators use the server's fixed-width UTC ISO timestamps.
     // A locally marked unread row can still lack a server watermark on the next action.
@@ -2039,7 +2040,7 @@ class ChatListModel(
                     )
                 val unreadConfirmedAt = wallMillis()
                 val state = mutable.value
-                val (reconciled, confirmedReads) =
+                val (reconciled, settled, confirmedUnread) =
                     readMutations.reconcileIndicators(eligible, result, checkedCursors)
                 resetIndicatorReadFailures()
                 mutable.publish(
@@ -2050,15 +2051,10 @@ class ChatListModel(
                         indicatorsSkeletonStartedAt = null,
                         indicatorsRefreshFailureOrder = null,
                         cachedUnread = null,
-                        readIntents =
-                            if (confirmedReads.isEmpty()) state.readIntents
-                            else
-                                state.readIntents.filterNot { (id, intent) ->
-                                    confirmedReads[id] === intent
-                                },
+                        readIntents = state.readIntents - settled,
                         confirmationRevision = state.confirmationRevision + 1,
                     ),
-                    confirmedReads,
+                    confirmedUnread,
                 )
                 unreadCacheWrites.trySend(CachedUnread(unreadConfirmedAt, reconciled.unreadAt))
             } catch (superseded: ChatDependencyRetry.Superseded) {

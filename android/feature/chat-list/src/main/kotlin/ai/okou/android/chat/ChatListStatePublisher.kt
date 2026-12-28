@@ -13,13 +13,14 @@ internal class ChatListStatePublisher(initialFilter: ChatListFilter) {
         get() = state.value
         set(next) = publish(next)
 
-    fun publish(next: ChatListUiState, confirmedReads: Map<String, ChatReadIntent> = emptyMap()) {
+    fun publish(next: ChatListUiState, confirmedUnread: Set<String> = emptySet()) {
         state.update { previous ->
             fun retain(undo: ChatRowUndo?): ChatRowUndo? {
                 if (undo == null || undo.isApplying) return undo
                 // A cursor can confirm the inverse even if the bounded unread list omits
                 // this chat or a newer intent already controls its display.
-                if (confirmedReads[undo.threadId]?.action == undo.inverse) return null
+                if (undo.action == ChatRowAction.MarkRead && undo.threadId in confirmedUnread)
+                    return null
                 if (next.isUndoBlocked(undo)) return undo
                 return undo.takeIf { next.undoApplies(it, previous) }
             }
@@ -43,9 +44,11 @@ internal fun ChatListUiState.withUndo(
 internal fun ChatListUiState.releasePendingRowAction(threadId: String) =
     copy(pendingRowActions = pendingRowActions - threadId)
 
-// A lost Mark Unread response can leave the inverse projected until verification finishes.
+// A later Mark Read can own the display while the earlier Mark Unread is still unverified.
 internal fun ChatListUiState.isUndoBlocked(undo: ChatRowUndo) =
-    undo.threadId in pendingRowActions || readIntents[undo.threadId]?.action == undo.inverse
+    undo.threadId in pendingRowActions ||
+        (undo.action == ChatRowAction.MarkRead &&
+            readIntents[undo.threadId]?.verifyingUnread == true)
 
 internal fun ChatListUiState.undoApplies(
     undo: ChatRowUndo,

@@ -629,7 +629,14 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
     }
 
     @Test
-    fun rejectedReadDoesNotRestoreAnUnreadActionWhoseVerificationAlreadyFinished() = runTest {
+    fun rejectedReadDoesNotRestoreAnUnreadActionWhoseVerificationAlreadyFinished() =
+        checkOverlappingReads(loseSecondResponse = false)
+
+    @Test
+    fun twoLostResponsesKeepUndoDisabledUntilTheCursorResolvesTheEarlierUnread() =
+        checkOverlappingReads(loseSecondResponse = true)
+
+    private fun checkOverlappingReads(loseSecondResponse: Boolean) = runTest {
         for (unreadConfirmed in listOf(false, true)) {
             val service =
                 Service().apply {
@@ -652,15 +659,22 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
                 runRowAction(model, Action.MarkUnread)
                 assertTrue(model.isUnread())
                 runRowAction(model, Action.MarkRead)
-                complete(verification, EmptyIndicators, settle = true)
+                if (loseSecondResponse) {
+                    reject(nextRead, lostResponse())
+                    assertTrue(model.state.pendingRowActions.isEmpty())
+                    assertSame(offer, model.state.rowUndo)
+                } else complete(verification, EmptyIndicators, settle = true)
                 assertFalse(model.isUnread())
                 assertFalse(model.undoRowAction(offer))
 
-                reject(nextRead, httpError(400), settle = true)
+                if (loseSecondResponse) complete(verification, EmptyIndicators, settle = true)
+                else reject(nextRead, httpError(400), settle = true)
                 assertEquals(Action.MarkRead, model.state.failedRowAction?.action)
                 assertFalse(model.isUnread())
-                if (unreadConfirmed) assertNull(model.state.rowUndo)
-                else {
+                if (unreadConfirmed) {
+                    assertNull(model.state.rowUndo)
+                    assertFalse(model.undoRowAction(offer))
+                } else {
                     assertSame(offer, model.state.rowUndo)
                     service.unreadWrite = { ReadState(null) }
                     service.statusRead = { unreadIndicators() }
