@@ -543,5 +543,5 @@ truncation warnings, or local problems inside a screen or panel without using
 - **Android:** Borderless flat `TonalFill` card (`12 × 8dp` padding) aligned to
   the content column.
 - **iOS:** `0.5pt` hairline card on the page/card surface at `16pt` corners,
-  with muted `.status` text or `foreground` `.problem` text and `Footnote`
-  SemiBold text actions.
+  with muted status text or `foreground` problem text and `Footnote` SemiBold
+  text actions.
