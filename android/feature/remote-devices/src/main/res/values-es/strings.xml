@@ -89,6 +89,8 @@
     <string name="computers_policy_allow_30d">Permitir durante 30 días</string>
     <string name="computers_policy_active">Acceso parcial</string>
     <string name="computers_policy_blocked">Bloqueado</string>
+    <string name="computers_policy_syncing">Guardado, sincronizando…</string>
+    <string name="computers_policy_unconfirmed">Guardado, acceso sin confirmar</string>
     <string name="computers_policy_block">Bloquear acceso</string>
     <string name="computers_policy_stop_network">Detener acceso de red</string>
     <string name="computers_sharing">Uso compartido</string>

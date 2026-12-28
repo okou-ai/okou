@@ -575,3 +575,201 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         runStep { h.model.foregroundChanged(true) }
     }
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class RemoteDeviceDirectoryRetryTest : RemoteDeviceDirectoryFixture() {
+    private val device = ownedDevice()
+    private val now = Instant.parse("2026-12-18T12:00:00Z")
+    private val allowed =
+        device.copy(
+            services = listOf(ServicePolicy(EXEC, ALLOW), ServicePolicy(FS, ALLOW)),
+            resourcePolicy = RemoteDeviceResourcePolicy(ALLOW),
+        )
+
+    private fun RemoteDeviceDirectoryUiState.policy() =
+        checkNotNull(deviceById(device.id)).displayedPolicy(now)
+
+    @Test
+    fun invalidationDuringBackoffKeepsDirectoryRetrySchedule() =
+        assertDirectoryRetrySchedule(listOf(device)) { h -> invalidateDevices(h) }
+
+    @Test
+    fun confirmedRenameDuringBackoffKeepsDirectoryRetrySchedule() =
+        assertDirectoryRetrySchedule(listOf(device.copy(displayName = "Studio Pro"))) { h ->
+            h.service.renameHandler = { _, _ -> "Studio Pro" }
+            assertEquals(RemoteDeviceMutationResult.Succeeded, renameAndRun(h, device.id, "Pro"))
+        }
+
+    @Test
+    fun deletingFromInvalidatedDirectoryKeepsRetrySchedule() =
+        assertDirectoryRetrySchedule(emptyList()) { h ->
+            assertEquals(RemoteDeviceMutationResult.Succeeded, deleteAndRun(h, device.id))
+        }
+
+    private fun assertDirectoryRetrySchedule(
+        expectedDevices: List<RemoteDeviceItem>,
+        change: suspend TestScope.(Harness) -> Unit,
+    ) = runHarness { h ->
+        openWith(h, device)
+        val attempts = mutableListOf<Long>()
+        h.service.listDevicesHandler = {
+            attempts += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        invalidateDevices(h)
+        advanceTimeBy(1_000)
+        change(h)
+        assertEquals(expectedDevices, h.ui.devices)
+
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+        assertEquals(expectedDevices, h.ui.devices)
+        assertEquals(RemoteDeviceReadFailure.Transient, h.ui.directoryFailure)
+        assertFalse(h.ui.directoryRefreshing)
+    }
+
+    @Test
+    fun accessLimitShowsFeedbackImmediatelyAndRefreshesDurationsOnScheduledRetry() =
+        runHarness { h ->
+            openWith(h, device)
+            val attempts = mutableListOf<Long>()
+            h.service.listDevicesHandler = {
+                attempts += currentTime
+                if (attempts.size == 1) throw httpError(429, retryAfter = 9)
+                listOf(device.copy(accessDurations = listOf("1h")))
+            }
+            h.model.foregroundChanged(false)
+            runStep { h.model.foregroundChanged(true) }
+            advanceTimeBy(1_000)
+            assertNotNull(h.ui.directoryConfirmedAt)
+
+            h.service.setServiceAccessHandler = { _, _, _ ->
+                throw httpError(403, "COMPUTER_ACCESS_LIMIT")
+            }
+            val grant = RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.ALWAYS)
+            runStep { h.model.changePolicy(device.id, grant) }
+            assertEquals(
+                RemoteDeviceFeedbackKind.AccessLimit,
+                h.ui.detailFeedback.single().value.kind,
+            )
+            assertNull(h.ui.directoryConfirmedAt)
+            assertEquals(RemoteDeviceControlPolicy.Ask, h.ui.policy())
+
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L), attempts)
+            assertEquals(
+                listOf(RemoteDeviceDuration.HOUR_1),
+                h.ui.deviceById(device.id)?.availableDurations,
+            )
+        }
+
+    @Test
+    fun savedGrantReplacesTheOldPolicyUntilTheScheduledReadConfirmsIt() = runHarness { h ->
+        val other = ownedDevice(id = "other")
+        openWith(h, device, other)
+        val attempts = mutableListOf<Long>()
+        h.service.listDevicesHandler = {
+            attempts += currentTime
+            if (attempts.size == 1) throw httpError(429, retryAfter = 9)
+            listOf(allowed, other)
+        }
+        invalidateDevices(h)
+        advanceTimeBy(1_000)
+        runStep {
+            h.model.changePolicy(
+                device.id,
+                RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.ALWAYS),
+            )
+        }
+        val saved = h.ui
+        advanceUntilIdle()
+        assertEquals(RemoteDeviceControlPolicy.Saved.Syncing, saved.policy())
+        assertEquals(
+            RemoteDeviceControlPolicy.Ask,
+            saved.deviceById(other.id)?.displayedPolicy(now),
+        )
+        assertTrue(saved.pendingPolicyDeviceIds.isEmpty())
+        assertNull(saved.directoryConfirmedAt)
+        assertEquals(listOf(0L, 9_000L), attempts)
+        assertEquals(RemoteDeviceControlPolicy.Allow(null), h.ui.policy())
+    }
+
+    @Test
+    fun savedBlockStaysUnconfirmedAfterExhaustionUntilTheNextSuccessfulRead() = runHarness { h ->
+        openWith(h, allowed)
+        val attempts = mutableListOf<Long>()
+        h.service.listDevicesHandler = {
+            attempts += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        invalidateDevices(h)
+        advanceTimeBy(1_000)
+        runStep { h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Deny) }
+        val saved = h.ui
+        advanceUntilIdle()
+        assertEquals(RemoteDeviceControlPolicy.Saved.Syncing, saved.policy())
+        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+        assertEquals(RemoteDeviceControlPolicy.Saved.Unconfirmed, h.ui.policy())
+        assertTrue(h.ui.pendingPolicyDeviceIds.isEmpty())
+
+        val refreshed = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { refreshed.await() }
+        invalidateDevices(h)
+        val retrying = h.ui
+        runStep { refreshed.complete(listOf(device)) }
+        assertEquals(RemoteDeviceControlPolicy.Saved.Syncing, retrying.policy())
+        assertEquals(RemoteDeviceControlPolicy.Ask, h.ui.policy())
+    }
+
+    @Test
+    fun stoppingNetworkAccessDoesNotEnableControlOnAForwardOnlyComputer() = runHarness { h ->
+        val networkOnly =
+            ownedDevice(services = listOf(ServicePolicy(FORWARD, ALLOW)), resourcePolicy = null)
+        openWith(h, networkOnly)
+        val refresh = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { refresh.await() }
+        runStep { h.model.changePolicy(networkOnly.id, RemoteDevicePolicyChoice.StopNetwork) }
+        val saved = h.ui
+        runStep { refresh.completeExceptionally(httpError(403)) }
+        assertEquals(RemoteDeviceControlPolicy.Saved.Syncing, saved.policy())
+        assertNull(saved.deviceById(networkOnly.id)?.controlPolicy(now))
+        assertNull(h.ui.devices)
+    }
+
+    @Test
+    fun renameSupersedesInFlightReadBeforeItCanRestoreTheOldName() = runHarness { h ->
+        openWith(h, device)
+        val stale = CompletableDeferred<List<RemoteDeviceItem>>()
+        val replacement = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { withContext(NonCancellable) { stale.await() } }
+        invalidateDevices(h)
+
+        h.service.listDevicesHandler = { replacement.await() }
+        val result = renameAndRun(h, device.id, "Studio Pro")
+        runStep { stale.complete(listOf(device)) }
+        assertEquals(RemoteDeviceMutationResult.Succeeded, result)
+        assertEquals(3, h.service.listCalls)
+        assertEquals("Studio Pro", h.ui.deviceById(device.id)?.displayName)
+        assertTrue(h.ui.directoryRefreshing)
+
+        runStep { replacement.complete(listOf(device.copy(displayName = "Work Mac"))) }
+        assertEquals("Work Mac", h.ui.deviceById(device.id)?.displayName)
+        assertFalse(h.ui.directoryRefreshing)
+    }
+
+    @Test
+    fun reopeningAfterRenameDoesNotInheritThePreviousRetry() = runHarness { h ->
+        openWith(h, device)
+        h.service.listDevicesHandler = { throw httpError(429, retryAfter = 9) }
+        invalidateDevices(h)
+        advanceTimeBy(1_000)
+        assertEquals(RemoteDeviceMutationResult.Succeeded, renameAndRun(h, device.id, "Studio Pro"))
+        runStep { h.model.setOpen(open = false) }
+
+        val current = device.copy(displayName = "Work Mac")
+        openWith(h, current)
+        assertEquals(listOf(current), h.ui.devices)
+        advanceUntilIdle()
+        assertEquals(3, h.service.listCalls)
+    }
+}

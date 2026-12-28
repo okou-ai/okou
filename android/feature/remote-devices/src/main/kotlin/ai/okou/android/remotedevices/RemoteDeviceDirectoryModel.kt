@@ -814,8 +814,9 @@ class RemoteDeviceDirectoryModel(
             retryUnexecutedWrite(canWrite = ::canWrite) {
                 service.setServiceAccess(deviceId, device.primaryAccessTarget, choice)
             }
+            invalidateDirectory(savedPolicyDeviceId = deviceId)
             onDirectoryMutated()
-            refreshDirectoryAfterMutation()
+            refreshDirectoryAfterMutation(invalidate = false)
         }
     }
 
@@ -999,7 +1000,7 @@ class RemoteDeviceDirectoryModel(
             )
         }
         if (replaceRead) {
-            directoryRead.replace()
+            refreshDirectoryAfterMutation(invalidate = false)
         }
         recheckInteractiveSessions()
         onDirectoryMutated()
@@ -1130,10 +1131,20 @@ class RemoteDeviceDirectoryModel(
         active.forEach { it.cancel() }
     }
 
-    private fun invalidateDirectory() {
+    private fun invalidateDirectory(savedPolicyDeviceId: String? = null) {
         directoryInvalidationVersion++
         checkedHosts = null
-        mutableState.update { it.copy(directoryConfirmedAt = null) }
+        mutableState.update { state ->
+            val devices =
+                if (savedPolicyDeviceId == null) state.devices
+                else
+                    state.devices?.map { device ->
+                        if (device.id == savedPolicyDeviceId)
+                            device.copy(savedPolicy = RemoteDeviceControlPolicy.Saved.Syncing)
+                        else device
+                    }
+            state.copy(devices = devices, directoryConfirmedAt = null)
+        }
     }
 
     private fun refreshDirectoryAfterMutation(invalidate: Boolean = true) {
@@ -1141,7 +1152,7 @@ class RemoteDeviceDirectoryModel(
             invalidateDirectory()
         }
         if (canLoad()) {
-            directoryRead.replace()
+            directoryRead.replace(keepScheduledRetry = true)
         }
     }
 
@@ -1160,12 +1171,21 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
+    private fun List<RemoteDeviceItem>.withSavedPolicyStatus(
+        status: RemoteDeviceControlPolicy.Saved,
+    ) = map {
+        if (it.savedPolicy == null) it else it.copy(savedPolicy = status)
+    }
+
     private fun markDirectoryRefreshStarted() {
         if (checkedHosts?.version == invalidationVersionAtReadStart) checkedHosts = null
         accessAtReadStart = mutableState.value.recentAccess.values.maxOrNull() ?: 0
         val startedAt = markContentReadStart(snapshotClock)
         mutableState.update {
             it.copy(
+                devices =
+                    if (it.directoryFailure == null) it.devices
+                    else it.devices?.withSavedPolicyStatus(RemoteDeviceControlPolicy.Saved.Syncing),
                 directoryRefreshing = true,
                 directoryStartedAt = it.directoryStartedAt ?: startedAt,
                 directoryFailure = if (it.devices == null) null else it.directoryFailure,
@@ -1215,7 +1235,12 @@ class RemoteDeviceDirectoryModel(
         val feedbackOrder = nextPaneFeedbackOrder()
         mutableState.update { current ->
             current.copy(
-                devices = if (denied) null else current.devices,
+                devices =
+                    if (denied) null
+                    else
+                        current.devices?.withSavedPolicyStatus(
+                            RemoteDeviceControlPolicy.Saved.Unconfirmed,
+                        ),
                 setup = if (denied) null else current.setup,
                 directoryConfirmedAt = if (denied) null else current.directoryConfirmedAt,
                 directoryRefreshing = false,

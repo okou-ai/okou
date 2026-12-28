@@ -113,6 +113,7 @@ private fun FolderAccessStatus(
         AndroidNodeHostStatus.Online -> {
             val label =
                 when (policy) {
+                    is RemoteDeviceControlPolicy.Saved -> policy.label()
                     RemoteDeviceControlPolicy.Deny -> R.string.computers_policy_blocked
                     RemoteDeviceControlPolicy.Ask -> UiR.string.okou_access_ask_each_time
                     else -> return

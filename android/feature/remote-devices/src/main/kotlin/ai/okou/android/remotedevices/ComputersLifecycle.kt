@@ -97,19 +97,21 @@ fun remoteDeviceSummaryText(
 ): String =
     joinStatus(
         remoteDeviceStatusLine(device, presence, dates),
-        device.controlPolicy(now)?.let { remoteDeviceControlPolicyLabel(it, now, dates) },
+        device.displayedPolicy(now)?.let { remoteDeviceControlPolicyLabel(it, now, dates) },
     )
 
-/** iOS `ComputerAccessSummary`: what the agent may do on its own now, or null when it must ask. */
+/** Show active access or a saved change while the effective policy is still unknown. */
 @Composable
 internal fun remoteDeviceActiveAccessText(
     device: RemoteDeviceItem,
     now: Instant,
     dates: LocalActivityDates,
 ): String? {
-    val policy = device.controlPolicy(now)
+    val policy = device.displayedPolicy(now)
     return when {
-        policy is RemoteDeviceControlPolicy.Allow || policy == RemoteDeviceControlPolicy.Partial ->
+        policy is RemoteDeviceControlPolicy.Allow ||
+            policy is RemoteDeviceControlPolicy.Saved ||
+            policy == RemoteDeviceControlPolicy.Partial ->
             joinStatus(
                 stringResource(R.string.computers_agent_access),
                 remoteDeviceControlPolicyLabel(policy, now, dates),
@@ -121,6 +123,13 @@ internal fun remoteDeviceActiveAccessText(
 
 private fun joinStatus(vararg parts: String?): String =
     parts.filterNot { it.isNullOrEmpty() }.joinToString(" · ")
+
+@StringRes
+internal fun RemoteDeviceControlPolicy.Saved.label(): Int =
+    when (this) {
+        RemoteDeviceControlPolicy.Saved.Syncing -> R.string.computers_policy_syncing
+        RemoteDeviceControlPolicy.Saved.Unconfirmed -> R.string.computers_policy_unconfirmed
+    }
 
 /** iOS `ChatComputer.Access.title`: the hour access ends, with its day when that is not today. */
 @Composable
@@ -148,6 +157,7 @@ internal fun remoteDeviceControlPolicyLabel(
             }
         }
         RemoteDeviceControlPolicy.Partial -> stringResource(R.string.computers_policy_active)
+        is RemoteDeviceControlPolicy.Saved -> stringResource(policy.label())
         RemoteDeviceControlPolicy.Deny -> stringResource(R.string.computers_policy_blocked)
         RemoteDeviceControlPolicy.Ask -> stringResource(UiR.string.okou_access_ask_each_time)
     }

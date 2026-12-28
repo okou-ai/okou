@@ -92,6 +92,8 @@
     <string name="computers_policy_allow_30d">Allow for 30 days</string>
     <string name="computers_policy_active">Partial access</string>
     <string name="computers_policy_blocked">Blocked</string>
+    <string name="computers_policy_syncing">Saved, syncing…</string>
+    <string name="computers_policy_unconfirmed">Saved, access unconfirmed</string>
     <string name="computers_policy_block">Block access</string>
     <string name="computers_policy_stop_network">Stop network access</string>
     <string name="computers_sharing">Sharing</string>

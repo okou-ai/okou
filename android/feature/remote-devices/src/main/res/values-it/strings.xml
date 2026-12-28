@@ -89,6 +89,8 @@
     <string name="computers_policy_allow_30d">Consenti per 30 giorni</string>
     <string name="computers_policy_active">Accesso parziale</string>
     <string name="computers_policy_blocked">Bloccato</string>
+    <string name="computers_policy_syncing">Salvato, sincronizzazione…</string>
+    <string name="computers_policy_unconfirmed">Salvato, accesso non confermato</string>
     <string name="computers_policy_block">Blocca accesso</string>
     <string name="computers_policy_stop_network">Interrompi accesso di rete</string>
     <string name="computers_sharing">Condivisione</string>
