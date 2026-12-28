@@ -31,6 +31,7 @@ import {
   ExternalLink,
   LogOut,
   Maximize,
+  Minimize,
   Monitor,
   MousePointer2,
   X,
@@ -632,9 +633,11 @@ export function StandaloneDesktop({
 export function RemotePanelActions({
   href,
   onClose,
+  fullscreen,
 }: {
   readonly href?: string;
   readonly onClose: () => void;
+  readonly fullscreen?: { active: boolean; toggle: () => void };
 }) {
   const { t } = useTranslation();
   const popoutLabel = t(($) => {
@@ -651,7 +654,11 @@ export function RemotePanelActions({
               target="_blank"
               rel="noopener noreferrer"
               aria-label={popoutLabel}
-              onClick={onClose}
+              onClick={() => {
+                if (!window.okouDesktop) {
+                  onClose();
+                }
+              }}
             >
               <ExternalLink size={16} />
             </a>
@@ -665,9 +672,15 @@ export function RemotePanelActions({
         variant="quiet"
         size="icon-sm"
         aria-label={t(($) => {
-          return $.remoteDesktop.fullscreen;
+          return fullscreen?.active
+            ? $.artifacts.actions.exitFullscreen
+            : $.remoteDesktop.fullscreen;
         })}
         onClick={(event) => {
+          if (fullscreen) {
+            fullscreen.toggle();
+            return;
+          }
           const panel = event.currentTarget.closest("section");
           if (panel) {
             detach(
@@ -680,7 +693,7 @@ export function RemotePanelActions({
           }
         }}
       >
-        <Maximize size={16} />
+        {fullscreen?.active ? <Minimize size={16} /> : <Maximize size={16} />}
       </Button>
       <Button
         showTooltip

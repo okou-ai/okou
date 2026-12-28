@@ -10,6 +10,8 @@ import {
 } from "./chat-message-experience-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
@@ -27,6 +29,7 @@ import { expect, test, vi } from "vitest";
 import { FitAddon } from "ghostty-web";
 import {
   click,
+  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
@@ -1690,6 +1693,105 @@ test.each([true, false])(
     );
     expect(queryFastControl("tab", "Agent")).toBeNull();
     expect(requests).toStrictEqual([]);
+  },
+);
+
+async function openMacAgent() {
+  desktop();
+  const connectionId = crypto.randomUUID();
+  const threadId = context.resourceId;
+  mockChatLifecycle(context, { threadId });
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({
+    context,
+    path: `/chats/${threadId}?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=two`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  const keyboard = await within(panel).findByLabelText("Terminal input");
+  await waitFor(() => {
+    expect(keyboard).toHaveFocus();
+  });
+  return { panel, keyboard, requests, connectionId };
+}
+
+test("opening the Agent separately on Mac preserves the current chat, draft and attached session", async () => {
+  const { panel, keyboard, connectionId } = await openMacAgent();
+  const editor = await findComposerEditor();
+  await fill(editor, "Unsent notes");
+  const chat = location.href;
+  const link = await findFastControl("link", "Open in a new tab", panel);
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&localAgent=${connectionId}&session=two`,
+  );
+  // Electron handles the browser default after the click bubbles past the router.
+  const activation = context.mocks.deferred<boolean>();
+  document.addEventListener(
+    "click",
+    (event) => {
+      activation.resolve(event.defaultPrevented);
+      event.preventDefault();
+    },
+    { once: true, signal: context.signal },
+  );
+  click(link);
+  await expect(activation.promise).resolves.toBeFalsy();
+  expect(location.href).toBe(chat);
+  await expect(findComposerEditor()).resolves.toHaveTextContent("Unsent notes");
+  expect(keyboard).toBeInTheDocument();
+});
+
+test.each(["allowed", "denied", "unavailable"] as const)(
+  "Mac Agent keeps the same live session when fullscreen is %s",
+  async (permission) => {
+    context.mocks.browser.fullscreen(permission);
+    const { panel, keyboard, requests } = await openMacAgent();
+    const large = { cols: 168, rows: 55 };
+    const small = { cols: 86, rows: 43 };
+    installTerminalStyles();
+    // Happy DOM has no layout engine. Size the terminal from the browser's
+    // fullscreen element or the real viewport positioning of the panel.
+    vi.spyOn(FitAddon.prototype, "proposeDimensions").mockImplementation(() => {
+      return document.fullscreenElement === panel ||
+        getComputedStyle(panel.parentElement!).position === "fixed"
+        ? large
+        : small;
+    });
+    click(await findFastControl("button", "Toggle full screen", panel));
+    const exit = await findFastControl("button", "Exit fullscreen", panel);
+    expect(document.fullscreenElement).toBe(
+      permission === "allowed" ? panel : null,
+    );
+    await waitFor(() => {
+      expect(requests.at(-1)).toMatchObject({ type: "resize", ...large });
+    });
+    if (permission === "denied") {
+      fireEvent.keyDown(keyboard, { key: "Escape" });
+    } else {
+      click(exit);
+    }
+    await findFastControl("button", "Toggle full screen", panel);
+    expect(document.fullscreenElement).toBeNull();
+    await waitFor(() => {
+      expect(requests.at(-1)).toMatchObject({ type: "resize", ...small });
+    });
+    expect(keyboard).toBeInTheDocument();
+    fireEvent.input(keyboard, { target: { value: "next" } });
+    await waitFor(() => {
+      expect(requests).toStrictEqual([
+        { type: "list" },
+        { type: "attach", name: "two" },
+        { type: "resize", id: expect.any(String), ...large },
+        { type: "resize", id: expect.any(String), ...small },
+        { type: "input", id: expect.any(String), data: "next" },
+      ]);
+    });
   },
 );
 

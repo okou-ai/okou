@@ -1,6 +1,6 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
-import { onRef, settle } from "./utils.ts";
+import { onRef, settle, waitForAnimationFrame } from "./utils.ts";
 
 type FullscreenMode = "windowed" | "native" | "immersive";
 
@@ -10,8 +10,9 @@ const focusExitButtonRef$ = onRef(
   }),
 );
 
-export function createArtifactViewerFullscreenSignals(
+export function createViewerFullscreenSignals(
   overlayOpen$: Computed<boolean>,
+  resizePanel$?: Command<void, []>,
 ) {
   const internalMode$ = state<FullscreenMode>("windowed");
   const internalContainer$ = state<HTMLElement | null>(null);
@@ -27,9 +28,13 @@ export function createArtifactViewerFullscreenSignals(
   );
 
   const close$ = command(({ get, set }, signal: AbortSignal) => {
+    const immersive = get(internalMode$) === "immersive";
     set(internalMode$, "windowed");
     animationFrame(
       () => {
+        if (immersive && resizePanel$) {
+          set(resizePanel$);
+        }
         if (!get(overlayOpen$)) {
           get(internalTrigger$)?.focus({ preventScroll: true });
         }
@@ -61,6 +66,7 @@ export function createArtifactViewerFullscreenSignals(
         (event) => {
           if (
             event.key === "Escape" &&
+            !event.isComposing &&
             !event.defaultPrevented &&
             !get(overlayOpen$) &&
             get(internalMode$) === "immersive"
@@ -91,15 +97,22 @@ export function createArtifactViewerFullscreenSignals(
     ) {
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(container.requestFullscreen(), signal);
-      if (!result.ok) {
-        // Browsers may reject fullscreen even when the API is available.
-        set(internalMode$, "immersive");
-      } else if (container.ownerDocument.fullscreenElement === container) {
-        set(internalMode$, "native");
+      if (get(internalContainer$) !== container) {
+        return;
       }
-    } else {
-      // Mobile browsers without Fullscreen API still get the full viewport.
-      set(internalMode$, "immersive");
+      if (result.ok) {
+        if (container.ownerDocument.fullscreenElement === container) {
+          set(internalMode$, "native");
+        }
+        return;
+      }
+    }
+    // A missing or denied API still allows expansion within the page.
+    set(internalMode$, "immersive");
+    if (resizePanel$) {
+      await waitForAnimationFrame(signal);
+      signal.throwIfAborted();
+      set(resizePanel$);
     }
   });
 

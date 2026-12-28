@@ -8,6 +8,7 @@ import { createResourceMonitor } from "./node-resources.ts";
 import { createDesktopSignals } from "./remote-desktop.ts";
 import { agentPanel } from "./remote-agent.ts";
 import { createTerminalSignals } from "./remote-terminal.ts";
+import { createViewerFullscreenSignals } from "./viewer-fullscreen.ts";
 
 export const remotePanel$ = computed((get): RemotePanelTarget | null => {
   const params = get(panelSearchParams$);
@@ -79,6 +80,19 @@ function createNodePanel() {
     }
   });
   return {
+    fullscreen: createViewerFullscreenSignals(
+      computed((get) => {
+        return get(agentPanel.dialog$) !== null;
+      }),
+      // In-page expansion changes the terminal grid without a native fullscreenchange.
+      command(({ get, set }) => {
+        if (get(tab$) === "agent") {
+          set(agentPanel.resize$);
+        } else if (get(tab$) === "terminal") {
+          set(terminal.resize$);
+        }
+      }),
+    ),
     setup$: command(async ({ get, set }, signal: AbortSignal) => {
       const id = get(remotePanel$)?.connectionId;
       if (!id) {

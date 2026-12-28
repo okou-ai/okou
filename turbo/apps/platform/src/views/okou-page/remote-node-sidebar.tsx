@@ -1,5 +1,6 @@
 import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
+import { useTogglePanelFullscreen } from "./use-panel-actions.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { agentPanel } from "../../signals/remote-agent.ts";
@@ -7,6 +8,7 @@ import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
   Button,
+  FullscreenPanel,
   panelHeaderClassName,
   cn,
   panelSurfaceClassName,
@@ -287,8 +289,41 @@ interface SidebarProps {
 
 export function RemoteNodeSidebar(props: SidebarProps) {
   const target = useGet(remotePanel$);
+  const mode = useGet(nodePanel.fullscreen.mode$);
+  const toggle = useTogglePanelFullscreen(
+    mode === "windowed"
+      ? nodePanel.fullscreen.enter$
+      : nodePanel.fullscreen.exit$,
+  );
   return target?.connectionId === props.connectionId ? (
-    <NodePanel key={target.connectionId} {...props} />
+    <FullscreenPanel
+      fullscreen={mode === "immersive"}
+      onKeyDownCapture={(event) => {
+        // Consume Escape before the terminal can forward it to the Agent.
+        if (
+          mode === "immersive" &&
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
+          event.keyCode !== 229 &&
+          event.target instanceof Element &&
+          event.currentTarget.contains(event.target) &&
+          !event.target.closest(
+            '[role="menu"], [role="dialog"], [role="listbox"]',
+          )
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          toggle();
+        }
+      }}
+    >
+      <NodePanel
+        key={target.connectionId}
+        {...props}
+        fullscreen={{ active: mode !== "windowed", toggle }}
+      />
+    </FullscreenPanel>
   ) : null;
 }
 
@@ -382,7 +417,14 @@ function NodeControls({
   );
 }
 
-function NodePanel({ connectionId, onClose }: SidebarProps) {
+function NodePanel({
+  connectionId,
+  onClose,
+  fullscreen,
+}: SidebarProps & {
+  readonly fullscreen: { active: boolean; toggle: () => void };
+}) {
+  const containerRef = useSet(nodePanel.fullscreen.containerRef$);
   const node = useNode(connectionId);
   const { title, terminal, desktop, agent, device, kind, native } = node;
   const cwd = useGet(nodePanel.cwd$);
@@ -406,6 +448,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
   }
   return (
     <section
+      ref={containerRef}
       aria-label={title}
       className={cn(panelSurfaceClassName, "@container")}
     >
@@ -420,7 +463,11 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
         </h2>
         <NodeStats />
         <div className="ml-auto flex shrink-0">
-          <RemotePanelActions href={href} onClose={onClose} />
+          <RemotePanelActions
+            href={href}
+            onClose={onClose}
+            fullscreen={fullscreen}
+          />
         </div>
       </header>
       <Tabs

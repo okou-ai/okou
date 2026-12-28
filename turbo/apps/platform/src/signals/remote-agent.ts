@@ -67,6 +67,7 @@ function createAgentPanel(location: "sidebar" | "standalone") {
   const phase$ = state<Phase>("connecting");
   const dialog$ = state<Dialog | null>(null);
   const input = createTerminalInput<AgentAction>();
+  const screen$ = state<ReturnType<typeof createScreen> | null>(null);
 
   const resetView$ = command(({ set }, phase: StreamPhase) => {
     set(dialog$, null);
@@ -117,6 +118,7 @@ function createAgentPanel(location: "sidebar" | "standalone") {
   );
 
   const run$ = createAgentReader({
+    screen$,
     session$,
     input,
     phase$,
@@ -127,6 +129,9 @@ function createAgentPanel(location: "sidebar" | "standalone") {
   const connection = createTerminalStream("agent", location, run$, resetView$);
   return Object.freeze({
     mount$: connection.mount$,
+    resize$: command(({ get }) => {
+      get(screen$)?.resize();
+    }),
     close$: connection.close$,
     reconnect$: connection.open$,
     view$: computed((get) => {
@@ -219,6 +224,7 @@ function agentRequests(channel: ReturnType<typeof agentChannel>) {
 }
 
 function createAgentReader({
+  screen$,
   session$,
   input,
   phase$,
@@ -226,6 +232,7 @@ function createAgentReader({
   attach$,
   clearSelection$,
 }: {
+  screen$: State<ReturnType<typeof createScreen> | null>;
   session$: Computed<string | undefined>;
   input: ReturnType<typeof createTerminalInput<AgentAction>>;
   phase$: State<Phase>;
@@ -257,6 +264,10 @@ function createAgentReader({
         controlledId,
         signal,
       );
+      set(screen$, screen);
+      signal.addEventListener("abort", () => {
+        set(screen$, null);
+      });
       async function receive() {
         set(input.send$, { type: "list" });
         while (!signal.aborted) {

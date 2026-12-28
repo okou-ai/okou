@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { tagArtifactSignIn } from "@okouai/core/artifact-referral";
-import { createArtifactViewerFullscreenSignals } from "./artifact-viewer-fullscreen.ts";
+import { createViewerFullscreenSignals } from "./viewer-fullscreen.ts";
 import { createAttachmentPreviewSignals } from "./attachment-resource-url.ts";
 import { clerk$ } from "./auth.ts";
 import { classifyChatAttachment } from "./chat-page/parse-body-blocks.ts";
@@ -107,7 +107,7 @@ export function createSharedArtifactViewerSignals() {
   const diagram = createArtifactDiagramPreviewSignals();
   return {
     imageCanvas: createZoomableImageCanvasSignals(),
-    fullscreen: createArtifactViewerFullscreenSignals(diagram.visible$),
+    fullscreen: createViewerFullscreenSignals(diagram.visible$),
     // A Markdown artifact can embed a diagram, which this page presents in a
     // dialog over the artifact it belongs to.
     diagram,

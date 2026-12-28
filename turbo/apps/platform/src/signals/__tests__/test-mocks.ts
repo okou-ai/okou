@@ -487,7 +487,14 @@ export function createTestMocks(getSignal: () => AbortSignal) {
           restoreWindowProperty(window, "isSecureContext", original);
         });
       },
-      fullscreen: (): void => {
+      fullscreen: (
+        result: "allowed" | "denied" | "unavailable" = "allowed",
+      ): void => {
+        const enabled = defineWindowProperty(
+          document,
+          "fullscreenEnabled",
+          result !== "unavailable",
+        );
         const original = defineWindowProperty(
           document,
           "fullscreenElement",
@@ -497,12 +504,22 @@ export function createTestMocks(getSignal: () => AbortSignal) {
           HTMLElement.prototype,
           "requestFullscreen",
           function (this: HTMLElement) {
+            if (result === "denied") {
+              return Promise.reject(new TypeError("Fullscreen denied"));
+            }
             defineWindowProperty(document, "fullscreenElement", this);
             document.dispatchEvent(new Event("fullscreenchange"));
             return Promise.resolve();
           },
         );
+        const exit = defineWindowProperty(document, "exitFullscreen", () => {
+          defineWindowProperty(document, "fullscreenElement", null);
+          document.dispatchEvent(new Event("fullscreenchange"));
+          return Promise.resolve();
+        });
         restoreOnAbort(getSignal(), () => {
+          restoreWindowProperty(document, "fullscreenEnabled", enabled);
+          restoreWindowProperty(document, "exitFullscreen", exit);
           restoreWindowProperty(
             HTMLElement.prototype,
             "requestFullscreen",
