@@ -69,6 +69,33 @@ PLUMBING_PATTERNS = (
             r")|ai\.okou\.android://|pv-<token>|#gmail-attachment\b"
         ),
     ),
+    (
+        "raw API/wire JSON field",
+        re.compile(
+            r"`(?:"
+            r"updatedAt|createdAt|deletedAt|threadId|eventId|clientEventId"
+            r"|connectionId|accountIds|mailDraftId|batchId"
+            r")`"
+        ),
+    ),
+    (
+        "raw HTTP protocol verb",
+        re.compile(
+            r"`(?:GET|POST|PUT|PATCH|DELETE)`"
+            r"|\b(?:PUT|PATCH)\b"
+            r"|\b(?:HTTP|sends?\s+(?:a|an))\s+(?:GET|POST|DELETE)\b"
+        ),
+    ),
+)
+
+CATALOG_ONLY_PATTERNS = (
+    (
+        "Debug Catalog reference",
+        re.compile(
+            r"\b(?:Debug [Cc]atalog|Chat catalog|Design [Ss]ystem [Cc]atalog)\b"
+            r"|Catalog<[A-Za-z]+>"
+        ),
+    ),
 )
 
 
@@ -270,7 +297,11 @@ def violations(repo_root: Path) -> list[str]:
     ):
         if candidate.is_file():
             external_docs.append(candidate)
-    for docs_dir in (repo_root / "docs/android", repo_root / "docs/ios"):
+    for docs_dir in (
+        repo_root / "docs/android",
+        repo_root / "docs/ios",
+        repo_root / "docs/reviews",
+    ):
         if docs_dir.is_dir():
             external_docs.extend(sorted(docs_dir.rglob("*.md")))
     for doc in external_docs:
@@ -325,6 +356,7 @@ def violations(repo_root: Path) -> list[str]:
         text = doc.read_text(encoding="utf-8")
         # Strip real Markdown link destinations (including wrapped links) before plumbing scans.
         prose_text = _strip_link_destinations(_mask_fences(text))
+        is_feature_or_platform = len(rel.parts) >= 3 and rel.parts[2] in ("features", "platform")
         for lineno, prose in enumerate(prose_text.splitlines(), 1):
             heading_match = HEADING_RE.match(prose)
             if heading_match:
@@ -339,6 +371,12 @@ def violations(repo_root: Path) -> list[str]:
                     errors.append(
                         f"{rel}:{lineno}: disallowed {kind} `{match.group(0)}` in design spec"
                     )
+            if is_feature_or_platform:
+                for kind, pattern in CATALOG_ONLY_PATTERNS:
+                    for match in pattern.finditer(prose):
+                        errors.append(
+                            f"{rel}:{lineno}: disallowed {kind} `{match.group(0)}` in design spec"
+                        )
             if switch_re is not None:
                 for match in switch_re.finditer(prose):
                     errors.append(

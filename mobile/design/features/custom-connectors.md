@@ -100,7 +100,7 @@ discard on Back and hub navigation; saving locks exit.
   between fields. The pinned `Cancel` / `Save` bar has no rule above it.
   Breaking edits to existing OAuth connectors confirm disconnecting existing
   workspace OAuth accounts before submitting. On Android, compare the server's
-  `updatedAt` across directory, detail and save responses for each connector.
+  update timestamp across directory, detail and save responses for each connector.
   A late response must not roll back a newer route or restore edit access.
   If definitions differ at the same timestamp, keep the draft read-only
   until a fresh detail read confirms the configuration. A directory refresh
@@ -178,7 +178,7 @@ that the signed-in member can edit (creators and workspace editors), expose a
 - On Android, refresh an OAuth definition during confirmation. Check identical
   data, a changed definition and a match with the draft. Change the route
   while a rename or confirmed OAuth edit waits for credentials. Verify that
-  neither sends a PUT. Repeat after dispatch and verify that the editor waits
+  neither submits an update. Repeat after dispatch and verify that the editor waits
   for the response. Cancel Discard with
   `Keep editing` and verify the previous field, selection and keyboard.
 - On Android, deliver an older directory after a newer detail and repeat in

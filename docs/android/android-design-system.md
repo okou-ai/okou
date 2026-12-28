@@ -74,30 +74,10 @@ Brand artwork keeps its approved shape, aspect ratio, and colors. Do not redraw 
 with generic icons. Partner and connector logos keep their own artwork and licenses; the
 Lucide pipeline is for product interface icons only.
 
-## Principles
-
-Product trade-offs are governed by [Mobile design principles](../../mobile/design/principles.md).
-In implementation, four engineering rules apply across `core/ui` and feature screens:
-
-1. **Keep mobile design and copy consistent across Android and iOS** without treating
-   either client as a subordinate copy. Shared information architecture, visual tokens,
-   signature surfaces, and shipped copy stay aligned.
-2. **Use themed Material 3 components for system chrome and Android mechanics**:
-   `Switch`, `Checkbox`, `RadioButton`, `Slider`, `ModalBottomSheet`, `AlertDialog`,
-   `Snackbar`, `DropdownMenu`, pickers, tabs, `TopAppBar`, `arrow-left` predictive Back,
-   `⋮` (`ellipsis-vertical`) overflow, ripples, 48 dp touch targets, IME, 840 dp two-pane
-   layouts, and TalkBack semantics.
-3. **Keep signature surfaces on shared Okou tokens**: composer, bubbles and Markdown,
-   chips, floating controls, inset grouped cards, inbox rows, empty states, banners,
-   cards, avatars, and logo tiles use Geist/Geist Mono, Lucide, and Okou color roles.
-4. **Keep Android surfaces opaque, borderless, and flat**: platform-only glass/blur
-   materials (such as iOS Liquid Glass and progressive scroll-edge blur) are not
-   replicated on Android. Controls, cards, chips, fields at rest, the composer, and
-   floating controls draw tonal fills with no border and no shadow; only floating layers
-   (menus, sheets, dialogs) take elevation.
-
-Do not copy Apple materials or SwiftUI APIs into Compose; implement Android-native
-mechanics under [Platform-native boundaries and SDK constraints](#platform-native-boundaries-and-sdk-constraints).
+Product principles and cross-platform trade-offs live in
+[Mobile design principles](../../mobile/design/principles.md). Do not copy Apple materials
+or SwiftUI APIs into Compose; implement Android-native mechanics under
+[Platform-native boundaries and SDK constraints](#platform-native-boundaries-and-sdk-constraints).
 
 ## Foundations
 
@@ -415,45 +395,24 @@ normative specification:
 
 ## Platform-native boundaries and SDK constraints
 
-Android and iOS share product design and copy, while each platform implements its own
-native capabilities. Platform-only features such as iOS Liquid Glass and progressive
-scroll-edge blur stay on iOS; the items below record Android's own platform mechanics and
-SDK constraints:
+Normative Android vs. iOS product rules (Material 3 chrome, opaque flat tonal surfaces,
+`48dp` targets, predictive Back, two-pane `>= 840dp` layouts, in-place Workspace Search,
+and Snackbar timing) live in
+[Mobile design principles](../../mobile/design/principles.md) and
+[mobile/design/shared/](../../mobile/design/README.md). Keep these Android implementation
+boundaries in Compose and native integrations:
 
-- **Material 3 system chrome, themed:** `Switch`, `Checkbox`, `RadioButton`, `Slider`,
-  `ModalBottomSheet` (with drag handle), `AlertDialog`, `Snackbar`, `DropdownMenu`,
-  pickers, tabs, and `TopAppBar` keep Material behavior and anatomy, styled with Okou
-  colors, Geist type, and Okou shapes.
-- **Overflow and pickers:** Overflows use Android's vertical `⋮` (`okou_ic_more_vert`,
-  Lucide `ellipsis-vertical`); value pickers open anchored `DropdownMenu`s (`WorkspaceMenu`)
-  from a `chevron-down` value row.
-- **Touch targets and row heights:** Standalone interactive controls use Android's 48 dp
-  minimum target (`OkouControl.minimumTarget`) with 20 dp glyphs; inbox rows are 48 dp
-  and grouped rows at least 56 dp.
-- **Accent controls and borderless tonal fills:** Use the workspace's `brand-text`
-  for Material `primary`, `primaryAction` for filled commits and `checkedSwitchTrack`
-  for enabled and faded checked switches. Controls, cards, secondary buttons, chips and resting
-  fields use tonal fills. Fields show borders on focus and error.
-- **Opaque, flat surfaces (no blur or control shadows):** Floating controls, the composer,
-  segments, the For You deck, and feedback cards are opaque and flat with zero elevation.
-  Only floating layers (menus, sheets, dialogs) keep Material elevation.
-- **System Back and predictive Back:** Edge swipes drive Android's system Back and live
-  predictive Back previews; Back icons use auto-mirrored `arrow-left`.
-- **Snackbar mechanics:** `SnackbarHost` owns queueing and 5-second (+ accessibility)
-  timing with Okou's flat tonal card surface; Snackbars support horizontal
-  swipe-to-dismiss in either direction and omit inline spinners.
-- **Two panes at `>= 840dp`:** Wide tablets, foldables, and split-screen windows show the
-  Inbox start pane beside the active chat or detail pane.
-- **In-place Workspace Search:** Search expands in place over the Inbox header rather
-  than opening a modal sheet.
-- All eight workspace palettes follow Web colors in both appearances. Dynamic wallpaper
-  color is off in the app.
-- **Sign-in SDK:** Additional authentication verification and account profile screens use
-  the Clerk Android SDK themed via `MaterialTheme` roles.
-- **Platform surfaces & accessibility:** Press feedback uses Material ripples and state
-  layers; semantics target TalkBack. System pickers, share sheet, Custom Tabs,
-  notifications, App Shortcuts, Quick Settings Tiles, home-screen widgets, and the
-  adaptive launcher icon follow Android platform presentation.
+- **Do not port Apple materials:** Never replicate Liquid Glass, blur layers, or control
+  shadows in Compose; rely on `LocalOkouColors` tonal roles and Material elevation only on
+  floating layers (`DropdownMenu`, `ModalBottomSheet`, `AlertDialog`).
+- **Dynamic wallpaper color:** Keep Material You dynamic color disabled inside the app so
+  the eight Web workspace palettes remain authoritative; only home-screen widgets opt in
+  per [Home screen](../../mobile/design/features/home-screen.md).
+- **Clerk Android SDK:** Additional authentication verification and account profile screens
+  inherit `MaterialTheme` roles without modifying SDK internals (see [Color](#color)).
+- **System-owned surfaces:** System pickers, share sheet, Custom Tabs, notifications,
+  App Shortcuts, Quick Settings Tiles, home-screen widgets, adaptive launcher icon, and
+  TalkBack semantics stay platform-owned rather than reimplemented in Compose.
 
 ## The catalog
 

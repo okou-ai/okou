@@ -204,6 +204,17 @@ follows the growth directly without its own animation.
   Query updates and `/` ↔ `@` switches replace rows in place; dismissal drops
   interaction/accessibility immediately and reverses cleanly if reopened.
 
+### Live transcript motion
+
+At the end of a settled transcript, new sends, replies, triggers, activity, and
+completion rows enter smoothly (on Android, `150ms` decelerating with a `10dp`
+upward lift; `200ms` standard easing for existing rows shifting to make room
+outside streaming; direct placement during streaming, initial open, chat
+switch, resume, resize, or reduced motion). Keep the Okou avatar steady when an
+activity row hands off to the first reply. Opening or closing earlier turn work
+unfolds under its summary with `disclosure` motion while the summary stays
+anchored, snapping under reduced motion.
+
 ## Adaptive panel transitions
 
 - **Android:**
