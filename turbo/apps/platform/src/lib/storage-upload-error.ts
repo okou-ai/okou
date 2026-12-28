@@ -22,7 +22,6 @@ export interface StorageUploadObservation extends StorageUploadContext {
     | "body_sent"
     | "response_readable";
   readonly source_probe?: "readable" | "unavailable";
-  readonly multipart_cleanup?: "aborted" | "already_absent" | "unconfirmed";
   readonly response_status: number;
   readonly retry_after_ms?: number;
   readonly ready_state: number;

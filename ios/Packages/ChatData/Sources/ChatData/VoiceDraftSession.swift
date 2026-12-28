@@ -69,8 +69,12 @@ public actor VoiceDraftSession {
   private var sampleCount: Int
   private var encoder: VoiceOpusEncoder?
   private var staging: Task<Void, Error>?
+  private var pendingDiscards: [UUID: Task<Void, Never>] = [:]
 
-  deinit { staging?.cancel() }
+  deinit {
+    staging?.cancel()
+    for task in pendingDiscards.values { task.cancel() }
+  }
 
   public init(
     client: VoiceInputClient, storage: VoiceDraftStorage,
@@ -242,20 +246,22 @@ public actor VoiceDraftSession {
     if record?.id == id { staging = nil }
   }
 
-  private func stop() {
+  public func discardStaging(recordingID id: UUID) {
+    guard record?.id == id else { return }
+    let needsCleanup = staging != nil || (encoder?.offset ?? 0) > 0
     staging?.cancel()
     staging = nil
     encoder = nil
-  }
+    guard needsCleanup, record?.uploadedClipID == nil else { return }
 
-  public func discardStaging(recordingID id: UUID) async {
-    guard record?.id == id else { return }
-    let needsCleanup = staging != nil || (encoder?.offset ?? 0) > 0
-    stop()
-    if needsCleanup && record?.uploadedClipID == nil {
-      // The worker's expiration alarm covers interrupted cleanup.
+    // The worker rejects late packets for a discarded recording. Local recovery
+    // files and the next recording need not wait for that acknowledgement.
+    let cleanupID = UUID()
+    let cleanup = Task {
+      defer { pendingDiscards[cleanupID] = nil }
       _ = try? await client.uploadPackets(id: id, offset: 0, packets: [], discard: true)
     }
+    pendingDiscards[cleanupID] = cleanup
   }
 
   private func finishUpload(_ id: UUID) async throws -> String? {
@@ -319,11 +325,8 @@ public actor VoiceDraftSession {
     return id
   }
 
-  public func discard() async throws {
-    if let id = record?.id {
-      await discardStaging(recordingID: id)
-      guard record?.id == id else { throw VoiceDraftError.changed }
-    }
+  public func discard() throws {
+    if let id = record?.id { discardStaging(recordingID: id) }
     try storage.remove()
     record = nil
     sampleCount = 0

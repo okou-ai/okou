@@ -190,9 +190,43 @@ interface WorkspaceComposerContext {
 const internalWorkspaceComposerContext$ =
   state<WorkspaceComposerContext | null>(null);
 
+const forkThreadId$ = state<string | null>(null);
+
 export const setWorkspaceComposerContext$ = command(
-  ({ set }, context: WorkspaceComposerContext): void => {
+  (
+    { set },
+    context: WorkspaceComposerContext,
+    forkThreadId: string | null,
+  ): void => {
     set(internalWorkspaceComposerContext$, context);
+    set(forkThreadId$, forkThreadId);
+  },
+);
+
+// Mount the footer ref once the draft merge is visible, without waiting for
+// the subsequent save. Only the destination composer owns this highlight.
+export const forkLandingReady$ = computed((get) => {
+  const context = get(internalWorkspaceComposerContext$);
+  return (
+    !!context &&
+    !!get(forkThreadId$) &&
+    !get(context.workspaceDraft.draft.composerDraftHandoff$)
+  );
+});
+
+export const markForkLanding$ = command(
+  ({ get, set }, footer: HTMLElement | null) => {
+    const threadId = get(forkThreadId$);
+    if (!footer || !threadId) {
+      return;
+    }
+    set(forkThreadId$, null);
+    const reference = footer.querySelector<HTMLElement>(
+      `[data-chat-thread-mention="${threadId}"]`,
+    );
+    if (reference) {
+      reference.dataset.landed = "";
+    }
   },
 );
 

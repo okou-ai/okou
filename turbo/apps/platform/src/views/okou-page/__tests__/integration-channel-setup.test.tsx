@@ -1911,7 +1911,9 @@ test("integrations-wechat-005 Escape returns focus to the keyboard connection tr
           error: { code: "NOT_FOUND", message: "Unknown attempt" },
         });
   });
-  context.mocks.api(integrationsWechatContract.cancel, ({ respond }) => {
+  const cancelled = context.mocks.deferred<string>();
+  context.mocks.api(integrationsWechatContract.cancel, ({ body, respond }) => {
+    cancelled.resolve(body.id);
     return respond(204);
   });
   await setupPage({
@@ -1934,6 +1936,7 @@ test("integrations-wechat-005 Escape returns focus to the keyboard connection tr
   ).resolves.toBeInTheDocument();
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   await keyboard.keyboard("{Escape}");
+  await expect(cancelled.promise).resolves.toBe(id);
   await waitFor(() => {
     return expect(connect).toHaveFocus();
   });
@@ -2010,9 +2013,6 @@ function mockWechatQrService(expiring = false) {
       return respond(200, { status: "verification_required" });
     },
   );
-  context.mocks.api(integrationsWechatContract.cancel, ({ respond }) => {
-    return respond(204);
-  });
   context.mocks.api(integrationsWechatContract.disconnect, ({ respond }) => {
     active = false;
     return respond(204);

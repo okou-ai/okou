@@ -1,5 +1,5 @@
 import { Button, buttonVariants, cn, TooltipHint } from "@okouai/ui";
-import { useSet } from "ccstate-react";
+import { useResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { Root } from "hast";
 import { Download, FileType2 } from "lucide-react";
@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import {
   generateMessagePdf$,
   GenerateMessagePdfEvent,
+  idlePdfFilename$,
   messagePdfActionRef$,
 } from "../../signals/chat-page/chat-message-pdf.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
@@ -28,6 +29,9 @@ export function MessagePdfAction({
   const viewSignal = useViewSignal();
   const actionRef = useSet(messagePdfActionRef$);
   const [operation, generate] = useLoadableSet(generateMessagePdf$);
+  const filename = useResolved(
+    operation.state === "hasData" ? operation.data.filename$ : idlePdfFilename$,
+  );
   const generating = operation.state === "loading";
   const label =
     operation.state === "hasData"
@@ -55,7 +59,7 @@ export function MessagePdfAction({
           operation.state === "hasData" ? (
             <a
               ref={operation.data.ref}
-              download={operation.data.filename}
+              download={filename ?? "okou-message.pdf"}
               aria-label={label}
               className={cn(
                 buttonVariants({
