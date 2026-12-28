@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1049.0](https://github.com/okou-ai/okou/compare/core-v8.1048.0...core-v8.1049.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.117.0
+
 ## [8.1048.0](https://github.com/okou-ai/okou/compare/core-v8.1047.1...core-v8.1048.0) (2026-12-28)
 
 

@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.122.0](https://github.com/okou-ai/okou/compare/api-v3.121.0...api-v3.122.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Bug Fixes
+
+* **api:** align phone connections with workspace membership ([#60605](https://github.com/okou-ai/okou/issues/60605)) ([7d131fd](https://github.com/okou-ai/okou/commit/7d131fd76c71f3026cfef24f4b5af0d7693b8eea))
+* **api:** batch browser invalidations by runner over http ([#60599](https://github.com/okou-ai/okou/issues/60599)) ([1be2caf](https://github.com/okou-ai/okou/commit/1be2caf394122235071dfab210e3085a176a23f6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.117.0
+    * @okouai/connectors bumped to 3.39.0
+    * @okouai/core bumped to 8.1049.0
+    * @okouai/db bumped to 3.53.25
+    * @okouai/pi-agent-runtime bumped to 1.59.81
+
 ## [3.121.0](https://github.com/okou-ai/okou/compare/api-v3.120.1...api-v3.121.0) (2026-12-28)
 
 

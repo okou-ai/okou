@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.288.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.287.3...runner-rs-v0.288.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Bug Fixes
+
+* **api:** batch browser invalidations by runner over http ([#60599](https://github.com/okou-ai/okou/issues/60599)) ([1be2caf](https://github.com/okou-ai/okou/commit/1be2caf394122235071dfab210e3085a176a23f6))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.287.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.287.2...runner-rs-v0.287.3) (2026-12-28)
 
 

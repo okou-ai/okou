@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.226.0](https://github.com/okou-ai/okou/compare/android-v0.225.1...android-v0.226.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Bug Fixes
+
+* **android:** preserve queued chat effort across model switches ([#60387](https://github.com/okou-ai/okou/issues/60387)) ([166aa7a](https://github.com/okou-ai/okou/commit/166aa7a673332161490a8ddc647207c168e13d8a))
+* **api-contracts:** count unicode code points in kotlin query validation ([#60622](https://github.com/okou-ai/okou/issues/60622)) ([7b500c5](https://github.com/okou-ai/okou/commit/7b500c567f390f8e314d7c569e46c05d10a41d64))
+
+
+### Refactoring
+
+* **android:** prepare the startup chat list in the workspace ([#60594](https://github.com/okou-ai/okou/issues/60594)) ([02e0b1d](https://github.com/okou-ai/okou/commit/02e0b1d7d2a2bbc78469702df4814f94e80cecc7))
+
 ## [0.225.1](https://github.com/okou-ai/okou/compare/android-v0.225.0...android-v0.225.1) (2026-12-28)
 
 
