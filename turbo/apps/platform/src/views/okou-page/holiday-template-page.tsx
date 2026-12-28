@@ -209,44 +209,28 @@ function Sparkler() {
   );
 }
 
-const PEEK_CARDS = [
-  { id: "C29", className: "-rotate-6" },
-  { id: "C41", className: "rotate-3 delay-75" },
-  { id: "C26", className: "-rotate-3 delay-150" },
-] as const;
+const PEEK_MOTION = "duration-900 ease-[cubic-bezier(0.4,0,0.3,1)]";
 
-/** What the studio holds: folded away at rest, shown while the pill is wide. */
+/**
+ * What the studio holds: folded away at rest, shown while the pill is wide.
+ * `holidayRideRef$` measures the line, so the pill eases to its exact width.
+ */
 function HolidayPeek() {
   const { t } = useTranslation();
   return (
     <span
       aria-hidden
-      className="-ml-3 hidden max-w-0 self-stretch overflow-hidden duration-300 ease-out group-hover/holiday:max-w-80 group-focus-visible/holiday:max-w-80 motion-safe:transition-[max-width] @2xl:flex"
+      data-ride-peek
+      className={cn(
+        "-ml-3 hidden max-w-0 overflow-hidden [mask-image:linear-gradient(90deg,black_calc(100%-12px),transparent)] group-hover/holiday:max-w-(--holiday-peek,20rem) group-focus-visible/holiday:max-w-(--holiday-peek,20rem) motion-safe:transition-[max-width] @2xl:flex",
+        PEEK_MOTION,
+      )}
     >
-      <span className="flex w-max items-center gap-2.5 pl-1.5">
-        <span className="font-normal text-on-filled/80">
-          {"· "}
-          {t(($) => {
-            return $.chat.holidayTemplates.summary;
-          })}
-        </span>
-        <span className="flex -space-x-3 pr-1">
-          {PEEK_CARDS.map(({ id, className }) => {
-            return (
-              <img
-                key={id}
-                alt=""
-                className={cn(
-                  "h-10 w-8 max-w-none translate-y-10 select-none rounded-sm shadow-surface duration-300 ease-out group-hover/holiday:translate-y-1.5 group-focus-visible/holiday:translate-y-1.5 motion-safe:transition-transform",
-                  className,
-                )}
-                src={platformStaticAssetUrl(
-                  `views/okou-page/assets/holiday-entry-peek-f83ab10b7ade/${id}.webp`,
-                )}
-              />
-            );
-          })}
-        </span>
+      <span className="w-max shrink-0 pl-1.5 pr-3 font-normal text-on-filled/80">
+        {"· "}
+        {t(($) => {
+          return $.chat.holidayTemplates.summary;
+        })}
       </span>
     </span>
   );
@@ -300,7 +284,10 @@ export function HolidayTemplateEntry({
         {/* A long greeting fades out under the wide pill instead of being cut. */}
         <span
           aria-hidden
-          className="pointer-events-none absolute -inset-y-3 -left-12 right-6 -z-20 bg-linear-to-r from-transparent to-background to-[48px] opacity-0 group-hover/holiday:opacity-100 group-focus-visible/holiday:opacity-100 @max-2xl:hidden"
+          className={cn(
+            "pointer-events-none absolute -inset-y-3 -left-12 right-6 -z-20 bg-linear-to-r from-transparent to-background to-[48px] translate-x-12 opacity-0 group-hover/holiday:opacity-100 group-focus-visible/holiday:opacity-100 group-hover/holiday:translate-x-0 group-focus-visible/holiday:translate-x-0 motion-safe:transition-transform @max-2xl:hidden",
+            PEEK_MOTION,
+          )}
         />
         <span
           aria-hidden
