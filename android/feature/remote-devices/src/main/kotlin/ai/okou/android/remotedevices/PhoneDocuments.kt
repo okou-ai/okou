@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.api.scopeHash
 import android.content.ContentResolver
 import android.database.Cursor
 import android.net.Uri
@@ -131,6 +132,14 @@ internal class DocumentTree(
             read(it)
         }
 
+    private fun Cursor.nextDocument(): Boolean {
+        if (moveToNext()) return true
+        // A failed cursor window fetch also returns false, but leaves rows unread.
+        if (!isAfterLast) throw IncompleteDirectory()
+        requireComplete()
+        return false
+    }
+
     private fun Cursor.documents(
         limit: Int,
         include: (String, Boolean) -> Boolean,
@@ -138,7 +147,7 @@ internal class DocumentTree(
         val sizeColumn = getColumnIndex(Document.COLUMN_SIZE)
         val modifiedColumn = getColumnIndex(Document.COLUMN_LAST_MODIFIED)
         fun optionalLong(column: Int) = if (column < 0 || isNull(column)) null else getLong(column)
-        while (size < limit && moveToNext()) {
+        while (size < limit && nextDocument()) {
             signal.throwIfCanceled()
             val title = getString(1) ?: throw IOException("Missing document name")
             val directory = getString(2) == Document.MIME_TYPE_DIR
@@ -202,27 +211,41 @@ internal class DocumentTree(
             PhoneChildren(entries, minOf(limit, rows.size), rows.size > entries.size)
         }
 
-    // The Rust pager consumes the whole cursor in small JNI batches. Only a
-    // freshly opened local directory can attest to a cached window's identity.
+    // Resolve the path even for cached pages. Only a local change stamp
+    // can validate fresh contents. A directory key only identifies the scope.
     fun entries(
         path: String,
         relative: List<String>,
         readOnly: Boolean,
         cached: String?,
+        snapshot: Boolean,
     ): PhoneEntryBatches {
         val parent = resolve(relative)
-        val stamp =
-            localDirectory(parent)?.use { dir ->
-                dir.changeStamp?.let { "$it:$readOnly" }
+        val children = childrenUri(parent)
+        val (stamp, directory) =
+            localDirectory(parent).use { dir ->
+                val stamp = dir?.changeStamp
+                if (stamp != null) "$stamp:$readOnly" to null
+                else {
+                    // A local provider can reuse a URI after replacing a directory.
+                    // Even with coarse timestamps the descriptor identifies the inode.
+                    val localId = dir?.identity?.let { (device, inode) -> "$device:$inode" }
+                    null to
+                        scopeHash(
+                            listOfNotNull(parent.uri.toString(), readOnly.toString(), localId),
+                        )
+                }
             }
-        if (stamp != null && stamp == cached) {
-            return PhoneEntryBatches(null) { fileListing(emptyList(), false, stamp = stamp) }
+        if (snapshot || stamp != null && stamp == cached) {
+            return PhoneEntryBatches(null) {
+                fileListing(emptyList(), false, stamp = stamp, directory = directory)
+            }
         }
-        val cursor = openCursor(childrenUri(parent))
+        val cursor = openCursor(children)
         return PhoneEntryBatches(cursor) {
             cursor.requireComplete()
             if (relative.size + 1 >= MaxPhonePathDepth) {
-                fileListing(emptyList(), cursor.moveToNext())
+                fileListing(emptyList(), cursor.nextDocument())
             } else {
                 val rows = cursor.documents(256) { _, _ -> true }
                 val entries = rows.mapNotNull {
@@ -230,7 +253,7 @@ internal class DocumentTree(
                     if (validFileName(it.name)) fileMetadata("$path/${it.name}", readOnly, it)
                     else null
                 }
-                fileListing(entries, entries.size != rows.size, rows.size == 256, stamp)
+                fileListing(entries, entries.size != rows.size, rows.size == 256, stamp, directory)
             }
         }
     }
@@ -431,16 +454,19 @@ internal class DocumentTree(
     }
 
     // Check each batch against the rest of the cursor before touching any name in it.
-    private fun deletionBatch(parent: PhoneDocument) =
+    private fun deletionBatch(parent: PhoneDocument, limit: Int) =
         query(childrenUri(parent)) { cursor ->
-            val rows = cursor.documents(1024) { _, _ -> true }
+            val rows = cursor.documents(limit) { _, _ -> true }
             val names = rows.mapTo(mutableSetOf()) { it.name }
             if (names.size != rows.size) throw AmbiguousDocument()
-            while (cursor.moveToNext()) {
+            if (rows.size < limit) return@query rows to false
+            var more = false
+            while (cursor.nextDocument()) {
                 signal.throwIfCanceled()
                 if (cursor.getString(1) in names) throw AmbiguousDocument()
+                more = true
             }
-            rows
+            rows to more
         }
 
     // Keep commits short so access changes can interrupt a long operation.
@@ -450,11 +476,12 @@ internal class DocumentTree(
         directoryKey: Any,
         location: File,
         commit: (() -> Unit) -> Unit,
+        limit: Int = 4096,
     ) {
         val directory = localDirectory(parent) ?: throw SecurityException()
         directory.use {
-            while (true) {
-                val batch = deletionBatch(parent)
+            do {
+                val (batch, more) = deletionBatch(parent, limit)
                 if (batch.isEmpty()) return
                 // Follow the pinned descriptor itself, never a child link.
                 val pinned =
@@ -479,7 +506,15 @@ internal class DocumentTree(
                     val file = File(directory.path, entry.name)
                     val key = checkType(entry, file)
                     if (entry.directory) {
-                        removeContents(depth + 1, entry, key, File(location, entry.name), commit)
+                        // Share the extra space across ancestors, keeping 1,024 slots per level.
+                        removeContents(
+                            depth + 1,
+                            entry,
+                            key,
+                            File(location, entry.name),
+                            commit,
+                            maxOf(1024, limit - batch.size),
+                        )
                     }
                     commit {
                         // Recheck both names locally without querying the provider again.
@@ -488,8 +523,7 @@ internal class DocumentTree(
                         Files.delete(file.toPath())
                     }
                 }
-                if (batch.size < 1024) return
-            }
+            } while (more)
         }
     }
 

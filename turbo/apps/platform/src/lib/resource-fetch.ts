@@ -4,7 +4,7 @@ import type {
   StorageUploadContext,
   StorageUploadObservation,
 } from "./storage-upload-error.ts";
-import { monotonicNow } from "./time.ts";
+import { monotonicNow, now } from "./time.ts";
 
 export type FetchResourceOptions = Omit<
   RequestInit,
@@ -67,6 +67,38 @@ function classifyNetwork(
   return "no_readable_response";
 }
 
+function transferStage(
+  status: number,
+  sent: boolean,
+  bytes: number,
+): StorageUploadObservation["transfer_stage"] {
+  if (status > 0) {
+    return "response_readable";
+  }
+  if (sent) {
+    return "body_sent";
+  }
+  return bytes > 0 ? "progress_observed" : "no_progress_observed";
+}
+
+// Cross-origin storage may expose only a subset of response headers.
+function storageRetryDelay(request: XMLHttpRequest): number | undefined {
+  if (request.status < 400) {
+    return undefined;
+  }
+  const value = /^retry-after:[ \t]*(.+)$/imu
+    .exec(request.getAllResponseHeaders())?.[1]
+    ?.trim();
+  if (!value) {
+    return undefined;
+  }
+  if (/^\d+$/u.test(value)) {
+    return Number(value) * 1000;
+  }
+  const deadline = /^[a-z]{3},/iu.test(value) ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(deadline) ? Math.max(0, deadline - now()) : undefined;
+}
+
 /** Transfer a presigned object with native upload progress and no app credentials. */
 export async function uploadResource(
   url: string | URL,
@@ -106,6 +138,7 @@ export async function uploadResource(
       file_size: context.file_size,
       part_number: context.part_number,
       part_count: context.part_count,
+      restarted: context.restarted,
       attempt: context.attempt,
       request_event: requestEvent,
       target_origin: target.hostname.endsWith(".r2.cloudflarestorage.com")
@@ -118,7 +151,13 @@ export async function uploadResource(
         online,
       ),
       upload_completed: uploadCompleted,
+      transfer_stage: transferStage(
+        responseStatus,
+        uploadCompleted,
+        reportedBytes,
+      ),
       response_status: responseStatus,
+      retry_after_ms: storageRetryDelay(request),
       ready_state: request.readyState,
       reported_bytes: reportedBytes,
       total_bytes: body.size,

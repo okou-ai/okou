@@ -17,6 +17,7 @@ import { writeDb$ } from "../external/db";
 import { uploadedArtifactObject$ } from "../services/uploaded-artifact.service";
 import { registerLegacyArtifactFile$ } from "../services/artifact-delivery.service";
 import { completePrivateArtifact$ } from "../services/private-artifact-storage.service";
+import { publishVideoUpload } from "../external/video-poster";
 import { upsertFileArtifact$ } from "../services/artifact-catalog.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import type { RouteEntry } from "../route-entry";
@@ -81,8 +82,9 @@ const completePublicFile$ = command(
       })
       .returning({ origin: files.origin });
     signal.throwIfAborted();
+    let createdArtifactId: string | undefined;
     if (runId) {
-      const createdArtifactId = await set(
+      createdArtifactId = await set(
         upsertFileArtifact$,
         {
           fileId: id,
@@ -96,8 +98,9 @@ const completePublicFile$ = command(
         },
         signal,
       );
-      return stored?.origin === "agent" ? createdArtifactId : undefined;
     }
+    publishVideoUpload(id, contentType, size);
+    return stored?.origin === "agent" ? createdArtifactId : undefined;
   },
 );
 

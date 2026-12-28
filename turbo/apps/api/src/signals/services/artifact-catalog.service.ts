@@ -463,7 +463,13 @@ export const upsertFileArtifact$ = command(
     if (!row) {
       [row] = await db
         .update(artifacts)
-        .set(metadata)
+        .set({
+          ...metadata,
+          // Retrying completion must not clear a finished poster.
+          thumbnail: effectiveContentType.startsWith("video/")
+            ? sql`case when ${artifacts.entityId} = ${args.fileId} then ${artifacts.thumbnail} end`
+            : thumbnail,
+        })
         .where(
           and(
             eq(artifacts.orgId, args.orgId),

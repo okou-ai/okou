@@ -202,7 +202,6 @@ export function TemplateCategoryFilter<Value extends string>({
   label,
   categories,
   value,
-  defaultValue,
   onValueChange,
   search,
   children,
@@ -213,11 +212,10 @@ export function TemplateCategoryFilter<Value extends string>({
     readonly value: Value;
     readonly label: string;
   }[];
-  readonly value?: Value;
-  readonly defaultValue?: Value;
-  readonly onValueChange?: (value: Value) => void;
+  readonly value: Value;
+  readonly onValueChange: (value: Value) => void;
   readonly search?: ReactNode;
-  /** The categories' panels, as `TabsContent`. */
+  /** The active category's panel, as a single `TabsContent`. */
   readonly children: ReactNode;
 }) {
   const list = (
@@ -249,7 +247,6 @@ export function TemplateCategoryFilter<Value extends string>({
   return (
     <Tabs
       value={value}
-      defaultValue={defaultValue}
       onValueChange={(next: Value, details) => {
         // The tray and the page both reuse the active category's viewport.
         resetTemplateScroll(details.event);
@@ -258,7 +255,7 @@ export function TemplateCategoryFilter<Value extends string>({
             details.event.target.closest<HTMLElement>('[role="tab"]'),
           );
         }
-        onValueChange?.(next);
+        onValueChange(next);
       }}
       className={cn(
         "@container flex min-w-0 flex-col",

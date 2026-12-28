@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import androidx.compose.ui.text.AnnotatedString
 import java.util.UUID
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -108,37 +107,6 @@ internal fun String.trimEndWebWhitespace(): String {
     var end = length
     while (end > 0 && this[end - 1].isWebWhitespace()) end--
     return if (end == length) this else substring(0, end)
-}
-
-fun selectionRawText(texts: List<AnnotatedString>): String =
-    texts.joinToString("\n") { it.text }.replace("\u2060", "")
-
-fun normalizeSelectionQuote(
-    selectedTexts: List<AnnotatedString>,
-    selectableTexts: List<AnnotatedString>,
-    eventId: String? = null,
-    source: ComposerFeedbackSource? = null,
-): ComposerFeedbackSelection? {
-    val rawSelected = selectionRawText(selectedTexts)
-    val quote = rawSelected.trimWebWhitespace()
-    if (quote.isEmpty()) return null
-    val normalizedEventId = eventId?.takeIf { it.isNotBlank() }
-    val resolvedRange =
-        if (normalizedEventId != null && source == null) {
-            val visibleText = selectionRawText(selectableTexts)
-            val first = visibleText.indexOf(quote)
-            val last = if (first >= 0) visibleText.lastIndexOf(quote) else -1
-            if (first >= 0 && first == last) {
-                ComposerFeedbackRange(first, first + quote.length)
-            } else null
-        } else null
-    // Backend schema requires eventId and range to be paired; omit both when range is ambiguous.
-    return ComposerFeedbackSelection(
-        quote = quote,
-        eventId = normalizedEventId.takeIf { resolvedRange != null },
-        range = resolvedRange,
-        source = source,
-    )
 }
 
 private val feedbackPartAllowedKeys = setOf("type", "quote", "note", "eventId", "range", "source")

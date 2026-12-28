@@ -9,6 +9,7 @@ import {
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import { presentationOutputFormatSchema } from "../validators/presentation-output-format";
 
 const c = initContract();
 
@@ -42,6 +43,7 @@ export const builtinPresentationTemplateItemSchema = object({
   cardPreviewImagesByTheme: record(string(), string()),
   colorSystemId: string().min(1),
   templateId: string().min(1),
+  supportedFormats: array(presentationOutputFormatSchema).optional(),
 });
 
 export const builtinDocumentTemplateItemSchema = object({

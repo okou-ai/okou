@@ -44,6 +44,16 @@ pub enum SessionArchiveError {
     Io(#[from] io::Error),
 }
 
+/// Preserve the operation separately from the potentially sensitive error detail.
+#[derive(Debug, Error)]
+#[error("{step}: {source}")]
+pub struct SessionExtractionError {
+    /// Static operation name, independent of the selected Session or image path.
+    pub step: &'static str,
+    /// Original validation, capacity or I/O failure.
+    pub source: SessionArchiveError,
+}
+
 /// Summary returned after exporting one versionless Session `.tar.zst` archive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionArchiveExport {

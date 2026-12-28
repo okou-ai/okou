@@ -2,13 +2,11 @@ import { computed, type Computed } from "ccstate";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { authenticatedWebFile } from "../lib/message-url.ts";
 import { createPlainMarkdownTree } from "../lib/markdown/plain-markdown.ts";
 import { parseMarkdownTree } from "../lib/markdown/pipeline.ts";
 import { embedMarkdownHtmlPreviews } from "./markdown-html-preview.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
   createMermaidDiagramRegistry,
   embedMermaidSignals,
@@ -50,12 +48,11 @@ export function createMarkdownPreviewTree(
     if (plainTree !== null) {
       return plainTree;
     }
-    const features = await get(featureSwitches$);
     const tree = parseMarkdownTree(source, {
       math: true,
       mermaid: true,
       tableExportThreadId: threadId,
-      htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview] && "report",
+      htmlPreview: "report",
     });
     const baseUrl =
       typeof options.baseUrl === "string"

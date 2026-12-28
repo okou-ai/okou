@@ -9,6 +9,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   attachment,
   serveUploaded,
+  serveReference,
   conversation,
 } from "./attachment-preview-boundaries.ts";
 import {
@@ -163,6 +164,32 @@ test("chat-composer-media-previews-001 the same local PNG survives upload and is
   expect(queryAction("button", "Open image preview for survey.png")).toBeNull();
 });
 
+test("a restored upload uses its private poster and opens the original video", async () => {
+  const poster = attachment("cover.jpg", "image/jpeg");
+  const file = attachment("train.mp4", "video/mp4");
+  serveReference(context, poster);
+  serveUploaded(context, [{ ...file, previewImageUrl: poster.path }]);
+  await conversation(context, {
+    draft: draftForAttachment(
+      draftAttachment(file.filename, {
+        id: file.id,
+        contentType: file.contentType,
+        url: privateAttachmentUrl(file.id),
+      }),
+    ),
+  });
+  const open = await findAction("button", "Open video preview for train.mp4");
+  await waitFor(() => {
+    expect(open.querySelector("img")).toHaveAttribute("src", poster.url);
+  });
+  expect(open.querySelector("video")).toBeNull();
+  click(open);
+  const dialog = await screen.findByTestId("attachment-lightbox");
+  await waitFor(() => {
+    expect(dialog.querySelector("video")).toHaveAttribute("src", file.url);
+  });
+});
+
 test("chat-composer-media-previews-005 a failed restored video thumbnail still opens the authenticated player", async () => {
   const file = attachment("crossing.mp4", "video/mp4");
   serveUploaded(context, [file]);
@@ -228,10 +255,15 @@ test("restored private composer images show a presigned thumbnail and open the s
       "Compare this photo",
     ),
   });
-  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+  const files = new Set<string>();
+  context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
+    files.add(query.file_id);
     return respond(200, {
       url: signed,
       downloadUrl: `${signed}&download=1`,
+      previewImageUrl: privateAttachmentUrl(
+        "e0000000-0000-4000-a000-000000000db2",
+      ),
       expiresAt: "2099-01-01T00:00:00.000Z",
       publicUrl: null,
     });
@@ -258,6 +290,7 @@ test("restored private composer images show a presigned thumbnail and open the s
     "src",
     thumbnailSource,
   );
+  expect([...files]).toStrictEqual([fileId]);
 });
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);

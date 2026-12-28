@@ -2,6 +2,7 @@ import CCState
 import ChatData
 import ChatDomain
 import Foundation
+import OSLog
 
 /// One detail visit owns its metadata and keyed card reads, including cached failures.
 @MainActor
@@ -122,15 +123,47 @@ final class MessageArtifactResources {
   }
 
   private func thumbnail(_ artifact: ChatArtifact, size: ChatArtifacts.ThumbnailSize)
-    async throws -> (ChatArtifact, ChatAttachmentFile?)
+    async throws -> (ChatArtifact, Data?)
   {
-    guard size != .standard, artifact.kind == .image else {
-      return try await service.thumbnail(artifact, webURL: webURL, size: size)
+    let resolved: ChatArtifact
+    let file: ChatAttachmentFile?
+    let contentURL: URL
+    if let upload = service.uploadedFile(artifact) {
+      resolved = artifact
+      file = upload
+      contentURL = upload.url
+    } else {
+      let resolution: ChatArtifactResolution
+      if size != .standard, artifact.kind == .image || artifact.kind == .video {
+        resolution = try await galleryLookup(artifact).value
+      } else {
+        resolution = try await service.resolve(artifact)
+      }
+      (resolved, file) = try await service.thumbnail(
+        resolution, webURL: webURL, size: size, appLinkHost: appLinkHost)
+      contentURL = resolution.contentURL
     }
-    if let file = service.uploadedFile(artifact) { return (artifact, file) }
-    let resolution = try await galleryLookup(artifact).value
-    return try await service.thumbnail(
-      resolution, webURL: webURL, size: size, appLinkHost: appLinkHost)
+    if let file,
+      let image = await AttachmentFileImporter.shared.thumbnail(
+        file.url, maximumPixelSize: size.maximumPixelSize, maximumWidth: size.maximumWidth)
+    {
+      return (resolved, image)
+    }
+    guard resolved.kind == .video, size != .galleryStrip else { return (resolved, nil) }
+    // Frame extraction can reuse this card's grant. Opening the player still checks access afresh.
+    try Task.checkCancellation()
+    do {
+      return (resolved, try await ArtifactVideoPoster.shared.thumbnail(contentURL))
+    } catch {
+      try Task.checkCancellation()
+      if error is CancellationError { throw error }
+      let failure = error as NSError
+      Logger(subsystem: "ai.okou.ios", category: "Video")
+        .warning(
+          "event=video.poster.failed error_domain=\(failure.domain, privacy: .public) error_code=\(failure.code)"
+        )
+      return (resolved, nil)
+    }
   }
 
   fileprivate func loadCard(_ resource: ChatArtifact, size: ChatArtifacts.ThumbnailSize?)
@@ -145,16 +178,8 @@ final class MessageArtifactResources {
         let resolved = try await service.resolve(artifact)
         return MessageArtifactStore.Card(artifact: resolved.artifact, thumbnail: nil)
       }
-      let (resolved, file) = try await thumbnail(artifact, size: size)
-      var data: Data?
-      if let file {
-        data = await AttachmentFileImporter.shared.thumbnail(
-          file.url, maximumPixelSize: size.maximumPixelSize, maximumWidth: size.maximumWidth)
-      }
-      if data == nil, resolved.kind == .video, size != .galleryStrip {
-        let playback = try await service.resolve(resolved)
-        data = try await ArtifactVideoPoster.shared.thumbnail(playback.contentURL)
-      }
+      let (resolved, image) = try await thumbnail(artifact, size: size)
+      var data = image
       if data == nil, resolved.kind == .html {
         let page = try await service.resolve(resolved)
         let snapshot = await SitePreviewSnapshotter.shared.snapshot(page.contentURL)

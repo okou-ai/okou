@@ -33,7 +33,11 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuSubContent,
 } from "@okouai/ui";
-import { clerk$, currentUserInfo$ } from "../../signals/auth.ts";
+import { currentUserInfo$ } from "../../signals/auth.ts";
+import {
+  useAccountSessions,
+  type SessionAccount,
+} from "../components/account-sessions.ts";
 import { openClerkAccountSettings$ } from "../../signals/clerk-account-settings.ts";
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import {
@@ -70,15 +74,6 @@ import { EmbeddedGuide } from "./embedded-guide.tsx";
 import { AccountHelpMenu } from "./account-help-menu.tsx";
 import { SubscriptionLinkingMenuItem } from "./subscription-linking.tsx";
 
-interface SessionAccount {
-  sessionId: string;
-  name: string;
-  email: string;
-  initial: string;
-  imageUrl: string | undefined;
-  isActive: boolean;
-}
-
 function formatCreditBalance(
   credits: number,
   numberFormat: Intl.NumberFormat,
@@ -92,36 +87,6 @@ function formatCreditBalance(
       value: numberFormat.format(credits),
     },
   );
-}
-
-function useAccountSessions() {
-  const { t } = useTranslation();
-  const clerkLoadable = useLoadable(clerk$);
-  const clerk = clerkLoadable.state === "hasData" ? clerkLoadable.data : null;
-
-  const currentSessionId = clerk?.session?.id;
-  const accounts: SessionAccount[] = (clerk?.client?.sessions ?? [])
-    .filter((s) => {
-      return s.status === "active";
-    })
-    .map((s) => {
-      return {
-        sessionId: s.id,
-        name:
-          s.user?.fullName ??
-          t(($) => {
-            return $.settings.accountMenu.userFallback;
-          }),
-        email: s.user?.primaryEmailAddress?.emailAddress ?? "",
-        initial: s.user?.fullName
-          ? s.user.fullName.charAt(0).toUpperCase()
-          : "U",
-        imageUrl: s.user?.imageUrl,
-        isActive: s.id === currentSessionId,
-      };
-    });
-
-  return { clerk, accounts };
 }
 
 interface AccountDisplay {

@@ -136,7 +136,6 @@ class ConversationFindVisit(
     private var resultImageNames: Map<String, String>? = null
     private var resultTimeFormat: MarkdownTimeFormat? = null
     private var resultOptions: OptionsText? = null
-    private var resultHtmlPreviewEnabled = false
     private var resultArtifactParserKey: Any? = null
     private var resultExternalActionsKey: Any? = null
     private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
@@ -217,7 +216,6 @@ class ConversationFindVisit(
         dispatcher: CoroutineDispatcher =
             if (cacheDirectory == null) Dispatchers.Default else Dispatchers.IO,
         timeFormats: Flow<MarkdownTimeFormat?> = flowOf(null),
-        htmlPreviewEnabled: Boolean = false,
         artifactParser: ConversationArtifactParser? = null,
         externalActions: ConversationExternalActions? = null,
         readOptions: () -> OptionsText? = { null },
@@ -228,7 +226,6 @@ class ConversationFindVisit(
                 dispatcher,
                 textCache,
                 timeFormats,
-                htmlPreviewEnabled,
                 readOptions,
                 artifactParser,
                 externalActions,
@@ -242,13 +239,12 @@ class ConversationFindVisit(
         dispatcher: CoroutineDispatcher,
         textCache: ConversationFindTextCache,
         timeFormats: Flow<MarkdownTimeFormat?>,
-        htmlPreviewEnabled: Boolean,
         readOptions: () -> OptionsText?,
         artifactParser: ConversationArtifactParser?,
         externalActions: ConversationExternalActions?,
     ) {
         val loaded = snapshotFlow { snapshot }.filterNotNull().first()
-        val actionContext = loaded.actionContext?.copy(htmlPreviewEnabled = htmlPreviewEnabled)
+        val actionContext = loaded.actionContext
         // A restored visit needs the transcript receipts before picking the visible previews.
         val optionsText = readOptions()
         val artifactParserKey = artifactParser?.cacheKey
@@ -263,7 +259,6 @@ class ConversationFindVisit(
                 if (request !== query) return@collectLatest
                 if (
                     resultOptions != optionsText ||
-                        resultHtmlPreviewEnabled != htmlPreviewEnabled ||
                         resultTimeFormat != timeFormat ||
                         resultArtifactParserKey != artifactParserKey ||
                         resultExternalActionsKey != externalActionsKey ||
@@ -301,7 +296,6 @@ class ConversationFindVisit(
                     resultImageNames = names
                     resultTimeFormat = timeFormat
                     resultOptions = optionsText
-                    resultHtmlPreviewEnabled = htmlPreviewEnabled
                     resultArtifactParserKey = artifactParserKey
                     resultExternalActionsKey = externalActionsKey
                     results = matches
@@ -753,7 +747,6 @@ fun ConversationFind(
     visit: ConversationFindVisit,
     history: ConversationUiState? = null,
     chatFormsEnabled: Boolean = false,
-    htmlPreviewEnabled: Boolean = false,
     artifactParser: ConversationArtifactParser? = null,
     externalActions: ConversationExternalActions? = null,
     onClose: () -> Unit,
@@ -769,7 +762,6 @@ fun ConversationFind(
         visit,
         cacheDirectory,
         chatFormsEnabled,
-        htmlPreviewEnabled,
         options,
         artifactParser,
         externalActions,
@@ -777,7 +769,6 @@ fun ConversationFind(
         visit.search(
             cacheDirectory,
             timeFormats = snapshotFlow { timeFormat },
-            htmlPreviewEnabled = htmlPreviewEnabled,
             readOptions = { options.textFor(visit.threadId, chatFormsEnabled) },
             artifactParser = artifactParser,
             externalActions = externalActions,

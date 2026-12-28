@@ -112,6 +112,7 @@ struct Envelope {
     profile: String,
     not_after: u64,
     execution_context: Box<serde_json::value::RawValue>,
+    completed_predecessor_run_id: Option<RunId>,
     preferred_home_checkout: Option<PreferredHomeCheckout>,
 }
 
@@ -142,6 +143,7 @@ pub(crate) struct DispatchIntake {
 pub(crate) struct DispatchWork {
     pub context: Option<ExecutionContext>,
     pub profile: String,
+    pub completed_predecessor_run_id: Option<RunId>,
     pub preferred_home_source: Option<RunId>,
     pub deadline: tokio::time::Instant,
     pub permit: Option<OwnedSemaphorePermit>,
@@ -342,6 +344,7 @@ impl DispatchIntake {
                 to_submit = Some(DispatchWork {
                     context: context.take(),
                     profile: envelope.profile,
+                    completed_predecessor_run_id: envelope.completed_predecessor_run_id,
                     preferred_home_source: preferred_home.map(|hint| hint.predecessor_run_id),
                     deadline,
                     permit: Some(admission_permit),

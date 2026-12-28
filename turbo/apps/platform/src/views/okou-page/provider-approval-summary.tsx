@@ -12,14 +12,13 @@ import {
 } from "./gmail-approval-fields.ts";
 import { useTranslation } from "react-i18next";
 import { useGet, useLoadable } from "ccstate-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
-import { Info } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
 import type {
   ElicitationActionSignals,
   ElicitationFormSignals,
 } from "../../signals/chat-page/elicitation-action-block.ts";
+import { ChatActionCardDetails } from "./components/chat-action-card.tsx";
 import { PermissionIcon } from "./components/permission-card.tsx";
 import { connectorCatalogIcon } from "./components/settings/connector-icons.tsx";
 
@@ -271,7 +270,7 @@ export function ProviderDetails({
   );
 }
 
-/** The provider's message in the open, with the whole of it a press away. */
+/** The provider's message in the open, with the whole of it behind the mark. */
 export function ProviderMessage({
   provider,
   message,
@@ -281,40 +280,23 @@ export function ProviderMessage({
   readonly message: string;
   readonly description?: string;
 }) {
-  const { t } = useTranslation();
   const explanation = useExplanation(provider, message);
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            className="flex max-w-full items-start gap-1 rounded text-left text-sm text-muted-foreground hover:bg-state-hover hover:text-foreground"
-            aria-label={t(($) => {
-              return $.authorization.permissionBatch.details;
-            })}
-          >
-            <span className="line-clamp-3 min-w-0 whitespace-pre-wrap wrap-anywhere">
-              {explanation}
-              {description && (
-                <span className="block">{approvalPrompt(description)}</span>
-              )}
-            </span>
-            <Info size={13} className="h-5 shrink-0" aria-hidden />
-          </button>
-        }
-      />
-      <PopoverContent
-        align="start"
-        className="max-h-(--available-height) w-80 max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere"
-      >
+    <div className="flex min-w-0 items-start gap-0.5 text-sm text-muted-foreground">
+      <span className="line-clamp-3 min-w-0 whitespace-pre-wrap wrap-anywhere">
+        {explanation}
+        {description && (
+          <span className="block">{approvalPrompt(description)}</span>
+        )}
+      </span>
+      <ChatActionCardDetails>
         <ProviderDetails
           provider={provider}
           message={message}
           description={description}
         />
-      </PopoverContent>
-    </Popover>
+      </ChatActionCardDetails>
+    </div>
   );
 }
 

@@ -156,7 +156,7 @@ class ConversationFindTest {
         val reply = textMessage(preview, "Before\n```html-preview\n$html\n```\nAfter")
         val messages = listOf(reply, textMessage(code, "```html\n$html\n```"))
         val expected = "Before\n\nSales & Tax\n\nAfter\n\n$html"
-        assertEquals(expected, messages.copyText("Image", null, null, htmlPreviewEnabled = true))
+        assertEquals(expected, messages.copyText("Image", null, null))
         suspend fun find(keyword: String) =
             conversationFindResults(
                 messages,
@@ -164,8 +164,7 @@ class ConversationFindTest {
                 false,
                 emptyMap(),
                 keyword,
-                actionContext =
-                    ConversationActionContext(preview.threadId, htmlPreviewEnabled = true),
+                actionContext = ConversationActionContext(preview.threadId),
             )
         val hit = find("Sales & Tax").single()
         assertEquals(preview.id, hit.id)
@@ -173,42 +172,6 @@ class ConversationFindTest {
         assertEquals(1, hit.passage?.index)
         assertEquals(listOf(code.id), find("report-accent").map { it.id })
         assertEquals(listOf(code.id), find("Archived").map { it.id })
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun restoredFindRechecksTheSameQueryWhenHtmlPreviewIsDisabled() = runTest {
-        val row = testHistoryEvent()
-        val html = "<p class=\"report-accent\">Sales</p>"
-        val message = textMessage(row, "```html-preview\n$html\n```")
-        val rows = listOf(row)
-        val transcript =
-            projectEvents(rows, threadId = row.threadId).copy(messages = listOf(message))
-        val visit =
-            FindVisit(
-                null,
-                emptyList(),
-                false,
-                false,
-                threadId = row.threadId,
-                awaitingSnapshot = true,
-                initialQuery = "report-accent",
-            )
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        val first =
-            backgroundScope.launch(dispatcher) {
-                visit.search(dispatcher = dispatcher, htmlPreviewEnabled = true)
-            }
-        runCurrent()
-        Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, rows, false, null) }
-        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
-        first.cancel()
-        backgroundScope.launch(dispatcher) {
-            visit.search(dispatcher = dispatcher, htmlPreviewEnabled = false)
-        }
-        expectCurrent { assertEquals(html, visit.results?.single()?.text) }
-        val actual = transcript.messages.copyText("Image", null, null, htmlPreviewEnabled = false)
-        assertEquals(html, actual)
     }
 
     @Test

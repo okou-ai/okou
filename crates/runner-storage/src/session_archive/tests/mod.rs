@@ -41,7 +41,8 @@ fn export_ext4_session_archive<W: Write>(
         selected,
         extract_dir.path(),
         u64::MAX,
-    )?;
+    )
+    .map_err(|failure| failure.source)?;
     pack_extracted_session_archive(extract_dir.path(), selected, scratch_dir, writer)
 }
 
@@ -199,7 +200,10 @@ fn staging_budget_covers_both_the_database_and_its_wal() {
             short.path(),
             bytes - 1
         ),
-        Err(SessionArchiveError::StagingFull)
+        Err(super::SessionExtractionError {
+            source: SessionArchiveError::StagingFull,
+            ..
+        })
     ));
     assert!(!short.path().join(&db).exists());
     assert!(!short.path().join(&wal).exists());
@@ -383,6 +387,23 @@ fn rejects_corrupt_dirty_ext4_and_invalid_sources_with_zero_leftovers() {
     build_ext4_image(&src_dir, &base_img, size);
     let claude = SessionSource::ClaudeCode(CLAUDE_ID.to_owned());
 
+    // A valid source can still fail when the private destination already exists.
+    {
+        let dest = create_scratch_dir(&scratch, ".session-extract-").unwrap();
+        let existing = dest.path().join(&claude_rel);
+        fs::create_dir_all(existing.parent().unwrap()).unwrap();
+        fs::write(&existing, b"existing").unwrap();
+        let failure =
+            extract_ext4_session_files(File::open(&base_img).unwrap(), &claude, dest.path(), size)
+                .unwrap_err();
+        assert_eq!(failure.step, "copy_session");
+        assert!(matches!(
+            failure.source,
+            SessionArchiveError::Io(e) if e.kind() == io::ErrorKind::AlreadyExists
+        ));
+        assert_eq!(fs::read(existing).unwrap(), b"existing");
+    }
+
     // 1. Corrupt superblock checksum
     let bad_csum = work.path().join("bad-csum.ext4");
     fs::copy(&base_img, &bad_csum).unwrap();
@@ -392,10 +413,11 @@ fn rejects_corrupt_dirty_ext4_and_invalid_sources_with_zero_leftovers() {
         .unwrap()
         .write_all_at(&[0xDE, 0xAD, 0xBE, 0xEF], 1024 + 0x3FC)
         .unwrap();
-    assert!(matches!(
-        export_ext4_session_archive(&bad_csum, &claude, &scratch, &mut Vec::new()).unwrap_err(),
-        SessionArchiveError::Invalid(_)
-    ));
+    let failure =
+        extract_ext4_session_files(File::open(&bad_csum).unwrap(), &claude, &scratch, size)
+            .unwrap_err();
+    assert_eq!(failure.step, "load_ext4");
+    assert!(matches!(failure.source, SessionArchiveError::Invalid(_)));
 
     // 1a. Hostile superblock geometry (huge block size / unbounded block groups) and truncated
     // images fail fast with `Invalid` without triggering unbounded `ext4-view` allocations or `Io`

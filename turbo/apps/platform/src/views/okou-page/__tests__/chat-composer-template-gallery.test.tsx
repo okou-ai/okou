@@ -398,7 +398,7 @@ test("Select and send a website template", async () => {
   const picker = await openCreateTab("Website");
   const user = userEvent.setup({ delay: null });
 
-  click(within(picker).getByLabelText(`Use template ${website.title}`));
+  click(within(picker).getByLabelText("Use template Sparkling drinks"));
 
   await expectInlineTemplate(website.title);
   await sendComposerMessage(user, "Build this launch site");

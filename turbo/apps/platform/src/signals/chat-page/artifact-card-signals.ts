@@ -124,8 +124,12 @@ export function createArtifactSignals(
     if (kind !== "html" && kind !== "video") {
       return undefined;
     }
-    let url = (await get(preview.presignedToken$))?.previewImageUrl;
-    if (!url && artifactReads) {
+    const cover = await get(preview.coverSource$);
+    if (cover) {
+      return cover;
+    }
+    let url: string | undefined;
+    if (artifactReads) {
       const metadata = (await get(artifactReads.detail$))?.preview;
       if (metadata?.kind === "video") {
         url = metadata.posterUrl;

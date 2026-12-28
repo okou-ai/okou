@@ -5,6 +5,7 @@ import {
   findPresentationRunbookPackage,
   findPresentationRunbookResource,
   listPresentationRunbookPackages,
+  presentationTemplateSupportedFormats,
   resolvePresentationRunbookColorToken,
   resolvePresentationRunbookPackage,
 } from "../resource-registry";
@@ -177,7 +178,7 @@ describe("presentation runbook packages", () => {
     },
   );
 
-  it("uses the HTML archive and converts the checked deck for an HTML-only style requested as PPTX", () => {
+  it("delivers HTML first and asks before converting when an HTML-only built-in style is requested as PPTX", () => {
     const style = {
       templateId: "template:html-ppt-schoolhouse",
       slug: "schoolhouse",
@@ -192,26 +193,50 @@ describe("presentation runbook packages", () => {
       throw new Error("Both delivery formats should resolve");
     }
     expect(pptx).toEqual({ ...html, outputFormat: "pptx" });
-    const instructions = buildPresentationRunbookInstructionLines({
+    const pptxInstructions = buildPresentationRunbookInstructionLines({
       runbookPackage: pptx,
       colorSystemToken: "bauhaus-primary",
       imageGenerationEnabled: false,
     }).join("\n");
-    expect(instructions).toContain("Color system token: bauhaus-primary");
-    expect(instructions).toContain(
+    expect(pptxInstructions).toContain("Color system token: bauhaus-primary");
+    expect(pptxInstructions).toContain(
       "okou resource pull template:html-ppt-schoolhouse-runbook --dir ./generated/resources",
     );
-    expect(instructions).toContain(
+    expect(pptxInstructions).toContain(
       "./generated/resources/schoolhouse/SKILL.md",
     );
-    expect(instructions).toContain(
+    expect(pptxInstructions).toContain("okou host");
+    expect(pptxInstructions).toContain(
+      "asking whether the user would like to convert it to PPTX",
+    );
+    expect(pptxInstructions).toContain(
       "okou presentation convert --input <output-dir>/index.html --out deck.pptx --verify --json",
     );
-    expect(instructions).toContain(
+    expect(pptxInstructions).toContain(
       "okou presentation screenshot --input deck.pptx",
     );
-    expect(instructions).toContain("Deliver the final .pptx");
-    expect(instructions).not.toContain("okou host");
+    expect(pptxInstructions).toContain(
+      "visually compare every slide with the source HTML",
+    );
+
+    const htmlInstructions = buildPresentationRunbookInstructionLines({
+      runbookPackage: html,
+      colorSystemToken: "bauhaus-primary",
+      imageGenerationEnabled: false,
+    }).join("\n");
+    expect(htmlInstructions).toContain("okou host");
+    expect(htmlInstructions).not.toContain(
+      "asking whether the user would like to convert it to PPTX",
+    );
+  });
+
+  it("reports supportedFormats for HTML-only and dual-format built-in styles", () => {
+    expect(
+      presentationTemplateSupportedFormats("template:html-ppt-chalkboard"),
+    ).toEqual(["html"]);
+    expect(
+      presentationTemplateSupportedFormats("template:html-ppt-schoolhouse"),
+    ).toEqual(["html", "pptx"]);
   });
 
   it.each(["html", "pptx"] as const)(

@@ -93,16 +93,15 @@ describe("okou mail", () => {
 
   it("uses MCP draft guidance for an enabled run", () => {
     vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
-    expect(commandHelp(mailCommand)).toContain("official MCP forward");
-    expect(commandHelp(mailCommand)).toContain(
-      "new messages and replies stay draft-only",
-    );
-    expect(commandHelp(mailCommand)).toContain(
-      "okou mcp list --json for Gmail",
-    );
-    expect(commandHelp(mailCommand)).toContain(
+    const help = commandHelp(mailCommand);
+    expect(help).toContain("official MCP forward");
+    expect(help).toContain("new messages and replies stay draft-only");
+    expect(help).toContain("okou mcp list --json for Gmail");
+    expect(help).toContain(
       "okou mail link <draft-id> --connection-id <connectionId>",
     );
+    expect(help).toMatch(/^\s+batch-send\b/mu);
+    expect(help).toContain("okou mail batch-send --help");
     const link = commandHelp(mailCommand, "link");
     expect(link).toContain("--connection-id");
     expect(link).toContain("create_draft");
@@ -111,6 +110,7 @@ describe("okou mail", () => {
     expect(link).not.toContain("GMAIL_TOKEN");
     expect(link).not.toContain("sendAs");
     expect(link).toContain('IdType="ImmutableId"');
+    expect(link).toContain("okou mail batch-send --help");
   });
 
   it("routes web mail through review and provider verification", () => {
@@ -120,11 +120,14 @@ describe("okou mail", () => {
     expect(help).toContain("Web email is draft-only");
     expect(help).toContain("okou mail link --help");
     expect(help).toContain("reuse its review link");
+    expect(help).toMatch(/^\s+batch-send\b/mu);
+    expect(help).toContain("okou mail batch-send --help");
     const link = commandHelp(mailCommand, "link");
     expect(link).toContain("users/me/settings/sendAs");
     expect(link).toContain("the SENT label on the message");
     expect(link).toContain('IdType="ImmutableId"');
     expect(link).toContain("isDraft=false and sentDateTime");
+    expect(link).toContain("okou mail batch-send --help");
   });
 
   it("lists the exact mail account used by the run and keeps unadmitted mail unavailable", async () => {

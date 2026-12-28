@@ -9,6 +9,57 @@ import XCTest
 
 @MainActor
 final class MessageAttachmentVideoTests: XCTestCase {
+  func testAnUnreadableVideoFrameKeepsTheCardAndPlaybackGetsItsOwnGrant() async throws {
+    let server = try ChatFileHTTPServer(paths: ["/frame.mp4"]) { _ in
+      .init(status: 403)
+    }
+    addTeardownBlock { await server.stop() }
+    let origin = try await server.start()
+    let grants = Mutex(0)
+    let fixture = ChatHTTPFixture.api { request in
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/artifacts/by-url",
+        query: ["url": "/artifacts/video00001.mp4"])
+      {
+        return ChatHTTPResponse(
+          body: """
+            {"filename":"Serve.mp4","contentType":"video/mp4","preview":{"kind":"video"}}
+            """)
+      }
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/artifact-references/video00001.mp4")
+      else { throw URLError(.unsupportedURL) }
+      let path = grants.withLock { count in
+        count += 1
+        return count == 1 ? "frame.mp4" : "play.mp4"
+      }
+      return ChatHTTPResponse(
+        body: """
+          {"url":"\(origin)/\(path)","downloadUrl":"\(origin)/original","filename":"Serve.mp4",
+           "contentType":"video/mp4","downloadAllowed":false}
+          """)
+    }
+    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let viewer = fixture.attachmentViewer(commands: commands)
+    defer {
+      viewer.close()
+      viewer.artifacts.close()
+      commands.closeFileCache()
+      fixture.session.invalidateAndCancel()
+    }
+    let movie = ChatArtifact(
+      source: .reference("video00001.mp4", fragment: ""), filename: "Serve.mp4",
+      contentType: "video/mp4")
+    let card = try await viewer.artifacts.card(movie, thumbnail: true)
+    XCTAssertEqual(grants.withLock { $0 }, 1)
+    XCTAssertNil(card.thumbnail)
+    viewer.artifacts.open(card.artifact)
+    let playback = try await artifactPreviewTask(viewer.artifacts).value
+    XCTAssertEqual(playback.contentURL?.absoluteString, "\(origin)/play.mp4")
+    XCTAssertFalse(playback.downloadAllowed)
+  }
+
   func testUploadedVideoPlaysFromTheRetainedOriginalAfterDraftCleanup() async throws {
     let data = Data("local movie".utf8)
     let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

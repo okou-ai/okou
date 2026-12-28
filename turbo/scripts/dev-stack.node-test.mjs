@@ -34,11 +34,7 @@ test(
         "SECRETS_ENCRYPTION_KEY=" + "ab".repeat(32),
       ].join("\n"),
     );
-    const paths = [
-      "process-usage-events",
-      "project-chat-event-search",
-      "reconcile-image-generations",
-    ];
+    const paths = ["process-usage-events", "project-chat-event-search"];
     const schedules = Object.fromEntries(
       [...paths, "execute-workflow-automations"].map((name) => [
         "/api/cron/" + name,

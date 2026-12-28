@@ -41,6 +41,7 @@ import {
 } from "./hosted-site-access.service";
 import { artifactDeliveryRecord } from "./artifact-delivery.service";
 import { resolveSharedThreadHostedDownload$ } from "./shared-thread-artifacts.service";
+import { sharedFileCover$ } from "./video-poster.service";
 import { uploadedArtifactPreviewImageUrl$ } from "./uploaded-artifact.service";
 
 export { probeLegacyArtifactSharePolicy$ };
@@ -342,13 +343,14 @@ export const resolveArtifactShare$ = command(
     );
     const previewImageUrl =
       artifact?.thumbnail?.url ??
-      (await set(
-        uploadedArtifactPreviewImageUrl$,
-        { id: file.id, userId: policy.ownerId, orgId: policy.orgId },
-        signal,
-      ));
+      (await set(uploadedArtifactPreviewImageUrl$, file, signal));
     signal.throwIfAborted();
-    return fileShareResponse(signed, file, policy.target.id, previewImageUrl);
+    return fileShareResponse(
+      signed,
+      file,
+      policy.target.id,
+      await set(sharedFileCover$, file, previewImageUrl, signal),
+    );
   },
 );
 
@@ -388,7 +390,12 @@ export const resolveArtifactTargetShare$ = command(
       return null;
     }
     const signed = await set(signArtifactFileUrls$, file, signal);
-    return fileShareResponse(signed, file, file.id, artifact.thumbnail?.url);
+    return fileShareResponse(
+      signed,
+      file,
+      file.id,
+      await set(sharedFileCover$, file, artifact.thumbnail?.url, signal),
+    );
   },
 );
 
@@ -719,7 +726,12 @@ const lookupPublicArtifactSource$ = command(
       if (file?.isReady) {
         const artifact = await set(findActiveArtifactForFile$, file, signal);
         if (artifact?.visibility === "public") {
-          const previewImageUrl = artifact.thumbnail?.url ?? undefined;
+          const previewImageUrl = await set(
+            sharedFileCover$,
+            file,
+            artifact.thumbnail?.url,
+            signal,
+          );
           return {
             kind: "live-file",
             ...(artifact.publicEditor ? { editorArtifactId: artifact.id } : {}),

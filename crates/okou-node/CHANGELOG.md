@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.51.2](https://github.com/okou-ai/okou/compare/okou-node-v1.51.1...okou-node-v1.51.2) (2026-12-28)
+
+
+### Performance Improvements
+
+* **okou-node:** reuse android directory snapshots across pages ([#60538](https://github.com/okou-ai/okou/issues/60538)) ([ddc944b](https://github.com/okou-ai/okou/commit/ddc944bdbf37650533a0cb8be321ca039b771402))
+
+## [1.51.1](https://github.com/okou-ai/okou/compare/okou-node-v1.51.0...okou-node-v1.51.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **node:** refresh stale run diagnostics publications once ([#60489](https://github.com/okou-ai/okou/issues/60489)) ([6e0c406](https://github.com/okou-ai/okou/commit/6e0c4062c2101a9eab2b9a8ec20531dc4abff619))
+* **release:** track node tool inputs and enforce configured release dependencies ([#60527](https://github.com/okou-ai/okou/issues/60527)) ([7eec839](https://github.com/okou-ai/okou/commit/7eec8395b1c87a931fc136ac93c4fd256648a828))
+
 ## [1.51.0](https://github.com/okou-ai/okou/compare/okou-node-v1.50.0...okou-node-v1.51.0) (2026-12-28)
 
 

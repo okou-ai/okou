@@ -17,6 +17,69 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1048.0](https://github.com/okou-ai/okou/compare/core-v8.1047.1...core-v8.1048.0) (2026-12-28)
+
+
+### Features
+
+* **core:** enable chatForms for everyone ([#60581](https://github.com/okou-ai/okou/issues/60581)) ([841e1c0](https://github.com/okou-ai/okou/commit/841e1c0f709aa7decd13be074acd7254511ffb0f))
+* **core:** enable composer image categories for everyone ([#60579](https://github.com/okou-ai/okou/issues/60579)) ([16226e0](https://github.com/okou-ai/okou/commit/16226e0a04ccd75e0c5f88b1bc19a45973583f0d))
+* **core:** enable composer website categories for everyone ([#60590](https://github.com/okou-ai/okou/issues/60590)) ([4643732](https://github.com/okou-ai/okou/commit/46437327ed07e886a2b17c0599ecc62a8b89ab93))
+
+
+### Refactoring
+
+* **app:** merge presentation color feature switches ([#60573](https://github.com/okou-ai/okou/issues/60573)) ([c029eb1](https://github.com/okou-ai/okou/commit/c029eb1de41af6b9f94db5ca9f90c037233ad53e))
+* remove markdown html preview feature switch ([#60592](https://github.com/okou-ai/okou/issues/60592)) ([bd29e06](https://github.com/okou-ai/okou/commit/bd29e06a95a07e232beb11d91da97ab305778fa1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.1
+
+## [8.1047.1](https://github.com/okou-ai/okou/compare/core-v8.1047.0...core-v8.1047.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **app:** restore hosted site access after switching accounts ([#59793](https://github.com/okou-ai/okou/issues/59793)) ([0bc7747](https://github.com/okou-ai/okou/commit/0bc7747fe9da0e6a4cb0ac32266c5e3596a93c06))
+* **core:** distinguish tunnel handshake closure from caller cancellation ([#60466](https://github.com/okou-ai/okou/issues/60466)) ([664e705](https://github.com/okou-ai/okou/commit/664e7051bebeab9dd762dd54547cf86b92205bef))
+
+## [8.1047.0](https://github.com/okou-ai/okou/compare/core-v8.1046.0...core-v8.1047.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+
+### Bug Fixes
+
+* **platform:** distinguish node subscription loss from deliberate teardown ([#60478](https://github.com/okou-ai/okou/issues/60478)) ([fd376ec](https://github.com/okou-ai/okou/commit/fd376ec3b287d90c28f6050c45b44f3b48f80d2f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.0
+
+## [8.1046.0](https://github.com/okou-ai/okou/compare/core-v8.1045.0...core-v8.1046.0) (2026-12-28)
+
+
+### Features
+
+* **core:** enable presentation template page for everyone ([#60526](https://github.com/okou-ai/okou/issues/60526)) ([8e90059](https://github.com/okou-ai/okou/commit/8e9005948f71d0cb3ce39034ad38b156c98ed485))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.115.0
+
 ## [8.1045.0](https://github.com/okou-ai/okou/compare/core-v8.1044.0...core-v8.1045.0) (2026-12-28)
 
 

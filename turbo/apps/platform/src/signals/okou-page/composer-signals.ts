@@ -894,6 +894,9 @@ function createComposerPrimaryActionSignals(args: {
     const attachments = await get(draft.usableAttachments$);
     const sending = await get(eventSignals.sending$);
     const actions = sending ? runningActions : idleActions;
+    if (attachments === null) {
+      return actions.blocked;
+    }
     return attachments.length > 0
       ? actions.withAttachments
       : actions.withoutAttachments;
@@ -975,7 +978,10 @@ function createSubmitCurrentInput({
       const voiceClipIds = get(draft.voiceClipIds$);
       const attachments = await get(draft.usableAttachments$);
       signal.throwIfAborted();
-      if (input === "withoutInput" && attachments.length === 0) {
+      if (
+        attachments === null ||
+        (input === "withoutInput" && attachments.length === 0)
+      ) {
         return false;
       }
       const mode = get(create.mode$);
@@ -993,11 +999,18 @@ function createSubmitCurrentInput({
         visualization,
         selection.imageSize,
       );
+      const presentationFormatLockedToHtml = await get(
+        create.presentationFormatLockedToHtml$,
+      );
+      signal.throwIfAborted();
+      const effectivePresentationFormat = presentationFormatLockedToHtml
+        ? null
+        : selection.format;
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
         composerAdditionalInfo,
-        selection.format
-          ? `User-selected presentation format: ${selection.format}`
+        effectivePresentationFormat
+          ? `User-selected presentation format: ${effectivePresentationFormat}`
           : undefined,
       );
       const editorDocument =
@@ -1008,7 +1021,7 @@ function createSubmitCurrentInput({
               ),
               additionalInfo,
               voiceClipIds,
-              selection.format,
+              effectivePresentationFormat,
               imageModel ? imageModelContextPart(imageModel) : undefined,
             )
           : submission.editorDocument;

@@ -669,6 +669,13 @@ Accept photos, videos, documents, camera captures, and rich image paste (up to
 immediately so temporary clipboard or picker grants survive slow uploads or
 cold starts.
 
+- **Transfer retries.** On Web, Android and iOS, if a temporary error persists
+  through four attempts, restart the entire file once from the beginning.
+  Respect the server’s suggested wait when available. Leave other attachments
+  and the message intact. If the upload still fails, keep the file in the draft
+  for manual retry or removal. Never restart automatically after cancellation,
+  loss of access to the file, a definitive refusal, or failure to confirm an
+  upload that has already finished transferring.
 - **Draft attachment chips:** Display attachments in one horizontal scrolling
   row above the composer (`8` gaps) using `240`-unit wide chips: a `40 × 40`
   thumbnail (or `file` icon), filename, upload status line (`Waiting to
@@ -676,7 +683,10 @@ cold starts.
   remove button; failed chips display the failure message below in `Error` /
   destructive red followed by a separate platform-minimum-target (`48dp` on
   Android, `44pt` on iOS) `Retry attachment` action (`Choose file again` on
-  Android when unreadable). Sent messages
+  Android when unreadable). On iOS, if an uploaded file is missing, show
+  `File unavailable. Retry to upload it again.` when a local copy is readable.
+  Otherwise show `File unavailable. Remove it and choose it again.` without a
+  retry action. Sent messages
   place attachments end-aligned above the text bubble without a fill, `8` apart
   (following [sent attachment rules](conversation.md#sent-attachments)).
 

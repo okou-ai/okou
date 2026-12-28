@@ -42,6 +42,7 @@
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
     "liveStatsUnavailable": "实时统计信息暂不可用。",
+    "liveUpdatesPaused": "实时更新已暂停",
     "now": "现在",
     "peak": "峰值 {{rate}}",
     "plan": {
@@ -140,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "已获得访问权限？",
       "backToBrand": "返回 {{brandName}}",
       "continue": "继续",
       "description": "它可能是私有的，也可能已不再可用。",
@@ -149,10 +151,15 @@
       "signedInAs": "当前登录账号：{{email}}",
       "signedInDescription": "它可能不存在，也可能分享给了其他账号或组织。",
       "signIn": "登录",
+      "signInAnotherAccount": "登录其他账号",
       "signInFailed": "无法打开登录页面。",
       "switchAccount": "切换账号",
-      "switchAccountFailed": "无法打开账号切换器。",
+      "switchAccountFailed": "切换账号失败，请重试。",
+      "switchAction": "切换",
+      "switchingAccount": "正在切换账号…",
       "title": "你没有权限查看这个成果",
+      "tryAnotherAccount": "换个账号试试",
+      "websiteAccessDenied": "暂时无法访问此网站。",
       "websiteAuthenticationDescription": "请使用有权访问此网站的账号登录。",
       "websiteAuthenticationSignedInDescription": "继续以当前账号验证访问权限。",
       "websiteAuthenticationTitle": "验证此网站的访问权限",
@@ -1695,6 +1702,7 @@
       "presentationFormat": {
         "html": "网页演示",
         "htmlDescription": "快速灵活地制作网页幻灯片。",
+        "htmlOnlyHint": "此模板仅支持网页演示。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生幻灯片，方便团队改稿和复用。"
       },
@@ -4064,6 +4072,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "请求失败"
+    },
+    "sessionChanged": {
+      "description": "请刷新页面，使用当前账号继续。",
+      "refresh": "刷新",
+      "title": "登录状态已变更"
     }
   },
   "ideation": {

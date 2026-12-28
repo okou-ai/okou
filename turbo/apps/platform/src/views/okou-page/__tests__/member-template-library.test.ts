@@ -317,8 +317,8 @@ test("chat-composer-custom-templates-009 Returning from Website keeps the loaded
   });
   const types = await screen.findByRole("tablist", { name: "Create" });
   click(await within(types).findByText("Website"));
-  const website = await screen.findByRole("group", {
-    name: "Website templates",
+  const website = await screen.findByRole("region", {
+    name: "Website examples",
   });
   expect(within(website).queryByText(board.title)).toBeNull();
   click(await within(types).findByText("Presentation"));

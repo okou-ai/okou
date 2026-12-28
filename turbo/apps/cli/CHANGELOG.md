@@ -1,5 +1,63 @@
 # Changelog
 
+## [11.66.2](https://github.com/okou-ai/okou/compare/cli-v11.66.1...cli-v11.66.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **cli:** preserve stroked text on svg paths in pptx exports ([#60596](https://github.com/okou-ai/okou/issues/60596)) ([b73a5fb](https://github.com/okou-ai/okou/commit/b73a5fbf4e3957e513ce1de163ecf99fd922ed9b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.116.1
+    * @okouai/core bumped to 8.1048.0
+    * @okouai/pi-agent-runtime bumped to 1.59.80
+
+## [11.66.1](https://github.com/okou-ai/okou/compare/cli-v11.66.0...cli-v11.66.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **mail:** expose batch-send in cli help and web prompts ([#60533](https://github.com/okou-ai/okou/issues/60533)) ([16e7cf8](https://github.com/okou-ai/okou/commit/16e7cf8378287719d557c449c59a31f7c7352694))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1047.1
+    * @okouai/pi-agent-runtime bumped to 1.59.79
+
+## [11.66.0](https://github.com/okou-ai/okou/compare/cli-v11.65.2...cli-v11.66.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.116.0
+    * @okouai/core bumped to 8.1047.0
+    * @okouai/pi-agent-runtime bumped to 1.59.78
+
+## [11.65.2](https://github.com/okou-ai/okou/compare/cli-v11.65.1...cli-v11.65.2) (2026-12-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.115.0
+    * @okouai/core bumped to 8.1046.0
+    * @okouai/pi-agent-runtime bumped to 1.59.77
+
 ## [11.65.1](https://github.com/okou-ai/okou/compare/cli-v11.65.0...cli-v11.65.1) (2026-12-28)
 
 

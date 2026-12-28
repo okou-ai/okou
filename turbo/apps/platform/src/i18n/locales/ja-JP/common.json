@@ -42,6 +42,7 @@
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
     "liveStatsUnavailable": "リアルタイム統計は利用できません。",
+    "liveUpdatesPaused": "リアルタイム更新を一時停止中",
     "now": "現在",
     "peak": "最大 {{rate}}",
     "plan": {
@@ -140,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "アクセス権を取得しましたか？",
       "backToBrand": "{{brandName}} に戻る",
       "continue": "続行",
       "description": "非公開か、利用できなくなった可能性があります。",
@@ -149,10 +151,15 @@
       "signedInAs": "{{email}} としてログイン中",
       "signedInDescription": "存在しないか、別のアカウントまたは組織に共有されている可能性があります。",
       "signIn": "ログイン",
+      "signInAnotherAccount": "別のアカウントでログイン",
       "signInFailed": "ログイン画面を開けませんでした。",
       "switchAccount": "アカウントを切り替える",
-      "switchAccountFailed": "アカウント切り替え画面を開けませんでした。",
+      "switchAccountFailed": "アカウントを切り替えられませんでした。もう一度お試しください。",
+      "switchAction": "切り替え",
+      "switchingAccount": "アカウントを切り替えています…",
       "title": "このアーティファクトを表示できません",
+      "tryAnotherAccount": "別のアカウントをお試しください",
+      "websiteAccessDenied": "ではこのサイトにアクセスできません。",
       "websiteAuthenticationDescription": "このウェブサイトにアクセスできるアカウントでログインしてください。",
       "websiteAuthenticationSignedInDescription": "現在のアカウントでアクセス権を確認するには、続行してください。",
       "websiteAuthenticationTitle": "このウェブサイトへのアクセス権を確認",
@@ -1695,6 +1702,7 @@
       "presentationFormat": {
         "html": "Webスライド",
         "htmlDescription": "スライドをすばやく柔軟に作成。",
+        "htmlOnlyHint": "このテンプレートはWebスライドのみ対応しています。",
         "pptx": "PowerPoint",
         "pptxDescription": "チームで編集・再利用しやすい PowerPoint 形式のスライドです。"
       },
@@ -4064,6 +4072,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "リクエストが失敗しました"
+    },
+    "sessionChanged": {
+      "description": "現在のアカウントで続行するには、このページを再読み込みしてください。",
+      "refresh": "再読み込み",
+      "title": "ログイン状態が変わりました"
     }
   },
   "ideation": {

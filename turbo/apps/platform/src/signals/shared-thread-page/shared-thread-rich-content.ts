@@ -2,11 +2,9 @@ import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threa
 import { command, computed, type Command, type Computed } from "ccstate";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { embedMarkdownHtmlPreviews } from "../markdown-html-preview.ts";
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   createArtifactSignals,
   type ArtifactDescriptor,
@@ -85,13 +83,6 @@ export function createSharedThreadRichContentSignals(
   const trees$ = computed(async (get): Promise<ReadonlyMap<number, Root>> => {
     // Let the page shell and plain bodies render before rich parsing begins.
     await Promise.resolve();
-    const htmlPreviewEnabled =
-      messages.some((message) => {
-        return (
-          message.role === "assistant" &&
-          message.content.includes("html-preview")
-        );
-      }) && (await get(featureSwitches$))[FeatureSwitchKey.MarkdownHtmlPreview];
     const diagrams = createMermaidDiagramRegistry(viewer.openDiagram$);
     const patches = createPatchPreviewRegistry();
     const resolveImageLoad = createScopedResolver(() => {
@@ -108,7 +99,6 @@ export function createSharedThreadRichContentSignals(
     for (const message of messages) {
       const preview =
         message.role === "assistant" &&
-        htmlPreviewEnabled &&
         message.content.includes("html-preview");
       const tree = parseMarkdownTree(message.content, {
         htmlPreview: preview && "chat",

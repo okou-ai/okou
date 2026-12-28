@@ -134,6 +134,9 @@ async fn assert_finalizing_home(successor: Successor) {
             let mut next = envelope(&env, identity, next_id);
             next["executionContext"]["reuseKey"] = json!(reuse_key);
             next["executionContext"]["continueSession"] = json!(turn == 2);
+            if turn == 2 {
+                next["completedPredecessorRunId"] = json!(predecessor);
+            }
             if turn == 3 {
                 // An older VM for this key must not displace the latest producer.
                 seed_idle_pool(&env.idle_pool, &budget, reuse_key, "vm0/default", 2, 4096).await;
@@ -157,11 +160,21 @@ async fn assert_finalizing_home(successor: Successor) {
             env.start_observer
                 .wait_finalizing_handoff_requested(predecessor, next_id, WAIT)
                 .await;
+            if turn == 2 {
+                // The API has accepted completion, but the Guest has not exited yet.
+                raw_http_test_support::clock::advance_timer_phase(Duration::from_millis(1360))
+                    .await;
+            }
             execution.release_one();
             execution.wait_entered(turn, WAIT).await.unwrap();
             let completed = env.handle.wait_completion(predecessor, WAIT).await.unwrap();
             assert_eq!(completed.sandbox_id, Some(source_sandbox));
             assert_eq!(completed.exit_code, 0);
+            assert_eq!(
+                overrides.completed_final_exec_park_handoff_points().len(),
+                usize::try_from(turn - 1).unwrap(),
+                "the successor must take the writable Home before the predecessor parks"
+            );
             assert_eq!(tokio::fs::read(&image).await.unwrap(), home_bytes);
             home_bytes[0] += 1;
             tokio::fs::write(&image, &home_bytes).await.unwrap();
@@ -171,10 +184,6 @@ async fn assert_finalizing_home(successor: Successor) {
         let last = env.handle.wait_completion(predecessor, WAIT).await.unwrap();
         assert_eq!(last.sandbox_id, Some(source_sandbox));
         assert_eq!(last.exit_code, 0);
-        assert_eq!(
-            overrides.completed_final_exec_park_handoff_points().len(),
-            2
-        );
         peer.shutdown().await;
         shutdown(&env, runner).await;
         wait_budget_count(&budget, 0, WAIT).await;

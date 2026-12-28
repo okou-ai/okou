@@ -17,6 +17,7 @@ final class AttachmentFlowFixture: Sendable {
     var statusReads = 0
     var creations = 0
     var preparations: [Data] = []
+    var replacement: ChatAttachment?
     var messages: [Data] = []
     var accepted: [(message: PersistedMessage, body: Data)] = []
     var draft = ComposerDraft()
@@ -75,17 +76,13 @@ final class AttachmentFlowFixture: Sendable {
         return try await Self.threadDraftResponse(
           request, state: state, draftRead: draftRead, draftCommit: draftCommit)
       case "/api/web/file-url":
-        let id =
-          fileChecks.keys.first {
-            matchesChatRequest(request, method: "GET", path: path, query: ["file_id": $0])
-          } ?? attachment?.id ?? Self.fileID
-        await fileChecks[id]?.wait()
-        let objectURL = try XCTUnwrap(URL(string: "/storage/object", relativeTo: request.url))
-          .absoluteURL
-        return try fixtureFileURLResponse(request, id: id, url: objectURL)
+        return try await Self.fileURLResponse(
+          request, attachment: attachment, replacement: state.value.withLock { $0.replacement },
+          fileChecks: fileChecks)
       case "/api/uploads/prepare", "/storage/object", "/api/uploads/complete":
         return try await Self.uploadResponse(
-          request, attachment: attachment, state: state, failUpload: failUpload, storage: storage)
+          request, attachment: state.value.withLock { $0.replacement } ?? attachment,
+          state: state, failUpload: failUpload, storage: storage)
       case "/api/chat-threads" where request.httpMethod == "POST":
         state.value.withLock { $0.creations += 1 }
         if let creationResponse { return try await creationResponse(request) }
@@ -110,6 +107,26 @@ final class AttachmentFlowFixture: Sendable {
         return try await feed(request)
       }
     }
+  }
+
+  private static func fileURLResponse(
+    _ request: URLRequest, attachment: ChatAttachment?, replacement: ChatAttachment?,
+    fileChecks: [String: HTTPResponseGate]
+  ) async throws -> ChatHTTPResponse {
+    let path = "/api/web/file-url"
+    if replacement != nil,
+      matchesChatRequest(request, method: "GET", path: path, query: ["file_id": Self.fileID])
+    {
+      return ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "File not found")
+    }
+    let id =
+      fileChecks.keys.first {
+        matchesChatRequest(request, method: "GET", path: path, query: ["file_id": $0])
+      } ?? replacement?.id ?? attachment?.id ?? Self.fileID
+    await fileChecks[id]?.wait()
+    let objectURL = try XCTUnwrap(URL(string: "/storage/object", relativeTo: request.url))
+      .absoluteURL
+    return try fixtureFileURLResponse(request, id: id, url: objectURL)
   }
 
   private static func uploadResponse(
@@ -144,7 +161,7 @@ final class AttachmentFlowFixture: Sendable {
         $0.uploads += 1
         return $0.uploads
       }
-      return ChatHTTPResponse(status: failUpload && count == 1 ? 500 : 200, body: "")
+      return ChatHTTPResponse(status: failUpload && count == 1 ? 403 : 200, body: "")
     case ("POST", "/api/uploads/complete"):
       let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
       guard body == ["id": file.id] else { throw URLError(.unsupportedURL) }

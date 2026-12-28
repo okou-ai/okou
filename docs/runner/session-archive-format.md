@@ -208,7 +208,10 @@ Homes awaiting a snapshot and keeps scanning for Homes that need no backup.
 If the owner is busy or the selected files exceed the remaining slots,
 GC leaves the Home in place and continues to smaller candidates. It checks
 the combined database and WAL size before copying either file. A temporary
-capacity shortage never counts as a failed extraction.
+capacity shortage never counts as a failed extraction. If checkout moves
+the pinned image or changes its identity during extraction, GC discards
+the private copy without warning or backing off.
+
 Ordinary extraction failure retains the Home with a
 60-second backoff for up to 128 recent producers per process. A failed
 extraction below the reserve or an urgent foreground allocation can allow
@@ -224,8 +227,15 @@ collector's Runner ID and heartbeat generation, the captured Thread, profile
 and producing Run, and the archive byte count and SHA-256. This requires no
 heartbeat inventory hit. The API selects the single private key
 `session-backups/<orgId>/<userId>/<lowercase-thread-uuid>.tar.zst`.
-An `exists` response confirms the producer. Otherwise the publisher streams
-a conditional HTTPS PUT with signed length, type, checksum, source Run and
+An `exists` response confirms the producer. A live official collector can
+receive HTTP 404 with `SESSION_BACKUP_OBSOLETE` when the Thread is gone or
+a different Run is now the producer, including on the replacement check
+after HEAD. This ends publication without confirming a backup or issuing
+another PUT. Other 404 responses remain failures. Older API or Runner
+versions keep the generic failure behavior during a mixed rollout.
+
+With an upload grant the publisher streams a conditional HTTPS PUT with
+signed length, type, checksum, source Run and
 ETag condition. The object client carries no Runner credential and follows
 no redirects.
 

@@ -143,13 +143,13 @@ class WorkspaceSearchCardExcerptTest {
     @Test
     fun aLaterVisibleMatchWinsOverHiddenPreviewText() {
         val preview = "```html-preview\n<details><summary>Plan</summary>Draft</details>\n```"
-        assertLaterDraft(preview, htmlPreviewEnabled = true)
+        assertLaterDraft(preview)
     }
 
-    private fun assertLaterDraft(prefix: String, htmlPreviewEnabled: Boolean = false) {
+    private fun assertLaterDraft(prefix: String) {
         val source = "$prefix\n\nReview **Draft** now."
         val matches = Regex("Draft").findAll(source).map { it.range }.toList()
-        val excerpt = workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled)
+        val excerpt = workspaceSearchMessageExcerpt(source, matches)
         assertEquals(Excerpt("Review Draft now.", listOf(7..11), matches.last()), excerpt)
         assertEquals("1", excerpt.readingBlock(source))
     }
@@ -216,26 +216,25 @@ class WorkspaceSearchCardExcerptTest {
     }
 
     @Test
-    fun onlyClosedEnabledAndAcceptedPreviewFencesReplaceCode() {
+    fun onlyClosedAndAcceptedPreviewFencesReplaceCode() {
         val html = "<p class='hero'>Roadmap</p>"
         val preview = "```html-preview\n$html\n```"
         val rejected = "<script>hero()</script>"
-        for ((source, body, enabled) in
+        for ((source, body) in
             listOf(
-                Triple(preview, html, false),
-                Triple(preview.replace("html-preview", "html"), html, true),
-                Triple(preview.replace("html-preview", "html-preview example"), html, true),
-                Triple(preview.removeSuffix("```"), html, true),
-                Triple(preview.replace(html, rejected), rejected, true),
+                preview.replace("html-preview", "html") to html,
+                preview.replace("html-preview", "html-preview example") to html,
+                preview.removeSuffix("```") to html,
+                preview.replace(html, rejected) to rejected,
             )) {
             val range = source.match("hero")
             val expected = Excerpt(body, listOf(body.match("hero")), range)
-            assertEquals(expected, workspaceSearchMessageExcerpt(source, listOf(range), enabled))
+            assertEquals(expected, workspaceSearchMessageExcerpt(source, listOf(range)))
         }
     }
 
     private fun previewExcerpt(source: String, matches: List<IntRange>) =
-        workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true)
+        workspaceSearchMessageExcerpt(source, matches)
 
     private fun assertWorkflowMatch(source: String, term: String): Excerpt {
         val range = source.match(term)
