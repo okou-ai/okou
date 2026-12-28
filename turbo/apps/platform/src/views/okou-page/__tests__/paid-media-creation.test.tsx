@@ -183,7 +183,7 @@ test("Native fallback copy adapts to the active subscription model and updates S
   click(picker);
   await expect(
     screen.findByRole("option", {
-      name: "Model native Use your subscription's image tool · Applies to all chats",
+      name: "Model native Use your subscription's image tool",
     }),
   ).resolves.toBeInTheDocument();
   // Select a managed model, then switch chat model to Claude (no native image tool).
@@ -197,7 +197,7 @@ test("Native fallback copy adapts to the active subscription model and updates S
   const pickerOnClaude = await findImagePicker("Nano Banana 3");
   click(pickerOnClaude);
   const offOption = await screen.findByRole("option", {
-    name: "Off Turn off Okou image generation · Applies to all chats",
+    name: "Off Disable Okou image generation",
   });
   click(offOption);
   await findImagePicker("Off");
