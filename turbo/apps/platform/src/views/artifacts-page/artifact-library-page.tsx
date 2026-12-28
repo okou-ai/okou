@@ -377,7 +377,7 @@ function ArtifactLibraryCard({
           href={`/share/threads/${encodeURIComponent(artifact.sharedThreadId)}`}
           target="_blank"
           rel="noopener noreferrer"
-          title={preview.windowLabel}
+          aria-description={preview.windowLabel}
           aria-label={preview.label}
           data-artifact-open
           className={controlClassName}
@@ -486,7 +486,7 @@ function ArtifactLibraryRow({
             href={`/share/threads/${encodeURIComponent(artifact.sharedThreadId)}`}
             target="_blank"
             rel="noopener noreferrer"
-            title={preview.windowLabel}
+            aria-description={preview.windowLabel}
             aria-label={preview.label}
             data-artifact-open
             className={controlClassName}
