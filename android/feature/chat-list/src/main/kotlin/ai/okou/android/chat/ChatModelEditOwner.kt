@@ -144,10 +144,12 @@ internal class ChatModelEditOwner(
         queues: Map<String, ConversationModelEdits>,
         eventIds: Set<String>,
     ): Map<String, ConversationModelEdits> {
-        if (eventIds.isEmpty()) return queues
+        if (eventIds.isEmpty() && queues.values.none { it.headReplayed }) return queues
         return queues.mapValues { (threadId, edits) ->
             val head = edits.pending.firstOrNull() ?: return@mapValues edits
-            if (head.request.serviceTierEventId !in eventIds) return@mapValues edits
+            // Later reads can invalidate dependent edits while the confirmed head waits for HTTP.
+            if (!edits.headReplayed && head.request.serviceTierEventId !in eventIds)
+                return@mapValues edits
             val remaining = edits.pending.drop(1).rebaseOnThread(threadId)
             edits.copy(pending = listOf(head) + remaining, headReplayed = true)
         }
