@@ -849,6 +849,39 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
     }
 
     @Test
+    fun aNewEffortReplacesAThrottledReturnBeforeApplyingFast() {
+        val holdB = gate()
+        modelEditTest({ request ->
+            if (request.model == "b") holdB.await()
+            if (request.reasoningEffort == Effort.MEDIUM) httpFail(429, 10L)
+        }) { service, model ->
+            runStep { model.selectModel("b") }
+            model.selectModel("a")
+            model.editModel("a", Effort.MEDIUM)
+            model.selectModel("b")
+            model.selectModel("a")
+            release(holdB)
+            assertEquals("b", model.confirmedChat.selectedModel)
+            val throttled = service.requests.last()
+            assertEquals(Effort.MEDIUM, throttled.reasoningEffort)
+
+            model.editModel("a", fast = true)
+            runStep { model.editModel("a", Effort.LOW) }
+
+            assertEquals(listOf("b", "a", "a", "a"), service.models)
+            val replacement = service.requests[2]
+            assertNotEquals(throttled.eventId, replacement.eventId)
+            assertEquals(Effort.LOW, replacement.reasoningEffort)
+            assertEquals(Present(null), replacement.codexServiceTier)
+            assertEquals(Present(Tier.FAST), service.requests.last().codexServiceTier)
+            assertEquals("a", model.confirmedChat.selectedModel)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertEquals(PRIORITY, model.confirmedChat.serviceTier)
+            assertNull(model.edits)
+        }
+    }
+
+    @Test
     fun returningDuringBackoffDoesNotRetryAnUnsupportedEffort() {
         modelEditTest({ request ->
             if (request.reasoningEffort == Effort.MEDIUM) httpFail(429, 10L)

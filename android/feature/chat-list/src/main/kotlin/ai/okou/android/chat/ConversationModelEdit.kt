@@ -62,7 +62,7 @@ internal data class ConversationModelEdit(
         )
 
     fun isSupersededBy(tail: List<ConversationModelEdit>): Boolean = tail.any {
-        it.isModelSwitch || (!isModelSwitch && it.replacesEffortOf(this)) || it.replacesTierOf(this)
+        it.isModelSwitch || it.replacesEffortOf(this) || it.replacesTierOf(this)
     }
 
     fun matchesConfirmed(chat: ConfirmedChat): Boolean {
@@ -132,11 +132,12 @@ internal fun List<ConversationModelEdit>.coalesceSupersededInFlight(
 ): List<ConversationModelEdit> {
     val tail = drop(1)
     val switch = tail.firstOrNull { it.isModelSwitch }
+    val replacement = tail.firstOrNull { it.replacesEffortOf(edit) }
     if (switch != null) {
         // Superseded means the service never ran the attempt. Keep the new switch's event IDs
         // and Standard speed, and defer the effort if the user is still on another model.
         val effort = switch.retryEffort ?: return tail
-        if (tail.any { it.replacesEffortOf(edit) }) return tail
+        if (replacement != null) return tail
         val model = checkNotNull(edit.request.model)
         val next =
             if (switch.request.model == model) {
@@ -146,9 +147,11 @@ internal fun List<ConversationModelEdit>.coalesceSupersededInFlight(
             }
         return tail.map { if (it === switch) next else it }
     }
-    // Only carry the unexecuted write's speed if no newer choice has set it.
-    if (tail.any { it.setsTierFor(edit.request.model) }) return tail
-    return tail.map { if (it.replacesEffortOf(edit)) edit.withEffortFrom(it) else it }
+    if (replacement == null) return tail
+    // A return switch must still select the model before any dependent speed change.
+    // An ordinary effort edit can leave a newer speed choice in place.
+    if (!edit.isModelSwitch && tail.any { it.setsTierFor(edit.request.model) }) return tail
+    return listOf(edit.withEffortFrom(replacement)) + (tail - replacement)
 }
 
 internal fun List<ConversationModelEdit>.rebaseOn(
