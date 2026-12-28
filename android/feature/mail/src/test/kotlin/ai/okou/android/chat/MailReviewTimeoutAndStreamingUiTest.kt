@@ -164,6 +164,42 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
         }
 
     @Test
+    fun aLateBatchRowClosesDiscardAndDisablesDetailActionsUntilRechecked() =
+        withMailFixture(singleMemberBatch = true) { fixture ->
+            val releaseRow = fixture.gate()
+            val recheck = fixture.gate()
+            onIdle {
+                fixture.reviewStreamHandler = {
+                    flow {
+                        releaseRow.await()
+                        emit(MailReviewItem(firstMailId, mailDraft().toReviewDraft()))
+                    }
+                }
+            }
+            openBatch()
+            awaitNode(batchRow).performClick()
+            waitNode(hasText(REVIEW_BODY) and inPanel)
+            onIdle { fixture.replaceFirstDraft(mailDraft("Edited subject")) }
+            waitNode(hasText("Edited subject") and inPanel)
+            panelText("Discard").performClick()
+            waitText("Discard this draft?")
+
+            onIdle {
+                fixture.firstDraftReadGate = recheck
+                releaseRow.complete(Unit)
+            }
+            waitNode(hasText("Send") and inPanel and isNotEnabled())
+            text("Discard this draft?").assertDoesNotExist()
+            panelText("Discard").assertIsNotEnabled()
+            panelText("Edited subject").assertIsDisplayed()
+
+            recheck.complete(Unit)
+            waitNode(hasText("Send") and inPanel and isEnabled())
+            panelText("Discard").assertIsEnabled()
+            text("Discard this draft?").assertDoesNotExist()
+        }
+
+    @Test
     fun batchReviewIsolatesPerItemFailureAndRecoversWhenOpenedForLazyRetry() =
         withMailFixture(
             configure = {

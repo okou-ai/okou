@@ -148,7 +148,14 @@ confirmation. Uncertain sends stay locked until a status check resolves them.
 - **Android:** Renders the denial action (`Don't allow`) as a tonal destructive
   button (red label), the one-time approval (`Allow once`) as a filled primary
   button, and persistent scopes inside a text-labeled `More actions` menu
-  button.
+  button. If a refresh is running when the user taps `Review access`, wait
+  for the latest details. Open the prompt only if the message is unchanged.
+  A new revision requires a fresh tap. Also wait for any overlapping refresh
+  before submitting a choice or displaying the approved message.
+  A matching refresh preserves access even for an already sent message.
+  After `Allow once`, a delayed request for header access from the same batch
+  cannot hide the approved message or remove its recipients after Back.
+  A later refresh still checks access again.
 - **iOS:** Renders the denial action (`Don't allow`) as a neutral outline
   capsule button, the one-time approval (`Allow once`) as a filled primary
   capsule button, and persistent scopes inside an outline `chevron-down` icon
@@ -235,6 +242,26 @@ that stops being ready.
     `Select all ready` tri-state checkbox row when `Drafts` is non-empty outside
     the `Sent` filter. Ignore a delayed checkbox or Select all tap if any
     draft it would select is no longer ready. Recovery requires a fresh tap.
+    If a streamed summary conflicts with details just loaded during the same
+    review, keep the verified subject in the row, even after Back. While
+    rechecking, show queued or sending progress if reported, otherwise show
+    `Loading email draft…`. Clear the row's selection and any affected
+    confirmation. Keep an open detail visible and disable Send, Discard,
+    Move to Trash and Review access until the check finishes. A conflicting
+    summary or a change in send status closes a pending Gmail read approval.
+    A late response cannot make the draft selectable again. This also
+    applies to a Gmail retry started before returning to the list, even
+    when a new summary has already dismissed a bulk confirmation.
+    Refreshing an unchanged message keeps its approval open. If another update arrives
+    for that draft or account, wait for the latest details
+    before enabling the row. Other rows remain usable. A new confirmation
+    uses the refreshed recipients and subject. If the check fails, keep the
+    row unselectable until a successful refresh. A missing draft or loss of
+    access clears its content. Once detail confirms that a message is queued,
+    sending, sent or deleted, an older summary cannot replace its subject.
+    If a send returns to `Draft`, keep the row disabled until a fresh summary
+    or detail confirms the recipients and account access. A status change
+    alone cannot restore selection. Unopened rows use the summary stream.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
     running, a bulk outcome notice is shown, or a capability check failed.
     Places a tonal destructive `Discard` (red label) before filled `Send` /
@@ -248,10 +275,11 @@ that stops being ready.
     From confirmation through the Gmail policy check and each write, keep
     Send and Discard disabled for that draft in detail and other batches.
     Release the drafts if the check fails or the review closes during the
-    check. Recheck each draft before writing. Skip a queued
-    draft if a refresh changes its reviewed content or reports it missing
-    before dispatch. Even if a later refresh restores the original content,
-    the user must confirm the draft again.
+    check. A conflicting summary during the policy check skips that draft
+    and requires a fresh selection. Recheck each draft before writing. Skip
+    a queued draft if a refresh changes its reviewed content or reports it
+    missing before dispatch. Even if a later refresh restores the original
+    content, the user must confirm the draft again.
     If a read loses access during review or a write, hide the draft details
     and summary and clear its selection. A late receipt still counts toward
     the result but cannot restore the email content. If access is lost during
