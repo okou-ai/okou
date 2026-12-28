@@ -50,7 +50,7 @@ function ChallengeTemplateDialog() {
         <iframe
           title={title}
           src={platformStaticAssetUrl(
-            "views/okou-page/assets/challenge-studio-db591ec7c272/index.html",
+            "views/okou-page/assets/challenge-studio-cc5568553289/index.html",
           )}
           sandbox="allow-scripts allow-downloads"
           referrerPolicy="no-referrer"
