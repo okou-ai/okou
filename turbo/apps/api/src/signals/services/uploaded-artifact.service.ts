@@ -29,6 +29,7 @@ import {
   resolvePrivateArtifactUrl$,
 } from "./private-artifact-storage.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
+import { videoPosterUrls$ } from "./video-poster.service";
 
 const log = logger("uploaded-artifact");
 
@@ -133,9 +134,10 @@ interface UploadedArtifactIdentity {
 /** Batch-resolve persisted thumbnail metadata from `artifacts` for one owner's files. */
 export const uploadedArtifactPreviewImageUrls$ = command(
   async (
-    { get },
+    { get, set },
     args: {
       readonly ids: readonly string[];
+      readonly videoIds: readonly string[];
       readonly userId: string;
       readonly orgId: string | undefined;
     },
@@ -203,56 +205,45 @@ export const uploadedArtifactPreviewImageUrls$ = command(
         thumbnailUrl && thumbnailUrl !== row.sourceUrl ? thumbnailUrl : null,
       );
     }
+    // Ordinary uploads have no catalog publication. Batch-load only missing
+    // video derivatives, keeping non-video resolution on the original query.
+    const missing = new Set(args.videoIds);
+    const ids = validIds.filter((id) => {
+      return missing.has(id) && !result.has(id);
+    });
+    if (ids.length > 0) {
+      const posters = await set(
+        videoPosterUrls$,
+        { ids, userId: args.userId, orgId: args.orgId },
+        signal,
+      );
+      for (const [id, url] of posters) {
+        result.set(id, url);
+      }
+    }
     return result;
   },
 );
 
-/** Resolve persisted thumbnail metadata from the canonical `artifacts` table. */
 export const uploadedArtifactPreviewImageUrl$ = command(
   async (
-    { get },
-    args: Pick<UploadedArtifactIdentity, "id" | "userId" | "orgId">,
+    { set },
+    args: Pick<UploadedArtifactIdentity, "id" | "userId" | "orgId"> & {
+      readonly contentType: string | undefined;
+    },
     signal: AbortSignal,
   ): Promise<string | null> => {
-    if (!args.orgId || !uuid().safeParse(args.id).success) {
-      return null;
-    }
-    const db = get(db$);
-    const [row] = await db
-      .select({
-        thumbnail: artifacts.thumbnail,
-        sourceUrl: artifacts.sourceUrl,
-      })
-      .from(artifacts)
-      .where(
-        and(
-          eq(artifacts.authorUserId, args.userId),
-          eq(artifacts.orgId, args.orgId),
-          isNull(artifacts.deletedAt),
-          isNotNull(artifacts.thumbnail),
-          or(
-            and(eq(artifacts.kind, "file"), eq(artifacts.entityId, args.id)),
-            and(
-              eq(artifacts.kind, "image"),
-              inArray(
-                artifacts.entityId,
-                db
-                  .select({ id: imageArtifacts.id })
-                  .from(imageArtifacts)
-                  .where(eq(imageArtifacts.fileId, args.id)),
-              ),
-            ),
-          ),
-        ),
-      )
-      .orderBy(desc(artifacts.updatedAt))
-      .limit(1);
-    signal.throwIfAborted();
-    const thumbnailUrl = row?.thumbnail?.url ?? null;
-    if (!thumbnailUrl || thumbnailUrl === row?.sourceUrl) {
-      return null;
-    }
-    return thumbnailUrl;
+    const covers = await set(
+      uploadedArtifactPreviewImageUrls$,
+      {
+        ids: [args.id],
+        videoIds: args.contentType?.startsWith("video/") ? [args.id] : [],
+        userId: args.userId,
+        orgId: args.orgId,
+      },
+      signal,
+    );
+    return covers.get(args.id) ?? null;
   },
 );
 

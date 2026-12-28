@@ -163,7 +163,12 @@ const resolveFileReference$ = command(
         activeArtifact?.thumbnail?.url ??
         (await set(
           uploadedArtifactPreviewImageUrl$,
-          { id: file.id, userId: file.userId, orgId: file.orgId },
+          {
+            id: file.id,
+            userId: file.userId,
+            orgId: file.orgId,
+            contentType: file.contentType,
+          },
           signal,
         ));
       signal.throwIfAborted();

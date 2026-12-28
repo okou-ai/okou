@@ -803,6 +803,11 @@ const readFavoriteFileRows$ = command(
     const covers = await set(
       uploadedArtifactPreviewImageUrls$,
       {
+        videoIds: existing.flatMap((item) => {
+          return item.isOwner && item.file.contentType.startsWith("video/")
+            ? [item.file.id]
+            : [];
+        }),
         ids: existing.flatMap((item) => {
           return item.isOwner ? [item.file.id] : [];
         }),

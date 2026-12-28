@@ -245,7 +245,7 @@ export async function readPreviewThumbnailSource(
   inputUrl: string,
 ) {
   const url = publicAttachmentUrl(inputUrl);
-  const token = await readPreviewFileToken(client, url, true);
+  const token = await readPreviewFileToken(client, url, false);
   return { url: token?.token ?? url, contentType: token?.contentType };
 }
 
@@ -358,6 +358,12 @@ export function createAttachmentPreviewSignals(
       };
     },
   );
+  const coverSource$ = computed(async (get) => {
+    const cover = (await get(presignedToken$))?.previewImageUrl;
+    return cover
+      ? readPreviewThumbnailSource(get(apiClient$), cover)
+      : undefined;
+  });
   const thumbnailUrl$ = computed(async (get) => {
     return attachmentThumbnailUrl(await get(thumbnailSource$), thumbnailSize);
   });
@@ -373,6 +379,7 @@ export function createAttachmentPreviewSignals(
     shareUrl$,
     artifactShareIdentity$,
     thumbnailSource$,
+    coverSource$,
     thumbnailUrl$,
   };
 }

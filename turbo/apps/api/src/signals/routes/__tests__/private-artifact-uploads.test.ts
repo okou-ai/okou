@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
+import { channel } from "node:diagnostics_channel";
+import { onTestFinished } from "vitest";
+import { workerHost } from "../../../__tests__/worker-host";
 import { Readable } from "node:stream";
+import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
@@ -8,7 +12,8 @@ import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { env } from "../../../lib/env";
-import { mockNow } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
+import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { uploadsCompleteRoutes } from "../uploads-complete";
@@ -61,6 +66,7 @@ function as(actor: Actor | null) {
       ...uploadsMultipartRoutes,
     ])(uploadsContract),
     files: app(webFileUrlRoutes)(webFilesContract),
+    access: app(artifactAccessRoutes)(artifactAccessContract),
     catalog: app(artifactCatalogRoutes)(artifactCatalogContract),
     references: app(artifactReferenceRoutes)(artifactReferencesContract),
   };
@@ -166,7 +172,7 @@ function installStorage(options: { readonly multipartParts?: number } = {}) {
           ContentType: stored.contentType,
           LastModified: new Date("2026-01-01T00:00:00.000Z"),
           Metadata: stored.metadata ?? {},
-          ETag: '"head"',
+          ETag: `"${createHash("sha256").update(stored.body).digest("hex")}"`,
         });
       }
       case "CreateMultipartUploadCommand": {
@@ -724,4 +730,224 @@ describe("private artifact uploads", () => {
       new Date(Math.floor(nearExpiry / 1000) * 1000 + twoDaysMs).toISOString(),
     );
   });
+});
+
+function posterWorker() {
+  const eventName = "okou.video.poster.v1";
+  const events: unknown[] = [];
+  const capture = (message: unknown) => {
+    events.push(message);
+  };
+  const uploads = channel(eventName);
+  uploads.subscribe(capture);
+  onTestFinished(() => {
+    uploads.unsubscribe(capture);
+  });
+  const frames: string[] = [];
+  const host = workerHost({
+    media: {
+      input(body) {
+        return {
+          transform({ width }) {
+            return {
+              output({ mode, time, format }) {
+                return {
+                  async response() {
+                    const video = await new Response(body).text();
+                    frames.push(video);
+                    if (video === "unsupported") {
+                      throw new Error("Unsupported codec");
+                    }
+                    expect({ width, mode, time, format }).toStrictEqual({
+                      width: 640,
+                      mode: "frame",
+                      time: "1s",
+                      format: "jpg",
+                    });
+                    return new Response(new Uint8Array([255, 216, 255, 217]), {
+                      headers: { "content-type": "image/jpeg" },
+                    });
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    },
+  });
+  return {
+    events,
+    frames,
+    deliver(id: string, scriptName = "api-test") {
+      const event = { timestamp: now(), message: id, channel: eventName };
+      return host.tail([
+        { scriptName, diagnosticsChannelEvents: [event, event] },
+      ]);
+    },
+  };
+}
+
+async function uploadVideo(
+  api: Api,
+  storage: Storage,
+  video: string,
+  purpose?: "artifact",
+) {
+  const bytes = Buffer.from(video);
+  const prepared = await accept(
+    api.uploads.prepare({
+      headers,
+      body: {
+        filename: "film.mp4",
+        contentType: "video/mp4",
+        size: bytes.length,
+        purpose,
+      },
+    }),
+    [200],
+  );
+  if ("multipart" in prepared.body) {
+    throw new Error("Expected a single-part upload");
+  }
+  const { uploadUrl, uploadHeaders, id, url } = prepared.body;
+  storage.upload(uploadUrl, bytes, "video/mp4", uploadHeaders);
+  await accept(api.uploads.complete({ headers, body: { id } }), [200]);
+  return { id, url };
+}
+
+test("private-artifact-uploads-017 makes a private poster available for an ordinary video without publishing a Library item", async () => {
+  const storage = installStorage();
+  const actor = member();
+  const api = as(actor);
+  const tail = posterWorker();
+  const { id, url } = await uploadVideo(api, storage, "train");
+  expect(tail.events).toStrictEqual([id]);
+  await tail.deliver(id, "other-api");
+  expect(tail.frames).toStrictEqual([]);
+  const before = await accept(
+    api.files.fileUrl({ headers, query: { file_id: id } }),
+    [200],
+  );
+  expect(before.body.previewImageUrl).toBeNull();
+  await tail.deliver(id);
+  const after = await accept(
+    api.files.fileUrl({ headers, query: { file_id: id } }),
+    [200],
+  );
+  const poster = after.body.previewImageUrl;
+  if (!poster) {
+    throw new Error("Expected a video poster");
+  }
+  const reference = new URL(url).pathname.split("/").at(-1) ?? "";
+  const video = await accept(
+    api.references.resolve({ headers, params: { reference }, query: {} }),
+    [200],
+  );
+  expect(video.body).toMatchObject({
+    contentType: "video/mp4",
+    previewImageUrl: poster,
+  });
+  const params = {
+    reference: new URL(poster).pathname.split("/").at(-1) ?? "",
+  };
+  const cover = await accept(
+    api.references.resolve({ headers, params, query: {} }),
+    [200],
+  );
+  expect(cover.body).toMatchObject({ contentType: "image/jpeg", sizeBytes: 4 });
+  expect(tail.frames).toStrictEqual(["train"]);
+  const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
+  expect(catalog.body.artifacts).toStrictEqual([]);
+  const other = as(member(actor.orgId));
+  await accept(other.references.resolve({ headers, params, query: {} }), [404]);
+});
+
+test("private-artifact-uploads-018 keeps a single Agent video poster after completion and tail replay", async () => {
+  const storage = installStorage();
+  const api = as(member());
+  const tail = posterWorker();
+  const { id } = await uploadVideo(api, storage, "orbit", "artifact");
+  await tail.deliver(id);
+  await accept(api.uploads.complete({ headers, body: { id } }), [200]);
+  const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
+  const file = await accept(
+    api.files.fileUrl({ headers, query: { file_id: id } }),
+    [200],
+  );
+  expect(file.body.previewImageUrl).toMatch(/\.jpg$/);
+  expect(catalog.body.artifacts).toStrictEqual([
+    expect.objectContaining({ thumbnail: { url: file.body.previewImageUrl } }),
+  ]);
+  await tail.deliver(id);
+  expect(tail.frames).toStrictEqual(["orbit"]);
+});
+
+test("private-artifact-uploads-019 preserves the original video on extraction failure and skips non-videos", async () => {
+  const storage = installStorage();
+  const api = as(member());
+  const tail = posterWorker();
+  const { id } = await uploadVideo(api, storage, "unsupported");
+  const report = await uploadedReport(api, storage);
+  await accept(
+    api.uploads.complete({ headers, body: { id: report.id } }),
+    [200],
+  );
+  expect(tail.events).toStrictEqual([id]);
+  await tail.deliver(id);
+  const file = await accept(
+    api.files.fileUrl({ headers, query: { file_id: id } }),
+    [200],
+  );
+  expect(file.body.previewImageUrl).toBeNull();
+  expect(file.body.url).toContain("film.mp4");
+  expect(tail.frames).toStrictEqual(["unsupported"]);
+});
+
+test("private-artifact-uploads-020 grants only the derivative of a shared video to a viewer", async () => {
+  const storage = installStorage();
+  const owner = member();
+  const api = as(owner);
+  const tail = posterWorker();
+  const { id, url } = await uploadVideo(api, storage, "shared", "artifact");
+  await tail.deliver(id);
+  const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
+  const params = { artifactId: catalog.body.artifacts[0]!.id };
+  const reference = new URL(url).pathname.split("/").at(-1) ?? "";
+  const viewer = member();
+  await accept(
+    api.access.updateVisibility({
+      headers,
+      params,
+      body: { visibility: "public" },
+    }),
+    [200],
+  );
+  const shared = await accept(
+    as(viewer).references.resolve({
+      headers,
+      params: { reference },
+      query: {},
+    }),
+    [200],
+  );
+  expect(shared.body.previewImageUrl).toMatch(
+    /^https:\/\/r2\.example\.com\/.*\/poster\.jpg\?/,
+  );
+  await accept(
+    as(owner).access.updateVisibility({
+      headers,
+      params,
+      body: { visibility: "private" },
+    }),
+    [200],
+  );
+  await accept(
+    as(viewer).references.resolve({
+      headers,
+      params: { reference },
+      query: {},
+    }),
+    [404],
+  );
 });

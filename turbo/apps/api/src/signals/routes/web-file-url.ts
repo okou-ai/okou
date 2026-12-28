@@ -49,7 +49,7 @@ const fileUrlInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const previewImageUrl = await set(
     uploadedArtifactPreviewImageUrl$,
-    identity,
+    { ...identity, contentType: object.contentType },
     signal,
   );
 

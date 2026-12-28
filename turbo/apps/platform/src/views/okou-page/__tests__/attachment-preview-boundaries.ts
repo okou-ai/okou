@@ -65,6 +65,7 @@ export function attachment(
 }
 type PreviewFile = ReturnType<typeof attachment> & {
   voiceDurationSeconds?: number;
+  previewImageUrl?: string;
 };
 export function fileParts(files: PreviewFile[]) {
   return files.map((f) => {
@@ -103,6 +104,7 @@ export function serveUploaded(context: TestContext, files: PreviewFile[]) {
       url: file.url,
       downloadUrl: file.url,
       voiceDurationSeconds: file.voiceDurationSeconds,
+      previewImageUrl: file.previewImageUrl,
       expiresAt: "2099-01-01T00:00:00.000Z",
       publicUrl: null,
     });

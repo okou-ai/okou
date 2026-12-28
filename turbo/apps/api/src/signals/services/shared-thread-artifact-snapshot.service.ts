@@ -408,7 +408,7 @@ const snapshotFiles$ = command(
     }
     const covers = await set(
       uploadedArtifactPreviewImageUrls$,
-      { ids: videos, userId: args.userId, orgId: args.orgId },
+      { ids: videos, videoIds: videos, userId: args.userId, orgId: args.orgId },
       signal,
     );
     const files = new Map<string, SnapshotFile>();
@@ -416,7 +416,7 @@ const snapshotFiles$ = command(
       files.set(id, {
         file,
         original: originals.get(id)!,
-        previewImageUrl: covers.get(id) ?? null,
+        previewImageUrl: covers.get(file.id) ?? null,
       });
     }
     return files;

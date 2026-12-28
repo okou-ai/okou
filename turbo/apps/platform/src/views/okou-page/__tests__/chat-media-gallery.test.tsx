@@ -1,4 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { attachment } from "./attachment-preview-boundaries.ts";
 import { HttpResponse } from "msw";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -121,6 +123,55 @@ test("adjacent image and video previews switch in place without moving across pr
   expect(screen.getByRole("img", { name: "Another" })).toBeVisible();
   click(getAction("button", "1 / 3 · 01"));
   expect(film).not.toBeInTheDocument();
+});
+
+test("private videos have distinct strip images before selection and keep the original players", async () => {
+  const train = attachment("Train.mp4", "video/mp4");
+  const orbit = attachment("Orbit.mp4", "video/mp4");
+  const railway = attachment("railway.jpg", "image/jpeg");
+  const rocket = attachment("rocket.jpg", "image/jpeg");
+  const files = [
+    { ...train, previewImageUrl: railway.path },
+    { ...orbit, previewImageUrl: rocket.path },
+    { ...railway, previewImageUrl: undefined },
+    { ...rocket, previewImageUrl: undefined },
+  ];
+  context.mocks.api(
+    artifactReferencesContract.resolve,
+    ({ params, respond }) => {
+      const file = files.find((candidate) => {
+        return candidate.path === "/artifacts/" + params.reference;
+      });
+      if (!file) {
+        throw new Error("Unexpected artifact");
+      }
+      return respond(200, {
+        url: file.url,
+        downloadUrl: file.url,
+        filename: file.filename,
+        contentType: file.contentType,
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        target: { kind: "file", id: file.id },
+        previewImageUrl: file.previewImageUrl,
+      });
+    },
+  );
+  await reply(`![Train](${train.path})\n\n![Orbit](${orbit.path})`);
+  const first = await findAction("button", "1 / 2 · Train");
+  const second = getAction("button", "2 / 2 · Orbit");
+  await waitFor(() => {
+    expect(first.querySelector("img")?.src).toContain("railway.jpg");
+    expect(second.querySelector("img")?.src).toContain("rocket.jpg");
+  });
+  expect(screen.getByLabelText("Train")).toHaveAttribute("src", train.url);
+  click(second);
+  const active = await screen.findByLabelText("Orbit");
+  expect(active).toHaveAttribute("src", orbit.url);
+  expect(active).toHaveAttribute(
+    "poster",
+    expect.stringContaining("rocket.jpg"),
+  );
+  expect(screen.queryByLabelText("Train")).toBeNull();
 });
 
 test("returning to a failed video after loading another lets the reader retry playback", async () => {

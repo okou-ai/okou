@@ -22,6 +22,15 @@ export type RequestRoute =
   | { readonly request_kind: "cors_preflight" | "client_upgrade" | "unknown" };
 
 export interface StorageBindings {
+  readonly MEDIA?: {
+    input(body: ReadableStream<Uint8Array>): {
+      transform(options: { width: number }): {
+        output(options: { mode: "frame"; time: string; format: "jpg" }): {
+          response(): Promise<Pick<Response, "ok" | "headers" | "arrayBuffer">>;
+        };
+      };
+    };
+  };
   readonly VOICE_UPLOADS?: DurableObjectNamespace;
   readonly USER_STORAGES_BUCKET?: R2Bucket;
   readonly PUBLIC_ARTIFACTS_BUCKET?: R2Bucket;

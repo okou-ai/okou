@@ -18,6 +18,7 @@ import {
 } from "../../lib/file-url";
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { type ReadonlyDb, db$, writeDb$ } from "../external/db";
+import { publishVideoUpload } from "../external/video-poster";
 import { safeUrlParse } from "../utils";
 import {
   allocateArtifactReference$,
@@ -26,7 +27,11 @@ import {
 import { upsertFileArtifact$ } from "./artifact-catalog.service";
 
 export type PrivateArtifactPurpose =
-  "artifact" | "hosted-preview" | "browser-screenshot" | "prefill";
+  | "artifact"
+  | "hosted-preview"
+  | "video-poster"
+  | "browser-screenshot"
+  | "prefill";
 
 export function fileOriginForPrivateArtifact(
   purpose: PrivateArtifactPurpose | undefined,
@@ -34,6 +39,7 @@ export function fileOriginForPrivateArtifact(
 ): FileOrigin {
   if (
     purpose === "hosted-preview" ||
+    purpose === "video-poster" ||
     purpose === "browser-screenshot" ||
     purpose === "prefill"
   ) {
@@ -477,8 +483,9 @@ export const completePrivateArtifact$ = command(
       args.url !== null &&
       updated.origin !== "system" &&
       (updated.origin === "agent" || args.runId !== undefined);
+    let createdArtifactId: string | undefined;
     if (shouldRegister) {
-      const createdArtifactId = await set(
+      createdArtifactId = await set(
         upsertFileArtifact$,
         {
           fileId: updated.id,
@@ -493,7 +500,10 @@ export const completePrivateArtifact$ = command(
         },
         signal,
       );
-      return updated.origin === "agent" ? createdArtifactId : undefined;
     }
+    if (updated.origin !== "system") {
+      publishVideoUpload(updated.id, updated.contentType, args.size);
+    }
+    return updated.origin === "agent" ? createdArtifactId : undefined;
   },
 );

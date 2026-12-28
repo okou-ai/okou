@@ -9,6 +9,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   attachment,
   serveUploaded,
+  serveReference,
   conversation,
 } from "./attachment-preview-boundaries.ts";
 import {
@@ -161,6 +162,32 @@ test("chat-composer-media-previews-001 the same local PNG survives upload and is
     return expect(browser.revokedUrls).toContain(thumb.src);
   });
   expect(queryAction("button", "Open image preview for survey.png")).toBeNull();
+});
+
+test("a restored upload uses its private poster and opens the original video", async () => {
+  const poster = attachment("cover.jpg", "image/jpeg");
+  const file = attachment("train.mp4", "video/mp4");
+  serveReference(context, poster);
+  serveUploaded(context, [{ ...file, previewImageUrl: poster.path }]);
+  await conversation(context, {
+    draft: draftForAttachment(
+      draftAttachment(file.filename, {
+        id: file.id,
+        contentType: file.contentType,
+        url: privateAttachmentUrl(file.id),
+      }),
+    ),
+  });
+  const open = await findAction("button", "Open video preview for train.mp4");
+  await waitFor(() => {
+    expect(open.querySelector("img")).toHaveAttribute("src", poster.url);
+  });
+  expect(open.querySelector("video")).toBeNull();
+  click(open);
+  const dialog = await screen.findByTestId("attachment-lightbox");
+  await waitFor(() => {
+    expect(dialog.querySelector("video")).toHaveAttribute("src", file.url);
+  });
 });
 
 test("chat-composer-media-previews-005 a failed restored video thumbnail still opens the authenticated player", async () => {
