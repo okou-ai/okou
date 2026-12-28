@@ -176,6 +176,19 @@ class ChatCacheStoreTest : ChatCacheStoreFixture() {
     }
 
     @Test
+    fun existingUnreadFileRestoresTheConfirmedSnapshot() = runTest {
+        val root = temporary.newFolder()
+        root
+            .resolve("${identity.workspaceStorageKey()}-unread.json")
+            .writeText(
+                """{"authorization":"member","snapshot":{"confirmedAt":1000,"unreadAt":{"$CHAT_PERSONAL":"$CHAT_DATE"}}}""",
+            )
+        cache(root).withLease {
+            assertEquals(CachedUnread(1_000L, mapOf(CHAT_PERSONAL to CHAT_DATE)), it.loadUnread())
+        }
+    }
+
+    @Test
     fun unreadSnapshotReopensOnlyForTheSameAuthorizedWorkspaceAndAccount() = runTest {
         val root = temporary.newFolder()
         val snapshot = CachedUnread(1_000L, mapOf(CHAT_PERSONAL to CHAT_DATE))

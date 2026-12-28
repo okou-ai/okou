@@ -83,6 +83,19 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     }
 
     @Test
+    fun corruptReadingPositionsCanBeReplacedAndReopened() = runTest {
+        val directory = temporary.newFolder()
+        directory.resolve("reading-${identity.workspaceStorageKey()}.json").writeText("{")
+        val anchor = ConversationAnchor(HISTORY_LAST_EVENT, -27f)
+        val store = cache(directory)
+        val lease = openLease(store)
+        assertNull(lease.loadReadingAnchor(CHAT_PERSONAL))
+        assertTrue(lease.saveReadingAnchor(CHAT_PERSONAL, anchor))
+        store.close()
+        assertEquals(anchor, openLease(store).loadReadingAnchor(CHAT_PERSONAL))
+    }
+
+    @Test
     fun readingAnchorSurvivesReopenAndStaysScopedToAccountWorkspaceAndThread() = runTest {
         val directory = temporary.newFolder()
         val anchor = ConversationAnchor(HISTORY_LAST_EVENT, -27f)
