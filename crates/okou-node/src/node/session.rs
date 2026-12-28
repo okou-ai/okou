@@ -93,7 +93,8 @@ pub(super) type TunnelStream = IrohBiStream;
 #[derive(Default)]
 struct InteractiveState {
     consumed: HashMap<uuid::Uuid, u64>,
-    desktop: Option<(uuid::Uuid, mpsc::Sender<TunnelStream>)>,
+    // Two windows may share the same QUIC session while deciding on a handoff.
+    desktops: HashMap<uuid::Uuid, mpsc::Sender<TunnelStream>>,
 }
 
 #[derive(Clone)]
@@ -106,8 +107,11 @@ struct Interactive {
 impl Interactive {
     fn clipboard(&self, id: uuid::Uuid) -> Option<mpsc::Sender<TunnelStream>> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let (active, sender) = state.desktop.as_ref()?;
-        (*active == id && !sender.is_closed()).then(|| sender.clone())
+        state
+            .desktops
+            .get(&id)
+            .filter(|sender| !sender.is_closed())
+            .cloned()
     }
 
     async fn authorize(
@@ -616,13 +620,13 @@ async fn serve_stream(
             let connection = interactive.connection;
             // A peer can cancel while the capture helper is waiting for permission.
             let stopped = stream.writer().stopped();
-            let bind_clipboard = |sender| {
-                interactive
-                    .state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .desktop = Some((id, sender));
-            };
+            // Accept an early clipboard open, but only poll it after desktop admission.
+            let (sender, streams) = mpsc::channel(1);
+            {
+                let mut state = interactive.state.lock().unwrap_or_else(|e| e.into_inner());
+                state.desktops.retain(|_, sender| !sender.is_closed());
+                state.desktops.insert(id, sender);
+            }
             forwards
                 .lock()
                 .unwrap_or_else(|err| err.into_inner())
@@ -631,7 +635,7 @@ async fn serve_stream(
                     None,
                     ActivityLabels::new(Some("Native desktop"), None, None),
                 );
-            let capture = super::screen::serve(stream, bind_clipboard, connection, &ctx.desktops);
+            let capture = super::screen::serve(stream, streams, connection, &ctx.desktops);
             tokio::select! {
                 result = capture => result?,
                 _ = stopped => {},
