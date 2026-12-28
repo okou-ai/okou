@@ -179,7 +179,7 @@ fun ComputerDetailHost(
             modifier = modifier,
             enabled = actionsEnabled,
             status = phone.status,
-            policy = device?.controlPolicy(now),
+            policy = device?.displayedPolicy(now),
             onBack = { filesOpen = false },
             onAccess = {
                 filesOpen = false
@@ -513,7 +513,9 @@ fun ComputerDetailHost(
                                 onFiles = { filesOpen = true },
                                 value =
                                     remoteDeviceControlPolicyLabel(
-                                        controlPolicy ?: RemoteDeviceControlPolicy.Ask,
+                                        device.savedPolicy
+                                            ?: controlPolicy
+                                            ?: RemoteDeviceControlPolicy.Ask,
                                         now,
                                         dates,
                                     ),
@@ -571,7 +573,8 @@ fun ComputerDetailHost(
                             device = device,
                             allowGrants = link.allowsGrants(device),
                             active =
-                                controlPolicy is RemoteDeviceControlPolicy.Allow ||
+                                device.savedPolicy != null ||
+                                    controlPolicy is RemoteDeviceControlPolicy.Allow ||
                                     controlPolicy is RemoteDeviceControlPolicy.Partial,
                             enabled = accessEnabled,
                             onChoose = { choice ->

@@ -85,6 +85,8 @@
     <string name="computers_policy_allow_30d">允許 30 天</string>
     <string name="computers_policy_active">部分授權</string>
     <string name="computers_policy_blocked">已封鎖</string>
+    <string name="computers_policy_syncing">已儲存，正在同步…</string>
+    <string name="computers_policy_unconfirmed">已儲存，目前權限尚未確認</string>
     <string name="computers_policy_block">封鎖存取</string>
     <string name="computers_policy_stop_network">停止網路存取</string>
     <string name="computers_sharing">共享</string>

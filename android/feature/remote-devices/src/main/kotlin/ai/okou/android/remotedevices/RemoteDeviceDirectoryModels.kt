@@ -75,6 +75,12 @@ sealed interface RemoteDeviceControlPolicy {
     data object Ask : RemoteDeviceControlPolicy
 
     data object Deny : RemoteDeviceControlPolicy
+
+    /** A successful write has no policy payload. A fresh directory item replaces this status. */
+    enum class Saved : RemoteDeviceControlPolicy {
+        Syncing,
+        Unconfirmed,
+    }
 }
 
 data class RemoteDeviceItem(
@@ -98,6 +104,7 @@ data class RemoteDeviceItem(
     val supportsResources: Boolean = false,
     val isAndroidHost: Boolean = false,
     val lastAccessedAt: Instant? = null,
+    val savedPolicy: RemoteDeviceControlPolicy.Saved? = null,
 ) {
     val canManage: Boolean
         get() = !sharedWithMe
@@ -121,6 +128,10 @@ data class RemoteDeviceItem(
 
     val latestConnectionSeenAt: String?
         get() = latestRemoteDeviceTimestamp(connections.map { it.lastSeenAt })
+
+    // A sync status replaces the label only. It must never enable an unsupported control.
+    fun displayedPolicy(now: Instant): RemoteDeviceControlPolicy? =
+        savedPolicy ?: controlPolicy(now)
 
     fun controlPolicy(now: Instant): RemoteDeviceControlPolicy? {
         val raw = services ?: return null

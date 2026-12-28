@@ -85,6 +85,8 @@
     <string name="computers_policy_allow_30d">Izinkan selama 30 hari</string>
     <string name="computers_policy_active">Akses sebagian</string>
     <string name="computers_policy_blocked">Diblokir</string>
+    <string name="computers_policy_syncing">Disimpan, menyinkronkan…</string>
+    <string name="computers_policy_unconfirmed">Disimpan, akses belum dikonfirmasi</string>
     <string name="computers_policy_block">Blokir akses</string>
     <string name="computers_policy_stop_network">Hentikan akses jaringan</string>
     <string name="computers_sharing">Berbagi</string>

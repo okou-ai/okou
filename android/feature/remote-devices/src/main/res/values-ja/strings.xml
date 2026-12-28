@@ -85,6 +85,8 @@
     <string name="computers_policy_allow_30d">30 日間許可する</string>
     <string name="computers_policy_active">一部のアクセスを許可</string>
     <string name="computers_policy_blocked">ブロック済み</string>
+    <string name="computers_policy_syncing">保存済み、同期中…</string>
+    <string name="computers_policy_unconfirmed">保存済み、アクセス権限は未確認</string>
     <string name="computers_policy_block">アクセスをブロック</string>
     <string name="computers_policy_stop_network">ネットワークアクセスを停止</string>
     <string name="computers_sharing">共有</string>
