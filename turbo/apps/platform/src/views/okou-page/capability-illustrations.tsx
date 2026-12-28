@@ -107,7 +107,7 @@ function Shape({
 
 function BuildCollage() {
   return (
-    <span className="absolute block h-32 w-52 @2xl/cards:top-1/2 @2xl/cards:left-[53%] @2xl/cards:-translate-x-1/2 @2xl/cards:-translate-y-1/2 @2xl/cards:@[430px]:scale-125 @max-2xl/cards:top-4 @max-2xl/cards:right-4 @max-2xl/cards:origin-top-right @max-2xl/cards:scale-75 @max-2xl/cards:@max-[580px]:scale-50 @max-[320px]:hidden">
+    <span className="absolute block h-32 w-52 @2xl/cards:top-1/2 @2xl/cards:left-1/2 @2xl/cards:-translate-x-[45%] @2xl/cards:-translate-y-1/2 @2xl/cards:scale-80 @2xl/cards:@[430px]:scale-90 @max-2xl/cards:top-4 @max-2xl/cards:right-4 @max-2xl/cards:origin-top-right @max-2xl/cards:scale-75 @max-2xl/cards:@max-[580px]:scale-50 @max-[320px]:hidden">
       <Shape
         className="inset-0 rotate-6 rounded-2xl"
         brush={brushes.greenStripe}
