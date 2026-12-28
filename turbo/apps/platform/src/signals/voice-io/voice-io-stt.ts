@@ -9,8 +9,7 @@ import {
   billingStatusAsync$,
   type BillingTier,
 } from "../okou-page/billing.ts";
-import { setBillingSubPage$ } from "../okou-page/settings/workspace-settings-state.ts";
-import { openSettingsDialogAt$ } from "../okou-page/settings/settings-dialog.ts";
+import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
 import { logger } from "../log.ts";
 import { bestEffort, onDomEventFn, settle } from "../utils.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -253,8 +252,7 @@ export const installVoiceQuotaPlans$ = command(
 export const openVoiceQuotaPlans$ = command(
   async ({ set }, pageSignal: AbortSignal) => {
     pageSignal.throwIfAborted();
-    set(setBillingSubPage$, true, "voice_quota");
-    await set(openSettingsDialogAt$, "billing", pageSignal);
+    await set(openSettingsBillingPlansDialog$, "voice_quota", pageSignal);
   },
 );
 
