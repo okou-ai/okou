@@ -400,7 +400,7 @@ fun ConversationShareActions(
                             else -> R.string.conversation_share_action
                         },
                     ),
-                onClick = visit::create,
+                onClick = { visit.create(state) },
                 modifier = Modifier.testTag("conversation_share_create"),
                 enabled = state.canCreate,
                 pending = creating,
@@ -623,12 +623,13 @@ fun ConversationShareSheet(
                 statusLabels = statusLabels,
                 statusIsError = state.statusIsError(actionFailed = linkNotice?.isError == true),
                 pending = busy,
-                onClick =
+                onClick = {
                     when (panel) {
-                        ConversationSharePanel.Review -> visit::create
-                        ConversationSharePanel.Link -> onDone
-                        ConversationSharePanel.Access -> visit::saveAccess
-                    },
+                        ConversationSharePanel.Review -> visit.create(state)
+                        ConversationSharePanel.Link -> onDone()
+                        ConversationSharePanel.Access -> visit.saveAccess(state)
+                    }
+                },
                 enabled =
                     !busy &&
                         when (panel) {
