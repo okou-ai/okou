@@ -390,11 +390,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         }
         compose.runOnIdle { capturedSelection.select(TextRange(5, 9)) }
         waitMainIdle(5_000) { provider.dataProvider != null }
-        val items = readMenuItems(provider)
-        assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
-        assertTrue(items.any { it.key == TextContextMenuKeys.SelectAllKey })
-        assertTrue(items.any { it.key is ProcessTextKey && it.label == "Translate" })
-        assertFalse(items.any { it.key == MenuKeys.Quote })
+        assertNativeOnlyMenu(readMenuItems(provider), processTextLabel = "Translate")
     }
 
     @Test
@@ -859,11 +855,11 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         val provider =
             renderArtifactPreview({ preview }, documentActions = markdownDocumentActions())
         val menu = longClickMenu(provider, "Read-only intro.", scroll = true)
-        assertFalse(menu.any { it.key == MenuKeys.Quote })
-        val expanded = selectAll(provider, menu).second
+        assertNativeOnlyMenu(menu)
+        val expanded = selectAll(provider, menu, TextContextMenuKeys.SelectAllKey).second
         assertFalse(expanded.any { it.key == MenuKeys.Quote })
         resetClipboard()
-        invokeMenuItem(provider, expanded.single { it.key == TextContextMenuKeys.CopyKey })
+        invokeMenuItem(provider, expanded.item(TextContextMenuKeys.CopyKey))
         val copied = awaitClipboardUpdate()
         for (expected in listOf("Read-only intro.", "Key", "Readonly")) {
             assertTrue(copied.contains(expected))
