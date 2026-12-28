@@ -134,34 +134,26 @@ class ArtifactCatalogKeyedObservationTest {
             return awaitCatalog(query, clear)
         }
 
-        suspend inline fun <reified T : ArtifactContent> awaitContent(
-            id: String,
-            clear: Boolean = false,
-        ) = model.observePreview(id).first { it?.content is T && (!clear || it.problem == null) }
-
         suspend fun selectText(
             id: String,
             chat: String? = null,
             clear: Boolean = false,
         ): ArtifactPreviewState? {
             model.select(id, sourceChatId = chat)
-            return awaitContent<ArtifactContent.Text>(id, clear)
+            return model.awaitContent<ArtifactContent.Text>(id, clear)
         }
 
         suspend fun resumeText(id: String) {
             pauseResume()
-            val _ = awaitContent<ArtifactContent.Text>(id, clear = true)
+            val _ = model.awaitContent<ArtifactContent.Text>(id, clear = true)
         }
 
         suspend fun reopenText(id: String, chat: String?) {
             model.setActive(false)
             model.select(id, sourceChatId = chat)
             model.setActive(true, showCatalog = false)
-            val _ = awaitContent<ArtifactContent.Text>(id, clear = true)
+            val _ = model.awaitContent<ArtifactContent.Text>(id, clear = true)
         }
-
-        suspend fun awaitProblem(id: String, expected: ArtifactProblem) =
-            model.observePreview(id).first { it?.problem == expected }
 
         suspend fun readyEditor(source: ArtifactLinkSource): ArtifactLinkEditor {
             val editor = model.linkEditor(source)
@@ -236,7 +228,7 @@ class ArtifactCatalogKeyedObservationTest {
                             }
                             fileSource != null && path.startsWith("/api/artifacts/catalog/") -> {
                                 val id = path.removePrefix("/api/artifacts/catalog/")
-                                api.fileDetailResponse(id, sourceChatId = fileSource(id))
+                                api.server.fileDetailResponse(id, sourceChatId = fileSource(id))
                             }
                             defaultBytes != null && path.startsWith("/artifact-bytes/") ->
                                 MockResponse().setBody(defaultBytes)
@@ -260,22 +252,6 @@ class ArtifactCatalogKeyedObservationTest {
                 gates.forEach { it.release.countDown() }
             }
         }
-    }
-
-    private fun ArtifactsTestApi.fileDetailResponse(
-        id: String,
-        title: String = "File $id",
-        sourceChatId: String? = null,
-        bytePath: String = "/artifact-bytes/$id",
-        filename: String = "$id.md",
-        contentType: String = "text/markdown",
-        fileUrl: String = server.url(bytePath).toString(),
-        fileId: String = id,
-        size: Int = 40,
-    ): MockResponse {
-        val source = sourceChatId?.let { """"$it"""" } ?: "null"
-        return """{"id":"$id","title":"$title","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":$source,"file":{"id":"$fileId","filename":"$filename","contentType":"$contentType","size":$size,"url":"$fileUrl","previewImageUrl":null}}"""
-            .toJsonResponse()
     }
 
     private fun siteMetaRoute(path: String, sitesBySlug: Map<String, String>): MockResponse? =
@@ -387,7 +363,7 @@ class ArtifactCatalogKeyedObservationTest {
                 when {
                     path == "/api/artifacts/catalog/art-b-loading" -> {
                         gate.hold(8)
-                        fileDetailResponse("art-b-loading", "Chat B loading note", chatB)
+                        server.fileDetailResponse("art-b-loading", "Chat B loading note", chatB)
                     }
                     path.startsWith("/artifact-bytes/") ->
                         MockResponse().setBody("Body ${path.removePrefix("/artifact-bytes/")}")
@@ -428,7 +404,7 @@ class ArtifactCatalogKeyedObservationTest {
                 setUnavailable(chatA, "chat-c")
                 assertProblem("art-b-loading", null)
                 gate.release.countDown()
-                val actual = awaitContent<ArtifactContent.Text>("art-b-loading").textContent()
+                val actual = model.awaitContent<ArtifactContent.Text>("art-b-loading").textContent()
                 assertEquals("Body art-b-loading", actual)
 
                 selectText("art-b-unknown", chatB)
@@ -509,7 +485,7 @@ class ArtifactCatalogKeyedObservationTest {
                     "/api/artifacts/catalog" ->
                         singleArtifactCatalogJson(checklistId).toJsonResponse()
                     "/api/artifacts/catalog/$checklistId" ->
-                        fileDetailResponse(
+                        server.fileDetailResponse(
                             checklistId,
                             "Release checklist",
                             filename = "checklist.md",
@@ -521,7 +497,8 @@ class ArtifactCatalogKeyedObservationTest {
                     "/api/artifact-references/$ref/download" ->
                         """{"kind":"file","filename":"checklist.md","contentType":"text/markdown","url":"$bytesUrl"}"""
                             .toJsonResponse()
-                    "/api/artifacts/catalog/$summaryId" -> fileDetailResponse(summaryId, "Summary")
+                    "/api/artifacts/catalog/$summaryId" ->
+                        server.fileDetailResponse(summaryId, "Summary")
                     "/artifact-bytes/$checklistId" -> MockResponse().setBody(checklistBody)
                     else -> null
                 }
@@ -586,9 +563,9 @@ class ArtifactCatalogKeyedObservationTest {
             model.setActive(true, showCatalog = false)
             model.showArtifactVisit(visit)
             model.select("seq-1", firstItem, chatA)
-            awaitContent<ArtifactContent.Text>("seq-1")
+            model.awaitContent<ArtifactContent.Text>("seq-1")
             model.previewStore.prepareNeighbors(visit, 0, ready = true)
-            awaitContent<ArtifactContent.Text>("seq-2")
+            model.awaitContent<ArtifactContent.Text>("seq-2")
 
             withCollectors {
                 val seq2 = collect(model.observePreview("seq-2"))
@@ -610,7 +587,7 @@ class ArtifactCatalogKeyedObservationTest {
             model.showArtifactVisit(null)
             selectText("art-unsub", chatA)
             model.select("art-fail", Item("art-fail", "Fail", Kind.File, null), chatA)
-            awaitProblem("art-fail", pUnavail)
+            model.awaitProblem("art-fail", pUnavail)
 
             withCollectors {
                 val failed = collect(model.observePreview("art-fail"))
@@ -725,10 +702,12 @@ class ArtifactCatalogKeyedObservationTest {
                 model.setActive(true, showCatalog = false)
                 model.select(cachedId, sourceChatId = chatA)
                 val cachedSrc =
-                    checkNotNull(awaitContent<ArtifactContent.HostedWeb>(cachedId)?.linkSource)
+                    checkNotNull(model.awaitContent<ArtifactContent.HostedWeb>(cachedId).linkSource)
                 model.select(healthyId, sourceChatId = chatB)
                 val healthySrc =
-                    checkNotNull(awaitContent<ArtifactContent.HostedWeb>(healthyId)?.linkSource)
+                    checkNotNull(
+                        model.awaitContent<ArtifactContent.HostedWeb>(healthyId).linkSource,
+                    )
 
                 val cachedEd = readyEditor(cachedSrc)
                 val healthyEd = readyEditor(healthySrc)
@@ -799,7 +778,7 @@ class ArtifactCatalogKeyedObservationTest {
             setUnavailable()
             assertEquals(whilePaused, detailCount("art-personal"))
             model.resume()
-            awaitContent<ArtifactContent.Text>("art-personal", clear = true)
+            model.awaitContent<ArtifactContent.Text>("art-personal", clear = true)
             assertTrue(detailCount("art-personal") > whilePaused)
 
             withCollectors {
@@ -898,7 +877,7 @@ class ArtifactCatalogKeyedObservationTest {
             fileSource = { if (it == "art-shared") null else chatA },
             routes = { _, path ->
                 if (path == "/api/artifacts/catalog/art-personal") {
-                    fileDetailResponse("art-personal", "Personal File", chatA)
+                    server.fileDetailResponse("art-personal", "Personal File", chatA)
                 } else null
             },
         ) {
@@ -1041,7 +1020,7 @@ class ArtifactCatalogKeyedObservationTest {
                     path == "/api/artifacts/catalog" ->
                         singleArtifactCatalogJson("art-hidden-file").toJsonResponse()
                     path == "/api/artifacts/catalog/art-hidden-file" ->
-                        fileDetailResponse("art-hidden-file", "Hidden File", chatA)
+                        server.fileDetailResponse("art-hidden-file", "Hidden File", chatA)
                     path == "/api/artifacts/catalog/$siteId" ->
                         websiteDetail(
                             siteId,
@@ -1065,21 +1044,25 @@ class ArtifactCatalogKeyedObservationTest {
             openCatalog(qAll)
 
             model.select("art-hidden-file")
-            assertNull(awaitProblem("art-hidden-file", pMissing)?.content)
+            assertNull(model.awaitProblem("art-hidden-file", pMissing).content)
             assertTrue(bytesReqs.isEmpty())
 
             val address = "https://secret-site.okou.app/".toHttpUrl()
             val siteSrc = ArtifactLinkSource.Website(address, siteId, 1, artifactId = siteId)
             val siteEd = readyEditor(siteSrc)
             model.select(siteId)
-            assertNull(awaitProblem(siteId, pMissing)?.content)
+            assertNull(model.awaitProblem(siteId, pMissing).content)
             assertTrue(coverReqs.isEmpty())
             assertEditorEvicted(siteEd, siteSrc)
 
             setUnavailable()
             pauseResume()
             val actualValue =
-                awaitContent<ArtifactContent.HostedWeb>(siteId, clear = true)?.info?.item?.title
+                model
+                    .awaitContent<ArtifactContent.HostedWeb>(siteId, clear = true)
+                    .info
+                    ?.item
+                    ?.title
             assertEquals("Hidden Site", actualValue)
             val actual = selectText("art-hidden-file", clear = true).textContent()
             assertEquals("Sensitive body", actual)
@@ -1095,7 +1078,7 @@ class ArtifactCatalogKeyedObservationTest {
             defaultBytes = "%PDF-1.7 off-main",
             routes = { _, path ->
                 if (path == "/api/artifacts/catalog/$pdfId") {
-                    fileDetailResponse(
+                    server.fileDetailResponse(
                         pdfId,
                         "Off-main PDF",
                         chatA,
@@ -1125,7 +1108,7 @@ class ArtifactCatalogKeyedObservationTest {
             try {
                 model.select(pdfId, Item(pdfId, "Off-main PDF", Kind.Pdf, null))
                 val firstSrc =
-                    (awaitContent<ArtifactContent.Pdf>(pdfId)?.content as ArtifactContent.Pdf)
+                    (model.awaitContent<ArtifactContent.Pdf>(pdfId).content as ArtifactContent.Pdf)
                         .source
                 val offMainPin = checkNotNull(firstSrc.pin())
                 runStep { model.pause() }
@@ -1143,7 +1126,7 @@ class ArtifactCatalogKeyedObservationTest {
 
                 model.resume()
                 val secondSrc =
-                    (awaitContent<ArtifactContent.Pdf>(pdfId)?.content as ArtifactContent.Pdf)
+                    (model.awaitContent<ArtifactContent.Pdf>(pdfId).content as ArtifactContent.Pdf)
                         .source
                 val latePin = checkNotNull(secondSrc.pin())
                 owners.clear()
@@ -1180,7 +1163,7 @@ class ArtifactCatalogKeyedObservationTest {
                     "/api/artifacts/catalog/art-denied" -> MockResponse().setResponseCode(403)
                     "/api/artifacts/catalog/art-video" -> {
                         if (gateRenew.get()) renewGate.hold(8)
-                        fileDetailResponse(
+                        server.fileDetailResponse(
                             "art-video",
                             "Clip",
                             bytePath = "/artifact-bytes/clip.mp4",
@@ -1194,7 +1177,7 @@ class ArtifactCatalogKeyedObservationTest {
         ) {
             model.select("art-project", sourceChatId = chatB)
             model.setActive(true, showCatalog = false)
-            awaitContent<ArtifactContent.Text>("art-project")
+            model.awaitContent<ArtifactContent.Text>("art-project")
             denyWorkspace()
             assertProblem("art-project", pDenied)
             resumeText("art-project")
@@ -1232,7 +1215,7 @@ class ArtifactCatalogKeyedObservationTest {
 
             val deniedItem = Item("art-denied", "Denied Doc", Kind.File, null)
             model.select("art-denied", deniedItem, chatA)
-            awaitProblem("art-denied", pDenied)
+            model.awaitProblem("art-denied", pDenied)
             val afterDenied = detailCount("art-denied")
             model.select("art-denied", deniedItem, chatA)
             setUnavailable(chatA)
@@ -1272,11 +1255,11 @@ class ArtifactCatalogKeyedObservationTest {
             assertEquals(hydrated, preview("art-personal")?.item)
             assertNull(problem("art-personal"))
             model.setActive(true, showCatalog = false)
-            awaitContent<ArtifactContent.Text>("art-personal", clear = true)
+            model.awaitContent<ArtifactContent.Text>("art-personal", clear = true)
 
             model.select(null)
             model.select("art-video", sourceChatId = chatA)
-            awaitContent<ArtifactContent.Media>("art-video", clear = true)
+            model.awaitContent<ArtifactContent.Media>("art-video", clear = true)
             setUnavailable(chatA)
             val videoBefore = detailCount("art-video")
             assertNull(model.previewStore.renewMediaAccess("art-video"))
@@ -1284,7 +1267,7 @@ class ArtifactCatalogKeyedObservationTest {
 
             setUnavailable()
             pauseResume()
-            awaitContent<ArtifactContent.Media>("art-video", clear = true)
+            model.awaitContent<ArtifactContent.Media>("art-video", clear = true)
             gateRenew.set(true)
             val inFlight = scope.async { model.previewStore.renewMediaAccess("art-video") }
             runCurrent()
@@ -1343,9 +1326,10 @@ class ArtifactCatalogKeyedObservationTest {
             assertEquals("Body for doc-3", selectText("doc-3", chatA).textContent())
 
             model.select(siteId, sourceChatId = chatA)
-            val siteSrc = checkNotNull(awaitContent<ArtifactContent.HostedWeb>(siteId)?.linkSource)
+            val siteSrc =
+                checkNotNull(model.awaitContent<ArtifactContent.HostedWeb>(siteId).linkSource)
             model.select(slidesId, sourceChatId = chatA)
-            assertNotNull(awaitContent<ArtifactContent.HostedWeb>(slidesId))
+            assertNotNull(model.awaitContent<ArtifactContent.HostedWeb>(slidesId))
             val siteEditor = readyEditor(siteSrc)
 
             gateDocOne.set(true)
@@ -1369,7 +1353,7 @@ class ArtifactCatalogKeyedObservationTest {
             docTwoGate.release.countDown()
             assertEquals(
                 "Body for doc-2",
-                awaitContent<ArtifactContent.Text>("doc-2").textContent(),
+                model.awaitContent<ArtifactContent.Text>("doc-2").textContent(),
             )
 
             setUnavailable(chatA)
