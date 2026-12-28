@@ -1,4 +1,5 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
@@ -67,6 +68,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import {
   beforeEach,
   describe,
@@ -670,6 +672,19 @@ describe("chat event snapshots", () => {
     });
   }
 
+  async function downloadSnapshot(url: string) {
+    const download = await fetch(url);
+    expect(download.status).toBe(200);
+    const body = gunzipSync(await download.arrayBuffer()).toString("utf8");
+    expect(body.slice(-1)).toBe("\n");
+    return body
+      .slice(0, -1)
+      .split("\n")
+      .map((line) => {
+        return chatEventRowSchema.parse(JSON.parse(line));
+      });
+  }
+
   it("replays message and MCP sidebar snapshots across retention and shares an archived message", async () => {
     const operator = await setupApp({
       context,
@@ -772,7 +787,12 @@ describe("chat event snapshots", () => {
     const missing = await accept(snapshot(), [404]);
     expect(missing.body.error.code).toBe("CHAT_EVENT_SNAPSHOT_NOT_FOUND");
 
-    await sendAuto(owner, { threadId, prompt: "New message", model: null });
+    // A single multiline message spans several decompressor blocks.
+    await sendAuto(owner, {
+      threadId,
+      prompt: "New message\n🎾東京".repeat(6500),
+      model: null,
+    });
     const { first, rows } = await coldStartRows(owner, threadId);
     expect(first.seqId).toBeGreaterThan(1);
     await archive();
@@ -809,6 +829,56 @@ describe("chat event snapshots", () => {
       published.body,
     );
     expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
+
+    // Retention has freed the original input ID. A client can now reuse it,
+    // but the archived revoker must still address the original occurrence.
+    await sendAuto(owner, {
+      ...input,
+      threadId: source.threadId,
+      prompt: "Reused ID after retention",
+    });
+    await archive();
+    const refreshed = await accept(
+      events(owner).snapshot({
+        headers,
+        params: { threadId: source.threadId },
+      }),
+      [200],
+    );
+    const replay = await downloadSnapshot(refreshed.body.url);
+    const original = history.rows.find((row) => {
+      return row.id === input.clientEventId;
+    });
+    const previous = replay.find((row) => {
+      return row.seqId === original?.seqId;
+    });
+    expect(previous).toMatchObject({
+      eventType: "input.prompt",
+      payload: original?.payload,
+    });
+    expect(
+      replay.find((row) => {
+        return row.id === revoker.id;
+      })?.revokesEventId,
+    ).toBe(previous?.id);
+    const reused = replay.filter((row) => {
+      return row.id === input.clientEventId;
+    });
+    expect(reused).toMatchObject([
+      {
+        eventType: "input.prompt",
+        payload: expect.objectContaining({ userMessage: expect.anything() }),
+      },
+    ]);
+    expect(reused[0]?.seqId).toBeGreaterThan(recovered.body.lastSeqId);
+
+    const extended = await accept(snapshot(), [200]);
+    expect(extended.body.lastEventId).toBe(tail.at(-1)?.id);
+    expect(extended.body.lastSeqId).toBe(tail.at(-1)?.seqId);
+    await expect(downloadSnapshot(extended.body.url)).resolves.toStrictEqual([
+      ...rows,
+      ...tail,
+    ]);
 
     await expectThreadReplay(owner, threadId, async () => {
       const result = await accept(
