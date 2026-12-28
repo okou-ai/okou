@@ -74,11 +74,14 @@ For unsupported selections show `Choose one web link or up to 10 files of 512
 MB or less each.` Present `New chat` in the extension with `Cancel`, the Okou
 wordmark, inline editing, image paste and removable chips.
 
-- Ask `Share with AI services?` on each send before uploading or creating the
-  chat. Allow Cancel and interactive dismissal through consent and upload.
-  Lock them during chat creation and submission.
-- When delivery is uncertain, allow Cancel but keep editing and removal locked
-  during the check. Show `Send not confirmed. Retry to check before sending again.`
+- Ask `Share with AI services?` on every attempt, including retries, before
+  uploading files, creating a chat or sending a message. Allow `Cancel` and
+  swipe to dismiss during initial consent and upload. Disable both during
+  chat creation and submission.
+- If delivery is uncertain, show `Send not confirmed. Retry to check before
+  sending again.` Restore `Cancel` and swipe dismissal until the user retries.
+  Keep text and attachments read-only. On retry, check the chat first and
+  finish without resending if the original message is there.
 - In the main app offer `Add` and `Discard` for any remaining
   `Shared on this device: <filename>` banner.
 
@@ -218,7 +221,9 @@ For queued triggers see [Automation Queue](conversation-tools.md#automation-queu
 
 - Switch between New Chat and existing chats. Check markers, local edits and
   quote boundaries after reopening and cross-device changes.
-- Check a system share into an occupied draft and cancellation during consent.
+- Share into an occupied Android draft. In the iOS Share Extension, compare
+  dismissal during initial consent and upload, after an unconfirmed send
+  and while retrying.
 - Try mixed file types, large text and an unreadable replacement. Check that
   retry, removal and any skip confirmation affect only the intended items.
 - Type while sending and check the next draft after rejection or interruption.
