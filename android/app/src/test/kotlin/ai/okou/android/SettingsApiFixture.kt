@@ -84,13 +84,8 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     val creditUsageRecordReads = CopyOnWriteArrayList<Triple<String, String, Int>>()
     val creditUsageMembersReads = CopyOnWriteArrayList<Pair<String, String>>()
     val orgMembersReads = AtomicInteger()
-    @Volatile var emailSubscribed = false
-    @Volatile var emailDelivery = "available"
-    @Volatile var emailWriteStatus = 200
-    @Volatile var applySubscriptionBeforeError = false
+    val email = EmailSubscriptionApiFixture()
     @Volatile var enabledFeatureSwitches: List<String> = emptyList()
-    val emailReads = AtomicInteger()
-    val emailWrites = CopyOnWriteArrayList<Boolean>()
     val activations = CopyOnWriteArrayList<String>()
     val accountReads = AtomicInteger()
     val featureSwitchReads = AtomicInteger()
@@ -99,31 +94,10 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     private val now = Clock.System.now()
 
     init {
+        api.interceptCommand(email::respond)
         api.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {
-                path == emailPath -> {
-                    check(request.getHeader("Authorization") == "Bearer fixture-token")
-                    when (request.method) {
-                        "GET" -> {
-                            emailReads.incrementAndGet()
-                            val address =
-                                if (emailDelivery == "no-email") "null" else "\"$emailAddress\""
-                            """{"subscribed":$emailSubscribed,"email":$address,"deliveryStatus":"$emailDelivery"}"""
-                                .toJsonResponse()
-                        }
-                        "PUT" -> {
-                            val subscribed =
-                                request.jsonBody().getValue("subscribed").jsonPrimitive.boolean
-                            emailWrites += subscribed
-                            if (emailWriteStatus == 200 || applySubscriptionBeforeError)
-                                emailSubscribed = subscribed
-                            if (emailWriteStatus != 200) failed(emailWriteStatus)
-                            else """{"subscribed":$subscribed}""".toJsonResponse()
-                        }
-                        else -> error("Unexpected email subscription method: ${request.method}")
-                    }
-                }
                 path == "/api/me/3rd-party-subscriptions" -> {
                     accountReads.incrementAndGet()
                     """{"subscriptions":${accounts()}}""".toJsonResponse()
@@ -388,8 +362,6 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
         errorResponse("UNAVAILABLE", "Unavailable", status)
 
     companion object {
-        const val emailPath = "/api/preferences/email-subscription"
-        const val emailAddress = "hello@example.com"
         const val primaryAccount = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         const val alternateAccount = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         const val claudeAccount = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
