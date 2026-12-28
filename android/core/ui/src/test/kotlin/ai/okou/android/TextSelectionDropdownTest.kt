@@ -172,6 +172,7 @@ class TextSelectionDropdownTest : CoreUiActivityFixture() {
     }
 
     @Test
+    @Config(shadows = [NoOpMagnifierShadow::class])
     fun longPressReplacesTheSmartMenuWithoutRevivingTheDropdown() = compose.withKeyboardInput {
         val number = "2025550100"
         val plain = "Plain text"
