@@ -1,0 +1,133 @@
+package ai.okou.android
+
+import ai.okou.android.designsystem.foundations.okouColors
+import android.content.res.Configuration
+import android.os.Looper
+import android.view.WindowManager.LayoutParams
+import android.view.inspector.WindowInspector
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import org.junit.Assert.*
+import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TextSelectionDropdownTest : CoreUiActivityFixture() {
+    private fun openMenu(target: SemanticsNodeInteraction, action: Int): SemanticsNodeInteraction {
+        val label = compose.activity.getString(action)
+        val item = hasText(label) and hasAnyAncestor(isPopup())
+        target.performMouseInput { click(button = MouseButton.Secondary) }
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodes(item).fetchSemanticsNodes().isNotEmpty()
+        }
+        return compose.onNode(item).assertIsDisplayed()
+    }
+
+    @Test
+    fun selectableTextMenuFollowsExplicitAppearanceAndSystemChanges() = compose.withKeyboardInput {
+        var mode by mutableStateOf(OkouThemeMode.DARK)
+        var night by mutableStateOf(Configuration.UI_MODE_NIGHT_NO)
+        compose.setContent {
+            val config =
+                Configuration(LocalConfiguration.current).apply {
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+                }
+            CompositionLocalProvider(LocalConfiguration provides config) {
+                OkouTheme(dark = mode.resolveDark(isSystemInDarkTheme())) {
+                    SelectionContainer { Text("Preview text") }
+                }
+            }
+        }
+
+        fun checkMenu(dark: Boolean) {
+            val selectAll =
+                openMenu(compose.onNodeWithText("Preview text"), android.R.string.selectAll)
+            val colors = okouColors(dark).scheme
+            val pixels = compose.onNodeWithTag("workspace_popup").captureToImage().toPixelMap()
+            assertEquals(colors.surfaceContainer, pixels[pixels.width / 2, 4])
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose
+                .onNodeWithText(
+                    compose.activity.getString(android.R.string.selectAll),
+                    useUnmergedTree = true,
+                )
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                    assertTrue(it(layouts))
+                }
+            assertEquals(colors.onSurface, layouts.single().layoutInput.style.color)
+            selectAll.performKeyInput { pressKey(Key.Escape) }
+            compose.onNode(isPopup()).assertDoesNotExist()
+        }
+
+        checkMenu(dark = true)
+        compose.runOnIdle {
+            mode = OkouThemeMode.LIGHT
+            night = Configuration.UI_MODE_NIGHT_YES
+        }
+        checkMenu(dark = false)
+        compose.runOnIdle { mode = OkouThemeMode.SYSTEM }
+        checkMenu(dark = true)
+        compose.runOnIdle { night = Configuration.UI_MODE_NIGHT_NO }
+        checkMenu(dark = false)
+    }
+
+    @Test
+    fun dialogMenuKeepsTheWindowAndSelectionThroughEscapeAndCutsTheSelectedText() =
+        compose.withKeyboardInput {
+            compose.setContent {
+                OkouTheme(dark = true) {
+                    OkouConfirmationDialog(
+                        title = "Rename",
+                        confirm = "Save",
+                        onDismiss = {},
+                        onConfirm = {},
+                        secure = true,
+                    ) {
+                        OkouOutlinedTextField(rememberTextFieldState(), "Name")
+                    }
+                }
+            }
+            val field = compose.onNode(hasSetTextAction())
+            field.performTextReplacement("New project")
+            val range = TextRange(0, 4)
+            field.performTextInputSelection(range)
+            val cut = openMenu(field, android.R.string.cut)
+            val popup =
+                WindowInspector.getGlobalWindowViews()
+                    .mapNotNull { it.layoutParams as? LayoutParams }
+                    .single { it.type == LayoutParams.TYPE_APPLICATION_SUB_PANEL }
+            assertTrue(popup.flags and LayoutParams.FLAG_SECURE != 0)
+            cut.performKeyInput {
+                pressKey(Key.MoveHome)
+                pressKey(Key.DirectionDown)
+            }
+            compose
+                .onNodeWithText(compose.activity.getString(android.R.string.copy))
+                .assertIsFocused()
+                .performKeyInput { pressKey(Key.Escape) }
+            field.assertIsFocused()
+            assertEquals(
+                range,
+                field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
+
+            openMenu(field, android.R.string.cut).performClick()
+            field.assertTextContains("project")
+            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+        }
+}

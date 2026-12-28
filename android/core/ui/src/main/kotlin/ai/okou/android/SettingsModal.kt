@@ -108,8 +108,9 @@ fun SettingsModal(
             secure,
             pageOwnsGround,
             containerColor,
-            content,
-        )
+        ) { centered ->
+            ProvideTextSelectionDropdown { content(centered) }
+        }
     }
     if (forceDark) OkouTheme(dark = true, content = modal) else modal()
 }
