@@ -1,7 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.RenameDraft
-import ai.okou.android.normalizedRenameName
+import ai.okou.android.chat.trimJsWhitespace
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,13 +20,12 @@ internal sealed class ComputerEditor(val deviceId: String) {
             }
 
     class Rename(deviceId: String, name: String) : ComputerEditor(deviceId) {
-        val draft = RenameDraft(name)
+        val draft = RenameDraft(name, normalize = String::trimJsWhitespace)
         var selection = draft.input.selection
 
         fun finish(submitted: String, outcome: RemoteDeviceMutationResult) {
             if (
-                outcome == RemoteDeviceMutationResult.Succeeded &&
-                    normalizedRenameName(draft.input.text) != submitted
+                outcome == RemoteDeviceMutationResult.Succeeded && draft.normalizedName != submitted
             ) {
                 draft.receive(submitted, readOnly = true)
             } else {

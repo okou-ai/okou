@@ -9,10 +9,11 @@ import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
+import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.normalizedRenameName
+import ai.okou.android.renameForm
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -859,17 +860,20 @@ class RemoteDeviceDirectoryModel(
         rawName: String,
         onResult: (RemoteDeviceMutationResult) -> Unit = {},
     ) {
-        val trimmed = normalizedRenameName(rawName)
         val state = mutableState.value
         val device = state.deviceById(deviceId)
-        if (
-            !authorized() ||
-                trimmed.isEmpty() ||
-                trimmed.length > RemoteDeviceNameMaxLength ||
-                deviceId in state.pendingRenameDeviceIds ||
-                device == null ||
-                !device.canManage
-        ) {
+        val form =
+            renameForm(
+                rawName,
+                device?.displayName.orEmpty(),
+                enabled =
+                    authorized() &&
+                        device?.canManage == true &&
+                        deviceId !in state.pendingRenameDeviceIds,
+                maxLength = RemoteDeviceNameMaxLength,
+                normalize = String::trimJsWhitespace,
+            )
+        if (!form.canSave) {
             onResult(RemoteDeviceMutationResult.Cancelled)
             return
         }
@@ -888,7 +892,7 @@ class RemoteDeviceDirectoryModel(
         ) {
             val confirmedName =
                 retryUnexecutedWrite(canWrite = authorized) {
-                    service.renameDevice(deviceId, trimmed)
+                    service.renameDevice(deviceId, form.name)
                 }
             updateConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
             onDirectoryMutated()

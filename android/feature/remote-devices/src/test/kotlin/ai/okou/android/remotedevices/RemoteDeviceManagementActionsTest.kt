@@ -49,14 +49,17 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         }
         openWith(h, device)
 
+        val limitName = "a".repeat(119) + "🚀"
         assertEquals(Cancelled, renameAndRun(h, device.id, "   "))
-        val actual = renameAndRun(h, device.id, "a".repeat(RemoteDeviceNameMaxLength + 1))
-        assertEquals(Cancelled, actual)
+        assertEquals(Cancelled, renameAndRun(h, device.id, "\uFEFF"))
+        assertEquals(Cancelled, renameAndRun(h, device.id, "\uFEFFOld Mac\u3000"))
+        assertEquals(Cancelled, renameAndRun(h, device.id, limitName + "x"))
         assertTrue(h.service.renameCalls.isEmpty())
 
-        assertEquals(Succeeded, renameAndRun(h, device.id, "  Studio Pro  "))
-        assertEquals(listOf(device.id to "Studio Pro"), h.service.renameCalls)
-        assertEquals("Studio Pro", h.ui.deviceById(device.id)?.displayName)
+        assertEquals(Succeeded, renameAndRun(h, device.id, " \uFEFF$limitName\u00A0 "))
+        assertEquals(limitName, h.ui.deviceById(device.id)?.displayName)
+        assertEquals(Cancelled, renameAndRun(h, device.id, " $limitName "))
+        assertEquals(listOf(device.id to limitName), h.service.renameCalls)
         assertEquals(1, h.mutations)
     }
 
