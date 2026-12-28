@@ -137,24 +137,39 @@ export function createComposerTemplatePreviewConfirmation({
   const confirmWebsiteTemplatePreview$ = command(
     async (
       { set },
-      selection: {
-        readonly template: GenerationTemplateRequest;
-        readonly attachment: ComposerTemplateAttachment;
-      },
-      example:
-        { readonly prompt: string; readonly fromPage: boolean } | undefined,
+      confirmation:
+        | {
+            readonly kind: "template";
+            readonly selection: {
+              readonly template: GenerationTemplateRequest;
+              readonly attachment: ComposerTemplateAttachment;
+            };
+          }
+        | {
+            readonly kind: "example";
+            readonly selection: {
+              readonly template: GenerationTemplateRequest;
+              readonly attachment: ComposerTemplateAttachment;
+            } | null;
+            readonly prompt: string;
+            readonly fromPage: boolean;
+          },
       signal: AbortSignal,
     ) => {
       set(templates.setTemplatePreviewFinalFocus$, editor.view.dom);
       set(templates.closeTemplatePreview$);
-      if (example === undefined) {
-        await set(taskChips.insertTemplateAndSave$, selection, signal);
+      if (confirmation.kind === "template") {
+        await set(
+          taskChips.insertTemplateAndSave$,
+          confirmation.selection,
+          signal,
+        );
       } else {
         await set(
           taskChips.websiteExamples.choose$,
-          selection,
-          example.prompt,
-          example.fromPage,
+          confirmation.selection,
+          confirmation.prompt,
+          confirmation.fromPage,
           signal,
         );
       }
@@ -312,6 +327,26 @@ export function createComposerDraftActions(
       await set(saveDraft$, signal);
     },
   );
+  const retryAttachment$ = command(
+    async (
+      { get, set },
+      attachment: ChatAttachment,
+      rootSignal: AbortSignal,
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      if (
+        !attachment.recovery ||
+        !get(draft.attachments$).includes(attachment)
+      ) {
+        return;
+      }
+      await Promise.all([
+        set(attachment.recovery.retry$, rootSignal),
+        set(saveDraft$, signal),
+      ]);
+    },
+  );
   const removeAttachment$ = command(
     async ({ set }, attachment: ChatAttachment, signal: AbortSignal) => {
       signal.throwIfAborted();
@@ -327,6 +362,7 @@ export function createComposerDraftActions(
   return {
     pasteMessage$,
     transferFiles$: createFileTransferCommand(draft, editor, saveDraft$),
+    retryAttachment$,
     removeAttachment$,
     clearVoiceClips$,
   };

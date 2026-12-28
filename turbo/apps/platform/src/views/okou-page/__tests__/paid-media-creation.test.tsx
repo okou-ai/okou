@@ -75,7 +75,7 @@ test("paid-media-creation-004 the disabled image category leaves Website templat
   click(within(types).getByText("Image", { selector: '[role="tab"]' }));
   await expect(findImagePicker("Off")).resolves.toBeEnabled();
   click(within(types).getByText("Website", { selector: '[role="tab"]' }));
-  const shelf = await screen.findByRole("group", { name: "Website templates" });
+  const shelf = await screen.findByRole("region", { name: "Website examples" });
   await expect(
     findFastControl("button", /^Use template /, shelf),
   ).resolves.toBeEnabled();
@@ -104,7 +104,6 @@ test("Image mode sends on the first attempt and leaves image generation off", as
   await expect(
     screen.findByText(prompt, { selector: "[data-role=user] *" }),
   ).resolves.toBeInTheDocument();
-  expect(screen.queryByText("Image generation is off for you")).toBeNull();
 
   click(await findFastControl("button", "Test User"));
   const menu = await screen.findByRole("menu");

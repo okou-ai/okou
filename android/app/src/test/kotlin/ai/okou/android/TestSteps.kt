@@ -42,6 +42,9 @@ internal fun runChatApiTest(block: suspend TestScope.(ChatListApiFixture) -> Uni
     ChatListApiFixture().use { block(it) }
 }
 
+internal fun ChatListApiFixture.installProactiveSettings() =
+    ProactiveSettingsApiFixture().also { interceptCommand(it::respond) }
+
 internal fun runComposerApiTest(
     simulateHistory: Boolean = true,
     block: suspend TestScope.(ComposerApiFixture) -> Unit,

@@ -24,6 +24,7 @@ import {
   onRejection,
   Reason,
   resetSignal,
+  setLoop,
   settle,
   waitLoopUntil,
   throwIfAbort,
@@ -62,11 +63,6 @@ interface RealtimeSubscriptionChannel {
   ) => void | Promise<void>;
 }
 
-interface RealtimeSession {
-  readonly ably: AblyRealtime;
-  readonly channels: RealtimeSessionChannels;
-}
-
 type RealtimeChannelScope =
   "run-output" | "credential" | "member" | "user" | "org" | "service-status";
 
@@ -79,7 +75,9 @@ interface RealtimeSessionChannels {
   readonly org: RealtimeSubscriptionChannel;
 }
 
-const realtimeInitialization$ = state<Promise<RealtimeSession> | null>(null);
+const realtimeInitialization$ = state<Promise<RealtimeSessionChannels> | null>(
+  null,
+);
 interface PendingAblySubscription {
   readonly scope: RealtimeChannelScope;
   topic: string | null;
@@ -518,7 +516,7 @@ function createServiceStatusChannel(
           ably.connection.state === "connected"
         ) {
           detach(
-            attachRealtimeChannels([channel]),
+            attachRealtimeChannels([channel], signal),
             Reason.Daemon,
             "service status attach",
           );
@@ -648,11 +646,12 @@ function realtimeChannelList(
  */
 async function attachRealtimeChannels(
   channels: readonly RealtimeChannel[],
+  signal: AbortSignal,
 ): Promise<void> {
   await Promise.all(
     channels.map(async (channel) => {
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const result = await settle(channel.attach());
+      const result = await settle(channel.attach(), signal);
       if (result.ok) {
         return;
       }
@@ -785,7 +784,7 @@ const connectRealtimeClient$ = command(
       identity.userId,
       identity.orgId,
     );
-    await attachRealtimeChannels(realtimeChannelList(channels));
+    await attachRealtimeChannels(realtimeChannelList(channels), signal);
     signal.throwIfAborted();
     return { ably, channels, identity };
   },
@@ -796,7 +795,10 @@ const connectRealtimeClient$ = command(
  * Call once during app bootstrap, after Clerk auth is ready.
  */
 const initializeRealtime$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<RealtimeSession> => {
+  async (
+    { get, set },
+    signal: AbortSignal,
+  ): Promise<RealtimeSessionChannels> => {
     const rejectPendingSubscriptions = (reason?: unknown) => {
       const pendingSubscriptions = get(pendingAblySubscriptions$);
       if (pendingSubscriptions.length === 0) {
@@ -824,6 +826,7 @@ const initializeRealtime$ = command(
       rejectPendingSubscriptions,
     );
     signal.throwIfAborted();
+    setupForegroundPresence(connected, signal);
     const channels: RealtimeSessionChannels = {
       "service-status": createServiceStatusChannel(connected.ably),
       "run-output": createSessionOutputSubscriptionChannel(
@@ -839,10 +842,6 @@ const initializeRealtime$ = command(
       ),
       user: createRecoverableChannel(connected.ably, connected.channels.user),
       org: createRealtimeSubscriptionChannel(connected.channels.org),
-    };
-    const session: RealtimeSession = {
-      ably: connected.ably,
-      channels,
     };
 
     const pendingSubscriptions = get(pendingAblySubscriptions$);
@@ -869,7 +868,7 @@ const initializeRealtime$ = command(
     }
 
     L.debug(`Realtime connected for user:${connected.ably.auth.clientId}`);
-    return session;
+    return channels;
   },
 );
 
@@ -882,23 +881,57 @@ export const setupRealtime$ = command(
   },
 );
 
-export const setForegroundPresence$ = command(
-  async ({ get }, visible: boolean, signal: AbortSignal): Promise<void> => {
-    const initialization = get(realtimeInitialization$);
-    if (!initialization) {
-      throw new Error("Realtime is not initialized");
+function setupForegroundPresence(
+  { ably, identity }: ConnectedRealtimeClient,
+  signal: AbortSignal,
+): void {
+  const channel = ably.channels.get(
+    foregroundChannelName(identity.userId, identity.orgId),
+  );
+  let desiredVisible = document.visibilityState === "visible";
+  let lastRequestedVisible = false;
+  let change = createDeferredPromise<void>(signal);
+  const wake = () => {
+    if (!change.settled()) {
+      change.resolve();
     }
-    const session = await initialization;
-    signal.throwIfAborted();
-    const identity = await get(authenticatedIdentity$);
-    signal.throwIfAborted();
-    const channel = session.ably.channels.get(
-      foregroundChannelName(identity.userId, identity.orgId),
-    );
+  };
+  const updateVisibility = () => {
+    desiredVisible = document.visibilityState === "visible";
+    wake();
+  };
+  document.addEventListener("visibilitychange", updateVisibility, { signal });
+  window.addEventListener("pageshow", updateVisibility, { signal });
+  window.addEventListener(
+    "pagehide",
+    () => {
+      desiredVisible = false;
+      wake();
+    },
+    { signal },
+  );
+
+  const onReady = (event: ChannelStateChange | ConnectionStateChange) => {
+    if (event.current === "attached" || event.current === "connected") {
+      wake();
+    }
+  };
+  channel.on(onReady);
+  ably.connection.on(onReady);
+  signal.addEventListener(
+    "abort",
+    () => {
+      channel.off(onReady);
+      ably.connection.off(onReady);
+    },
+    { once: true },
+  );
+
+  async function writePresence(visible: boolean, owner: AbortSignal) {
     const [result] = await Promise.allSettled([
       visible ? channel.presence.enter() : channel.presence.leave(),
     ]);
-    signal.throwIfAborted();
+    owner.throwIfAborted();
     if (result.status === "rejected") {
       throwIfAbort(result.reason);
       L.warn("foreground presence update failed", {
@@ -906,8 +939,38 @@ export const setForegroundPresence$ = command(
         error: result.reason,
       });
     }
-  },
-);
+  }
+
+  setLoop(
+    async (loopSignal) => {
+      // Ably 2.29 drops the implicit attach promise inside presence.enter().
+      // Own the first attach and let Ably retry suspended channels.
+      if (
+        desiredVisible &&
+        ably.connection.state === "connected" &&
+        (channel.state === "initialized" || channel.state === "detached")
+      ) {
+        await attachRealtimeChannels([channel], loopSignal);
+        loopSignal.throwIfAborted();
+      }
+      // Visibility may have changed while the channel was attaching.
+      if (
+        channel.state === "attached" &&
+        lastRequestedVisible !== desiredVisible
+      ) {
+        lastRequestedVisible = desiredVisible;
+        await writePresence(lastRequestedVisible, loopSignal);
+        loopSignal.throwIfAborted();
+      }
+      await change.promise;
+      loopSignal.throwIfAborted();
+      change = createDeferredPromise<void>(loopSignal);
+      return false;
+    },
+    0,
+    signal,
+  );
+}
 
 const realtimeChannel$ = command(
   async (
@@ -920,9 +983,9 @@ const realtimeChannel$ = command(
 
     const initialization = get(realtimeInitialization$);
     if (initialization) {
-      const session = await initialization;
+      const channels = await initialization;
       signal.throwIfAborted();
-      return session.channels[scope];
+      return channels[scope];
     }
 
     const channelDeferred =

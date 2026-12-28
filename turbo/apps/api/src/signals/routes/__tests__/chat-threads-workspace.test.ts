@@ -345,7 +345,6 @@ describe("chat thread workspace routes and prompt injection", () => {
         return connection.kind === "desktop" && connection.id === host.hostId;
       });
     })?.id;
-    expect(deviceId).toBeDefined();
     if (!deviceId) {
       throw new Error("Expected Desktop device in directory");
     }

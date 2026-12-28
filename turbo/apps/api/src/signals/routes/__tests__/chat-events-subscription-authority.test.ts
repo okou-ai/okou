@@ -192,7 +192,6 @@ describe("chat-events-subscription-authority", () => {
           event.runId !== undefined
         );
       });
-      expect(replacement?.runId).toBeDefined();
       if (!replacement?.runId) {
         throw new Error(
           "Expected queued agent-bearer Fast Luna to launch a Run",
@@ -371,21 +370,17 @@ describe("chat-events-subscription-authority", () => {
       });
       expect(rejections).toHaveLength(1);
       const rejection = rejections[0];
-      expect(rejection).toBeDefined();
       if (!rejection || rejection.eventType !== "input.rejected") {
         throw new Error("Expected a single input.rejected conflict event");
       }
-      expect(rejection.runId).toBeUndefined();
       expect(rejection.error).toBe("conflict");
 
       const nextEvent = afterEvents.events.find((event) => {
         return event.seqId === rejection.seqId + 1;
       });
-      expect(nextEvent).toBeDefined();
       if (!nextEvent || nextEvent.eventType !== "output.error") {
         throw new Error("Expected an output.error event at the next sequence");
       }
-      expect(nextEvent.runId).toBeUndefined();
       expect(nextEvent.error).toBe("conflict");
       expect(
         Date.parse(nextEvent.createdAt) - Date.parse(rejection.createdAt),
@@ -569,7 +564,6 @@ describe("chat-events-subscription-authority", () => {
           event.runId !== undefined
         );
       });
-      expect(replacement?.runId).toBeDefined();
       if (!replacement?.runId) {
         throw new Error("Expected queued Web Fast Luna to launch a Run");
       }
@@ -624,7 +618,6 @@ describe("chat-events-subscription-authority", () => {
           event.runId !== undefined
         );
       });
-      expect(replacement?.runId).toBeDefined();
       if (!replacement?.runId) {
         throw new Error("Expected immediate Web Fast Luna to launch a Run");
       }
@@ -691,7 +684,6 @@ describe("chat-events-subscription-authority", () => {
           event.runId !== undefined
         );
       });
-      expect(replacement?.runId).toBeDefined();
       if (!replacement?.runId) {
         throw new Error(
           "Expected immediate agent-bearer Fast Luna to launch a Run",

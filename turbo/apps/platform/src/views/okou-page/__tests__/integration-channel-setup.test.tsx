@@ -1716,7 +1716,6 @@ test("integrations-teams-004 the pending organization install opens its install 
   const popup = browser.calls.find(({ target }) => {
     return target === "_blank";
   });
-  expect(popup).toBeDefined();
   const url = new URL(popup?.url ?? "", "https://app.okou.ai");
   expect(url.origin + url.pathname).toBe(
     "https://api.example.test/api/teams/oauth/connect",
@@ -1742,7 +1741,6 @@ test("integrations-teams-008 a member opens their verified identity connection w
   const popup = browser.calls.find(({ target: popupTarget }) => {
     return popupTarget === "_blank";
   });
-  expect(popup).toBeDefined();
   const url = new URL(popup?.url ?? "", "https://app.okou.ai");
   expect(url.origin + url.pathname).toBe(
     "https://api.example.test/api/teams/oauth/connect",

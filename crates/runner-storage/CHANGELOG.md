@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.10](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.9...runner-storage-v0.18.10) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** preserve home handoffs and distinguish session backup failures ([#60486](https://github.com/okou-ai/okou/issues/60486)) ([0be1d78](https://github.com/okou-ai/okou/commit/0be1d7871fed80b2acc6614ad6fb8f8c8acb45f9))
+
 ## [0.18.9](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.8...runner-storage-v0.18.9) (2026-12-28)
 
 ## [0.18.8](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.7...runner-storage-v0.18.8) (2026-12-25)

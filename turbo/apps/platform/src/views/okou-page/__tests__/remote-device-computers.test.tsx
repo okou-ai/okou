@@ -671,9 +671,17 @@ test.each([false, true])(
     const mine = await findFastControl("tab", /My devices\s*3/);
     expect(mine).toHaveAttribute("aria-selected", "true");
     const panel = within(screen.getByRole("tabpanel", { name: /My devices/ }));
-    expect(panel.getByText("Only me")).toBeInTheDocument();
-    expect(panel.getByText("Entire organization")).toBeInTheDocument();
-    expect(panel.getByText("Specific members")).toBeInTheDocument();
+    expect(
+      panel.getByLabelText("Work laptop · Sharing scope · Only me"),
+    ).toBeInTheDocument();
+    expect(
+      panel.getByLabelText(
+        "Office server · Sharing scope · Entire organization",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      panel.getByLabelText("Build node · Sharing scope · Specific members"),
+    ).toBeInTheDocument();
     const sharedName = separate
       ? /Shared with me\s*1/
       : /Devices shared with me\s*1/;

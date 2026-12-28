@@ -81,15 +81,14 @@ test("chat-composer-slash-panel-024 Website stays selected as the pointer moves 
     selector: '[role="tab"]',
   });
   click(website);
-  const shelf = await screen.findByRole("group", { name: "Website templates" });
+  const shelf = await screen.findByRole("region", { name: "Website examples" });
   const cover = (await within(shelf).findAllByLabelText(/^Use template /))[0]!;
-  const title = cover.getAttribute("aria-label")!.replace(/^Use template /, "");
   fireEvent.mouseMove(cover);
   expect(website).toHaveAttribute("aria-selected", "true");
   click(cover);
   await closed(panel);
   expect(composerInlineTemplates()).toHaveLength(1);
-  expect(composerInlineTemplates()[0]).toHaveTextContent(title);
+  expect(composerInlineTemplates()[0]).toHaveTextContent("Mist Gallery");
   expect(editor).toHaveFocus();
   expect(editor).toHaveTextContent("Draft");
   expect(editor.textContent).not.toContain("/");

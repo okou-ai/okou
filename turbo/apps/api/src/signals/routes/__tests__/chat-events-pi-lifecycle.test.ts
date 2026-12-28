@@ -1273,7 +1273,6 @@ describe("chat-events-pi-lifecycle", () => {
             event.runId !== undefined
           );
         })?.runId;
-        expect(launchedRunId).toBeDefined();
         if (!launchedRunId) {
           throw new Error("Expected delegated Pi input to promote to a Run");
         }
@@ -2058,7 +2057,6 @@ describe("chat-events-pi-lifecycle", () => {
             event.eventType === "input.prompt" && event.runId === run1.runId
           );
         });
-        expect(completedInputEvent).toBeDefined();
         if (!completedInputEvent) {
           throw new Error("Expected visible input.prompt event");
         }

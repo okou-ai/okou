@@ -185,7 +185,7 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
     ): Unit =
         ChatListApiFixture().use { api ->
             ArtifactApiFixture(api).apply { install() }
-            ArtifactFileRoutes(api).apply(routes).installOn(api)
+            api.installArtifactFiles(routes)
             val model = createModel(api)
             val item = ArtifactItem(id, filename, kind, null)
             val entries = listOf(ArtifactPreviewEntry(id, filename, item = item))

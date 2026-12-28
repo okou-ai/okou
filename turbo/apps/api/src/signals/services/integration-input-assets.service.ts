@@ -27,7 +27,7 @@ import { fetchSlackFile } from "../external/slack-file-fetcher";
 import type { SlackFile } from "../../lib/slack-webhook-context";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import { settle, safeUrlParse, settleIncludingAbort } from "../utils";
-import { isAllowedTeamsDownloadUrl } from "../../lib/teams-file-url";
+import { teamsFileDownloadKind } from "../../lib/teams-file-url";
 import { fetchTeamsFile } from "../external/teams-bot-client";
 import { buildFileDownloadUrl, getFile } from "../external/telegram-client";
 import type { TeamsFileTokenPayload } from "./teams-file-token";
@@ -163,7 +163,7 @@ async function downloadIntegrationInputResource(
       return await downloadTelegramInputResource(resource, signal);
     }
     case "teams": {
-      if (!isAllowedTeamsDownloadUrl(resource.payload.url)) {
+      if (!teamsFileDownloadKind(resource.payload)) {
         throw new InputFileImportError(
           "invalid-url",
           "Invalid Teams attachment URL",

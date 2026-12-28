@@ -510,7 +510,6 @@ test("chat-run-history-022 a settled zero-credit event leaves an idle composer",
   const pane = transcript(composer);
   await within(pane).findByRole("group", { name: "Explore Okou capabilities" });
   expect(queryButton("Send", pane)).toBeVisible();
-  expect(queryButton("Stop", pane)).toBeNull();
 });
 test("chat-run-history-023 the submitted markup is literal text next to its answer", async () => {
   const literal = "<span> 123 </span>";

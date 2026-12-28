@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.60.2](https://github.com/okou-ai/okou/compare/desktop-v1.60.1...desktop-v1.60.2) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.60.1](https://github.com/okou-ai/okou/compare/desktop-v1.60.0...desktop-v1.60.1) (2026-12-28)
 
 

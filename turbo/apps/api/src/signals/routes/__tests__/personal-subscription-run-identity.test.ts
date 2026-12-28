@@ -95,14 +95,12 @@ describe("member-effective model contract", () => {
     const memberAuto = memberInitial.find((entry) => {
       return entry.model === "auto";
     });
-    expect(ownerAuto).toBeDefined();
     expect(ownerAuto?.modelLabel).toBe("Okou");
     expect(memberAuto).toStrictEqual(ownerAuto);
 
     const ownerClaude = ownerInitial.find((entry) => {
       return entry.model === "claude-sonnet-5-5";
     });
-    expect(ownerClaude).toBeDefined();
     expect(ownerClaude?.memberEffective).toMatchObject({
       runtimeProviderType: "claude-code-oauth-token",
       credentialScope: "member",
@@ -142,7 +140,6 @@ describe("member-effective model contract", () => {
     const memberCodex = memberAfter.find((entry) => {
       return entry.model === "gpt-6-astra";
     });
-    expect(memberCodex).toBeDefined();
     expect(memberCodex?.memberEffective).toMatchObject({
       runtimeProviderType: "codex-oauth-token",
       credentialScope: "member",

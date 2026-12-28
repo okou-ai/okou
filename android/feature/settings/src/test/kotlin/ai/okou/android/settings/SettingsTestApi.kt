@@ -1,0 +1,53 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
+package ai.okou.android.settings
+
+import ai.okou.android.FixtureHttpsServer
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.testApiTransport
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.*
+import okhttp3.mockwebserver.*
+import org.junit.rules.TemporaryFolder
+
+internal class SettingsTestApi(
+    val identity: WorkspaceIdentity,
+    val service: CanonicalWorkspaceSettingsService,
+)
+
+internal fun runSettingsApiTest(
+    respond: (RecordedRequest) -> MockResponse?,
+    block: suspend TestScope.(SettingsTestApi) -> Unit,
+) =
+    FixtureHttpsServer().use { https ->
+        val server = https.server
+        server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) =
+                    respond(request) ?: MockResponse().setResponseCode(404)
+            }
+        server.start()
+        val origin = server.url("/")
+        val identity =
+            WorkspaceIdentity(origin.toString(), "user-a", "session-a", "org-a", "member")
+        server.testApiTransport(tokens = { "fixture-token" }).use { transport ->
+            CanonicalWorkspaceSettingsService(transport, origin).use { service ->
+                runTest { block(SettingsTestApi(identity, service)) }
+            }
+        }
+    }
+
+internal fun TestScope.settingsCache(temporary: TemporaryFolder): WorkspaceSettingsCache {
+    val file = temporary.newFolder().resolve("settings.preferences_pb")
+    return WorkspaceSettingsCache.create(backgroundScope) { file }
+}
+
+internal inline fun TestScope.runStep(action: () -> Unit) {
+    action()
+    runCurrent()
+}
+
+internal fun TestScope.advanceAndRun(millis: Long) {
+    advanceTimeBy(millis)
+    runCurrent()
+}

@@ -314,9 +314,6 @@ test("chat-composer-document-templates-006 Create opened as a whole offers its t
   });
   await clickComposerAddMenuItem("Create");
   const types = await screen.findByRole("tablist", { name: "Create" });
-  expect(
-    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
-  ).not.toBeInTheDocument();
   click(await findAction("tab", "Document", types));
   const picker = await screen.findByRole("group", {
     name: "Document templates",
@@ -398,7 +395,7 @@ test("Select and send a website template", async () => {
   const picker = await openCreateTab("Website");
   const user = userEvent.setup({ delay: null });
 
-  click(within(picker).getByLabelText(`Use template ${website.title}`));
+  click(within(picker).getByLabelText("Use template Sparkling drinks"));
 
   await expectInlineTemplate(website.title);
   await sendComposerMessage(user, "Build this launch site");

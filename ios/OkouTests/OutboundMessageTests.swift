@@ -89,6 +89,62 @@ final class OutboundMessageTests: XCTestCase {
     XCTAssertEqual(fixture.state.value.withLock { $0.uploads }, 2)
   }
 
+  func testRetryReplacesMissingRestoredFileInTheOriginalMessage() async throws {
+    let fixture = AttachmentFlowFixture()
+    let storage = CacheTestDirectory(owner: self).drafts(for: fixture.http)
+    let first = fixture.conversation(storage: storage)
+    first.draft = "Read this"
+    first.attachmentDraft.importFiles([try notes()])
+    try await waitForBusinessResult(watching: first.composer) {
+      first.attachmentDraft.uploaded.count == 1
+    }
+    first.close()
+
+    let replacement = ChatAttachment(
+      id: UUID().uuidString, filename: "notes.txt", contentType: "text/plain", size: 5,
+      url: "https://example.invalid/replacement")
+    fixture.state.value.withLock { $0.replacement = replacement }
+    let chat = fixture.conversation(storage: storage)
+    defer { chat.close(discardingDraft: true) }
+    let files = chat.attachmentDraft
+    try await waitForBusinessResult(watching: chat.composer) {
+      if case .failed(_, .upload) = files.items.first?.state { return true }
+      return false
+    }
+    let item = try XCTUnwrap(files.items.first)
+    files.retry(item.id)
+    try await waitForBusinessResult(watching: chat.composer) {
+      files.uploaded.map(\.id) == [replacement.id]
+    }
+    XCTAssertEqual(chat.composer.value.draftAttachments?.map(\.id), [replacement.id])
+    await chat.send()
+    let sent = try XCTUnwrap(fixture.sentMessages().first)
+    XCTAssertEqual(sent.userMessage.parts.compactMap(\.fileId), [replacement.id])
+    XCTAssertEqual(sent.userMessage.parts.compactMap(\.text), ["Read this"])
+    XCTAssertEqual(fixture.state.value.withLock { $0.uploads }, 2)
+  }
+
+  func testEvictedLocalCopyRequiresReselectionInsteadOfRepeatingTheUpload() async throws {
+    let fixture = AttachmentFlowFixture(failUpload: true)
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let files = chat.attachmentDraft
+    files.importFiles([try notes()])
+    try await waitForBusinessResult(watching: chat.composer) {
+      if case .failed = files.items.first?.state { return true }
+      return false
+    }
+    let item = try XCTUnwrap(files.items.first)
+    try FileManager.default.removeItem(at: item.file.url)
+    files.retry(item.id)
+    try await waitForBusinessResult(watching: chat.composer) {
+      if case .failed(_, .chooseAgain) = files.items.first?.state { return true }
+      return false
+    }
+    XCTAssertFalse(files.isReady)
+    XCTAssertEqual(fixture.state.value.withLock { $0.uploads }, 1)
+  }
+
   func testAnUnconfirmedMessageCanRecoverWithoutUploadingTheFileAgain() async throws {
     let fixture = AttachmentFlowFixture(failSend: true)
     let chat = fixture.conversation()

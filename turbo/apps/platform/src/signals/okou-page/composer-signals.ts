@@ -894,6 +894,9 @@ function createComposerPrimaryActionSignals(args: {
     const attachments = await get(draft.usableAttachments$);
     const sending = await get(eventSignals.sending$);
     const actions = sending ? runningActions : idleActions;
+    if (attachments === null) {
+      return actions.blocked;
+    }
     return attachments.length > 0
       ? actions.withAttachments
       : actions.withoutAttachments;
@@ -975,7 +978,10 @@ function createSubmitCurrentInput({
       const voiceClipIds = get(draft.voiceClipIds$);
       const attachments = await get(draft.usableAttachments$);
       signal.throwIfAborted();
-      if (input === "withoutInput" && attachments.length === 0) {
+      if (
+        attachments === null ||
+        (input === "withoutInput" && attachments.length === 0)
+      ) {
         return false;
       }
       const mode = get(create.mode$);

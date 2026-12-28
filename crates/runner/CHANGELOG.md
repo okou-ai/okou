@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.287.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.287.2...runner-rs-v0.287.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** preserve home handoffs and distinguish session backup failures ([#60486](https://github.com/okou-ai/okou/issues/60486)) ([0be1d78](https://github.com/okou-ai/okou/commit/0be1d7871fed80b2acc6614ad6fb8f8c8acb45f9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.287.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.287.1...runner-rs-v0.287.2) (2026-12-28)
 
 ### Release Dependencies

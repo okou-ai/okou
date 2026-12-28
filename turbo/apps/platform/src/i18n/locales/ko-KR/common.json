@@ -2927,6 +2927,7 @@
       "categories": {
         "all": "전체",
         "booking": "예약",
+        "holiday": "홀리데이",
         "product": "제품 사이트",
         "services": "상담",
         "shop": "쇼핑"
@@ -3640,6 +3641,8 @@
       "common": {
         "backToSettings": "설정으로 돌아가기",
         "checkingTitle": "계정 상태 확인 중...",
+        "confirmAccount": "본인 계정인가요?",
+        "confirmPhone": "본인 전화번호인가요?",
         "connectionFailed": "연결 실패",
         "invalidBotConnectLink": "이 연결 링크는 유효하지 않거나 만료되었습니다. {{provider}}로 돌아가 봇에게 메시지를 보내 새 링크를 받으세요.",
         "invalidLink": "유효하지 않은 링크",

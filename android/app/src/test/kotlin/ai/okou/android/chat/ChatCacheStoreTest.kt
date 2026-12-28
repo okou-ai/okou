@@ -95,20 +95,24 @@ class ChatCacheStoreTest : ChatCacheStoreFixture() {
     }
 
     @Test
-    fun startupPreparationIsScopedAndDoesNotReplaceTheActiveLease() = runTest {
+    fun startupReadIsScopedAndDoesNotReplaceTheActiveLease() = runTest {
         val store = cache()
         val checkpoint = checkpoint()
+        store.withLeaseAndCloseStore { lease ->
+            assertNull(store.readStartupChats(identity))
+            assertTrue(lease.save(checkpoint, 1234))
+        }
         store.withLease { lease ->
-            assertNull(store.prepareChatList(identity, Dispatchers.Default))
-            lease.save(checkpoint, 1234)
-
-            val prepared = checkNotNull(store.prepareChatList(identity, Dispatchers.Default))
-            assertEquals(identity, prepared.identity)
-            assertEquals(checkpoint, prepared.saved.checkpoint)
-            assertEquals(replayChatList(checkpoint), prepared.rows)
-            listOf(identity.copy(userId = "other"), identity.copy(authorizationScope = "changed"))
-                .forEach { assertNull("$it", store.prepareChatList(it, Dispatchers.Default)) }
-            assertEquals(checkpoint, lease.load()?.checkpoint)
+            val saved = checkNotNull(store.readStartupChats(identity))
+            assertEquals(CachedChats(checkpoint, 1234, lease.databaseEpoch), saved)
+            listOf(
+                    identity.copy(apiOrigin = "https://other.example/"),
+                    identity.copy(userId = "other"),
+                    identity.copy(workspaceId = "other"),
+                    identity.copy(authorizationScope = "changed"),
+                )
+                .forEach { assertNull("$it", store.readStartupChats(it)) }
+            assertEquals(saved, lease.load())
         }
     }
 

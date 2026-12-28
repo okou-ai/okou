@@ -2987,6 +2987,7 @@
       "categories": {
         "all": "Tutti",
         "booking": "Prenotazioni",
+        "holiday": "Feste",
         "product": "Siti di prodotto",
         "services": "Consulenze",
         "shop": "Acquisti"
@@ -3708,6 +3709,8 @@
       "common": {
         "backToSettings": "Torna alle impostazioni",
         "checkingTitle": "Verifica dello stato dell'account in corso...",
+        "confirmAccount": "È il tuo account?",
+        "confirmPhone": "È il tuo numero di telefono?",
         "connectionFailed": "Connessione non riuscita",
         "invalidBotConnectLink": "Questo link di connessione non è valido o è scaduto. Torna su {{provider}} e invia un messaggio al bot per ottenere un nuovo link.",
         "invalidLink": "Collegamento non valido",

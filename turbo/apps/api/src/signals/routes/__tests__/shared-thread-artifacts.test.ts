@@ -1633,7 +1633,6 @@ describe("shared-thread-artifacts", () => {
               "private, no-store, must-revalidate"
           );
         });
-      expect(signedGetCall).toBeDefined();
       expect(signedGetCall?.[2]).toMatchObject({ expiresIn: 60 });
 
       const slackImage = await accept(
