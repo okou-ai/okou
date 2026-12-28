@@ -490,3 +490,39 @@ test("on mobile the model and size open independently and show the selected rati
   await openCreateTab("Image");
   await findAction("button", "Image size · Auto size");
 });
+
+test("switching Image categories resets scroll position and returning to Image starts on All", async () => {
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  const all = await picker.findByRole("tabpanel", { name: "All" });
+  await within(all).findByLabelText("Preview template Bauhaus");
+  const viewport = () => {
+    return all.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    )!;
+  };
+  viewport().scrollTop = 180;
+  fireEvent.scroll(viewport());
+
+  click(getAction("tab", "Poster", panel));
+  const posters = await picker.findByRole("tabpanel", { name: "Poster" });
+  expect(
+    posters.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!
+      .scrollTop,
+  ).toBe(0);
+  expect(
+    within(posters).getByLabelText("Preview template Bauhaus"),
+  ).toBeInTheDocument();
+  expect(
+    within(posters).queryByLabelText("Preview template Emboss & Deboss"),
+  ).not.toBeInTheDocument();
+
+  click(await findAction("button", "Remove Image"));
+  const reopened = await openCreateTab("Image");
+  expect(getAction("tab", "All", reopened)).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await within(reopened).findByRole("tabpanel", { name: "All" });
+});
