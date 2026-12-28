@@ -995,7 +995,9 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             // and disconnects accounts.
             val breakingSession = model.openEditSession(CUSTOM_HTTP_ID)
             model.removeCustomEditorIcon()
-            breakingSession.oauthScopesRaw.setTextAndPlaceCursorAtEnd("read write")
+            val prefix = "https://billing.example.com/v1"
+            breakingSession.prefixesRaw.setTextAndPlaceCursorAtEnd(" $prefix \n\n")
+            breakingSession.oauthScopesRaw.setTextAndPlaceCursorAtEnd(" write\tread write\n")
             assertTrue(model.requestCustomEditorSave())
             val pendingConfirm = model.await { it.customEditor?.oauthConfirmPending == true }
             assertFalse(pendingConfirm.customEditor!!.saving)
@@ -1010,7 +1012,17 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
                 it.customEditor == null && it.accounts.data?.isEmpty() == true
             }
             assertNull(updated.detail.data?.customDefinition?.iconDataUrl)
-            assertEquals(JsonNull, fixture.customUpdateWrites.last().second["iconDataUrl"])
+            val write = fixture.customUpdateWrites.last().second
+            assertEquals(JsonNull, write["iconDataUrl"])
+            assertEquals(
+                prefix,
+                write.getValue("prefixTemplates").jsonArray.single().jsonPrimitive.content,
+            )
+            val oauth = write.getValue("oauthConfig").jsonObject
+            assertEquals(
+                listOf("write", "read"),
+                oauth.getValue("scopes").jsonArray.map { it.jsonPrimitive.content },
+            )
         }
 
     @Test

@@ -368,12 +368,7 @@ internal fun CustomConnectorEditorScreen(
                                 editorState.problem == CustomConnectorSaveProblem.InvalidPrefix
                             val prefixesValidation =
                                 rememberBlurValidation(session.prefixesRaw) {
-                                    if (
-                                        splitNonEmptyLines(session.prefixesRaw.text.toString())
-                                            .isEmpty()
-                                    ) {
-                                        requiredError
-                                    } else null
+                                    if (session.prefixes.isEmpty()) requiredError else null
                                 }
                             val prefixError =
                                 if (invalidPrefix) {
@@ -1143,7 +1138,7 @@ private fun CustomConnectorOAuthSection(
         }
     val scopesValidation =
         rememberBlurValidation(session.oauthScopesRaw) {
-            val scopes = splitWhitespaceTokens(session.oauthScopesRaw.text.toString())
+            val scopes = session.oauthScopes
             when {
                 scopes.size > CUSTOM_CONNECTOR_OAUTH_SCOPES_MAX_COUNT -> scopesTooMany
                 scopes.any { it.length > CUSTOM_CONNECTOR_OAUTH_SCOPE_MAX_LENGTH } -> scopeTooLong

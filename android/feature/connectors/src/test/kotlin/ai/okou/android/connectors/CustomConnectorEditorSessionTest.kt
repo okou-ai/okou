@@ -266,6 +266,45 @@ internal class CustomConnectorEditorSessionTest {
     }
 
     @Test
+    fun oauthEditsValidateDistinctScopesAndRestoreTheConfirmedLists() {
+        val original = oauthConnector()
+        val session = CustomConnectorEditorSession.forEdit(original)
+        assertFalse(session.isDirty)
+
+        val scopes = List(100) { "reports.read.$it" }
+        val latest =
+            original.copy(
+                prefixTemplates = listOf("https://reports.example.com"),
+                oauthConfig = checkNotNull(original.oauthConfig).copy(scopes = scopes),
+            )
+        session.receiveConfirmed(latest)
+        assertAllFalse(session.isDirty, session.canSubmit)
+
+        val raw = scopes.joinToString("\t") + "  ${scopes.first()}"
+        session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("$raw extra")
+        assertTrue(session.isDirty)
+        assertFalse(session.canSubmit)
+        session.oauthScopesRaw.setTextAndPlaceCursorAtEnd(raw)
+        assertFalse(session.isDirty)
+
+        // Formatting-only edits still protect the draft when the baseline changes.
+        session.receiveConfirmed(original)
+        assertEquals(raw, session.oauthScopesRaw.text.toString())
+        assertTrue(session.canSubmit)
+
+        session.prefixesRaw.setTextAndPlaceCursorAtEnd("  \n")
+        assertFalse(session.canSubmit)
+        session.prefixesRaw.setTextAndPlaceCursorAtEnd("https://other.example.com")
+        assertTrue(session.canSubmit)
+        session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("x".repeat(257))
+        assertFalse(session.canSubmit)
+        session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("read write")
+        assertTrue(session.canSubmit)
+        session.prefixesRaw.setTextAndPlaceCursorAtEnd(original.prefixTemplates.single())
+        assertAllFalse(session.isDirty, session.canSubmit)
+    }
+
+    @Test
     fun iconUpdatesDistinguishUnchangedRemoveAndSetAndAdoptUntouchedConcurrentReadbacks() {
         val original = simpleHttpConnector(iconDataUrl = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
         val session = CustomConnectorEditorSession.forEdit(original)
