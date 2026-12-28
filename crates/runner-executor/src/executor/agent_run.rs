@@ -1843,15 +1843,7 @@ fn pre_spawn_cancelled(
         result.sandbox_reuse_disposition =
             SandboxReuseDisposition::Eligible(SandboxReuseTerminal::CooperativeCancellation);
     }
-    telemetry.record(
-        "agent_execute",
-        pre_spawn_started.elapsed(),
-        false,
-        result
-            .failure
-            .as_ref()
-            .map(|failure| failure.error.as_str()),
-    );
+    telemetry.record_agent_execute(pre_spawn_started.elapsed(), result.failure.as_ref());
     result
 }
 
@@ -2985,15 +2977,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
             memory_published: stdout_drain_report.memory_published && !exit.stream_overflowed,
         },
     };
-    telemetry.record(
-        "agent_execute",
-        t.elapsed(),
-        agent_result.failure.is_none(),
-        agent_result
-            .failure
-            .as_ref()
-            .map(|failure| failure.error.as_str()),
-    );
+    telemetry.record_agent_execute(t.elapsed(), agent_result.failure.as_ref());
     Ok(agent_result)
 }
 
