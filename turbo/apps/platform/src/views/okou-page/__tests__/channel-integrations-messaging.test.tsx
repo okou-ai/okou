@@ -53,12 +53,15 @@ const agentPhoneCode = {
 const phonePath = "/settings/agentphone";
 const whatsAppPath = "/settings/whatsapp";
 
-function signedAgentPhoneQuery(channel = "sms", sig = "42".repeat(32)) {
+function signedAgentPhoneQuery(
+  channel = "sms",
+  { handle = agentPhoneRequested, sig = "42".repeat(32) } = {},
+) {
   return (
     "?" +
     new URLSearchParams({
       channel,
-      handle: agentPhoneRequested,
+      handle,
       agent: "local-device",
       ts: "1795159200",
       sig,
@@ -95,7 +98,7 @@ async function followSettings(label: string) {
 
 test("agentphone-connect-page-001 A malformed local proof explains why linking cannot start", async () => {
   await openAgentPhonePage(
-    phonePath + signedAgentPhoneQuery("sms", "local-invalid"),
+    phonePath + signedAgentPhoneQuery("sms", { sig: "local-invalid" }),
   );
   await expect(
     screen.findByText("The signature on this link is not valid."),
@@ -105,9 +108,15 @@ test("agentphone-connect-page-001 A malformed local proof explains why linking c
   ).not.toBeInTheDocument();
 });
 
-test.each(["sms", "imessage", "whatsapp"])(
-  "The first %s connection shows the requested number before a single confirmation",
-  async (channel) => {
+const phonePrompt = "Is this your phone number?";
+test.each([
+  ["sms", agentPhoneRequested, phonePrompt],
+  ["imessage", agentPhoneRequested, phonePrompt],
+  ["imessage", "river+chat@example.com", "Is this your account?"],
+  ["whatsapp", agentPhoneRequested, phonePrompt],
+])(
+  "The first %s connection shows %s before a single confirmation",
+  async (channel, handle, prompt) => {
     const requests: string[] = [];
     const whatsapp = channel === "whatsapp";
     context.mocks.api(
@@ -128,16 +137,17 @@ test.each(["sms", "imessage", "whatsapp"])(
       },
     );
     await openAgentPhonePage(
-      (whatsapp ? whatsAppPath : phonePath) + signedAgentPhoneQuery(channel),
+      (whatsapp ? whatsAppPath : phonePath) +
+        signedAgentPhoneQuery(channel, { handle }),
     );
-    await screen.findByText("Is this your phone number?");
-    expect(screen.getByText(agentPhoneRequested)).toBeVisible();
+    await screen.findByText(prompt);
+    expect(screen.getByText(handle)).toBeVisible();
     expect(requests).toStrictEqual([]);
     click(screen.getByText("Connect", { selector: "button" }));
     await screen.findByRole("heading", {
       name: whatsapp ? "WhatsApp connected" : "Phone number connected",
     });
-    expect(requests).toStrictEqual([agentPhoneRequested]);
+    expect(requests).toStrictEqual([handle]);
   },
 );
 

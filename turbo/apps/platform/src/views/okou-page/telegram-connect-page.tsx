@@ -227,8 +227,8 @@ function TelegramConnectForm({
       />
       {signature ? (
         <ConnectIdentity
-          identity={name ?? signature.telegramUserId}
-          accountId={name ? signature.telegramUserId : undefined}
+          identity={signature.telegramUserId}
+          accountName={name}
         />
       ) : null}
       <ConnectErrorAlert error={error} />

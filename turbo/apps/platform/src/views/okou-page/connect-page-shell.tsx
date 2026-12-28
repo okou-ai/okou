@@ -46,11 +46,11 @@ export function CenterText({
 
 export function ConnectIdentity({
   identity,
-  accountId,
+  accountName,
   phoneNumber = false,
 }: {
   identity: string;
-  accountId?: string;
+  accountName?: string;
   phoneNumber?: boolean;
 }) {
   const { t } = useTranslation();
@@ -63,12 +63,21 @@ export function ConnectIdentity({
             : $.connectors.providerConnect.common.confirmAccount;
         })}
       </p>
-      <bdi className="block break-all text-base font-semibold text-foreground">
+      {accountName ? (
+        <bdi className="block break-all text-base font-semibold text-foreground">
+          {accountName}
+        </bdi>
+      ) : null}
+      <bdi
+        className={cn(
+          "block break-all",
+          accountName
+            ? "text-muted-foreground"
+            : "text-base font-semibold text-foreground",
+        )}
+      >
         {identity}
       </bdi>
-      {accountId ? (
-        <bdi className="block break-all text-muted-foreground">{accountId}</bdi>
-      ) : null}
     </div>
   );
 }
