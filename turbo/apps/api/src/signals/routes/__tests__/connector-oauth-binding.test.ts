@@ -753,6 +753,47 @@ describe("Bound connector OAuth completion", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("requires a fresh GitHub authorization after HTTP 200 rejects the code", async () => {
+    const actor = owner();
+    mockGitHubConnectorOAuth();
+    server.use(
+      http.post(
+        "https://github.com/login/oauth/access_token",
+        () => {
+          return HttpResponse.json({
+            error: "bad_verification_code",
+            error_description: "private provider detail",
+          });
+        },
+        { once: true },
+      ),
+    );
+    async function start() {
+      const { attemptId, query, headers } = await webStart(actor);
+      const { ticket } = await stage(github, query);
+      return { body: { kind: "return", attemptId, ticket } as const, headers };
+    }
+
+    const first = await start();
+    const rejected = await finish(actor, first.body, first.headers);
+    expect(rejected.status).toBe(200);
+    expect(rejected.body).toMatchObject({
+      status: "error",
+      message: "OAuth authorization failed. Please try again.",
+    });
+    await expect(
+      receipt(actor, first.body.attemptId, github),
+    ).resolves.toBeUndefined();
+    expect((await finish(actor, first.body, first.headers)).status).toBe(400);
+
+    const fresh = await start();
+    const completed = await finish(actor, fresh.body, fresh.headers);
+    expect(completed.body).toMatchObject({ status: "success" });
+    await expect(
+      receipt(actor, fresh.body.attemptId, github),
+    ).resolves.toBeDefined();
+  });
+
   it("binds the target and caps returns without replacing an earlier ticket", async () => {
     const actor = owner();
     const codes = captureExchanges();

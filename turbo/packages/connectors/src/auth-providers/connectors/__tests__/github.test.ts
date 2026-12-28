@@ -57,6 +57,65 @@ describe("GitHub OAuth", () => {
 
   it.each([
     {
+      scenario: "provider rejection",
+      response: HttpResponse.json({
+        error: "bad_verification_code",
+        error_description: PRIVATE_VALUE,
+      }),
+      reason: "provider_error",
+    },
+    {
+      scenario: "error alongside a token",
+      response: HttpResponse.json({ ...TOKEN, error: PRIVATE_VALUE }),
+      reason: "provider_error",
+    },
+    {
+      scenario: "malformed JSON",
+      response: new HttpResponse(PRIVATE_VALUE),
+      reason: "invalid_json",
+    },
+    {
+      scenario: "invalid token type",
+      response: HttpResponse.json({ access_token: [PRIVATE_VALUE] }),
+      reason: "invalid_schema",
+    },
+    {
+      scenario: "missing token",
+      response: HttpResponse.json({ private: PRIVATE_VALUE }),
+      reason: "missing_access_token",
+    },
+    {
+      scenario: "empty token",
+      response: HttpResponse.json({ access_token: "" }),
+      reason: "missing_access_token",
+    },
+  ])(
+    "safely classifies HTTP 200 with $scenario",
+    async ({ response, reason }) => {
+      server.use(
+        http.post(TOKEN_URL, () => {
+          return response;
+        }),
+      );
+      const error: unknown = await exchange().catch((failure: unknown) => {
+        return failure;
+      });
+      const recorded = oauthFailureDiagnostics(error);
+      expect(recorded).toMatchObject({
+        oauthOperation: "token_exchange",
+        providerResponse: "received",
+        httpStatus: 200,
+        failureKind: "provider_response",
+        responseStage: "token",
+        responseReason: reason,
+      });
+      expect(JSON.stringify(recorded)).not.toContain(PRIVATE_VALUE);
+      expect(String(error)).not.toContain(PRIVATE_VALUE);
+    },
+  );
+
+  it.each([
+    {
       scenario: "token transport failure",
       operation: "token_exchange",
       response: () => {
@@ -81,35 +140,6 @@ describe("GitHub OAuth", () => {
         failureKind: "oauth_http",
         oauthError: "invalid_grant",
         httpStatus: 400,
-        providerResponse: "received",
-      },
-    },
-    {
-      scenario: "token rejection inside a successful HTTP response",
-      operation: "token_exchange",
-      response: () => {
-        return HttpResponse.json({
-          error: "bad_verification_code",
-          error_description: PRIVATE_VALUE,
-        });
-      },
-      diagnostics: {
-        failureKind: "unexpected",
-        exceptionClass: "Error",
-        httpStatus: 200,
-        providerResponse: "received",
-      },
-    },
-    {
-      scenario: "token response without an access token",
-      operation: "token_exchange",
-      response: () => {
-        return HttpResponse.json({ private: PRIVATE_VALUE });
-      },
-      diagnostics: {
-        failureKind: "unexpected",
-        exceptionClass: "Error",
-        httpStatus: 200,
         providerResponse: "received",
       },
     },
