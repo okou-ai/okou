@@ -282,7 +282,7 @@ class RemoteDeviceActionModel(
         val snapshot = mutable.value
         val ready = snapshot.directoryStatus == DirectoryStatus.Ready
         val previous = snapshot.hostStates
-        val hosts = buildSet {
+        val visibleHosts = buildSet {
             for (request in visible.keys) {
                 if (snapshot.isPermanentlyUnavailable(request)) continue
                 for (id in request.deviceIds) {
@@ -292,8 +292,18 @@ class RemoteDeviceActionModel(
             // While replacing the directory, scrolling may release hosts but cannot add stale ones.
             if (!ready) retainAll(previous.keys)
         }
+        val needed = if (refresh && ready) visibleHosts else visibleHosts - previous.keys
+        // A paused approval still needs its existing presence checks, but starts no new ones.
+        val hosts = buildSet {
+            addAll(visibleHosts)
+            for (entry in snapshot.entries.values) {
+                if (entry.approval != ApprovalState.Submitting) continue
+                for (id in entry.request.deviceIds) {
+                    snapshot.devices[id]?.ownedDesktopHostIds?.filterTo(this) { it in previous }
+                }
+            }
+        }
         val removed = previous.keys - hosts
-        val needed = if (refresh && ready) hosts else hosts - previous.keys
         if (removed.isEmpty() && needed.isEmpty()) return
         removed.forEach { presenceReads.cancel(it) }
         // Keep a confirmed result during a refresh until the replacement read settles.
@@ -457,6 +467,7 @@ class RemoteDeviceActionModel(
     }
 
     fun allow(choice: GrantChoice) {
+        if (choice.request !in visible) return
         advanceClock()
         if (!isCurrent(choice, submitting = false)) return
         val (request, target, duration) = choice
@@ -468,7 +479,10 @@ class RemoteDeviceActionModel(
         retained.launchExclusive(
             key = request.key,
             onStarted = { updateEntry(request) { it.copy(approval = ApprovalState.Submitting) } },
-            onFinally = { pruneInactive(request.key) },
+            onFinally = {
+                pruneInactive(request.key)
+                if (request !in visible) syncHostPresence()
+            },
         ) {
             if (publishRecorded(request)) return@launchExclusive
             try {

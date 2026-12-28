@@ -144,22 +144,44 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
 
     @Test
     fun offlinePresenceStopsAnUnsentConnectionGrant() = runFixture { fixture ->
-        val device =
-            RemoteDeviceDirectoryEntry(
-                request.deviceId,
-                "Build",
-                false,
-                ownedDesktopHostIds = listOf("host"),
-            )
-        val presence = CompletableDeferred<RemoteDeviceHostLiveState>()
-        fixture.readDirectory = { directorySnapshot(device) }
-        fixture.readPresence = { presence.await() }
-        fixture.activate(request)
-        val verification = fixture.startApproval(request)
-        runStep { presence.complete(RemoteDeviceHostLiveState.Offline) }
+        val verification = fixture.goOfflineDuringVerification()
         runStep { verification.release.complete(Unit) }
         assertNoWrites(fixture)
         assertEquals(setOf(request.deviceId), fixture.state(request).offlineDeviceIds)
+    }
+
+    @Test
+    fun pausingAfterGoingOfflineCannotRestoreApproval() = runFixture { fixture ->
+        val verification = fixture.goOfflineDuringVerification()
+        fixture.model.deactivate(request)
+        runStep { verification.release.complete(Unit) }
+        assertNoWrites(fixture)
+        assertEquals(1, fixture.directoryReads)
+
+        fixture.readPresence = { RemoteDeviceHostLiveState.Online }
+        fixture.activate(request)
+        assertTrue(fixture.state(request).canAllow)
+        fixture.allow(request)
+        assertEquals(listOf(request.threadId to request.deviceId), fixture.grants)
+    }
+
+    @Test
+    fun leavingTheCardBlocksOldTapsButAllowsConfirmedGrantsToFinish() = runFixture { fixture ->
+        val card = noFollowupService()
+        fixture.setExecPolicy()
+        fixture.activate(card)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.HOURS_24)
+        val choice = fixture.state(card).choice
+        fixture.model.deactivate(card)
+        runStep { fixture.model.allow(choice) }
+        assertNoWrites(fixture)
+
+        fixture.activate(card)
+        val verification = fixture.startApproval(card)
+        fixture.model.deactivate(card)
+        runStep { verification.release.complete(Unit) }
+        assertEquals(listOf(RemoteDeviceDuration.HOURS_24), fixture.grantDurations)
+        assertEquals(Status.Allowed, fixture.status(card))
     }
 
     @Test
@@ -185,6 +207,24 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
         runStep { verification.release.complete(Unit) }
         assertNoWrites(fixture)
         assertEquals(FollowupState.Revoked, fixture.followup(request))
+    }
+
+    private fun Fixture.goOfflineDuringVerification(): SuspendGate {
+        val device =
+            RemoteDeviceDirectoryEntry(
+                request.deviceId,
+                "Build",
+                false,
+                ownedDesktopHostIds = listOf("host"),
+            )
+        val presence = CompletableDeferred<RemoteDeviceHostLiveState>()
+        readDirectory = { directorySnapshot(device) }
+        readPresence = { presence.await() }
+        activate(request)
+        val verification = startApproval(request)
+        presence.complete(RemoteDeviceHostLiveState.Offline)
+        run()
+        return verification
     }
 
     private fun Fixture.startApproval(card: RemoteDeviceRequest): SuspendGate {
