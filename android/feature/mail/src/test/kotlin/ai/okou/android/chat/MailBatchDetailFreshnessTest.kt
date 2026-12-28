@@ -35,12 +35,54 @@ class MailBatchDetailFreshnessTest {
         verifyRetryAfterBack(disconnected)
     }
 
+    @Test
+    fun aMatchingRefreshKeepsTheBatchConfirmationAcrossARetryAfterBack() {
+        for (action in MailDraftModel.Write.entries) {
+            withRetryAfterBack(action) { retry ->
+                val dialog = checkNotNull(review().dialog)
+                val sibling = mailDraft("Updated sibling")
+                fixture[secondMailId] = sibling
+                step { fixture.emitDraftChange(secondMailId) }
+                assertEquals(sibling.toReviewDraft(), row(secondMailId).summary)
+                assertTrue(firstMailId in model.retrying.value)
+                assertSame(dialog, review().dialog)
+                assertEquals(setOf(firstMailId), review().selectedIds)
+
+                idle { retry.complete(Unit) }
+                assertEquals(fixture[firstMailId], entryOf(firstMailId).draft)
+                assertSame(dialog, review().dialog)
+                assertEquals(setOf(firstMailId), review().selectedIds)
+                assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            }
+        }
+    }
+
     private fun verifyRetryAfterBack(latest: MailDraft) {
         verifyRetryAfterBack(latest, null)
         for (action in MailDraftModel.Write.entries) verifyRetryAfterBack(latest, action)
     }
 
-    private fun verifyRetryAfterBack(latest: MailDraft, action: MailDraftModel.Write?) = mailTest {
+    private fun verifyRetryAfterBack(latest: MailDraft, action: MailDraftModel.Write?) =
+        withRetryAfterBack(action) { retry ->
+            val previous = review().dialog
+            // The new header must supersede the retry whether or not it closes a dialog.
+            fixture[firstMailId] = latest
+            step { fixture.emitDraftChange(secondMailId) }
+            assertNull(review().dialog)
+            if (previous != null) step { model.confirmBatch(mailBatchId, previous) }
+            assertEquals(latest.toReviewDraft(), row().summary)
+            assertTrue(firstMailId in model.retrying.value)
+
+            idle { retry.complete(Unit) }
+            assertNextConfirmation(latest, SummaryArrival.AfterBack)
+            assertEquals(latest, entryOf(firstMailId).draft)
+            assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
+        }
+
+    private fun withRetryAfterBack(
+        action: MailDraftModel.Write?,
+        test: suspend MailTestScope.(CompletableDeferred<Unit>) -> Unit,
+    ) = mailTest {
         val original = fixture[firstMailId]
         // The single card keeps the manual retry alive after leaving the batch detail.
         fixture.readFailure = httpError(409, "GMAIL_DRAFT_READ_TIMEOUT")
@@ -50,31 +92,23 @@ class MailBatchDetailFreshnessTest {
         idle { model.activateBatch(mailBatchId, reviewing = true) }
         model.selectBatchDraft(mailBatchId, firstMailId)
         activateReviewing(firstMailId)
-        withHeldRead({ model.retryTimedOutDraft(firstMailId) }) {
+        val (started, retry) = fixture.holdReadGate()
+        completeOnExit(retry) {
+            step { model.retryTimedOutDraft(firstMailId) }
+            started.await()
             model.selectBatchDraft(mailBatchId, null)
             deactivate(firstMailId)
             model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
             val displayed = batchDrafts().selectedBatchDrafts(review().selectedIds) { row(it) }
             assertEquals(listOf(firstMailId to original.toReviewDraft()), displayed)
             if (action != null) model.openBatchConfirmation(mailBatchId, action, displayed)
-            val previous = review().dialog
-            assertEquals(action, previous?.action)
-
-            // The new header must supersede the retry whether or not it closes a dialog.
-            fixture[firstMailId] = latest
-            step { fixture.emitDraftChange(secondMailId) }
-            assertNull(review().dialog)
-            if (previous != null) step { model.confirmBatch(mailBatchId, previous) }
-            assertEquals(latest.toReviewDraft(), row().summary)
-            assertTrue(firstMailId in model.retrying.value)
+            assertEquals(action, review().dialog?.action)
+            test(retry)
         }
-        assertNextConfirmation(latest, SummaryArrival.AfterBack)
-        assertEquals(latest, entryOf(firstMailId).draft)
         assertFalse(firstMailId in model.retrying.value)
         assertTrue(row(secondMailId).canSend)
         assertTrue(fixture.batchSends.isEmpty())
         assertTrue(fixture.deletes.isEmpty())
-        assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
     }
 
     private fun verifyOverlappingDetail(

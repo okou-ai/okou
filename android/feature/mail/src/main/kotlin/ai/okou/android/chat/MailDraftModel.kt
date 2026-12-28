@@ -119,13 +119,6 @@ private enum class ReviewOverlap {
     DetailAfterHeader,
 }
 
-private enum class ReviewDecision {
-    Accept,
-    Ignore,
-    WaitForSummary,
-    RecheckDetail,
-}
-
 private fun MailReviewDraft.supersedesHeader(header: MailReviewDraft): Boolean {
     if (status != header.status || header.needsReconnect) return false
     if (status.isTerminal) {
@@ -143,24 +136,17 @@ private fun MailReviewDraft.supersedesHeader(header: MailReviewDraft): Boolean {
         header.gmailReview == GmailReviewState.APPROVAL
 }
 
-// Progress alone cannot verify recipients if the send rolls back to a draft.
 // Overlapping reads have no shared revision, so compare the same fields in either order.
-private fun MailDraftModel.BatchMemberReview?.decideReview(
-    incoming: MailReviewDraft?,
-    overlap: ReviewOverlap? = null,
-): ReviewDecision {
-    val current = this?.summary
-    val hasDraft = current?.status == MailDraftStatus.DRAFT
-    return when {
-        incoming == null -> if (hasDraft) ReviewDecision.WaitForSummary else ReviewDecision.Ignore
-        incoming.status.isTerminal -> ReviewDecision.Accept
-        // A later send can supersede a check, but another draft header cannot.
-        overlap != ReviewOverlap.DetailAfterHeader &&
-            this?.recheck == MailDraftModel.Recheck.Detail ->
-            if (incoming.status.isInFlight) ReviewDecision.Accept else ReviewDecision.RecheckDetail
-        overlap != null && hasDraft && current != incoming -> ReviewDecision.RecheckDetail
-        else -> ReviewDecision.Accept
+private fun MailDraftModel.BatchMemberReview?.needsDetailRecheck(
+    incoming: MailReviewDraft,
+    overlap: ReviewOverlap?,
+): Boolean {
+    if (this == null || incoming.status.isTerminal) return false
+    // A later send can supersede a check, but another draft header cannot.
+    if (overlap != ReviewOverlap.DetailAfterHeader && recheck == MailDraftModel.Recheck.Detail) {
+        return !incoming.status.isInFlight
     }
+    return overlap != null && summary?.status == MailDraftStatus.DRAFT && summary != incoming
 }
 
 internal fun MailDraftBatchMember?.canWriteBatchMember(
@@ -1542,7 +1528,8 @@ class MailDraftModel(
 
         if (!status.isInFlight || batchId !in reviewingBatches) return
         val row = batchRowReview(batchId, id) ?: return
-        if (row.decideReview(incoming = null) == ReviewDecision.WaitForSummary) {
+        // Progress alone cannot verify recipients if the send rolls back to a draft.
+        if (row.summary?.status == MailDraftStatus.DRAFT) {
             putBatchMemberReview(batchId, id, row.copy(recheck = Recheck.Summary))
         }
     }
@@ -1819,7 +1806,6 @@ class MailDraftModel(
             ReviewOverlap.HeaderAfterDetail.takeIf {
                 verified && member?.status == MailDraftStatus.DRAFT
             }
-        val decision = existing.decideReview(summary, overlap)
         val resolved =
             recordWriteStatus(
                 memberId,
@@ -1827,7 +1813,7 @@ class MailDraftModel(
                 canVerifyOutlookDelete = !predatesWrite && memberId !in activeWrites,
                 gmailReview = summary.gmailReview,
             )
-        val recheck = !resolved && !dispatched && decision == ReviewDecision.RecheckDetail
+        val recheck = !resolved && !dispatched && existing.needsDetailRecheck(summary, overlap)
         // Record the overlap before dismissing a confirmation can change how we publish the row.
         draftReads[memberId]?.observeBatchStatus(
             member?.status,
@@ -2188,8 +2174,7 @@ class MailDraftModel(
             val summary = draft.toReviewDraft()
             val conflicts = batchesWithDraftHeaders.filter { batchId ->
                 val row = mutableBatchMemberReviews.value[batchId]?.get(id)
-                row.decideReview(summary, ReviewOverlap.DetailAfterHeader) ==
-                    ReviewDecision.RecheckDetail
+                row.needsDetailRecheck(summary, ReviewOverlap.DetailAfterHeader)
             }
             if (conflicts.isEmpty()) return false
             retireApproval(id, summary, draft)
