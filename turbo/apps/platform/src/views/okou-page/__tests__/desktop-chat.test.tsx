@@ -229,7 +229,7 @@ test("Mac refresh becomes available again after the sent message finishes", asyn
 
 const localId = "b0000000-0000-4000-8000-000000000002";
 
-function computerWindow() {
+function computerWindow(initial: Partial<DesktopComputer> = {}) {
   const mac: DesktopComputer = {
     name: "Local Mac",
     version: "1.2.3",
@@ -240,6 +240,7 @@ function computerWindow() {
     computersAvailable: true,
     canCheckForUpdates: true,
     busy: false,
+    ...initial,
   };
   const open = vi.fn<DesktopComputerBridge["open"]>();
   const listeners = new Set<(state: DesktopComputer) => void>();
@@ -339,7 +340,7 @@ test("a browser opening a local Mac settings link stays in personal preferences"
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
 });
 
-test("Mac lists the local device with other devices and opens only remote viewers in Swift", async () => {
+test("older Mac clients list this Mac but only offer viewers for other devices", async () => {
   const { open, update } = computerWindow();
   await setupPage({ context, path: "/" });
   update({ permissionsReady: true, status: "online", connectionId: localId });
@@ -367,18 +368,53 @@ test("Mac lists the local device with other devices and opens only remote viewer
   });
 });
 
-test("a shared viewer URL requires a click and never mounts a browser terminal on Mac", async () => {
-  const { open } = computerWindow();
-  await setupPage({ context, path: `/computers?terminal=${deviceId}` });
+function thisMacWindow() {
+  return computerWindow({
+    connectionId: localId,
+    permissionsReady: true,
+    status: "online",
+    supportsLocalTerminal: true,
+  });
+}
+
+test("this Mac opens its own terminal alongside Agent and blocks its own desktop", async () => {
+  const { open } = thisMacWindow();
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&pnl_type=dashboard&pnl_connectionId=${localId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const panel = await screen.findByRole("region", { name: "My laptop" });
+  await findFastControl("tab", "Agent", panel);
+  click(await findFastControl("button", "Terminal", panel));
+  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId);
+  expect(queryFastControl("button", "Desktop", panel)).not.toBeInTheDocument();
+});
+
+test("a link to this Mac's desktop cannot open a viewer", async () => {
+  const { open } = thisMacWindow();
+  await setupPage({ context, path: `/computers?desktop=${localId}` });
+  await screen.findByText(
+    "This configuration is unavailable or you no longer have access.",
+  );
+  expect(
+    queryFastControl("button", "Open Remote Desktop"),
+  ).not.toBeInTheDocument();
+  expect(open).not.toHaveBeenCalled();
+});
+
+test("a link to this Mac's terminal requires a click before opening the native viewer", async () => {
+  const { open } = thisMacWindow();
+  await setupPage({ context, path: `/computers?terminal=${localId}` });
   const button = await findFastControl("button", "Open Terminal");
   expect(open).not.toHaveBeenCalled();
   click(button);
-  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", deviceId);
+  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId);
   await screen.findByRole("heading", { name: "Remote devices" });
 });
 
 test("Mac dashboard keeps Agent available and opens both viewers outside the panel", async () => {
-  const { open } = computerWindow();
+  const { open } = thisMacWindow();
   await setupPage({
     context,
     path: `/computers?scope=remote-control&pnl_type=dashboard&pnl_connectionId=${deviceId}`,

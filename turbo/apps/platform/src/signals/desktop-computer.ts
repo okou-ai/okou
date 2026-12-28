@@ -40,11 +40,18 @@ export const setupDesktopComputer$ = command(
 
 export function canOpenViewer(
   mac: DesktopComputer | null | undefined,
+  action: "desktop" | "terminal",
   connectionId: string,
 ) {
+  if (mac === undefined) {
+    return true;
+  }
+  if (!mac?.computersAvailable) {
+    return false;
+  }
   return (
-    mac === undefined ||
-    (!!mac?.computersAvailable && mac.connectionId !== connectionId)
+    mac.connectionId !== connectionId ||
+    (action === "terminal" && mac.supportsLocalTerminal === true)
   );
 }
 
@@ -58,7 +65,7 @@ export const openMacPanel$ = command(({ get }, action: MacPanel) => {
 export const openMacViewer$ = command(
   ({ get }, action: "desktop" | "terminal", connectionId: string) => {
     const mac = get(native$);
-    if (mac && canOpenViewer(mac, connectionId)) {
+    if (mac && canOpenViewer(mac, action, connectionId)) {
       window.okouDesktop?.computer?.open(action, connectionId);
     }
   },
