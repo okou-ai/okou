@@ -406,6 +406,59 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun replacingAnAutomaticReadRetiresOnlyTheUndoWhoseChatBecomesUnread() = runTest {
+        val newer = "2026-11-13T00:01:00.000Z"
+        val service =
+            ArchiveService().apply {
+                statusRead = { unreadIndicators() }
+                readWrite = { _, _ -> ReadState(CHAT_DATE) }
+            }
+        withRefreshedModel(service, settle = true) { model ->
+            runRowAction(model, Action.Archive, CHAT_IN_PROJECT, settle = true)
+            val archive = checkNotNull(model.state.rowUndo)
+            model.selectFilter(Filter.Unread)
+            service.statusRead = { EmptyIndicators }
+            settleAfter {
+                assertTrue(
+                    model.performRowAction(CHAT_PERSONAL, Action.MarkRead, fromConversation = true),
+                )
+            }
+            val read = checkNotNull(model.state.conversationUndo)
+
+            fun display(seq: Long, at: String) =
+                checkNotNull(
+                    model.projectAutomaticRead(
+                        CHAT_PERSONAL,
+                        HistoryReadBoundary(seqId(seq), seq, at),
+                    ),
+                )
+
+            val releaseFirst = display(38, newer)
+            service.statusRead = { unreadIndicators(at = newer) }
+            refreshIndicators(model, settle = true)
+            assertFalse(model.isUnread())
+            assertSame(read, model.state.conversationUndo)
+
+            // The replacement display no longer covers the latest unread reply.
+            val releaseNext = display(37, CHAT_DATE)
+            assertTrue(model.isUnread())
+            assertNull(model.state.conversationUndo)
+            releaseFirst()
+            assertFalse(model.undoRowAction(read))
+            releaseNext()
+
+            service.statusRead = { EmptyIndicators }
+            refreshIndicators(model, settle = true)
+            assertFalse(model.isUnread())
+            assertNull(model.state.conversationUndo)
+            assertSame(archive, model.state.rowUndo)
+            undoRow(model, archive, settle = true)
+            assertFalse(model.state.thread(CHAT_IN_PROJECT).archived)
+            assertFalse(model.state.hasRowActionFailures)
+        }
+    }
+
+    @Test
     fun wallClockJumpDuringRefreshKeepsTheUnreadSnapshot() = runTest {
         val cache = InMemoryChatListCache()
         var now = 1_000_000L
