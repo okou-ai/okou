@@ -1381,7 +1381,7 @@ function preventComposingEnter(event: KeyboardEvent<HTMLFormElement>) {
 }
 
 function useWorkspaceChoices(form: ElicitationFormSignals | null | undefined) {
-  const remediation = useGoogleRemediation();
+  const remediation = useGoogleRemediation(form?.payload.source);
   // The tool context comes from the authenticated confirmation, never from chat text.
   if (!form?.toolContext) {
     return;

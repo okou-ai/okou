@@ -404,9 +404,21 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Request filter access when connecting or reconnecting Gmail.",
     enabled: false,
   },
+  [FeatureSwitchKey.GoogleDriveOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Drive connection and Drive agent policy.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Slides connection and Slides agent policy.",
+    enabled: false,
+  },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
-    description: "Use the new Google connections for Gmail, Drive and Slides.",
+    description: "Use the new Google connection and agent policy for Gmail.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

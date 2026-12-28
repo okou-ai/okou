@@ -962,6 +962,8 @@ test.each([
   ["ALLOW_ONCE", "Allow once", false, true, "google-drive"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-drive-mcp"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-slides-mcp"],
+  ["DENY_ONCE", "Don't allow", false, false, "google-workspace-slides-mcp"],
+  ["DENY_ONCE", "Don't allow", false, false, "google-workspace-drive-mcp"],
   ["DENY_ONCE", "Don't allow", false, true, "google-workspace-drive-mcp"],
   ["DENY_ONCE", "Don't allow", false, true, "google-drive"],
   ["DENY_ONCE", "Don't allow", false, false, "google-drive"],
@@ -1016,7 +1018,16 @@ test.each([
       context,
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, threadId),
-      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
+      featureSwitches: {
+        [FeatureSwitchKey.GoogleOAuthRemediation]:
+          source === "google-gmail-mcp" ? enabled : !enabled,
+        [FeatureSwitchKey.GoogleDriveOAuthRemediation]:
+          source === "google-drive" || source === "google-workspace-drive-mcp"
+            ? enabled
+            : !enabled,
+        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]:
+          source === "google-workspace-slides-mcp" ? enabled : !enabled,
+      },
     });
     const card = await screen.findByTestId("elicitation-action-card");
     if (!enabled) {
@@ -1110,7 +1121,7 @@ test.each([
       context,
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, threadId),
-      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+      featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
     });
     const card = await screen.findByTestId("elicitation-action-card");
     const selected = await findEnabledButton(label, card);
@@ -1231,7 +1242,11 @@ test.each([
       context,
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, RUN_THREAD_ID),
-      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+      featureSwitches: {
+        [source === "google-drive"
+          ? FeatureSwitchKey.GoogleDriveOAuthRemediation
+          : FeatureSwitchKey.GoogleOAuthRemediation]: true,
+      },
     });
     const card = await screen.findByTestId("elicitation-action-card");
     click(await findEnabledButton("More options", card));

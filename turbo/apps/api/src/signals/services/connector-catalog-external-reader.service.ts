@@ -481,9 +481,7 @@ function effectiveConnectors<
     }
     return [{ connector, authMethods }];
   });
-  if (!args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation]) {
-    return visible;
-  }
+  // The visible list already filters each replacement by its own OAuth switch.
   // Keep existing accounts manageable without showing two identical choices.
   return visible.map((entry) => {
     const { connector } = entry;

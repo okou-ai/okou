@@ -46,6 +46,9 @@ final class WorkspaceApprovalTextTests: XCTestCase {
       XCTAssertEqual(action.account, "user@example.com")
       XCTAssertEqual(action.name, tool)
       XCTAssertFalse(action.gmail)
+      XCTAssertEqual(
+        WorkspaceApprovalAction.remediationKey(source: source),
+        server == "drive" ? "_googleDriveOAuthRemediation" : "_googleSlidesOAuthRemediation")
       XCTAssertNil(WorkspaceApprovalAction(source: "google-drive", context: context))
     }
   }

@@ -8,9 +8,10 @@ import {
   isFeatureEnabled,
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { googleRemediationSwitch } from "@okouai/core/feature-switch-key";
 
 export const DRIVE_MCP = "google-workspace-drive-mcp";
+export const SLIDES_MCP = "google-workspace-slides-mcp";
 
 export function workspaceMcpService(slug: string) {
   switch (slug) {
@@ -23,7 +24,7 @@ export function workspaceMcpService(slug: string) {
         endpoint: "https://drivemcp.googleapis.com/mcp/v1",
       };
     }
-    case "google-workspace-slides-mcp": {
+    case SLIDES_MCP: {
       return {
         label: "Google Slides",
         endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
@@ -35,8 +36,11 @@ export function workspaceMcpService(slug: string) {
   }
 }
 
-export function workspaceMcpOnly(context: FeatureSwitchContext) {
-  return isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, context);
+export function workspaceMcpOnly(
+  context: FeatureSwitchContext,
+  source = "gmail",
+) {
+  return isFeatureEnabled(googleRemediationSwitch(source), context);
 }
 
 // A matching endpoint still needs catalog, account and tool authorization.

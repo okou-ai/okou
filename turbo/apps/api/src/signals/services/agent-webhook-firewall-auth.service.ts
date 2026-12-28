@@ -3965,6 +3965,7 @@ async function rejectsFirewallSources(
           args.orgId,
           args.auth.userId,
         ),
+        standalone,
       )
     );
   }
