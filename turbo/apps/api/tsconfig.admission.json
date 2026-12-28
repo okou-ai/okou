@@ -21,6 +21,7 @@
     "src/lib/slack-blocks.ts",
     "src/lib/slack-webhook-context.ts",
     "src/lib/strip-markdown.ts",
+    "src/lib/teams-file-url.ts",
     "src/lib/telegram-format.ts",
     "src/signals/auth/tokens.ts",
     "src/signals/context/hono.ts",
