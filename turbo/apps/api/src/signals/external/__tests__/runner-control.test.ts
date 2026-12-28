@@ -297,6 +297,31 @@ test("repeats an ambiguous idempotent delivery once and counts a persistent fail
   expect(bodies).toStrictEqual([expected, expected]);
 });
 
+test("retries a transient rejection while another Runner is still handling its first request", async () => {
+  const busy = runner();
+  const retried = createDeferredPromise<void>(context.signal);
+  let attempts = 0;
+  server.use(
+    http.post(path, async ({ params }) => {
+      if (params.id === busy.runnerId) {
+        await retried.promise;
+      } else if (++attempts === 1) {
+        return new HttpResponse(null, { status: 503 });
+      } else {
+        retried.resolve();
+      }
+      return HttpResponse.json({ unresolvedRunIds: [] });
+    }),
+  );
+
+  const result = await sendRunnerControl(
+    [...recipients(1), ...recipients(1, busy)],
+    { path: "runs/browser/invalidate", instanceId: randomUUID() },
+    context.signal,
+  );
+  expect(result).toMatchObject({ requests: 3, unresolved: 0 });
+});
+
 const inputPath =
   "https://:host.okou.app/runners/:id/control/runs/active-input";
 
@@ -327,11 +352,18 @@ test("wakes a healthy Runner before retries exhaust the input sweep deadline", a
   const healthy = runner();
   const runs = [...recipients(1), ...recipients(1), ...recipients(1, healthy)];
   const attempted = new Set<string>();
+  const bothRetrying = createDeferredPromise<void>(context.signal);
+  let retries = 0;
   server.use(
-    http.post(inputPath, ({ params, request }) => {
-      // Model a deadline that expires during retries of the first two owners.
+    http.post(inputPath, async ({ params, request }) => {
+      // One retry can overlap the healthy request. Expire the budget when
+      // both slots are occupied by retries.
       if (attempted.has(request.url)) {
-        deadline.abort();
+        if (++retries === 2) {
+          deadline.abort();
+          bothRetrying.resolve();
+        }
+        await bothRetrying.promise;
       }
       attempted.add(request.url);
       return params.id === healthy.runnerId
@@ -342,7 +374,7 @@ test("wakes a healthy Runner before retries exhaust the input sweep deadline", a
 
   const result = await sweepInputs(runs, 0, deadline.signal);
   expect(attempted.size).toBe(3);
-  expect(result).toMatchObject({ batches: 3, unresolved: 2 });
+  expect(result).toMatchObject({ batches: 3, requests: 5, unresolved: 2 });
 });
 
 test("the next minute reaches a healthy Runner skipped when initial requests consumed the entire budget", async () => {

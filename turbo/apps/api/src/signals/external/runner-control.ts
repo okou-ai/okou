@@ -22,9 +22,8 @@ import {
 } from "@okouai/api-contracts/contracts/runners";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { mapConcurrent } from "../../lib/map-concurrent";
 import { deadlineAfter, now } from "../../lib/time";
-import { safeJsonParse, settleIncludingAbort } from "../utils";
+import { joinAll, safeJsonParse, settleIncludingAbort } from "../utils";
 
 const L = logger("RunnerControl");
 // Leave room for the Worker's other outbound connections.
@@ -259,46 +258,53 @@ export async function sendRunnerControl(
   const deadline = AbortSignal.any([signal, deadlineAfter(2000)]);
   let requests = 0;
   let unresolved = invalid;
-  let pending = batches;
+  const batchCount = batches.length;
+  let queue = batches;
   // A stable page of pending inputs can outlast a partial outage. Rotate the
   // first pair each minute so the same slow owners cannot block every sweep.
   if (
     action.path === "runs/active-input" &&
-    batches.length > MAX_CONCURRENT_BATCHES
+    batchCount > MAX_CONCURRENT_BATCHES
   ) {
     const minute = Math.floor(now() / 60_000);
-    const start = (minute * MAX_CONCURRENT_BATCHES) % batches.length;
-    pending = batches.slice(start).concat(batches.slice(0, start));
+    const start = (minute * MAX_CONCURRENT_BATCHES) % batchCount;
+    queue = batches.slice(start).concat(batches.slice(0, start));
   }
-  // Spend the shared budget on first attempts before retrying failed batches.
-  for (let attempt = 0; attempt < 2 && pending.length > 0; attempt++) {
-    const retries: ControlBatch[] = [];
-    await mapConcurrent(pending, MAX_CONCURRENT_BATCHES, async (batch) => {
-      if (deadline.aborted) {
-        unresolved += batch.runIds.length;
-        return;
-      }
-      requests++;
+
+  // Append retries behind all first attempts. A free worker can start a retry
+  // as soon as every original batch has started, even if a peer is still busy.
+  async function drainQueue() {
+    while (requests < queue.length && !deadline.aborted) {
+      const index = requests++;
+      const batch = queue[index]!;
       const sent = await settleIncludingAbort(
         sendBatch(batch.target, batch.runIds, batch.action, deadline),
       );
       signal.throwIfAborted();
       const remaining = sent.ok ? sent.value.unresolved : batch.runIds;
       if (
-        attempt === 0 &&
+        index < batchCount &&
         remaining.length > 0 &&
         (!sent.ok || sent.value.retry)
       ) {
-        retries.push({ ...batch, runIds: remaining });
+        queue.push({ ...batch, runIds: remaining });
       } else {
         unresolved += remaining.length;
       }
-    });
-    pending = retries;
+    }
   }
+  await joinAll(
+    Array.from(
+      { length: Math.min(batchCount, MAX_CONCURRENT_BATCHES) },
+      drainQueue,
+    ),
+  );
   signal.throwIfAborted();
+  for (let i = requests; i < queue.length; i++) {
+    unresolved += queue[i]!.runIds.length;
+  }
   const result = {
-    batches: batches.length,
+    batches: batchCount,
     requests,
     unassigned,
     invalid,
