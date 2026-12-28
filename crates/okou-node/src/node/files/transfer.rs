@@ -1,0 +1,262 @@
+//! One regular file per authenticated svc:fs upgrade. The opener supplies the
+//! local state in the request, so even a download needs no preliminary stat RPC.
+
+mod stream;
+
+use std::{
+    fs::Metadata,
+    io,
+    os::unix::fs::MetadataExt,
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::{Method, StatusCode, Version};
+use hyper_util::rt::TokioIo;
+use serde::{Deserialize, Serialize};
+
+use super::{
+    Conflict, Error, Native,
+    local::FileVersion,
+    native::{self, Destination, LocalFile, Upload},
+};
+use crate::node::{
+    frame::{self, MAX_HEADER_BYTES},
+    http::{self, Request, Response, UpgradeSlot},
+    iroh::client::IrohSession,
+    ticket::SCOPE_FS,
+};
+
+const PROTOCOL: &str = "okou-transfer/1";
+const ROUTE: &str = "/v1/fs/transfer";
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "direction", rename_all = "lowercase", deny_unknown_fields)]
+enum Open {
+    Upload {
+        path: String,
+        file: Info,
+    },
+    Download {
+        path: String,
+        existing: Option<Info>,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Info {
+    size: u64,
+    mtime: i64,
+    mtime_ns: u32,
+}
+
+impl From<&Metadata> for Info {
+    fn from(meta: &Metadata) -> Self {
+        Self {
+            size: meta.len(),
+            mtime: meta.mtime(),
+            mtime_ns: meta.mtime_nsec() as u32,
+        }
+    }
+}
+
+impl Info {
+    fn modified(self) -> super::Result<SystemTime> {
+        if self.mtime_ns >= 1_000_000_000 {
+            return Err(Error::BadRequest("Invalid modification time"));
+        }
+        let secs = Duration::from_secs(self.mtime.unsigned_abs());
+        let time = if self.mtime < 0 {
+            UNIX_EPOCH.checked_sub(secs)
+        } else {
+            UNIX_EPOCH.checked_add(secs)
+        };
+        time.and_then(|t| t.checked_add(Duration::from_nanos(self.mtime_ns.into())))
+            .ok_or(Error::BadRequest("Modification time out of range"))
+    }
+
+    // A seconds-only timestamp cannot distinguish successive edits in one tick.
+    fn matches(self, other: Option<Self>) -> bool {
+        self.mtime_ns != 0 && Some(self) == other
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Skipped,
+    Transferred(u64),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum TransferError {
+    #[error("{0}")]
+    Rejected(String),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("Missing commit receipt. Destination state is unknown")]
+    UnknownOutcome,
+}
+
+impl From<Error> for TransferError {
+    fn from(error: Error) -> Self {
+        Self::Rejected(serde_json::Value::Object(error.details().1).to_string())
+    }
+}
+
+pub(in crate::node) async fn handle(
+    mut req: Request,
+    upgrade: UpgradeSlot,
+    host: Native<'_>,
+) -> Response {
+    if req.version() != Version::HTTP_11
+        || !http::has_upgrade(req.headers(), PROTOCOL)
+        || req.uri().query().is_some()
+        || super::validate_request(req.method(), req.uri(), req.headers()).is_err()
+    {
+        return Error::BadRequest(
+            "Expected an okou-transfer/1 upgrade without query or conditions",
+        )
+        .response();
+    }
+    let on_upgrade = hyper::upgrade::on(&mut req);
+    let bytes = match http::read_body_limited(req.into_body(), MAX_HEADER_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(error) => return http::body_error_response(error),
+    };
+    let Ok(open) = serde_json::from_slice(&bytes) else {
+        return Error::BadRequest("Invalid transfer request").response();
+    };
+    accept(host, open, upgrade, on_upgrade)
+        .await
+        .unwrap_or_else(Error::response)
+}
+
+async fn accept(
+    host: Native<'_>,
+    open: Open,
+    upgrade: UpgradeSlot,
+    on_upgrade: hyper::upgrade::OnUpgrade,
+) -> super::Result<Response> {
+    let resolve = |path| native::resolve(&host.ctx.directories, &super::address(path)?);
+    match open {
+        Open::Upload { path, file } => {
+            let modified = file.modified()?;
+            let dest = Destination::inspect(resolve(path)?).await?;
+            if file.matches(dest.existing.as_ref().map(Info::from)) {
+                return Ok(http::empty_response(StatusCode::NO_CONTENT));
+            }
+            let stage = dest.stage(Some(host)).await?;
+            upgrade.arm(on_upgrade, move |io| async move {
+                stream::receive(io, stage, file.size, modified)
+                    .await
+                    .map_err(io::Error::other)
+            });
+        }
+        Open::Download { path, existing } => {
+            let path = resolve(path)?;
+            let source = LocalFile::open(&path).await?;
+            let file = Info::from(&source.meta);
+            if file.matches(existing) {
+                return Ok(http::empty_response(StatusCode::NO_CONTENT));
+            }
+            upgrade.arm(on_upgrade, move |mut io| async move {
+                frame::write_json(&mut io, &file).await?;
+                stream::send(io, source, &path)
+                    .await
+                    .map_err(io::Error::other)
+            });
+        }
+    }
+    Ok(http::upgrade_response(PROTOCOL, &[]))
+}
+
+impl IrohSession {
+    async fn open_transfer(&self, open: Open) -> Result<Option<http::UpgradedIo>, TransferError> {
+        let body = serde_json::to_vec(&open).map_err(io::Error::other)?;
+        let request = hyper::Request::builder()
+            .method(Method::POST)
+            .uri(ROUTE)
+            .header("Host", "node")
+            .header("Connection", "Upgrade")
+            .header("Upgrade", PROTOCOL)
+            .header("Content-Type", "application/json")
+            .body(Full::new(Bytes::from(body)))
+            .map_err(io::Error::other)?;
+        let response = self
+            .request(SCOPE_FS, request)
+            .await
+            .map_err(TransferError::Rejected)?;
+        match response.status() {
+            StatusCode::NO_CONTENT => Ok(None),
+            StatusCode::SWITCHING_PROTOCOLS if http::has_upgrade(response.headers(), PROTOCOL) => {
+                let io = hyper::upgrade::on(response)
+                    .await
+                    .map_err(io::Error::other)?;
+                Ok(Some(TokioIo::new(io)))
+            }
+            status => {
+                let body = Limited::new(response.into_body(), MAX_HEADER_BYTES)
+                    .collect()
+                    .await
+                    .map_err(io::Error::other)?
+                    .to_bytes();
+                Err(TransferError::Rejected(format!(
+                    "HTTP {status}: {}",
+                    String::from_utf8_lossy(&body)
+                )))
+            }
+        }
+    }
+
+    /// Copy one local file to an exact remote destination under the session's file grant.
+    pub async fn upload_file(&self, local: &Path, remote: &str) -> Result<Outcome, TransferError> {
+        let source = LocalFile::open(local).await?;
+        let file = Info::from(&source.meta);
+        let open = Open::Upload {
+            path: remote.to_owned(),
+            file,
+        };
+        let Some(io) = self.open_transfer(open).await? else {
+            verify(local, &source.meta).await?;
+            return Ok(Outcome::Skipped);
+        };
+        stream::send(io, source, local).await?;
+        Ok(Outcome::Transferred(file.size))
+    }
+
+    /// Download to a local file using the same publication rules as the host.
+    pub async fn download_file(
+        &self,
+        remote: &str,
+        local: &Path,
+    ) -> Result<Outcome, TransferError> {
+        let dest = Destination::inspect(std::path::absolute(local)?).await?;
+        let open = Open::Download {
+            path: remote.to_owned(),
+            existing: dest.existing.as_ref().map(Info::from),
+        };
+        let Some(mut io) = self.open_transfer(open).await? else {
+            let old = dest
+                .existing
+                .ok_or(Error::BadRequest("Cannot skip a missing destination"))?;
+            verify(&dest.path, &old).await?;
+            return Ok(Outcome::Skipped);
+        };
+        let file: Info = frame::read_json(&mut io).await?;
+        let modified = file.modified()?;
+        let stage = dest.stage(None).await?;
+        stream::receive(io, stage, file.size, modified).await?;
+        Ok(Outcome::Transferred(file.size))
+    }
+}
+
+async fn verify(path: &Path, before: &Metadata) -> super::Result<()> {
+    let current = tokio::fs::metadata(path).await?;
+    if FileVersion::from(&current).token() != FileVersion::from(before).token() {
+        return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+    }
+    Ok(())
+}

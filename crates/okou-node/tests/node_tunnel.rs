@@ -326,6 +326,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
                     "mkdirParents",
                     "removeRecursive",
                     "renameOverwrite",
+                    "transfer",
                 ]
             );
         }
@@ -1990,6 +1991,40 @@ async fn fs_search_requires_a_readable_workspace_even_on_a_cache_hit() {
             assert!(response.contains("\"permission_denied\""), "{response}");
         }
     }
+}
+
+#[tokio::test]
+async fn fs_transfer_rejects_invalid_opens_before_staging() {
+    let node = start_node().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    let upload = json!({
+        "direction": "upload",
+        "path": path,
+        "file": {"size": 1, "mtime": 100, "mtimeNs": 0}
+    });
+    let mut mixed = upload.clone();
+    mixed["existing"] = Value::Null;
+    let mut invalid = upload.clone();
+    invalid["file"]["mtimeNs"] = json!(1_000_000_000);
+    for (protocol, query, body) in [
+        ("okou-transfer/2", "", upload.clone()),
+        ("okou-transfer/1", "?overwrite=true", upload),
+        ("okou-transfer/1", "", mixed),
+        ("okou-transfer/1", "", invalid),
+    ] {
+        let body = body.to_string();
+        let request = format!(
+            "POST /v1/fs/transfer{query} HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: {protocol}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let response = service_http(&node, "svc:fs", &request).await;
+        assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+    }
+    let too_large = "POST /v1/fs/transfer HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: okou-transfer/1\r\nContent-Length: 65537\r\n\r\n";
+    let response = service_http(&node, "svc:fs", too_large).await;
+    assert!(response.starts_with("HTTP/1.1 413"), "{response}");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
 #[tokio::test]
