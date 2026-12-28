@@ -5,7 +5,6 @@ import { recordProviderUsageBatch$ } from "./provider-usage-publication.service"
 import { Buffer } from "node:buffer";
 
 import { command, computed, type Computed } from "ccstate";
-import { currentImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import {
   DEFAULT_IMAGE_MODEL,
@@ -379,18 +378,11 @@ function isExecutableImageModel(model: string): model is ImageModel {
   return Object.hasOwn(IMAGE_MODEL_CONFIGS, model);
 }
 
-function resolveExecutableImageModel(rawModel: string): ImageModel | undefined {
-  const resolved = resolveImageModel(rawModel);
-  if (!resolved) {
-    return undefined;
+function executableImageModel(model: SelectableImageModel): ImageModel {
+  if (model === "gpt-image-2.5-flare" || model === "gpt-image-2.5-sunburst") {
+    return "openai/gpt-image-2.6-sunburst";
   }
-  if (isExecutableImageModel(resolved)) {
-    return resolved;
-  }
-  const replacement = currentImageModelId(resolved);
-  return replacement && isExecutableImageModel(replacement)
-    ? replacement
-    : undefined;
+  return model;
 }
 
 type ErrorStatus = 400 | 402 | 500 | 502 | 503;
@@ -761,15 +753,18 @@ function parseImageModel(
   defaultModel: ImageModel,
   overrideModel?: SelectableImageModel,
 ): ImageModel | ErrorResponse {
-  const rawModel = overrideModel ?? readString(body, "model", defaultModel);
-  const model = resolveExecutableImageModel(rawModel);
-  if (!model) {
+  if (overrideModel) {
+    return executableImageModel(overrideModel);
+  }
+  const rawModel = readString(body, "model", defaultModel);
+  const resolved = resolveImageModel(rawModel);
+  if (!resolved) {
     return badRequest(
       `Unsupported image model: ${rawModel}. Available models: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}`,
     );
   }
 
-  return model;
+  return executableImageModel(resolved);
 }
 
 function parseImageQuality(
@@ -1921,8 +1916,7 @@ export function estimateImageUnitCredits(
   requestedModel: SelectableImageModel,
   spec: ImageEstimateSpec,
 ): number {
-  const model =
-    resolveExecutableImageModel(requestedModel) ?? DEFAULT_IMAGE_MODEL;
+  const model = executableImageModel(requestedModel);
   if (getMissingImagePricing(pricing, model).length > 0) {
     throw new Error(`Missing image pricing for ${model}`);
   }
