@@ -6,18 +6,23 @@ import android.os.Looper
 import android.view.WindowManager.LayoutParams
 import android.view.inspector.WindowInspector
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import org.junit.Assert.*
 import org.junit.Test
@@ -38,6 +43,11 @@ class TextSelectionDropdownTest : CoreUiActivityFixture() {
         }
         return compose.onNode(item).assertIsDisplayed()
     }
+
+    private fun popupLayoutParams() =
+        WindowInspector.getGlobalWindowViews()
+            .mapNotNull { it.layoutParams as? LayoutParams }
+            .single { it.type == LayoutParams.TYPE_APPLICATION_SUB_PANEL }
 
     @Test
     fun selectableTextMenuFollowsExplicitAppearanceAndSystemChanges() = compose.withKeyboardInput {
@@ -88,6 +98,24 @@ class TextSelectionDropdownTest : CoreUiActivityFixture() {
     }
 
     @Test
+    fun rtlMenuAlignsItsRightEdgeToThePointer() = compose.withKeyboardInput {
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OkouTheme {
+                    Box(Modifier.fillMaxWidth()) {
+                        SelectionContainer { Text("Preview text", Modifier.fillMaxWidth(0.5f)) }
+                    }
+                }
+            }
+        }
+        val text = compose.onNodeWithText("Preview text")
+        val clickX = text.fetchSemanticsNode().boundsInWindow.center.x
+        openMenu(text, android.R.string.selectAll)
+        val popup = popupLayoutParams()
+        assertEquals(clickX, (popup.x + popup.width).toFloat(), 1f)
+    }
+
+    @Test
     fun menuClosesWhenTheSourcePagePausesAndStaysClosedOnReturn() = compose.withKeyboardInput {
         var pageState by mutableStateOf(Lifecycle.State.RESUMED)
         compose.setContent {
@@ -130,11 +158,7 @@ class TextSelectionDropdownTest : CoreUiActivityFixture() {
             val range = TextRange(0, 4)
             field.performTextInputSelection(range)
             val cut = openMenu(field, android.R.string.cut)
-            val popup =
-                WindowInspector.getGlobalWindowViews()
-                    .mapNotNull { it.layoutParams as? LayoutParams }
-                    .single { it.type == LayoutParams.TYPE_APPLICATION_SUB_PANEL }
-            assertTrue(popup.flags and LayoutParams.FLAG_SECURE != 0)
+            assertTrue(popupLayoutParams().flags and LayoutParams.FLAG_SECURE != 0)
             cut.performKeyInput {
                 pressKey(Key.MoveHome)
                 pressKey(Key.DirectionDown)

@@ -21,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -119,7 +120,11 @@ private fun TextSelectionDropdown(session: DropdownSession) {
     }
 
     var pointer by remember { mutableStateOf<IntOffset?>(null) }
-    Box(Modifier.onGloballyPositioned { pointer = session.provider.position(it).round() }) {
+    Box(
+        Modifier.onGloballyPositioned { pointer = session.provider.position(it).round() },
+        // The pointer is measured from the left even when the menu opens to the left in RTL.
+        contentAlignment = AbsoluteAlignment.TopLeft,
+    ) {
         val offset = pointer ?: return@Box
         Box(Modifier.absoluteOffset { offset }) {
             WorkspaceMenu(
