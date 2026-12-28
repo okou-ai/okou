@@ -64,8 +64,9 @@ export const agentCredential$ = computed((get) => {
         .innerJoin(chatThreads, eq(chatThreads.id, runs.chatThreadId))
         .where(activeRun(auth)),
     ),
-    // Already issued Run tokens used this ID for Chrome. Keep it stable
-    // across renewal until those two-hour credentials have drained.
+    // Existing sandbox Chrome tickets must renew with the same UUID. Require
+    // browserSessionId after old issuers and rollback targets retire and
+    // the last two-hour credentials and their owners finish draining (#60703).
     browserSessionId: auth.browserSessionId ?? auth.runId,
     expiresAt: undefined,
   };

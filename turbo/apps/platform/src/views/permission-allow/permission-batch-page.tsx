@@ -28,9 +28,13 @@ export function PermissionBatchPage() {
           <PermissionBatchContent signals={signals} />
         ) : (
           <p role="alert" className="text-center text-sm text-destructive">
-            {t(($) => {
-              return $.authorization.permissionBatch.invalid;
-            })}
+            {remote.state === "hasError"
+              ? t(($) => {
+                  return $.authorization.permissionBatch.loadFailed;
+                })
+              : t(($) => {
+                  return $.authorization.permissionBatch.invalid;
+                })}
           </p>
         )}
       </main>

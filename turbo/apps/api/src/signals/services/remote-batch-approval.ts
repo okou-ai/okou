@@ -105,8 +105,9 @@ function approvalOwner(owner: RemoteDeviceOwner, request: RemoteBatchRequest) {
   if (!("threadId" in request)) {
     return and(owned, isNull(requests.threadId));
   }
-  // Outgoing APIs only recorded the thread. Never fall back to thread
-  // ownership for requests with an explicit principal.
+  // Outgoing APIs only recorded the thread. Remove this branch once those
+  // writers and rollback targets retire and no pending ownerless requests
+  // remain (#60703). A stored principal always takes precedence.
   const legacy = sql`(${requests.userId} IS NULL AND ${requests.orgId} IS NULL AND EXISTS (
           SELECT 1 FROM ${chatThreads}
           WHERE ${eq(chatThreads.id, request.threadId)}
