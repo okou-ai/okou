@@ -1872,21 +1872,10 @@ function PresentationColorSwatches({
     <IconButton
       aria-label={[label, item.title].join(" · ")}
       aria-haspopup="dialog"
-      className="h-7 w-full -space-x-0.5 border border-border bg-background"
+      className="h-7 w-full"
       onClick={onPreview}
     >
-      {presentationTemplateThemePreviewSwatches(theme)
-        .slice(1)
-        .map(({ id, color }) => {
-          return (
-            <span
-              key={id}
-              aria-hidden
-              className="size-3 rounded-full border border-background"
-              style={{ backgroundColor: color }}
-            />
-          );
-        })}
+      <PresentationTemplateThemeSwatch item={item} theme={theme} />
     </IconButton>
   );
 }

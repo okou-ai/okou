@@ -32,7 +32,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
-    FeatureSwitchKey.ImagePanelThumbnails,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
@@ -71,12 +70,13 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.TemplateUsage, "internal"],
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.NewYear, "released"],
+    [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
     [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
     [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
     [FeatureSwitchKey.WorkspaceComputers, "released"],
     [FeatureSwitchKey.ProjectGitStatus, "released"],
     [FeatureSwitchKey.PresentationTemplatePage, "released"],
-    [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
+    [FeatureSwitchKey.ImagePanelThumbnails, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [

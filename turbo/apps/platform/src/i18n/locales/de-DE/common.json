@@ -141,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Schon Zugriff erhalten?",
       "backToBrand": "Zurück zu {{brandName}}",
       "continue": "Weiter",
       "description": "Es ist möglicherweise privat oder nicht mehr verfügbar.",
@@ -150,10 +151,15 @@
       "signedInAs": "Angemeldet als {{email}}",
       "signedInDescription": "Es existiert möglicherweise nicht oder wurde für ein anderes Konto oder eine andere Organisation freigegeben.",
       "signIn": "Anmelden",
+      "signInAnotherAccount": "Mit einem anderen Konto anmelden",
       "signInFailed": "Die Anmeldung konnte nicht geöffnet werden.",
       "switchAccount": "Konto wechseln",
-      "switchAccountFailed": "Die Kontoauswahl konnte nicht geöffnet werden.",
+      "switchAccountFailed": "Das Konto konnte nicht gewechselt werden. Versuche es erneut.",
+      "switchAction": "Wechseln",
+      "switchingAccount": "Konto wird gewechselt…",
       "title": "Du kannst dieses Artefakt nicht ansehen",
+      "tryAnotherAccount": "Anderes Konto ausprobieren",
+      "websiteAccessDenied": "hat keinen Zugriff auf diese Website.",
       "websiteAuthenticationDescription": "Melde dich mit einem Konto an, das auf diese Website zugreifen kann.",
       "websiteAuthenticationSignedInDescription": "Fahre fort, um den Zugriff mit deinem aktuellen Konto zu prüfen.",
       "websiteAuthenticationTitle": "Zugriff auf diese Website prüfen",
@@ -4088,6 +4094,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Die Anfrage ist fehlgeschlagen"
+    },
+    "sessionChanged": {
+      "description": "Lade die Seite neu, um mit deinem aktuellen Konto fortzufahren.",
+      "refresh": "Neu laden",
+      "title": "Sitzung geändert"
     }
   },
   "ideation": {

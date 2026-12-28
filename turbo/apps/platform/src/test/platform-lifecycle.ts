@@ -27,9 +27,10 @@ const runLifecycle = new Function(
 
 const FORCE_UPGRADE_RELOAD_KEY = "okou:force-upgrade-reload";
 
-export function resetForceUpgradeReloadGuard(): void {
+export function resetReloadGuards(): void {
   const platformWindow = window;
   platformWindow.sessionStorage.removeItem(FORCE_UPGRADE_RELOAD_KEY);
+  platformWindow.sessionStorage.removeItem("okou:session-recovery-reload");
 }
 
 /** Runs the deployed HTML script, with document disposal owned by the test. */
