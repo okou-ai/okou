@@ -81,6 +81,10 @@ wordmark, inline editing, image paste and removable chips.
   uploading files, creating a chat or sending a message. Allow `Cancel` and
   swipe to dismiss during initial consent and upload. Disable both during
   chat creation and submission.
+- If an upload fails before chat creation, show the error on the file.
+  For a recoverable failure, keep the draft editable and files removable.
+  Tap `Send message` again to retry, reusing completed uploads.
+  Block editing and sending if sign-in, access or an app update is required.
 - If delivery is uncertain, show `Send not confirmed. Retry to check before
   sending again.` Restore `Cancel` and swipe dismissal until the user retries.
   Keep text and attachments read-only. On retry, check the chat first and
@@ -106,10 +110,10 @@ or `file` icon, filename, status and `circle-x` removal. During upload, overlay
 the thumbnail with a scrim and spinner. Show `Waiting to upload…`,
 `Uploading N%` or `Checking uploaded file…`.
 
-Recover temporary failures quietly. Never restart a cancelled, inaccessible,
-refused or already transferred file awaiting confirmation. Preserve other files
-and text. After failure show the reason in `Error` and a separate
-`Retry attachment` action. Block Send during upload.
+Block Send during upload. Recover temporary failures quietly. Never
+automatically restart a cancelled, inaccessible or refused upload, or one
+awaiting confirmation after transfer. Preserve other files and text. Show
+the failure in `Error` below the file.
 
 ### Android files
 
@@ -132,18 +136,25 @@ progress or errors.
   in a panel with name, kind, size, explanation, tonal `Save` and filled
   `Open with`. Below `480dp` height move the filename into the header so save
   confirmation leaves it visible.
-- Show `Upload failed` and offer `Choose file again` for unreadable files.
-  Failed attachments alone cannot send. With other valid content, ask
+- Show `Upload failed` for unreadable files and failed transfers. Offer
+  `Retry attachment` for a failed transfer with a readable copy or `Choose
+  file again` for unreadable or oversized files. Replace the file in place.
+- Failed attachments alone cannot send. With other valid content, ask
   `Skip attachments that didn’t upload?` and list filenames and numbered voice
   messages. `Return to editing` keeps everything. Only `Continue sending` on
   this confirmation can omit the failed items.
 
 ### iOS files
 
-Omit the animation badge. Require retry or removal of any failed file before
-sending. For a missing upload with a readable local copy, offer retry with
-`File unavailable. Retry to upload it again.` Otherwise show
-`File unavailable. Remove it and choose it again.` with removal only.
+Omit the animation badge. Follow [Share Extension recovery](#system-share-into-a-new-chat)
+when sharing from another app. In the main app, keep Send disabled until
+each failed file is ready or removed.
+
+- Offer `Retry attachment` on the file. If checking a saved upload failed,
+  retry the check without uploading again.
+- If the upload is missing, show `File unavailable. Retry to upload it again.`
+  when a local copy is readable. Without a readable copy, show
+  `File unavailable. Remove it and choose it again.` with removal only.
 
 ## Send and queue
 
@@ -237,9 +248,9 @@ For queued triggers see [Automation Queue](conversation-tools.md#automation-queu
 - Share into an occupied Android draft. In the iOS Share Extension, compare
   dismissal during initial consent and upload, after an unconfirmed send
   and while retrying.
-- Check chip width with large text in a narrow window. Try mixed file types
-  and an unreadable replacement. Verify that retry, removal and any skip
-  confirmation affect only the intended items.
+- Check chip width with large text in a narrow window. When one of several
+  uploads fails, compare retry in the app and Share Extension. Check that
+  replacing, removing or skipping a file preserves the others.
 - Type while sending and check the next draft after rejection or interruption.
 - Compare first-send recovery inside and outside a Project. Confirm that a
   status check never creates a duplicate.
