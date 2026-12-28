@@ -6562,10 +6562,8 @@
     "numbered": "終端機 {{number}}",
     "options": "終端機選項",
     "retry": "重新連線",
-    "take": "接管",
     "title": "終端機",
-    "unavailable": "無法開啟此終端機。請選擇其他終端機或結束閒置工作階段。",
-    "watching": "正在觀看"
+    "unavailable": "無法開啟此終端機。請選擇其他終端機或結束閒置工作階段。"
   },
   "workflows": {
     "automations": {

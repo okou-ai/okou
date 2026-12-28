@@ -6562,10 +6562,8 @@
     "numbered": "ターミナル {{number}}",
     "options": "ターミナルのオプション",
     "retry": "再接続",
-    "take": "操作を引き継ぐ",
     "title": "ターミナル",
-    "unavailable": "別のターミナルを選択するか、未使用のセッションを終了してください。",
-    "watching": "閲覧中"
+    "unavailable": "別のターミナルを選択するか、未使用のセッションを終了してください。"
   },
   "workflows": {
     "automations": {

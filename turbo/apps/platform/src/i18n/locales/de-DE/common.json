@@ -6592,10 +6592,8 @@
     "numbered": "Terminal {{number}}",
     "options": "Terminaloptionen",
     "retry": "Neu verbinden",
-    "take": "Übernehmen",
     "title": "Terminal",
-    "unavailable": "Wähle ein anderes Terminal oder beende eine ungenutzte Sitzung.",
-    "watching": "Zuschauen"
+    "unavailable": "Wähle ein anderes Terminal oder beende eine ungenutzte Sitzung."
   },
   "workflows": {
     "automations": {

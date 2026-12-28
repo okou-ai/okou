@@ -534,7 +534,6 @@ export function RemoteDesktop({
       )}
       {connected && (
         <RemoteSessionBar
-          session="desktop"
           covered={catalog?.privacy && catalog.privacy.current !== "off"}
           controlling={phase === "controlling"}
           statistics={<DesktopStatistics signals={signals} />}

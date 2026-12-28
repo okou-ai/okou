@@ -6651,10 +6651,8 @@
     "numbered": "Terminal {{number}}",
     "options": "Opções do terminal",
     "retry": "Reconectar",
-    "take": "Assumir controle",
     "title": "Terminal",
-    "unavailable": "Escolha outro terminal ou encerre uma sessão sem uso.",
-    "watching": "Assistindo"
+    "unavailable": "Escolha outro terminal ou encerre uma sessão sem uso."
   },
   "workflows": {
     "automations": {

@@ -216,6 +216,9 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
       await snapshot("Idle");
       continue;
     }
+    if (request.type === "take") {
+      await publish({ type: "control", control: true });
+    }
     if (request.type === "create") {
       // A request-only host confirms the shell without pushing a list.
       const id = crypto.randomUUID();
@@ -240,6 +243,7 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
           await snapshot("Logs");
         }
       } else {
+        await publish({ type: "control", control: false });
         await snapshot("Logs");
       }
     }
@@ -1897,6 +1901,7 @@ test("terminal navigation can select a valid shell after an unavailable one", as
   expect(requests).toStrictEqual([
     { type: "attach", id: missing },
     { type: "attach", id: ids[1] },
+    { type: "take", id: ids[1] },
   ]);
 });
 
@@ -1957,6 +1962,7 @@ test.each([
         : [
             { type: "attach", id: first },
             { type: "attach", id: next },
+            { type: "take", id: next },
           ],
     );
   },
@@ -2027,10 +2033,52 @@ test.each(["agent", "terminal"])(
     await findFastControl("tab", title);
     const attach = agent
       ? [{ type: "list" }, { type: "attach", name: "two" }]
-      : [{ type: "attach", id }];
+      : [
+          { type: "attach", id },
+          { type: "take", id },
+        ];
     expect(requests).toStrictEqual([...attach, ...attach]);
   },
 );
+
+test("typing after another viewer takes the shell reclaims it before the first keystroke", async () => {
+  const connectionId = crypto.randomUUID();
+  const id = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [id], requests, onStream: stream.resolve });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
+  });
+  const keyboard = await screen.findByLabelText("Terminal input");
+  const publish = await stream.promise;
+  await waitFor(() => {
+    expect(requests.at(-1)).toStrictEqual({ type: "take", id });
+  });
+  await publish({ type: "control", control: false });
+  // Returning from an alternate screen can refresh the same shell.
+  await publish({ type: "snapshot", id, cols: 80, rows: 24 });
+  await publish({ type: "control", control: false });
+  await publish({ type: "list", ids: [id], titles: { [id]: "Shared" } });
+  await findFastControl("tab", "Shared");
+  expect(requests).toStrictEqual([
+    { type: "attach", id },
+    { type: "take", id },
+  ]);
+  fireEvent.input(keyboard, { target: { value: "a" } });
+  fireEvent.input(keyboard, { target: { value: "b" } });
+  await waitFor(() => {
+    expect(requests.slice(2)).toStrictEqual([
+      { type: "take", id },
+      { type: "input", id, data: "a" },
+      { type: "input", id, data: "b" },
+    ]);
+  });
+});
 
 test("the standalone terminal reconnects to the shell selected in the URL", async () => {
   const connectionId = crypto.randomUUID();
@@ -2052,8 +2100,11 @@ test("the standalone terminal reconnects to the shell selected in the URL", asyn
   click(await findFastControl("button", "Reconnect"));
   await findFastControl("button", "Logs");
   expect(requests).toStrictEqual(
-    [ids[1], ids[0], ids[0]].map((id) => {
-      return { type: "attach", id };
+    [ids[1], ids[0], ids[0]].flatMap((id) => {
+      return [
+        { type: "attach", id },
+        { type: "take", id },
+      ];
     }),
   );
 });
@@ -2124,13 +2175,17 @@ test.each([true, false])(
       connectionId,
     );
     await waitFor(() => {
-      expect(requests).toStrictEqual([
-        existing ? { type: "attach", id: ids[0] } : { type: "create" },
-      ]);
+      expect(requests).toStrictEqual(
+        existing
+          ? [
+              { type: "attach", id: ids[0] },
+              { type: "take", id: ids[0] },
+            ]
+          : [{ type: "create" }],
+      );
     });
     const selected = await findFastControl("tab", "Build");
     expect(selected).toHaveAttribute("aria-selected", "true");
-    await screen.findByText(existing ? "Watching" : "In control");
     if (!existing) {
       return;
     }
@@ -2139,7 +2194,7 @@ test.each([true, false])(
     click(selected);
     click(await findFastControl("menuitem", "Logs"));
     await waitFor(() => {
-      expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });
+      expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
     });
     await expect(findFastControl("tab", "Logs")).resolves.toHaveAttribute(
       "aria-selected",
@@ -2161,7 +2216,9 @@ test.each([true, false])(
     await waitFor(() => {
       expect(requests).toStrictEqual([
         { type: "attach", id: ids[0] },
+        { type: "take", id: ids[0] },
         { type: "attach", id: ids[1] },
+        { type: "take", id: ids[1] },
         { type: "create" },
       ]);
     });

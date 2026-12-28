@@ -6592,10 +6592,8 @@
     "numbered": "Terminal {{number}}",
     "options": "Terminal options",
     "retry": "Reconnect",
-    "take": "Take control",
     "title": "Terminal",
-    "unavailable": "Cannot open this terminal. Choose another or end an unused session.",
-    "watching": "Watching"
+    "unavailable": "Cannot open this terminal. Choose another or end an unused session."
   },
   "workflows": {
     "automations": {

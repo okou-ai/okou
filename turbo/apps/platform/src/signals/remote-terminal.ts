@@ -32,12 +32,11 @@ interface View {
   latency?: number;
   // The host-confirmed shell id gates control and input until the next snapshot.
   id?: string;
-  control: boolean;
 }
 function initial(): View {
-  return { phase: "connecting", ids: [], control: false };
+  return { phase: "connecting", ids: [] };
 }
-type Action = Exclude<TerminalAction, { type: "list" }>;
+type Action = TerminalAction & { type: "create" | "attach" | "end" };
 type Selection = "open" | "exit";
 interface TerminalNavigation {
   dashboard: ReturnType<typeof createResourceMonitor>;
@@ -79,7 +78,7 @@ function createTerminalSessions(sidebar?: TerminalNavigation) {
       return;
     }
     if (action.type === "attach" || action.type === "create") {
-      set(update$, { phase: "connecting", id: undefined, control: false });
+      set(update$, { phase: "connecting", id: undefined });
       set(route$, action.type === "attach" ? action.id : undefined);
     }
     set(
@@ -110,7 +109,7 @@ function createTerminalSessions(sidebar?: TerminalNavigation) {
   const detached$ = command(({ get, set }): Selection | undefined => {
     const { id, ids } = get(view$);
     set(route$, undefined);
-    set(update$, { id: undefined, control: false, phase: "ready" });
+    set(update$, { id: undefined, phase: "ready" });
     // A removal can arrive before detach. Only resync if the list still
     // contains the shell (including a viewer detached because of lag).
     const follow = sidebar && get(sidebar.active$);
@@ -238,6 +237,64 @@ function shellRequests(channel: Channel, send: (packet: Request) => void) {
   };
 }
 
+function createShellScreen(
+  element: HTMLDivElement,
+  send: (packet: Request) => void,
+  activeId: () => string | undefined,
+  signal: AbortSignal,
+) {
+  // A shell has a single controller. Claim once on entry, then only on
+  // local input so two attached windows cannot keep taking it from each other.
+  let control: "opening" | "taking" | "active" | "idle" = "opening";
+  let writingOutput = false;
+  function take(id: string) {
+    if (control !== "taking") {
+      control = "taking";
+      send({ type: "take", id });
+    }
+  }
+  const screen = createScreen(
+    element,
+    (packet) => {
+      if (control !== "active") {
+        // Ghostty emits terminal replies synchronously during output.
+        if (packet.type === "resize" || writingOutput || document.hidden) {
+          return;
+        }
+        // The shared FIFO puts take ahead of the very first keystroke.
+        take(packet.id);
+      }
+      send(packet);
+    },
+    activeId,
+    signal,
+  );
+  return {
+    ...screen,
+    enter() {
+      control = "opening";
+    },
+    output(data: string) {
+      writingOutput = true;
+      screen.output(data);
+      writingOutput = false;
+    },
+    async control(enabled: boolean) {
+      if (enabled) {
+        control = "active";
+        await screen.fit(true);
+      } else if (control !== "taking") {
+        const id = activeId();
+        if (control === "opening" && id && !document.hidden) {
+          take(id);
+        } else {
+          control = "idle";
+        }
+      }
+    },
+  };
+}
+
 function createTerminalReader(
   sessions: ReturnType<typeof createTerminalSessions>,
   sidebar?: TerminalNavigation,
@@ -255,12 +312,11 @@ function createTerminalReader(
       };
       let selection: Selection | undefined = "open";
       const requests = shellRequests(channel, send);
-      const screen = createScreen(
+      const screen = createShellScreen(
         element,
         send,
         () => {
-          const { control, id } = get(view$);
-          return control && (!sidebar || get(sidebar.active$)) ? id : undefined;
+          return !sidebar || get(sidebar.active$) ? get(view$).id : undefined;
         },
         signal,
       );
@@ -280,8 +336,12 @@ function createTerminalReader(
         if (!selected) {
           set(route$, message.id);
         }
+        // The host can also refresh the same shell on leaving an alternate screen.
+        if (get(view$).id !== message.id) {
+          screen.enter();
+        }
         screen.snapshot(runtime, message);
-        set(update$, { id: message.id, control: false, phase: "ready" });
+        set(update$, { id: message.id, phase: "ready" });
       }
       async function receive() {
         send({ type: "list" });
@@ -309,12 +369,8 @@ function createTerminalReader(
               break;
             }
             case "control": {
-              if (!get(view$).id) {
-                break;
-              }
-              set(update$, { control: message.control });
-              if (message.control) {
-                await screen.fit(true);
+              if (get(view$).id) {
+                await screen.control(message.control);
                 signal.throwIfAborted();
               }
               break;
@@ -351,7 +407,6 @@ function createTerminalReader(
               set(route$, undefined);
               set(update$, {
                 phase: "unavailable",
-                control: false,
                 id: undefined,
               });
               send({ type: "list" });

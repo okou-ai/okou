@@ -6562,10 +6562,8 @@
     "numbered": "Terminal {{number}}",
     "options": "Opsi terminal",
     "retry": "Hubungkan lagi",
-    "take": "Ambil alih",
     "title": "Terminal",
-    "unavailable": "Pilih terminal lain atau akhiri sesi yang tidak digunakan.",
-    "watching": "Menonton"
+    "unavailable": "Pilih terminal lain atau akhiri sesi yang tidak digunakan."
   },
   "workflows": {
     "automations": {

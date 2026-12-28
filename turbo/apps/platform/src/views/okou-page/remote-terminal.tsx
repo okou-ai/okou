@@ -1,5 +1,4 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { RemoteSessionBar } from "./remote-session-bar.tsx";
 import {
   Button,
   ToggleButton,
@@ -158,12 +157,9 @@ function TerminalStats({
   );
 }
 
-function Sessions({
-  signals,
-  embedded,
-}: Pick<TerminalProps, "signals" | "embedded">) {
+function Sessions({ signals }: Pick<TerminalProps, "signals">) {
   const { t } = useTranslation();
-  const { id: current, ids, titles, control } = useGet(signals.terminalView$);
+  const { id: current, ids, titles } = useGet(signals.terminalView$);
   const send = useSet(signals.terminalAction$);
   const create = t(($) => {
     return $.webTerminal.create;
@@ -188,7 +184,7 @@ function Sessions({
   });
   return (
     <>
-      {!embedded && multiple && (
+      {multiple && (
         <div className="relative z-20 flex shrink-0 items-center gap-1 border-b border-divider px-2 py-1">
           <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
             {tabs.map(({ id, title, select }) => {
@@ -251,7 +247,7 @@ function Sessions({
           </DropdownMenu>
         </div>
       )}
-      {!embedded && !current && ids.length === 1 && (
+      {!current && ids.length === 1 && (
         <Button
           variant="outline"
           size="sm"
@@ -261,62 +257,7 @@ function Sessions({
           {tabs[0]?.title}
         </Button>
       )}
-      {current && (
-        <TerminalSessionBar signals={signals} id={current} control={control} />
-      )}
     </>
-  );
-}
-
-function TerminalSessionBar({
-  signals,
-  id,
-  control,
-}: {
-  readonly signals: TerminalSignals;
-  readonly id: string;
-  readonly control: boolean;
-}) {
-  const { t } = useTranslation();
-  const send = useSet(signals.terminalAction$);
-  const take = () => {
-    send({ type: "take", id });
-  };
-  const takeLabel = t(($) => {
-    return $.webTerminal.take;
-  });
-  const create = t(($) => {
-    return $.webTerminal.create;
-  });
-  return (
-    <RemoteSessionBar
-      session="terminal"
-      controlling={control}
-      menu={
-        <>
-          {!control && (
-            <DropdownMenuItem onClick={take}>
-              <SquareTerminal />
-              {takeLabel}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            onClick={() => {
-              send({ type: "create" });
-            }}
-          >
-            <Plus />
-            {create}
-          </DropdownMenuItem>
-        </>
-      }
-    >
-      {!control && (
-        <Button size="sm" variant="outline" onClick={take}>
-          {takeLabel}
-        </Button>
-      )}
-    </RemoteSessionBar>
   );
 }
 
@@ -464,7 +405,7 @@ export function RemoteTerminal(props: TerminalProps) {
           )}
         </div>
       )}
-      {online && <Sessions signals={signals} embedded={props.embedded} />}
+      {online && !props.embedded && <Sessions signals={signals} />}
       <div className="min-h-0 flex-1 overflow-auto bg-[#1e1e1e] p-2">
         <div
           ref={mount}
