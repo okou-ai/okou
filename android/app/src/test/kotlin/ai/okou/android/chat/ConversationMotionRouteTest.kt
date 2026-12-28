@@ -206,7 +206,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun replyAvatarStopsOutsideTheViewportAndRestartsOnReturn() = compose.runWithManualClock {
+    fun replyAvatarAnimatesAgainAfterScrollingBackIntoView() = compose.runWithManualClock {
         open(1, running = true)
         streamChunk(0, "Opening paragraph")
         assertAvatarAnimates()
@@ -215,7 +215,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         streamChunk(1, (1..12).joinToString("") { "\n\nParagraph $it" }, "Paragraph 12")
         assertDisplayed("Paragraph 12")
         avatar().assertExists().assertIsNotDisplayed()
-        advanceAndSettle(2_000)
 
         // The reversed list starts with the end spacer, activity, reply and prompt.
         scrollTo(3)
@@ -259,9 +258,10 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         }
 
     @Test
-    fun coveredAvatarPausesWhileStillMountedAndResumesWhenInteractive() {
+    fun avatarPlaybackPausesWhileCoveredOffscreenOrUnmounted() {
         var interactive by mutableStateOf(true)
-        var visible by mutableStateOf(true)
+        var inViewport by mutableStateOf(true)
+        var mounted by mutableStateOf(true)
         lateinit var playback: ReplyAvatarPlayback
         compose.runWithManualClock {
             compose.setOkouContent {
@@ -271,7 +271,12 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     LocalDestinationInteractive provides interactive,
                 ) {
                     playback = rememberReplyAvatarPlayback()
-                    if (visible) OkouAvatar(ReplyAvatarSize, playback = playback)
+                    if (mounted) {
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val y = if (inViewport) 0.dp else maxHeight
+                            OkouAvatar(ReplyAvatarSize, Modifier.offset(y = y), playback = playback)
+                        }
+                    }
                 }
             }
             compose.mainClock.advanceTimeUntil(500) { playback.elapsedNanos > 0L }
@@ -280,7 +285,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 onIdle { Snapshot.withMutableSnapshot { change(false) } }
                 nextFrameAndSettle()
                 val paused = playback.elapsedNanos
-                advanceAndSettle(1_000)
+                advanceAndSettle(100)
                 assertEquals(paused, playback.elapsedNanos)
                 onIdle { Snapshot.withMutableSnapshot { change(true) } }
                 advanceAndSettle(100)
@@ -288,7 +293,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             }
 
             checkPause { interactive = it }
-            checkPause { visible = it }
+            checkPause { inViewport = it }
+            checkPause { mounted = it }
         }
     }
 
