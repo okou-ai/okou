@@ -46,6 +46,7 @@ import {
   HolidayTemplateEntry,
   useHolidayTemplates,
 } from "./holiday-template-page.tsx";
+import { ChallengeTemplateEntry } from "./challenge-template-entry.tsx";
 import { isChristmasOfferActive } from "./christmas-offer.ts";
 import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
@@ -439,6 +440,7 @@ function CapabilityCards({
               button
             );
           })}
+          <ChallengeTemplateEntry />
         </div>
       </section>
       {!developer && <WorkflowCapabilityCard signals={signals} />}

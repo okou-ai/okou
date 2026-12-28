@@ -1591,6 +1591,7 @@
       },
       "capabilities": "Explore Okou capabilities",
       "create": {
+        "challengeTemplates": "Challenge templates",
         "description": "From your first idea to something ready to share.",
         "documentFormats": "Doc · PDF · Sheet",
         "title": "Create"

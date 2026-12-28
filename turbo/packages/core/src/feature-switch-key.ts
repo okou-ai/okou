@@ -18,6 +18,7 @@ export enum FeatureSwitchKey {
   ImageModelGuidance = "imageModelGuidance",
   ImageGenerationNativeCopy = "imageGenerationNativeCopy",
   ComposerImageCategories = "composerImageCategories",
+  ChallengeTemplates = "challengeTemplates",
   HolidayTemplates = "holidayTemplates",
   NewYear = "newyear",
   ComposerWebsiteCategories = "composerWebsiteCategories",
