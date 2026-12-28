@@ -373,7 +373,6 @@ export function CustomConnectorDirectoryDialogs() {
           displayName={dialog.connector.displayName}
         />
       )}
-      <CustomAccountDialogs />
     </>
   );
 }

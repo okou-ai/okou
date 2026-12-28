@@ -12,10 +12,7 @@ import { StandaloneDesktop } from "./remote-desktop.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { selectedRemoteDeviceId$ } from "../../signals/remote-devices.ts";
 import { SelectedRemoteDevice } from "./remote-device-directory.tsx";
-import {
-  BuiltinConnectorAccountDialogs,
-  useBuiltinConnectorConnectHandlers,
-} from "./builtin-connector-account-dialogs.tsx";
+import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.tsx";
 import { remoteResource$ } from "../../signals/remote-resource-detail.ts";
 import type { ReactNode } from "react";
 import type { Computed } from "ccstate";
@@ -112,7 +109,6 @@ import {
   SegmentControlItem,
 } from "@okouai/ui";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
-import { ConnectorAccountNameDialog } from "./components/settings/connector-account-name-dialog.tsx";
 
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -977,9 +973,7 @@ function ConnectorsDirectoryPage() {
         </PageScrollArea>
       </main>
 
-      <BuiltinConnectorAccountDialogs />
       <CustomConnectorDirectoryDialogs />
-      <ConnectorAccountNameDialog />
       <ManagedConnectorAccessDialog />
     </div>
   );

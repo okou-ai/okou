@@ -106,14 +106,7 @@ function createActivityConnectors(
         const item = (await get(customConnectors$)).find((candidate) => {
           return candidate.id === customId;
         });
-        return (
-          item && {
-            id,
-            customId,
-            label: item.displayName,
-            iconDataUrl: item.iconDataUrl,
-          }
-        );
+        return item && { id, kind: "custom" as const, connector: item };
       }
       const slug = connectorSlugSchema.safeParse(id);
       if (!slug.success) {
@@ -122,7 +115,7 @@ function createActivityConnectors(
       const item$ = builtins.get(id) ?? connectorCatalogItemBySlug(slug.data);
       builtins.set(id, item$);
       const item = await get(item$);
-      return item && { id, label: item.label, icon: item.icon };
+      return item && { id, kind: "builtin" as const, connector: item };
     });
     return (await Promise.all(targets)).filter((item) => {
       return item !== null && item !== undefined;

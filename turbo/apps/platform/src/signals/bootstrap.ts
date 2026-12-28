@@ -8,6 +8,7 @@ import {
 } from "./friend-referrals.ts";
 import { closeComputerCapacityDialog$ } from "./queue-page/queue-panel-state.ts";
 import { resetGetStartedMenu$ } from "./okou-page/get-started.ts";
+import { resetConnectorAccountDialogs$ } from "./okou-page/settings/connector-account-dialogs.ts";
 import { closeSidebarSubscriptionUsage$ } from "./okou-page/sidebar-subscription-entry.ts";
 import { activeRoute$ } from "./active-route.ts";
 import { resetProjectUi$ } from "./projects/project-ui.ts";
@@ -649,6 +650,7 @@ function prepareRouteSetup(
           set(setFriendReferralOpen$, false);
           set(closeComputerCapacityDialog$);
           set(closeSidebarSubscriptionUsage$);
+          set(resetConnectorAccountDialogs$);
           set(resetGetStartedMenu$);
         },
         { once: true },

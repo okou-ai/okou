@@ -30,6 +30,7 @@ import {
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
+import { ConnectorAccountDialogs } from "./connector-account-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
   closeWorkspacePanel$,
@@ -664,6 +665,7 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       data-color-theme={paletteColorTheme}
     >
       <ProjectDialogs />
+      <ConnectorAccountDialogs />
       <SettingsDialogMount />
       <PersonalSubscriptionDialogs />
       <ChatShortcutHelpDialog />

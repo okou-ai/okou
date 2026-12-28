@@ -1,5 +1,5 @@
 import type { RunActivity as ActivityData } from "@okouai/api-contracts/validators/run-diagnostics";
-import { useGet, useLastResolved } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Circle,
@@ -12,12 +12,18 @@ import {
 } from "lucide-react";
 import {
   cn,
+  IconButton,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
   TooltipProvider,
 } from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import {
+  openBuiltinAccountManager$,
+  openCustomAccountManager$,
+} from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { Subagents } from "./agent-context.tsx";
@@ -37,18 +43,39 @@ type ActivityConnector = Awaited<
   ReturnType<Activity["connectors$"]["read"]>
 >[number];
 
-function ConnectorLogo({ connector }: { connector: ActivityConnector }) {
-  const { label } = connector;
+function ConnectorButton({ kind, connector }: ActivityConnector) {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const openBuiltin = useSet(openBuiltinAccountManager$);
+  const openCustom = useSet(openCustomAccountManager$);
+  const label = kind === "custom" ? connector.displayName : connector.label;
   return (
     <li>
       <Tooltip>
         <TooltipTrigger
-          render={<span role="img" aria-label={label} />}
-          className="flex size-7 items-center justify-center overflow-hidden rounded-full border border-surface-border bg-background"
+          render={
+            <IconButton
+              aria-label={t(
+                ($) => {
+                  return $.connectors.accounts.managerTitle;
+                },
+                { connector: label },
+              )}
+              aria-haspopup="dialog"
+              className="size-7 overflow-hidden rounded-full border border-surface-border bg-background"
+              onClick={() => {
+                if (kind === "custom") {
+                  openCustom(connector, signal);
+                } else {
+                  openBuiltin(connector, signal);
+                }
+              }}
+            />
+          }
         >
-          {connector.customId ? (
+          {kind === "custom" ? (
             <CustomConnectorIcon
-              id={connector.customId}
+              id={connector.id}
               displayName={label}
               iconDataUrl={connector.iconDataUrl}
               size={connector.iconDataUrl ? 18 : 28}
@@ -102,7 +129,7 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
                 <ul className="flex flex-wrap gap-1.5">
                   {connectors.map((connector) => {
                     return (
-                      <ConnectorLogo key={connector.id} connector={connector} />
+                      <ConnectorButton key={connector.id} {...connector} />
                     );
                   })}
                 </ul>
